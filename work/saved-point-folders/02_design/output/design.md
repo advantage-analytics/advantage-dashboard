@@ -179,7 +179,7 @@ Points are recreated by two paths:
 | New-folder dialog | `film/new-point-folder-dialog.tsx` | Name, subject (`EntitySelect` over the active roster; defaults to the program's player seated in this match), optional description. |
 | Folders list | `app/dashboard/team/folders/page.tsx` | Staff: `DataTable` — Name, Player, Points, Updated, state (grey pill: Draft / Sent). Row click opens the folder. Player: the same table, only "From your coaches". Empty states per `empty-and-loading.md`. |
 | Folder page | `app/dashboard/team/folders/[folderId]/page.tsx` | `ReelPlayer` above, ordered list below (match · date · score at point · how it ended · notes count). Staff: drag handle + row menu (Move up, Move down, Remove, Open in match), title rename, subject, Send / Unsend. Player: watch only. |
-| Reel player | `components/dashboard/folders/reel-player.tsx` + `reel-sequence.ts` (pure) | One `<video>`. For each item, the stop window from `filmClock` + `filmStops` (`film-timeline.ts`) of its match; plays the window, then advances; crossing into another match swaps the source. Attachment sources keep their credential fresh through `useAttachmentPlayback` per match; first play of each match posts `/api/matches/[matchId]/video/viewed` (`record-video-view.ts`) so retention restarts. Shows the current point's notes beneath. Next / previous, and the list row click jumps. |
+| Reel player | `components/dashboard/folders/reel-player.tsx` + `reel-sequence.ts` (pure) | Two `<video>` elements, double-buffered — see **Reel playback across matches** below. For each item, the stop window from `filmClock` + `filmStops` (`film-timeline.ts`) of its match. Attachment sources keep their credential fresh through `useAttachmentPlayback` per match; first play of each match posts `/api/matches/[matchId]/video/viewed` (`record-video-view.ts`) so retention restarts. Shows the current point's notes beneath. Next / previous, and the list row click jumps. |
 | Navigation | team icon rail | A "Folders" item for staff and players in the team workspace. |
 | Label publish | `lib/services/labels/apply-session.ts` | Back up and re-link folder items as above. |
 | Rederive dialog | the rederive confirm copy | Name folder points in the warning. |
@@ -199,6 +199,42 @@ Points are recreated by two paths:
    the player (RLS lets them read the sent folder, its items, the program's
    matches, points and video) → `ReelPlayer` walks the items in order.
 
+### Reel playback across matches
+
+A folder's points can come from many matches, each with its own video file.
+Nothing is cut, re-encoded or stored: the reel plays each point's window out of
+its match's existing file, the way the Video tab plays one match.
+
+- **Sources.** The page's server loader signs one playback URL per distinct
+  match in the folder (`getMatchVideo`), not per point. The R2 playback copy is
+  preferred where one is `ready`, as on the Video tab; Azure Blob is the
+  fallback.
+- **Why a jump is cheap.** Playback copies are written with
+  `-movflags +faststart` and, when re-encoded, a keyframe every 2 s
+  (`workers/playback/run.sh`). Opening a match and seeking into it costs one
+  small read of the index at the front of the file plus a range read from the
+  nearest keyframe — at most ~2 s before the point, which the existing 1.5 s
+  run-up mostly absorbs. The browser fetches only the bytes it plays.
+- **Double buffer.** Two `<video>` elements: *active* plays the current point;
+  *standby* is loaded with the next playable point and seeked to its window
+  start, paused. When the active window ends, the two swap roles (standby is
+  shown and played, the old active is reloaded with the point after). Two
+  points from the same match still use the swap, so there is one code path.
+  The result plays straight through with no pause at a match boundary when the
+  network keeps up.
+- **One ahead, never more.** Safari allows about six connections per host,
+  and other video tabs already hold some, so the reel keeps at most two
+  sources open: the active and one standby. It never preloads the whole folder.
+- **Jumps and reorders.** A click on a list row, Previous / Next past the
+  standby, or a reorder while playing re-picks the standby from
+  `reel-sequence.ts`; a jump to a point that is not the standby plays it in the
+  active element after a normal buffer.
+- **Cost.** Spreading points over more matches adds no cost: storage carries no
+  per-file fee, and the bytes downloaded are the points' windows wherever they
+  come from — about 60 MB for a 16-point reel at the copies' ~2 Mbps. Bytes
+  from R2 carry no egress charge; only matches without an R2 copy stream from
+  Azure, which bills egress.
+
 ### Error handling
 
 | Case | Behaviour |
@@ -207,6 +243,8 @@ Points are recreated by two paths:
 | Point's video expired, deleted, or the match never had one | The row stays with "Video no longer available"; the reel skips it. A folder where every item is unavailable shows an empty state, not a dead player. |
 | Point removed by a rederive | Cascade removes the item; positions keep gaps, which `reorder` closes next time. Order reads by `position`, so gaps are harmless. |
 | Playback credential expires mid-reel | Handled per match by `useAttachmentPlayback`, as on the Video tab. |
+| Next point not buffered at the cut (slow network, a jump from the list) | Swap anyway and show the player's normal buffering state; never skip the point. A preload that errors marks that item unavailable and the reel moves past it. |
+| Safari stalls with many video tabs open | Known per-host connection cap, not a reel bug; the reel holds at most two video connections so it adds as little as it can. |
 | Subject unclaimed | Send replaced by the join-link line; server action refuses as well (`code: "subject_unclaimed"`). |
 | Subject archived or merged | Folder stays readable for staff, flagged; the player keeps access through `my_player_ids()` only while their claim holds. Merge (`merged_into_id`) re-pointing is left to the plan stage to check against the merge function. |
 | Add past 100 / stale reorder / RLS refusal | RPC refuses; the client rolls back its optimistic state and shows the refusal sentence. |
@@ -221,7 +259,9 @@ Points are recreated by two paths:
   non-staff member cannot write. Skips on the production project like the
   notes spec — the plan stage decides whether a branch project is available.
 - **Pure specs**: `reel-sequence.ts` (ordering, skipping unavailable items,
-  match boundaries, the last item), `point-folders-logic.ts` (name/description
+  match boundaries, the last item, which point the standby element preloads —
+  the next playable one, never more than one ahead, re-picked after a jump or
+  a reorder), `point-folders-logic.ts` (name/description
   normalisation, reorder diff), the label-publish re-link of folder items.
 - **Component specs** (offline): film point card shows Add to folder for staff
   only and never read-only; Saved-only strip action count; folders table
@@ -244,8 +284,10 @@ Points are recreated by two paths:
    player profile (staff) plus the player's home (player)? The design assumes
    the rail item; it is a chrome change and wants a mockup first.
 4. **Cap of 100 points** per folder — right order of magnitude?
-5. **Mockups** — the add-to-folder menu, the folder page and the reel at phone
-   width have no canvas yet. Worth one before stage 03.
+5. **Mockups** — drawn on the "Saved-point folders" design canvas
+   (https://claude.ai/artifact/FPen29LZvTVrUJyeig1gAb). The phone boards
+   assume the folder pages are exempted from `MobileGate` the way Ask is; the
+   Video tab stays gated below 768px, so points cannot be picked on a phone.
 
 Observed in passing, outside this feature (not acted on):
 
@@ -271,6 +313,8 @@ Observed in passing, outside this feature (not acted on):
   `src/lib/data/match-share-server.ts`, `src/lib/data/match-share-format.ts`
   (`sharedVideoAllowed`).
 - `src/lib/match-video/point-set.ts`, `src/lib/match-video/expiry.ts`.
+- `workers/playback/run.sh` (faststart + 2 s forced keyframes on playback
+  copies), `src/lib/services/video-storage/delete-queue.ts` (R2 playback copies).
 - `src/lib/services/labels/apply-session.ts` (bookmark backup / re-link),
   `src/app/api/splitstep/jobs/[jobId]/rederive/handler.ts` (header).
 - `src/app/dashboard/messages/page.tsx` (ruled out as a send channel — it is
