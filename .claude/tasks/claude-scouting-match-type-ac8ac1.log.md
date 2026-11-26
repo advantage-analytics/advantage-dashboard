@@ -124,3 +124,15 @@ is the runner's. Newest entries at the bottom.
 2. PR #839 sets different tracks (`minmax(150px,1fr) minmax(120px,160px) 124px 130px 92px 190px`, 886px floor, Faced by closes with the drawer); whichever lands second rebases.
 3. The personal Opponents table still uses the long Plays wording and the old Last match cell; decide whether it follows.
 4. `OpponentLastMatchCell` / `LastMatchPending` are now used only by the personal table.
+
+## T22 · F1 · Adopt shared profile header D on the roster profile — blocked
+
+**gate:** completion VERDICT: pass · mechanical GATE FAIL (test stage: `tests/design-drift.spec.ts` "design drift matches its seeded counts"; lint and typecheck passed)
+**reason:** The design-drift gate's "lower-case middot segment" count rose from 2 to 3: `src/components/dashboard/team/player-identity.tsx:148` renders `" · as of {asOf}"`. The fix is sentence case after the middot ("· As of …"), a one-word change, but per the run rules a failed task is not reworked in the run. Everything else met the criteria (header D: crest badge, abbrev · conference with tooltip, Record/Lineup/Plays, scouted-only date; 135 profile specs passed).
+**stash:** 5d8ed8b730aa4516097d77ab9a1aafc27dccbabb (`git stash apply 5d8ed8b730aa4516097d77ab9a1aafc27dccbabb`, then capitalise "As of" at `player-identity.tsx:148`)
+**follow-ups:**
+
+1. Class year no longer shows on the roster profile (header D has none); Record and Plays now render a dash when empty — confirm with the author.
+2. The roster header's player switcher says "Singles N" while the rail says "#N singles"; align.
+3. `profile.classYear` is now unused on the profile.
+4. Take the 12a/12b before/after screenshots for the PR.

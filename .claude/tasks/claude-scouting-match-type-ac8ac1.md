@@ -303,7 +303,7 @@ ready).
 
 ## T22 · F1 · Adopt shared profile header D on the roster profile
 
-- **status:** todo
+- **status:** blocked
 - **model:** opus
 - **files:** `src/components/dashboard/team/player-profile/profile-rail.tsx`, `src/components/dashboard/team/player-identity.tsx`, `tests/profile-rail.spec.ts`
 - **routes:** `/dashboard/team/roster/[playerId]`, `/dashboard/team/roster`
