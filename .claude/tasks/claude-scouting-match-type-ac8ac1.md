@@ -346,7 +346,7 @@ ready).
 
 ## T25 · G1 · Mark scouting on the match page
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T8
 - **files:** `src/components/dashboard/matches/match-detail/statistics-view.tsx`, `report-title-row.tsx`, `use-match-sides.ts` (all guesses for "the match report header"), a new `tests/match-report-scouting.spec.ts` (guess)

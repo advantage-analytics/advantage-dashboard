@@ -299,6 +299,7 @@ export function transformDbMatchToMatch(
     date: formatMatchDayLong(row.date),
     matchType: row.match_type ?? "Match",
     isPractice: isPracticeMatch(row.match_type),
+    isScouting: isScoutingMatch(row),
     courtType: row.court_type ?? undefined,
     verification,
     // Set by `loadMatchDetail` from `match_label_states`; false for every

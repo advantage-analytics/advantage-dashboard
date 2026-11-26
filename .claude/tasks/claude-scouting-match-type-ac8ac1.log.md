@@ -149,3 +149,13 @@ is the runner's. Newest entries at the bottom.
 4. Matches are scoped to the active team workspace; decide whether multi-program staff see film across workspaces.
 5. No insight, Ask or ⋯ actions (each needs a roster id); rail Matches/Opponents are plain counts; Net game shows "Passed or lobbed" (the lob read is service-role).
 6. Eyes-on against frame 2d once a scouting match exists.
+
+## T25 · G1 · Mark scouting on the match page — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass · widget-states check recorded (title row only; no loading/empty changes)
+**changed:** `Match` gains optional `isScouting` (set in `transformDbMatchToMatch`); `MatchReportTitle` (`report-title-row.tsx`) puts the shared `ScoutingBadge` beside the heading for a scouting match and renders the bare `<h1>` otherwise. Side labels already read names (`viewerIsYou` false since T8) and `page.tsx` already picks the observer summary via `insightSummaryFor`; the new `tests/match-report-scouting.spec.ts` (9) pins the badge, its absence on a normal match, no "You", and the observer voice. 67 related specs passed.
+**follow-ups:**
+
+1. The badge is on the shared title, so it shows on Statistics, Visualizations and Video; restrict to Statistics with a `state.view` check if wanted.
+2. The share link and admin loaders don't read the scouting flag, so neither shows the badge; decide for share links.
+3. "Save as view" still suggests names like "You serving" on a scouting report.
