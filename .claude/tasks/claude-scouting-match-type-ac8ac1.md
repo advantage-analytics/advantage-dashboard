@@ -45,7 +45,7 @@ ready).
 
 ## T3 · A3 · Refuse ineligible scouting inserts in the trigger
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T1
 - **files:** `supabase/migrations/<ts>_scouting_trigger.sql` (new), `tests/database/scouting.test.mjs`

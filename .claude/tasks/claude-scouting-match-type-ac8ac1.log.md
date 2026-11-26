@@ -27,3 +27,14 @@ is the runner's. Newest entries at the bottom.
 5. At A5, `EXPLAIN ANALYZE` the policy on the branch (`can_read_match` isn't inlined).
 6. Diff the transcribed Ask function bodies against live `pg_get_functiondef` at /pr-check (the fixture stubs them).
 7. The staff role list ('owner','coach','staff') is repeated by hand in three functions; consider one helper.
+
+## T3 · A3 · Refuse ineligible scouting inserts in the trigger — done
+
+**gate:** mechanical GATE FAIL on the first run (test stage only; lint and typecheck passed), then a full `npm test` re-run passed 11015/0 — a transient flake on a diff that touches only SQL and the PGlite test, which `npm test` does not run; counted as passed per the recorded gate-flake rule · completion VERDICT: pass
+**changed:** New migration `20261125200000_scouting_trigger.sql`: `scouting_upload_refusal(p_program_id, p_uploader)` (signed out → personal "Scouting is for team workspaces for now." → workspace → approval → player refused → upload-policy ladder; service_role only); `matches_block_client_regraft` calls it on INSERT when `new.scouting`, refuses any UPDATE that changes `scouting`, and the trigger's column list gains `scouting` (body otherwise byte-equal to live); `stamp_match_training_exclusion()` gains `or new.scouting`. `scouting.test.mjs` +9 cases; test:database 94/94.
+**follow-ups:**
+
+1. T7 must copy the SQL sentences verbatim, including the trailing period on "Scouting is for team workspaces for now." and the new player sentence "Scouting film is uploaded by a team's owner, coaches and staff, so it can't be recorded from a player account."
+2. Re-diff the rewritten `matches_block_client_regraft` body against live right before T5 applies it.
+3. Steps 1–3 sentences now live in two functions; the PGlite fixture pins them equal against a copy of the live body that must be refreshed if live changes.
+4. Service-role writes skip the insert rule and the flip refusal, as for the rest of this trigger.

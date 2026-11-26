@@ -6,6 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 const migrations = [
   "20261125180000_scouting_matches.sql",
   "20261125190000_scouting_access.sql",
+  "20261125200000_scouting_trigger.sql",
 ];
 
 const program = "00000000-0000-4000-8000-000000000001";
@@ -27,6 +28,13 @@ const entry = "00000000-0000-4000-8000-000000000007";
 // and `ask.viewer()` read a plain session setting (live they read the JWT and a
 // signed setting), and `ask.my_matches()` starts as an empty function of the
 // live signature, since the migration replaces its whole body.
+//
+// For the trigger migration: the two `matches` triggers it touches, by their
+// live definitions, and the functions they call. `upload_eligibility_refusal()`
+// is the live body byte for byte, because the scouting rule is held to its
+// sentences. `matches_block_client_regraft()` starts as a pass-through for the
+// same reason `ask.my_matches()` does. `users` is the three columns
+// `training_excluded_for()` reads.
 async function fixture() {
   const db = new PGlite();
   await db.exec(`
@@ -36,7 +44,15 @@ async function fixture() {
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to authenticated, service_role;
 
-    create table programs(id uuid primary key);
+    create table programs(
+      id uuid primary key,
+      school_name text not null,
+      status text not null default 'unclaimed' check (status in ('unclaimed', 'claim_pending', 'active', 'suspended')),
+      upload_policy text not null default 'everyone' check (upload_policy in ('owner', 'owner_coaches', 'staff', 'everyone')),
+      events_policy text,
+      org_type text
+    );
+    create table users(id uuid primary key, role text, guardian_consent_at timestamptz, dob date);
     create table program_players(
       id uuid primary key,
       program_id uuid not null references programs(id),
@@ -48,9 +64,10 @@ async function fixture() {
       program_id uuid not null references programs(id),
       user_id uuid not null,
       role text not null check (role in ('owner', 'coach', 'staff', 'player')),
+      upload_enabled boolean not null default true,
       primary key (program_id, user_id)
     );
-    create table program_event_entries(id uuid primary key);
+    create table program_event_entries(id uuid primary key, program_id uuid, event_id uuid);
     create table matches(
       id uuid primary key default gen_random_uuid(),
       player1_name text not null,
@@ -60,6 +77,9 @@ async function fixture() {
       player2_id uuid,
       created_by uuid,
       match_type text,
+      source_provider text,
+      analysis_method text,
+      round text,
       program_id uuid references programs(id) on delete set null,
       event_entry_id uuid references program_event_entries(id) on delete set null,
       opponent_player_id uuid references program_players(id) on delete set null,
@@ -100,6 +120,193 @@ async function fixture() {
             select pm.program_id from public.program_members pm
              where pm.user_id = (select auth.uid()));
     $$;
+
+    create function public.user_program_ids() returns setof uuid language sql stable security definer set search_path = '' as $$
+      select pm.program_id from public.program_members pm
+       where pm.user_id = (select auth.uid());
+    $$;
+    create function public.can_manage_program_schedule(p_program_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+      select coalesce((
+        select case p.events_policy
+                 when 'owner'         then m.role = 'owner'
+                 when 'owner_coaches' then m.role in ('owner', 'coach')
+                 else                      m.role in ('owner', 'coach', 'staff')
+               end
+          from public.program_members m
+          join public.programs p on p.id = m.program_id
+         where m.program_id = p_program_id
+           and m.user_id = (select auth.uid())
+      ), false);
+    $$;
+    create function public.match_is_upload_shaped(p_source_provider text, p_analysis_method text) returns boolean language sql immutable set search_path = '' as $$
+      select p_source_provider is not null
+          or p_analysis_method is distinct from 'manual';
+    $$;
+    create function public.training_excluded_for(p_program_id uuid, p_created_by uuid, p_player1_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+      select
+        exists (
+          select 1 from public.programs p
+           where p.id = p_program_id
+             and p.org_type in ('high_school', 'academy')
+        )
+        or exists (
+          select 1 from public.users u
+           where u.id in (
+               p_created_by,
+               p_player1_id,
+               (select pp.claimed_by_user_id
+                  from public.program_players pp
+                 where pp.id = p_player1_id)
+             )
+             and (
+               u.role = 'parent'
+               or u.guardian_consent_at is not null
+               or u.dob > (current_date - interval '18 years')
+             )
+        );
+    $$;
+    create function public.upload_eligibility_refusal(p_program_id uuid, p_player1_id uuid, p_created_by uuid, p_uploader uuid)
+      returns text language plpgsql stable security definer set search_path = '' as $function$
+declare
+  v_program record;
+  v_member  record;
+  v_name    text;
+  v_policy  text;
+  v_may     boolean;
+begin
+  if p_uploader is null then
+    return 'Sign in to record a match.';
+  end if;
+
+  -- 1 · WORKSPACE, personal. The uploader is the athlete, by definition
+  --     (\`upload-eligibility.ts\`, question 5): the row is the uploader's own,
+  --     and if it names an athlete it names them. There is no claim, policy or
+  --     roster to ask about.
+  if p_program_id is null then
+    if p_created_by is distinct from p_uploader then
+      return 'A personal match can only be uploaded by the account that recorded it.';
+    end if;
+    if p_player1_id is not null and p_player1_id <> p_uploader then
+      return 'A personal match is recorded against your own account.';
+    end if;
+    return null;
+  end if;
+
+  -- 1 · WORKSPACE, team. Not a member = no workspace, the same sentence
+  --     \`billingWorkspaceFor()\` returning undefined produces on the page.
+  select p.status, p.upload_policy, p.school_name
+    into v_program
+    from public.programs p
+   where p.id = p_program_id;
+  if not found then
+    return 'You do not have access to the workspace this match belongs to.';
+  end if;
+  v_name := v_program.school_name;
+
+  select pm.role, pm.upload_enabled
+    into v_member
+    from public.program_members pm
+   where pm.program_id = p_program_id
+     and pm.user_id = p_uploader;
+  if not found then
+    return 'You do not have access to the workspace this match belongs to.';
+  end if;
+
+  -- 2 · APPROVAL. Only \`active\` records. \`claim_pending\` is the notice the
+  --     wizard shows (PENDING_APPROVAL_NOTICE, one spelling); the other two
+  --     are a different sentence, as on the page.
+  if v_program.status = 'claim_pending' then
+    return 'Your team is awaiting approval. You can upload matches once your claim has been approved.';
+  elsif v_program.status = 'suspended' then
+    return v_name || ' is suspended, so matches can''t be recorded for it until that''s resolved.';
+  elsif v_program.status <> 'active' then
+    return v_name || ' isn''t an active program, so matches can''t be recorded for it.';
+  end if;
+
+  -- 3 · ROLE — \`canUploadForProgram()\`, verbatim: the ladder, then a player's
+  --     own switch under \`everyone\`. Staff never reach the switch.
+  v_may := case v_program.upload_policy
+    when 'owner'         then v_member.role = 'owner'
+    when 'owner_coaches' then v_member.role in ('owner', 'coach')
+    when 'staff'         then v_member.role in ('owner', 'coach', 'staff')
+    else                      v_member.role in ('owner', 'coach', 'staff')
+                              or (v_member.role = 'player' and v_member.upload_enabled)
+  end;
+  if not coalesce(v_may, false) then
+    v_policy := case v_program.upload_policy
+      when 'owner'         then 'owner only'
+      when 'owner_coaches' then 'owner and coaches'
+      when 'staff'         then 'all staff'
+      else                      'everyone on the team'
+    end;
+    if v_member.role in ('owner', 'coach', 'staff') then
+      return v_name || ' limits uploads to ' || v_policy
+        || ', so a match can''t be recorded from your account. The owner can widen it in Team settings.';
+    elsif v_program.upload_policy <> 'everyone' then
+      return v_name || ' limits uploads to ' || v_policy
+        || ', so a match can''t be recorded from your account. A coach can record it, or the program can open uploads to players in Team settings.';
+    else
+      return 'Uploading for ' || v_name
+        || ' isn''t switched on for your account. A coach can turn on "Can send video" on your roster row.';
+    end if;
+  end if;
+
+  -- 4 · LINE is the regraft trigger's own rule (staff-only event_entry_id)
+  --     and is not repeated here.
+
+  -- 5 · ATHLETE. Null is allowed (see the header). Otherwise a live profile on
+  --     this roster, or a login that is a player here or holds a live profile
+  --     here. A login that is only staff satisfies none of these.
+  if p_player1_id is null then
+    return null;
+  end if;
+
+  if exists (
+       select 1 from public.program_players pp
+        where pp.id = p_player1_id
+          and pp.program_id = p_program_id
+          and pp.merged_into_id is null
+          and pp.archived_at is null
+     )
+     or exists (
+       select 1 from public.program_members pm
+        where pm.user_id = p_player1_id
+          and pm.program_id = p_program_id
+          and pm.role = 'player'
+     )
+     or exists (
+       select 1 from public.program_players pp
+        where pp.claimed_by_user_id = p_player1_id
+          and pp.program_id = p_program_id
+          and pp.merged_into_id is null
+          and pp.archived_at is null
+     ) then
+    return null;
+  end if;
+
+  return 'That player isn''t on ' || v_name
+    || '''s roster, so the match can''t be recorded for them.';
+end;
+$function$;
+    create function public.matches_block_client_regraft() returns trigger language plpgsql security definer set search_path = ''
+      as $$ begin return new; end; $$;
+    create function public.stamp_match_training_exclusion() returns trigger language plpgsql security definer set search_path = '' as $$
+    begin
+      new.exclude_from_training :=
+        coalesce(new.exclude_from_training, false)
+        or (tg_op = 'UPDATE' and old.exclude_from_training)
+        or public.training_excluded_for(
+          new.program_id, new.created_by, new.player1_id
+        );
+      return new;
+    end;
+    $$;
+    create trigger matches_block_client_regraft
+      before insert or update of program_id, event_entry_id, player1_id, player2_id, source_provider, analysis_method, round
+      on public.matches for each row execute function matches_block_client_regraft();
+    create trigger matches_training_exclusion
+      before insert or update on public.matches
+      for each row execute function stamp_match_training_exclusion();
 
     alter table matches enable row level security;
     create policy "Users can read matches they created or played in" on matches for select to authenticated
@@ -157,7 +364,7 @@ async function fixture() {
       as $$ select null::uuid, null::boolean where false $$;
     revoke all on function ask.viewer(), ask.viewer_is_member(uuid), ask.viewer_player_ids() from public;
 
-    insert into programs values ('${program}'), ('${rival}');
+    insert into programs(id, school_name, status) values ('${program}', 'Home University', 'active'), ('${rival}', 'Rival College', 'active');
     insert into program_players(id, program_id) values ('${rosterPlayer}', '${program}'), ('${scoutedPlayer}', '${rival}'), ('${scoutedOpponent}', '${rival}');
     insert into program_event_entries values ('${entry}');
     -- A row from before the migration: it has to pass the new check untouched.
@@ -777,4 +984,315 @@ test("the access functions are open to the roles that had them, and not to anon"
     );
     assert.deepEqual(fn[0].proconfig, ['search_path=""']);
     assert.equal(fn[0].prosecdef, false);
+  }));
+
+// ── Who may create one (20261125200000_scouting_trigger) ───────────────────
+
+const HOME = "Home University";
+const sentence = {
+  signIn: "Sign in to record a match.",
+  personal: "Scouting is for team workspaces for now.",
+  noWorkspace: "You do not have access to the workspace this match belongs to.",
+  pending:
+    "Your team is awaiting approval. You can upload matches once your claim has been approved.",
+  suspended: `${HOME} is suspended, so matches can't be recorded for it until that's resolved.`,
+  inactive: `${HOME} isn't an active program, so matches can't be recorded for it.`,
+  player:
+    "Scouting film is uploaded by a team's owner, coaches and staff, so it can't be recorded from a player account.",
+  ownerOnly: `${HOME} limits uploads to owner only, so a match can't be recorded from your account. The owner can widen it in Team settings.`,
+  ownerCoaches: `${HOME} limits uploads to owner and coaches, so a match can't be recorded from your account. The owner can widen it in Team settings.`,
+  flip: "whether a match is scouting film is set when it is created",
+};
+
+// Runs as a browser client does. `as()` sets the login only; the regraft
+// trigger tells a client from the service role by the `role` claim, so this
+// sets that too. The claims go back to an empty object, not an empty string:
+// the trigger casts the setting to jsonb.
+async function asClient(db, uid, run) {
+  await db.exec(
+    `select set_config('request.jwt.claims', '{"role":"authenticated"}', false);`,
+  );
+  try {
+    return await as(db, uid, run);
+  } finally {
+    await db.exec("select set_config('request.jwt.claims', '{}', false);");
+  }
+}
+
+const refusedWith = (promise, message) =>
+  assert.rejects(promise, (error) => {
+    assert.equal(error.message, message);
+    assert.equal(error.code, "42501");
+    return true;
+  });
+
+// A hand-recorded scouting row unless `columns` says otherwise, so the upload
+// rule has no say and any refusal is the scouting rule's.
+const scout = (db, uid, columns = {}) =>
+  asClient(db, uid, () =>
+    insert(db, {
+      scouting: true,
+      program_id: program,
+      created_by: uid,
+      analysis_method: "manual",
+      ...columns,
+    }),
+  );
+
+const refusal = async (db, programId, uploader) =>
+  (
+    await db.query("select public.scouting_upload_refusal($1, $2) as refusal", [
+      programId,
+      uploader,
+    ])
+  ).rows[0].refusal;
+
+// What the ordinary upload rule says to the same uploader about a match with
+// no athlete: steps 1–3 are meant to be the same sentences.
+const uploadRefusal = async (db, uploader) =>
+  (
+    await db.query(
+      "select public.upload_eligibility_refusal($1, null, $2, $2) as refusal",
+      [program, uploader],
+    )
+  ).rows[0].refusal;
+
+const setPolicy = (db, policy) =>
+  db.query("update programs set upload_policy = $1 where id = $2", [
+    policy,
+    program,
+  ]);
+
+test("owner, coach and staff create a scouting match, and it is stamped exclude_from_training", () =>
+  withAccessDb(async (db) => {
+    for (const uid of [owner, coach, staff]) {
+      const { rows: made } = await scout(db, uid, {
+        scouted_player1_id: scoutedPlayer,
+        player1_program_id: rival,
+      });
+      assert.equal(made[0].scouting, true, `insert as ${uid}`);
+      assert.equal(made[0].exclude_from_training, true, `stamp as ${uid}`);
+      assert.equal(await refusal(db, program, uid), null);
+    }
+  }));
+
+test("a player's scouting insert is refused, even where players may upload their own matches", () =>
+  withAccessDb(async (db) => {
+    // `everyone` with the player's own switch on: the widest the ladder goes.
+    const { rows: policy } = await db.query(
+      `select p.upload_policy, pm.upload_enabled
+         from programs p join program_members pm on pm.program_id = p.id
+        where p.id = $1 and pm.user_id = $2`,
+      [program, player],
+    );
+    assert.deepEqual(policy, [
+      { upload_policy: "everyone", upload_enabled: true },
+    ]);
+    assert.equal(await uploadRefusal(db, player), null);
+
+    await refusedWith(scout(db, player), sentence.player);
+    await refusedWith(
+      scout(db, player, {
+        source_provider: "splitstep",
+        analysis_method: "ai",
+      }),
+      sentence.player,
+    );
+    // Under a narrower policy too: never the ladder's "open uploads to
+    // players", which would not let them scout.
+    for (const narrower of ["owner", "owner_coaches", "staff"]) {
+      await setPolicy(db, narrower);
+      await refusedWith(scout(db, player), sentence.player);
+    }
+    await setPolicy(db, "everyone");
+
+    // The same player still uploads a match of their own.
+    const { rows: own } = await asClient(db, player, () =>
+      insert(db, {
+        program_id: program,
+        created_by: player,
+        player1_id: player,
+        source_provider: "splitstep",
+        analysis_method: "ai",
+      }),
+    );
+    assert.equal(own[0].scouting, false);
+    assert.equal(own[0].exclude_from_training, false);
+  }));
+
+test("an owner-only program refuses a coach's scouting insert, in the upload rule's own sentence", () =>
+  withAccessDb(async (db) => {
+    await setPolicy(db, "owner");
+    for (const uid of [coach, staff]) {
+      await refusedWith(scout(db, uid), sentence.ownerOnly);
+      assert.equal(await uploadRefusal(db, uid), sentence.ownerOnly);
+    }
+    assert.equal((await scout(db, owner)).rows.length, 1);
+
+    await setPolicy(db, "owner_coaches");
+    await refusedWith(scout(db, staff), sentence.ownerCoaches);
+    assert.equal(await uploadRefusal(db, staff), sentence.ownerCoaches);
+    assert.equal((await scout(db, coach)).rows.length, 1);
+
+    await setPolicy(db, "staff");
+    assert.equal((await scout(db, staff)).rows.length, 1);
+  }));
+
+test("personal scouting is refused", () =>
+  withAccessDb(async (db) => {
+    for (const uid of [coach, stranger])
+      await refusedWith(
+        scout(db, uid, { program_id: null }),
+        sentence.personal,
+      );
+    assert.equal(await refusal(db, null, coach), sentence.personal);
+  }));
+
+test("scouting is refused outside the uploader's workspace and before the program is approved", () =>
+  withAccessDb(async (db) => {
+    assert.equal(await refusal(db, program, null), sentence.signIn);
+    assert.equal(await refusal(db, null, null), sentence.signIn);
+    // Not a member, and a program that does not exist: one sentence.
+    assert.equal(await refusal(db, rival, coach), sentence.noWorkspace);
+    assert.equal(await refusal(db, program, stranger), sentence.noWorkspace);
+    assert.equal(
+      await refusal(db, "00000000-0000-4000-8000-0000000000ff", coach),
+      sentence.noWorkspace,
+    );
+    // From a client the regraft trigger's membership rule answers first.
+    await refusedWith(
+      scout(db, coach, { program_id: rival }),
+      "a match can only be filed under a program you belong to",
+    );
+
+    // Approval comes before role: a player hears about the program first.
+    for (const [status, expected] of [
+      ["claim_pending", sentence.pending],
+      ["suspended", sentence.suspended],
+      ["unclaimed", sentence.inactive],
+    ]) {
+      await db.query("update programs set status = $1 where id = $2", [
+        status,
+        program,
+      ]);
+      for (const uid of [owner, coach, player]) {
+        await refusedWith(scout(db, uid), expected);
+        assert.equal(await uploadRefusal(db, uid), expected);
+      }
+    }
+  }));
+
+test("a client cannot flip scouting in either direction", () =>
+  withAccessDb(async (db) => {
+    // Both rows satisfy matches_scouting_shape either way round, so the CHECK
+    // has nothing to refuse: the trigger is what answers.
+    const { rows: film } = await scout(db, coach);
+    const { rows: ordinary } = await asClient(db, coach, () =>
+      insert(db, {
+        program_id: program,
+        created_by: coach,
+        analysis_method: "manual",
+      }),
+    );
+    const flip = (uid, id, to) =>
+      asClient(db, uid, () =>
+        db.query("update matches set scouting = $1 where id = $2", [to, id]),
+      );
+
+    await refusedWith(flip(coach, ordinary[0].id, true), sentence.flip);
+    await refusedWith(flip(coach, film[0].id, false), sentence.flip);
+    // The program's owner may edit the film, and still may not flip it.
+    await refusedWith(flip(owner, film[0].id, false), sentence.flip);
+
+    const { rows: after } = await db.query(
+      "select id, scouting from matches where id in ($1, $2) order by scouting",
+      [ordinary[0].id, film[0].id],
+    );
+    assert.deepEqual(after, [
+      { id: ordinary[0].id, scouting: false },
+      { id: film[0].id, scouting: true },
+    ]);
+
+    // An update that leaves `scouting` alone is not refused.
+    await asClient(db, coach, () =>
+      db.query("update matches set player2_name = 'edited' where id = $1", [
+        film[0].id,
+      ]),
+    );
+  }));
+
+test("the regraft trigger lists scouting among its columns", () =>
+  withAccessDb(async (db) => {
+    const { rows: triggers } = await db.query(
+      `select pg_get_triggerdef(oid) as def from pg_trigger
+        where tgrelid = 'matches'::regclass and tgname = 'matches_block_client_regraft'`,
+    );
+    assert.equal(triggers.length, 1);
+    assert.match(
+      triggers[0].def,
+      /BEFORE INSERT OR UPDATE OF program_id, event_entry_id, player1_id, player2_id, source_provider, analysis_method, round, scouting ON /,
+    );
+  }));
+
+test("every scouting row is stamped exclude_from_training, and the stamp cannot be cleared", () =>
+  withAccessDb(async (db) => {
+    // The service path skips the regraft trigger, not the stamp.
+    const { rows: film } = await insert(db, {
+      scouting: true,
+      program_id: program,
+      exclude_from_training: false,
+    });
+    assert.equal(film[0].exclude_from_training, true);
+    const { rows: personal } = await insert(db, {
+      scouting: true,
+      program_id: null,
+      created_by: coach,
+    });
+    assert.equal(personal[0].exclude_from_training, true);
+
+    const { rows: cleared } = await db.query(
+      "update matches set exclude_from_training = false where id = $1 returning exclude_from_training",
+      [film[0].id],
+    );
+    assert.equal(cleared[0].exclude_from_training, true);
+
+    // The accessFixture's own scouting rows were stamped on the way in.
+    const { rows: seeded } = await db.query(
+      "select bool_and(exclude_from_training) as stamped, count(*)::int as n from matches where scouting",
+    );
+    assert.equal(seeded[0].stamped, true);
+    assert.ok(seeded[0].n >= 4);
+
+    // An ordinary match is left alone.
+    const { rows: ordinary } = await insert(db, {
+      program_id: program,
+      player1_id: rosterPlayer,
+    });
+    assert.equal(ordinary[0].exclude_from_training, false);
+    const { rows: others } = await db.query(
+      "select bool_or(exclude_from_training) as stamped from matches where not scouting",
+    );
+    assert.equal(others[0].stamped, false);
+  }));
+
+test("scouting_upload_refusal is server-only, like the upload rule it follows", () =>
+  withAccessDb(async (db) => {
+    const { rows: grants } = await db.query(
+      `select r, has_function_privilege(r, 'public.scouting_upload_refusal(uuid, uuid)', 'execute') as allowed
+         from unnest(array['anon', 'authenticated', 'service_role']) r order by r`,
+    );
+    assert.deepEqual(grants, [
+      { r: "anon", allowed: false },
+      { r: "authenticated", allowed: false },
+      { r: "service_role", allowed: true },
+    ]);
+    const { rows: fn } = await db.query(
+      `select proconfig, prosecdef, provolatile from pg_proc
+        where oid = 'public.scouting_upload_refusal(uuid, uuid)'::regprocedure`,
+    );
+    assert.deepEqual(fn[0], {
+      proconfig: ['search_path=""'],
+      prosecdef: true,
+      provolatile: "s",
+    });
   }));
