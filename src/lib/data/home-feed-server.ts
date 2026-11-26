@@ -89,7 +89,7 @@ export const getHomeFeed = cache(
     const supabase = await createClient();
 
     const COLUMNS =
-      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, court_type, verified, verified_at, duration, source_provider, player2_id, video_thumbnail_key";
+      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id, video_thumbnail_key";
     const newest = () =>
       supabase
         .from("matches")

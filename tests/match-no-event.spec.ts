@@ -25,6 +25,7 @@ const ROW: DbMatch = {
   score: { player1: [6, 6], player2: [3, 4] },
   result: null,
   match_type: "Singles",
+  scouting: false,
   court_type: "hard",
   verified: false,
   duration: null,

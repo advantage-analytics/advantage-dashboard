@@ -50,6 +50,11 @@ export interface DbMatch extends MatchCrestEmbeds {
   result: string | null;
   match_type: string | null;
   /**
+   * `matches.scouting`: film of two players who are both somebody else's
+   * (`isScoutingMatch`). Neither seat is "ours".
+   */
+  scouting: boolean;
+  /**
    * The opponent's `program_players` id, when the upload named one — a
    * rival's on their own program, or a teammate's on this one
    * (`opponentIsTeammate`). Never a seat: see `program-side.ts`.
@@ -600,7 +605,7 @@ async function resolveVerificationPending(
  * points at `programs` twice, and PostgREST refuses an ambiguous one.
  */
 export const MATCH_DETAIL_COLUMNS =
-  "id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(crest_path), opponent_program:programs!matches_opponent_program_id_fkey(crest_path)";
+  "id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(crest_path), opponent_program:programs!matches_opponent_program_id_fkey(crest_path)";
 
 /**
  * How `loadMatchDetail` orients and scopes one read. The cached export below

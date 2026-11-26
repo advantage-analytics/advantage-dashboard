@@ -83,7 +83,7 @@ ready).
 
 ## T6 · B1 · Add `isScoutingMatch` and `countsTowardRecord`
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1
 - **files:** `src/lib/matches/match-type.ts`, `src/lib/data/types.ts` (guess: match row types), the shared match select lists under `src/lib/data/` (guess), `tests/match-type.spec.ts`

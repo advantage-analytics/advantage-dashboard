@@ -48,3 +48,13 @@ is the runner's. Newest entries at the bottom.
 1. Lineup edits are refused once the player's own program has members (mirrors `contribute_opponent_player`); confirm this product rule with the open "name-only seat" question.
 2. `scouted_player` does not follow `merged_into_id`; check whether the roster-merge function repoints `matches.scouted_player1_id` / `opponent_player_id`.
 3. Lineup updates are last-write-wins (no row lock).
+
+## T6 · B1 · Add `isScoutingMatch` and `countsTowardRecord` — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass · widget-states check recorded (only change to a widget file is a select string; loading/empty/error unchanged)
+**changed:** `match-type.ts` exports `MatchKindRow`, `isScoutingMatch(row)` (`scouting === true`) and `countsTowardRecord(row)` (not practice and not scouting); no new imports. `scouting: boolean` added to both shared `DbMatch` types (`match-detail-server.ts`, `matches-list-types.ts`) and `scouting` added to the three selects that fill them (`MATCH_DETAIL_COLUMNS`, home feed `COLUMNS`, the Matches list page select). Seven `DbMatch` test fixtures gained `scouting: false`. `tests/match-type.spec.ts` 10 passed.
+**follow-ups:**
+
+1. The three selects now read `scouting`: the Matches list, Home feed, match detail and share links fail on any database without T5 applied. PR1 must not deploy ahead of T5.
+2. T9 must add `scouting` to the per-loader row types and selects it touches (`DbPersonalMatch`/`MATCH_COLUMNS`, `TEAM_MATCH_COLUMNS`, arrival `MATCH_COLUMNS`, `DbPlayerMatchRow`, `DbRecentMatch`).
+3. Consider a spec pinning `scouting` into `MATCH_DETAIL_COLUMNS`.

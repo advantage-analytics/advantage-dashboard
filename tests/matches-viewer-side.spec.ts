@@ -38,6 +38,7 @@ function row(overrides: Partial<Row> = {}): Row {
     },
     result: null,
     match_type: "Singles",
+    scouting: false,
     court_type: null,
     verified: null,
     duration: null,

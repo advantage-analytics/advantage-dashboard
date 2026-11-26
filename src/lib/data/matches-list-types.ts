@@ -26,6 +26,8 @@ export interface DbMatch {
   } | null;
   result: string | null;
   match_type: string | null;
+  /** `matches.scouting` (`isScoutingMatch`): neither seat is "ours". */
+  scouting: boolean;
   court_type: string | null;
   verified: boolean | null;
   verified_at?: string | null;
