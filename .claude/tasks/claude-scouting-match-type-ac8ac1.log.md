@@ -92,3 +92,12 @@ is the runner's. Newest entries at the bottom.
 1. The reviewer judged the `lib/schedule/actions.ts` / `lib/wizard/actions.ts` select additions and `DisplayMatch.scouting` not strictly required by criterion 2 (harmless).
 2. `team-roster-server.ts` sets `MemberResult.practice = true` for a scouting row; a `scouting` field would be more honest if a display reads `practice`.
 3. `support-server.ts` has its own `DbRecentMatch`; check whether it counts matches.
+
+## T11 · C2 · Show scouting in the matches list — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass · widget-states check recorded (no loading/empty/Suspense changes)
+**changed:** A scouting row shows an outlined `StatePill` "Scouting" in the Draft slot (Draft wins while it's a draft; the Teammate pill is suppressed so a row carries one pill) and an `EmptyMark` em dash ("Scouting, no result") in place of the result mark. The Won/Lost filter never matches a scouting row, and the Result sort puts scouting rows after every decided row in both directions. The title row reads "· N scouting" when N > 0 (a practice-and-scouting row counts once, as scouting). `DisplayMatch` carries `scouting`; the list page feeds it to the title row. New `tests/matches-scouting-rows.spec.ts`; 99 specs passed.
+**follow-ups:**
+
+1. The Won/Lost filter and the result sort have no spec; extracting them from `matches-page-content.tsx` into helpers would let a spec pin them.
+2. Practice rows also show an em dash but still count in the Won/Lost filter and sort; they could skip the same way.

@@ -149,7 +149,7 @@ ready).
 
 ## T11 · C2 · Show scouting in the matches list
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T6
 - **files:** `src/components/dashboard/matches/matches-page-content.tsx`, `match-card-list.tsx`, `matches-title-row.tsx`, `src/lib/data/matches-page-server.ts`, `src/lib/data/matches-list-types.ts`, `tests/matches-practice-rows.spec.ts` or a new `tests/matches-scouting-rows.spec.ts` (guess)

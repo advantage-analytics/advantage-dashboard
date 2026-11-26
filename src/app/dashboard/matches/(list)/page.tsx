@@ -13,7 +13,7 @@ import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canUploadForProgram } from "@/lib/workspace/types";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import {
   type DbMatch,
   type DisplayMatch,
@@ -225,6 +225,7 @@ async function MatchesResolvedTitle({
     id: m.id,
     status: m.analysis?.status,
     practice: isPracticeMatch(m.matchType),
+    scouting: isScoutingMatch(m),
   }));
   return (
     <MatchesTitleRow

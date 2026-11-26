@@ -22,6 +22,7 @@ import {
   withLiveAnalysis,
 } from "@/hooks/use-live-match-analysis";
 import { compareMatchDays } from "@/lib/data/match-day";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { matchesFilterGroups } from "@/lib/data/match-filters";
 import { normalizedPersonName } from "@/lib/data/person-name";
 import {
@@ -588,6 +589,8 @@ export function MatchesPageContent({
       matchesFilterGroups(match, filters, (m, filter) => {
         switch (filter.key) {
           case "result":
+            // A scouting match has no side of ours: neither won nor lost.
+            if (isScoutingMatch(m)) return false;
             return filter.value === "Won"
               ? m.score.winner === "player1"
               : m.score.winner === "player2";
@@ -653,6 +656,14 @@ export function MatchesPageContent({
   const sorted = useMemo(() => {
     const copy = [...filtered];
     copy.sort((a, b) => {
+      // A scouting match has no result to rank, so the Result sort leaves it
+      // out of the order: after every decided row, in either direction.
+      if (sortField === "result") {
+        const aScout = isScoutingMatch(a);
+        const bScout = isScoutingMatch(b);
+        if (aScout !== bScout) return aScout ? 1 : -1;
+        if (aScout) return compareMatchDays(b.date, a.date);
+      }
       let cmp = 0;
       switch (sortField) {
         case "date":

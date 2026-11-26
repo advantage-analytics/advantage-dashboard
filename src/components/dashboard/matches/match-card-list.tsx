@@ -11,7 +11,7 @@ import {
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { EmptyMark } from "@/components/ui/empty-mark";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ScoreLine } from "@/components/dashboard/score-line";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { PlayerMark } from "@/components/ui/player-mark";
@@ -119,12 +119,15 @@ export function MatchCardList({
   // A practice session records no result: its Result cell is the em dash, its
   // empty Event cell reads "Practice".
   const isPractice = isPracticeMatch(match.matchType);
+  // A scouting match has no "our" seat, so it records no result either.
+  const isScouting = isScoutingMatch(match);
   // Both seats resolve to this roster (`withRosterProfiles`, team scope only):
   // the opponent is a teammate, not a rival. A folded draft's "Draft" pill wins:
   // StatePill allows one pill per row.
   const isTeammate =
     isTeam &&
     !hasDraft &&
+    !isScouting &&
     Boolean(match.player1.profileId) &&
     Boolean(match.player2.profileId);
   const { viewer, active } = useWorkspace();
@@ -133,10 +136,16 @@ export function MatchCardList({
     playerId !== null &&
     (playerId === viewer.id || playerId === active.myPlayerId);
   // Beside the row's primary name — the player on a team table, the opponent
-  // on a personal one — and never truncated (tables.md rule 4).
+  // on a personal one — and never truncated (tables.md rule 4). A scouting
+  // match takes the same slot; while it is still a draft, Draft wins: one pill
+  // per row.
   const draftPill = hasDraft ? (
     <StatePill outline className="shrink-0">
       Draft
+    </StatePill>
+  ) : isScouting ? (
+    <StatePill outline className="shrink-0">
+      Scouting
     </StatePill>
   ) : null;
 
@@ -225,9 +234,12 @@ export function MatchCardList({
       </span>
 
       {/* Result — the outcome glyph, flush left under its heading, ahead of
-          the score it belongs to. A practice session decides nothing, so it
-          draws the draft row's dash instead. */}
-      {isPractice ? (
+          the score it belongs to. A practice session decides nothing, and a
+          scouting match has no side of ours to win or lose, so each draws the
+          draft row's dash instead. */}
+      {isScouting ? (
+        <EmptyMark label="Scouting, no result" />
+      ) : isPractice ? (
         <EmptyMark label="Practice, no result" />
       ) : (
         <ResultMark won={isWin} className="justify-self-start" />

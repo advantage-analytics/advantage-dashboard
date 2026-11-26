@@ -3,6 +3,7 @@ import type { MatchAnalysis } from "@/lib/data/match-analysis";
 import { formatMatchDayLong } from "@/lib/data/match-day";
 import { matchContextCaption, scoreWinner } from "@/lib/data/match-utils";
 import { viewerSide } from "@/lib/data/viewer-side";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import {
   verificationFor,
   type MatchVerification,
@@ -74,6 +75,13 @@ export interface DisplayMatch {
    * no-result mark. Absent on a decided row.
    */
   level?: true;
+  /**
+   * `matches.scouting` (`isScoutingMatch`): film of two players who are both
+   * somebody else's. The list draws the outlined "Scouting" pill and an em
+   * dash for the result, and keeps the row out of the Won/Lost filter and the
+   * result sort. Absent on every other row.
+   */
+  scouting?: true;
   round?: string;
   matchContext?: string;
   duration?: string;
@@ -170,6 +178,7 @@ export function transformDbMatch(
       winner: winner ?? "player2",
     },
     ...(winner === null ? { level: true as const } : {}),
+    ...(isScoutingMatch(row) ? { scouting: true as const } : {}),
   };
 }
 
