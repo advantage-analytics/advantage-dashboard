@@ -374,7 +374,7 @@ ready).
 
 ## T27 · G3 · Document scouting
 
-- **status:** todo
+- **status:** done
 - **model:** sonnet
 - **needs:** T23
 - **files:** `AGENTS.md`, `docs/ui-revamp-guardrails.md`, `MAP.md`

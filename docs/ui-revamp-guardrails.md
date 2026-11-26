@@ -1295,6 +1295,17 @@ selected window, so the answer must describe the window start — the trim step 
 asks it that way. An upload that could not be cut still goes up whole with the
 window as `StartTime`; the vendor's reading of that case remains unconfirmed.
 
+**Scouting uploads (November 2026) have no roster seat.** A scouting match
+(`matches.scouting`) is film of two opponent players, so neither seat is "you"
+and `matches_scouting_shape` keeps `player1_id`, `player2_id` and
+`event_entry_id` null. Seat one is stored in `scouted_player1_id` /
+`player1_program_id` / `player1_school`, seat two in the `opponent_*` columns. The court-end question (#1 above)
+therefore names the two typed names, never "you" or a roster player; its meaning
+is unchanged, so keep it camera-relative at the first frame. The scouting
+court-end step is planned, not yet built. Two items stay open until confirmed:
+the name-only seat when the opponent program manages its own roster, and
+scouting not counting toward setup progress.
+
 ---
 
 ## 5. Open action items — none are UI

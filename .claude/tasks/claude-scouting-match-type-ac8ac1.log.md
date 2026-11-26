@@ -166,3 +166,7 @@ is the runner's. Newest entries at the bottom.
   1. The usage ledger has one row per member (the `program_usage_by_member` RPC), not one per upload. The pill needed a split "Scouting" row per member, which is a layout change the artifact doesn't show (AGENTS.md: layout is the user's call).
   2. Labelling other members' uploads needs a service-role read of `processing_usage`/`processing_jobs`/`matches.scouting`, because coach RLS can't see them. Options: approve the service-role read, or add a SECURITY DEFINER RPC (a migration).
 - **stashed work:** `withScoutingShare()` in `usage-server.ts`, `ledgerRows()` in `usage-format.ts`, a `StatePill` in `program-usage-card.tsx`, opt-in `{ withScouting: true }` on Settings › Usage, specs (14 passed locally).
+
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:** AGENTS.md (Data flow: scouting paragraph), docs/ui-revamp-guardrails.md (§4 scouting uploads). MAP.md was already current, with `/dashboard/opponents/[playerId]` at line 73.
+- **follow-ups:** the two open items are recorded as open in both docs. The wizard's court-end step is described as planned (T14–T17).

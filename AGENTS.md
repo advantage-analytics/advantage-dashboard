@@ -112,6 +112,19 @@ different day on the server than in the browser. `shortDate()` and `formatShortD
 are for real moments (`created_at`, a job's `updated_at`).
 `tests/match-day-readers.spec.ts` fails the build when a match-date reader goes back.
 
+**A scouting match (`matches.scouting`) seats no roster player.** Staff upload film
+of two opponent players, so `player1_id`, `player2_id` and `event_entry_id` are null
+(`matches_scouting_shape`). Seat one lives in `scouted_player1_id` /
+`player1_program_id` / `player1_school`, seat two in the existing `opponent_*` columns.
+`can_read_match()` is the single access rule: scouting rows are readable only by the
+program's owner, coach and staff (a personal scouting row by its creator alone). The
+`matches` SELECT policy and `visible_match_ids()` call it; `ask.my_matches()` and
+`ask.my_match_ids()` repeat its scouting branch by hand, so change all four together. It is counted nowhere a
+record is counted: gate on `countsTowardRecord()` / `isScoutingMatch()`
+(`src/lib/matches/match-type.ts`). The profile is `/dashboard/opponents/[playerId]`.
+Still open: the name-only seat when the opponent program manages its own roster, and
+scouting not counting toward setup progress.
+
 Edge functions in `supabase/functions/`: `process-match` (parses uploaded .xlsx
 asynchronously — upload returns immediately) and `generate-insights`.
 
