@@ -19,7 +19,7 @@ ready).
 
 ## T1 · A1 · Add scouting columns and shape CHECK
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **files:** `supabase/migrations/<ts>_scouting_matches.sql` (new), `tests/database/scouting.test.mjs` (new), `tests/database/fixtures/` (guess: minimal dependency tables for the harness)
 - **done when:**
