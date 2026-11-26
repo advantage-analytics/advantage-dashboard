@@ -360,7 +360,7 @@ ready).
 
 ## T26 · G2 · Label scouting uploads in Settings › Usage
 
-- **status:** todo
+- **status:** blocked
 - **model:** opus
 - **needs:** T6
 - **files:** `src/lib/data/usage-server.ts`, `src/lib/data/usage-format.ts`, `src/components/dashboard/settings/program-usage-card.tsx`, `tests/program-usage-card.spec.ts`, `tests/usage-format.spec.ts`

@@ -159,3 +159,10 @@ is the runner's. Newest entries at the bottom.
 1. The badge is on the shared title, so it shows on Statistics, Visualizations and Video; restrict to Statistics with a `state.view` check if wanted.
 2. The share link and admin loaders don't read the scouting flag, so neither shows the badge; decide for share links.
 3. "Save as view" still suggests names like "You serving" on a scouting report.
+
+- **gate:** not run. The subagent returned two decisions that are the user's call, so the work was stashed before the gate.
+- **stash:** fc4d664f010ea34aafb91f47ceb313453bcd506f ("blocked: T26")
+- **reason:**
+  1. The usage ledger has one row per member (the `program_usage_by_member` RPC), not one per upload. The pill needed a split "Scouting" row per member, which is a layout change the artifact doesn't show (AGENTS.md: layout is the user's call).
+  2. Labelling other members' uploads needs a service-role read of `processing_usage`/`processing_jobs`/`matches.scouting`, because coach RLS can't see them. Options: approve the service-role read, or add a SECURITY DEFINER RPC (a migration).
+- **stashed work:** `withScoutingShare()` in `usage-server.ts`, `ledgerRows()` in `usage-format.ts`, a `StatePill` in `program-usage-card.tsx`, opt-in `{ withScouting: true }` on Settings › Usage, specs (14 passed locally).
