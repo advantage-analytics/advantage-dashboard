@@ -122,16 +122,16 @@ ready).
 
 ## T9 · C1a · Swap `isPracticeMatch` for `countsTowardRecord` at the inventory
 
-- **status:** blocked
+- **status:** done
 - **model:** sonnet
 - **needs:** T6
 - **files:** `src/lib/data/opponents-load.ts`, `opponents-server.ts`, `player-profile-server.ts`, `player-season-server.ts`, `team-roster-server.ts`, `team-home-server.ts`, `home-feed-server.ts`, `home-recent-data.ts`, `home-serve-data.ts`, `match-stats-server.ts`, `performance-server.ts`, `personal-kpis-server.ts`, plus `tests/practice-excluded-from-record.spec.ts`, `tests/practice-excluded-from-team.spec.ts`, `tests/opponents-practice-excluded.spec.ts`
 - **done when:**
-  - [ ] Each call site in the plan's C1 inventory (`opponents-load.ts:107`, `opponents-server.ts:221/244`, `player-profile-server.ts:216`, `player-season-server.ts:215`, `team-roster-server.ts:377`, `team-home-server.ts:583/1241/1386`, `home-feed-server.ts:199`, `home-recent-data.ts:142`, `home-serve-data.ts:59`, `match-stats-server.ts:146`, `performance-server.ts:925`, `personal-kpis-server.ts:66`) calls `countsTowardRecord` in place of `isPracticeMatch`
+  - [ ] Each call site in the plan's C1 inventory (`opponents-load.ts:107`, `opponents-server.ts:221/244`, `player-profile-server.ts:216`, `player-season-server.ts:215`, `team-roster-server.ts:377`, `team-home-server.ts:1241/1386`, `home-feed-server.ts:199`, `home-recent-data.ts:142`, `home-serve-data.ts:59`, `match-stats-server.ts:146`, `performance-server.ts:925`, `personal-kpis-server.ts:66`) calls `countsTowardRecord` in place of `isPracticeMatch`
   - [ ] Every row type and select feeding those call sites carries `scouting`
   - [ ] The three practice-exclusion specs each gain a scouting fixture row and assert the reader's output is identical with and without it
   - [ ] No `isPracticeMatch` use outside the inventory is changed
-- **notes:** PR2 (C; must merge before PR3, or the first real scouting upload counts in Team Home and records). Plan step C1, mechanical half. Line numbers are from the plan and may have drifted, so find each site by its `isPracticeMatch` call. `isPracticeMatch` stays where it means "is this a practice session" for display (`event-cell.tsx`, `MatchTypeField.tsx`, `match-detail-server.ts`, `personal-matches-server.ts`, `ask/facts.ts`); leave those alone.
+- **notes:** PR2 (C; must merge before PR3, or the first real scouting upload counts in Team Home and records). Plan step C1, mechanical half. Line numbers are from the plan and may have drifted, so find each site by its `isPracticeMatch` call. `isPracticeMatch` stays where it means "is this a practice session" for display (`event-cell.tsx`, `MatchTypeField.tsx`, `match-detail-server.ts`, `personal-matches-server.ts`, `ask/facts.ts`); leave those alone. `team-home-server.ts:583` (`matchContext`) was dropped from the inventory by author decision 2026-11-26: it is a display caption built only by `teamMatchRow()`, which nothing outside the specs calls, so it stays on `isPracticeMatch`.
 
 ## T10 · C1b · Close the scouting leaks in home, team home and wizard lookups
 

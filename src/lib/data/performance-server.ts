@@ -7,7 +7,7 @@ import { totalErrors } from "@/lib/data/player-profile";
 import { viewerSide } from "./viewer-side";
 import { scoreWinner } from "./match-utils";
 import { matchDay, utcToday } from "./match-day";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 
 /** Did player1 take this match? The shared rule; level sets are not a win. */
 function player1Took(score: NonNullable<DbMatch["score"]>): boolean {
@@ -124,6 +124,7 @@ interface DbMatch {
   player2_name: string | null;
   /** Practice is read here only to be left out — see `buildOverallPerformance`. */
   match_type?: string | null;
+  scouting?: boolean | null;
   score: {
     player1: number[];
     player2: number[];
@@ -922,7 +923,7 @@ export function buildOverallPerformance(
   }
 
   // Competitive rows only from here on.
-  const typedMatches = allMatches.filter((m) => !isPracticeMatch(m.match_type));
+  const typedMatches = allMatches.filter((m) => countsTowardRecord(m));
   if (typedMatches.length === 0) {
     return {
       ...DEFAULT_PERFORMANCE,

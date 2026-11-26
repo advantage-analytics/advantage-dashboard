@@ -52,7 +52,7 @@ import {
   type SeasonVizMatch,
 } from "@/lib/data/player-season-viz";
 import type { SeasonFilters } from "@/components/dashboard/matches/match-detail/shots/viz-url";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import {
   normalizePlayerHand,
   rowHandsBySeat,
@@ -207,7 +207,7 @@ const isDerived = (match: Pick<DbPlayerMatchRow, "source_provider">) =>
  * nobody here.
  *
  * Two more rows that page leaves out, and so does this: a practice session
- * (`isPracticeMatch` — an opponent met only in practice is not an opponent
+ * (`countsTowardRecord` — an opponent met only in practice is not an opponent
  * faced), and any match whose other side is on this program's roster
  * (`PlayerMatchSide.opponentOnRoster`) — a teammate is never an opponent,
  * whatever the match type.
@@ -216,7 +216,7 @@ export function seasonOpponentCount(sides: readonly PlayerMatchSide[]): number {
   const keys = new Set<string>();
   for (const { match, isPlayer1, opponentOnRoster } of sides) {
     if (!isPlayer1) continue;
-    if (opponentOnRoster || isPracticeMatch(match.match_type)) continue;
+    if (opponentOnRoster || !countsTowardRecord(match)) continue;
     const key = personalOpponentKey({
       isUserPlayer1: true,
       player1_name: match.player1_name,

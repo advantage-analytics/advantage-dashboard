@@ -10,7 +10,7 @@ import {
   type MatchScore,
 } from "@/lib/data/match-utils";
 import { programDisplayName, teamLabel } from "@/lib/data/programs-server";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import type {
   ProgramSearchResult,
   ProgramStatus,
@@ -188,6 +188,8 @@ interface OpponentAttributedRow {
    * Required so a read that forgets to select it fails to typecheck.
    */
   match_type: string | null;
+  /** `matches.scouting`: read so a scouting match can be left out (`countsTowardRecord`). */
+  scouting?: boolean | null;
 }
 
 /**
@@ -218,7 +220,7 @@ export function headToHeadRows<T extends OpponentAttributedRow>(
     roster.map((p) => normalizedPersonName(p.name)).filter(Boolean),
   );
   return rows.filter((m) => {
-    if (isPracticeMatch(m.match_type)) return false;
+    if (!countsTowardRecord(m)) return false;
     if (m.opponent_player_id) return rosterIds.has(m.opponent_player_id);
     const typed = normalizedPersonName(m.player2_name);
     return typed !== "" && rosterNames.has(typed);
@@ -241,7 +243,7 @@ export function opponentPlayerMatches<T extends OpponentAttributedRow>(
   const wanted = normalizedPersonName(playerName);
   return rows.filter(
     (m) =>
-      !isPracticeMatch(m.match_type) &&
+      countsTowardRecord(m) &&
       (m.opponent_player_id === playerId ||
         (m.opponent_player_id === null &&
           wanted !== "" &&
@@ -456,7 +458,9 @@ export const getOpponentDetail = cache(async function getOpponentDetail(
       }),
       supabase
         .from("matches")
-        .select("id, player2_name, score, date, opponent_player_id, match_type")
+        .select(
+          "id, player2_name, score, date, opponent_player_id, match_type, scouting",
+        )
         .eq("program_id", programId)
         .order("date", { ascending: false, nullsFirst: false }),
     ]);
@@ -544,6 +548,7 @@ export const getOpponentDetail = cache(async function getOpponentDetail(
       date: string;
       opponent_player_id: string | null;
       match_type: string | null;
+      scouting?: boolean | null;
     }[],
     roster,
   ).map((m) => ({
@@ -637,7 +642,7 @@ export const getOpponentPlayerProfile = cache(
     const { data: matchRows } = await supabase
       .from("matches")
       .select(
-        "id, opponent_player_id, player2_name, date, opponent_hand, opponent_backhand, match_type",
+        "id, opponent_player_id, player2_name, date, opponent_hand, opponent_backhand, match_type, scouting",
       )
       .eq("program_id", programId)
       .order("date", { ascending: false, nullsFirst: false });
@@ -651,6 +656,7 @@ export const getOpponentPlayerProfile = cache(
         opponent_hand: string | null;
         opponent_backhand: string | null;
         match_type: string | null;
+        scouting?: boolean | null;
       }[],
       playerId,
       name,

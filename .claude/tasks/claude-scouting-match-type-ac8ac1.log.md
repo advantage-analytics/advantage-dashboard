@@ -182,3 +182,13 @@ is the runner's. Newest entries at the bottom.
   - **T13** must also touch `sql-guard.ts`, `focus.ts` and `tests/ask-sql-guard.spec.ts` to move scouting_stats into `ASK_VIEWS`. Once it's queryable, the `matches.scouting` comment can name the view again.
   - **Personal-scope leak (latent):** a programless scouting row would read as side 'me' in `match_stats`/`points`/`shots`/`point_plays`. T3's trigger refuses personal scouting today; it needs a guard before personal scouting ships.
 - **migration not applied** (like T5).
+
+- **re-run (author decision 2026-11-26):** `team-home-server.ts:583` (`matchContext`) was dropped from the inventory: it's a caption built only by `teamMatchRow()`, which nothing outside the specs calls. Resumed from stash 3a222d3f.
+- **fix during the re-run:** the stash auto-merge added a duplicate `scouting` field to `matches-list-types.ts` (T11 already had it). I reverted that file to HEAD.
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - 13 inventory sites now use `countsTowardRecord`.
+  - Selects and row types now carry `scouting`, including the ask-server/arrival/personal-matches, schedule and wizard selects that feed `headToHeadRows`.
+  - `MatchKindRow.match_type` is now optional.
+  - The 3 practice-exclusion specs gained scouting fixtures.
+- **follow-ups:** the `teamMatchRow` comment "A practice session is listed, never marked" now also applies to scouting.

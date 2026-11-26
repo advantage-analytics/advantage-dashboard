@@ -16,7 +16,7 @@ import {
   transformDbMatch,
 } from "@/lib/data/matches-list-types";
 import { isAnalysisReady, isInFlight } from "@/lib/data/match-analysis";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 
 /**
@@ -196,7 +196,13 @@ function summarize(
 ): Pick<HomeFeed, "analyzing" | "analyzed" | "lastFive" | "matchCount"> {
   // A level score is neither a win nor a loss, so it is not in the record.
   const decided = matches
-    .filter((match) => !isPracticeMatch(match.matchType) && !match.level)
+    .filter(
+      (match) =>
+        countsTowardRecord({
+          match_type: match.matchType,
+          scouting: match.scouting,
+        }) && !match.level,
+    )
     .slice(0, 5);
   const wins = decided.filter((m) => m.score.winner === "player1").length;
   return {

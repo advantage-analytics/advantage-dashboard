@@ -28,7 +28,7 @@ export function isPracticeMatch(value: string | null | undefined): boolean {
  * not scouting rather than failing to type-check.
  */
 export interface MatchKindRow {
-  match_type: string | null | undefined;
+  match_type?: string | null;
   scouting?: boolean | null;
 }
 

@@ -14,7 +14,7 @@ import { ROSTER_DRAWER_MEASURES } from "@/lib/data/player-measures";
 import { canonicalRosterIds } from "@/lib/data/roster-ids";
 import { normalizedPersonName } from "@/lib/data/person-name";
 import { playerFormBar, type FormBar } from "@/lib/data/form-bar";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import { scoreSetsFrom, type ScoreLineSet } from "@/lib/ui/score-format";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
@@ -291,8 +291,10 @@ export interface DbMatchRow {
   score: MatchScore | null;
   date: string | null;
   tournament_name: string | null;
-  /** Only to recognise a practice session (`isPracticeMatch`). */
+  /** Only to recognise a practice session (`countsTowardRecord`). */
   match_type: string | null;
+  /** `matches.scouting`: read so a scouting match can be left out (`countsTowardRecord`). */
+  scouting?: boolean | null;
 }
 
 /**
@@ -374,7 +376,7 @@ export function memberResultsByPlayer(
 ): Map<string, MemberResult[]> {
   const resultsByMember = new Map<string, MemberResult[]>();
   for (const match of matches) {
-    const practice = isPracticeMatch(match.match_type);
+    const practice = !countsTowardRecord(match);
     const filed = new Set<string>();
     for (const [rawId, isPlayer1] of [
       [match.player1_id, true],
@@ -510,7 +512,7 @@ export const getRosterData = cache(async function getRosterData(
       const { data, error } = await supabase
         .from("matches")
         .select(
-          "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, match_type",
+          "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, match_type, scouting",
         )
         .eq("program_id", programId)
         // `nullsFirst` is not a detail here: Postgres puts NULLs first on a

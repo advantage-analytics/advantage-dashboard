@@ -32,7 +32,7 @@ import {
   type MatchScore,
 } from "@/lib/data/match-utils";
 import { programSide } from "@/lib/data/program-side";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord, isPracticeMatch } from "@/lib/matches/match-type";
 import { rosterMatchIds, type RosterIdRow } from "@/lib/data/roster-ids";
 import {
   seasonStrip,
@@ -1155,6 +1155,8 @@ export interface DbSeasonMatch {
    * state it; the season read always selects it.
    */
   match_type?: string | null;
+  /** `matches.scouting`: a scouting match never feeds a season figure. */
+  scouting?: boolean | null;
 }
 
 /**
@@ -1239,7 +1241,7 @@ export function teamMatchRow(
     sets: scoreSetsFrom(score, { swap }),
     // A practice session is listed, never marked: it has no result to show.
     won:
-      side === null || isPracticeMatch(row.match_type)
+      side === null || !countsTowardRecord(row)
         ? null
         : matchOutcome(score, side === "player1"),
     startedAt: analysis.startedAt,
@@ -1384,7 +1386,7 @@ export function teamSeasonKpis(
     // Practice never feeds a season figure. A practice session is never on a
     // dual lineup today, so the dual test below would drop it too — asked
     // first and by name so that stays true if one is ever relabelled.
-    if (isPracticeMatch(row.match_type)) continue;
+    if (!countsTowardRecord(row)) continue;
     if (!isAnalysisReady(analysisOf(row, jobs).status)) continue;
     const side = programSide(row, rosterIds);
     if (side === null) continue;
@@ -1688,7 +1690,7 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
     supabase
       .from("matches")
       .select(
-        "id, player1_name, player2_name, player1_id, player2_id, event_entry_id, score, date, source_provider, match_type",
+        "id, player1_name, player2_name, player1_id, player2_id, event_entry_id, score, date, source_provider, match_type, scouting",
       )
       .eq("program_id", programId)
       .order("date", { ascending: false, nullsFirst: false }),

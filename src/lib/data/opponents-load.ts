@@ -24,7 +24,7 @@ import {
   type TeamOpponentTotals,
 } from "@/lib/data/team-opponents";
 import { viewerSide } from "@/lib/data/viewer-side";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 
 /**
  * The two Opponents pages' reads, on a client the caller hands in.
@@ -87,24 +87,27 @@ interface DbOpponentMatch {
   opponent_hand: string | null;
   opponent_backhand: string | null;
   match_type: string | null;
+  /** `matches.scouting`: read so a scouting match can be left out (`countsTowardRecord`). */
+  scouting?: boolean | null;
 }
 
 const PERSONAL_MATCH_COLUMNS =
-  "id, date, player1_id, player2_id, player1_name, player2_name, created_by, tournament_name, score, opponent_player_id, opponent_hand, opponent_backhand, match_type";
+  "id, date, player1_id, player2_id, player1_name, player2_name, created_by, tournament_name, score, opponent_player_id, opponent_hand, opponent_backhand, match_type, scouting";
 
 /**
- * The rows an Opponents page may count: every one but a practice session.
+ * The rows an Opponents page may count: every one but a practice session or
+ * a scouting match (`countsTowardRecord`).
  *
  * Practice never counts toward a win–loss record or a head-to-head (product
  * decision, no opt-in), so it is dropped here — before the statistics read and
  * before grouping — and an opponent met only in practice is never listed. Done
  * in TypeScript rather than as a PostgREST filter because `match_type` is
- * free text and `isPracticeMatch` is the one test for it.
+ * free text and `countsTowardRecord` is the one test for it.
  */
-function competitiveOnly<T extends { match_type: string | null }>(
-  rows: readonly T[],
-): T[] {
-  return rows.filter((row) => !isPracticeMatch(row.match_type));
+function competitiveOnly<
+  T extends { match_type: string | null; scouting?: boolean | null },
+>(rows: readonly T[]): T[] {
+  return rows.filter((row) => countsTowardRecord(row));
 }
 
 /** One side of one match; a `numeric` column arrives as a string. */
