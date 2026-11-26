@@ -81,3 +81,14 @@ is the runner's. Newest entries at the bottom.
 2. Other `viewerSide` / `programSide` / `youSeat` callers don't select `scouting` yet (`matches-list-types.ts`, `opponents-load.ts`, `home-recent-data.ts`, `support-server.ts`, `performance-server.ts`, `team-home-server.ts`, `ask-tags.ts`, `ask-server.ts`, `search-command-palette.tsx`); PR 2 must add the column to those selects, not only swap in `countsTowardRecord`.
 3. The `player1_program` embed in `MATCH_DETAIL_COLUMNS` makes every match-detail and share read fail until T5; the FK name `matches_player1_program_id_fkey` is assumed (Postgres default).
 4. `opponentIsTeammate` has no scouting branch (unreachable while the CHECK holds; cheap guard).
+
+## T9 · C1a · Swap `isPracticeMatch` for `countsTowardRecord` at the inventory — blocked
+
+**gate:** completion VERDICT: needs-work (mechanical gate was stopped once the review failed; not run to completion)
+**reason:** Criterion 1 names `team-home-server.ts:583` (`matchContext`) explicitly, and the work left it on `isPracticeMatch`. The implementer's reason is sound: that site is a display label ("Practice"), so swapping it would label a scouting match "Practice". The criterion needs an author decision: drop 583 from the inventory, or give scouting its own `matchContext` label (e.g. "Scouting"). Every other inventory site was swapped, every feeding select/row type gained `scouting`, and the three practice specs gained scouting fixtures (290 specs passed offline, typecheck clean).
+**stash:** 3a222d3fc0edb56d95d2d0800f242b850ee48974 (`git stash apply 3a222d3fc0edb56d95d2d0800f242b850ee48974`)
+**follow-ups:**
+
+1. The reviewer judged the `lib/schedule/actions.ts` / `lib/wizard/actions.ts` select additions and `DisplayMatch.scouting` not strictly required by criterion 2 (harmless).
+2. `team-roster-server.ts` sets `MemberResult.practice = true` for a scouting row; a `scouting` field would be more honest if a display reads `practice`.
+3. `support-server.ts` has its own `DbRecentMatch`; check whether it counts matches.

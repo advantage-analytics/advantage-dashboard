@@ -122,7 +122,7 @@ ready).
 
 ## T9 · C1a · Swap `isPracticeMatch` for `countsTowardRecord` at the inventory
 
-- **status:** todo
+- **status:** blocked
 - **model:** sonnet
 - **needs:** T6
 - **files:** `src/lib/data/opponents-load.ts`, `opponents-server.ts`, `player-profile-server.ts`, `player-season-server.ts`, `team-roster-server.ts`, `team-home-server.ts`, `home-feed-server.ts`, `home-recent-data.ts`, `home-serve-data.ts`, `match-stats-server.ts`, `performance-server.ts`, `personal-kpis-server.ts`, plus `tests/practice-excluded-from-record.spec.ts`, `tests/practice-excluded-from-team.spec.ts`, `tests/opponents-practice-excluded.spec.ts`
