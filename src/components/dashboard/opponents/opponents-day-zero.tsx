@@ -74,7 +74,7 @@ const TEAM_ROW_RULES: readonly Rule[] = [
   { width: "48%" }, // Faced by
   { width: "62%" }, // Plays
   { width: "64%" }, // Record — the figure and its ticks
-  { width: "72%" }, // Last match — date, result and score
+  { width: "72%" }, // Last played — the date alone
 ];
 
 function GhostRow({

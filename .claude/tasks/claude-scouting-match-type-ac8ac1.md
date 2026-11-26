@@ -260,7 +260,7 @@ ready).
 
 ## T19 · E2a · Refit the Opponents table tracks and cells
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **files:** `src/components/dashboard/opponents/opponents-table-layout.ts`, `team-opponents-table.tsx`, `opponent-cells.tsx`, `tests/team-opponents.spec.ts` or a new `tests/opponents-table-layout.spec.ts` (guess)
 - **routes:** `/dashboard/opponents`

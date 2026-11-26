@@ -45,29 +45,33 @@ export const OPPONENTS_GRID_COLS = {
 /* ── The team table ──────────────────────────────────────────────────────── */
 
 /**
- * Opponent · Program · Faced by · Plays · Record · Last match
+ * Opponent · Program · Faced by · Plays · Record · Last played
  *
- * Six tracks at rest, one line per row. As on the personal table the one fluid
- * track is the first, Opponent; Program is bounded (120–160px) so a long
- * school name truncates instead of pushing Faced by off its x.
+ * Six tracks at rest, one line per row (the Opponents table "2a‴"). As on the
+ * personal table the one fluid track is the first, Opponent. Program is a
+ * fixed 200px so a full school name truncates (its whole name on hover)
+ * instead of pushing Faced by off its x; Plays is the shorthand "R · 2H"
+ * (76px); Record is the figure beside its five ticks (100px); Last played is
+ * the date alone (84px, "Sep 28, 2025").
  *
- * Sized to fit a 1280 laptop with the sidebar pinned: the card has 888px
- * inside there, and the floor (`TEAM_OPPONENTS_MIN_WIDTH`) is 886px, so the
- * whole row — the Last match score included — shows without a sideways scroll.
+ * Sized to fit a 1280 laptop with the 232px sidebar pinned: the page column
+ * is 1048px, less its 2 × 56px padding and the card's 2 × 24px inset = 888px
+ * inside the card. The floor is 200 + 200 + 130 + 76 + 100 + 84 = 790px plus
+ * five 16px gaps = 870px ≤ 888px, so the whole row shows without a sideways
+ * scroll. `tests/opponents-table-layout.spec.ts` holds the sum to that width.
  */
 export const TEAM_OPPONENTS_GRID_TEMPLATE =
-  "minmax(150px,1fr) minmax(120px,160px) 124px 130px 92px 190px";
+  "minmax(200px,1fr) 200px 130px 76px 100px 84px";
 
 /**
- * Beside the open drawer Program, Faced by and Plays slide shut — the drawer
- * states all three (Plays for, Faced by, and the hand under the name) — and
- * the other three keep their order and content. The same six tracks, so the
- * browser can interpolate the shift. 150 + 92 + 190 = 432px plus five 16px
- * gaps = 512px, which fits the 548px a 1280 window leaves the card beside the
- * drawer.
+ * Beside the open drawer Program and Plays slide shut — the drawer states both
+ * under the name — and the other four keep their order and content. The same
+ * six tracks, so the browser can interpolate the shift. Opponent's floor drops
+ * to 150px so the row fits the 548px a 1280 window leaves the card beside the
+ * 340px drawer: 150 + 130 + 100 + 84 = 464px plus five 16px gaps = 544px.
  */
 export const TEAM_OPPONENTS_GRID_TEMPLATE_COMPACT =
-  "minmax(150px,1fr) minmax(0px,0px) 0px 0px 92px 190px";
+  "minmax(150px,1fr) minmax(0px,0px) 130px 0px 100px 84px";
 
 export const TEAM_OPPONENTS_GRID_COLS = {
   gridTemplateColumns: TEAM_OPPONENTS_GRID_TEMPLATE,
@@ -116,15 +120,15 @@ export const TEAM_OPPONENTS_COLUMNS = [
   "Faced by",
   "Plays",
   "Record",
-  "Last match",
+  "Last played",
 ] as const;
 
-/** The team tracks' floor: 806px of minimums plus five 16px gaps. */
-export const TEAM_OPPONENTS_MIN_WIDTH = "min-w-[886px]";
+/** The team tracks' floor: 790px of minimums plus five 16px gaps. */
+export const TEAM_OPPONENTS_MIN_WIDTH = "min-w-[870px]";
 
-/** The floor beside the open drawer: 432px of minimums plus the same gaps. */
+/** The floor beside the open drawer: 464px of minimums plus the same gaps. */
 export const TEAM_OPPONENTS_MIN_WIDTH_COMPACT =
-  "min-w-[886px] lg:min-w-[512px]";
+  "min-w-[870px] lg:min-w-[544px]";
 
 /** Which of the two tables a shared piece — header, skeleton, ghost — draws. */
 export type OpponentsScope = "personal" | "team";

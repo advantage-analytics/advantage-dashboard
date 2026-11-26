@@ -144,10 +144,10 @@ function LastMatchPending() {
 }
 
 /**
- * Opponent · Program · Faced by · Plays · Record · Last match — each cell at
+ * Opponent · Program · Faced by · Plays · Record · Last played — each cell at
  * the footprint its real content takes: the 26px crest and a name, one 26px
- * face and a first name, the record beside its ticks, the date, mark and
- * score on one line.
+ * face and a first name, the "R · 2H" shorthand, the record beside its ticks,
+ * and the date alone.
  */
 function TeamPendingCells() {
   return (
@@ -161,9 +161,9 @@ function TeamPendingCells() {
         <PendingBar className="size-[26px] rounded-full" />
         <PendingBar className="h-3 w-10" />
       </span>
-      <PendingBar className="h-3 w-[104px]" />
+      <PendingBar className="h-3 w-10" />
       <RecordPending />
-      <LastMatchPending />
+      <PendingBar className="h-3 w-11" />
     </>
   );
 }

@@ -113,3 +113,14 @@ is the runner's. Newest entries at the bottom.
 2. `ask.my_matches()` personal arm still reads a both-null creator row as seat one; add `when m.scouting then null` (latent while personal scouting is refused).
 3. `player_school` / `opponent_school` use the `org_type = 'college'` join, so non-college programs show no school name.
 4. `ask.scouting_stats` is keyed by name; two spellings of one player are two keys.
+
+## T19 · E2a · Refit the Opponents table tracks and cells — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass · widget-states check recorded (team skeleton resized to the new cells; empty/error unchanged)
+**changed:** Team tracks `minmax(200px,1fr) 200px 130px 76px 100px 84px` (870px floor ≤ 888px card content at 1280; compact `minmax(150px,1fr) 0 130px 0 100px 84px` = 544px beside the drawer); floors `min-w-[870px]` / `lg:min-w-[544px]`. Plays renders "R · 2H" via new `opponentPlaysShort()` with the full words in a `ChromeTooltip` (lint bans native `title`). School names truncate with the full name in a tooltip. The last column is "Last played": a date (`formatMatchDayShortYear`) linking to the report, no result mark or score. Empty form ticks kept. New `tests/opponents-table-layout.spec.ts` (11) asserts the width arithmetic from `PANEL_WIDTH`; 181 opponents specs passed; the keyboard spec is unchanged.
+**follow-ups:**
+
+1. Take the 2a‴ before/after screenshots at 1280 (and with the drawer open) for the PR description.
+2. PR #839 sets different tracks (`minmax(150px,1fr) minmax(120px,160px) 124px 130px 92px 190px`, 886px floor, Faced by closes with the drawer); whichever lands second rebases.
+3. The personal Opponents table still uses the long Plays wording and the old Last match cell; decide whether it follows.
+4. `OpponentLastMatchCell` / `LastMatchPending` are now used only by the personal table.

@@ -1,11 +1,12 @@
 import { LIST_TRACK_TRANSITION } from "@/components/dashboard/matches/match-list-layout";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { EmptyMark } from "@/components/ui/empty-mark";
 import type { TeamOpponent } from "@/lib/data/team-opponents";
 import { cn } from "@/lib/utils";
 import { FacedByStack } from "./faced-by-stack";
 import {
-  OpponentLastMatchCell,
+  OpponentLastPlayedCell,
   OpponentNameCell,
   OpponentPlaysCell,
   OpponentRecordCell,
@@ -29,7 +30,7 @@ import {
  * player the program has faced (`reference/tables.md` law 9 — a hairline under
  * the header only, none between rows, the hover wash as the row's boundary).
  *
- * Opponent · Program · Faced by · Plays · Record · Last match
+ * Opponent · Program · Faced by · Plays · Record · Last played
  *
  * The row behaves exactly as the personal table's: an opponent is a CONTAINER
  * row (law 3), so it peeks in the drawer; the whole row takes the click, the
@@ -37,8 +38,8 @@ import {
  * it. The links inside it travel and stop their own clicks. A form bar's
  * readout also names which of ours played that match.
  *
- * Beside the open drawer (`compact`) Program, Faced by and Plays slide shut;
- * the drawer states all three. Their cells stay in the DOM — the six tracks
+ * Beside the open drawer (`compact`) Program and Plays slide shut; the
+ * drawer states both. Their cells stay in the DOM — the six tracks
  * are what lets the browser interpolate the shift — and are clipped by their
  * own `min-w-0 overflow-hidden` at zero width.
  */
@@ -64,7 +65,7 @@ export function TeamOpponentsTable({
    * swaps the table for a line on the bare page.
    */
   empty?: React.ReactNode;
-  /** The drawer is open beside the table: Program, Faced by and Plays collapse. */
+  /** The drawer is open beside the table: Program and Plays collapse. */
   compact?: boolean;
 }) {
   return (
@@ -135,20 +136,16 @@ function TeamOpponentRow({
         unattached={opponent.unattached}
       />
 
-      {/* Faced by — clipped to its track, so a long first name truncates.
-          Beside the drawer its track is zero wide: the cell clips to nothing
-          and goes inert, so Tab never lands on a trigger nobody can see. */}
-      <span
-        className={cn(
-          "flex min-w-0 items-center",
-          compact && "overflow-hidden",
-        )}
-        inert={compact}
-      >
+      {/* Faced by — clipped to its track, so a long first name truncates. */}
+      <span className="flex min-w-0 items-center">
         <FacedByStack players={opponent.facedBy} />
       </span>
 
-      <OpponentPlaysCell hand={opponent.hand} backhand={opponent.backhand} />
+      <OpponentPlaysCell
+        hand={opponent.hand}
+        backhand={opponent.backhand}
+        short
+      />
 
       <OpponentRecordCell
         wins={opponent.wins}
@@ -163,15 +160,16 @@ function TeamOpponentRow({
         )}
       />
 
-      <OpponentLastMatchCell lastMatch={opponent.lastMatch} />
+      <OpponentLastPlayedCell lastMatch={opponent.lastMatch} />
     </div>
   );
 }
 
 /**
- * Program — the 26px crest and the school's name on one line; the name
- * truncates bare, with no tooltip and no `title` (the drawer states it in
- * full).
+ * Program — the 26px crest and the school's full name on one line; the name
+ * truncates in its 200px track and keeps the whole name in its hover tooltip
+ * (the DS `ChromeTooltip`, never a native `title`; the drawer states it in
+ * full too).
  *
  * Three cases, not two. A directory program draws its crest, or its short
  * code on the grey tile. A school somebody typed that is not in the directory
@@ -208,9 +206,11 @@ function ProgramCell({
         shortCode={program?.shortCode ?? null}
         size={26}
       />
-      <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-600)]">
-        {name}
-      </span>
+      <ChromeTooltip label={name} side="top" wrap>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-600)]">
+          {name}
+        </span>
+      </ChromeTooltip>
     </span>
   );
 }
