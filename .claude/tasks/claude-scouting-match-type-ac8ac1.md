@@ -31,7 +31,7 @@ ready).
 
 ## T2 · A2 · Add `can_read_match` and point match reads at it
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T1
 - **files:** `supabase/migrations/<ts>_scouting_access.sql` (new), `tests/database/scouting.test.mjs`
