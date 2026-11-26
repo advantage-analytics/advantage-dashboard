@@ -101,3 +101,15 @@ is the runner's. Newest entries at the bottom.
 
 1. The Won/Lost filter and the result sort have no spec; extracting them from `matches-page-content.tsx` into helpers would let a spec pin them.
 2. Practice rows also show an em dash but still count in the Won/Lost filter and sort; they could skip the same way.
+
+## T12 · C3a · Add scouting to the ask views — blocked
+
+**gate:** completion VERDICT: pass · mechanical GATE FAIL (test stage; lint and typecheck passed)
+**reason:** `tests/ask-prompt.spec.ts` pins the TypeScript `ASK_SCHEMA` (`src/lib/services/ask/schema.ts`) to every column comment in the migrations. The new migration adds `ask.scouting_stats` columns (`player_name`, `player_school`, `opponent_name`, `opponent_school`, …) and rewrites the `ask.matches.player_name` comment, so two tests fail: "ASK_SCHEMA holds every column the migrations comment on" and "player_name is the one column only the team planner is shown". `schema.ts` belongs to T13, so the SQL half cannot pass the gate alone. Needs an author decision: let T12 also update `ASK_SCHEMA` (and the pinned `player_name` comment), or merge T12 and T13 into one task.
+**stash:** 364a8fd80fd52a7f042877e79dfac49d1c94fa1c (`git stash apply 364a8fd80fd52a7f042877e79dfac49d1c94fa1c`)
+**follow-ups:**
+
+1. `ask.scouting_stats` must join `ASK_VIEWS` in `sql-guard.ts`, `schema.ts` and `describe.ts` before it is queryable (T13).
+2. `ask.my_matches()` personal arm still reads a both-null creator row as seat one; add `when m.scouting then null` (latent while personal scouting is refused).
+3. `player_school` / `opponent_school` use the `org_type = 'college'` join, so non-college programs show no school name.
+4. `ask.scouting_stats` is keyed by name; two spellings of one player are two keys.

@@ -164,7 +164,7 @@ ready).
 
 ## T12 · C3a · Add scouting to the ask views
 
-- **status:** todo
+- **status:** blocked
 - **model:** fable
 - **needs:** T2
 - **files:** `supabase/migrations/<ts>_ask_scouting_views.sql` (new), `tests/database/scouting.test.mjs` or `tests/ask-views-parity.spec.ts` (guess)
