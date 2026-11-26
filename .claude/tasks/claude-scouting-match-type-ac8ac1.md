@@ -96,7 +96,7 @@ ready).
 
 ## T7 · B2 · Add the scouting upload contract
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T3, T6
 - **files:** `src/lib/workspace/upload-eligibility.ts`, `src/lib/services/splitstep/match-athlete.ts`, `src/app/api/splitstep/upload-url/handler.ts` and `route.ts`, `src/app/api/splitstep/jobs/handler.ts`, `src/lib/services/splitstep/resubmit-job.ts`, `tests/upload-eligibility.spec.ts` or a new `tests/scouting-upload-eligibility.spec.ts` (guess)

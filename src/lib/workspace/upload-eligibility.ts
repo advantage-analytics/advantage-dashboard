@@ -66,6 +66,19 @@
  *    A roster the caller has not loaded yet is `unknown`, and unknown does
  *    not pass.
  *
+ * ── Scouting: no fifth question ────────────────────────────────────────────
+ *
+ * A scouting match (`matches.scouting`) is film of two players who are both
+ * somebody else's, so there is no athlete to ask about and `{ kind:
+ * "scouting" }` is the whole choice. Questions 1–3 still apply, with two
+ * rules of its own: a personal workspace cannot scout yet, and a player never
+ * uploads scouting film whatever the upload policy says. The authority is
+ * `scouting_upload_refusal()` in
+ * `supabase/migrations/20261125200000_scouting_trigger.sql`, and
+ * `scoutingEligibility()` below is its mirror, sentence for sentence:
+ * `tests/scouting-upload-eligibility.spec.ts` reads that file and fails when
+ * a sentence here is not in it.
+ *
  * The result carries a sentence with every refusal for the reason
  * `explainVideoRefusal()` does: a rule explained one way on the page and
  * another way at the write reads as two rules. `retryable` separates "not
@@ -104,6 +117,17 @@ export type ProgramApprovalReading = ProgramStatus | "unknown";
  */
 export type AthleteChoice =
   { kind: "self" } | { kind: "roster"; playerId: string };
+
+/**
+ * "Nobody of ours played": the row is scouting film. Not an athlete, which is
+ * why it is its own type and not a third arm of `AthleteChoice`: a caller
+ * that can only ever hold a played match (the wizard, today) keeps a type
+ * that says so, and gets back an attribution that is never empty.
+ */
+export type ScoutingChoice = { kind: "scouting" };
+
+/** What an existing row can carry: an athlete, or scouting. */
+export type UploadSubjectChoice = AthleteChoice | ScoutingChoice;
 
 /**
  * One live player on the program's roster, as far as this decision reads it.
@@ -153,6 +177,26 @@ export type UploadIneligibilityReason =
   | "athlete-not-on-roster"
   /** A roster athlete in a personal workspace, where there is no roster. */
   | "athlete-not-personal";
+
+/**
+ * `uploadEligibility()`'s input when the caller may hold a scouting row — the
+ * server seams that read `matches.scouting` through `athleteOnRow()`.
+ */
+export type UploadSubjectEligibilityInput = Omit<
+  UploadEligibilityInput,
+  "athlete"
+> & {
+  /** Who played, or scouting. `null` when nothing has been chosen yet. */
+  athlete: UploadSubjectChoice | null;
+};
+
+/**
+ * The answer for a caller that may hold a scouting row. A scouting pass
+ * carries no attribution: `player1_id` stays NULL on the row
+ * (`matches_scouting_shape`).
+ */
+export type UploadSubjectEligibility =
+  UploadEligibility | { ok: true; athlete: ScoutingChoice };
 
 export interface UploadEligibilityInput {
   /**
@@ -213,6 +257,19 @@ export type UploadEligibility =
 export const PENDING_APPROVAL_NOTICE =
   "Your team is still being confirmed. Video analysis opens as soon as it " +
   "is; SwingVision imports work now.";
+
+/**
+ * Scouting's three sentences of its own, each `scouting_upload_refusal()`'s
+ * word for word. The approval one differs from `PENDING_APPROVAL_NOTICE` on
+ * purpose: that notice promises SwingVision imports work now, and a scouting
+ * match is refused whatever its source until the program is active.
+ */
+export const SCOUTING_TEAM_ONLY_REFUSAL =
+  "Scouting is for team workspaces for now.";
+export const SCOUTING_PENDING_APPROVAL_REFUSAL =
+  "Your team is awaiting approval. You can upload matches once your claim has been approved.";
+export const SCOUTING_STAFF_ONLY_REFUSAL =
+  "Scouting film is uploaded by a team's owner, coaches and staff, so it can't be recorded from a player account.";
 
 /**
  * The trigger's own sentence, capitalised the way `explainWriteFailure()`
@@ -292,6 +349,83 @@ function roleRefusal(workspace: Workspace): string {
 }
 
 /**
+ * Question 2 for every status but `claim_pending`, whose answer depends on
+ * what is being recorded. One spelling so a played match and a scouting one
+ * cannot word a suspension differently; both sentences are also
+ * `upload_eligibility_refusal()`'s and `scouting_upload_refusal()`'s.
+ */
+function statusRefusal(
+  workspace: Workspace,
+  status: Exclude<ProgramApprovalReading, "claim_pending">,
+): UploadEligibility | null {
+  switch (status) {
+    case "unknown":
+      return refusal(
+        "approval-unknown",
+        `We couldn't confirm ${workspace.name}'s status. Try again.`,
+        true,
+      );
+    case "suspended":
+      return refusal(
+        "workspace-unavailable",
+        `${workspace.name} is suspended, so matches can't be recorded for ` +
+          `it until that's resolved.`,
+      );
+    case "unclaimed":
+      return refusal(
+        "workspace-unavailable",
+        `${workspace.name} isn't an active program, so matches can't be ` +
+          `recorded for it.`,
+      );
+    case "active":
+      return null;
+  }
+}
+
+/**
+ * The scouting arm: `scouting_upload_refusal()` in TypeScript, in its order —
+ * personal, approval, the player role, then the policy ladder's staff rungs.
+ * (Its first two answers, signed out and not a member, are settled before
+ * this is reached: a route answers 401 itself, and `uploadEligibility()` has
+ * already refused a missing workspace.)
+ *
+ * The player refusal sits BEFORE the ladder for the reason the migration
+ * gives: a player in an owner-only program would otherwise be told the
+ * program "can open uploads to players", which would not let them scout.
+ * After it only staff remain, and for staff `canUploadForProgram()` is the
+ * ladder's staff rungs exactly, so `roleRefusal()` answers with its staff
+ * sentence and no other.
+ *
+ * No line question: `matches_scouting_shape` keeps `event_entry_id` NULL on a
+ * scouting row, so there is no line to attach to. No roster is read.
+ */
+function scoutingEligibility(
+  workspace: Workspace,
+  approval: ProgramApprovalReading | undefined,
+): UploadSubjectEligibility {
+  if (workspace.kind === "personal") {
+    return refusal("workspace-unavailable", SCOUTING_TEAM_ONLY_REFUSAL);
+  }
+
+  const status: ProgramApprovalReading =
+    approval ?? workspace.programStatus ?? "unknown";
+  if (status === "claim_pending") {
+    return refusal("pending-approval", SCOUTING_PENDING_APPROVAL_REFUSAL);
+  }
+  const unavailable = statusRefusal(workspace, status);
+  if (unavailable) return unavailable;
+
+  if (!isProgramStaff(workspace)) {
+    return refusal("role-restricted", SCOUTING_STAFF_ONLY_REFUSAL);
+  }
+  if (!canUploadForProgram(workspace)) {
+    return refusal("role-restricted", roleRefusal(workspace));
+  }
+
+  return { ok: true, athlete: { kind: "scouting" } };
+}
+
+/**
  * Decide. See the header for the five questions and their order.
  *
  * Personal workspaces answer only the last two: there is no claim to be
@@ -302,12 +436,23 @@ function roleRefusal(workspace: Workspace): string {
  */
 export function uploadEligibility(
   input: UploadEligibilityInput,
-): UploadEligibility {
+): UploadEligibility;
+export function uploadEligibility(
+  input: UploadSubjectEligibilityInput,
+): UploadSubjectEligibility;
+export function uploadEligibility(
+  input: UploadSubjectEligibilityInput,
+): UploadSubjectEligibility {
   const { workspace, viewerId, athlete, roster } = input;
 
   // 1. Workspace.
   if (!workspace) {
     return refusal("workspace-unavailable", NO_BILLING_WORKSPACE_REFUSAL);
+  }
+
+  // Scouting has no athlete, so it never reaches question 5 — or 4.
+  if (athlete?.kind === "scouting") {
+    return scoutingEligibility(workspace, input.approval);
   }
 
   if (workspace.kind === "personal") {
@@ -331,30 +476,13 @@ export function uploadEligibility(
   const status: ProgramApprovalReading =
     input.approval ?? workspace.programStatus ?? "unknown";
 
-  switch (status) {
-    case "unknown":
-      return refusal(
-        "approval-unknown",
-        `We couldn't confirm ${workspace.name}'s status. Try again.`,
-        true,
-      );
-    case "claim_pending":
-      if (input.recordsVideo === false) break;
+  if (status === "claim_pending") {
+    if (input.recordsVideo !== false) {
       return refusal("pending-approval", PENDING_APPROVAL_NOTICE);
-    case "suspended":
-      return refusal(
-        "workspace-unavailable",
-        `${workspace.name} is suspended, so matches can't be recorded for ` +
-          `it until that's resolved.`,
-      );
-    case "unclaimed":
-      return refusal(
-        "workspace-unavailable",
-        `${workspace.name} isn't an active program, so matches can't be ` +
-          `recorded for it.`,
-      );
-    case "active":
-      break;
+    }
+  } else {
+    const unavailable = statusRefusal(workspace, status);
+    if (unavailable) return unavailable;
   }
 
   // 3. Role — the existing rule, unchanged.

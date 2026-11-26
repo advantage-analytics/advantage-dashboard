@@ -58,3 +58,15 @@ is the runner's. Newest entries at the bottom.
 1. The three selects now read `scouting`: the Matches list, Home feed, match detail and share links fail on any database without T5 applied. PR1 must not deploy ahead of T5.
 2. T9 must add `scouting` to the per-loader row types and selects it touches (`DbPersonalMatch`/`MATCH_COLUMNS`, `TEAM_MATCH_COLUMNS`, arrival `MATCH_COLUMNS`, `DbPlayerMatchRow`, `DbRecentMatch`).
 3. Consider a spec pinning `scouting` into `MATCH_DETAIL_COLUMNS`.
+
+## T7 · B2 · Add the scouting upload contract — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass
+**changed:** `uploadEligibility()` accepts a `{ kind: "scouting" }` choice (separate `ScoutingChoice` / `UploadSubjectChoice` types with an overload) that skips the athlete step and answers in the SQL order: workspace, personal, approval, player role, upload-policy ladder; `statusRefusal()` helper shared by both arms. `athleteOnRow()` returns the scouting choice first via `isScoutingMatch`. The upload-url, jobs (`jobs/route.ts`) and resubmit selects read `scouting`, so a scouting row no longer gets `athlete-required`. New `tests/scouting-upload-eligibility.spec.ts` mirrors T3's cases and reads the T3 migration to assert every refusal sentence verbatim; route-level tests added to the three authorization specs. 260 specs passed.
+**follow-ups:**
+
+1. The upload-url, jobs and resubmit selects now read `matches.scouting`: these routes fail on a database without T5 applied.
+2. The admin-retry, auto and reprocess paths in `resubmit-job.ts` skip the upload contract entirely (as before), so scouting isn't re-checked there.
+3. Add a short scouting note to `docs/ui-revamp-guardrails.md` where it documents `athleteOnRow` and these handlers (T27 territory).
+4. The wizard (T14) must opt in to the wider `UploadSubjectChoice` type; `subject-eligibility.ts` is untouched.
+5. If the handlers' eligibility block is converted to `errorResponse()`, do upload-url and jobs together.
