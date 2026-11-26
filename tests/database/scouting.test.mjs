@@ -7,6 +7,7 @@ const migrations = [
   "20261125180000_scouting_matches.sql",
   "20261125190000_scouting_access.sql",
   "20261125200000_scouting_trigger.sql",
+  "20261125210000_scouted_player_read.sql",
 ];
 
 const program = "00000000-0000-4000-8000-000000000001";
@@ -29,6 +30,12 @@ const entry = "00000000-0000-4000-8000-000000000007";
 // signed setting), and `ask.my_matches()` starts as an empty function of the
 // live signature, since the migration replaces its whole body.
 //
+// For the registry migration: `program_players` carries the columns
+// `scouted_player()` returns and the two checks `set_scouted_lineup()` writes
+// under, and `programs` the three header columns. Its SELECT policy ("members
+// of the row's program") is added by the registry fixture below, where it is
+// the reason the function exists.
+//
 // For the trigger migration: the two `matches` triggers it touches, by their
 // live definitions, and the functions they call. `upload_eligibility_refusal()`
 // is the live body byte for byte, because the scouting rule is held to its
@@ -47,6 +54,9 @@ async function fixture() {
     create table programs(
       id uuid primary key,
       school_name text not null,
+      school_abbrev text,
+      conference text,
+      crest_path text,
       status text not null default 'unclaimed' check (status in ('unclaimed', 'claim_pending', 'active', 'suspended')),
       upload_policy text not null default 'everyone' check (upload_policy in ('owner', 'owner_coaches', 'staff', 'everyone')),
       events_policy text,
@@ -56,9 +66,17 @@ async function fixture() {
     create table program_players(
       id uuid primary key,
       program_id uuid not null references programs(id),
+      first_name text not null,
+      last_name text not null,
+      lineup_spot integer check (lineup_spot is null or lineup_spot > 0),
+      hand text check (hand in ('right', 'left')),
+      backhand text check (backhand in ('one-handed', 'two-handed')),
+      contributed_by_program_id uuid references programs(id) on delete set null,
       claimed_by_user_id uuid,
       merged_into_id uuid,
-      archived_at timestamptz
+      archived_at timestamptz,
+      updated_at timestamptz not null default now(),
+      constraint program_players_contributor_check check (contributed_by_program_id is distinct from program_id)
     );
     create table program_members(
       program_id uuid not null references programs(id),
@@ -365,7 +383,10 @@ $function$;
     revoke all on function ask.viewer(), ask.viewer_is_member(uuid), ask.viewer_player_ids() from public;
 
     insert into programs(id, school_name, status) values ('${program}', 'Home University', 'active'), ('${rival}', 'Rival College', 'active');
-    insert into program_players(id, program_id) values ('${rosterPlayer}', '${program}'), ('${scoutedPlayer}', '${rival}'), ('${scoutedOpponent}', '${rival}');
+    insert into program_players(id, program_id, first_name, last_name) values
+      ('${rosterPlayer}', '${program}', 'Our', 'Player'),
+      ('${scoutedPlayer}', '${rival}', 'Rival', 'One'),
+      ('${scoutedOpponent}', '${rival}', 'Rival', 'Two');
     insert into program_event_entries values ('${entry}');
     -- A row from before the migration: it has to pass the new check untouched.
     insert into matches(player1_name, player2_name, date, player1_id, program_id, event_entry_id)
@@ -1295,4 +1316,415 @@ test("scouting_upload_refusal is server-only, like the upload rule it follows", 
       prosecdef: true,
       provolatile: "s",
     });
+  }));
+
+// ── Reading the registry (20261125210000_scouted_player_read) ──────────────
+
+// A school nobody has claimed: no members, so its players exist only as rows
+// Home University contributed.
+const unclaimed = "00000000-0000-4000-8000-0000000000c1";
+// Scouts too, and contributed a player of its own to the unclaimed school.
+const third = "00000000-0000-4000-8000-0000000000c2";
+const thirdCoach = "00000000-0000-4000-8000-0000000000a9";
+
+const scouted = {
+  // Seat one of Home's scouting match.
+  seatOne: "00000000-0000-4000-8000-0000000000d1",
+  // Seat two of the same match.
+  seatTwo: "00000000-0000-4000-8000-0000000000d2",
+  // Named as the opponent of an ordinary Home match, and in no scouting film.
+  ordinaryOpponent: "00000000-0000-4000-8000-0000000000d3",
+  // Contributed by Home, seated only in the third program's scouting film.
+  seenByThird: "00000000-0000-4000-8000-0000000000d4",
+  // Contributed by Home under the rival, which has since gained an owner.
+  claimedSchool: "00000000-0000-4000-8000-0000000000d5",
+  // Contributed by Home, seated in a scouting match, then archived.
+  archived: "00000000-0000-4000-8000-0000000000d6",
+};
+
+const STAMP = "2026-11-01T12:00:00.000Z";
+
+async function registryFixture() {
+  const db = await accessFixture();
+  await db.exec(`
+    -- The live SELECT policy: a roster is read by its own program's members.
+    alter table program_players enable row level security;
+    grant select on program_players to authenticated;
+    create policy "Roster is visible to program members" on program_players for select
+      using (program_id in (select user_program_ids()));
+
+    insert into programs(id, school_name, school_abbrev, conference, crest_path, status) values
+      ('${unclaimed}', 'Unclaimed State University', 'USU', 'Big Sky', 'crests/usu.png', 'unclaimed'),
+      ('${third}', 'Third College', null, null, null, 'active');
+    insert into program_members(program_id, user_id, role) values ('${third}', '${thirdCoach}', 'coach');
+
+    insert into program_players(id, program_id, first_name, last_name, hand, backhand, lineup_spot, contributed_by_program_id, updated_at) values
+      ('${scouted.seatOne}', '${unclaimed}', 'Sam', 'Seatone', 'left', 'one-handed', 2, '${program}', '${STAMP}'),
+      ('${scouted.seatTwo}', '${unclaimed}', 'Tess', 'Seattwo', null, null, null, '${program}', '${STAMP}'),
+      ('${scouted.ordinaryOpponent}', '${unclaimed}', 'Olly', 'Ordinary', null, null, null, '${program}', '${STAMP}'),
+      ('${scouted.seenByThird}', '${unclaimed}', 'Theo', 'Third', null, null, null, '${program}', '${STAMP}'),
+      ('${scouted.claimedSchool}', '${rival}', 'Cleo', 'Claimed', null, null, 4, '${program}', '${STAMP}'),
+      ('${scouted.archived}', '${unclaimed}', 'Archie', 'Archived', null, null, 5, '${program}', '${STAMP}');
+    update program_players set archived_at = now() where id = '${scouted.archived}';
+
+    insert into matches(player1_name, player2_name, date, scouting, program_id, created_by, scouted_player1_id, opponent_player_id) values
+      ('registry', 'x', '2026-11-21', true, '${program}', '${coach}', '${scouted.seatOne}', '${scouted.seatTwo}'),
+      ('registryClaimed', 'x', '2026-11-21', true, '${program}', '${coach}', '${scouted.claimedSchool}', '${scouted.archived}'),
+      ('registryThird', 'x', '2026-11-21', true, '${third}', '${thirdCoach}', '${scouted.seenByThird}', '${scouted.seatTwo}');
+    insert into matches(player1_name, player2_name, date, program_id, created_by, opponent_player_id) values
+      ('registryOrdinary', 'x', '2026-11-21', '${program}', '${coach}', '${scouted.ordinaryOpponent}');
+  `);
+  return db;
+}
+
+async function withRegistryDb(run) {
+  const db = await registryFixture();
+  try {
+    await run(db);
+  } finally {
+    await db.close();
+  }
+}
+
+const scoutedPlayerRows = (db, uid, id) =>
+  as(
+    db,
+    uid,
+    async () =>
+      (await db.query("select * from public.scouted_player($1)", [id])).rows,
+  );
+
+const setLineup = (db, uid, id, spot) =>
+  as(db, uid, () =>
+    db.query("select public.set_scouted_lineup($1, $2)", [id, spot]),
+  );
+
+// Read as the database owner, past RLS: what is stored, whoever asks.
+const storedLineup = async (db, id) => {
+  const { rows } = await db.query(
+    "select lineup_spot, updated_at from program_players where id = $1",
+    [id],
+  );
+  return {
+    spot: rows[0].lineup_spot,
+    stamp: rows[0].updated_at.toISOString(),
+  };
+};
+
+const refusedLineup = (promise, message, code = "42501") =>
+  assert.rejects(promise, (error) => {
+    assert.equal(error.message, message);
+    assert.equal(error.code, code);
+    return true;
+  });
+
+const NOT_YOURS = "not authorized to set this player's lineup";
+
+test("the table itself gives the contributing program's staff nothing, which is why the function exists", () =>
+  withRegistryDb(async (db) => {
+    for (const uid of [owner, coach, staff]) {
+      const { rows } = await as(db, uid, () =>
+        db.query("select id from program_players where id = $1", [
+          scouted.seatOne,
+        ]),
+      );
+      assert.deepEqual(rows, [], uid);
+    }
+  }));
+
+test("owner, coach and staff of the contributing program read a scouted player and their school", () =>
+  withRegistryDb(async (db) => {
+    for (const uid of [owner, coach, staff]) {
+      const rows = await scoutedPlayerRows(db, uid, scouted.seatOne);
+      assert.equal(rows.length, 1, uid);
+      const { updated_at: updatedAt, ...row } = rows[0];
+      assert.deepEqual(row, {
+        id: scouted.seatOne,
+        first_name: "Sam",
+        last_name: "Seatone",
+        hand: "left",
+        backhand: "one-handed",
+        lineup_spot: 2,
+        program_id: unclaimed,
+        school_name: "Unclaimed State University",
+        school_abbrev: "USU",
+        conference: "Big Sky",
+        crest_path: "crests/usu.png",
+        can_set_lineup: true,
+      });
+      assert.equal(updatedAt.toISOString(), STAMP);
+    }
+  }));
+
+test("scouted_player returns exactly the registry columns, in order", () =>
+  withRegistryDb(async (db) => {
+    const { rows } = await db.query(
+      `select pg_get_function_result('public.scouted_player(uuid)'::regprocedure) as result,
+              pg_get_function_identity_arguments('public.scouted_player(uuid)'::regprocedure) as scouted_args,
+              pg_get_function_result('public.set_scouted_lineup(uuid, integer)'::regprocedure) as set_result,
+              pg_get_function_identity_arguments('public.set_scouted_lineup(uuid, integer)'::regprocedure) as set_args`,
+    );
+    assert.deepEqual(rows[0], {
+      result:
+        "TABLE(id uuid, first_name text, last_name text, hand text, backhand text, lineup_spot integer, updated_at timestamp with time zone, program_id uuid, school_name text, school_abbrev text, conference text, crest_path text, can_set_lineup boolean)",
+      scouted_args: "p_player_id uuid",
+      set_result: "void",
+      set_args: "p_player_id uuid, p_spot integer",
+    });
+  }));
+
+test("a player seated in seat two is read the same way", () =>
+  withRegistryDb(async (db) => {
+    const rows = await scoutedPlayerRows(db, staff, scouted.seatTwo);
+    assert.deepEqual(
+      rows.map((row) => [row.first_name, row.last_name, row.lineup_spot]),
+      [["Tess", "Seattwo", null]],
+    );
+  }));
+
+test("a stranger gets no row, and neither does staff of another program", () =>
+  withRegistryDb(async (db) => {
+    for (const uid of [stranger, former, rivalOwner])
+      for (const id of [scouted.seatOne, scouted.seatTwo])
+        assert.deepEqual(await scoutedPlayerRows(db, uid, id), [], uid);
+    // Signed out of any login at all.
+    await db.exec("set role authenticated");
+    try {
+      const { rows } = await db.query(
+        "select * from public.scouted_player($1)",
+        [scouted.seatOne],
+      );
+      assert.deepEqual(rows, []);
+    } finally {
+      await db.exec("reset role");
+    }
+  }));
+
+test("a player of the contributing program neither reads the scouted player nor sets the lineup", () =>
+  withRegistryDb(async (db) => {
+    for (const uid of [player, demoted]) {
+      for (const id of Object.values(scouted))
+        assert.deepEqual(await scoutedPlayerRows(db, uid, id), [], uid);
+      await refusedLineup(setLineup(db, uid, scouted.seatOne, 1), NOT_YOURS);
+    }
+    assert.deepEqual(await storedLineup(db, scouted.seatOne), {
+      spot: 2,
+      stamp: STAMP,
+    });
+  }));
+
+test("an unknown id, and a player no scouting match seats, return no row", () =>
+  withRegistryDb(async (db) => {
+    assert.deepEqual(
+      await scoutedPlayerRows(
+        db,
+        owner,
+        "00000000-0000-4000-8000-0000000000ff",
+      ),
+      [],
+    );
+    // Every Home member reads the ordinary match that names this opponent.
+    // That is not scouting film, so it opens no profile, for staff or player.
+    for (const uid of [owner, staff, player])
+      assert.deepEqual(
+        await scoutedPlayerRows(db, uid, scouted.ordinaryOpponent),
+        [],
+        uid,
+      );
+    // Home's own roster player sits in no scouting match either.
+    assert.deepEqual(await scoutedPlayerRows(db, owner, rosterPlayer), []);
+  }));
+
+test("visibility follows the scouting match, not the program that contributed the row", () =>
+  withRegistryDb(async (db) => {
+    // Home contributed this player but holds no scouting film of them.
+    assert.deepEqual(
+      await scoutedPlayerRows(db, owner, scouted.seenByThird),
+      [],
+    );
+    // The third program does, so its coach reads the row and cannot rank it.
+    const rows = await scoutedPlayerRows(db, thirdCoach, scouted.seenByThird);
+    assert.deepEqual(
+      rows.map((row) => [row.last_name, row.can_set_lineup]),
+      [["Third", false]],
+    );
+    await refusedLineup(
+      setLineup(db, thirdCoach, scouted.seenByThird, 1),
+      NOT_YOURS,
+    );
+  }));
+
+test("owner, coach and staff of the contributing program set the lineup, and the date moves with it", () =>
+  withRegistryDb(async (db) => {
+    let spot = 2;
+    for (const uid of [owner, coach, staff]) {
+      spot += 1;
+      await setLineup(db, uid, scouted.seatOne, spot);
+      const stored = await storedLineup(db, scouted.seatOne);
+      assert.equal(stored.spot, spot, uid);
+      assert.notEqual(stored.stamp, STAMP, uid);
+      const rows = await scoutedPlayerRows(db, uid, scouted.seatOne);
+      assert.equal(rows[0].lineup_spot, spot);
+      assert.equal(rows[0].updated_at.toISOString(), stored.stamp);
+    }
+
+    // The same spot again is not a change, so the date stays.
+    await setLineup(db, staff, scouted.seatTwo, null);
+    assert.deepEqual(await storedLineup(db, scouted.seatTwo), {
+      spot: null,
+      stamp: STAMP,
+    });
+    // NULL clears a spot.
+    await setLineup(db, staff, scouted.seatOne, null);
+    assert.equal((await storedLineup(db, scouted.seatOne)).spot, null);
+  }));
+
+test("set_scouted_lineup touches lineup_spot and updated_at only", () =>
+  withRegistryDb(async (db) => {
+    const others = async () =>
+      (
+        await db.query(
+          `select first_name, last_name, hand, backhand, program_id, contributed_by_program_id,
+                  claimed_by_user_id, merged_into_id, archived_at
+             from program_players where id = $1`,
+          [scouted.seatOne],
+        )
+      ).rows[0];
+    const before = await others();
+    await setLineup(db, coach, scouted.seatOne, 6);
+    assert.deepEqual(await others(), before);
+    // Nobody else's row moved.
+    const { rows } = await db.query(
+      "select count(*)::int as moved from program_players where updated_at <> $1 and id <> $2",
+      [STAMP, scouted.seatOne],
+    );
+    const { rows: seeded } = await db.query(
+      "select count(*)::int as seeded from program_players where id not in ('" +
+        Object.values(scouted).join("', '") +
+        "')",
+    );
+    assert.equal(rows[0].moved, seeded[0].seeded);
+  }));
+
+test("nobody outside the contributing program's staff sets a lineup", () =>
+  withRegistryDb(async (db) => {
+    for (const uid of [stranger, former, rivalOwner, thirdCoach, player])
+      await refusedLineup(setLineup(db, uid, scouted.seatOne, 1), NOT_YOURS);
+    // A roster row nobody contributed is not a scouted player, even to the
+    // owner of the roster it is on.
+    await refusedLineup(setLineup(db, owner, rosterPlayer, 1), NOT_YOURS);
+    // An id that does not exist reads the same as one that is not yours.
+    await refusedLineup(
+      setLineup(db, owner, "00000000-0000-4000-8000-0000000000ff", 1),
+      NOT_YOURS,
+    );
+    // An archived registry row is still read, and is no longer ranked.
+    const archived = await scoutedPlayerRows(db, owner, scouted.archived);
+    assert.deepEqual(
+      archived.map((row) => [row.last_name, row.can_set_lineup]),
+      [["Archived", false]],
+    );
+    await refusedLineup(setLineup(db, owner, scouted.archived, 1), NOT_YOURS);
+
+    // Signed out.
+    await db.exec("set role authenticated");
+    try {
+      await refusedLineup(
+        db.query("select public.set_scouted_lineup($1, 1)", [scouted.seatOne]),
+        "not authenticated",
+        "28000",
+      );
+    } finally {
+      await db.exec("reset role");
+    }
+    assert.deepEqual(await storedLineup(db, scouted.seatOne), {
+      spot: 2,
+      stamp: STAMP,
+    });
+  }));
+
+test("a school that runs its own roster keeps its lineup, and the row says so", () =>
+  withRegistryDb(async (db) => {
+    const rows = await scoutedPlayerRows(db, owner, scouted.claimedSchool);
+    assert.deepEqual(
+      rows.map((row) => [row.school_name, row.lineup_spot, row.can_set_lineup]),
+      [["Rival College", 4, false]],
+    );
+    await refusedLineup(
+      setLineup(db, owner, scouted.claimedSchool, 1),
+      "that program manages its own roster",
+    );
+    assert.equal((await storedLineup(db, scouted.claimedSchool)).spot, 4);
+  }));
+
+test("a lineup spot starts at 1", () =>
+  withRegistryDb(async (db) => {
+    for (const spot of [0, -3])
+      await refusedLineup(
+        setLineup(db, owner, scouted.seatOne, spot),
+        "a lineup spot starts at 1",
+        "22023",
+      );
+    assert.equal((await storedLineup(db, scouted.seatOne)).spot, 2);
+  }));
+
+test("both registry functions are definer, path-pinned, and open to authenticated only", () =>
+  withRegistryDb(async (db) => {
+    const { rows: grants } = await db.query(
+      `select f, r, has_function_privilege(r, f, 'execute') as allowed
+         from unnest(array['public.scouted_player(uuid)', 'public.set_scouted_lineup(uuid, integer)']) f,
+              unnest(array['anon', 'authenticated', 'service_role', 'ask_reader']) r
+        order by f, r`,
+    );
+    assert.deepEqual(
+      grants
+        .filter((grant) => grant.allowed)
+        .map((grant) => `${grant.f} → ${grant.r}`),
+      [
+        "public.scouted_player(uuid) → authenticated",
+        "public.set_scouted_lineup(uuid, integer) → authenticated",
+      ],
+    );
+    // No grant to PUBLIC either, which is how anon would inherit one.
+    const { rows: acl } = await db.query(
+      `select proname::text as name, proacl::text as acl, proconfig, prosecdef, provolatile::text as provolatile
+         from pg_proc where proname in ('scouted_player', 'set_scouted_lineup') order by proname`,
+    );
+    for (const fn of acl) assert.doesNotMatch(fn.acl, /(^\{|,)=X/, fn.name);
+    assert.deepEqual(
+      acl.map((fn) => ({
+        name: fn.name,
+        proconfig: fn.proconfig,
+        prosecdef: fn.prosecdef,
+        provolatile: fn.provolatile,
+      })),
+      [
+        {
+          name: "scouted_player",
+          proconfig: ['search_path=""'],
+          prosecdef: true,
+          provolatile: "s",
+        },
+        {
+          name: "set_scouted_lineup",
+          proconfig: ['search_path=""'],
+          prosecdef: true,
+          provolatile: "v",
+        },
+      ],
+    );
+
+    await db.exec("set role anon");
+    try {
+      await assert.rejects(
+        db.query("select * from public.scouted_player($1)", [scouted.seatOne]),
+        /permission denied for function scouted_player/,
+      );
+      await assert.rejects(
+        db.query("select public.set_scouted_lineup($1, 1)", [scouted.seatOne]),
+        /permission denied for function set_scouted_lineup/,
+      );
+    } finally {
+      await db.exec("reset role");
+    }
   }));

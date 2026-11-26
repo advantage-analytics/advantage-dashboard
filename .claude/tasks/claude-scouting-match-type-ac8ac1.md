@@ -58,7 +58,7 @@ ready).
 
 ## T4 · A4 · Add `scouted_player` and `set_scouted_lineup`
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T2
 - **files:** `supabase/migrations/<ts>_scouted_player_read.sql` (new), `tests/database/scouting.test.mjs`

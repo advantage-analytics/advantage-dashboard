@@ -38,3 +38,13 @@ is the runner's. Newest entries at the bottom.
 2. Re-diff the rewritten `matches_block_client_regraft` body against live right before T5 applies it.
 3. Steps 1–3 sentences now live in two functions; the PGlite fixture pins them equal against a copy of the live body that must be refreshed if live changes.
 4. Service-role writes skip the insert rule and the flip refusal, as for the rest of this trigger.
+
+## T4 · A4 · Add `scouted_player` and `set_scouted_lineup` — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass
+**changed:** New migration `20261125210000_scouted_player_read.sql`. `scouted_player(p_player_id uuid)` (sql, stable, SECURITY DEFINER, `search_path = ''`) returns 0–1 rows: id, first_name, last_name, hand, backhand, lineup_spot, updated_at, program_id, school_name, school_abbrev, conference, crest_path, can_set_lineup — only when a readable (`can_read_match`) scouting match seats the player via `scouted_player1_id` or `opponent_player_id`. `set_scouted_lineup(p_player_id uuid, p_spot integer)` (plpgsql, SECURITY DEFINER) updates `lineup_spot` only for staff of `contributed_by_program_id` (null clears; refusals 28000 / 42501 "not authorized to set this player's lineup" / 42501 "that program manages its own roster" / 22023 "a lineup spot starts at 1"). Both EXECUTE to `authenticated` only. `scouting.test.mjs` +14 cases; test:database 108/108.
+**follow-ups:**
+
+1. Lineup edits are refused once the player's own program has members (mirrors `contribute_opponent_player`); confirm this product rule with the open "name-only seat" question.
+2. `scouted_player` does not follow `merged_into_id`; check whether the roster-merge function repoints `matches.scouted_player1_id` / `opponent_player_id`.
+3. Lineup updates are last-write-wins (no row lock).
