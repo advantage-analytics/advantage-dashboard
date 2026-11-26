@@ -170,3 +170,15 @@ is the runner's. Newest entries at the bottom.
 - **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
 - **changed:** AGENTS.md (Data flow: scouting paragraph), docs/ui-revamp-guardrails.md (§4 scouting uploads). MAP.md was already current, with `/dashboard/opponents/[playerId]` at line 73.
 - **follow-ups:** the two open items are recorded as open in both docs. The wizard's court-end step is described as planned (T14–T17).
+
+- **re-run (author decision 2026-11-26):** T12 may edit `schema.ts`. Resumed from stash 364a8fd8.
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - `20261126090000_ask_scouting_views.sql`: `ask.matches.scouting` plus both names; new `ask.scouting_stats` through `ask.my_matches()`; `ask_reader` grant only. The 84 stat-column comments are now static, because the spec regex can't see `format()` comments.
+  - `schema.ts`: the `scouting` column, and `ASK_SCOUTING_STATS_SCHEMA`, kept out of `ASK_VIEWS`.
+  - `ask-prompt.spec.ts`: parity now covers the new view.
+  - `scouting.test.mjs`.
+- **follow-ups:**
+  - **T13** must also touch `sql-guard.ts`, `focus.ts` and `tests/ask-sql-guard.spec.ts` to move scouting_stats into `ASK_VIEWS`. Once it's queryable, the `matches.scouting` comment can name the view again.
+  - **Personal-scope leak (latent):** a programless scouting row would read as side 'me' in `match_stats`/`points`/`shots`/`point_plays`. T3's trigger refuses personal scouting today; it needs a guard before personal scouting ships.
+- **migration not applied** (like T5).

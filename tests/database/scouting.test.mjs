@@ -1728,3 +1728,490 @@ test("both registry functions are definer, path-pinned, and open to authenticate
       await db.exec("reset role");
     }
   }));
+
+// ── Ask views (20261126090000_ask_scouting_views) ──────────────────────────
+
+const ASK_VIEWS_MIGRATION = "20261126090000_ask_scouting_views.sql";
+
+// `match_stats_with_percentages` minus its bookkeeping (id, is_player1, the
+// two timestamps), in `ask.match_stats`'s order, with the live types.
+const STAT_COLUMNS = Object.entries({
+  integer:
+    "aces double_faults winners unforced_errors forced_errors avg_rally_length first_serves first_serves_in first_serve_points_won second_serves second_serves_in second_serve_points_won service_games service_games_won first_returns first_returns_in first_return_points_won second_returns second_returns_in second_return_points_won return_games return_games_won break_points_faced break_points_saved break_point_opportunities break_points_converted set_points_faced set_points_saved set_point_opportunities set_points_converted total_points total_points_won service_winners forehand_winners backhand_winners forehand_unforced_errors backhand_unforced_errors volley_winners net_points_appearances net_points_won serve_wide serve_body serve_t return_cross_court return_down_the_line return_middle return_contact_inside return_contact_middle return_contact_deep",
+  bigint:
+    "short_rally_won short_rally_total medium_rally_won medium_rally_total long_rally_won long_rally_total",
+  numeric:
+    "first_serve_pct first_serve_won_pct second_serve_won_pct service_games_won_pct first_return_in_pct second_return_in_pct first_return_won_pct second_return_won_pct return_games_won_pct break_points_saved_pct break_points_converted_pct set_points_saved_pct set_points_converted_pct total_points_won_pct serve_rating return_rating under_pressure_rating short_rally_won_pct medium_rally_won_pct long_rally_won_pct serve_wide_pct serve_body_pct serve_t_pct return_cross_court_pct return_down_the_line_pct return_middle_pct return_contact_inside_pct return_contact_middle_pct return_contact_deep_pct",
+}).flatMap(([type, names]) =>
+  names.split(" ").map((name) => ({
+    name,
+    type: name === "avg_rally_length" ? "double precision" : type,
+  })),
+);
+
+// `ask.matches` as the catalog held it before this migration, in order.
+const ASK_MATCHES_BEFORE = [
+  "match_id",
+  "played_on",
+  "opponent_name",
+  "opponent_hand",
+  "opponent_backhand",
+  "tournament",
+  "round",
+  "court_type",
+  "match_type",
+  "i_won",
+  "score_text",
+  "source",
+  "duration_seconds",
+  "has_stats",
+  "player_name",
+  "has_coords",
+  "opponent_school",
+  "opponent_program_id",
+  "opponent_conference",
+  "is_verified",
+  "errors_judged",
+];
+
+const columnsOf = async (db, view) =>
+  (
+    await db.query(
+      `select attname::text as name from pg_attribute
+        where attrelid = '${view}'::regclass and attnum > 0 and not attisdropped
+        order by attnum`,
+    )
+  ).rows.map((row) => row.name);
+
+const askViewsSql = () =>
+  readFile(
+    new URL(
+      `../../supabase/migrations/${ASK_VIEWS_MIGRATION}`,
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+// The access fixture, plus what the two views read and the access fixture has
+// no use for: the `matches` and `shots` columns `ask.matches` selects, the
+// stat columns behind `match_stats_with_percentages`, `ask.i_won()` and
+// `ask.my_stat_rows()` by their live bodies, and `ask.matches` itself as it
+// stood before this migration (the statement 20261104192304 created it with,
+// which the live catalog still matched on 2026-11-26), granted to
+// `ask_reader`. So the migration replaces a real view rather than creating one.
+async function askFixture() {
+  const db = await accessFixture();
+  const before = await readFile(
+    new URL(
+      "../../supabase/migrations/20261104192304_ask_point_scores_and_verification.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const liveMatchesView = before.slice(
+    before.indexOf("create or replace view ask.matches as"),
+    before.indexOf("create or replace view ask.points as"),
+  );
+  assert.match(liveMatchesView, /\) as seat;\s*$/);
+
+  await db.exec(`
+    alter table matches
+      add column score jsonb,
+      add column tournament_name text,
+      add column court_type text,
+      add column duration bigint,
+      add column opponent_hand text,
+      add column opponent_backhand text,
+      add column verified boolean,
+      add column verified_at timestamptz,
+      add column errors_judged_at timestamptz;
+    alter table shots
+      alter column match_id drop not null,
+      add column point_id uuid references points(id) on delete cascade,
+      add column contact_x double precision,
+      add column contact_y double precision,
+      add column landing_x double precision,
+      add column landing_y double precision;
+    alter table match_stats
+      add column is_player1 boolean,
+      ${STAT_COLUMNS.map(({ name, type }) => `add column ${name} ${type}`).join(", ")};
+    create view match_stats_with_percentages with (security_invoker = on) as
+      select * from match_stats;
+
+    create function ask.i_won(score jsonb, side text) returns boolean language sql immutable set search_path = '' as $$
+      with winner as (
+        select case
+          when score->>'winner' in ('player1', 'player2') then score->>'winner'
+          when jsonb_typeof(score->'player1') = 'array'
+           and jsonb_typeof(score->'player2') = 'array'
+           and jsonb_array_length(score->'player1') > 0
+           and jsonb_array_length(score->'player2') > 0 then (
+            select case
+              when count(*) filter (where p1 > p2) > count(*) filter (where p2 > p1) then 'player1'
+              when count(*) filter (where p2 > p1) > count(*) filter (where p1 > p2) then 'player2'
+              else null
+            end
+              from (
+                select (s.v #>> '{}')::numeric as p1,
+                       coalesce((score->'player2'->(s.i::int - 1) #>> '{}')::numeric, 0) as p2
+                  from jsonb_array_elements(score->'player1') with ordinality as s(v, i)
+              ) as sets
+          )
+          else null
+        end as who
+      )
+      select case
+        when side not in ('player1', 'player2') then null
+        when who is null then null
+        else who = side
+      end
+        from winner;
+    $$;
+    create function ask.my_stat_rows() returns setof public.match_stats_with_percentages
+      language sql stable security definer set search_path = '' as $$
+      select s.*
+        from public.match_stats_with_percentages s
+       where s.match_id in (select ask.my_match_ids());
+    $$;
+    revoke all on function ask.i_won(jsonb, text), ask.my_stat_rows() from public;
+    grant execute on function ask.i_won(jsonb, text), ask.my_stat_rows() to ask_reader;
+
+    ${liveMatchesView}
+    grant select on ask.matches to ask_reader;
+
+    -- The directory holds the rival school, so seat one reads its name from
+    -- the program; seat two's school is typed.
+    update programs set org_type = 'college', conference = 'Rival Conference' where id = '${rival}';
+    update matches
+       set player1_name = 'Rival One', player2_name = 'Rival Two',
+           opponent_school = 'Typed School',
+           score = '{"player1": [6, 3, 6], "player2": [4, 6, 2]}'
+     where id = '${rows.scouting}';
+    update matches
+       set player1_name = 'Personal One', player2_name = 'Personal Two',
+           player1_school = 'Typed One',
+           score = '{"player1": [6, 6], "player2": [1, 1]}'
+     where id = '${rows.personalScouting}';
+    update matches set score = '{"player1": [6, 6], "player2": [0, 0]}' where id = '${rows.teamMatch}';
+
+    delete from match_stats;
+    insert into match_stats(match_id, is_player1, aces, first_serve_pct) values
+      ('${rows.scouting}', true, 7, 61.5),
+      ('${rows.scouting}', false, 2, 48),
+      ('${rows.personalScouting}', true, 4, 70),
+      ('${rows.personalScouting}', false, 1, 55),
+      ('${rows.teamMatch}', true, 9, 66),
+      ('${rows.teamMatch}', false, 3, 50);
+  `);
+  const columnsBefore = await columnsOf(db, "ask.matches");
+  const sql = await askViewsSql();
+  await db.exec(sql);
+  return { db, columnsBefore };
+}
+
+async function withAskDb(run) {
+  const { db, columnsBefore } = await askFixture();
+  try {
+    await run(db, columnsBefore);
+  } finally {
+    await db.close();
+  }
+}
+
+const askSelect = (db, uid, scope, sql) =>
+  asAsk(db, uid, scope, async () => (await db.query(sql)).rows);
+
+const askMatches = (db, uid, scope) =>
+  askSelect(
+    db,
+    uid,
+    scope,
+    `select match_id, scouting, player_name, opponent_name, i_won, score_text, has_stats, opponent_school
+       from ask.matches order by scouting desc, match_id`,
+  );
+
+const scoutingStats = (db, uid, scope) =>
+  askSelect(
+    db,
+    uid,
+    scope,
+    `select match_id, player_name, player_school, opponent_name, opponent_school, aces, first_serve_pct::float8 as first_serve_pct
+       from ask.scouting_stats order by match_id, player_name`,
+  );
+
+test("ask.matches keeps its columns in order and gains scouting last", () =>
+  withAskDb(async (db, columnsBefore) => {
+    assert.deepEqual(columnsBefore, ASK_MATCHES_BEFORE);
+    assert.deepEqual(await columnsOf(db, "ask.matches"), [
+      ...ASK_MATCHES_BEFORE,
+      "scouting",
+    ]);
+    const { rows } = await db.query(
+      `select format_type(atttypid, atttypmod) as type from pg_attribute
+        where attrelid = 'ask.matches'::regclass and attname = 'scouting'`,
+    );
+    assert.equal(rows[0].type, "boolean");
+  }));
+
+test("ask.matches names both players of a scouting row and never says who won", () =>
+  withAskDb(async (db) => {
+    for (const uid of [owner, coach, staff])
+      assert.deepEqual(
+        await askMatches(db, uid, program),
+        [
+          {
+            match_id: rows.scouting,
+            scouting: true,
+            player_name: "Rival One",
+            opponent_name: "Rival Two",
+            i_won: null,
+            // Seat one's games first: player_name's.
+            score_text: "6-4, 3-6, 6-2",
+            has_stats: true,
+            opponent_school: "Typed School",
+          },
+          {
+            // A match that is not scouting reads as it did: no seat is on
+            // the roster, so it has no side and no names.
+            match_id: rows.teamMatch,
+            scouting: false,
+            player_name: null,
+            opponent_name: null,
+            i_won: null,
+            score_text: "6-0, 6-0",
+            has_stats: true,
+            opponent_school: null,
+          },
+        ],
+        `ask.matches as staff ${uid}`,
+      );
+  }));
+
+test("a match that is not scouting is still turned to its own player", () =>
+  withAskDb(async (db) => {
+    // Seat two is the roster player, so the row is turned to seat two.
+    await db.query(
+      "update matches set player1_name = 'Their Player', player2_name = 'Stored Name', player2_id = $1 where id = $2",
+      [rosterPlayer, rows.teamMatch],
+    );
+    const [, team] = await askMatches(db, owner, program);
+    assert.deepEqual(team, {
+      match_id: rows.teamMatch,
+      scouting: false,
+      // The roster spelling, not the name stored on the match.
+      player_name: "Our Player",
+      opponent_name: "Their Player",
+      i_won: false,
+      score_text: "0-6, 0-6",
+      has_stats: true,
+      opponent_school: null,
+    });
+  }));
+
+test("a personal scouting row is named the same way, and nobody won it", () =>
+  withAskDb(async (db) => {
+    // `ask.my_matches()` reads "both seats empty, created by me" as seat one
+    // in a personal scope, so the view has to say null itself.
+    assert.deepEqual(await askMatches(db, coach, null), [
+      {
+        match_id: rows.personalScouting,
+        scouting: true,
+        player_name: "Personal One",
+        opponent_name: "Personal Two",
+        i_won: null,
+        score_text: "6-1, 6-1",
+        has_stats: true,
+        opponent_school: null,
+      },
+    ]);
+  }));
+
+test("ask.scouting_stats returns one row per scouted player, keyed by name", () =>
+  withAskDb(async (db) => {
+    const expected = [
+      {
+        match_id: rows.scouting,
+        player_name: "Rival One",
+        player_school: "Rival College",
+        opponent_name: "Rival Two",
+        opponent_school: "Typed School",
+        aces: 7,
+        first_serve_pct: 61.5,
+      },
+      {
+        match_id: rows.scouting,
+        player_name: "Rival Two",
+        player_school: "Typed School",
+        opponent_name: "Rival One",
+        opponent_school: "Rival College",
+        aces: 2,
+        first_serve_pct: 48,
+      },
+    ];
+    // The team match has statistics too, and is not scouting: it has no row.
+    for (const uid of [owner, coach, staff])
+      assert.deepEqual(
+        await scoutingStats(db, uid, program),
+        expected,
+        `ask.scouting_stats as staff ${uid}`,
+      );
+
+    // A personal scouting match is its creator's, in the personal scope.
+    assert.deepEqual(
+      (await scoutingStats(db, coach, null)).map((row) => [
+        row.player_name,
+        row.player_school,
+        row.aces,
+      ]),
+      [
+        ["Personal One", "Typed One", 4],
+        ["Personal Two", null, 1],
+      ],
+    );
+    assert.deepEqual(await scoutingStats(db, owner, null), []);
+  }));
+
+test("ask.scouting_stats has the name columns, then ask.match_stats's stat columns", () =>
+  withAskDb(async (db) => {
+    assert.deepEqual(await columnsOf(db, "ask.scouting_stats"), [
+      "match_id",
+      "player_name",
+      "player_school",
+      "opponent_name",
+      "opponent_school",
+      ...STAT_COLUMNS.map((column) => column.name),
+    ]);
+    const { rows: missing } = await db.query(
+      `select attname::text as name from pg_attribute
+        where attrelid = 'ask.scouting_stats'::regclass and attnum > 0
+          and col_description(attrelid, attnum) is null`,
+    );
+    // Every column is commented by the migration itself: the stat columns
+    // too, though this fixture's ask.match_stats does not exist to copy from.
+    assert.deepEqual(missing, []);
+  }));
+
+test("a player in the program gets no row from ask.scouting_stats, and no scouting row from ask.matches", () =>
+  withAskDb(async (db) => {
+    // The demoted uploader created the film and is a player now; the rival's
+    // owner names a program they do not belong to.
+    for (const uid of [player, demoted, rivalOwner, stranger]) {
+      assert.deepEqual(
+        await scoutingStats(db, uid, program),
+        [],
+        `ask.scouting_stats as ${uid}`,
+      );
+      assert.deepEqual(
+        await scoutingStats(db, uid, null),
+        [],
+        `ask.scouting_stats as ${uid}, personal scope`,
+      );
+      assert.ok(
+        (await askMatches(db, uid, program)).every((row) => !row.scouting),
+        `ask.matches as ${uid}`,
+      );
+    }
+    // The player still reads the program's own match.
+    assert.deepEqual(
+      (await askMatches(db, player, program)).map((row) => row.match_id),
+      [rows.teamMatch],
+    );
+    // Promoted, the same login reads the film.
+    await db.query(
+      "update program_members set role = 'staff' where user_id = $1",
+      [player],
+    );
+    assert.equal((await scoutingStats(db, player, program)).length, 2);
+  }));
+
+test("both views read only through ask.my_matches()", () =>
+  withAskDb(async (db) => {
+    const { rows: defs } = await db.query(
+      `select c.relname::text as name, pg_get_viewdef(c.oid, true) as def
+         from pg_class c where c.oid in ('ask.matches'::regclass, 'ask.scouting_stats'::regclass)`,
+    );
+    for (const { name, def } of defs) {
+      assert.match(def, /FROM ask\.my_matches\(\)/, name);
+      // Every read of `matches` is joined to that set, never filtered some
+      // other way.
+      assert.match(def, /JOIN mine ON mine\.match_id = /, name);
+    }
+    assert.equal((await scoutingStats(db, owner, program)).length, 2);
+    assert.equal((await askMatches(db, owner, program)).length, 2);
+
+    // With the function returning nothing, neither view has a row for anyone,
+    // while `ask.my_match_ids()` and `ask.my_stat_rows()` still return theirs.
+    await db.exec(`
+      create or replace function ask.my_matches() returns table(match_id uuid, me_is_player1 boolean)
+        language sql stable security definer set search_path = ''
+        as $$ select null::uuid, null::boolean where false $$;
+    `);
+    assert.equal(
+      (await askSelect(db, owner, program, "select * from ask.my_stat_rows()"))
+        .length,
+      4,
+    );
+    assert.deepEqual(await scoutingStats(db, owner, program), []);
+    assert.deepEqual(await askMatches(db, owner, program), []);
+    assert.deepEqual(await scoutingStats(db, coach, null), []);
+  }));
+
+test("ask.scouting_stats is granted to exactly the roles ask.matches holds", () =>
+  withAskDb(async (db) => {
+    const { rows: grants } = await db.query(
+      `select v, r, p, has_table_privilege(r, v, p) as allowed
+         from unnest(array['ask.matches', 'ask.scouting_stats']) v,
+              unnest(array['anon', 'authenticated', 'service_role', 'ask_reader']) r,
+              unnest(array['select', 'insert', 'update', 'delete']) p
+        order by v, r, p`,
+    );
+    assert.deepEqual(
+      grants
+        .filter((grant) => grant.allowed)
+        .map((grant) => `${grant.v} → ${grant.r} ${grant.p}`),
+      [
+        "ask.matches → ask_reader select",
+        "ask.scouting_stats → ask_reader select",
+      ],
+    );
+
+    // Grantee for grantee, the two views hold the same list.
+    const { rows: acl } = await db.query(
+      `select c.relname::text as name,
+              array_agg(coalesce(g.rolname::text, 'public') || ':' || a.privilege_type order by 1) as held
+         from pg_class c
+         cross join lateral aclexplode(c.relacl) a
+         left join pg_roles g on g.oid = a.grantee
+        where c.oid in ('ask.matches'::regclass, 'ask.scouting_stats'::regclass)
+          and a.grantee <> c.relowner
+        group by c.relname`,
+    );
+    assert.equal(acl.length, 2);
+    assert.deepEqual(acl[0].held, ["ask_reader:SELECT"]);
+    assert.deepEqual(acl[1].held, acl[0].held);
+
+    // Like every ask view: it runs as its owner, and the reader holds nothing
+    // on the tables underneath.
+    const { rows: options } = await db.query(
+      `select relname::text as name, reloptions from pg_class
+        where oid in ('ask.matches'::regclass, 'ask.scouting_stats'::regclass) order by 1`,
+    );
+    assert.deepEqual(options, [
+      { name: "matches", reloptions: null },
+      { name: "scouting_stats", reloptions: null },
+    ]);
+    await assert.rejects(
+      askSelect(db, owner, program, "select id from public.matches"),
+      /permission denied/,
+    );
+  }));
+
+test("the ask views migration runs twice without error", () =>
+  withAskDb(async (db) => {
+    await db.exec(await askViewsSql());
+    assert.equal((await scoutingStats(db, owner, program)).length, 2);
+    assert.deepEqual(await columnsOf(db, "ask.matches"), [
+      ...ASK_MATCHES_BEFORE,
+      "scouting",
+    ]);
+  }));

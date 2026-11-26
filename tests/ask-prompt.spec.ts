@@ -100,6 +100,7 @@ import {
   ASK_PERCENTAGE_DEFINITIONS,
   ASK_HIDDEN_COLUMNS,
   ASK_SCHEMA,
+  ASK_SCOUTING_STATS_SCHEMA,
 } from "@/lib/services/ask/schema";
 import type { AskScope } from "@/lib/services/ask/scope";
 import {
@@ -215,6 +216,18 @@ test.describe("ASK_SCHEMA", () => {
         fromSchema.set(`${view.view}.${column.name}`, column.meaning);
       }
     }
+    // ask.scouting_stats is commented by its migration and described in
+    // schema.ts, but is not one of ASK_VIEWS yet: held to the same rule.
+    for (const column of ASK_SCOUTING_STATS_SCHEMA.columns) {
+      fromSchema.set(
+        `${ASK_SCOUTING_STATS_SCHEMA.view}.${column.name}`,
+        column.meaning,
+      );
+    }
+    expect(ASK_SCOUTING_STATS_SCHEMA.columns).toHaveLength(89);
+    expect(ASK_VIEWS as readonly string[]).not.toContain(
+      ASK_SCOUTING_STATS_SCHEMA.view,
+    );
     const fromMigrations = migrationColumnComments();
     expect(fromMigrations.size).toBeGreaterThan(100);
     // A hidden column is commented in the database but never described.

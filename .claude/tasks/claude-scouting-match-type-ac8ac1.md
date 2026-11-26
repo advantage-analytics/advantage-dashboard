@@ -164,10 +164,10 @@ ready).
 
 ## T12 · C3a · Add scouting to the ask views
 
-- **status:** blocked
+- **status:** done
 - **model:** fable
 - **needs:** T2
-- **files:** `supabase/migrations/<ts>_ask_scouting_views.sql` (new), `tests/database/scouting.test.mjs` or `tests/ask-views-parity.spec.ts` (guess)
+- **files:** `supabase/migrations/<ts>_ask_scouting_views.sql` (new), `src/lib/services/ask/schema.ts` (ASK_SCHEMA must match the migration's view comments, which `tests/ask-prompt.spec.ts` pins; author decision 2026-11-26), `tests/database/scouting.test.mjs` or `tests/ask-views-parity.spec.ts` (guess)
 - **done when:**
   - [ ] `ask.matches` gains a `scouting` column and fills both player names for a scouting row
   - [ ] A new `ask.scouting_stats` view returns one row per scouted player, keyed by name
