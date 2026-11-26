@@ -350,8 +350,13 @@ export async function mapWithConcurrency<T, R>(
  * loaders share. `readLobs` is asked for each Advantage Intelligence match's
  * lob keys; `null` asks for no file at all and leaves every match's
  * `lobKeys` null (the courts loader — see "Two loaders, one read").
+ *
+ * Exported for the scouting profile (`scouted-player-server.ts`), which
+ * brings its own sides: a scouted player's seat comes from
+ * `scouted_player1_id` / `opponent_player_id`, not from a roster, and
+ * `countedSides()` must never be what decides whether their film is read.
  */
-async function readAnalyzedMatches(
+export async function readAnalyzedMatches(
   supabase: SupabaseClient,
   sides: readonly PlayerMatchSide[],
   readLobs: ((matchId: string) => Promise<ReadonlySet<number> | null>) | null,

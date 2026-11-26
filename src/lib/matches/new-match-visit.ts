@@ -70,6 +70,14 @@ export function askReturnHref(matchId: string | null): string {
     : "/dashboard/ask";
 }
 
+/**
+ * The wizard, opened to record scouting film: what "Upload scouting film" on
+ * a scouted player's profile links to. `subject=scouting` is the For field's
+ * answer; until the wizard reads it (plan step D1) the link opens the wizard
+ * at its own default, and the staff member picks Scouting there.
+ */
+export const SCOUTING_UPLOAD_HREF = "/dashboard/matches/new?subject=scouting";
+
 export type NewMatchVisit =
   | { kind: "create" }
   | { kind: "attach"; matchId: string; mode: unknown }

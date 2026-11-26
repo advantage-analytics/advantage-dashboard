@@ -8,8 +8,11 @@ import {
 import { ProfileViewSwitcher } from "@/components/dashboard/team/player-profile/profile-frame";
 import { PlayerIdentity } from "@/components/dashboard/team/player-identity";
 import { opponentPlaysLabel } from "@/components/dashboard/opponents/opponent-style";
+import { EmptyMark } from "@/components/ui/empty-mark";
 import { YouPill } from "@/components/ui/you-pill";
 import type { PlayerProfile } from "@/lib/data/player-profile-server";
+import type { ScoutedPlayer } from "@/lib/data/scouted-player-server";
+import { formatShortDate } from "@/lib/ui/date-format";
 import { ROSTER_PLAYER_PARAM } from "@/lib/data/roster-player-cut";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
@@ -116,17 +119,21 @@ function RailRow({
   linked = count > 0,
 }: {
   label: string;
-  href: string;
+  /**
+   * Where the row's rows are listed. Omitted when no list can be cut to them
+   * yet: the row is then a plain fact, with its real count.
+   */
+  href?: string;
   /** What the row counts; 0 draws it as plain text, not a link. */
   count: number;
   /** Whether the destination has rows; defaults to "the count is not 0". */
   linked?: boolean;
 }) {
-  if (!linked) {
+  if (!linked || !href) {
     return (
       <span className={cn(RAIL_ROW, "text-[var(--ink-500)]")}>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="tabular text-[12px]">0</span>
+        <span className="tabular text-[12px]">{href ? 0 : count}</span>
       </span>
     );
   }
@@ -195,5 +202,103 @@ export function ProfilePlayerBlock({
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * The scouting profile's rail (`/dashboard/opponents/[playerId]`, design
+ * frame 2d): the same rail, about a player who is somebody else's. What
+ * differs is the data, never the parts:
+ *
+ *   - the school and its conference under the name, where a roster player
+ *     has their class year;
+ *   - Record is always the dash (scouting film is never a result of ours),
+ *     Lineup is the registry's `lineup_spot` with the date it was last true,
+ *     and Plays is the same line as the roster's;
+ *   - Matches and Opponents are plain counts, not links: neither list can be
+ *     cut to a scouted player yet, and a link that lands on everybody's rows
+ *     is a door to the wrong room;
+ *   - the foot is "Upload scouting film", absent when the viewer cannot
+ *     upload it (`uploadHref` null), as New match is.
+ */
+export function ScoutedProfileRail({
+  player,
+  matchesCount,
+  opponentsCount,
+  uploadHref,
+}: {
+  player: ScoutedPlayer;
+  /** The program's scouting matches that seat this player. */
+  matchesCount: number;
+  /** Distinct players across the net in those matches. */
+  opponentsCount: number;
+  /** The wizard for scouting film, or null when the viewer cannot upload it. */
+  uploadHref: string | null;
+}) {
+  const plays = opponentPlaysLabel(player.hand, player.backhand);
+  return (
+    <MatchReportRail label="Player summary">
+      <div className="px-3">
+        <div
+          className="flex flex-col gap-4 border-b border-[var(--border-hairline)]"
+          style={{ padding: "18px 13px 20px" }}
+        >
+          <PlayerIdentity
+            name={player.name}
+            nameAs="p"
+            facts={[
+              player.schoolAbbrev ?? player.schoolName,
+              player.conference,
+            ]}
+          />
+          {/* `PlayerIdentity`'s own list, row for row, with the two rows it
+              cannot draw: a Record that is a dash and a dated Lineup. */}
+          <dl className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-y-1.5 text-[12px] leading-[18px]">
+            <dt className="text-[var(--ink-600)]">Record</dt>
+            <dd className="flex h-7 items-center">
+              <EmptyMark label="No record against your team" />
+            </dd>
+            <dt className="text-[var(--ink-600)]">Lineup</dt>
+            <dd className="tabular flex min-w-0 items-baseline gap-1.5 text-[var(--ink-900)]">
+              {player.lineupSpot !== null ? (
+                <>
+                  <span>#{player.lineupSpot} singles</span>
+                  {player.lineupAsOf && (
+                    <span className="truncate text-[var(--ink-500)]">
+                      · As of {formatShortDate(player.lineupAsOf)}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <EmptyMark label="No lineup spot recorded" />
+              )}
+            </dd>
+            <dt className="text-[var(--ink-600)]">Plays</dt>
+            <dd className="text-[var(--ink-900)]">
+              {plays ?? <EmptyMark label="Not recorded" />}
+            </dd>
+          </dl>
+        </div>
+      </div>
+      <ProfileViewSwitcher />
+
+      <div className="mx-6 mt-2.5 h-px bg-[var(--border-hairline)]" />
+      <div className="flex flex-col gap-0.5 px-3 pt-2.5">
+        <RailRow label="Matches" count={matchesCount} />
+        <RailRow label="Opponents" count={opponentsCount} />
+      </div>
+
+      <MatchReportSpacer />
+      {uploadHref && (
+        <MatchReportRailFooter>
+          <Link
+            href={uploadHref}
+            className={cn(advButton("primary", "md"), "w-full")}
+          >
+            Upload scouting film
+          </Link>
+        </MatchReportRailFooter>
+      )}
+    </MatchReportRail>
   );
 }

@@ -317,7 +317,7 @@ ready).
 
 ## T23 · F2 · Build the scouting profile route
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T4, T6, T8
 - **files:** `src/app/dashboard/opponents/[playerId]/page.tsx` (new), a new loader `src/lib/data/scouted-player-server.ts` (guess), `src/components/dashboard/team/player-profile/profile-frame.tsx`, `profile-rail.tsx`, `MAP.md`, a new `tests/scouted-player-profile.spec.ts` (guess)

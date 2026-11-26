@@ -136,3 +136,16 @@ is the runner's. Newest entries at the bottom.
 2. The roster header's player switcher says "Singles N" while the rail says "#N singles"; align.
 3. `profile.classYear` is now unused on the profile.
 4. Take the 12a/12b before/after screenshots for the PR.
+
+## T23 · F2 · Build the scouting profile route — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass · widget-states check recorded (route reuses `PlayerProfileSkeleton`; non-null Suspense fallbacks; error and not-found pages; one justified `return null` dropping the optional "· N analyzed" clause on a failed read)
+**changed:** New `/dashboard/opponents/[playerId]` (`page`, `layout`, `loading`, `not-found`, `error`) reusing `ProfileTitle`/`ProfileViewWhen` from `profile-frame.tsx` and a new `ScoutedProfileRail` in `profile-rail.tsx`. Loader `scouted-player-server.ts` reads the player only through `scouted_player()` and builds the season from the player's seat (`scouted_player1_id` → seat one, `opponent_player_id` → seat two) in the active program's readable scouting matches; `notFound()` when no row. New `ScoutingBadge` beside the Statistics heading, "Opponents" breadcrumb root, "Upload scouting film" via `advButton("primary","md")` (hidden when the viewer fails scouting eligibility). Small optional props in `profile-header-slot.tsx` and `profile-statistics-view.tsx`; `player-season-server.ts` exports `readAnalyzedMatches`; `new-match-visit.ts` adds `SCOUTING_UPLOAD_HREF`. `MAP.md` regenerated. New `tests/scouted-player-profile.spec.ts`.
+**follow-ups:**
+
+1. T14 should read `?subject=scouting` (or change `SCOUTING_UPLOAD_HREF`).
+2. T25 can reuse `ScoutingBadge` on the match page.
+3. T20 Opponents rows should link here only when the seat has a `program_players` id.
+4. Matches are scoped to the active team workspace; decide whether multi-program staff see film across workspaces.
+5. No insight, Ask or ⋯ actions (each needs a roster id); rail Matches/Opponents are plain counts; Net game shows "Passed or lobbed" (the lob read is service-role).
+6. Eyes-on against frame 2d once a scouting match exists.
