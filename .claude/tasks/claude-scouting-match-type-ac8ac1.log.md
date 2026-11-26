@@ -70,3 +70,14 @@ is the runner's. Newest entries at the bottom.
 3. Add a short scouting note to `docs/ui-revamp-guardrails.md` where it documents `athleteOnRow` and these handlers (T27 territory).
 4. The wizard (T14) must opt in to the wider `UploadSubjectChoice` type; `subject-eligibility.ts` is untouched.
 5. If the handlers' eligibility block is converted to `errorResponse()`, do upload-url and jobs together.
+
+## T8 · B3 · Give scouting matches no viewer side — done
+
+**gate:** mechanical GATE PASS · completion VERDICT: pass
+**changed:** `playerSeat`, `viewerSide` (`viewer-side.ts`) and `programSide` (`program-side.ts`) return null for a scouting row before reading ids; `youSeat` pins scouting to `player1`. `resolveYouSide` yields seat one, `viewerIsYou: false` and a null `playerId` (no KPI history) for scouting; share goes through the same path. MCP `matchReport()` selects `scouting`, skips the roster read and returns a new required `viewerIsYou`. `seatCrestUrls` reads a new `player1_program` embed (`programs!matches_player1_program_id_fkey`) for scouting; `MATCH_DETAIL_COLUMNS` gains it. `isScoutingMatch` takes `Partial<MatchKindRow>`. New `tests/scouting-viewer-side.spec.ts` (16) with a creator-is-viewer both-null fixture beside a non-scouting twin; mcp-auth/mcp-route expectations gained `viewerIsYou`.
+**follow-ups:**
+
+1. MCP `get_match`: `orientInsights` in `mcp/server.ts` ignores `viewerIsYou` and still returns seat one's "You…" summary as `insights.me` — fix in T13 (C3b).
+2. Other `viewerSide` / `programSide` / `youSeat` callers don't select `scouting` yet (`matches-list-types.ts`, `opponents-load.ts`, `home-recent-data.ts`, `support-server.ts`, `performance-server.ts`, `team-home-server.ts`, `ask-tags.ts`, `ask-server.ts`, `search-command-palette.tsx`); PR 2 must add the column to those selects, not only swap in `countsTowardRecord`.
+3. The `player1_program` embed in `MATCH_DETAIL_COLUMNS` makes every match-detail and share read fail until T5; the FK name `matches_player1_program_id_fkey` is assumed (Postgres default).
+4. `opponentIsTeammate` has no scouting branch (unreachable while the CHECK holds; cheap guard).

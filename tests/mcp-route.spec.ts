@@ -142,6 +142,7 @@ const LIST_ANSWER = {
 /** What `reads.matchReport()` answers: the caller sat in seat two, a summary per seat, one share link. */
 const REPORT: McpMatchReport = {
   seat: "player2",
+  viewerIsYou: true,
   insights: {
     player1: { summary: "Anna served big." },
     player2: { summary: "You returned deep.", strengths: [] },

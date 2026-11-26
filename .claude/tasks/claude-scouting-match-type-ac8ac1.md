@@ -109,7 +109,7 @@ ready).
 
 ## T8 · B3 · Give scouting matches no viewer side
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T6
 - **files:** `src/lib/data/viewer-side.ts`, `src/lib/data/program-side.ts`, `src/lib/data/match-detail-server.ts` (`resolveYouSide`), `src/lib/data/match-share-server.ts`, `src/lib/services/mcp/user-reads.ts`, `src/lib/data/match-crests.ts`, a new `tests/scouting-viewer-side.spec.ts` (guess)

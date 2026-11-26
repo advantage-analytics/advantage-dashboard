@@ -141,6 +141,9 @@ async function readSharedLabelPending(
  * login plus any roster profile they have claimed), through the same `youSeat`
  * the dashboard uses, so a match reads the same way up on both pages. A match
  * shared by a coach falls to the roster seat, exactly as the coach sees it.
+ * A scouting match is pinned to seat one for every sharer and is nobody's
+ * "you" (`resolveYouSide`); seat one's crest is its own school's, never the
+ * sharing program's (`match-crests.ts`).
  * The columns are read as stored and never reordered (guardrails §4).
  *
  * A link carries the Statistics view always and the Visualizations view when

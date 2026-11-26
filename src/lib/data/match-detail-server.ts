@@ -25,7 +25,7 @@ import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { errorSplitJudged } from "@/lib/data/error-split";
 import { seatCrestUrls, type MatchCrestEmbeds } from "@/lib/data/match-crests";
 import { PROGRAM_CRESTS_BUCKET } from "@/lib/data/teams-server";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { rowHandsBySeat } from "@/components/dashboard/matches/player-hands";
 
 export interface DbMatch extends MatchCrestEmbeds {
@@ -131,9 +131,14 @@ export type PlayerProfile = { hand: string | null; backhand: string | null };
  * step is what keeps a coach's view of an athlete's match the right way up —
  * without it the page oriented from seat two and drew the opponent on top,
  * with the team's crest beside their name.
+ *
+ * A scouting match has no "you": `youSeat` pins it to seat one, `playerSeat`
+ * seats nobody, so `viewerIsYou` is false for every reader, the creator
+ * included, and `insight-voice.ts` gives them the observer voice. `playerId`
+ * is null there, so no KPI history is drawn under a scouted player's numbers.
  */
 function resolveYouSide(
-  row: Pick<DbMatch, "player1_id" | "player2_id">,
+  row: Pick<DbMatch, "player1_id" | "player2_id" | "scouting">,
   myPlayerIds: readonly string[],
   rosterIds: readonly string[],
   /** A seat pinned by the caller (`LoadMatchDetailOptions.youSeat`). */
@@ -146,8 +151,13 @@ function resolveYouSide(
     // Only an id of the viewer's own, sitting in that seat, makes "you" the
     // viewer. The roster step and the seat-two fallback turn the report to a
     // player the viewer is reading ABOUT, and a pinned seat has no viewer.
+    // On a scouting match nobody is: `playerSeat` answers null for it.
     viewerIsYou: !pinnedSeat && playerSeat(row, myPlayerIds) === seat,
-    playerId: isUserPlayer1 ? row.player1_id : row.player2_id,
+    playerId: isScoutingMatch(row)
+      ? null
+      : isUserPlayer1
+        ? row.player1_id
+        : row.player2_id,
   };
 }
 
@@ -486,7 +496,7 @@ async function resolveUploadedBy(
  * Anyone else — a coach — is known to this page only by the id on the row.
  */
 async function resolveKpiHistory(
-  row: Pick<DbMatch, "id" | "player1_id" | "player2_id">,
+  row: Pick<DbMatch, "id" | "player1_id" | "player2_id" | "scouting">,
   myPlayerIds: readonly string[],
   rosterIds: readonly string[],
 ): Promise<MatchKpiHistory | null> {
@@ -602,10 +612,11 @@ async function resolveVerificationPending(
  * The `matches` columns the report reads — one string, so the public share
  * loader (`match-share-server.ts`) and this one cannot drift apart on which
  * fields `DbMatch` actually carries. The embeds name their FKs: `matches`
- * points at `programs` twice, and PostgREST refuses an ambiguous one.
+ * points at `programs` three times, and PostgREST refuses an ambiguous one.
+ * `player1_program` is seat one's school on a scouting match (`match-crests.ts`).
  */
 export const MATCH_DETAIL_COLUMNS =
-  "id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(crest_path), opponent_program:programs!matches_opponent_program_id_fkey(crest_path)";
+  "id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(crest_path), opponent_program:programs!matches_opponent_program_id_fkey(crest_path), player1_program:programs!matches_player1_program_id_fkey(crest_path)";
 
 /**
  * How `loadMatchDetail` orients and scopes one read. The cached export below

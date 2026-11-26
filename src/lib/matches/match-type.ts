@@ -35,8 +35,12 @@ export interface MatchKindRow {
 /**
  * True only when `matches.scouting` is true: film of two players who are both
  * somebody else's. Anything else (false, null, absent) is not scouting.
+ *
+ * Reads the flag alone, so `match_type` is optional here: the seat resolvers
+ * (`viewer-side.ts`, `program-side.ts`, `match-crests.ts`) put the same
+ * question to rows that carry none.
  */
-export function isScoutingMatch(row: MatchKindRow): boolean {
+export function isScoutingMatch(row: Partial<MatchKindRow>): boolean {
   return row.scouting === true;
 }
 
