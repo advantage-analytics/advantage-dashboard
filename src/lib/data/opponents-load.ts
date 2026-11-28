@@ -20,11 +20,12 @@ import {
   teamOpponentTotals,
   type TeamOpponent,
   type TeamOpponentMatchInput,
+  type TeamOpponentProgram,
   type TeamOpponentRosterPlayer,
   type TeamOpponentTotals,
 } from "@/lib/data/team-opponents";
 import { viewerSide } from "@/lib/data/viewer-side";
-import { countsTowardRecord } from "@/lib/matches/match-type";
+import { countsTowardRecord, isScoutingMatch } from "@/lib/matches/match-type";
 
 /**
  * The two Opponents pages' reads, on a client the caller hands in.
@@ -247,12 +248,36 @@ interface DbTeamOpponentMatch extends DbOpponentMatch {
   opponent_school: string | null;
   opponent_unattached: boolean | null;
   opponent_program?: OpponentProgramEmbed | OpponentProgramEmbed[] | null;
+  /** Seat one on a scouting match — null on every other row (`matches_scouting_shape`). */
+  scouted_player1_id: string | null;
+  player1_school: string | null;
+  player_hand: string | null;
+  player_backhand: string | null;
+  player1_program?: OpponentProgramEmbed | OpponentProgramEmbed[] | null;
 }
 
-// The personal columns, plus the opponent's team. The embed names its FK:
-// `matches` points at `programs` twice (`program_id` too), and PostgREST
-// refuses an ambiguous one.
-const TEAM_MATCH_COLUMNS = `${PERSONAL_MATCH_COLUMNS}, opponent_program_id, opponent_school, opponent_unattached, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)`;
+const PROGRAM_EMBED_COLUMNS =
+  "id, school_name, school_abbrev, crest_path, conference, division, team";
+
+// The personal columns, plus the opponent's team and, for a scouting match,
+// seat one's registry row, school and style. Each embed names its FK:
+// `matches` points at `programs` three times (`program_id`,
+// `opponent_program_id`, `player1_program_id`), and PostgREST refuses an
+// ambiguous one.
+const TEAM_MATCH_COLUMNS = `${PERSONAL_MATCH_COLUMNS}, opponent_program_id, opponent_school, opponent_unattached, scouted_player1_id, player1_school, player_hand, player_backhand, opponent_program:programs!matches_opponent_program_id_fkey(${PROGRAM_EMBED_COLUMNS}), player1_program:programs!matches_player1_program_id_fkey(${PROGRAM_EMBED_COLUMNS})`;
+
+/**
+ * The rows the team page reads: every match that counts (`competitiveOnly`)
+ * plus every scouting match. Scouting film is kept, unlike on the personal
+ * page, because its two seats are opponents to list; `groupTeamOpponents`
+ * keeps it out of every record. Practice is still dropped, and a scouting row
+ * that also says Practice is still film.
+ */
+function teamOpponentRows<
+  T extends { match_type: string | null; scouting?: boolean | null },
+>(rows: readonly T[]): T[] {
+  return rows.filter((row) => countsTowardRecord(row) || isScoutingMatch(row));
+}
 
 /** The public crest bucket — `CRESTS_BUCKET` in `programs-server.ts`, restated so this file imports no cookie module. */
 const CRESTS_BUCKET = "program-crests";
@@ -267,8 +292,10 @@ export interface TeamOpponentsData {
 
 /**
  * The team Opponents page's one read: every match recorded for a program
- * (`program_id = programId`; RLS admits any member) and the team's side of
- * each stats row, grouped in `team-opponents.ts`. The roster comes from
+ * (`program_id = programId`; RLS admits any member, and scouting film only
+ * to the staff `can_read_match` admits) and the team's side of each stats
+ * row, grouped in `team-opponents.ts`. Scouting matches are read for their
+ * seats alone: no statistics are fetched for them. The roster comes from
  * `program_roster_full`, executable by any member. `avatarUrls` is keyed by
  * login (`getMemberAvatarUrls`); pass an empty map where photos have no use.
  */
@@ -305,18 +332,26 @@ export async function loadTeamOpponents(
       cause: rosterError,
     });
 
-  const matches = competitiveOnly(
+  const matches = teamOpponentRows(
     (matchRows ?? []) as unknown as DbTeamOpponentMatch[],
   );
   if (matches.length === 0) {
     return { opponents: [], totals: teamOpponentTotals([]), season };
   }
 
-  const valuesBySide = await readStatValues(
-    supabase,
-    matches.map((m) => m.id),
-    "Could not load team opponent statistics",
-  );
+  // Statistics for the meetings only: a scouting match's figures belong to
+  // two players who are not ours, and nothing on this page reads them.
+  const meetingIds = matches
+    .filter((m) => !isScoutingMatch(m))
+    .map((m) => m.id);
+  const valuesBySide =
+    meetingIds.length === 0
+      ? new Map<string, Record<string, number | null>>()
+      : await readStatValues(
+          supabase,
+          meetingIds,
+          "Could not load team opponent statistics",
+        );
 
   // Players only, named by the shared fallback chain. The same rows decide who
   // is a teammate, and so never an opponent (`groupTeamOpponents`). Photos are keyed by
@@ -335,13 +370,28 @@ export async function loadTeamOpponents(
   // already in hand rather than through one `createClient()` per match.
   const crests = supabase.storage.from(CRESTS_BUCKET);
 
-  const inputs: TeamOpponentMatchInput[] = matches.map((match) => {
+  const toProgram = (
+    embed: OpponentProgramEmbed | OpponentProgramEmbed[] | null | undefined,
+  ): TeamOpponentProgram | null => {
     // A to-one embed is an object; tolerate the array an untyped client may
     // hand back.
-    const program =
-      (Array.isArray(match.opponent_program)
-        ? match.opponent_program[0]
-        : match.opponent_program) ?? null;
+    const program = (Array.isArray(embed) ? embed[0] : embed) ?? null;
+    return program
+      ? {
+          id: program.id,
+          schoolName: program.school_name,
+          shortCode: program.school_abbrev,
+          crestUrl: program.crest_path
+            ? crests.getPublicUrl(program.crest_path).data.publicUrl
+            : null,
+          conference: program.conference,
+          division: program.division,
+        }
+      : null;
+  };
+
+  const inputs: TeamOpponentMatchInput[] = matches.map((match) => {
+    const scouting = isScoutingMatch(match);
     return {
       id: match.id,
       date: match.date,
@@ -357,20 +407,21 @@ export async function loadTeamOpponents(
       score: match.score,
       // The team is player one on every team match — see `team-opponents.ts`.
       values: valuesBySide.get(statKey(match.id, true)) ?? null,
-      opponent_program: program
-        ? {
-            id: program.id,
-            schoolName: program.school_name,
-            shortCode: program.school_abbrev,
-            crestUrl: program.crest_path
-              ? crests.getPublicUrl(program.crest_path).data.publicUrl
-              : null,
-            conference: program.conference,
-            division: program.division,
-          }
-        : null,
+      opponent_program: toProgram(match.opponent_program),
       opponent_school: match.opponent_school,
       opponent_unattached: match.opponent_unattached === true,
+      scouting,
+      // Seat one's columns mean something only on film; on a meeting seat one
+      // is the roster player, whose style and school are not the opponent's.
+      ...(scouting
+        ? {
+            scouted_player1_id: match.scouted_player1_id,
+            player1_program: toProgram(match.player1_program),
+            player1_school: match.player1_school,
+            player1_hand: match.player_hand,
+            player1_backhand: match.player_backhand,
+          }
+        : {}),
     };
   });
 

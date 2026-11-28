@@ -1,5 +1,7 @@
 import { normalizedPersonName } from "@/lib/data/person-name";
 import {
+  PERSONAL_OPPONENT_MEASURE_KEYS,
+  UNKNOWN_OPPONENT_NAME,
   byDateDescending,
   groupPersonalOpponents,
   personalOpponentKey,
@@ -9,7 +11,9 @@ import {
   type PersonalOpponentMeasure,
   type PersonalOpponentRecentMatch,
 } from "@/lib/data/personal-opponents";
+import { PLAYER_MEASURES } from "@/lib/data/player-measures";
 import { canonicalRosterIds } from "@/lib/data/roster-ids";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 
 /**
  * The team workspace's opponents: every match a program's players have
@@ -29,6 +33,17 @@ import { canonicalRosterIds } from "@/lib/data/roster-ids";
  * narrows it. What this module adds is only what a team has and a person does
  * not: who played, the opponent's program, and which matches the viewer may
  * edit.
+ *
+ * ── Scouting film ───────────────────────────────────────────────────────────
+ * A scouting match (`isScoutingMatch`) is staff film of two players who are
+ * both somebody else's, so it has no roster seat and is never a meeting. It is
+ * split off before attribution and never reaches `groupPersonalOpponents`:
+ * it adds nothing to a Record, a head-to-head, form, measures, the totals'
+ * matches or the "no roster player" count. What it does add is people — both
+ * of its seats, keyed by the same rule as a meeting's opponent (registry id,
+ * else normalised name), so a player the roster has also met is the one row
+ * they already had, with the film's id beside it, and a player seen only on
+ * film is a row of their own with `scoutingOnly` set and an empty record.
  *
  * Not to be confused with `opponents-server.ts` — the program directory and
  * pooled public-record loaders, live elsewhere and keyed by program.
@@ -82,6 +97,25 @@ export interface TeamOpponentMatchInput extends Omit<
    * Optional so a reader that never selected it reads as "not said".
    */
   opponent_unattached?: boolean;
+  /**
+   * `matches.scouting`. A scouting row is film, not a meeting: both of its
+   * seats are listed and it counts toward nothing. Optional so a reader that
+   * never selected it reads as "not scouting".
+   */
+  scouting?: boolean | null;
+  /**
+   * Seat one's registry row (`matches.scouted_player1_id`) on a scouting
+   * match; null for a name-only seat. Seat two's is `opponent_player_id`.
+   */
+  scouted_player1_id?: string | null;
+  /** Seat one's directory program on a scouting match (`player1_program_id`). */
+  player1_program?: TeamOpponentProgram | null;
+  /** Seat one's school as typed on a scouting match (`player1_school`). */
+  player1_school?: string | null;
+  /** `matches.player_hand` — seat one's hand, read here only on a scouting match. */
+  player1_hand?: string | null;
+  /** `matches.player_backhand` — seat one's backhand, likewise. */
+  player1_backhand?: string | null;
 }
 
 /** One person on the roster, as far as this page draws them. */
@@ -143,6 +177,15 @@ export interface TeamOpponent extends Omit<PersonalOpponent, "recent"> {
   editableMatchIds: string[];
   /** One entry per roster player who met them: most matches first, then name. */
   facedBy: TeamOpponentFacedBy[];
+  /**
+   * Seen only on scouting film: nobody on the roster has met them, so the
+   * record is empty (`played` 0, no form, no recent, no `facedBy`) and
+   * `lastMatch` is the newest film that seats them. False for anyone with a
+   * meeting, however much film there is of them too.
+   */
+  scoutingOnly: boolean;
+  /** Every scouting match that seats them, newest first; in no figure above. */
+  scoutingMatchIds: string[];
 }
 
 /** The page's headline counts, over exactly the rows the table lists. */
@@ -157,7 +200,8 @@ export interface TeamOpponentTotals {
   analyzed: number;
   /**
    * Matches whose `player1_id` resolves to nobody on the roster — in none of
-   * the figures above, counted so the page can say they exist.
+   * the figures above, counted so the page can say they exist. A scouting
+   * match is never one of them: it has no roster seat by design.
    */
   unattributed: number;
 }
@@ -183,12 +227,138 @@ interface Attributed {
   rosterPlayerId: string;
 }
 
+/** One seat of one scouting match: a person on film, not a meeting. */
+interface ScoutedSeat {
+  matchId: string;
+  date: string | null;
+  key: string;
+  playerId: string | null;
+  /** As typed, whitespace collapsed; "" when the seat carries no name. */
+  name: string;
+  hand: string | null;
+  backhand: string | null;
+  program: TeamOpponentProgram | null;
+  school: string | null;
+  unattached: boolean;
+}
+
+/** Whitespace noise out of a typed name or school. */
+function tidy(raw: string | null | undefined): string {
+  return (raw ?? "").trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Both seats of a scouting match, each keyed by `personalOpponentKey`'s rule
+ * (registry id, else normalised name). A seat naming nobody is left out, as a
+ * meeting naming nobody is. Seat one's columns are the scouting-only ones;
+ * seat two's are the opponent columns every match has.
+ */
+function scoutedSeats(source: TeamOpponentMatchInput): ScoutedSeat[] {
+  const seats = [
+    {
+      playerId: source.scouted_player1_id ?? null,
+      name: source.player1_name,
+      hand: source.player1_hand ?? null,
+      backhand: source.player1_backhand ?? null,
+      program: source.player1_program ?? null,
+      school: source.player1_school ?? null,
+      unattached: false,
+    },
+    {
+      playerId: source.opponent_player_id,
+      name: source.player2_name,
+      hand: source.opponent_hand,
+      backhand: source.opponent_backhand,
+      program: source.opponent_program,
+      school: source.opponent_school,
+      unattached: source.opponent_unattached === true,
+    },
+  ];
+  return seats.flatMap((seat): ScoutedSeat[] => {
+    const normalized = normalizedPersonName(seat.name);
+    const key = seat.playerId
+      ? `id:${seat.playerId}`
+      : normalized
+        ? `name:${normalized}`
+        : null;
+    if (key === null) return [];
+    return [
+      {
+        matchId: source.id,
+        date: source.date,
+        key,
+        playerId: seat.playerId,
+        name: tidy(seat.name),
+        hand: seat.hand,
+        backhand: seat.backhand,
+        program: seat.program,
+        school: tidy(seat.school) || null,
+        unattached: seat.unattached,
+      },
+    ];
+  });
+}
+
+const MEASURE_LABELS = new Map(PLAYER_MEASURES.map((m) => [m.key, m.label]));
+
+/**
+ * The row for somebody seen only on film: their name, style and school from
+ * the newest seat that says each, and an empty record — nothing here was
+ * played against the roster.
+ */
+function scoutingOnlyOpponent(
+  key: string,
+  unsorted: readonly ScoutedSeat[],
+): TeamOpponent {
+  const seats = [...unsorted].sort((a, b) => byDateDescending(a.date, b.date));
+  const latest = seats[0];
+  const program = seats.find((s) => s.program)?.program ?? null;
+  const school = program
+    ? null
+    : (seats.map((s) => s.school).find((typed) => typed) ?? null);
+  return {
+    key,
+    opponentPlayerId: seats.find((s) => s.playerId)?.playerId ?? null,
+    name:
+      seats.map((s) => s.name).find((n) => n !== "") ?? UNKNOWN_OPPONENT_NAME,
+    hand: seats.find((s) => s.hand)?.hand ?? null,
+    backhand: seats.find((s) => s.backhand)?.backhand ?? null,
+    played: 0,
+    analyzed: 0,
+    wins: 0,
+    losses: 0,
+    playedThisSeason: 0,
+    form: [],
+    // The newest film, so the Last played cell has a date to print and a
+    // match to open. No result: the roster did not play it.
+    lastMatch: { id: latest.matchId, date: latest.date, won: null, sets: [] },
+    measures: PERSONAL_OPPONENT_MEASURE_KEYS.map((measureKey) => ({
+      key: measureKey,
+      label: MEASURE_LABELS.get(measureKey) ?? measureKey,
+      value: null,
+      trend: null,
+    })),
+    program,
+    school,
+    unattached: !program && !school && seats.some((s) => s.unattached),
+    recent: [],
+    matchIds: [],
+    editableMatchIds: [],
+    facedBy: [],
+    scoutingOnly: true,
+    scoutingMatchIds: [...new Set(seats.map((s) => s.matchId))],
+  };
+}
+
 /**
  * Group a program's matches by opponent, most recently played first.
  *
  * `season` is the current academic season (`currentSeason(now)`), passed in so
  * this stays free of the clock. `viewerId` decides `editableMatchIds`; null
  * (the default) marks nothing editable.
+ *
+ * `inputs` may hold scouting matches beside the meetings; they are told apart
+ * here (`isScoutingMatch`), so no caller has to split them first.
  */
 export function groupTeamOpponents(
   inputs: readonly TeamOpponentMatchInput[],
@@ -224,8 +394,19 @@ export function groupTeamOpponents(
   // its `match_type` says. Both ids go through `canonicalRosterIds`, so a
   // claimed player's login is them too.
   const attributed: Attributed[] = [];
+  const scouted: ScoutedSeat[] = [];
   let unattributed = 0;
   for (const source of inputs) {
+    // Film, not a meeting: its seats are people to list, never a record, and
+    // it has no roster seat to be "unattributed" from. A seat that is
+    // somebody on this roster is still never an opponent.
+    if (isScoutingMatch(source)) {
+      for (const seat of scoutedSeats(source)) {
+        if (seat.playerId && canonical.has(seat.playerId)) continue;
+        scouted.push(seat);
+      }
+      continue;
+    }
     if (
       (source.opponent_player_id && canonical.has(source.opponent_player_id)) ||
       (source.player2_id && canonical.has(source.player2_id))
@@ -316,9 +497,23 @@ export function groupTeamOpponents(
     }
   }
 
+  const scoutedByKey = new Map<string, ScoutedSeat[]>();
+  for (const seat of scouted) {
+    const group = scoutedByKey.get(seat.key);
+    if (group) group.push(seat);
+    else scoutedByKey.set(seat.key, [seat]);
+  }
+  const scoutingIdsOf = (key: string): string[] => [
+    ...new Set(
+      [...(scoutedByKey.get(key) ?? [])]
+        .sort((a, b) => byDateDescending(a.date, b.date))
+        .map((s) => s.matchId),
+    ),
+  ];
+
   // The whole set through it gives the team rows, already sorted by last
   // match.
-  const opponents = groupPersonalOpponents(
+  const faced = groupPersonalOpponents(
     attributed.map((a) => a.input),
     season,
   ).map((opponent): TeamOpponent => {
@@ -348,13 +543,34 @@ export function groupTeamOpponents(
       facedBy: (facedByKey.get(opponent.key) ?? []).sort(
         (a, b) => b.played - a.played || a.name.localeCompare(b.name),
       ),
+      scoutingOnly: false,
+      scoutingMatchIds: scoutingIdsOf(opponent.key),
     };
   });
+
+  // Somebody seen only on film joins the list as a row of their own, and the
+  // whole list keeps `groupPersonalOpponents`' order: last match, then name.
+  const facedKeys = new Set(faced.map((opponent) => opponent.key));
+  const scoutingOnly = [...scoutedByKey]
+    .filter(([key]) => !facedKeys.has(key))
+    .map(([key, seats]) => scoutingOnlyOpponent(key, seats));
+  const opponents =
+    scoutingOnly.length === 0
+      ? faced
+      : [...faced, ...scoutingOnly].sort(
+          (a, b) =>
+            byDateDescending(a.lastMatch.date, b.lastMatch.date) ||
+            a.name.localeCompare(b.name),
+        );
 
   return { opponents, totals: teamOpponentTotals(opponents, unattributed) };
 }
 
-/** The page totals, over exactly the rows the table lists. */
+/**
+ * The page totals, over exactly the rows the table lists. A scouting-only row
+ * is one of the opponents and its school one of the programs, but it adds no
+ * match: `played` and `analyzed` are zero on it.
+ */
 export function teamOpponentTotals(
   opponents: readonly TeamOpponent[],
   unattributed = 0,

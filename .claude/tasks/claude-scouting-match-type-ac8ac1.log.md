@@ -219,3 +219,14 @@ is the runner's. Newest entries at the bottom.
 - **follow-ups:**
   - **Deploy order:** the code reads `ask.matches.scouting` and `ask.scouting_stats`, so T12's migration must be applied before this ships, or every record query fails.
   - The new player_name refusal in sql-guard needs the whole-branch review to look at it.
+
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - `team-opponents.ts`: `scoutedSeats`, `scoutingOnlyOpponent`; `TeamOpponent.scoutingOnly` / `scoutingMatchIds`.
+  - `opponents-load.ts`: keeps scouting rows and reads seat-one columns; no stat reads for film.
+  - `opponents-views.ts`: Source facet (Any / Faced / Scouting) in the model only.
+  - Specs: `team-opponents`, `opponents-views`, and `opponents-practice-excluded` (rewrite of T9's identical-page assertion; faced rows stay field-for-field equal).
+- **widget-states:** pure view-model edit with no render change; marked.
+- **follow-ups:**
+  - MCP `opponent_scouting` now lists scouting-only players in `opponents` (played 0) and in `totals.opponents`, as well as under `scouting`. It should filter `scoutingOnly` (a T13 area follow-up).
+  - `opponents-analytics.ts` should track the `source` facet when T20 wires it.

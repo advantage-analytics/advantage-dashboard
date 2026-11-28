@@ -246,7 +246,7 @@ ready).
 
 ## T18 · E1 · Load scouted players into Opponents
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T6, T9
 - **files:** `src/lib/data/opponents-load.ts`, `src/lib/data/team-opponents.ts`, `src/lib/data/opponents-server.ts`, `src/components/dashboard/opponents/opponents-views.ts`, `tests/team-opponents.spec.ts`, `tests/opponents-views.spec.ts`

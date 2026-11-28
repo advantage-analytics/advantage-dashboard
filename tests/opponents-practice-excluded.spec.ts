@@ -369,17 +369,24 @@ const TEAM_STATS = TEAM_ROWS.map((m) =>
   statRow(m.id as string, TEAM_COMPETITIVE.includes(m) ? 50 : 99),
 );
 
+// Film of two outside players: no roster seat (`player1_id` null by the
+// shape CHECK), each a win dated after every meeting with statistics far from
+// every competitive figure, so a leak would move a record or a measure.
 const TEAM_SCOUTING: Row[] = [
   teamMatch("ts1", "2026-11-03", "Ana Castillo", WON, "Dual Match", {
     scouting: true,
+    player1_id: null,
+    player1_name: "Fay Film",
   }),
   teamMatch("ts2", "2026-11-04", "Scout-Only Sam", WON, "Tournament", {
     scouting: true,
+    player1_id: null,
+    player1_name: "Fay Film",
   }),
 ];
 
 test.describe("loadTeamOpponents", () => {
-  test("an added scouting match changes nothing: the page equals the competitive one", async () => {
+  test("an added scouting match lists its seats and changes no record", async () => {
     const without = await loadTeamOpponents(
       fakeClient(TEAM_COMPETITIVE, TEAM_STATS, ROSTER_ROWS).client,
       PROGRAM,
@@ -399,7 +406,35 @@ test.describe("loadTeamOpponents", () => {
       new Map(),
       NOW,
     );
-    expect(withScouting).toEqual(without);
+
+    // Both seats of the film are listed; only the two met on film alone are
+    // scouting-only, and Ana, also faced, carries the film beside her record.
+    expect(withScouting.opponents.map((o) => o.name).sort()).toEqual([
+      "Ana Castillo",
+      "Dee Moss",
+      "Fay Film",
+      "Scout-Only Sam",
+    ]);
+    expect(
+      withScouting.opponents
+        .filter((o) => o.scoutingOnly)
+        .map((o) => o.name)
+        .sort(),
+    ).toEqual(["Fay Film", "Scout-Only Sam"]);
+    expect(
+      withScouting.opponents.find((o) => o.name === "Ana Castillo")
+        ?.scoutingMatchIds,
+    ).toEqual(["ts1"]);
+
+    // Every faced row is the competitive page's, figure for figure.
+    const faced = (data: typeof without) =>
+      data.opponents
+        .filter((o) => !o.scoutingOnly)
+        .map((o) => ({ ...o, scoutingMatchIds: [] }));
+    expect(faced(withScouting)).toEqual(faced(without));
+    expect(withScouting.totals).toEqual({ ...without.totals, opponents: 4 });
+    expect(withScouting.totals.unattributed).toBe(0);
+
     expect(fake.selected[0]).toContain("scouting");
     expect(fake.statsAsked[0]).not.toContain("ts1");
     expect(fake.statsAsked[0]).not.toContain("ts2");
