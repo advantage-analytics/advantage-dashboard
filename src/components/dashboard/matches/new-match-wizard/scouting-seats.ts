@@ -1,0 +1,157 @@
+/**
+ * The two seats of a scouting match, as pure rules: what seat one's school
+ * saves as, and how each typed player gets an identity on save.
+ *
+ * A scouting match (`matches.scouting`) is film of two players who are both
+ * somebody else's. Neither is "you" or a roster player, so `player1_id` and
+ * `player2_id` stay NULL (`matches_scouting_shape`) and each seat is a typed
+ * name plus, optionally, a school:
+ *
+ *   seat one  `player1_name` · `scouted_player1_id` · `player1_program_id` / `player1_school`
+ *   seat two  `player2_name` · `opponent_player_id` · `opponent_program_id` / `opponent_school`
+ *
+ * Seat two's school is the existing "their team" field
+ * (`opponentTeamColumns`, `opponent-team.ts`); seat one's is its mirror here.
+ *
+ * No JSX, no client and no Supabase: the registry write is handed in
+ * (`ContributeScoutedPlayer`), so `tests/upload-scouting-subject.spec.ts`
+ * drives every branch without a database.
+ */
+
+import type { FormData } from "./types";
+
+/** The form keys seat one's school lives in. */
+export type PlayerTeamFields = Pick<
+  FormData,
+  "playerTeamProgram" | "playerTeamSchool" | "playerTeamSource"
+>;
+
+/** Seat one's school with nothing in it. */
+export const EMPTY_PLAYER_TEAM = {
+  playerTeamProgram: undefined,
+  playerTeamSchool: undefined,
+  playerTeamSource: undefined,
+} as const satisfies PlayerTeamFields;
+
+/** The two `matches` columns seat one's school saves as. */
+export interface PlayerTeamColumns {
+  player1_program_id: string | null;
+  player1_school: string | null;
+}
+
+/**
+ * What a scouting row records about seat one's school — the same either/or
+ * `opponentTeamColumns()` writes for seat two. A directory program wins over
+ * a typed school and nulls it: the text is the same answer said less
+ * precisely. Neither given is null/null, never an empty string.
+ */
+export function playerTeamColumns(
+  form: Pick<PlayerTeamFields, "playerTeamProgram" | "playerTeamSchool">,
+): PlayerTeamColumns {
+  const programId = form.playerTeamProgram?.id || null;
+  if (programId) return { player1_program_id: programId, player1_school: null };
+  const school = form.playerTeamSchool?.trim() || null;
+  return { player1_program_id: null, player1_school: school };
+}
+
+/**
+ * The registry write, as the save hands it in: `contribute_opponent_player`
+ * for one name under one directory program, answering the row's id — or null
+ * when the function refused or the call failed. It must not throw for a
+ * refusal; `resolveScoutingSeats()` survives one that does anyway.
+ */
+export type ContributeScoutedPlayer = (player: {
+  /** The seat's own school — the roster the row is recorded under. */
+  programId: string;
+  firstName: string;
+  lastName: string;
+}) => Promise<string | null>;
+
+/** The registry ids a scouting row carries. Null is a name-only seat. */
+export interface ScoutingSeatIds {
+  /** Seat one → `matches.scouted_player1_id`. */
+  scoutedPlayer1Id: string | null;
+  /** Seat two → `matches.opponent_player_id`. */
+  opponentPlayerId: string | null;
+}
+
+/**
+ * One seat's identity: a single registry call when the seat has a directory
+ * school, none when it does not.
+ *
+ * Name-only (null), with no call made, when:
+ * - the seat has no directory program — a typed school is not a roster;
+ * - the name is a single token. `contribute_opponent_player` requires a first
+ *   and a last name and would refuse; "Kim" is not an identity anyone else
+ *   would converge on (the same rule the played-match save follows);
+ * - the school is the recording program itself, which the function refuses
+ *   ("a program does not play itself") — our own players are roster rows,
+ *   never contributed ones.
+ *
+ * Name-only, after the call, when the function refuses or fails. The refusal
+ * that matters is "that program manages its own roster": an outsider does
+ * not write to a claimed program's roster, so that seat keeps its name and
+ * its school and gets no profile. The match is the record; an identity is an
+ * enrichment and never a precondition, so nothing here throws.
+ */
+async function seatIdentity(
+  name: string,
+  seatProgramId: string | null | undefined,
+  recordingProgramId: string,
+  contribute: ContributeScoutedPlayer,
+): Promise<string | null> {
+  if (!seatProgramId || seatProgramId === recordingProgramId) return null;
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  try {
+    return (
+      (await contribute({
+        programId: seatProgramId,
+        firstName: parts.slice(0, -1).join(" "),
+        lastName: parts[parts.length - 1],
+      })) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Both seats' registry ids for a scouting save — at most one
+ * `contribute_opponent_player` call per seat, and only for a seat whose
+ * school is a directory program.
+ *
+ * Seat one first, then seat two, never at once: the function converges on an
+ * existing row by name, and two concurrent calls for one name under one
+ * program could each miss the other's insert.
+ *
+ * Only the typed names and the two directory programs are read. An id the
+ * form remembers from the opponent menu (`opponentPlayerId`, or a teammate
+ * pick) is deliberately not: scouting's seats are typed, a teammate is one
+ * of ours and cannot be scouted, and an id that is not the function's own
+ * answer for THIS name under THIS school is not written.
+ */
+export async function resolveScoutingSeats(input: {
+  form: Pick<
+    FormData,
+    "playerName" | "opponentName" | "playerTeamProgram" | "opponentTeamProgram"
+  >;
+  /** The program recording the film — the active team workspace. */
+  programId: string;
+  contribute: ContributeScoutedPlayer;
+}): Promise<ScoutingSeatIds> {
+  const { form, programId, contribute } = input;
+  const scoutedPlayer1Id = await seatIdentity(
+    form.playerName,
+    form.playerTeamProgram?.id,
+    programId,
+    contribute,
+  );
+  const opponentPlayerId = await seatIdentity(
+    form.opponentName,
+    form.opponentTeamProgram?.id,
+    programId,
+    contribute,
+  );
+  return { scoutedPlayer1Id, opponentPlayerId };
+}

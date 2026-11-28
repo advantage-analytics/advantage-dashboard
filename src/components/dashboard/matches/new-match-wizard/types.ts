@@ -10,7 +10,7 @@ import type { Workspace } from "@/lib/workspace/types";
 import type { RetiredSide, StopReason } from "./score-state";
 import type { StyleSaveChoice } from "./style-save-offer";
 // Type-only, so the two files importing each other costs nothing at runtime.
-import type { RosterSubject } from "./subject-eligibility";
+import type { SeedSubject } from "./subject-eligibility";
 
 /** Wizard step identifiers */
 /**
@@ -146,6 +146,21 @@ export interface FormData {
   opponentTeamSchool?: string;
   /** How the two keys above were filled. Undefined while the field is empty. */
   opponentTeamSource?: OpponentTeamSource;
+  /**
+   * SCOUTING ONLY: seat one's school, the mirror of the "their team" trio
+   * above for the player typed into seat one. A program from the directory
+   * saves as `matches.player1_program_id`, a typed school as
+   * `matches.player1_school` — either/or, the program winning
+   * (`playerTeamColumns`, `scouting-seats.ts`). Read by the scouting row
+   * writer and by nothing else: `matches_scouting_shape` keeps all three
+   * seat-one columns NULL on a match one of ours played, so a value left
+   * here by a subject change never reaches such a row.
+   */
+  playerTeamProgram?: OpponentTeamProgram | null;
+  /** Seat one's school as typed, for one the directory does not hold. */
+  playerTeamSchool?: string;
+  /** How the two keys above were filled. Undefined while the field is empty. */
+  playerTeamSource?: OpponentTeamSource;
   playerScores: (number | null)[];
   opponentScores: (number | null)[];
   playerTiebreaks: (number | null)[];
@@ -276,6 +291,20 @@ export interface MatchData {
    */
   opponent_program_id: string | null;
   opponent_school: string | null;
+  /**
+   * The four scouting columns, present ONLY on a scouting row
+   * (`MatchMetadata.scouting`). A match one of ours played does not carry
+   * the keys at all, so its insert is byte-for-byte what it was before
+   * scouting existed. On a scouting row `player1_id` and `player2_id` above
+   * are both null (`matches_scouting_shape`), seat one's identity and school
+   * are these, and seat two's are the `opponent_*` columns.
+   */
+  scouting?: true;
+  /** Seat one's registry row; null when the seat is name-only. */
+  scouted_player1_id?: string | null;
+  /** Seat one's school: a directory program, or the text — never both. */
+  player1_program_id?: string | null;
+  player1_school?: string | null;
   /** Workspace the match belongs to. NULL = personal workspace. */
   program_id: string | null;
   tournament_name: string | null;
@@ -783,8 +812,12 @@ export interface MatchDraft {
    * the active program's roster before seeding it (`resolveRosterSubject()`),
    * exactly as they check a `?player=` link, so an archived or removed player
    * resumes onto the picker instead of onto a stranger's `player1_id`.
+   *
+   * `{ kind: "scouting" }` is the same kind of hint for a scouting draft,
+   * re-checked against the viewer's role (`draftScoutingSubject()`): a draft
+   * whose author may no longer scout resumes onto the picker too.
    */
-  subject?: RosterSubject | null;
+  subject?: SeedSubject | null;
   /**
    * Step 1's Format answer — "singles", present only once step 1 was
    * continued past (Doubles is refused there and never saved). Optional

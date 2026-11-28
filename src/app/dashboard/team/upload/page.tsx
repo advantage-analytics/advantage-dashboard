@@ -130,10 +130,13 @@ export default async function TeamUploadPage({
     if (loadedDraft) {
       if (draftBelongsToWorkspace(loadedDraft.programId, active)) {
         // The draft's For answer, re-checked against this roster — see
-        // `resolveRosterSubject()`. A miss resumes on the picker.
-        const initialSubject = await rosterSubjectFor(active.id, {
-          draft: loadedDraft,
-        });
+        // `resolveRosterSubject()`. A miss resumes on the picker. A draft
+        // saved as scouting is re-checked against the viewer's role instead.
+        const initialSubject = await rosterSubjectFor(
+          active.id,
+          { draft: loadedDraft },
+          active,
+        );
         return (
           <UploadMatchFlow
             draft={loadedDraft}

@@ -230,3 +230,21 @@ is the runner's. Newest entries at the bottom.
 - **follow-ups:**
   - MCP `opponent_scouting` now lists scouting-only players in `opponents` (played 0) and in `totals.opponents`, as well as under `scouting`. It should filter `scoutingOnly` (a T13 area follow-up).
   - `opponents-analytics.ts` should track the `source` facet when T20 wires it.
+
+- **gate:** PASS (lint, typecheck, full npm test), after the prefill fix; completion review VERDICT: pass; pipeline-guardrails review: the played path is unchanged.
+- **changed:**
+  - `MatchSubject` gains `scouting`, offered via `isProgramStaff` and refused in the admin console.
+  - `buildMatchData` writes the scouting row shape.
+  - New `scouting-seats.ts`: `resolveScoutingSeats` makes one `contribute_opponent_player` call per seat; a refusal leaves the seat name-only.
+  - `rosterSubjectFor` takes an optional workspace and resumes scouting drafts.
+  - New `tests/upload-scouting-subject.spec.ts` (33 tests).
+- **fix from the guardrails review:** the profile prefill no longer fills seat one with the uploader's name or style for a scouting subject (chosen mid-flight or seeded).
+- **decisions:**
+  - Single-token names and the program's own school make no RPC call (same as the played save).
+  - New form keys `playerTeamProgram` / `playerTeamSchool` / `playerTeamSource` for seat one's school; T16 binds them.
+  - Two new refusals: a scouting save with a scheduled line, and from the admin console.
+- **for T16 (from the guardrails review; latent until T15 ships the picker):**
+  - The court-end prompt falls back to "You" for scouting (`TrimStepContent.tsx:1163` / `wizard-view.ts subjectFirstNameOf`); this is T16's criterion.
+  - The details step treats scouting as isSelf (`UploadWizardSteps.tsx:435`): it shows the "You" pill and offers "Save to my profile", which would write the scouted player's style to the coach's users row.
+  - `playerSubjectIsRoster:false` makes a missing seat-one name read as "your name".
+  - SwingVision's "player 1 is the selected athlete" confirmation has an empty name.

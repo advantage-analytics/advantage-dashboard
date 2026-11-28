@@ -1,4 +1,8 @@
-import type { RosterSubject } from "@/components/dashboard/matches/new-match-wizard/subject-eligibility";
+import {
+  draftScoutingSubject,
+  type SeedSubject,
+} from "@/components/dashboard/matches/new-match-wizard/subject-eligibility";
+import type { Workspace } from "@/lib/workspace/types";
 import { getRosterPlayerOptions } from "@/lib/data/roster-server";
 import {
   resolveRosterSubject,
@@ -18,12 +22,25 @@ import {
  * For field must offer nobody its own picker would not.
  *
  * Skips the roster read entirely when there is nothing to look up.
+ *
+ * A draft saved as SCOUTING resumes as scouting, when `workspace` is passed
+ * and its viewer may still scout there (`draftScoutingSubject()`: owner,
+ * coach or staff of a team). It names nobody, so no roster is read for it —
+ * unless a `?player=` link is also present, which is the newer choice and
+ * outranks a draft's answer here exactly as it outranks a saved player: the
+ * link is looked up first, and only its miss falls back to scouting.
  */
 export async function rosterSubjectFor(
   programId: string,
   input: RosterSubjectInput,
-): Promise<RosterSubject | null> {
+  workspace?: Pick<Workspace, "kind" | "role">,
+): Promise<SeedSubject | null> {
   const { linkPlayerId, draft } = input;
   if (!linkPlayerId && !draft) return null;
-  return resolveRosterSubject(await getRosterPlayerOptions(programId), input);
+  const scouting = workspace ? draftScoutingSubject(draft, workspace) : null;
+  if (scouting && !linkPlayerId) return scouting;
+  return (
+    resolveRosterSubject(await getRosterPlayerOptions(programId), input) ??
+    scouting
+  );
 }

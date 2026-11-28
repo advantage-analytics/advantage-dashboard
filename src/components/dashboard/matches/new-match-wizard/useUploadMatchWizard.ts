@@ -86,10 +86,13 @@ import {
   eligibleRosterOptions,
   identityAthleteFor,
   rosterSubjectOrNull,
+  scoutingSubjectOffered,
+  seedIsDraftsOwnSubject,
   wizardUploadEligibility,
   type MatchSubject,
   type OwnProfileRow,
   type RosterSubject,
+  type SeedSubject,
   type WizardEligibility,
 } from "./subject-eligibility";
 import {
@@ -118,6 +121,7 @@ import {
   opponentTeamUpdate,
 } from "./opponent-team";
 import { opponentIsTeammate, teammateSeat } from "./teammates";
+import { EMPTY_PLAYER_TEAM, resolveScoutingSeats } from "./scouting-seats";
 import {
   deleteMatchDraft,
   deleteMatchDraftsForMatch,
@@ -225,6 +229,10 @@ const START_OVER_FIELDS = [
   "opponentTeamProgram",
   "opponentTeamSchool",
   "opponentTeamSource",
+  // Seat one's school on a scouting match — an answer about that player.
+  "playerTeamProgram",
+  "playerTeamSchool",
+  "playerTeamSource",
   "playerScores",
   "opponentScores",
   "playerTiebreaks",
@@ -519,8 +527,11 @@ export interface UseUploadMatchWizardProps {
    * a roster athlete. A miss resolves to null on the server and opens an
    * unseeded wizard; nothing here may fall back to the uploader's own login
    * id, which is the attribution bug `MatchSubject` exists to prevent.
+   *
+   * Or `{ kind: "scouting" }`, from a resumed draft that saved it and whose
+   * author may still scout here (`draftScoutingSubject()`). It names nobody.
    */
-  initialSubject?: RosterSubject | null;
+  initialSubject?: SeedSubject | null;
 }
 
 /**
@@ -564,7 +575,7 @@ export type RosterOption = RosterPlayerOption & {
  * route keep importing it from the hook. See that file for why `self` is not
  * an answer in a team workspace.
  */
-export type { MatchSubject, RosterSubject, WizardEligibility };
+export type { MatchSubject, RosterSubject, SeedSubject, WizardEligibility };
 
 export interface UseUploadMatchWizardReturn {
   adminFileResult: { state: string; matchId: string; message?: string } | null;
@@ -1039,7 +1050,8 @@ export function useUploadMatchWizard({
    * network round trips — every time this Server Component re-renders and
    * mints a fresh but identical seed.
    */
-  const seededPlayerName = initialSubject?.name ?? null;
+  const seededPlayerName =
+    initialSubject?.kind === "roster" ? initialSubject.name : null;
   const applyMatchSubject = useCallback((subject: MatchSubject | null) => {
     matchSubjectRef.current = subject;
     setMatchSubject(subject);
@@ -1736,9 +1748,12 @@ export function useUploadMatchWizard({
         fileName: uploadedFile?.name ?? null,
         preset: preset ?? null,
         attachedLine,
-        // Only a roster answer is worth keeping: "myself" is the uploader and
-        // a personal workspace never asks. Re-checked on resume.
-        subject: matchSubject?.kind === "roster" ? matchSubject : null,
+        // Only a roster answer or scouting is worth keeping: "myself" is the
+        // uploader and a personal workspace never asks. Re-checked on resume.
+        subject:
+          matchSubject?.kind === "roster" || matchSubject?.kind === "scouting"
+            ? matchSubject
+            : null,
         // Format counts as answered only once step 1 was continued past
         // (Doubles never gets here — see the return above), so a draft saved
         // ON step 1 resumes there and asks it again.
@@ -1974,10 +1989,12 @@ export function useUploadMatchWizard({
       // exactly as Start over clears them, and so does the attached line —
       // it is the first player's slot.
       const seeded = matchSubjectRef.current;
+      // A roster seed over a draft saved as scouting is another player too:
+      // its two typed players and their score are not this athlete's.
       const otherPlayer =
         seeded?.kind === "roster" &&
         (draft.subject
-          ? draft.subject.playerId !== seeded.playerId
+          ? !seedIsDraftsOwnSubject(seeded, draft.subject)
           : typeof draft.formData?.playerName !== "string" ||
             draft.formData.playerName.trim() !== seeded.name);
       setFormData({
@@ -2008,8 +2025,7 @@ export function useUploadMatchWizard({
         setStep(
           draftResumeStep(
             askWhoPlayed,
-            seeded?.kind === "roster" &&
-              seeded.playerId === draft.subject?.playerId,
+            seedIsDraftsOwnSubject(seeded, draft.subject),
             draft.discipline === "singles",
           ),
         );
@@ -2171,6 +2187,12 @@ export function useUploadMatchWizard({
         // Kept regardless of whether the prefill below applies — the
         // who-played picker's "Myself" row reads it back.
         setUploaderName(fullName || null);
+        // Never for a scouting subject, on any path — seeded from a draft,
+        // resumed, or chosen while this request was in flight. Seat one is
+        // somebody else's player: the uploader's name must not fill it, and
+        // their hand and backhand tagged "from your profile" would be saved
+        // as that player's. Read from the ref now, like the style check below.
+        if (matchSubjectRef.current?.kind === "scouting") return;
         // The uploader's own hand and backhand, "from your profile". Only
         // where the form has none yet, and only where the match is still the
         // uploader's own — a coach's profile says nothing about the athlete
@@ -2558,9 +2580,17 @@ export function useUploadMatchWizard({
    * after the list in hand was read, the caller has already asked for a fresh
    * one, and the stale list must not be the thing that refuses it.
    */
+  // Scouting is offered to a team's owner, coaches and staff, and never in
+  // the admin console, whose routes file a match for a named athlete. A
+  // boolean, so the callback below does not re-mint on a workspace object
+  // that is equal but not identical.
+  const scoutingOffered =
+    !admin && scoutingSubjectOffered(eligibilityWorkspace);
   const chooseMatchSubject = useCallback(
     (subject: MatchSubject, awaitingReload = false) => {
-      if (eligibilityWorkspace.kind === "team") {
+      if (subject.kind === "scouting") {
+        if (!scoutingOffered) return;
+      } else if (eligibilityWorkspace.kind === "team") {
         if (subject.kind !== "roster") return;
         if (
           !awaitingReload &&
@@ -2578,8 +2608,21 @@ export function useUploadMatchWizard({
       applyMatchSubject(subject);
       setFormData((prev) => ({
         ...prev,
+        // Scouting names nobody: seat one is typed on the details step, and
+        // must never open holding the uploader's name or the last pick's.
         playerName:
-          subject.kind === "roster" ? subject.name : (uploaderName ?? ""),
+          subject.kind === "roster"
+            ? subject.name
+            : subject.kind === "scouting"
+              ? ""
+              : (uploaderName ?? ""),
+        // Seat one's school belongs to the scouted player it was given for:
+        // it drops on the way into Scouting and on the way out. Choosing
+        // Scouting again keeps it, and a change between two of ours never
+        // touches the keys.
+        ...((subject.kind === "scouting") !== (previous?.kind === "scouting")
+          ? EMPTY_PLAYER_TEAM
+          : {}),
         // A style belongs to the player it was answered for. On a roster pick
         // of anyone else it drops — looked up (the uploader's profile, the
         // previous pick's roster row or last match) or typed, since a typed
@@ -2588,11 +2631,14 @@ export function useUploadMatchWizard({
         // their OWN profile drops the uploader's too: that row is a roster
         // choice like any other. Re-picking the same player keeps it. The
         // details step fills them again: roster profile first, then last match.
-        ...(subject.kind === "roster" &&
-        (otherPlayer ||
-          prev.playerStyleSource === "profile" ||
-          prev.playerStyleSource === "roster" ||
-          prev.playerStyleSource === "history")
+        // Scouting drops it the same way on the way in: whatever is there
+        // was answered for one of ours, or for the uploader.
+        ...((subject.kind === "roster" &&
+          (otherPlayer ||
+            prev.playerStyleSource === "profile" ||
+            prev.playerStyleSource === "roster" ||
+            prev.playerStyleSource === "history")) ||
+        (subject.kind === "scouting" && previous?.kind !== "scouting")
           ? {
               playerHand: undefined,
               playerBackhand: undefined,
@@ -2603,6 +2649,7 @@ export function useUploadMatchWizard({
       }));
     },
     [
+      scoutingOffered,
       eligibilityWorkspace.kind,
       teamRoster,
       uploaderName,
@@ -3634,6 +3681,24 @@ export function useUploadMatchWizard({
         setError(freshEligibility.message);
         return;
       }
+      // The admin console files a match for a named athlete through its own
+      // routes, which have no scouting form. `chooseMatchSubject` never
+      // installs the subject there; this is the same refusal at the write.
+      if (freshEligibility.scouting && admin) {
+        setError("Scouting film can't be uploaded from the admin console.");
+        return;
+      }
+      // A scheduled line is a match one of ours played, and a scouting row
+      // cannot carry one (`matches_scouting_shape`). An offer accepted before
+      // the subject became Scouting is refused out loud rather than dropped:
+      // saving without the line the page still shows attached would be a
+      // different match from the one on screen.
+      if (freshEligibility.scouting && attachedLine) {
+        setError(
+          "Scouting film can't be attached to a scheduled line. Detach the line, then save.",
+        );
+        return;
+      }
       if (
         isUploading ||
         isProbing ||
@@ -3921,7 +3986,14 @@ export function useUploadMatchWizard({
         // The same rule the Matches table folds drafts by
         // (`draftTargetMatchId`), so a resumed draft updates the match it is
         // listed under rather than minting a second row.
-        const line = preset ?? attachedLine;
+        //
+        // A scouting match has neither: `matches_scouting_shape` keeps
+        // `event_entry_id` NULL, and a line's existing match is one of ours.
+        // A preset never coexists with it (`wizardAthleteChoice`) and an
+        // attached line was refused above, so it always inserts, with no
+        // line — and `line` says so itself rather than leaning on that.
+        const scouting = freshEligibility.scouting === true;
+        const line = scouting ? null : (preset ?? attachedLine);
         const existingTarget = draftTargetMatchId({ preset, attachedLine });
         const matchId = existingTarget ?? crypto.randomUUID();
         const reusingMatch = existingTarget !== null;
@@ -3950,6 +4022,9 @@ export function useUploadMatchWizard({
         // access the athlete then lost. `userId` below is the UPLOADER, and it
         // goes to `created_by` only. From `freshEligibility`, not the memo —
         // the value this call just re-decided the write on.
+        //
+        // Null for scouting and for nothing else: nobody of ours played, and
+        // `buildMatchData` writes both seats' ids NULL for it.
         const playerUserId = freshEligibility.attribution;
 
         const { winner, loser } = determineWinner(
@@ -3978,20 +4053,27 @@ export function useUploadMatchWizard({
         // (`MatchMetadata.teammateSeatId`). `profileId` is null for a
         // safety-arm row, whose id is a login and would fail
         // `opponent_player_id`'s foreign key — and the insert with it.
-        const viaTeammates = opponentIsTeammate(formData);
+        //
+        // SCOUTING takes none of this. A teammate is one of ours and cannot
+        // be scouted, a remembered id is not this typed name's, and there is
+        // no line. Both seats are resolved further down instead
+        // (`resolveScoutingSeats`).
+        const viaTeammates = !scouting && opponentIsTeammate(formData);
         const teammate =
-          activeWorkspace.kind === "team"
+          !scouting && activeWorkspace.kind === "team"
             ? teammateSeat(formData, teamRoster, playerUserId)
             : null;
         let opponentPlayerId: string | null = viaTeammates
           ? (teammate?.profileId ?? null)
           : (formData.opponentPlayerId ?? null);
+        if (scouting) opponentPlayerId = null;
         // The lookup below, kept so the team fallback further down does not
         // repeat it for the same key.
         let resolvedProgram: { key: string; id: string } | null = null;
         // Never for a teammate: one the roster no longer vouches for is not
         // thereby a player of whatever program the line names.
         if (
+          !scouting &&
           !opponentPlayerId &&
           !viaTeammates &&
           activeWorkspace.kind === "team" &&
@@ -4065,6 +4147,35 @@ export function useUploadMatchWizard({
           }
         }
 
+        // Scouting: an identity for each typed player whose school is in the
+        // directory — one `contribute_opponent_player` call per such seat,
+        // seat one into `scouted_player1_id` and seat two into
+        // `opponent_player_id`. Best-effort like the opponent's above: when
+        // that school manages its own roster the function refuses, and the
+        // seat is saved name-only (its name and school, a null id). The
+        // upload never fails for it.
+        let scoutedPlayer1Id: string | null = null;
+        if (scouting) {
+          const seats = await resolveScoutingSeats({
+            form: formData,
+            programId: activeWorkspace.id,
+            contribute: async ({ programId, firstName, lastName }) => {
+              const { data: contributed } = await supabase.rpc(
+                "contribute_opponent_player",
+                {
+                  p_program_id: activeWorkspace.id,
+                  p_opponent_program_id: programId,
+                  p_first_name: firstName,
+                  p_last_name: lastName,
+                },
+              );
+              return (contributed as string | null) ?? null;
+            },
+          });
+          scoutedPlayer1Id = seats.scoutedPlayer1Id;
+          opponentPlayerId = seats.opponentPlayerId;
+        }
+
         const metadata: MatchMetadata = {
           userId,
           sourceProvider: selectedProvider,
@@ -4081,6 +4192,7 @@ export function useUploadMatchWizard({
           opponentPlayerId,
           teammateSeatId: teammate?.seatId ?? null,
           lineOpponentProgramId,
+          ...(scouting ? { scouting: { scoutedPlayer1Id } } : {}),
         };
 
         const stopped = undecided && isStoppedResult(formData.result);

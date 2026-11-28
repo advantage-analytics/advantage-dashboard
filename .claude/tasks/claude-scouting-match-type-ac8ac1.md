@@ -191,7 +191,7 @@ ready).
 
 ## T14 · D1 · Add the scouting subject to the wizard model
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T7, T8, T9, T10, T11, T12, T13
 - **files:** `src/components/dashboard/matches/new-match-wizard/subject-eligibility.ts`, `useUploadMatchWizard.ts`, `utils.ts`, `types.ts`, `src/app/dashboard/matches/new/page.tsx`, `src/app/dashboard/team/upload/page.tsx`, `src/lib/wizard/draft-row-fields.ts` (guess), a new `tests/upload-scouting-subject.spec.ts` (guess)

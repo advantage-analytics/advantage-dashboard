@@ -17,7 +17,7 @@ import type { EventPreset, MatchDraft } from "./types";
 import type { CreatedMatch } from "./upload-progress";
 import {
   useUploadMatchWizard,
-  type RosterSubject,
+  type SeedSubject,
   type UseUploadMatchWizardReturn,
   type VideoUploadEvent,
 } from "./useUploadMatchWizard";
@@ -111,7 +111,7 @@ export interface UploadWizardProviderProps {
   draftRefusal: string | null;
   initialProvider: ProviderId | null;
   preferredProvider: ProviderId | null;
-  initialSubject: RosterSubject | null;
+  initialSubject: SeedSubject | null;
   /** The entry page's count: the viewer has never created a match. */
   firstUpload?: boolean;
   children: ReactNode;

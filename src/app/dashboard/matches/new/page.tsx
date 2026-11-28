@@ -217,7 +217,13 @@ export default async function NewMatchPage({
     // either falls through to the next — see `resolveRosterSubject()`. All of
     // them are looked up, never trusted.
     workspace?.active.kind === "team"
-      ? rosterSubjectFor(workspace.active.id, { linkPlayerId: player, draft })
+      ? rosterSubjectFor(
+          workspace.active.id,
+          { linkPlayerId: player, draft },
+          // A draft saved as scouting resumes as scouting, re-checked
+          // against this viewer's role rather than against the roster.
+          workspace.active,
+        )
       : null,
     workspace ? viewerHasNoMatches(workspace.viewer.id) : false,
   ]);

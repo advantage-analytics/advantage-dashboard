@@ -1,0 +1,818 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import {
+  playerTeamColumns,
+  resolveScoutingSeats,
+  type ContributeScoutedPlayer,
+} from "@/components/dashboard/matches/new-match-wizard/scouting-seats";
+import {
+  draftResumeStep,
+  draftScoutingSubject,
+  rosterSubjectOrNull,
+  scoutingSubjectOffered,
+  seedIsDraftsOwnSubject,
+  wizardUploadEligibility,
+} from "@/components/dashboard/matches/new-match-wizard/subject-eligibility";
+import {
+  DEFAULT_FORM_DATA,
+  type FormData,
+  type MatchDraft,
+  type OpponentTeamProgram,
+} from "@/components/dashboard/matches/new-match-wizard/types";
+import {
+  buildMatchData,
+  determineWinner,
+  type MatchMetadata,
+} from "@/components/dashboard/matches/new-match-wizard/utils";
+import type { RosterPlayerOption } from "@/lib/data/roster-shared";
+import { resolveRosterSubject } from "@/lib/wizard/roster-subject";
+import type { Workspace } from "@/lib/workspace/types";
+import {
+  SCOUTING_STAFF_ONLY_REFUSAL,
+  SCOUTING_TEAM_ONLY_REFUSAL,
+} from "@/lib/workspace/upload-eligibility";
+import {
+  parsedNames,
+  uploadWizardHarness,
+} from "./fixtures/upload-wizard-hook";
+
+/**
+ * T14 (plan step D1) — the scouting subject in the wizard's MODEL and WRITER.
+ *
+ * A scouting match is film of two players who are both somebody else's, so
+ * the row has no "our" seat: `player1_id`, `player2_id` and `event_entry_id`
+ * are NULL (`matches_scouting_shape`), seat one lives in `scouted_player1_id`
+ * / `player1_program_id` / `player1_school`, seat two in the `opponent_*`
+ * columns. Offline throughout: the pure rules are called directly, and the
+ * save runs the real hook through `uploadWizardHarness` (a VM — no DOM, no
+ * network, no database).
+ *
+ * Nothing here is on screen yet. The step-1 choice, the two typed players
+ * and the crest are later tasks; this pins what they will write.
+ */
+
+const WIZARD = "src/components/dashboard/matches/new-match-wizard";
+const source = (path: string) => readFileSync(resolve(path), "utf8");
+
+function workspace(over: Partial<Workspace> = {}): Workspace {
+  return {
+    id: "team-a",
+    kind: "team",
+    name: "Team A",
+    team: null,
+    orgType: "college",
+    timeZone: "UTC",
+    role: "coach",
+    mark: "T",
+    canSubmitVideo: true,
+    programStatus: "active",
+    playersCanUpload: true,
+    memberUploadEnabled: true,
+    uploadPolicy: "everyone",
+    eventsPolicy: "staff",
+    myPlayerId: null,
+    ...over,
+  } as Workspace;
+}
+
+const program = (id: string, schoolName: string): OpponentTeamProgram => ({
+  id,
+  schoolName,
+  shortCode: null,
+  crestUrl: null,
+  conference: null,
+  division: null,
+});
+
+const form = (over: Partial<FormData> = {}): FormData => ({
+  ...DEFAULT_FORM_DATA,
+  playerName: "Avery Stone",
+  opponentName: "Blake Rivers",
+  playerScores: [6, 6],
+  opponentScores: [3, 4],
+  date: "2026-11-20",
+  ...over,
+});
+
+const metadata = (over: Partial<MatchMetadata> = {}): MatchMetadata => ({
+  userId: "coach-login",
+  sourceProvider: "splitstep",
+  analysisMethod: "ai",
+  programId: "team-a",
+  ...over,
+});
+
+/** The row `buildMatchData` writes for a form, attributed to `subjectId`. */
+function rowFor(
+  data: FormData,
+  meta: MatchMetadata,
+  subjectId: string | null = null,
+) {
+  const { winner, loser } = determineWinner(
+    data.playerScores,
+    data.opponentScores,
+    3,
+    subjectId,
+    data.playerName,
+    data.opponentName,
+  );
+  return buildMatchData("match-1", data, winner, loser, false, meta);
+}
+
+// ─── The subject, and who is offered it ────────────────────────────────────
+
+test.describe("the scouting subject is offered to a team's staff only", () => {
+  test("owner, coach and staff of a team are offered it", () => {
+    for (const role of ["owner", "coach", "staff"] as const) {
+      expect(scoutingSubjectOffered(workspace({ role })), role).toBe(true);
+    }
+  });
+
+  test("a player is not, whatever the upload policy says", () => {
+    expect(
+      scoutingSubjectOffered(
+        workspace({ role: "player", uploadPolicy: "everyone" }),
+      ),
+    ).toBe(false);
+  });
+
+  test("a personal workspace is not, though its role is owner", () => {
+    expect(
+      scoutingSubjectOffered(workspace({ kind: "personal", role: "owner" })),
+    ).toBe(false);
+  });
+
+  test("the contract passes staff with no attribution and no roster read", () => {
+    expect(
+      wizardUploadEligibility({
+        workspace: workspace(),
+        viewerId: "coach-login",
+        subject: { kind: "scouting" },
+        // Not loaded — a played match would be refused as `roster-unknown`.
+        roster: undefined,
+      }),
+    ).toEqual({ ok: true, attribution: null, scouting: true });
+  });
+
+  test("a hand-built scouting subject is refused for a player and a personal workspace", () => {
+    expect(
+      wizardUploadEligibility({
+        workspace: workspace({ role: "player" }),
+        viewerId: "player-login",
+        subject: { kind: "scouting" },
+        roster: [],
+      }),
+    ).toMatchObject({ ok: false, message: SCOUTING_STAFF_ONLY_REFUSAL });
+    expect(
+      wizardUploadEligibility({
+        workspace: workspace({
+          kind: "personal",
+          role: "owner",
+          programStatus: null,
+        }),
+        viewerId: "me",
+        subject: { kind: "scouting" },
+        roster: undefined,
+      }),
+    ).toMatchObject({ ok: false, message: SCOUTING_TEAM_ONLY_REFUSAL });
+  });
+
+  test("a played match still resolves to an id, never to scouting", () => {
+    const result = wizardUploadEligibility({
+      workspace: workspace(),
+      viewerId: "coach-login",
+      subject: { kind: "roster", playerId: "p1", name: "Sam Player" },
+      roster: [{ playerId: "p1", userId: null }],
+    });
+    expect(result).toEqual({ ok: true, attribution: "p1" });
+  });
+
+  test("a loaded roster does not clear a scouting subject", () => {
+    const scouting = { kind: "scouting" } as const;
+    expect(
+      rosterSubjectOrNull(scouting, [{ playerId: "p1", userId: null }]),
+    ).toBe(scouting);
+    // `self` in a team picker still clears, as before.
+    expect(
+      rosterSubjectOrNull({ kind: "self" }, [{ playerId: "p1", userId: null }]),
+    ).toBeNull();
+  });
+
+  test("the hook refuses to install it for a player, and installs it for a coach", async () => {
+    const player = uploadWizardHarness({
+      team: true,
+      workspace: { role: "player" },
+    });
+    await player.flush();
+    player.current.whoPlayed.choose({ kind: "scouting" });
+    player.render();
+    expect(player.current.whoPlayed.subject).toBeNull();
+
+    const coach = uploadWizardHarness({ team: true });
+    await coach.flush();
+    coach.current.whoPlayed.choose({ kind: "scouting" });
+    coach.render();
+    expect(coach.current.whoPlayed.subject).toEqual({ kind: "scouting" });
+    // Seat one is typed later: never the uploader's name.
+    expect(coach.current.formData.playerName).toBe("");
+    expect(coach.current.eligibility).toEqual({
+      ok: true,
+      attribution: null,
+      scouting: true,
+    });
+  });
+
+  test("a personal workspace's hook refuses it too", async () => {
+    const h = uploadWizardHarness();
+    await h.flush();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(h.current.whoPlayed.subject).toBeNull();
+  });
+});
+
+// ─── The row ───────────────────────────────────────────────────────────────
+
+test.describe("the scouting row shape", () => {
+  test("scouting: true, both seat ids null, seat one's school a directory program", () => {
+    const row = rowFor(
+      form({
+        playerTeamProgram: program("prog-x", "Xavier"),
+        // A typed school under a picked program is the same answer said
+        // less precisely: the program wins and the text is not written.
+        playerTeamSchool: "Xavier U",
+        opponentTeamProgram: program("prog-y", "Yale"),
+      }),
+      metadata({
+        opponentPlayerId: "reg-2",
+        scouting: { scoutedPlayer1Id: "reg-1" },
+      }),
+    );
+    expect(row).toMatchObject({
+      scouting: true,
+      player1_id: null,
+      player2_id: null,
+      player1_name: "Avery Stone",
+      player2_name: "Blake Rivers",
+      scouted_player1_id: "reg-1",
+      player1_program_id: "prog-x",
+      player1_school: null,
+      opponent_player_id: "reg-2",
+      opponent_program_id: "prog-y",
+      opponent_school: null,
+      program_id: "team-a",
+      created_by: "coach-login",
+    });
+    // `event_entry_id` is the insert's to add; the row never carries a line.
+    expect(row).not.toHaveProperty("event_entry_id");
+  });
+
+  test("a typed school fills player1_school and leaves the program null", () => {
+    const row = rowFor(
+      form({ playerTeamSchool: "  Riverside Academy " }),
+      metadata({ scouting: { scoutedPlayer1Id: null } }),
+    );
+    expect(row).toMatchObject({
+      scouting: true,
+      scouted_player1_id: null,
+      player1_program_id: null,
+      player1_school: "Riverside Academy",
+    });
+    expect(playerTeamColumns({})).toEqual({
+      player1_program_id: null,
+      player1_school: null,
+    });
+  });
+
+  test("no id reaches either seat, whatever the caller was holding", () => {
+    // A subject id handed to `determineWinner`, and a teammate seat, are both
+    // things a scouting row must not write: the shape check would refuse the
+    // insert, and `player1_id` / `player2_id` are arms of the SELECT policy.
+    const row = rowFor(
+      form(),
+      metadata({
+        teammateSeatId: "teammate-seat",
+        scouting: { scoutedPlayer1Id: null },
+      }),
+      "someone-of-ours",
+    );
+    expect(row.player1_id).toBeNull();
+    expect(row.player2_id).toBeNull();
+  });
+
+  test("the score and names are written exactly as for a played match", () => {
+    const data = form({ playerTeamProgram: program("prog-x", "Xavier") });
+    const scouting = rowFor(
+      data,
+      metadata({ scouting: { scoutedPlayer1Id: null } }),
+    );
+    const played = rowFor(data, metadata(), "p1");
+    expect(scouting.score).toEqual(played.score);
+    expect(scouting.format).toEqual(played.format);
+    expect(scouting.date).toBe(played.date);
+  });
+
+  test("a played match's row carries none of the scouting keys", () => {
+    // The non-scouting shape is unchanged: not `scouting: false`, not null
+    // seat-one columns — the keys are absent, so the insert is what it was.
+    const row = rowFor(
+      // Seat-one school left on the form by a subject change is not read.
+      form({ playerTeamProgram: program("prog-x", "Xavier") }),
+      metadata({ opponentPlayerId: "opp-1" }),
+      "p1",
+    );
+    for (const key of [
+      "scouting",
+      "scouted_player1_id",
+      "player1_program_id",
+      "player1_school",
+    ]) {
+      expect(row, key).not.toHaveProperty(key);
+    }
+    expect(row.player1_id).toBe("p1");
+    expect(row.opponent_player_id).toBe("opp-1");
+  });
+});
+
+// ─── The two contributions ─────────────────────────────────────────────────
+
+/** A recording `contribute`, answering from a map of last names. */
+function contributor(answers: Record<string, string | null | Error>) {
+  const calls: Parameters<ContributeScoutedPlayer>[0][] = [];
+  const contribute: ContributeScoutedPlayer = async (player) => {
+    calls.push(player);
+    const answer = answers[player.lastName] ?? null;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { calls, contribute };
+}
+
+test.describe("contribute_opponent_player, once per seat with a directory school", () => {
+  test("both seats in the directory: two calls, each under that seat's own program", async () => {
+    const { calls, contribute } = contributor({
+      Stone: "reg-1",
+      Rivers: "reg-2",
+    });
+    const seats = await resolveScoutingSeats({
+      form: form({
+        playerTeamProgram: program("prog-x", "Xavier"),
+        opponentTeamProgram: program("prog-y", "Yale"),
+      }),
+      programId: "team-a",
+      contribute,
+    });
+    expect(calls).toEqual([
+      { programId: "prog-x", firstName: "Avery", lastName: "Stone" },
+      { programId: "prog-y", firstName: "Blake", lastName: "Rivers" },
+    ]);
+    expect(seats).toEqual({
+      scoutedPlayer1Id: "reg-1",
+      opponentPlayerId: "reg-2",
+    });
+  });
+
+  test("a seat with a typed school, or none, makes no call and is name-only", async () => {
+    const { calls, contribute } = contributor({ Rivers: "reg-2" });
+    const seats = await resolveScoutingSeats({
+      form: form({
+        playerTeamSchool: "Riverside Academy",
+        opponentTeamProgram: program("prog-y", "Yale"),
+      }),
+      programId: "team-a",
+      contribute,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].programId).toBe("prog-y");
+    expect(seats).toEqual({
+      scoutedPlayer1Id: null,
+      opponentPlayerId: "reg-2",
+    });
+
+    const none = contributor({});
+    expect(
+      await resolveScoutingSeats({
+        form: form(),
+        programId: "team-a",
+        contribute: none.contribute,
+      }),
+    ).toEqual({ scoutedPlayer1Id: null, opponentPlayerId: null });
+    expect(none.calls).toHaveLength(0);
+  });
+
+  test("a refusal leaves that seat name-only and still resolves the other", async () => {
+    // "that program manages its own roster": the RPC's answer for a claimed
+    // program, as a null result and as a thrown error.
+    for (const refused of [
+      null,
+      new Error("that program manages its own roster"),
+    ]) {
+      const { calls, contribute } = contributor({
+        Stone: refused,
+        Rivers: "reg-2",
+      });
+      const seats = await resolveScoutingSeats({
+        form: form({
+          playerTeamProgram: program("prog-x", "Xavier"),
+          opponentTeamProgram: program("prog-y", "Yale"),
+        }),
+        programId: "team-a",
+        contribute,
+      });
+      expect(calls).toHaveLength(2);
+      expect(seats).toEqual({
+        scoutedPlayer1Id: null,
+        opponentPlayerId: "reg-2",
+      });
+    }
+  });
+
+  test("a single-token name and the recording program itself make no call", async () => {
+    const { calls, contribute } = contributor({ Kim: "reg-1", Rivers: "x" });
+    const seats = await resolveScoutingSeats({
+      form: form({
+        playerName: "Kim",
+        playerTeamProgram: program("prog-x", "Xavier"),
+        opponentTeamProgram: program("team-a", "Team A"),
+      }),
+      programId: "team-a",
+      contribute,
+    });
+    expect(calls).toHaveLength(0);
+    expect(seats).toEqual({ scoutedPlayer1Id: null, opponentPlayerId: null });
+  });
+
+  test("an id the form remembers from the opponent menu is never read", () => {
+    const seats = source(`${WIZARD}/scouting-seats.ts`);
+    const body = seats.slice(seats.indexOf("export async function resolve"));
+    expect(body).not.toContain("opponentPlayerId:");
+    expect(body).not.toContain("form.opponentPlayerId");
+  });
+});
+
+// ─── The save, through the real hook ───────────────────────────────────────
+
+/** Drive the hook from a fresh team wizard to a saved scouting match. */
+async function saveScouting(
+  contributeOpponentPlayer: NonNullable<
+    Parameters<typeof uploadWizardHarness>[0]
+  >["contributeOpponentPlayer"],
+) {
+  const h = uploadWizardHarness({ team: true, contributeOpponentPlayer });
+  await h.flush();
+  h.current.whoPlayed.choose({ kind: "scouting" });
+  h.render();
+  h.current.handleProviderContinue();
+  h.render();
+  const file = await h.pick("match.csv");
+  file.resolve(parsedNames("Avery Stone", "Blake Rivers"));
+  await h.flush();
+  // An export names nobody of ours, so its player 1 is confirmed by hand.
+  h.current.importIdentity.confirm();
+  h.render();
+  h.current.handleInputChange("playerHand", "right");
+  h.current.handleInputChange("playerBackhand", "two-handed");
+  h.current.handleInputChange("opponentHand", "left");
+  h.current.handleInputChange("opponentBackhand", "one-handed");
+  h.current.handleInputChange("playerTeamProgram", program("prog-x", "Xavier"));
+  h.current.handleInputChange("opponentTeamProgram", program("prog-y", "Yale"));
+  h.render();
+  h.current.handleFileContinue();
+  h.render();
+  await h.current.handleCreateMatch();
+  h.render();
+  return h;
+}
+
+test.describe("saving a scouting match", () => {
+  test("inserts one scouting row with both registry ids and no line", async () => {
+    const h = await saveScouting((args) => ({
+      data: args.p_opponent_program_id === "prog-x" ? "reg-1" : "reg-2",
+      error: null,
+    }));
+    expect(h.current.error).toBeNull();
+    expect(h.contributions).toEqual([
+      {
+        p_program_id: "team-a",
+        p_opponent_program_id: "prog-x",
+        p_first_name: "Avery",
+        p_last_name: "Stone",
+      },
+      {
+        p_program_id: "team-a",
+        p_opponent_program_id: "prog-y",
+        p_first_name: "Blake",
+        p_last_name: "Rivers",
+      },
+    ]);
+    expect(h.writes).toHaveLength(1);
+    expect(h.queryCalls.some((c) => c.method === "insert")).toBe(true);
+    expect(h.queryCalls.some((c) => c.method === "update")).toBe(false);
+    expect(h.writes[0]).toMatchObject({
+      scouting: true,
+      player1_id: null,
+      player2_id: null,
+      event_entry_id: null,
+      player1_name: "Avery Stone",
+      player2_name: "Blake Rivers",
+      scouted_player1_id: "reg-1",
+      player1_program_id: "prog-x",
+      player1_school: null,
+      opponent_player_id: "reg-2",
+      opponent_program_id: "prog-y",
+      program_id: "team-a",
+      // The uploader is `created_by` and nothing else.
+      created_by: "user",
+    });
+    // Nobody of ours: the winner is decided with no attribution at all.
+    expect(h.winnerCalls[0]?.[3]).toBeNull();
+  });
+
+  test("a refused contribution still saves, with that seat name-only", async () => {
+    const h = await saveScouting((args) =>
+      args.p_opponent_program_id === "prog-x"
+        ? {
+            data: null,
+            error: { message: "that program manages its own roster" },
+          }
+        : { data: "reg-2", error: null },
+    );
+    expect(h.current.error).toBeNull();
+    expect(h.contributions).toHaveLength(2);
+    expect(h.writes).toHaveLength(1);
+    expect(h.writes[0]).toMatchObject({
+      scouting: true,
+      player1_name: "Avery Stone",
+      // The name and the school stay; only the identity is missing.
+      scouted_player1_id: null,
+      player1_program_id: "prog-x",
+      opponent_player_id: "reg-2",
+    });
+  });
+
+  test("both refused: the match is still the record", async () => {
+    const h = await saveScouting(() => ({
+      data: null,
+      error: { message: "that program manages its own roster" },
+    }));
+    expect(h.current.error).toBeNull();
+    expect(h.writes).toHaveLength(1);
+    expect(h.writes[0]).toMatchObject({
+      scouting: true,
+      scouted_player1_id: null,
+      opponent_player_id: null,
+    });
+  });
+
+  test("a played team match is written as before: no scouting keys, no contribution", async () => {
+    const h = uploadWizardHarness({
+      team: true,
+      contributeOpponentPlayer: () => ({ data: "never", error: null }),
+    });
+    await h.flush();
+    h.current.whoPlayed.choose({
+      kind: "roster",
+      playerId: "athlete",
+      name: "Player athlete",
+    });
+    h.render();
+    h.current.handleProviderContinue();
+    h.render();
+    const file = await h.pick("match.csv");
+    file.resolve(parsedNames("Player athlete"));
+    await h.flush();
+    h.current.handleInputChange("playerHand", "right");
+    h.current.handleInputChange("playerBackhand", "two-handed");
+    h.current.handleInputChange("opponentHand", "left");
+    h.current.handleInputChange("opponentBackhand", "one-handed");
+    h.render();
+    h.current.handleFileContinue();
+    h.render();
+    await h.current.handleCreateMatch();
+    h.render();
+    expect(h.writes).toHaveLength(1);
+    expect(h.winnerCalls[0]?.[3]).toBe("athlete");
+    expect(h.contributions).toHaveLength(0);
+    for (const key of [
+      "scouting",
+      "scouted_player1_id",
+      "player1_program_id",
+      "player1_school",
+    ]) {
+      expect(h.writes[0], key).not.toHaveProperty(key);
+    }
+  });
+});
+
+// ─── Drafts ────────────────────────────────────────────────────────────────
+
+function draftOf(over: Partial<MatchDraft> = {}): MatchDraft {
+  return {
+    id: "draft-s",
+    step: "file",
+    stepCount: 3,
+    stepIndex: 1,
+    provider: "swing-vision",
+    formData: form({
+      playerTeamProgram: program("prog-x", "Xavier"),
+      opponentTeamSchool: "Riverside Academy",
+    }),
+    fileName: "film.csv",
+    preset: null,
+    attachedLine: null,
+    subject: { kind: "scouting" },
+    discipline: "singles",
+    updatedAt: "2026-11-20T00:00:00.000Z",
+    ...over,
+  };
+}
+
+const rosterOption = (playerId: string, name: string): RosterPlayerOption =>
+  ({
+    playerId,
+    userId: null,
+    name,
+    ladderPosition: null,
+    classYear: null,
+    email: null,
+  }) as RosterPlayerOption;
+
+test.describe("a draft that resumes as a scouting subject", () => {
+  test("Save draft stores the scouting answer", async () => {
+    const h = uploadWizardHarness({ team: true, draftSave: "saved" });
+    await h.flush();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(await h.current.saveDraft()).toBe(true);
+    expect(h.draftSaves).toHaveLength(1);
+    expect(h.draftSaves[0]).toMatchObject({ subject: { kind: "scouting" } });
+  });
+
+  test("the saved answer is re-checked against the viewer's role", () => {
+    const draft = draftOf();
+    for (const role of ["owner", "coach", "staff"] as const) {
+      expect(draftScoutingSubject(draft, workspace({ role })), role).toEqual({
+        kind: "scouting",
+      });
+    }
+    // Since demoted to player, or resumed in a personal workspace.
+    expect(
+      draftScoutingSubject(draft, workspace({ role: "player" })),
+    ).toBeNull();
+    expect(
+      draftScoutingSubject(
+        draft,
+        workspace({ kind: "personal", role: "owner" }),
+      ),
+    ).toBeNull();
+    // A line is a match one of ours played.
+    expect(
+      draftScoutingSubject(
+        draftOf({ preset: {} as MatchDraft["preset"] }),
+        workspace(),
+      ),
+    ).toBeNull();
+    // Every other draft.
+    expect(
+      draftScoutingSubject(draftOf({ subject: null }), workspace()),
+    ).toBeNull();
+    expect(
+      draftScoutingSubject(
+        draftOf({
+          subject: { kind: "roster", playerId: "p1", name: "Sam Player" },
+        }),
+        workspace(),
+      ),
+    ).toBeNull();
+    expect(draftScoutingSubject(null, workspace())).toBeNull();
+  });
+
+  test("a scouting draft never resolves to a roster player by name", () => {
+    // The older-draft name guess is for rows with NO saved subject. A
+    // scouting draft has one, and its seat-one name is somebody else's —
+    // even when one of ours happens to share it.
+    expect(
+      resolveRosterSubject([rosterOption("p1", "Avery Stone")], {
+        draft: draftOf(),
+      }),
+    ).toBeNull();
+  });
+
+  test("the seed is the draft's own answer only when both are scouting", () => {
+    const roster = { kind: "roster", playerId: "p1", name: "Sam" } as const;
+    expect(
+      seedIsDraftsOwnSubject({ kind: "scouting" }, { kind: "scouting" }),
+    ).toBe(true);
+    expect(seedIsDraftsOwnSubject(roster, { kind: "scouting" })).toBe(false);
+    expect(seedIsDraftsOwnSubject({ kind: "scouting" }, roster)).toBe(false);
+    expect(seedIsDraftsOwnSubject({ kind: "scouting" }, null)).toBe(false);
+    expect(seedIsDraftsOwnSubject(null, { kind: "scouting" })).toBe(false);
+    expect(seedIsDraftsOwnSubject(roster, roster)).toBe(true);
+    expect(seedIsDraftsOwnSubject(roster, { ...roster, playerId: "p2" })).toBe(
+      false,
+    );
+    // And that answer is what lets the draft land past the step that asks.
+    expect(draftResumeStep(true, true, true)).toBe("file");
+    expect(draftResumeStep(true, false, true)).toBe("provider");
+  });
+
+  test("the hook resumes it as scouting, on the file step, with both typed players", async () => {
+    const draft = draftOf();
+    const h = uploadWizardHarness({
+      team: true,
+      props: { draft, initialSubject: { kind: "scouting" } },
+    });
+    await h.flush();
+    expect(h.current.whoPlayed.subject).toEqual({ kind: "scouting" });
+    expect(h.current.step).toBe("file");
+    expect(h.current.formData.playerName).toBe("Avery Stone");
+    expect(h.current.formData.opponentName).toBe("Blake Rivers");
+    expect(h.current.formData.playerTeamProgram?.id).toBe("prog-x");
+    expect(h.current.formData.opponentTeamSchool).toBe("Riverside Academy");
+    expect(h.current.eligibility).toMatchObject({ ok: true, scouting: true });
+  });
+
+  test("a scouting draft with an empty seat one stays empty: no uploader name or style", async () => {
+    // The profile prefill resolves after the seed, and a resumed draft never
+    // goes through `chooseMatchSubject`. Seat one is somebody else's player:
+    // the uploader's name ("Riley Player" in this harness) and their saved
+    // hand and backhand must not land in it.
+    const h = uploadWizardHarness({
+      team: true,
+      props: {
+        draft: draftOf({ formData: form({ playerName: "" }) }),
+        initialSubject: { kind: "scouting" },
+      },
+    });
+    await h.flush();
+    expect(h.current.whoPlayed.subject).toEqual({ kind: "scouting" });
+    expect(h.current.formData.playerName).toBe("");
+    expect(h.current.formData.playerHand).toBeUndefined();
+    expect(h.current.formData.playerBackhand).toBeUndefined();
+    expect(h.current.formData.playerStyleSource).toBeUndefined();
+    // The guard is on the whole prefill, not on the style half alone.
+    const hook = source(`${WIZARD}/useUploadMatchWizard.ts`);
+    expect(hook).toContain(
+      'if (matchSubjectRef.current?.kind === "scouting") return;',
+    );
+  });
+
+  test("Scouting chosen while the profile read is in flight keeps seat one empty", async () => {
+    // The path that does reach the prefill: no draft, and the uploader's
+    // profile resolves AFTER the subject is chosen.
+    const h = uploadWizardHarness({ team: true });
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    await h.flush();
+    expect(h.current.whoPlayed.subject).toEqual({ kind: "scouting" });
+    expect(h.current.formData.playerName).toBe("");
+    expect(h.current.formData.playerStyleSource).toBeUndefined();
+  });
+
+  test("a scouting draft whose answer did not survive resumes on the step that asks", async () => {
+    // The page found the viewer may no longer scout and seeded nothing.
+    const h = uploadWizardHarness({
+      team: true,
+      props: { draft: draftOf(), initialSubject: null },
+    });
+    await h.flush();
+    expect(h.current.whoPlayed.subject).toBeNull();
+    expect(h.current.step).toBe("provider");
+  });
+
+  test("a ?player= link over a scouting draft is another player: the typed seats go", async () => {
+    const h = uploadWizardHarness({
+      team: true,
+      props: {
+        draft: draftOf(),
+        initialSubject: {
+          kind: "roster",
+          playerId: "athlete",
+          name: "Player athlete",
+        },
+      },
+    });
+    await h.flush();
+    expect(h.current.whoPlayed.subject?.kind).toBe("roster");
+    expect(h.current.step).toBe("provider");
+    expect(h.current.formData.playerName).toBe("Player athlete");
+    expect(h.current.formData.opponentName).toBe("");
+    expect(h.current.formData.playerTeamProgram).toBeUndefined();
+  });
+
+  test("both upload pages hand the workspace to the draft's subject lookup", () => {
+    const server = source("src/lib/data/roster-subject-server.ts");
+    expect(server).toContain("draftScoutingSubject(draft, workspace)");
+    const personal = source("src/app/dashboard/matches/new/page.tsx");
+    expect(personal).toMatch(
+      /rosterSubjectFor\(\s*workspace\.active\.id,[\s\S]*?workspace\.active,\s*\)/,
+    );
+    const team = source("src/app/dashboard/team/upload/page.tsx");
+    expect(team).toMatch(
+      /rosterSubjectFor\(\s*active\.id,\s*\{ draft: loadedDraft \},\s*active,\s*\)/,
+    );
+  });
+});

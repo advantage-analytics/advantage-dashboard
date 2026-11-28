@@ -55,7 +55,10 @@ export function resolveRosterSubject(
       : undefined;
 
   const { linkPlayerId, draft } = input;
-  const hit = byId(linkPlayerId) ?? byId(draft?.subject?.playerId);
+  // A draft saved as scouting names nobody on a roster; its own answer is
+  // `draftScoutingSubject()`'s to resolve, and it is no roster hit here.
+  const saved = draft?.subject?.kind === "roster" ? draft.subject : null;
+  const hit = byId(linkPlayerId) ?? byId(saved?.playerId);
   if (hit) return toSubject(hit);
 
   // `undefined`, not `null`: a row written since the field exists stores

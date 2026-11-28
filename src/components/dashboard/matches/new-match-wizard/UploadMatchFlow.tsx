@@ -27,7 +27,7 @@ import {
 } from "react";
 import type { ProviderId } from "@/lib/services/upload";
 import { followServerPreset, type EventPreset, type MatchDraft } from "./types";
-import type { RosterSubject, VideoUploadEvent } from "./useUploadMatchWizard";
+import type { SeedSubject, VideoUploadEvent } from "./useUploadMatchWizard";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { PinnedLineBar } from "./PinnedLineBar";
 import { StartOverDialog } from "./StartOverDialog";
@@ -110,7 +110,7 @@ export function UploadMatchFlow({
   /** The source the viewer's onboarding answer points at — see the hook. */
   preferredProvider?: ProviderId | null;
   /** A roster player named by the link that opened the wizard — see the hook. */
-  initialSubject?: RosterSubject | null;
+  initialSubject?: SeedSubject | null;
   /**
    * The viewer has never created a match — the page's own count. Only the
    * trim step reads it, to explain "{who} at the start" once.
@@ -318,7 +318,7 @@ export function UploadMatchFlow({
       // show B's name over A's id — the name/id mismatch the For field exists
       // to prevent. No linked path does that today; the key is what keeps it
       // from mattering if one is ever added.
-      key={`${runId}:${initialSubject?.playerId ?? ""}`}
+      key={`${runId}:${initialSubject?.kind === "roster" ? initialSubject.playerId : (initialSubject?.kind ?? "")}`}
       onCreated={handleCreated}
       onVideoUpload={handleVideoUpload}
       exitHref={EXIT_HREF}

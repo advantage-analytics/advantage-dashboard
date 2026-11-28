@@ -42,15 +42,15 @@ import {
   type RosterFullRow,
   type RosterPlayerOption,
 } from "@/lib/data/roster-shared";
-import type { Workspace } from "@/lib/workspace/types";
+import { isProgramStaff, type Workspace } from "@/lib/workspace/types";
 import {
   uploadEligibility,
-  type AthleteChoice,
   type ProgramApprovalReading,
   type RosterIdentity,
   type UploadEligibility,
+  type UploadSubjectChoice,
 } from "@/lib/workspace/upload-eligibility";
-import type { EventPreset, Step } from "./types";
+import type { EventPreset, MatchDraft, Step } from "./types";
 
 /**
  * WHOSE match a team upload records.
@@ -62,9 +62,18 @@ import type { EventPreset, Step } from "./types";
  * `athlete-required`. It stays in the union because the personal wizard is
  * the same hook; it is never offered by the team picker and
  * `chooseMatchSubject` refuses to install it there.
+ *
+ * `scouting` is nobody of ours: film of two players who are both somebody
+ * else's (`matches.scouting`). It carries no id and no name — both players
+ * are typed on the details step — and the row it writes leaves `player1_id`
+ * and `player2_id` NULL (`matches_scouting_shape`). Offered only where
+ * `scoutingSubjectOffered()` says so; the contract's `scoutingEligibility()`
+ * decides whether it may be recorded.
  */
 export type MatchSubject =
-  { kind: "self" } | { kind: "roster"; playerId: string; name: string };
+  | { kind: "self" }
+  | { kind: "roster"; playerId: string; name: string }
+  | { kind: "scouting" };
 
 /**
  * The half of `MatchSubject` a link can name.
@@ -75,6 +84,34 @@ export type MatchSubject =
  * keeps the impossible variant out of every seeding path.
  */
 export type RosterSubject = Extract<MatchSubject, { kind: "roster" }>;
+
+/** The scouting answer on its own — see `MatchSubject`. */
+export type ScoutingSubject = Extract<MatchSubject, { kind: "scouting" }>;
+
+/**
+ * What the wizard may OPEN on: a roster athlete (a link or a draft named
+ * them) or scouting (a draft saved it). Never `self`, for the reason
+ * `RosterSubject` gives.
+ */
+export type SeedSubject = RosterSubject | ScoutingSubject;
+
+/**
+ * Is the Scouting choice shown to this viewer at all?
+ *
+ * Owner, coach or staff of a TEAM workspace, and nobody else: a personal
+ * workspace cannot scout yet and a player never uploads scouting film
+ * (`scouting_upload_refusal()`, migration `20261125200000`). This is the
+ * offer, not the decision. A staff member the upload-policy ladder turns
+ * away, or one whose program is still being confirmed, is still offered the
+ * choice and then told why not by `wizardUploadEligibility()`, in the
+ * contract's own sentence. A role the offer hides can never reach that
+ * sentence by clicking, and a hand-built state that does is refused there.
+ */
+export function scoutingSubjectOffered(
+  workspace: Pick<Workspace, "kind" | "role">,
+): boolean {
+  return isProgramStaff(workspace);
+}
 
 /**
  * The viewer's own live profile on the active program, as a direct read of
@@ -154,12 +191,16 @@ export function eligibleRosterOptions(
  *   choice is still lying around from a team workspace the person left — that
  *   is passed through too, and refused as `athlete-not-personal`, rather than
  *   quietly overwritten.
+ * - Scouting is passed through in either kind of workspace, so the contract
+ *   refuses it in a personal one (`SCOUTING_TEAM_ONLY_REFUSAL`) instead of
+ *   the row being filed as the uploader's own. Under a preset it is not
+ *   read at all: a scheduled line is a match our player played.
  */
 export function wizardAthleteChoice(input: {
   workspace: Pick<Workspace, "kind">;
   preset?: EventPreset | null;
   subject: MatchSubject | null;
-}): AthleteChoice | null {
+}): UploadSubjectChoice | null {
   const { workspace, preset, subject } = input;
   if (preset) {
     return preset.playerUserId
@@ -176,9 +217,15 @@ export function wizardAthleteChoice(input: {
  * wizard's one refusal of its own.
  *
  * `attribution` is the resolved id — the roster profile's, or the viewer's
- * own in a personal workspace. It is never null: a SINGLES line with nobody
- * assigned is refused as `athlete-required`, because the fix is assigning the
- * line on the event, which owns that fact, not filing the match under nobody.
+ * own in a personal workspace. For a played match it is never null: a SINGLES
+ * line with nobody assigned is refused as `athlete-required`, because the fix
+ * is assigning the line on the event, which owns that fact, not filing the
+ * match under nobody.
+ *
+ * The one pass with no attribution is scouting, and it says so: `scouting:
+ * true` beside `attribution: null`. Nobody of ours played, so `player1_id`
+ * stays NULL on the row — a caller must branch on `scouting` and never read
+ * the null as "nothing chosen" or fill it with the uploader.
  *
  * `doubles-unsupported` is the wizard's own reason, not the contract's. The
  * contract decides who may record a match for whom and knows nothing about
@@ -192,7 +239,8 @@ export const DOUBLES_UNSUPPORTED_REFUSAL =
   "Doubles lines record a score only. Statistics are singles only for now.";
 
 export type WizardEligibility =
-  | { ok: true; attribution: string }
+  | { ok: true; attribution: string; scouting?: undefined }
+  | { ok: true; attribution: null; scouting: true }
   | Extract<UploadEligibility, { ok: false }>
   | {
       ok: false;
@@ -248,6 +296,9 @@ export function wizardUploadEligibility(
   });
 
   if (result.ok) {
+    if (result.athlete.kind === "scouting") {
+      return { ok: true, attribution: null, scouting: true };
+    }
     return {
       ok: true,
       attribution:
@@ -272,12 +323,17 @@ export function wizardUploadEligibility(
  * workspace switch — comes back null, which the hook reads as "return to
  * selection". It never comes back as the uploader. `self` in a team picker
  * is not on any roster and clears the same way.
+ *
+ * Scouting names nobody on a roster and is not a roster question, so it is
+ * returned as-is: who may hold it is `scoutingSubjectOffered()`'s to say when
+ * it is chosen, and the contract's at the write.
  */
 export function rosterSubjectOrNull(
   subject: MatchSubject | null,
   roster: readonly RosterIdentity[] | null | undefined,
 ): MatchSubject | null {
   if (!subject || !roster) return subject;
+  if (subject.kind === "scouting") return subject;
   if (subject.kind !== "roster") return null;
   return roster.some(
     (row) =>
@@ -312,6 +368,48 @@ export function identityAthleteFor(input: {
       : { id: null, name: "" };
   }
   return { id: viewer.id, name: viewer.name };
+}
+
+/**
+ * A draft's saved scouting answer, if this viewer may still hold it here.
+ *
+ * `MatchDraft.subject` is a hint in a payload the viewer wrote, so it is
+ * re-checked like a saved roster player is: a draft saved as scouting by
+ * someone who has since become a player, or one carrying a preset (a line is
+ * a played match), resumes with no subject and the picker asks. Null for
+ * every other draft.
+ */
+export function draftScoutingSubject(
+  draft: Pick<MatchDraft, "subject" | "preset"> | null | undefined,
+  workspace: Pick<Workspace, "kind" | "role">,
+): ScoutingSubject | null {
+  if (!draft || draft.preset) return null;
+  // The payload is JSON; read it as untyped rather than trusting the shape.
+  const saved = draft.subject as { kind?: unknown } | null | undefined;
+  return saved?.kind === "scouting" && scoutingSubjectOffered(workspace)
+    ? { kind: "scouting" }
+    : null;
+}
+
+/**
+ * Is the seeded subject the answer the draft itself saved?
+ *
+ * The `subjectConfirmed` half of `draftResumeStep()`: the same roster player
+ * by id, or scouting on both sides. A seed the draft never chose — a
+ * `?player=` link, an older row's name guess, a roster player over a
+ * scouting draft — is not, and the draft resumes on the step that asks.
+ */
+export function seedIsDraftsOwnSubject(
+  seeded: MatchSubject | null | undefined,
+  saved: MatchDraft["subject"],
+): boolean {
+  if (!seeded || !saved) return false;
+  if (seeded.kind === "scouting") return saved.kind === "scouting";
+  return (
+    seeded.kind === "roster" &&
+    saved.kind === "roster" &&
+    seeded.playerId === saved.playerId
+  );
 }
 
 /**
