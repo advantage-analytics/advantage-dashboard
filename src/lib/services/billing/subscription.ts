@@ -26,8 +26,10 @@
  *                               `deleted` for an old one changes nothing)
  *   incomplete                  nothing yet: the first payment is pending
  *
- * A price that maps to no plan (`planForPrice()`: no lookup key, or one that
- * is not a plan's) changes nothing and logs.
+ * A price that maps to no plan (`planForPrice()`: not on a plan's product, or
+ * not a monthly / yearly recurring price) changes nothing and logs. The
+ * price's lookup key is not read: a subscriber left on a plan's retired
+ * price still syncs, and a key moved onto another product grants nothing.
  *
  * ── One subscription per user ──────────────────────────────────────────────
  * Checkout refuses a second plan (`already_subscribed`), but only when the
@@ -54,7 +56,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { PersonalPlanId, PlanPeriod } from "@/lib/billing/plans";
 import { expandableId } from "@/lib/services/credits/checkout";
-import { planForPrice } from "@/lib/stripe/prices";
+import { planForPrice, priceProductId } from "@/lib/stripe/prices";
 import { errorMessage } from "./http";
 
 export type PlanStatus = "active" | "past_due" | "canceled";
@@ -569,6 +571,8 @@ export async function syncSubscription(params: {
       subscriptionId: subscription.id,
       userId: user.id,
       priceId,
+      product: priceProductId(price?.product),
+      interval: price?.recurring?.interval ?? null,
       lookupKey: price?.lookup_key ?? null,
     });
     return { outcome: "unknown_price", userId: user.id, priceId };

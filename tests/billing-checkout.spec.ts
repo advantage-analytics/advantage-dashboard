@@ -22,14 +22,18 @@ import {
   priceIdFor,
 } from "@/lib/stripe/prices";
 import {
+  MONTH,
   TEST_COUPON,
   TEST_PORTAL_CONFIGURATION,
   TEST_PRICES,
+  UNKNOWN_PRODUCT,
+  YEAR,
   fakeAdmin,
   fakeStripe,
   fakeSubscription,
   fakeUser,
   withEnv,
+  type FakePrice,
 } from "./fixtures/fake-billing";
 
 /**
@@ -40,8 +44,8 @@ import {
  * who has never had a subscription or a paid invoice, decided from Stripe and
  * our own row and never from the request. Yearly never gets it. Someone
  * already subscribed is sent to upgrade. Hours are 1–50 whole hours and need
- * no plan. A price the account lacks (by lookup key) refuses that one
- * checkout with its own code.
+ * no plan. A price the account lacks (by lookup key), or one whose key sits
+ * on another product's price, refuses that one checkout with its own code.
  */
 
 const realError = console.error;
@@ -478,6 +482,33 @@ test.describe("refused before anything is created", () => {
     ).toBe(true);
   });
 
+  test("a lookup key moved onto another product's price is refused, never sold", async () => {
+    const items: [unknown, string, string][] = [
+      [MONTHLY, "advantage_player_monthly", "price_player_m"],
+      [YEARLY, "advantage_player_pro_yearly", "price_pro_y"],
+      [{ kind: "hours", hours: 1 }, "advantage_extra_hour", "price_hour"],
+    ];
+    for (const [body, key, id] of items) {
+      // The key now sits on a cheap Price of some other product.
+      const prices = [
+        ...TEST_PRICES.filter((price) => price.id !== id),
+        {
+          id: "price_cheap_elsewhere",
+          lookup_key: key,
+          active: true,
+          product: UNKNOWN_PRODUCT,
+          recurring: TEST_PRICES.find((price) => price.id === id)!.recurring,
+        },
+      ];
+      const { refusal, api, db } = await checkout(body, {
+        stripe: { prices },
+      });
+      expect(refusal, key).toEqual(["price_not_configured", 503, key]);
+      expect(api.names()).toEqual([]);
+      expect(db.writes).toEqual([]);
+    }
+  });
+
   test("Stripe cannot be asked for the price: unavailable, nothing created", async () => {
     const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
     const api = fakeStripe({});
@@ -795,6 +826,8 @@ test.describe("Stripe objects are found by name, both ways", () => {
       id: "price_hour_new",
       lookup_key: "advantage_extra_hour",
       active: true,
+      product: "advantage_extra_hour",
+      recurring: null,
     });
     expect(await extraHourPriceId(api.stripe, NOW + 1_000)).toBeNull();
     // A key that WAS found is still served from the same read meanwhile.
@@ -808,45 +841,151 @@ test.describe("Stripe objects are found by name, both ways", () => {
     expect(api.lookups()).toHaveLength(2);
   });
 
-  test("a subscription's price back to its plan, by the price's lookup key", () => {
+  test("a subscription's price back to its plan: its product and interval", () => {
     for (const [plan, period, key, id] of PAIRS) {
       expect(planForLookupKey(key)).toEqual({ plan, period });
-      expect(planForPrice({ lookup_key: key })).toEqual({ plan, period });
       const subscription = fakeSubscription({ price: id });
       expect(planForPrice(subscription.items.data[0].price)).toEqual({
         plan,
         period,
       });
+      // The product as an id or expanded: the same plan.
+      const expanded = fakeSubscription({ price: id, expandProduct: true });
+      expect(typeof expanded.items.data[0].price.product).toBe("object");
+      expect(planForPrice(expanded.items.data[0].price)).toEqual({
+        plan,
+        period,
+      });
     }
-    // The id is never read: an unknown id under our key is still the plan.
+    // Neither the id nor the lookup key is read: a retired Price the key has
+    // moved off (or an id from the other mode) is still the plan.
+    for (const lookupKey of [null, "advantage_player_pro_monthly_2026"]) {
+      expect(
+        planForPrice(
+          fakeSubscription({
+            price: "price_retired",
+            product: "advantage_player_pro",
+            recurring: MONTH,
+            lookupKey,
+          }).items.data[0].price,
+        ),
+      ).toEqual({ plan: "player-pro", period: "monthly" });
+    }
     expect(
-      planForPrice(
-        fakeSubscription({
-          price: "price_from_live_mode",
-          lookupKey: "advantage_player_pro_monthly",
-        }).items.data[0].price,
-      ),
-    ).toEqual({ plan: "player-pro", period: "monthly" });
+      planForPrice({ product: "advantage_player", recurring: YEAR }),
+    ).toEqual({ plan: "player", period: "yearly" });
   });
 
-  test("a price with no lookup key, or one that is not a plan's, maps to nothing", () => {
-    for (const lookup_key of [
+  test("a price on another product, one-time, or another interval maps to nothing", () => {
+    // Our plan's lookup key on a Price of another product grants nothing.
+    for (const product of [
+      UNKNOWN_PRODUCT,
+      "advantage_extra_hour",
+      "advantage_coach",
+      "advantage_college_elite_spring",
+      "ADVANTAGE_PLAYER",
+      " advantage_player",
+      "",
+    ]) {
+      for (const expandProduct of [false, true]) {
+        const price = fakeSubscription({
+          price: "price_moved",
+          product,
+          lookupKey: "advantage_player_pro_monthly",
+          expandProduct,
+        }).items.data[0].price;
+        expect(planForPrice(price), `${product} ${expandProduct}`).toBeNull();
+      }
+    }
+    // On a plan's product, but not a monthly / yearly recurring Price.
+    for (const recurring of [
+      null,
+      { interval: "week", interval_count: 1 },
+      { interval: "day", interval_count: 1 },
+      { interval: "month", interval_count: 3 },
+      { interval: "year", interval_count: 2 },
+    ] as const) {
+      expect(
+        planForPrice({ product: "advantage_player", recurring }),
+        JSON.stringify(recurring),
+      ).toBeNull();
+    }
+    expect(planForPrice({ product: null, recurring: MONTH })).toBeNull();
+    expect(planForPrice(null)).toBeNull();
+    expect(planForPrice(undefined)).toBeNull();
+    for (const key of [
+      undefined,
       null,
       "",
       "advantage_extra_hour",
-      "advantage_player",
       "advantage_player_weekly",
-      "advantage_coach_monthly",
-      "advantage_college_elite_spring",
       "ADVANTAGE_PLAYER_MONTHLY",
-      " advantage_player_monthly",
-      TEST_COUPON,
     ]) {
-      expect(planForPrice({ lookup_key }), String(lookup_key)).toBeNull();
+      expect(planForLookupKey(key), String(key)).toBeNull();
     }
-    expect(planForPrice(null)).toBeNull();
-    expect(planForPrice(undefined)).toBeNull();
-    expect(planForLookupKey(undefined)).toBeNull();
+  });
+
+  test("a listed price on the wrong product or interval is not found, and is logged loudly", async () => {
+    const errors: unknown[][] = [];
+    console.error = (...args: unknown[]) => errors.push(args);
+    const moved = (
+      id: string,
+      change: Partial<Pick<FakePrice, "product" | "recurring">>,
+    ) =>
+      TEST_PRICES.map((price) =>
+        price.id === id ? { ...price, ...change } : price,
+      );
+    const cases: [readonly FakePrice[], () => Promise<string | null>][] = [
+      // A plan's key on another product's Price (even another plan's).
+      [
+        moved("price_pro_m", { product: UNKNOWN_PRODUCT }),
+        () => priceIdFor(api().stripe, "player-pro", "monthly", NOW),
+      ],
+      [
+        moved("price_pro_m", { product: "advantage_player" }),
+        () => priceIdFor(api().stripe, "player-pro", "monthly", NOW),
+      ],
+      // The right product, the wrong interval, or one-time.
+      [
+        moved("price_player_y", { recurring: MONTH }),
+        () => priceIdFor(api().stripe, "player", "yearly", NOW),
+      ],
+      [
+        moved("price_player_m", {
+          recurring: { interval: "month", interval_count: 3 },
+        }),
+        () => priceIdFor(api().stripe, "player", "monthly", NOW),
+      ],
+      [
+        moved("price_player_m", { recurring: null }),
+        () => priceIdFor(api().stripe, "player", "monthly", NOW),
+      ],
+      // The extra hour's key on a plan's Price.
+      [
+        moved("price_hour", { product: "advantage_player_pro" }),
+        () => extraHourPriceId(api().stripe, NOW),
+      ],
+    ];
+    let current = fakeStripe({});
+    const api = () => current;
+    for (const [prices, find] of cases) {
+      current = fakeStripe({ prices });
+      errors.length = 0;
+      expect(await find()).toBeNull();
+      expect(
+        errors.some(([line]) =>
+          String(line).includes("REFUSED a Stripe price"),
+        ),
+      ).toBe(true);
+    }
+    // The others under the same read are still found.
+    current = fakeStripe({
+      prices: moved("price_pro_m", { product: UNKNOWN_PRODUCT }),
+    });
+    expect(await priceIdFor(current.stripe, "player", "monthly", NOW)).toBe(
+      "price_player_m",
+    );
+    expect(await extraHourPriceId(current.stripe, NOW)).toBe("price_hour");
   });
 
   test("the setup script builds its names with the same functions", () => {

@@ -19,7 +19,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *    is already canceled and refunding a charge that is already refunded
  *    fail the way Stripe fails them;
  *  - the objects the app finds BY NAME (`src/lib/stripe/prices.ts`): Prices
- *    with lookup keys (`prices.list` filters by `lookup_keys` and `active`),
+ *    with lookup keys, products and recurring intervals, as Stripe sends
+ *    them (`prices.list` filters by `lookup_keys` and `active`; a
+ *    subscription item carries the whole Price),
  *    coupons by id (a session naming an unknown one fails as Stripe's "No
  *    such coupon" does), and portal configurations with metadata
  *    (`billingPortal.configurations.list` filters by `active`).
@@ -32,36 +34,70 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 /* ---------- The Stripe objects the specs' account holds ---------- */
 
+export interface FakeRecurring {
+  interval: "day" | "week" | "month" | "year";
+  interval_count: number;
+}
+
 export interface FakePrice {
   id: string;
   lookup_key: string | null;
   active: boolean;
+  /** The Product id, as Stripe sends it unexpanded. */
+  product: string;
+  /** Null for a one-time Price. */
+  recurring: FakeRecurring | null;
 }
 
+export const MONTH: FakeRecurring = { interval: "month", interval_count: 1 };
+export const YEAR: FakeRecurring = { interval: "year", interval_count: 1 };
+
 /**
- * The Prices the specs sell through, under the lookup keys the setup script
- * creates. Written out, not built with `planLookupKey()`, so a change to the
- * key format fails here instead of passing silently.
+ * The Prices the specs sell through, under the lookup keys and products the
+ * setup script creates. Written out, not built with `planLookupKey()` /
+ * `planProductId()`, so a change to either format fails here instead of
+ * passing silently.
  */
 export const TEST_PRICES: readonly FakePrice[] = [
   {
     id: "price_player_m",
     lookup_key: "advantage_player_monthly",
     active: true,
+    product: "advantage_player",
+    recurring: MONTH,
   },
-  { id: "price_player_y", lookup_key: "advantage_player_yearly", active: true },
+  {
+    id: "price_player_y",
+    lookup_key: "advantage_player_yearly",
+    active: true,
+    product: "advantage_player",
+    recurring: YEAR,
+  },
   {
     id: "price_pro_m",
     lookup_key: "advantage_player_pro_monthly",
     active: true,
+    product: "advantage_player_pro",
+    recurring: MONTH,
   },
   {
     id: "price_pro_y",
     lookup_key: "advantage_player_pro_yearly",
     active: true,
+    product: "advantage_player_pro",
+    recurring: YEAR,
   },
-  { id: "price_hour", lookup_key: "advantage_extra_hour", active: true },
+  {
+    id: "price_hour",
+    lookup_key: "advantage_extra_hour",
+    active: true,
+    product: "advantage_extra_hour",
+    recurring: null,
+  },
 ];
+
+/** The product a Price the test account does not hold is on: no plan's. */
+export const UNKNOWN_PRODUCT = "prod_not_ours";
 
 /** The first-month coupon's fixed id at the plan module's 30%. */
 export const TEST_COUPON = "advantage-first-month-30-2027";
@@ -78,9 +114,39 @@ export const TEST_PORTAL_CONFIGURATION: FakePortalConfiguration = {
   metadata: { key: "advantage-2027" },
 };
 
-/** The lookup key the test account holds a price id under, or null. */
-export function testLookupKey(priceId: string): string | null {
-  return TEST_PRICES.find((price) => price.id === priceId)?.lookup_key ?? null;
+/**
+ * A Price as a subscription item carries it: the account's own when it holds
+ * `id`, else one on `UNKNOWN_PRODUCT`, billed monthly. `expandProduct` sends
+ * the product as an object, as `expand: ["items.data.price.product"]` does.
+ */
+function itemPrice(
+  id: string,
+  account: readonly FakePrice[],
+  over: {
+    lookupKey?: string | null;
+    product?: string;
+    recurring?: FakeRecurring | null;
+    expandProduct?: boolean;
+  } = {},
+) {
+  const held = account.find((price) => price.id === id);
+  const product = over.product ?? held?.product ?? UNKNOWN_PRODUCT;
+  return {
+    id,
+    object: "price",
+    active: held?.active ?? true,
+    lookup_key:
+      over.lookupKey === undefined
+        ? (held?.lookup_key ?? null)
+        : over.lookupKey,
+    product: over.expandProduct ? { id: product, object: "product" } : product,
+    recurring:
+      over.recurring === undefined
+        ? held
+          ? held.recurring
+          : MONTH
+        : over.recurring,
+  };
 }
 
 /** The two reads the app caches; `names()` leaves them out. */
@@ -287,6 +353,12 @@ export function fakeSubscription(over: {
   latest_invoice?: string | null;
   /** The item Price's lookup key; by default the test account's for `price`. */
   lookupKey?: string | null;
+  /** The item Price's product id; by default the test account's for `price`. */
+  product?: string;
+  /** The item Price's recurring interval; null makes it a one-time Price. */
+  recurring?: FakeRecurring | null;
+  /** Send the item Price's product expanded, as an object. */
+  expandProduct?: boolean;
 }): Stripe.Subscription {
   const price = over.price ?? "price_player_m";
   return {
@@ -305,13 +377,7 @@ export function fakeSubscription(over: {
       data: [
         {
           id: "si_1",
-          price: {
-            id: price,
-            lookup_key:
-              over.lookupKey === undefined
-                ? testLookupKey(price)
-                : over.lookupKey,
-          },
+          price: itemPrice(price, TEST_PRICES, over),
         },
       ],
     },
@@ -474,8 +540,6 @@ export function fakeStripe(seed: {
   const portalConfigurations = [
     ...(seed.portalConfigurations ?? [TEST_PORTAL_CONFIGURATION]),
   ];
-  const lookupKeyOf = (id: string) =>
-    prices.find((price) => price.id === id)?.lookup_key ?? null;
 
   /**
    * Script a failure: `fail["subscriptions.update"] = () => cardDeclined()`.
@@ -755,9 +819,7 @@ export function fakeStripe(seed: {
       current_period_end: Math.floor(end.getTime() / 1000),
       metadata: params.metadata ?? before.metadata,
       items: {
-        data: [
-          { id: "si_1", price: { id: price, lookup_key: lookupKeyOf(price) } },
-        ],
+        data: [{ id: "si_1", price: itemPrice(price, prices) }],
       },
     } as unknown as Stripe.Subscription;
     subscriptions.set(id, after);

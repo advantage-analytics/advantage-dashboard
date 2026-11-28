@@ -59,6 +59,7 @@ import {
 } from "../../src/lib/billing/plans";
 import {
   EXTRA_HOUR_LOOKUP_KEY,
+  EXTRA_HOUR_PRODUCT_ID,
   PAID_PLAN_IDS,
   PLAN_PERIODS,
   PORTAL_CONFIGURATION_KEY,
@@ -72,7 +73,6 @@ loadEnvLocal();
 /** "General — electronically supplied services", as the pack checkout uses. */
 const TAX_CODE = "txcd_10000000";
 const COUPON_ID = firstMonthCouponId();
-const PORTAL_KEY = PORTAL_CONFIGURATION_KEY;
 const TERMS: readonly PlanTerm[] = ["spring", "full_year"];
 
 async function ensureProduct(
@@ -117,15 +117,20 @@ async function ensurePrice(
   });
   const existing = found.data[0];
   if (existing) {
+    const existingProduct =
+      typeof existing.product === "string"
+        ? existing.product
+        : existing.product.id;
     const same =
+      existingProduct === product &&
       existing.unit_amount === unitAmount &&
       existing.currency === "usd" &&
       (existing.recurring?.interval ?? null) === (interval ?? null);
     if (!same) {
       throw new Error(
         `Price ${existing.id} (lookup key ${lookupKey}) is ${existing.unit_amount} ` +
-          `${existing.currency} ${existing.recurring?.interval ?? "one-time"}, but the plan ` +
-          `module says ${unitAmount} usd ${interval ?? "one-time"}. Archive it and run again.`,
+          `${existing.currency} ${existing.recurring?.interval ?? "one-time"} on ${existingProduct}, but the plan ` +
+          `module says ${unitAmount} usd ${interval ?? "one-time"} on ${product}. Archive it and run again.`,
       );
     }
     console.log(`  price    ${lookupKey}  (exists)  ${existing.id}`);
@@ -179,14 +184,17 @@ async function ensurePortal(stripe: Stripe): Promise<string> {
   });
   const existing = listed.data.find(
     (configuration) =>
-      configuration.active && configuration.metadata?.key === PORTAL_KEY,
+      configuration.active &&
+      configuration.metadata?.key === PORTAL_CONFIGURATION_KEY,
   );
   if (existing) {
-    console.log(`  portal   ${PORTAL_KEY}  (exists)  ${existing.id}`);
+    console.log(
+      `  portal   ${PORTAL_CONFIGURATION_KEY}  (exists)  ${existing.id}`,
+    );
     return existing.id;
   }
   const created = await stripe.billingPortal.configurations.create({
-    metadata: { key: PORTAL_KEY },
+    metadata: { key: PORTAL_CONFIGURATION_KEY },
     business_profile: { headline: "Advantage: billing" },
     features: {
       customer_update: {
@@ -202,7 +210,9 @@ async function ensurePortal(stripe: Stripe): Promise<string> {
       subscription_update: { enabled: false },
     },
   });
-  console.log(`  portal   ${PORTAL_KEY}  created   ${created.id}`);
+  console.log(
+    `  portal   ${PORTAL_CONFIGURATION_KEY}  created   ${created.id}`,
+  );
   return created.id;
 }
 
@@ -262,7 +272,7 @@ async function main(): Promise<void> {
   console.log("\nExtra hours");
   const hourProduct = await ensureProduct(
     stripe,
-    "advantage_extra_hour",
+    EXTRA_HOUR_PRODUCT_ID,
     "Extra video hour",
     `One hour of match video analysis. Expires ${EXTRA_HOUR_VALIDITY_MONTHS} months after purchase. All sales final, except where required by law.`,
   );
@@ -302,7 +312,7 @@ async function main(): Promise<void> {
 
   console.log("\nCustomer Portal");
   found.push([
-    `portal   metadata.key=${PORTAL_KEY}`,
+    `portal   metadata.key=${PORTAL_CONFIGURATION_KEY}`,
     await ensurePortal(stripe),
   ]);
 

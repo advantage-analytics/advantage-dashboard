@@ -12,11 +12,25 @@
  *   Customer Portal     the active configuration whose `metadata.key` is
  *                       `PORTAL_CONFIGURATION_KEY`
  *
- * Both directions use the one key builder: `priceIdFor()` resolves a lookup
- * key to a Price id to open a checkout, and `planForPrice()` reads a
- * subscription's Price `lookup_key` back into a plan (no Stripe call). A
- * Price whose lookup key is not ours maps to nothing — the webhook's "change
- * nothing and log" case.
+ * A lookup key FINDS a Price; it never on its own makes one a plan. Anyone
+ * with write access to the account can move a key onto any Price, and the
+ * owner moves it on purpose to change a plan's price (new Price, key moved,
+ * existing subscribers left on the old Price, which no longer carries it).
+ * So both directions rest on the Price's PRODUCT, a fixed id the setup
+ * script creates (`planProductId()`, `EXTRA_HOUR_PRODUCT_ID`):
+ *
+ *   Price → plan        `planForPrice()`: the plan is the Price's product,
+ *                       the period its recurring interval (month / year,
+ *                       interval_count 1). The lookup key is not read, so a
+ *                       subscriber on a retired Price still syncs. Anything
+ *                       else is no plan — the webhook's "change nothing and
+ *                       log" case. No Stripe call.
+ *   name → Price id     `priceIdFor()` / `extraHourPriceId()`: found by
+ *                       lookup key, then accepted only if its product (and,
+ *                       for a plan, its interval) is the one that key names.
+ *                       A key moved onto another product's Price is logged
+ *                       and treated as not found (`price_not_configured`),
+ *                       so it is never sold.
  *
  * Resolving costs one `prices.list` for all five keys (and one
  * `billingPortal.configurations.list` for the portal), cached per Stripe
@@ -70,6 +84,9 @@ export function planLookupKey(plan: PaidPlanId, period: PlanPeriod): string {
 /** The lookup key of the one-time Price an extra hour is sold at. */
 export const EXTRA_HOUR_LOOKUP_KEY = "advantage_extra_hour";
 
+/** The Stripe Product id the extra hour is sold under. */
+export const EXTRA_HOUR_PRODUCT_ID = "advantage_extra_hour";
+
 /** Every lookup key the app resolves, in one `prices.list`. */
 export const APP_LOOKUP_KEYS: readonly string[] = [
   ...PAID_PLAN_IDS.flatMap((plan) =>
@@ -94,7 +111,11 @@ export const PORTAL_CONFIGURATION_KEY = "advantage-2027";
 
 /* ---------- Price back to plan: no Stripe call ---------- */
 
-/** The plan and period a lookup key names, or null for any other key. */
+/**
+ * The plan and period a lookup key NAMES, or null for any other key. Only
+ * what the key says: it is never grounds on its own to treat a Price as a
+ * plan (`planForPrice()` reads the product).
+ */
 export function planForLookupKey(
   lookupKey: string | null | undefined,
 ): { plan: PaidPlanId; period: PlanPeriod } | null {
@@ -107,17 +128,63 @@ export function planForLookupKey(
   return null;
 }
 
+/** A Price's product id, whether Stripe sent the id or the expanded object. */
+export function priceProductId(
+  product: Stripe.Price["product"] | null | undefined,
+): string | null {
+  if (!product) return null;
+  if (typeof product === "string") return product;
+  return typeof product.id === "string" ? product.id : null;
+}
+
+/** The fields of a Price the plan is read from. */
+export interface PlanPrice {
+  product: Stripe.Price["product"] | null;
+  recurring: Pick<Stripe.Price.Recurring, "interval" | "interval_count"> | null;
+}
+
+const PERIOD_OF_INTERVAL: Partial<Record<string, PlanPeriod>> = {
+  month: "monthly",
+  year: "yearly",
+};
+
 /**
- * The plan and period a Price stands for, read from its `lookup_key` (Stripe
- * includes it on a subscription item's Price). Null for a Price with no
- * lookup key or one this deployment does not sell (another product, the
- * extra hour, a retired Price whose key was moved). Never guesses from an
- * id, an amount or a product name.
+ * The plan and period a Price stands for: the plan from its PRODUCT
+ * (`planProductId()`), the period from its recurring interval (`month` →
+ * monthly, `year` → yearly, `interval_count` 1). Its lookup key is not read,
+ * so a subscriber left on a Price the key has moved off still maps to their
+ * plan, and a key moved onto another product's Price grants nothing. Null
+ * for anything else: another product (the extra hour included), a one-time
+ * Price, another interval. Never guesses from an id, an amount or a name.
  */
 export function planForPrice(
-  price: Pick<Stripe.Price, "lookup_key"> | null | undefined,
+  price: PlanPrice | null | undefined,
 ): { plan: PaidPlanId; period: PlanPeriod } | null {
-  return planForLookupKey(price?.lookup_key);
+  if (!price) return null;
+  const productId = priceProductId(price.product);
+  const plan = PAID_PLAN_IDS.find((paid) => planProductId(paid) === productId);
+  if (!plan) return null;
+  const recurring = price.recurring;
+  if (!recurring || recurring.interval_count !== 1) return null;
+  const period = PERIOD_OF_INTERVAL[recurring.interval];
+  return period ? { plan, period } : null;
+}
+
+/**
+ * Whether a Price listed under `lookupKey` is the one that key is for: a
+ * plan key's Price must map (`planForPrice()`) to exactly the plan and
+ * period the key names; the extra hour's must be on its product.
+ */
+function priceFitsLookupKey(price: PlanPrice, lookupKey: string): boolean {
+  const named = planForLookupKey(lookupKey);
+  if (named) {
+    const sold = planForPrice(price);
+    return sold?.plan === named.plan && sold.period === named.period;
+  }
+  if (lookupKey === EXTRA_HOUR_LOOKUP_KEY) {
+    return priceProductId(price.product) === EXTRA_HOUR_PRODUCT_ID;
+  }
+  return false;
 }
 
 /* ---------- Name to id: cached lookups ---------- */
@@ -172,15 +239,33 @@ const priceIds = lookupCache(
     });
     const ids = new Map<string, string>();
     for (const price of listed.data) {
-      if (price.active && price.lookup_key) ids.set(price.lookup_key, price.id);
+      if (!price.active || !price.lookup_key) continue;
+      if (!priceFitsLookupKey(price, price.lookup_key)) {
+        // Someone moved one of our keys onto a Price it is not for. Selling
+        // it would charge (and grant) the wrong thing: treat the key as
+        // missing, so that checkout refuses with `price_not_configured`.
+        console.error(
+          "[billing] REFUSED a Stripe price: its lookup key names a different product or interval",
+          {
+            priceId: price.id,
+            lookupKey: price.lookup_key,
+            product: priceProductId(price.product),
+            interval: price.recurring?.interval ?? null,
+            intervalCount: price.recurring?.interval_count ?? null,
+          },
+        );
+        continue;
+      }
+      ids.set(price.lookup_key, price.id);
     }
     return ids;
   },
 );
 
 /**
- * The active Price id under a lookup key, or null when the account has none.
- * Throws only when Stripe cannot be reached.
+ * The active Price id under a lookup key, or null when the account has none
+ * or the Price under it is on the wrong product / interval (logged). Throws
+ * only when Stripe cannot be reached.
  */
 export async function priceIdForLookupKey(
   stripe: Stripe,

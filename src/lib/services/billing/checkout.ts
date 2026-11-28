@@ -276,7 +276,8 @@ export async function startCheckout(params: {
   }
 
   // Found by lookup key (one cached `prices.list`), before anything is
-  // created: a key the account lacks refuses rather than charge another price.
+  // created: a key the account lacks, or one sitting on another product's
+  // price, refuses rather than charge another price.
   let priceId: string | null;
   try {
     priceId =

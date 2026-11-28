@@ -5,6 +5,9 @@ import { confirmCheckout } from "@/lib/services/billing/checkout";
 import { handleStripeEvent } from "@/lib/services/billing/webhook";
 import { DUPLICATE_MARK } from "@/lib/services/billing/subscription";
 import {
+  MONTH,
+  UNKNOWN_PRODUCT,
+  YEAR,
   connectionLost,
   fakeAdmin,
   fakeInvoice,
@@ -21,8 +24,9 @@ import {
  * The rule under test: an event only NAMES a subscription. What gets written
  * is what Stripe holds for it now, so duplicates and out-of-order delivery
  * cannot leave a stale plan. A failed payment keeps the plan while Stripe
- * retries; only the subscription ending drops it to Free. A price that is no
- * plan changes nothing. And extra hours are recorded once, whoever gets
+ * retries; only the subscription ending drops it to Free. The plan is the
+ * price's product and interval, never its lookup key: a price that is no
+ * plan changes nothing, and a subscriber on a retired price still syncs. And extra hours are recorded once, whoever gets
  * there first — the webhook or `/api/billing/confirm`.
  */
 
@@ -386,49 +390,126 @@ test.describe("what changes nothing", () => {
     );
   });
 
-  test("a price with no lookup key, or one that is not a plan's: nothing written, no lookup", async () => {
-    for (const lookupKey of [
-      null,
+  test("our plan's lookup key moved onto another product's price grants nothing", async () => {
+    for (const product of [
+      UNKNOWN_PRODUCT,
       "advantage_extra_hour",
-      "advantage_coach_monthly",
-      "advantage_college_elite_spring",
+      "advantage_coach",
     ]) {
-      // The id is a real plan's; only the lookup key decides.
-      const sub = { price: "price_pro_m", lookupKey };
-      const { send, row, db, api } = world(sub, onPlayer());
+      for (const expandProduct of [false, true]) {
+        const sub = {
+          price: "price_moved",
+          product,
+          lookupKey: "advantage_player_pro_yearly",
+          expandProduct,
+        };
+        const label = `${product} ${expandProduct}`;
+        // A brand-new subscription: the user stays Free.
+        const fresh = world(sub);
+        await fresh.send("checkout.session.completed", planSession());
+        expect(fresh.row(), label).toEqual(fakeUser({ id: "u1" }));
+        // An existing one: nothing written, and it is logged.
+        const { send, row, db, api } = world(sub, onPlayer());
+        const before = { ...row() };
+        const answer = await send(
+          "customer.subscription.updated",
+          fakeSubscription(sub),
+        );
+        expect(answer, label).toEqual({
+          status: 200,
+          body: { received: true, outcome: "unknown_price" },
+        });
+        expect(row()).toEqual(before);
+        expect(db.writes).toEqual([]);
+        // Mapping a price back to a plan never lists anything.
+        expect(api.lookups()).toEqual([]);
+      }
+    }
+    expect(logged.some(([line]) => String(line).includes("no plan"))).toBe(
+      true,
+    );
+  });
+
+  test("a one-time or wrong-interval price on a plan's product is no plan", async () => {
+    for (const recurring of [
+      null,
+      { interval: "week", interval_count: 1 },
+      { interval: "month", interval_count: 6 },
+    ] as const) {
+      const sub = { price: "price_pro_m", recurring };
+      const { send, row, db } = world(sub, onPlayer());
       const before = { ...row() };
       const answer = await send(
         "customer.subscription.updated",
         fakeSubscription(sub),
       );
-      expect(answer, String(lookupKey)).toEqual({
+      expect(answer, JSON.stringify(recurring)).toEqual({
         status: 200,
         body: { received: true, outcome: "unknown_price" },
       });
       expect(row()).toEqual(before);
       expect(db.writes).toEqual([]);
-      // Mapping a price back to a plan never lists anything.
+    }
+  });
+
+  test("the plan comes from the price's product and interval, not its id or lookup key", async () => {
+    // A live-mode id the test account never had, and no lookup key: the
+    // product and interval still name the plan.
+    for (const expandProduct of [false, true]) {
+      const sub = {
+        price: "price_1LiveModeId",
+        product: "advantage_player_pro",
+        recurring: YEAR,
+        lookupKey: null,
+        expandProduct,
+        end: "2028-04-01T00:00:00Z",
+      };
+      const { send, row, api } = world(sub, onPlayer());
+      await send("customer.subscription.updated", fakeSubscription(sub));
+      expect(row()).toMatchObject({
+        plan: "player-pro",
+        plan_period: "yearly",
+        plan_status: "active",
+      });
       expect(api.lookups()).toEqual([]);
     }
   });
 
-  test("the plan comes from the price's lookup key, not its id", async () => {
-    // A live-mode id the test account never had: the key still names the plan.
-    const sub = {
-      price: "price_1LiveModeId",
-      lookupKey: "advantage_player_pro_yearly",
-      end: "2028-04-01T00:00:00Z",
+  test("a subscriber left on a retired price (its lookup key moved on) still renews and fails", async () => {
+    // The owner changed Player's price the Stripe way: a new Price took the
+    // key, and this subscriber stayed on the old one, which has none.
+    const retired = {
+      price: "price_player_m_2026",
+      product: "advantage_player",
+      recurring: MONTH,
+      lookupKey: null,
     };
-    const { send, row, api } = world(sub, onPlayer());
-    await send("customer.subscription.updated", fakeSubscription(sub));
-    expect(row()).toMatchObject({
-      plan: "player-pro",
-      plan_period: "yearly",
-      plan_status: "active",
-    });
-    expect(api.lookups()).toEqual([]);
-  });
+    const { send, stripeNow, row } = world(retired, onPlayer());
+    const may = { start: "2027-05-01T00:00:00Z", end: "2027-06-01T00:00:00Z" };
 
+    stripeNow({ ...retired, ...may });
+    expect(await send("invoice.paid", invoice())).toEqual({
+      status: 200,
+      body: { received: true, outcome: "synced" },
+    });
+    expect(row()).toMatchObject({
+      plan: "player",
+      plan_period: "monthly",
+      plan_status: "active",
+      plan_period_start: "2027-05-01T00:00:00.000Z",
+      plan_period_end: "2027-06-01T00:00:00.000Z",
+    });
+
+    stripeNow({ ...retired, ...may, status: "past_due" });
+    await send("invoice.payment_failed", invoice());
+    expect(row()).toMatchObject({ plan: "player", plan_status: "past_due" });
+
+    // A plan change off the retired price: the new plan is written.
+    const pro = { price: "price_pro_m", ...may };
+    stripeNow(pro);
+    await send("customer.subscription.updated", fakeSubscription(pro));
+    expect(row()).toMatchObject({ plan: "player-pro", plan_status: "active" });
+  });
   test("an unknown price on a brand-new subscription leaves the user Free", async () => {
     const { send, row } = world({ price: "price_mystery" });
     await send("checkout.session.completed", planSession());
