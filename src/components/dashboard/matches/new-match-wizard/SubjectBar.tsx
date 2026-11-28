@@ -19,15 +19,25 @@
  * `personalName` names that player, the bar says "Uploading as admin" where
  * "Not Marcus?" would be (the player is fixed by step 1's Workspace), and a
  * team upload from the console carries the same note beside its "Not …?".
+ *
+ * A scouting subject names nobody of ours, so the bar says what it is
+ * instead: "For Scouting", with the scouting glyph, the workspace whose staff
+ * alone see it, and "Not scouting?" back to the For field.
  */
 
-import { Users } from "lucide-react";
+import { Binoculars, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Workspace } from "@/lib/workspace/types";
 import { workspaceLabel } from "./RosterMenu";
 import type { MatchSubject } from "./subject-eligibility";
 import { focusRingCls } from "./styles";
 import { subjectFirstNameOf } from "./wizard-view";
+
+/** "Not Marcus?" / "Not scouting?" — the quiet way back to step 1's For field. */
+const NOT_SUBJECT_CLS = cn(
+  "inline-flex h-[22px] shrink-0 cursor-pointer items-center rounded-[var(--radius-button)] px-2 text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]",
+  focusRingCls,
+);
 
 export function SubjectBar({
   subject,
@@ -69,7 +79,45 @@ export function SubjectBar({
         {adminNote}
       </div>
     );
-  // A team subject is always a roster athlete; `self` is personal-only.
+  if (subject?.kind === "scouting")
+    return (
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)] px-[18px]">
+        <span className="text-[11px] text-[var(--ink-500)]">For</span>
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-[var(--ink-900)]">
+          <Binoculars
+            className="size-[13px] shrink-0 text-[var(--ink-500)]"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <span className="truncate">Scouting</span>
+        </span>
+        <span
+          className="mx-2 h-3.5 w-px shrink-0 bg-[var(--border-medium)]"
+          aria-hidden="true"
+        />
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--ink-600)]">
+          <Users
+            className="size-[13px] shrink-0 text-[var(--ink-400)]"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <span className="truncate">
+            {workspaceLabel(workspace)} · Staff only
+          </span>
+        </span>
+        <span className="flex-1" />
+        {adminNote}
+        <button
+          type="button"
+          onClick={onNotSubject}
+          className={NOT_SUBJECT_CLS}
+        >
+          Not scouting?
+        </button>
+      </div>
+    );
+  // Otherwise a team subject is always a roster athlete; `self` is
+  // personal-only.
   if (subject?.kind !== "roster") return null;
 
   const isViewer =
@@ -100,14 +148,7 @@ export function SubjectBar({
       </span>
       <span className="flex-1" />
       {adminNote}
-      <button
-        type="button"
-        onClick={onNotSubject}
-        className={cn(
-          "inline-flex h-[22px] shrink-0 cursor-pointer items-center rounded-[var(--radius-button)] px-2 text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]",
-          focusRingCls,
-        )}
-      >
+      <button type="button" onClick={onNotSubject} className={NOT_SUBJECT_CLS}>
         {isViewer ? "Not you?" : firstName ? `Not ${firstName}?` : "Not them?"}
       </button>
     </div>

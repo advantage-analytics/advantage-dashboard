@@ -205,7 +205,7 @@ ready).
 
 ## T15 · D2 · Add the Scouting choice to wizard step 1
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T14
 - **files:** `src/components/dashboard/matches/new-match-wizard/SourceStepContent.tsx`, `RosterMenu.tsx`, `SubjectBar.tsx`, `tests/upload-subject-bar.spec.ts`, `tests/roster-subject.spec.ts` (guess)

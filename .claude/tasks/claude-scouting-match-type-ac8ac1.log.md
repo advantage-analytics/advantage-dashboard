@@ -248,3 +248,16 @@ is the runner's. Newest entries at the bottom.
   - The details step treats scouting as isSelf (`UploadWizardSteps.tsx:435`): it shows the "You" pill and offers "Save to my profile", which would write the scouted player's style to the coach's users row.
   - `playerSubjectIsRoster:false` makes a missing seat-one name read as "your name".
   - SwingVision's "player 1 is the selected athlete" confirmation has an empty name.
+
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - `RosterMenu.tsx`: `ScoutingMenuSection`, heading "Scouting · Staff only". The capital S follows design-drift Check 8, not the task text.
+  - `SourceStepContent.tsx`: scouting chosen state with binoculars.
+  - `SubjectBar.tsx`: scouting bar with "Not scouting?".
+  - `useUploadMatchWizard.ts`: exposes `whoPlayed.scoutingOffered`.
+  - New `tests/upload-scouting-for-menu.spec.ts` (7 tests).
+- **widget-states:** not a data widget; the `return null` is the not-offered case for players.
+- **follow-ups:**
+  - `StartOverDialog` wording still says "a different player" for scouting.
+  - The binoculars glyph is drawn in two places (simplify candidate).
+  - The 1280 frame comparison is left for /pr-check 3b.

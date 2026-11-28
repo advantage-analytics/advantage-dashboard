@@ -831,6 +831,13 @@ export interface UseUploadMatchWizardReturn {
     /** The current answer. Null until chosen, which gates Continue. */
     subject: MatchSubject | null;
     /**
+     * Does the For menu draw its "Scouting · staff only" section? Owner,
+     * coach or staff of a team (`scoutingSubjectOffered()`), never in the
+     * admin console. The same flag `choose` checks before installing
+     * `{ kind: "scouting" }`, so the menu never offers what it would refuse.
+     */
+    scoutingOffered: boolean;
+    /**
      * Records the answer and pre-fills the player-name field from it. In a
      * team workspace only a roster player on the loaded list is accepted;
      * anything else is ignored rather than installed.
@@ -4723,6 +4730,7 @@ export function useUploadMatchWizard({
       reload: reloadRoster,
       uploaderName,
       subject: matchSubject,
+      scoutingOffered,
       choose: chooseListedSubject,
       chooseAdded: chooseAddedSubject,
     },

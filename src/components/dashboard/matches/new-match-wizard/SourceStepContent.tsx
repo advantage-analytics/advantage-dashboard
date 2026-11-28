@@ -43,6 +43,7 @@
 import { memo, useCallback, useState, useTransition } from "react";
 import Link from "next/link";
 import {
+  Binoculars,
   ChevronDown,
   ChevronsUpDown,
   Info,
@@ -74,7 +75,12 @@ import type { MatchSubject, RosterOption } from "./useUploadMatchWizard";
 import { errorStripCls, noteIconCls, noteStripCls } from "./styles";
 import { PendingTeamNote } from "./PendingTeamNote";
 import { FieldCaption } from "./FieldCaption";
-import { RosterMenuList, rosterMeta, workspaceLabel } from "./RosterMenu";
+import {
+  RosterMenuList,
+  ScoutingMenuSection,
+  rosterMeta,
+  workspaceLabel,
+} from "./RosterMenu";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
 import type { Discipline } from "@/lib/schedule/types";
@@ -89,6 +95,12 @@ export interface SourceStepContentProps {
     loadFailed: boolean;
     uploaderName: string | null;
     subject: MatchSubject | null;
+    /**
+     * The hook's `whoPlayed.scoutingOffered` — draws the For menu's
+     * "Scouting · Staff only" section. Owner, coach and staff of a team only;
+     * absent reads as not offered.
+     */
+    scoutingOffered?: boolean;
     choose: (subject: MatchSubject) => void;
   };
   /**
@@ -467,7 +479,7 @@ function SourceStepContentImpl({
       aria-hidden="true"
       className={cn(
         "inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-[13px] font-medium",
-        isTeam && !subject
+        (isTeam && !subject) || subject?.kind === "scouting"
           ? "bg-[var(--surface-subtle)]"
           : "bg-[var(--surface-muted)] text-[var(--ink-700)]",
       )}
@@ -476,6 +488,14 @@ function SourceStepContentImpl({
         <UserRound className="size-4 text-[var(--ink-400)]" strokeWidth={1.5} />
       ) : subject?.kind === "roster" ? (
         getInitials(subject.name)
+      ) : subject?.kind === "scouting" ? (
+        // Nobody of ours played: the scouting glyph, never the uploader's
+        // face (`ScoutingMenuSection` draws the same mark in the menu).
+        <Binoculars
+          className="size-4 text-[var(--ink-500)]"
+          strokeWidth={1.5}
+          data-scouting-avatar=""
+        />
       ) : (
         <PersonAvatar
           initials={uploaderInitials}
@@ -515,6 +535,13 @@ function SourceStepContentImpl({
       ]
         .filter(Boolean)
         .join(" · ")}
+    />
+  ) : subject.kind === "scouting" ? (
+    // Not "Myself": film of two players who are both somebody else's. Who
+    // they are is typed on the details step; this says who can see it.
+    <FieldText
+      value="Scouting"
+      subline={`Two players not on your roster · Only ${active.name}'s staff see it`}
     />
   ) : (
     <FieldText
@@ -697,7 +724,7 @@ function SourceStepContentImpl({
                 type="button"
                 aria-label={
                   subject
-                    ? `For: ${subject.kind === "roster" ? subject.name : uploaderName}. Choose a player`
+                    ? `For: ${subject.kind === "roster" ? subject.name : subject.kind === "scouting" ? "Scouting" : uploaderName}. Choose a player`
                     : "Choose a player"
                 }
                 className={ROW_TRIGGER_CLS}
@@ -806,6 +833,18 @@ function SourceStepContentImpl({
                     playerId: player.playerId,
                     name: player.name,
                   });
+                  setOpenMenu(null);
+                }}
+              />
+
+              {/* Scouting — staff only, after the roster. Film of two
+                  players who are both somebody else's; the hook refuses it
+                  for anyone the section is not drawn for. */}
+              <ScoutingMenuSection
+                offered={whoPlayed.scoutingOffered ?? false}
+                chosen={subject?.kind === "scouting"}
+                onChoose={() => {
+                  whoPlayed.choose({ kind: "scouting" });
                   setOpenMenu(null);
                 }}
               />
