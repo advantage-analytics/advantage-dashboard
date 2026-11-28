@@ -99,6 +99,7 @@ import {
 } from "./http";
 import { planProductName, type CheckoutUser } from "./checkout";
 import {
+  invoiceSubscriptionId,
   readBillingUser,
   subscriptionPeriod,
   subscriptionPrice,
@@ -288,9 +289,7 @@ async function periodPaidCents(
   }
 
   if (invoice.status !== "paid") return fallback(`invoice_${invoice.status}`);
-  const invoiceSubscription = expandableId(
-    invoice.subscription as string | { id: string } | null,
-  );
+  const invoiceSubscription = invoiceSubscriptionId(invoice);
   if (invoiceSubscription && invoiceSubscription !== subscription.id) {
     return fallback("invoice_of_another_subscription");
   }
