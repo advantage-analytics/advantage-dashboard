@@ -233,7 +233,7 @@ ready).
 
 ## T17 · D4 · Crest in the score grid
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **files:** `src/components/dashboard/matches/new-match-wizard/ScoreBlock.tsx`, `ScoreCell.tsx` (guess: the score-grid row lives in or beside these), `tests/score-block-translation.spec.ts` or a new `tests/score-block-crest.spec.ts` (guess)
 - **routes:** `/dashboard/matches/new`, `/dashboard/team/upload`

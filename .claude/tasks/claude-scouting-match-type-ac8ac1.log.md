@@ -282,3 +282,15 @@ is the runner's. Newest entries at the bottom.
   - `validation.ts` uses a reverse label lookup.
   - The 20px crest is a new DS size.
   - Long names in the answer cards are nowrap.
+
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - `ScoreBlock.tsx`: an optional `crests` prop. A 20px `ProgramCrest` sits left of the name, an invisible 20px slot holds alignment when only one side has a school, and there's no slot when neither does. Seat order is unchanged.
+  - `match-crests.ts`: `wizardSeatSchools`.
+  - `DetailsStepContent.tsx` / `UploadWizardSteps.tsx`: wire the team program.
+  - New `tests/score-block-crest.spec.ts` (5 tests).
+- **widget-states:** visual-only row addition with no loading state; marked.
+- **open for the author:**
+  - A personal upload has no player-school source, so that row gets an empty slot (frame 1d showed a crest).
+  - Personal opponent crests appear only when a draft already carries a team.
+  - A before/after for the PR description is still owed (can't live in the diff).

@@ -126,6 +126,7 @@ import {
 import { formatHoursMinutes } from "@/lib/format/duration";
 import { setHasData } from "./utils";
 import { FORMAT_OPTIONS, Required, ScoreBlock } from "./ScoreBlock";
+import { wizardSeatSchools } from "@/lib/data/match-crests";
 import { FieldCaption } from "./FieldCaption";
 import {
   MatchTypeCell,
@@ -273,6 +274,13 @@ export interface DetailsStepContentProps {
    * leaves this null and the step is exactly as it was.
    */
   scouting?: { programName: string } | null;
+  /**
+   * The program a team workspace records for — seat one's school on every
+   * match but a scouting one, drawn as the score grid's crest. Null in a
+   * personal workspace, whose form holds no school for the player. Must be a
+   * stable object: this step is `memo()`'d.
+   */
+  teamProgram?: { name: string; crestUrl: string | null } | null;
 }
 
 /** A required field's "still missing" line, under the field, in form red. */
@@ -1059,6 +1067,7 @@ function DetailsStepContentImpl({
   video = null,
   flaggedMissing = "",
   scouting = null,
+  teamProgram = null,
 }: DetailsStepContentProps) {
   const flagged = useMemo(
     () => new Set(flaggedMissing ? flaggedMissing.split("|") : []),
@@ -1105,6 +1114,26 @@ function DetailsStepContentImpl({
         opponent: formData.opponentName.trim() || SCOUTING_SEAT_FALLBACK[1],
       }
     : { player: subject.name, opponent: formData.opponentName };
+  // Each score row's school, for the crest beside its name. Read by row and
+  // never used to order them: seat one stays the player row.
+  const scoreCrests = useMemo(() => {
+    const seats = wizardSeatSchools({
+      scouting: isScouting,
+      teamProgram,
+      playerTeamProgram: formData.playerTeamProgram,
+      playerTeamSchool: formData.playerTeamSchool,
+      opponentTeamProgram: formData.opponentTeamProgram,
+      opponentTeamSchool: formData.opponentTeamSchool,
+    });
+    return { player: seats.player1, opponent: seats.player2 };
+  }, [
+    isScouting,
+    teamProgram,
+    formData.playerTeamProgram,
+    formData.playerTeamSchool,
+    formData.opponentTeamProgram,
+    formData.opponentTeamSchool,
+  ]);
   const lookupScope = useMemo(
     () =>
       admin
@@ -1734,6 +1763,7 @@ function DetailsStepContentImpl({
           playerName={scoreNames.player}
           opponentName={scoreNames.opponent}
           fromLine={fromLine}
+          crests={scoreCrests}
           onScoreChange={(row, index, value) => {
             // "It was a match tiebreak" answered set 3 as it read then; new
             // games there are a new question.

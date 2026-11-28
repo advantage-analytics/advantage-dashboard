@@ -51,3 +51,68 @@ export function seatCrestUrls(
     player2: opponent ? publicUrl(opponent) : null,
   };
 }
+
+/** One seat's school as the upload wizard holds it, ready for `ProgramCrest`. */
+export interface SeatSchool {
+  /** The school's name — what the letters come from when there is no image. */
+  name: string;
+  crestUrl: string | null;
+  shortCode: string | null;
+}
+
+/** A directory program as the wizard's team fields carry it. */
+interface FormProgram {
+  schoolName: string;
+  crestUrl: string | null;
+  shortCode: string | null;
+}
+
+/** A program, else typed school text, else nothing — one seat's answer. */
+function formSeatSchool(
+  program: FormProgram | null | undefined,
+  school: string | null | undefined,
+): SeatSchool | null {
+  if (program?.schoolName.trim()) {
+    return {
+      name: program.schoolName,
+      crestUrl: program.crestUrl,
+      shortCode: program.shortCode,
+    };
+  }
+  const typed = school?.trim();
+  return typed ? { name: typed, crestUrl: null, shortCode: null } : null;
+}
+
+/**
+ * Each seat's school on the upload wizard's form, by the same seat rule as
+ * `seatCrestUrls` before the row exists: seat one is the recording program
+ * (`teamProgram`, null in a personal workspace), except on a scouting match,
+ * where it is seat one's own school (`playerTeam*`); seat two is always the
+ * "their team" field (`opponentTeam*`). A typed school with no directory row
+ * is a seat with a school and no image — `ProgramCrest` draws its letters.
+ *
+ * Purely a read: it never decides which row is which player, only what is
+ * drawn beside the row each seat already is.
+ */
+export function wizardSeatSchools(input: {
+  scouting: boolean;
+  teamProgram: { name: string; crestUrl: string | null } | null;
+  playerTeamProgram?: FormProgram | null;
+  playerTeamSchool?: string;
+  opponentTeamProgram?: FormProgram | null;
+  opponentTeamSchool?: string;
+}): { player1: SeatSchool | null; player2: SeatSchool | null } {
+  const team = input.teamProgram;
+  const player1 = input.scouting
+    ? formSeatSchool(input.playerTeamProgram, input.playerTeamSchool)
+    : team && team.name.trim()
+      ? { name: team.name, crestUrl: team.crestUrl, shortCode: null }
+      : null;
+  return {
+    player1,
+    player2: formSeatSchool(
+      input.opponentTeamProgram,
+      input.opponentTeamSchool,
+    ),
+  };
+}

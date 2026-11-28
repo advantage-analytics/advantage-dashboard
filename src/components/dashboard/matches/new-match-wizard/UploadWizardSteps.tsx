@@ -616,6 +616,25 @@ export function MatchStep() {
     [scouting, scoutingProgramName],
   );
 
+  // The program this upload records for, for the score grid's seat-one
+  // crest: the console's chosen program, else the active team. Null in a
+  // personal workspace. Stable for the same reason as `subject`.
+  const teamWorkspace =
+    workspaceKind !== "team"
+      ? null
+      : (workspaces.available.find(
+          (w) => w.kind === "team" && w.id === whoPlayed.programId,
+        ) ?? (workspaces.active.kind === "team" ? workspaces.active : null));
+  const teamProgramName = teamWorkspace?.name ?? null;
+  const teamProgramCrest = teamWorkspace?.iconUrl ?? null;
+  const teamProgram = useMemo(
+    () =>
+      teamProgramName === null
+        ? null
+        : { name: teamProgramName, crestUrl: teamProgramCrest },
+    [teamProgramName, teamProgramCrest],
+  );
+
   // The opponent menu's Teammates section: the program's roster minus whoever
   // this match is for. A team workspace's only, and only with somebody in it.
   // Stable for the same reason as `subject`.
@@ -746,6 +765,7 @@ export function MatchStep() {
       video={video}
       flaggedMissing={flaggedMissing}
       scouting={scoutingDetails}
+      teamProgram={teamProgram}
     />
   );
 }
