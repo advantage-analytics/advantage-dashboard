@@ -274,7 +274,7 @@ ready).
 
 ## T20 · E2b · Add the scouted group, Source facet and empty state
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T18, T19
 - **files:** `src/components/dashboard/opponents/team-opponents-table.tsx`, `opponent-cells.tsx`, `opponents-filter-strip.tsx`, `team-opponents-page-content.tsx`, a new `tests/opponents-scouting-group.spec.ts` (guess)

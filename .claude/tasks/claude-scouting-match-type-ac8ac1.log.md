@@ -294,3 +294,22 @@ is the runner's. Newest entries at the bottom.
   - A personal upload has no player-school source, so that row gets an empty slot (frame 1d showed a crest).
   - Personal opponent crests appear only when a draft already carries a team.
   - A before/after for the PR description is still owed (can't live in the diff).
+
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - `team-opponents-table.tsx`: `ScoutedDivider` "Scouted, not yet faced · N" (eyebrow-sm, no hairline).
+  - `opponent-cells.tsx`: binoculars after the name; Faced by and Record show `EmptyMark`.
+  - `opponents-toolbar.tsx`: the Source facet in the single Filters panel, staff-only via `canScout`.
+  - `ScoutingEmptyBody` (empty state).
+  - `opponents-views.ts`: `groupScoutedLast`, `isScoutingFilmEmpty`.
+  - `TableEmptyBody`: description and link action.
+  - Skeleton remembers scouted rows.
+  - Analytics tracks `source`.
+  - New `tests/opponents-scouting-group.spec.ts` (10 tests).
+- **widget-states:**
+  - loading: the skeleton draws the divider from shape memory;
+  - empty: the honest Scouting empty state;
+  - error: unchanged.
+- **follow-ups:**
+  - `SCOUTING_UPLOAD_HREF` (`/dashboard/matches/new?subject=scouting`, from T23) isn't read by the wizard page, so the "Upload scouting film" links open a plain wizard. The page needs a `subject` search param that seeds `{kind:"scouting"}` for staff.
+  - The before/after for the PR description is still owed.

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { Binoculars, ChevronRight } from "lucide-react";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { ScoreLine } from "@/components/dashboard/score-line";
@@ -43,24 +43,47 @@ export const OPPONENT_FORM_SLOTS = 5;
  * way the name reads on Matches and Roster. It opens Matches searched for this
  * opponent, where the drawer's "View matches" goes: there is no opponent page.
  * A group nobody named has nothing to search for, so it stays plain text.
+ *
+ * `scouted` is the team table's scouting-only row (design frame 2a‴): the
+ * name is followed by Lucide's `Binoculars` — the app's one glyph for
+ * scouting, as `ScoutingBadge` draws it — at 13px in ink-400, decorative,
+ * with its meaning in words for a screen reader. The name still truncates
+ * first; the glyph never shrinks.
  */
-export function OpponentNameCell({ name }: { name: string }) {
-  if (name === UNKNOWN_OPPONENT_NAME) {
-    return (
+export function OpponentNameCell({
+  name,
+  scouted = false,
+}: {
+  name: string;
+  scouted?: boolean;
+}) {
+  const label =
+    name === UNKNOWN_OPPONENT_NAME ? (
       <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ink-900)]">
         {name}
       </span>
+    ) : (
+      <Link
+        href={opponentMatchesHref(name)}
+        prefetch={false}
+        onClick={(event) => event.stopPropagation()}
+        className="w-fit max-w-full min-w-0 truncate rounded-[var(--radius-cell)] text-[13px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+      >
+        {name}
+      </Link>
     );
-  }
+  if (!scouted) return label;
   return (
-    <Link
-      href={opponentMatchesHref(name)}
-      prefetch={false}
-      onClick={(event) => event.stopPropagation()}
-      className="w-fit max-w-full min-w-0 truncate rounded-[var(--radius-cell)] text-[13px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-    >
-      {name}
-    </Link>
+    <span className="flex min-w-0 items-center gap-1.5">
+      {label}
+      <Binoculars
+        data-scouted-mark
+        aria-hidden="true"
+        strokeWidth={1.5}
+        className="size-[13px] shrink-0 text-[var(--ink-400)]"
+      />
+      <span className="sr-only">Scouted on film, not yet faced</span>
+    </span>
   );
 }
 

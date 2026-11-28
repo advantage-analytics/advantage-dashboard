@@ -13,6 +13,7 @@ import {
 } from "./opponent-cells";
 import { opponentFormBars } from "./opponent-form-links";
 import { opponentRowId } from "./opponents-table";
+import { SCOUTED_GROUP_LABEL } from "./opponents-views";
 import { OpponentsTableHeader } from "./opponents-table-header";
 import {
   OPPONENTS_CARD_PADDING,
@@ -38,8 +39,16 @@ import {
  * it. The links inside it travel and stop their own clicks. A form bar's
  * readout also names which of ours played that match.
  *
- * Beside the open drawer (`compact`) Program and Plays slide shut; the
- * drawer states both. Their cells stay in the DOM — the six tracks
+ * ── Scouted, not yet faced ──────────────────────────────────────────────────
+ * Somebody seen only on scouting film (`TeamOpponent.scoutingOnly`) is listed
+ * last, under Roster's own divider — an `eyebrow-sm` label, 16px above and 8px
+ * below, no rule — reading "Scouted, not yet faced · N" (design frame 2a‴).
+ * The page already orders them last (`applyOpponentCut`); this only draws the
+ * break. Their name carries the binoculars, and Faced by and Record are the
+ * dash: nobody on the roster has met them, so there is no face and no record.
+ *
+ * Beside the open drawer (`compact`) Program and Plays slide shut; the drawer
+ * states both under the name. Their cells stay in the DOM — the six tracks
  * are what lets the browser interpolate the shift — and are clipped by their
  * own `min-w-0 overflow-hidden` at zero width.
  */
@@ -84,20 +93,74 @@ export function TeamOpponentsTable({
         {opponents.length === 0 ? (
           empty
         ) : (
-          <div>
-            {opponents.map((opponent) => (
-              <TeamOpponentRow
-                key={opponent.key}
-                opponent={opponent}
-                selected={opponent.key === selectedKey}
-                onToggle={onToggle}
-                compact={compact}
-              />
-            ))}
-          </div>
+          <TeamOpponentRows
+            opponents={opponents}
+            selectedKey={selectedKey}
+            onToggle={onToggle}
+            compact={compact}
+          />
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * The faced rows, then — when there are any — the scouted divider and the
+ * scouting-only rows. Partitioned again here rather than trusted from the
+ * input's order, so a caller that forgot to group cannot draw a scouted row
+ * above the divider.
+ */
+function TeamOpponentRows({
+  opponents,
+  selectedKey,
+  onToggle,
+  compact,
+}: {
+  opponents: readonly TeamOpponent[];
+  selectedKey: string | null;
+  onToggle: (key: string, viaKeyboard: boolean) => void;
+  compact: boolean;
+}) {
+  const faced = opponents.filter((o) => !o.scoutingOnly);
+  const scouted = opponents.filter((o) => o.scoutingOnly);
+  const row = (opponent: TeamOpponent) => (
+    <TeamOpponentRow
+      key={opponent.key}
+      opponent={opponent}
+      selected={opponent.key === selectedKey}
+      onToggle={onToggle}
+      compact={compact}
+    />
+  );
+  return (
+    <div>
+      {faced.map(row)}
+      {scouted.length > 0 && (
+        <>
+          <ScoutedDivider count={scouted.length} />
+          {scouted.map(row)}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Roster's bench divider, carrying the group's name and size: the
+ * `eyebrow-sm` label with 16px above and 8px below and no hairline. A list
+ * row, not a heading — it labels the rows under it, as the bench line does.
+ */
+export function ScoutedDivider({ count }: { count: number }) {
+  return (
+    <div
+      data-scouted-divider
+      className="flex items-center pt-4 pb-2 select-none"
+    >
+      <span className="eyebrow-sm">
+        {SCOUTED_GROUP_LABEL} · {count}
+      </span>
+    </div>
   );
 }
 
@@ -128,7 +191,7 @@ function TeamOpponentRow({
       )}
       style={grid.style}
     >
-      <OpponentNameCell name={opponent.name} />
+      <OpponentNameCell name={opponent.name} scouted={opponent.scoutingOnly} />
 
       <ProgramCell
         program={opponent.program}
@@ -136,9 +199,14 @@ function TeamOpponentRow({
         unattached={opponent.unattached}
       />
 
-      {/* Faced by — clipped to its track, so a long first name truncates. */}
+      {/* Faced by — clipped to its track, so a long first name truncates.
+          A scouted row was faced by nobody: the dash, not an empty stack. */}
       <span className="flex min-w-0 items-center">
-        <FacedByStack players={opponent.facedBy} />
+        {opponent.scoutingOnly ? (
+          <EmptyMark label="Not yet faced" />
+        ) : (
+          <FacedByStack players={opponent.facedBy} />
+        )}
       </span>
 
       <OpponentPlaysCell
@@ -147,18 +215,25 @@ function TeamOpponentRow({
         short
       />
 
-      <OpponentRecordCell
-        wins={opponent.wins}
-        losses={opponent.losses}
-        bars={opponentFormBars(
-          opponent.form,
-          opponent.recent,
-          (match) =>
-            opponent.facedBy.find(
-              (player) => player.playerId === match.rosterPlayerId,
-            )?.name ?? null,
-        )}
-      />
+      {opponent.scoutingOnly ? (
+        // Film is not a meeting: no record to state, and no 0-0 to misread.
+        <span className="min-w-0">
+          <EmptyMark label="No record, not yet faced" />
+        </span>
+      ) : (
+        <OpponentRecordCell
+          wins={opponent.wins}
+          losses={opponent.losses}
+          bars={opponentFormBars(
+            opponent.form,
+            opponent.recent,
+            (match) =>
+              opponent.facedBy.find(
+                (player) => player.playerId === match.rosterPlayerId,
+              )?.name ?? null,
+          )}
+        />
+      )}
 
       <OpponentLastPlayedCell lastMatch={opponent.lastMatch} />
     </div>

@@ -761,7 +761,7 @@ test.describe("the team page's Source facet", () => {
     };
     expect(hasOpponentFilters(filters)).toBe(true);
     expect(describeOpponentFilters({ ...filters, hand: "left" })).toBe(
-      "Scouting · Left-handed",
+      "Scouting only · Left-handed",
     );
     expect(emptyOpponentCut({ view: "all", filters }).title).toBe(
       "No scouted opponents",

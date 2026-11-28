@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import {
   PendingBar,
   PendingRegion,
@@ -22,6 +23,7 @@ import { OpponentsTableHeader } from "./opponents-table-header";
 import { OpponentsToolbarStatic } from "./opponents-toolbar";
 import { OpponentsDayZero } from "./opponents-day-zero";
 import { useRecalledOpponentsShape } from "./opponents-shape-memory";
+import { SCOUTED_GROUP_LABEL } from "./opponents-views";
 
 /**
  * The populated page's frame with the data blanked — the `Suspense` fallback
@@ -44,7 +46,7 @@ export function OpponentsSkeleton({
   const team = scope === "team";
   // The opponent count is only known once the matches have been read and
   // grouped — the read this skeleton waits on — so it comes from memory.
-  const { dayZero, rows, unnamed } = useRecalledOpponentsShape(scope);
+  const { dayZero, rows, scouted, unnamed } = useRecalledOpponentsShape(scope);
   // Nothing to load into rows last time: draw the page this resolves to.
   if (dayZero) {
     return <OpponentsDayZero scope={scope} unnamedMatches={unnamed} />;
@@ -80,15 +82,25 @@ export function OpponentsSkeleton({
               <OpponentsTableHeader scope={scope} />
               <div>
                 {Array.from({ length: rows }, (_, row) => (
-                  <div
-                    key={row}
-                    className={cn(OPPONENTS_ROW_FRAME, OPPONENTS_ROW_BOX)}
-                    style={
-                      team ? TEAM_OPPONENTS_GRID_COLS : OPPONENTS_GRID_COLS
-                    }
-                  >
-                    {team ? <TeamPendingCells /> : <PersonalPendingCells />}
-                  </div>
+                  <Fragment key={row}>
+                    {/* The scouted divider's label is chrome the page knows;
+                        its count is not, so it is left off. */}
+                    {scouted > 0 && row === rows - scouted && (
+                      <div className="flex items-center pt-4 pb-2">
+                        <span className="eyebrow-sm">
+                          {SCOUTED_GROUP_LABEL}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      className={cn(OPPONENTS_ROW_FRAME, OPPONENTS_ROW_BOX)}
+                      style={
+                        team ? TEAM_OPPONENTS_GRID_COLS : OPPONENTS_GRID_COLS
+                      }
+                    >
+                      {team ? <TeamPendingCells /> : <PersonalPendingCells />}
+                    </div>
+                  </Fragment>
                 ))}
               </div>
             </div>
