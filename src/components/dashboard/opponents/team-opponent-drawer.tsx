@@ -50,6 +50,7 @@ import {
   opponentMatchesHref,
   rowDate,
 } from "./opponent-drawer-shared";
+import { ScoutingFilmSection } from "./opponent-scouting-film-section";
 import { opponentBackhandLabel, opponentHandLabel } from "./opponent-style";
 import {
   facedByControl,
@@ -99,7 +100,9 @@ const TEXT_ACTION_CLS =
  * Body, top to bottom: identity (the name, how they play) → **Plays for** →
  * **Faced by** (the team's record is its "All" chip; how many are analyzed
  * sits beside the eyebrow) → the stat block → three recent matches,
- * each led by the face of whoever of ours played it → the pinned footer.
+ * each led by the face of whoever of ours played it → **Scouting film**, only
+ * for an opponent with film (`opponent-scouting-film-section.tsx`; read on
+ * open, in none of the figures above) → the pinned footer.
  *
  * ── Faced by is the drawer's one control ────────────────────────────────────
  * "All" is the team's reading and what the drawer opens on. Choosing a roster
@@ -715,6 +718,16 @@ export function TeamOpponentDrawer({
             </p>
           )}
         </div>
+
+        {/* Scouting film — directly under the head-to-head, and in none of
+            its figures: everything above reads `scope`, which the loader
+            built from meetings alone. Only for an opponent with film. */}
+        {opponent.scoutingMatchIds.length > 0 && (
+          <ScoutingFilmSection
+            opponentKey={opponent.key}
+            matchIds={opponent.scoutingMatchIds}
+          />
+        )}
       </div>
     </PeekDrawerFrame>
   );

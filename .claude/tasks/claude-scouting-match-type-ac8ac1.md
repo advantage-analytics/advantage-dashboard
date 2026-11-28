@@ -289,7 +289,7 @@ ready).
 
 ## T21 · E3 · Add Scouting film to the opponent drawer
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T18
 - **files:** `src/components/dashboard/opponents/team-opponent-drawer.tsx`, `tests/drawer-sections.spec.ts` or a new `tests/opponent-drawer-scouting.spec.ts` (guess)

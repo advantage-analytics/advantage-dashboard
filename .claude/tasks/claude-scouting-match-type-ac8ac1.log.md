@@ -313,3 +313,18 @@ is the runner's. Newest entries at the bottom.
 - **follow-ups:**
   - `SCOUTING_UPLOAD_HREF` (`/dashboard/matches/new?subject=scouting`, from T23) isn't read by the wizard page, so the "Upload scouting film" links open a plain wizard. The page needs a `subject` search param that seeds `{kind:"scouting"}` for staff.
   - The before/after for the PR description is still owed.
+
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - `team-opponent-drawer.tsx`: mounts `ScoutingFilmSection` after Recent matches when `scoutingMatchIds` is non-empty.
+  - New `opponent-scouting-film.ts`: `useScoutingFilm`, a browser-client read of `matches` by id through RLS (no service role), cached per opponent.
+  - New `opponent-scouting-film-section.tsx`: rows on `RECENT_MATCH_GRID` with a binoculars mark.
+  - New `tests/opponent-drawer-scouting.spec.ts` (10 tests).
+- **widget-states:**
+  - loading: a `PendingRegion` skeleton, one row per known id;
+  - error: one line;
+  - empty: "No scouting film to show."
+- **follow-ups:**
+  - A scouting-only opponent's drawer shows a thin "All 0-0" head-to-head.
+  - The Plays Add/Change action shows for scouting-only opponents.
+  - The RLS read needs the rls-boundary review at /pr-check.
