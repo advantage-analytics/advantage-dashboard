@@ -92,7 +92,9 @@ async function viewerHasNoMatches(viewerId: string): Promise<boolean> {
  *
  * `?source=` preselects the Source field for a link that already named one —
  * Home's day-zero page sends SwingVision importers here. `?player=` answers
- * the For field for the roster's "Upload for this player" shortcut. Neither
+ * the For field for the roster's "Upload for this player" shortcut, and
+ * `?subject=scouting` answers it with Scouting for the team's staff
+ * (`linkScoutingSubject()`). None of them
  * skips step one: that step asks three things, and one of them decides
  * `matches.player1_id`, where a wrong value hands read access to the wrong
  * person and attributes every statistic to them. A link may answer a question
@@ -119,7 +121,7 @@ export default async function NewMatchPage({
   searchParams: Promise<NewMatchSearchParams>;
 }): Promise<React.JSX.Element> {
   const params = await searchParams;
-  const { draft: draftId, source, player, match } = params;
+  const { draft: draftId, source, player, match, subject } = params;
 
   // FIRST, before any branch that can insert a match. An attachment visit and
   // a creation visit are different products sharing one URL, and the only safe
@@ -219,7 +221,9 @@ export default async function NewMatchPage({
     workspace?.active.kind === "team"
       ? rosterSubjectFor(
           workspace.active.id,
-          { linkPlayerId: player, draft },
+          // `?subject=scouting` — "Upload scouting film". Honoured only for
+          // a viewer the For menu offers Scouting to; ignored otherwise.
+          { linkPlayerId: player, draft, linkSubject: subject },
           // A draft saved as scouting resumes as scouting, re-checked
           // against this viewer's role rather than against the roster.
           workspace.active,

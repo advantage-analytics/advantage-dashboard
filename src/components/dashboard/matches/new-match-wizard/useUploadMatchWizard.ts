@@ -125,7 +125,10 @@ import {
   EMPTY_PLAYER_TEAM,
   courtEndAnswerOutdated,
   courtEndAnsweredFor,
+  courtEndAnsweredForOnLeave,
   resolveScoutingSeats,
+  scoutingImportSeatFields,
+  scoutingImportSeatsRefusal,
   type CourtEndAnsweredFor,
 } from "./scouting-seats";
 import {
@@ -1065,6 +1068,8 @@ export function useUploadMatchWizard({
    */
   const seededPlayerName =
     initialSubject?.kind === "roster" ? initialSubject.name : null;
+  /** A `?subject=scouting` link or a scouting draft seeded the For answer. */
+  const seededScouting = initialSubject?.kind === "scouting";
   const applyMatchSubject = useCallback((subject: MatchSubject | null) => {
     matchSubjectRef.current = subject;
     setMatchSubject(subject);
@@ -1282,6 +1287,20 @@ export function useUploadMatchWizard({
           : scoutingImport
             ? "Confirm the two players this export names before continuing."
             : "Confirm that player 1 in this export is the selected athlete before continuing.";
+  // A scouting import's two seats are the export's own, in its order
+  // (`scoutingImportSeatNames`). The fields stay editable, so the save asks
+  // again: names that no longer read as the export's are refused, or one
+  // player's statistics would be filed under the other's name.
+  const scoutingImportRefusal =
+    scoutingImport && !isProcessingProvider && parsedImport
+      ? scoutingImportSeatsRefusal(
+          {
+            playerOne: formData.playerName,
+            playerTwo: formData.opponentName,
+          },
+          parsedImport,
+        )
+      : null;
   const confirmImportIdentity = useCallback(() => {
     if (
       !identityKey ||
@@ -2124,6 +2143,19 @@ export function useUploadMatchWizard({
         ...storedFormData,
         ...videoCheckOf(prev),
         ...(seededPlayerName ? { playerName: seededPlayerName } : {}),
+        // A scouting seed (`?subject=scouting`) opens the way choosing
+        // Scouting in the For menu does: storage can hold the previous
+        // visit's player — a name, a school and a style answered for one of
+        // ours — and seat one must never open holding them.
+        ...(seededScouting
+          ? {
+              playerName: "",
+              ...EMPTY_PLAYER_TEAM,
+              playerHand: undefined,
+              playerBackhand: undefined,
+              playerStyleSource: undefined,
+            }
+          : {}),
       }));
     } else {
       // Nothing stored to reseed from — a switch in place before the first
@@ -2270,6 +2302,7 @@ export function useUploadMatchWizard({
     draft,
     askWhoPlayed,
     seededPlayerName,
+    seededScouting,
     resetFileGeneration,
     initialProvider,
     isAdminMode,
@@ -2647,6 +2680,13 @@ export function useUploadMatchWizard({
         previous.playerId !== subject.playerId;
       resetIdentityAnswer();
       applyMatchSubject(subject);
+      // An export read before Scouting was chosen names both seats already:
+      // they are the export's players, exactly as a parse under Scouting
+      // fills them (`scoutingImportSeatNames`).
+      const importedSeats =
+        subject.kind === "scouting" && !isProcessingProvider
+          ? parsedImport
+          : null;
       setFormData((prev) => ({
         ...prev,
         // Scouting names nobody: seat one is typed on the details step, and
@@ -2657,6 +2697,18 @@ export function useUploadMatchWizard({
             : subject.kind === "scouting"
               ? ""
               : (uploaderName ?? ""),
+        // Compared against the seat as it stood: blank on the way in (the
+        // name there was one of ours), the typed name when Scouting is chosen
+        // again — so re-picking it over the same export keeps the school
+        // and style given for that player.
+        ...(importedSeats
+          ? scoutingImportSeatFields(
+              previous?.kind === "scouting"
+                ? prev
+                : { ...prev, playerName: "" },
+              importedSeats,
+            )
+          : {}),
         // Seat one's school belongs to the scouted player it was given for:
         // it drops on the way into Scouting and on the way out. Choosing
         // Scouting again keeps it, and a change between two of ours never
@@ -2696,6 +2748,8 @@ export function useUploadMatchWizard({
       uploaderName,
       applyMatchSubject,
       resetIdentityAnswer,
+      isProcessingProvider,
+      parsedImport,
     ],
   );
 
@@ -3237,6 +3291,27 @@ export function useUploadMatchWizard({
   // to STEP_ORDER_BY_KIND is the only edit a new flow needs.
   const firstStep: Step = preset ? "file" : "provider";
 
+  /**
+   * SCOUTING ONLY, on the way out of the details step (Back, or Continue):
+   * bind the court-end answer to the two names as they now stand
+   * (`courtEndAnsweredForOnLeave`). The first pass answers the question about
+   * "Player 1" before either name exists, which `courtEndAnswerOutdated`
+   * cannot guard; from here a rename or a swap clears the answer like any
+   * other. Read inside the updater so it sees the form as committed, and
+   * returns it untouched — idempotent, like the rule in `handleInputChange`.
+   */
+  const rebindCourtEndAnswer = useCallback(() => {
+    if (matchSubjectRef.current?.kind !== "scouting") return;
+    setFormData((prev) => {
+      courtEndAnsweredForRef.current = courtEndAnsweredForOnLeave(
+        courtEndAnsweredForRef.current,
+        { playerOne: prev.playerName, playerTwo: prev.opponentName },
+        typeof prev.initialTopPlayerIsPlayer1 === "boolean",
+      );
+      return prev;
+    });
+  }, []);
+
   const handleBack = useCallback(() => {
     const index = stepOrder.indexOf(step);
     if (index > stepOrder.indexOf(firstStep)) {
@@ -3245,9 +3320,10 @@ export function useUploadMatchWizard({
       // details step would reappear under the rail as if the window were at
       // fault. Going back is always a fresh start on the step behind you.
       setError(null);
+      if (step === "match") rebindCourtEndAnswer();
       setStep(stepOrder[index - 1]);
     }
-  }, [step, stepOrder, firstStep]);
+  }, [step, stepOrder, firstStep, rebindCourtEndAnswer]);
 
   /**
    * "Start over with a different player?" — confirmed from the subject bar on
@@ -3501,6 +3577,19 @@ export function useUploadMatchWizard({
               const subjectOwnsName =
                 eventOwns || !askWhoPlayed || matchSubjectRef.current !== null;
 
+              // SCOUTING is the one subject that owns no name: nobody was
+              // picked, so the export's player 1 IS seat one and its opponent
+              // seat two. Both are written over whatever was typed — a typed
+              // seat one kept over this file's numbers would file one
+              // player's statistics under the other's name.
+              const scoutingSeats =
+                matchSubjectRef.current?.kind === "scouting"
+                  ? {
+                      playerName: parseResult.data.playerName ?? "",
+                      opponentName: parseResult.data.opponentName ?? "",
+                    }
+                  : null;
+
               setFormData((prev) => ({
                 ...prev,
                 playerName:
@@ -3549,6 +3638,10 @@ export function useUploadMatchWizard({
                 // Preserve existing date/time if parser didn't provide them
                 date: prev.date,
                 time: prev.time,
+                // Last, so it outranks the played-match rules above.
+                ...(scoutingSeats
+                  ? scoutingImportSeatFields(prev, scoutingSeats)
+                  : {}),
               }));
 
               setParsingState({
@@ -3718,6 +3811,9 @@ export function useUploadMatchWizard({
   const handleCreateMatch = useCallback(async () => {
     if (creatingRef.current) return;
     creatingRef.current = true;
+    // Continue leaves the details step too: whatever happens to this save,
+    // the court-end answer now belongs to the two names it was pressed with.
+    rebindCourtEndAnswer();
     try {
       if (!formData || !uploadedFile?.file) {
         setError("Please complete all required fields and upload a file.");
@@ -3781,6 +3877,12 @@ export function useUploadMatchWizard({
             uploadError ??
             "Wait for the file check to finish.",
         );
+        return;
+      }
+      // A scouting import's seats are the export's — see
+      // `scoutingImportSeatsRefusal`.
+      if (freshEligibility.scouting && scoutingImportRefusal) {
+        setError(scoutingImportRefusal);
         return;
       }
       const missing = collectMatchCompletionRequirements({
@@ -4642,6 +4744,8 @@ export function useUploadMatchWizard({
   }, [
     admin,
     formData,
+    rebindCourtEndAnswer,
+    scoutingImportRefusal,
     uploadedFile,
     selectedProvider,
     isProcessingProvider,

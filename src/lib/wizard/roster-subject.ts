@@ -5,6 +5,12 @@ import type { MatchDraft } from "@/components/dashboard/matches/new-match-wizard
 /** What can name a player: a link's `?player=` id and/or a resumed draft. */
 export interface RosterSubjectInput {
   linkPlayerId?: string | null;
+  /**
+   * A link's `?subject=` value. Names nobody on a roster, so
+   * `resolveRosterSubject()` never reads it: `rosterSubjectFor()` does, for
+   * the scouting link (`linkScoutingSubject()`).
+   */
+  linkSubject?: string | null;
   draft?: Pick<MatchDraft, "subject" | "formData" | "preset"> | null;
 }
 

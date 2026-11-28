@@ -8,6 +8,8 @@ const migrations = [
   "20261125190000_scouting_access.sql",
   "20261125200000_scouting_trigger.sql",
   "20261125210000_scouted_player_read.sql",
+  // Redefines three of the functions above; see its own section below.
+  "20261128120000_scouting_review_fixes.sql",
 ];
 
 const program = "00000000-0000-4000-8000-000000000001";
@@ -60,7 +62,9 @@ async function fixture() {
       status text not null default 'unclaimed' check (status in ('unclaimed', 'claim_pending', 'active', 'suspended')),
       upload_policy text not null default 'everyone' check (upload_policy in ('owner', 'owner_coaches', 'staff', 'everyone')),
       events_policy text,
-      org_type text
+      org_type text not null default 'college' check (org_type in ('college', 'club', 'high_school', 'academy', 'other')),
+      owner_user_id uuid,
+      players_can_share_video boolean not null default false
     );
     create table users(id uuid primary key, role text, guardian_consent_at timestamptz, dob date);
     create table program_players(
@@ -138,6 +142,23 @@ async function fixture() {
             select pm.program_id from public.program_members pm
              where pm.user_id = (select auth.uid()));
     $$;
+
+    -- 20260926221500's body, with the grants the later migrations left it.
+    create function public.can_share_match(p_match_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+      select exists (
+        select 1
+        from public.matches m
+        where m.id = p_match_id
+          and (
+            (select auth.uid()) = m.created_by
+            or m.player1_id in (select public.my_player_ids())
+            or m.player2_id in (select public.my_player_ids())
+            or (m.program_id is not null and public.is_program_staff(m.program_id))
+          )
+      );
+    $$;
+    revoke all on function public.can_share_match(uuid) from public;
+    grant execute on function public.can_share_match(uuid) to authenticated;
 
     create function public.user_program_ids() returns setof uuid language sql stable security definer set search_path = '' as $$
       select pm.program_id from public.program_members pm
@@ -760,7 +781,7 @@ const askRows = (db, uid, scope, fn) =>
       .sort(),
   );
 
-test("the SELECT policy and visible_match_ids() both call can_read_match", () =>
+test("the SELECT policy and visible_match_ids() write the rule inline, with no per-row can_read_match", () =>
   withAccessDb(async (db) => {
     const { rows: policy } = await db.query(
       `select pg_get_expr(polqual, polrelid) as using,
@@ -769,14 +790,187 @@ test("the SELECT policy and visible_match_ids() both call can_read_match", () =>
         where polrelid = 'matches'::regclass and polcmd = 'r'`,
     );
     assert.equal(policy.length, 1);
-    assert.equal(policy[0].using, "can_read_match(matches.*)");
     assert.deepEqual(policy[0].roles, ["authenticated"]);
+    const using = policy[0].using;
+    assert.doesNotMatch(using, /can_read_match/);
+    // The once-per-statement forms: a scalar sub-select and two IN sub-selects.
+    assert.match(using, /\( ?SELECT auth\.uid\(\)/i);
+    assert.equal(using.match(/SELECT my_player_ids\(\)/gi)?.length, 2);
+    assert.match(using, /CASE\s+WHEN scouting THEN/);
 
     const { rows: fn } = await db.query(
-      `select prosrc, prosecdef from pg_proc where oid = 'public.visible_match_ids()'::regprocedure`,
+      `select prosrc, prosecdef, proconfig from pg_proc where oid = 'public.visible_match_ids()'::regprocedure`,
     );
-    assert.match(fn[0].prosrc, /where public\.can_read_match\(m\);\s*$/);
+    assert.doesNotMatch(fn[0].prosrc, /can_read_match/);
+    assert.match(fn[0].prosrc, /when m\.scouting then/);
     assert.equal(fn[0].prosecdef, true);
+    assert.deepEqual(fn[0].proconfig, ['search_path=""']);
+
+    // can_read_match is still there for the callers that test one match.
+    const { rows: rule } = await db.query(
+      `select prosecdef from pg_proc where oid = 'public.can_read_match(public.matches)'::regprocedure`,
+    );
+    assert.equal(rule[0].prosecdef, false);
+  }));
+
+test("the policy plans the viewer and their seats once per statement, not once per row", () =>
+  withAccessDb(async (db) => {
+    const plan = await as(db, owner, async () =>
+      (await db.query("explain (costs off) select id from matches")).rows
+        .map((row) => row["QUERY PLAN"])
+        .join("\n"),
+    );
+    assert.match(plan, /InitPlan/);
+    assert.equal(plan.match(/hashed SubPlan/g)?.length, 2, plan);
+    assert.doesNotMatch(plan, /can_read_match/);
+  }));
+
+// Every way a login can stand to a match, against every kind of match. The
+// rule is written three times (can_read_match, the SELECT policy and
+// visible_match_ids()); this is what holds them to one answer.
+test("the inline policy, visible_match_ids() and can_read_match agree for every viewer on every match", () =>
+  withAccessDb(async (db) => {
+    const seatLogin = "00000000-0000-4000-8000-0000000000a9";
+    await db.exec(`
+      -- A second claimed profile, on the rival's roster.
+      update program_players set claimed_by_user_id = '${seatLogin}' where id = '${scoutedPlayer}';
+      -- A merged profile no longer seats the login that claimed it.
+      insert into program_players(id, program_id, first_name, last_name, claimed_by_user_id, merged_into_id) values
+        ('00000000-0000-4000-8000-0000000000c9', '${program}', 'Merged', 'Away', '${former}', '${rosterPlayer}');
+
+      insert into matches(player1_name, player2_name, date, scouting, program_id, created_by, player1_id, player2_id) values
+        -- Scouting, in each program and in none, with and without a creator.
+        ('scouting home by owner', 'x', '2026-11-22', true, '${program}', '${owner}', null, null),
+        ('scouting home by player', 'x', '2026-11-22', true, '${program}', '${player}', null, null),
+        ('scouting home no creator', 'x', '2026-11-22', true, '${program}', null, null, null),
+        ('scouting rival by rival owner', 'x', '2026-11-22', true, '${rival}', '${rivalOwner}', null, null),
+        ('scouting rival by home coach', 'x', '2026-11-22', true, '${rival}', '${coach}', null, null),
+        ('scouting programless by stranger', 'x', '2026-11-22', true, null, '${stranger}', null, null),
+        ('scouting programless by player', 'x', '2026-11-22', true, null, '${player}', null, null),
+        ('scouting programless no creator', 'x', '2026-11-22', true, null, null, null, null),
+        -- Not scouting: each arm alone, and several together.
+        ('team by player', 'x', '2026-11-22', false, '${program}', '${player}', null, null),
+        ('team by outsider', 'x', '2026-11-22', false, '${program}', '${former}', null, null),
+        ('rival team', 'x', '2026-11-22', false, '${rival}', null, null, null),
+        ('rival team seats home login', 'x', '2026-11-22', false, '${rival}', null, '${player}', null),
+        ('rival team seats claimed profile', 'x', '2026-11-22', false, '${rival}', null, null, '${scoutedPlayer}'),
+        ('personal by player seats stranger', 'x', '2026-11-22', false, null, '${player}', '${stranger}', null),
+        ('personal seats merged profile', 'x', '2026-11-22', false, null, null, '00000000-0000-4000-8000-0000000000c9', null),
+        ('personal seats unclaimed profile', 'x', '2026-11-22', false, null, null, '${scoutedOpponent}', null),
+        ('nobody', 'x', '2026-11-22', false, null, null, null, null);
+    `);
+    const { rows: all } = await db.query(
+      "select id, player1_name as name from matches order by 2",
+    );
+    assert.equal(all.length, 23);
+
+    const viewers = {
+      owner,
+      coach,
+      staff,
+      player,
+      demoted,
+      rivalOwner,
+      stranger,
+      former,
+      seatLogin,
+      nobody: "00000000-0000-4000-8000-0000000000af",
+    };
+    const names = (rows) => rows.map((row) => row.name).sort();
+    const seen = {};
+    for (const [who, uid] of Object.entries(viewers)) {
+      // What RLS shows: the policy itself.
+      const policy = await as(db, uid, async () =>
+        names(
+          (await db.query("select player1_name as name from matches")).rows,
+        ),
+      );
+      // The function, for every row: as the table owner, past RLS, with the
+      // same login in the JWT claim.
+      await db.exec(
+        `select set_config('request.jwt.claim.sub', '${uid}', false)`,
+      );
+      let byFunction, byVisible;
+      try {
+        byFunction = names(
+          (
+            await db.query(
+              "select m.player1_name as name from matches m where public.can_read_match(m)",
+            )
+          ).rows,
+        );
+        byVisible = names(
+          (
+            await db.query(
+              "select m.player1_name as name from matches m where m.id in (select public.visible_match_ids())",
+            )
+          ).rows,
+        );
+      } finally {
+        await db.exec("select set_config('request.jwt.claim.sub', '', false)");
+      }
+      assert.deepEqual(policy, byFunction, `policy vs can_read_match, ${who}`);
+      assert.deepEqual(
+        byVisible,
+        byFunction,
+        `visible_match_ids vs can_read_match, ${who}`,
+      );
+      seen[who] = policy;
+    }
+
+    // Signed out of any login: the three agree on nothing at all.
+    await db.exec("set role authenticated");
+    try {
+      assert.deepEqual((await db.query("select id from matches")).rows, []);
+      assert.deepEqual(
+        (await db.query("select public.visible_match_ids()")).rows,
+        [],
+      );
+    } finally {
+      await db.exec("reset role");
+    }
+
+    // Agreement on an empty answer would prove nothing, so a few answers are
+    // spelled out: one per kind of viewer.
+    assert.deepEqual(seen.nobody, []);
+    assert.deepEqual(seen.player, [
+      "personal by player seats stranger",
+      "rival team seats home login",
+      "scouting programless by player",
+      "team by outsider",
+      "team by player",
+      "teamMatch",
+    ]);
+    assert.deepEqual(seen.rivalOwner, [
+      "rival team",
+      "rival team seats claimed profile",
+      "rival team seats home login",
+      "scouting rival by home coach",
+      "scouting rival by rival owner",
+    ]);
+    assert.deepEqual(seen.seatLogin, ["rival team seats claimed profile"]);
+    assert.deepEqual(seen.former, ["createdByFormer", "team by outsider"]);
+    assert.deepEqual(seen.coach, [
+      "personalScouting",
+      "scouting",
+      "scouting home by owner",
+      "scouting home by player",
+      "scouting home no creator",
+      "team by outsider",
+      "team by player",
+      "teamMatch",
+    ]);
+    // Every row is read by somebody except the four nobody can reach.
+    const read = new Set(Object.values(seen).flat());
+    assert.deepEqual(
+      all.map((row) => row.name).filter((name) => !read.has(name)),
+      [
+        "nobody",
+        "personal seats merged profile",
+        "personal seats unclaimed profile",
+        "scouting programless no creator",
+      ],
+    );
   }));
 
 test("owner, coach and staff read a program's scouting match", () =>
@@ -921,6 +1115,219 @@ test("Ask returns no scouting row to a player", () =>
       assert.deepEqual(await askRows(db, player, null, fn), [], fn);
       assert.deepEqual(await askRows(db, demoted, null, fn), [], fn);
     }
+  }));
+
+// ── Review fixes (20261128120000_scouting_review_fixes) ────────────────────
+
+// What every view that turns a match to the viewer reads: ask.match_stats,
+// ask.points, ask.point_plays and ask.shots all start from this filter.
+const sideTurned = (db, uid, scope) =>
+  asAsk(db, uid, scope, async () =>
+    (
+      await db.query(
+        "select match_id, me_is_player1 from ask.my_matches() where me_is_player1 is not null",
+      )
+    ).rows.map((row) => [nameOf[row.match_id], row.me_is_player1]),
+  );
+
+const sides = (db, uid, scope) =>
+  asAsk(db, uid, scope, async () =>
+    Object.fromEntries(
+      (
+        await db.query("select match_id, me_is_player1 from ask.my_matches()")
+      ).rows.map((row) => [nameOf[row.match_id], row.me_is_player1]),
+    ),
+  );
+
+test("a scouting row has no side in any Ask scope, so no side-turned view counts it", () =>
+  withAccessDb(async (db) => {
+    // Personal scope: the creator still gets the row, with no side. Before
+    // the fix "both seats empty, created by me" read as seat one.
+    assert.deepEqual(await sides(db, coach, null), { personalScouting: null });
+    assert.deepEqual(await sideTurned(db, coach, null), []);
+    // Program scope, as staff: the film is there, and is nobody's own.
+    for (const uid of [owner, coach, staff]) {
+      assert.deepEqual(await sides(db, uid, program), {
+        scouting: null,
+        teamMatch: null,
+      });
+      assert.deepEqual(await sideTurned(db, uid, program), []);
+    }
+    // The arm it sits in front of still works for a match that is not
+    // scouting: both seats empty, created by the viewer.
+    assert.deepEqual(await sides(db, former, null), { createdByFormer: true });
+    assert.deepEqual(await sideTurned(db, former, null), [
+      ["createdByFormer", true],
+    ]);
+  }));
+
+test("a program's scouting film left without a program is not its uploader's own match", () =>
+  withAccessDb(async (db) => {
+    // What deleting the program does: program_id is `on delete set null`.
+    await db.query("update matches set program_id = null where id = $1", [
+      rows.scouting,
+    ]);
+    // The uploader reads the row in their personal scope, as can_read_match
+    // says a programless scouting match is its creator's...
+    assert.deepEqual(await sides(db, demoted, null), { scouting: null });
+    assert.deepEqual(await askRows(db, demoted, null, "my_match_ids"), [
+      "scouting",
+    ]);
+    // ...and it is turned to nobody.
+    assert.deepEqual(await sideTurned(db, demoted, null), []);
+    for (const uid of [owner, coach, player]) {
+      const mine = await sides(db, uid, null);
+      assert.ok(!("scouting" in mine), uid);
+    }
+  }));
+
+const mayShare = (db, uid, id, fn = "can_share_match") =>
+  as(
+    db,
+    uid,
+    async () =>
+      (await db.query(`select public.${fn}($1) as allowed`, [id])).rows[0]
+        .allowed,
+  );
+
+test("nobody shares a match they cannot read: the demoted uploader is refused, staff are not", () =>
+  withAccessDb(async (db) => {
+    // The uploader created the film as a coach and is a player now. Being
+    // its creator used to be enough.
+    assert.equal(await mayShare(db, demoted, rows.scouting), false);
+    for (const uid of [owner, coach, staff])
+      assert.equal(await mayShare(db, uid, rows.scouting), true, uid);
+    for (const uid of [player, rivalOwner, stranger, former])
+      assert.equal(await mayShare(db, uid, rows.scouting), false, uid);
+
+    // Staff again, the same login shares it again.
+    await db.query(
+      "update program_members set role = 'coach' where user_id = $1",
+      [demoted],
+    );
+    assert.equal(await mayShare(db, demoted, rows.scouting), true);
+
+    // Gone from the program altogether: still the creator, still refused.
+    await db.query("delete from program_members where user_id = $1", [demoted]);
+    assert.equal(await mayShare(db, demoted, rows.scouting), false);
+
+    // A personal scouting match is its creator's to read, and so to share.
+    assert.equal(await mayShare(db, coach, rows.personalScouting), true);
+    assert.equal(await mayShare(db, owner, rows.personalScouting), false);
+  }));
+
+test("sharing a match that is not scouting is as it was", () =>
+  withAccessDb(async (db) => {
+    const allowed = async (id) => {
+      const who = [];
+      for (const [name, uid] of Object.entries({
+        owner,
+        coach,
+        staff,
+        player,
+        demoted,
+        rivalOwner,
+        stranger,
+        former,
+      }))
+        if (await mayShare(db, uid, id)) who.push(name);
+      return who;
+    };
+    // Staff of the program, and not its players: narrower than reading.
+    assert.deepEqual(await allowed(rows.teamMatch), [
+      "owner",
+      "coach",
+      "staff",
+    ]);
+    assert.deepEqual(await allowed(rows.createdByFormer), ["former"]);
+    // The stranger claimed the roster profile in seat one, and is the login
+    // in seat two.
+    assert.deepEqual(await allowed(rows.seatOneClaimed), ["stranger"]);
+    assert.deepEqual(await allowed(rows.seatTwoLogin), ["stranger"]);
+    // An unknown match is nobody's.
+    assert.deepEqual(await allowed("00000000-0000-4000-8000-0000000000ff"), []);
+  }));
+
+test("the video switch follows can_share_match, so the demoted uploader cannot add video either", () =>
+  withAccessDb(async (db) => {
+    // can_share_match_video() by its own statement in 20261012065311.
+    const video = await readFile(
+      new URL(
+        "../../supabase/migrations/20261012065311_match_share_links_include_video.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const from = video.indexOf(
+      "create or replace function public.can_share_match_video(p_match_id uuid)",
+    );
+    const to = video.indexOf(
+      "create or replace function public.set_match_share_video(",
+    );
+    assert.ok(from > 0 && to > from);
+    await db.exec(video.slice(from, to));
+    // The program lets its players put video on a link, so the only thing
+    // between the demoted uploader and this film's video is can_share_match.
+    await db.query(
+      "update programs set players_can_share_video = true where id = $1",
+      [program],
+    );
+
+    assert.equal(
+      await mayShare(db, demoted, rows.scouting, "can_share_match_video"),
+      false,
+    );
+    for (const uid of [owner, coach, staff])
+      assert.equal(
+        await mayShare(db, uid, rows.scouting, "can_share_match_video"),
+        true,
+        uid,
+      );
+  }));
+
+test("the review fixes migration runs twice without error", () =>
+  withAccessDb(async (db) => {
+    await db.exec(
+      await readFile(
+        new URL(
+          "../../supabase/migrations/20261128120000_scouting_review_fixes.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    assert.equal(await mayShare(db, demoted, rows.scouting), false);
+    assert.equal(await mayShare(db, owner, rows.scouting), true);
+    assert.deepEqual(await sides(db, coach, null), { personalScouting: null });
+  }));
+
+test("can_share_match keeps its signature, its definer settings and its grants", () =>
+  withAccessDb(async (db) => {
+    const { rows: fn } = await db.query(
+      `select p.prosecdef as definer, p.provolatile::text as volatility, p.proconfig as config,
+              pg_get_function_result(p.oid) as result,
+              pg_get_function_identity_arguments(p.oid) as args,
+              pg_get_functiondef(p.oid) as def
+         from pg_proc p where p.oid = 'public.can_share_match(uuid)'::regprocedure`,
+    );
+    const { def, ...shape } = fn[0];
+    assert.deepEqual(shape, {
+      definer: true,
+      volatility: "s",
+      config: ['search_path=""'],
+      result: "boolean",
+      args: "p_match_id uuid",
+    });
+    assert.match(def, /public\.can_read_match\(m\)/);
+    const { rows: grants } = await db.query(
+      `select r, has_function_privilege(r, 'public.can_share_match(uuid)', 'execute') as allowed
+         from unnest(array['anon', 'authenticated', 'ask_reader']) r order by 1`,
+    );
+    assert.deepEqual(grants, [
+      { r: "anon", allowed: false },
+      { r: "ask_reader", allowed: false },
+      { r: "authenticated", allowed: true },
+    ]);
   }));
 
 test("a program owner updates and deletes the program's scouting matches, and nobody else's", () =>
@@ -1554,6 +1961,85 @@ test("visibility follows the scouting match, not the program that contributed th
     );
   }));
 
+test("a custom organisation's school fields are returned to its own members only", () =>
+  withRegistryDb(async (db) => {
+    const school = async (uid, id = scouted.seatOne) => {
+      const rows = await scoutedPlayerRows(db, uid, id);
+      assert.equal(rows.length, 1, uid);
+      const {
+        school_name: name,
+        school_abbrev: abbrev,
+        conference,
+        crest_path: crest,
+      } = rows[0];
+      return { name, abbrev, conference, crest, rest: rows[0] };
+    };
+    const shown = {
+      name: "Unclaimed State University",
+      abbrev: "USU",
+      conference: "Big Sky",
+      crest: "crests/usu.png",
+    };
+    const hidden = { name: null, abbrev: null, conference: null, crest: null };
+
+    for (const orgType of ["club", "high_school", "academy", "other"]) {
+      await db.query("update programs set org_type = $1 where id = $2", [
+        orgType,
+        unclaimed,
+      ]);
+      for (const uid of [owner, coach, staff]) {
+        const { rest, ...fields } = await school(uid);
+        assert.deepEqual(fields, hidden, `${orgType} as ${uid}`);
+        // The row is still returned, with the player and the same shape.
+        assert.deepEqual(
+          [rest.id, rest.first_name, rest.last_name, rest.lineup_spot],
+          [scouted.seatOne, "Sam", "Seatone", 2],
+        );
+        assert.equal(rest.program_id, unclaimed);
+        assert.equal(rest.can_set_lineup, true);
+      }
+    }
+
+    // A member of the organisation reads its name, as programs RLS lets
+    // them. Home's coach joins it as a player.
+    await db.query(
+      "insert into program_members(program_id, user_id, role) values ($1, $2, 'player')",
+      [unclaimed, coach],
+    );
+    const { rest: asMember, ...memberFields } = await school(coach);
+    assert.deepEqual(memberFields, shown);
+    // With a member, the organisation runs its own roster.
+    assert.equal(asMember.can_set_lineup, false);
+    // Nobody else's answer moved.
+    const { rest: asOwner, ...ownerFields } = await school(owner);
+    assert.deepEqual(ownerFields, hidden);
+    assert.equal(asOwner.can_set_lineup, false);
+
+    // So does its owner of record, the policy's other arm.
+    await db.query("delete from program_members where program_id = $1", [
+      unclaimed,
+    ]);
+    await db.query("update programs set owner_user_id = $1 where id = $2", [
+      staff,
+      unclaimed,
+    ]);
+    const { rest: asOwnerOfRecord, ...recordFields } = await school(staff);
+    assert.deepEqual(recordFields, shown);
+    assert.ok(asOwnerOfRecord);
+    assert.deepEqual((await school(coach)).name, null);
+
+    // A college is public, as it was.
+    await db.query(
+      "update programs set org_type = 'college', owner_user_id = null where id = $1",
+      [unclaimed],
+    );
+    for (const uid of [owner, coach, staff]) {
+      const { rest, ...fields } = await school(uid);
+      assert.deepEqual(fields, shown, uid);
+      assert.ok(rest);
+    }
+  }));
+
 test("owner, coach and staff of the contributing program set the lineup, and the date moves with it", () =>
   withRegistryDb(async (db) => {
     let spot = 2;
@@ -2010,8 +2496,8 @@ test("a match that is not scouting is still turned to its own player", () =>
 
 test("a personal scouting row is named the same way, and nobody won it", () =>
   withAskDb(async (db) => {
-    // `ask.my_matches()` reads "both seats empty, created by me" as seat one
-    // in a personal scope, so the view has to say null itself.
+    // The view says null itself, and since 20261128120000 so does
+    // `ask.my_matches()`: a scouting row has no side in any scope.
     assert.deepEqual(await askMatches(db, coach, null), [
       {
         match_id: rows.personalScouting,
@@ -2069,6 +2555,56 @@ test("ask.scouting_stats returns one row per scouted player, keyed by name", () 
       ],
     );
     assert.deepEqual(await scoutingStats(db, owner, null), []);
+  }));
+
+test("scouting film that lost its program still reads as scouting, and is nobody's own match", () =>
+  withAskDb(async (db) => {
+    // The program deleted from under it: program_id is `on delete set null`.
+    await db.query("update matches set program_id = null where id = $1", [
+      rows.scouting,
+    ]);
+    // Its uploader reads it in their personal scope, named seat by seat.
+    assert.deepEqual(await askMatches(db, demoted, null), [
+      {
+        match_id: rows.scouting,
+        scouting: true,
+        player_name: "Rival One",
+        opponent_name: "Rival Two",
+        i_won: null,
+        score_text: "6-4, 3-6, 6-2",
+        has_stats: true,
+        opponent_school: "Typed School",
+      },
+    ]);
+    assert.deepEqual(
+      (await scoutingStats(db, demoted, null)).map((row) => [
+        row.player_name,
+        row.aces,
+      ]),
+      [
+        ["Rival One", 7],
+        ["Rival Two", 2],
+      ],
+    );
+    // The source of ask.match_stats, ask.points, ask.point_plays and
+    // ask.shots, with their own filter: no scouting row, in either scope.
+    for (const [uid, scope] of [
+      [demoted, null],
+      [coach, null],
+      [owner, program],
+    ])
+      assert.deepEqual(
+        await askSelect(
+          db,
+          uid,
+          scope,
+          `select mm.match_id from ask.my_matches() mm
+             join ask.matches m on m.match_id = mm.match_id
+            where mm.me_is_player1 is not null and m.scouting`,
+        ),
+        [],
+        `side-turned source as ${uid}`,
+      );
   }));
 
 test("ask.scouting_stats has the name columns, then ask.match_stats's stat columns", () =>

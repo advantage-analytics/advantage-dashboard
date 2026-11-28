@@ -374,6 +374,8 @@ interface World {
   squad: GenderedSquad | null;
   /** The one saved conversation `reads.conversation()` finds, if any. */
   conversation: { id: string; messages: [] } | null;
+  /** What `reads.teamOpponents()` answers; `OPPONENTS.team` when unset. */
+  teamOpponents?: unknown;
   rpc: Record<string, (args: unknown) => RpcResult>;
   limiter: rateLimit.RateLimiter;
   llm: () => Promise<AsyncIterable<string>>;
@@ -518,7 +520,7 @@ function fakeReads(state: World, calls: Calls, userId: string): McpUserReads {
     },
     teamOpponents: async (programId) => {
       calls.reads.push(`opponents:${programId}`);
-      return OPPONENTS.team as never;
+      return (state.teamOpponents ?? OPPONENTS.team) as never;
     },
   };
 }
@@ -1435,6 +1437,65 @@ test.describe("POST /api/mcp · opponent_scouting", () => {
       totals: OPPONENTS.team.totals,
       count: 1,
     });
+  });
+
+  test("team: somebody seen only on film is no faced opponent, and the totals are the no-film totals", async () => {
+    // The loader's T18 row for Zoe Park: an empty record, her film's school
+    // counted as a program, and the page's totals over both rows.
+    const scoutedOnly = {
+      ...OPPONENTS.team.opponents[0],
+      key: "name:zoe park",
+      name: "Zoe Park",
+      played: 0,
+      analyzed: 0,
+      wins: 0,
+      losses: 0,
+      playedThisSeason: 0,
+      form: [],
+      lastMatch: { id: SCOUTED_MATCH, date: "2026-10-03", won: null, sets: [] },
+      program: null,
+      school: "Northfield",
+      matchIds: [],
+      facedBy: [],
+      scoutingOnly: true,
+      scoutingMatchIds: [SCOUTED_MATCH],
+    };
+    const withFilm = loadRoute(
+      world({
+        teamOpponents: {
+          ...OPPONENTS.team,
+          totals: { ...OPPONENTS.team.totals, opponents: 2, programs: 2 },
+          opponents: [
+            { ...OPPONENTS.team.opponents[0], scoutingOnly: false },
+            scoutedOnly,
+          ],
+        },
+      }),
+    );
+    const structured = (
+      await callTool(withFilm.route, "opponent_scouting", {
+        program_id: PROGRAM_ID,
+      })
+    ).structuredContent as {
+      totals: unknown;
+      count: number;
+      opponents: { name: string }[];
+      scouting: { count: number };
+    };
+    expect(structured.opponents.map((o) => o.name)).toEqual(["Bea Ortiz"]);
+    expect(structured.count).toBe(1);
+    // Her film is still reported, in the block of its own.
+    expect(structured.scouting.count).toBe(1);
+
+    const bare = (
+      await callTool(loadRoute(world()).route, "opponent_scouting", {
+        program_id: PROGRAM_ID,
+      })
+    ).structuredContent as typeof structured;
+    expect(structured.totals).toEqual(OPPONENTS.team.totals);
+    expect(structured.totals).toEqual(bare.totals);
+    // Every faced opponent's record is the one the no-film read gives.
+    expect(structured.opponents).toEqual(bare.opponents);
   });
 });
 

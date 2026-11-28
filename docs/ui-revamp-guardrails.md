@@ -1301,10 +1301,17 @@ and `matches_scouting_shape` keeps `player1_id`, `player2_id` and
 `event_entry_id` null. Seat one is stored in `scouted_player1_id` /
 `player1_program_id` / `player1_school`, seat two in the `opponent_*` columns. The court-end question (#1 above)
 therefore names the two typed names, never "you" or a roster player; its meaning
-is unchanged, so keep it camera-relative at the first frame. The scouting
-court-end step is planned, not yet built. Two items stay open until confirmed:
-the name-only seat when the opponent program manages its own roster, and
-scouting not counting toward setup progress.
+is unchanged, so keep it camera-relative at the first frame. The trim step asks
+it (`court-end-question.ts`, `TrimStepContent.tsx`): each answer labels both
+ends with the typed names, or "Player 1" / "Player 2" before names exist, with
+a hint that Player 1 is the first player named on the next step. Renaming a
+seat that was named when answered, or changing the subject kind, clears the
+answer. A scouting SwingVision import has no trim step, so seat one must be the
+export's player 1. Three items stay open until confirmed: the name-only seat
+when the opponent program manages its own roster, scouting not counting toward
+setup progress, and an answer given while unnamed whose names are then typed
+into the opposite fields, which nothing can detect without a read-back line on
+the details step (the author's layout call).
 
 ---
 

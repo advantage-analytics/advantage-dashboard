@@ -149,7 +149,11 @@ import type {
   PersonalOpponent,
   PersonalOpponentRecentMatch,
 } from "@/lib/data/personal-opponents";
-import type { TeamOpponent } from "@/lib/data/team-opponents";
+import {
+  teamOpponentTotals,
+  type TeamOpponent,
+  type TeamOpponentTotals,
+} from "@/lib/data/team-opponents";
 import type { GenderedSquad } from "@/lib/data/squad";
 import type {
   McpDirectoryProgram,
@@ -791,7 +795,22 @@ export function askReadHandlers(deps: AskReadDeps) {
     const named = (name: unknown) =>
       needle === null ||
       (typeof name === "string" && name.toLowerCase().includes(needle));
-    const listed = (data.opponents as (PersonalOpponent | TeamOpponent)[])
+    // Somebody seen only on film is a row of the Opponents page (T18) but
+    // nobody the program faced: their empty record would read as a meeting.
+    // They are in the `scouting` block below, and out of the list and its
+    // totals, which are recounted over the faced rows the loader's way.
+    const all = data.opponents as (PersonalOpponent | TeamOpponent)[];
+    const faced = all.filter(
+      (entry) => !("scoutingOnly" in entry && entry.scoutingOnly),
+    );
+    const totals =
+      faced.length === all.length
+        ? data.totals
+        : teamOpponentTotals(
+            faced as TeamOpponent[],
+            (data.totals as TeamOpponentTotals).unattributed,
+          );
+    const listed = faced
       .filter((entry) => named(entry.name))
       .slice(0, MCP_QUERY_ROW_CAP);
     const film = filmRows.filter(
@@ -801,7 +820,7 @@ export function askReadHandlers(deps: AskReadDeps) {
       scope: scope.kind,
       program_id: team ? scope.programId : null,
       season: data.season,
-      totals: data.totals,
+      totals,
       count: listed.length,
       opponents: listed.map(scoutedOpponent),
       scouting: {

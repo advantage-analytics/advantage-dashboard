@@ -392,6 +392,29 @@ export function draftScoutingSubject(
 }
 
 /**
+ * The For answer a `?subject=` link gives — scouting, or nothing.
+ *
+ * `?subject=scouting` is what "Upload scouting film" links to
+ * (`SCOUTING_UPLOAD_HREF`). The value is a URL's, so it is read as untrusted
+ * text: only the exact word counts, and only for a viewer the For menu would
+ * offer Scouting to (`scoutingSubjectOffered()` — owner, coach or staff of a
+ * team). For anyone else the parameter is ignored and the wizard opens as it
+ * would without it; the link never grants what the menu would not.
+ *
+ * Like every seed it answers one question on step 1 and skips nothing: the
+ * wizard still opens on that step, and the contract still decides at the
+ * write whether the film may be recorded.
+ */
+export function linkScoutingSubject(
+  subjectParam: string | null | undefined,
+  workspace: Pick<Workspace, "kind" | "role">,
+): ScoutingSubject | null {
+  return subjectParam === "scouting" && scoutingSubjectOffered(workspace)
+    ? { kind: "scouting" }
+    : null;
+}
+
+/**
  * Is the seeded subject the answer the draft itself saved?
  *
  * The `subjectConfirmed` half of `draftResumeStep()`: the same roster player

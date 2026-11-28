@@ -21,6 +21,7 @@
 import { normalizedPersonName } from "@/lib/data/person-name";
 
 import type { ScoutingSeatNames } from "./court-end-question";
+import { EMPTY_OPPONENT_TEAM, type OpponentTeamFields } from "./opponent-team";
 import type { FormData } from "./types";
 
 /** The form keys seat one's school lives in. */
@@ -55,6 +56,125 @@ export function playerTeamColumns(
   if (programId) return { player1_program_id: programId, player1_school: null };
   const school = form.playerTeamSchool?.trim() || null;
   return { player1_program_id: null, player1_school: school };
+}
+
+/** The two names a parsed export carries, as the hook holds them. */
+export interface ImportedSeatNames {
+  /** The export's player 1 — every statistic in the file is from this side. */
+  playerName: string;
+  opponentName: string;
+}
+
+/**
+ * The two seats of a scouting IMPORT: the export's own, in the export's order.
+ *
+ * A SwingVision export writes every point, shot and statistic from its
+ * player 1's side, and a scouting match has no selected athlete to check that
+ * against — so seat one IS the export's player 1 and seat two its opponent.
+ * A name already typed is replaced, never kept: a typed seat one over another
+ * person's numbers is the silent swap `docs/ui-revamp-guardrails.md` §4
+ * describes. Only a name the export leaves blank keeps what was typed.
+ */
+export function scoutingImportSeatNames(
+  typed: ScoutingSeatNames,
+  imported: ImportedSeatNames,
+): ScoutingSeatNames {
+  return {
+    playerOne: imported.playerName.trim() || typed.playerOne,
+    playerTwo: imported.opponentName.trim() || typed.playerTwo,
+  };
+}
+
+/** Everything the form holds about one seat besides its name. */
+type SeatOneAnswers = PlayerTeamFields &
+  Pick<FormData, "playerHand" | "playerBackhand" | "playerStyleSource">;
+type SeatTwoAnswers = OpponentTeamFields &
+  Pick<
+    FormData,
+    | "opponentHand"
+    | "opponentBackhand"
+    | "opponentStyleSource"
+    | "opponentSource"
+    | "opponentPlayerId"
+  >;
+
+const sameName = (a: string, b: string) =>
+  normalizedPersonName(a) === normalizedPersonName(b);
+
+/**
+ * The form keys a scouting import's seats are written to, over whatever they
+ * hold.
+ *
+ * A seat's school, hand and backhand were answered for the person named
+ * there. When the export puts a DIFFERENT name in a seat — another person by
+ * `normalizedPersonName`, the same compare the refusal below uses — those
+ * answers go with the old name, exactly as `chooseMatchSubject` drops them
+ * when the subject changes: "B" must never be saved with A's school and
+ * style because A was typed first and a second file named B. Seat two's
+ * remembered identity (an id or a "teammate" mark from before Scouting was
+ * chosen) goes the same way, as it does when the field is typed in
+ * (`ScoutingPlayers`).
+ *
+ * A seat whose name only changes case or spacing, or that the export leaves
+ * blank, keeps everything: its keys are not in the result at all.
+ */
+export function scoutingImportSeatFields(
+  prev: Pick<FormData, "playerName" | "opponentName">,
+  imported: ImportedSeatNames,
+): Pick<FormData, "playerName" | "opponentName"> &
+  Partial<SeatOneAnswers & SeatTwoAnswers> {
+  const seats = scoutingImportSeatNames(
+    { playerOne: prev.playerName, playerTwo: prev.opponentName },
+    imported,
+  );
+  return {
+    playerName: seats.playerOne,
+    opponentName: seats.playerTwo,
+    ...(sameName(prev.playerName, seats.playerOne)
+      ? {}
+      : {
+          ...EMPTY_PLAYER_TEAM,
+          playerHand: undefined,
+          playerBackhand: undefined,
+          playerStyleSource: undefined,
+        }),
+    ...(sameName(prev.opponentName, seats.playerTwo)
+      ? {}
+      : {
+          ...EMPTY_OPPONENT_TEAM,
+          opponentHand: undefined,
+          opponentBackhand: undefined,
+          opponentStyleSource: undefined,
+          opponentSource: undefined,
+          opponentPlayerId: undefined,
+        }),
+  };
+}
+
+/**
+ * Why a scouting import cannot be saved under the names typed now — or null.
+ *
+ * The export's names are pre-filled (`scoutingImportSeatNames`) and the two
+ * fields stay editable, so this is what holds them: a seat the export names
+ * must still read as that name, compared the way every identity check here
+ * compares (`normalizedPersonName` — case and spacing are noise, anything
+ * else is another person). A seat the export leaves blank is not held, and
+ * the sentence names only the seats that are: it never prints a blank name.
+ */
+export function scoutingImportSeatsRefusal(
+  typed: ScoutingSeatNames,
+  imported: ImportedSeatNames,
+): string | null {
+  const one = imported.playerName.trim();
+  const two = imported.opponentName.trim();
+  const oneOff = one !== "" && !sameName(typed.playerOne, one);
+  const twoOff = two !== "" && !sameName(typed.playerTwo, two);
+  if (!oneOff && !twoOff) return null;
+  if (one && two)
+    return `Player 1 must be ${one} and player 2 ${two}: this export's stats follow them in that order.`;
+  return one
+    ? `Player 1 must be ${one}: this export's stats follow its player 1.`
+    : `Player 2 must be ${two}: this export names them as the opponent.`;
 }
 
 /**
@@ -196,4 +316,28 @@ export function courtEndAnswerOutdated(
   if (!answeredFor) return false;
   const now = courtEndAnsweredFor(names);
   return answeredFor.some((shown, seat) => shown !== "" && shown !== now[seat]);
+}
+
+/**
+ * The snapshot to keep when the details step is left — Continue, or Back to
+ * the trim step.
+ *
+ * `courtEndAnswerOutdated` cannot guard a seat that had no name when the
+ * question was answered, and the ordinary first pass answers it about
+ * "Player 1" and "Player 2" a step before either is typed. Leaving the
+ * details step with both seats named is the moment those two become people:
+ * the answer in hand is re-bound to the names as they stand, so any rename or
+ * swap after it clears the answer through the same rule.
+ *
+ * Unchanged when there is no answer to bind, or a seat is still unnamed —
+ * that seat stays free to be typed.
+ */
+export function courtEndAnsweredForOnLeave(
+  answeredFor: CourtEndAnsweredFor | null,
+  names: ScoutingSeatNames,
+  answered: boolean,
+): CourtEndAnsweredFor | null {
+  if (!answered) return answeredFor;
+  const now = courtEndAnsweredFor(names);
+  return now[0] !== "" && now[1] !== "" ? now : answeredFor;
 }

@@ -126,7 +126,7 @@ function paletteMatch(tournamentName: string | null) {
       score: [],
       date: "Sep 20",
       outcome: null,
-      hasScore: false,
+      marksResult: false,
       workspaceName: null,
     },
   };

@@ -8,6 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   courtEndAnswerOutdated,
   courtEndAnsweredFor,
+  courtEndAnsweredForOnLeave,
+  scoutingImportSeatFields,
+  scoutingImportSeatsRefusal,
 } from "@/components/dashboard/matches/new-match-wizard/scouting-seats";
 import {
   courtEndHint,
@@ -21,7 +24,10 @@ import {
   type OpponentTeamProgram,
 } from "@/components/dashboard/matches/new-match-wizard/types";
 import { collectMatchCompletionRequirements } from "@/components/dashboard/matches/new-match-wizard/validation";
-import { uploadWizardHarness } from "./fixtures/upload-wizard-hook";
+import {
+  parsedNames,
+  uploadWizardHarness,
+} from "./fixtures/upload-wizard-hook";
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
@@ -858,5 +864,517 @@ test.describe("a scouting court-end answer and the names it was given for", () =
     h.current.handleInputChange("opponentName", "Pat Rivals");
     h.render();
     expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+  });
+});
+
+// ─── Leaving the details step binds the answer to the names ────────────────
+
+/**
+ * The first pass answers the court-end question about "Player 1" and
+ * "Player 2", a step before either is typed — and a seat unnamed at answer
+ * time is one the rule above cannot hold. Leaving the details step with both
+ * seats named (Back to the trim step, or Continue) re-binds the answer to the
+ * names as they stand, so "Back, then edit" clears it like any other rename.
+ */
+test.describe("a scouting court-end answer once the details step is left", () => {
+  /** A scouting video, answered at the trim step before any name exists. */
+  async function answeredUnnamed() {
+    const h = uploadWizardHarness({
+      team: true,
+      props: { initialProvider: "splitstep" },
+    });
+    await h.flush();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    h.current.handleProviderContinue();
+    h.render();
+    expect(h.current.step).toBe("file");
+    const file = new File(["video-bytes"], "court-one.mp4", {
+      type: "video/mp4",
+      lastModified: 1_700_000_000_000,
+    });
+    await h.current.onVideoPick(file);
+    await h.flush();
+    h.current.handleFileContinue();
+    h.render();
+    expect(h.current.step).toBe("trim");
+    h.current.handleTrimChange(120, 3000);
+    h.render();
+    h.current.handleInputChange("fixedCamera", true);
+    h.current.handleInputChange("initialTopPlayerIsPlayer1", true);
+    h.render();
+    h.current.handleTrimContinue();
+    h.render();
+    expect(h.current.step).toBe("match");
+    return h;
+  }
+
+  test("Back to the trim step, then a rename or a swap, clears it", async () => {
+    for (const edit of [
+      [["playerName", "Jake Ross"]],
+      [["opponentName", "Blake Rivers"]],
+      [
+        ["playerName", "Alejandro Lopes"],
+        ["opponentName", "Jake Sterling"],
+      ],
+    ] as const) {
+      const h = await answeredUnnamed();
+      h.current.handleInputChange("playerName", "Jake Sterling");
+      h.current.handleInputChange("opponentName", "Alejandro Lopes");
+      h.render();
+      // The ordinary first pass: typing the names keeps the answer.
+      expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+
+      h.current.handleBack();
+      h.render();
+      expect(h.current.step).toBe("trim");
+      // Going back is not an edit.
+      expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+      h.current.handleTrimContinue();
+      h.render();
+      expect(h.current.step).toBe("match");
+
+      for (const [field, value] of edit)
+        h.current.handleInputChange(field, value);
+      h.render();
+      expect(
+        h.current.formData.initialTopPlayerIsPlayer1,
+        JSON.stringify(edit),
+      ).toBeUndefined();
+    }
+  });
+
+  test("Back with the same names re-settled keeps it", async () => {
+    const h = await answeredUnnamed();
+    h.current.handleInputChange("playerName", "Jake Sterling");
+    h.current.handleInputChange("opponentName", "Alejandro Lopes");
+    h.render();
+    h.current.handleBack();
+    h.render();
+    h.current.handleTrimContinue();
+    h.render();
+    h.current.handleInputChange("playerName", " jake  STERLING ");
+    h.render();
+    expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+  });
+
+  test("Back with a seat still unnamed leaves that seat free to be typed", async () => {
+    const h = await answeredUnnamed();
+    h.current.handleInputChange("playerName", "Jake Sterling");
+    h.render();
+    h.current.handleBack();
+    h.render();
+    h.current.handleTrimContinue();
+    h.render();
+    h.current.handleInputChange("opponentName", "Alejandro Lopes");
+    h.current.handleInputChange("playerName", "Jake Ross");
+    h.render();
+    expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+  });
+
+  test("Continue binds it too: a rename after a refused save clears it", async () => {
+    const h = await answeredUnnamed();
+    h.current.handleInputChange("playerName", "Jake Sterling");
+    h.current.handleInputChange("opponentName", "Alejandro Lopes");
+    h.render();
+    // No score, no hands: the save is refused and the step stays open.
+    await h.current.handleCreateMatch();
+    h.render();
+    expect(h.writes).toHaveLength(0);
+    expect(h.current.step).toBe("match");
+    expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+    h.current.handleInputChange("playerName", "Alejandro Lopes");
+    h.render();
+    expect(h.current.formData.initialTopPlayerIsPlayer1).toBeUndefined();
+  });
+
+  test("a played match is never bound: Back, then a rename, keeps its answer", async () => {
+    const h = uploadWizardHarness({
+      team: true,
+      props: { initialProvider: "splitstep" },
+    });
+    await h.flush();
+    h.current.whoPlayed.choose({
+      kind: "roster",
+      playerId: "athlete",
+      name: "Player athlete",
+    });
+    h.render();
+    h.current.handleProviderContinue();
+    h.render();
+    await h.current.onVideoPick(
+      new File(["video-bytes"], "court-one.mp4", { type: "video/mp4" }),
+    );
+    await h.flush();
+    h.current.handleFileContinue();
+    h.render();
+    h.current.handleTrimChange(120, 3000);
+    h.current.handleInputChange("initialTopPlayerIsPlayer1", true);
+    h.render();
+    h.current.handleTrimContinue();
+    h.render();
+    h.current.handleInputChange("opponentName", "Pat Rival");
+    h.render();
+    h.current.handleBack();
+    h.render();
+    h.current.handleTrimContinue();
+    h.render();
+    h.current.handleInputChange("opponentName", "Pat Rivals");
+    h.render();
+    expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+  });
+
+  test("the rule itself: bound only with an answer and both seats named", () => {
+    const names = { playerOne: "Jake Sterling", playerTwo: "Alejandro Lopes" };
+    const unnamed = courtEndAnsweredFor({ playerOne: "", playerTwo: "" });
+    expect(courtEndAnsweredForOnLeave(unnamed, names, true)).toEqual([
+      "jake sterling",
+      "alejandro lopes",
+    ]);
+    // No answer in hand: nothing to bind.
+    expect(courtEndAnsweredForOnLeave(unnamed, names, false)).toBe(unnamed);
+    expect(courtEndAnsweredForOnLeave(null, names, false)).toBeNull();
+    // A seat still blank stays free.
+    expect(
+      courtEndAnsweredForOnLeave(
+        unnamed,
+        { playerOne: "Jake Sterling", playerTwo: " " },
+        true,
+      ),
+    ).toBe(unnamed);
+  });
+});
+
+// ─── A scouting import's seats are the export's ────────────────────────────
+
+/**
+ * A SwingVision export writes every statistic from its player 1's side, and
+ * a scouting match has no selected athlete to check that against. So seat one
+ * IS the export's player 1 and seat two its opponent: the parse writes both
+ * names over whatever was typed, and the save refuses names that no longer
+ * read as the export's — "Jake is player 1" confirmed, then Alejandro typed
+ * into seat one, would file Jake's numbers under Alejandro
+ * (`docs/ui-revamp-guardrails.md` §4).
+ */
+test.describe("a scouting import binds both seats to the export", () => {
+  async function scoutingImport(typedFirst?: [string, string]) {
+    const h = uploadWizardHarness({ team: true });
+    await h.flush();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    if (typedFirst) {
+      h.current.handleInputChange("playerName", typedFirst[0]);
+      h.current.handleInputChange("opponentName", typedFirst[1]);
+      h.render();
+    }
+    h.current.handleProviderContinue();
+    h.render();
+    const file = await h.pick("match.csv");
+    file.resolve(parsedNames("Jake Sterling", "Alejandro Lopes"));
+    await h.flush();
+    h.current.importIdentity.confirm();
+    h.render();
+    h.current.handleInputChange("playerHand", "right");
+    h.current.handleInputChange("playerBackhand", "two-handed");
+    h.current.handleInputChange("opponentHand", "left");
+    h.current.handleInputChange("opponentBackhand", "one-handed");
+    h.render();
+    h.current.handleFileContinue();
+    h.render();
+    expect(h.current.step).toBe("match");
+    return h;
+  }
+
+  test("the parse fills both seats, over names already typed", async () => {
+    const blank = await scoutingImport();
+    expect(blank.current.formData.playerName).toBe("Jake Sterling");
+    expect(blank.current.formData.opponentName).toBe("Alejandro Lopes");
+
+    // Typed the other way round before the file was read: the export wins.
+    const typed = await scoutingImport(["Alejandro Lopes", "Jake Sterling"]);
+    expect(typed.current.formData.playerName).toBe("Jake Sterling");
+    expect(typed.current.formData.opponentName).toBe("Alejandro Lopes");
+  });
+
+  test("a seat retyped or swapped after that is refused at the save, in one line", async () => {
+    for (const edit of [
+      [["playerName", "Alejandro Lopes"]],
+      [["opponentName", "Blake Rivers"]],
+      [
+        ["playerName", "Alejandro Lopes"],
+        ["opponentName", "Jake Sterling"],
+      ],
+    ] as const) {
+      const h = await scoutingImport();
+      for (const [field, value] of edit)
+        h.current.handleInputChange(field, value);
+      h.render();
+      await h.current.handleCreateMatch();
+      h.render();
+      expect(h.writes, JSON.stringify(edit)).toHaveLength(0);
+      expect(h.current.error).toBe(
+        "Player 1 must be Jake Sterling and player 2 Alejandro Lopes: this export's stats follow them in that order.",
+      );
+    }
+  });
+
+  test("the export's names, however cased or spaced, save under seat one and seat two", async () => {
+    const h = await scoutingImport();
+    h.current.handleInputChange("playerName", "Alejandro Lopes");
+    h.render();
+    await h.current.handleCreateMatch();
+    h.render();
+    expect(h.writes).toHaveLength(0);
+
+    h.current.handleInputChange("playerName", " jake  sterling ");
+    h.render();
+    await h.current.handleCreateMatch();
+    h.render();
+    expect(h.current.error).toBeNull();
+    expect(h.writes).toHaveLength(1);
+    expect(h.writes[0]).toMatchObject({ scouting: true });
+    const saved = h.writes[0] as { player1_name: string; player2_name: string };
+    expect(saved.player1_name.trim().toLowerCase()).toMatch(
+      /^jake\s+sterling$/,
+    );
+    expect(saved.player2_name).toBe("Alejandro Lopes");
+  });
+
+  test("an export read before Scouting was chosen fills the seats when it is", async () => {
+    const h = uploadWizardHarness({ team: true });
+    await h.flush();
+    h.current.whoPlayed.choose({
+      kind: "roster",
+      playerId: "athlete",
+      name: "Player athlete",
+    });
+    h.render();
+    h.current.handleProviderContinue();
+    h.render();
+    const file = await h.pick("match.csv");
+    file.resolve(parsedNames("Jake Sterling", "Alejandro Lopes"));
+    await h.flush();
+    // The picked athlete owns the name, as ever.
+    expect(h.current.formData.playerName).toBe("Player athlete");
+
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(h.current.formData.playerName).toBe("Jake Sterling");
+    expect(h.current.formData.opponentName).toBe("Alejandro Lopes");
+  });
+
+  test("a played import is untouched: the picked athlete keeps seat one and nothing is refused", async () => {
+    const h = uploadWizardHarness({ team: true });
+    await h.flush();
+    h.current.whoPlayed.choose({
+      kind: "roster",
+      playerId: "athlete",
+      name: "Player athlete",
+    });
+    h.render();
+    h.current.handleProviderContinue();
+    h.render();
+    const file = await h.pick("match.csv");
+    file.resolve(parsedNames("Player athlete", "Casey Opponent"));
+    await h.flush();
+    h.current.handleInputChange("playerHand", "right");
+    h.current.handleInputChange("playerBackhand", "two-handed");
+    h.current.handleInputChange("opponentHand", "left");
+    h.current.handleInputChange("opponentBackhand", "one-handed");
+    // A played match's opponent is still free text over the export's.
+    h.current.handleInputChange("opponentName", "Casey O. Opponent");
+    h.render();
+    h.current.handleFileContinue();
+    h.render();
+    await h.current.handleCreateMatch();
+    h.render();
+    expect(h.current.error).toBeNull();
+    expect(h.writes).toHaveLength(1);
+    expect(h.writes[0]).toMatchObject({
+      player1_name: "Player athlete",
+      player2_name: "Casey O. Opponent",
+    });
+  });
+
+  test("the rule itself: a seat the export names must still read as that name", () => {
+    const exported = {
+      playerName: "Jake Sterling",
+      opponentName: "Alejandro Lopes",
+    };
+    const refusal = (playerOne: string, playerTwo: string) =>
+      scoutingImportSeatsRefusal({ playerOne, playerTwo }, exported);
+    expect(refusal("Jake Sterling", "Alejandro Lopes")).toBeNull();
+    expect(refusal("  JAKE sterling", "alejandro   lopes ")).toBeNull();
+    expect(refusal("Alejandro Lopes", "Jake Sterling")).toContain(
+      "Player 1 must be Jake Sterling and player 2 Alejandro Lopes",
+    );
+    expect(refusal("Jake Sterling", "")).not.toBeNull();
+    expect(refusal("J. Sterling", "Alejandro Lopes")).not.toBeNull();
+
+    // An export that names no opponent holds seat one only.
+    const oneName = { playerName: "Jake Sterling", opponentName: " " };
+    expect(
+      scoutingImportSeatsRefusal(
+        { playerOne: "Jake Sterling", playerTwo: "Anyone At All" },
+        oneName,
+      ),
+    ).toBeNull();
+    expect(
+      scoutingImportSeatsRefusal(
+        { playerOne: "Anyone", playerTwo: "Anyone At All" },
+        oneName,
+      ),
+    ).toBe(
+      "Player 1 must be Jake Sterling: this export's stats follow its player 1.",
+    );
+    // One line, and no camera app named.
+    for (const line of [
+      refusal("A B", "C D")!,
+      scoutingImportSeatsRefusal({ playerOne: "", playerTwo: "" }, oneName)!,
+    ]) {
+      expect(line).not.toContain("\n");
+      expect(line).not.toMatch(/playsight|cizr/i);
+    }
+  });
+
+  test("a seat the export renames loses the school and style given for the old name", () => {
+    const program = (id: string, name: string) =>
+      ({ id, name }) as unknown as OpponentTeamProgram;
+    const typed = {
+      playerName: "Typed One",
+      opponentName: "Typed Two",
+      playerTeamProgram: program("prog-x", "Xavier"),
+      playerHand: "right",
+      opponentTeamSchool: "Riverside Academy",
+      opponentHand: "left",
+      opponentSource: "teammate",
+      opponentPlayerId: "roster-9",
+    } as FormData;
+    const seatOneCleared = {
+      playerTeamProgram: undefined,
+      playerTeamSchool: undefined,
+      playerTeamSource: undefined,
+      playerHand: undefined,
+      playerBackhand: undefined,
+      playerStyleSource: undefined,
+    };
+    const seatTwoCleared = {
+      opponentTeamProgram: undefined,
+      opponentTeamSchool: undefined,
+      opponentTeamSource: undefined,
+      opponentHand: undefined,
+      opponentBackhand: undefined,
+      opponentStyleSource: undefined,
+      // The remembered identity goes with the name it was for.
+      opponentSource: undefined,
+      opponentPlayerId: undefined,
+    };
+
+    // Both seats renamed: both lose everything answered for the old names.
+    expect(
+      scoutingImportSeatFields(typed, {
+        playerName: "Jake Sterling",
+        opponentName: "Alejandro Lopes",
+      }),
+    ).toEqual({
+      playerName: "Jake Sterling",
+      opponentName: "Alejandro Lopes",
+      ...seatOneCleared,
+      ...seatTwoCleared,
+    });
+
+    // One seat renamed: only that seat's answers are in the result.
+    expect(
+      scoutingImportSeatFields(typed, {
+        playerName: "Jake Sterling",
+        opponentName: " typed  TWO ",
+      }),
+    ).toEqual({
+      playerName: "Jake Sterling",
+      opponentName: "typed  TWO",
+      ...seatOneCleared,
+    });
+    expect(
+      scoutingImportSeatFields(typed, {
+        playerName: "TYPED one",
+        opponentName: "Alejandro Lopes",
+      }),
+    ).toEqual({
+      playerName: "TYPED one",
+      opponentName: "Alejandro Lopes",
+      ...seatTwoCleared,
+    });
+
+    // A blank in the export keeps what was typed, and touches nothing else.
+    expect(
+      scoutingImportSeatFields(typed, { playerName: "", opponentName: " " }),
+    ).toEqual({ playerName: "Typed One", opponentName: "Typed Two" });
+  });
+
+  test("a second export naming someone else never saves them with the first player's school and hand", async () => {
+    const h = await scoutingImport();
+    h.current.handleInputChange("playerTeamSchool", "Riverside Academy");
+    h.current.handleInputChange("opponentTeamSchool", "Hillcrest Prep");
+    h.render();
+    expect(h.current.formData.playerHand).toBe("right");
+
+    // Back to the file step, and a different export: same seat two, a new
+    // player 1.
+    h.current.handleBack();
+    h.render();
+    expect(h.current.step).toBe("file");
+    const second = await h.pick("other.csv");
+    second.resolve(parsedNames("Blake Rivers", "alejandro lopes"));
+    await h.flush();
+    expect(h.current.formData.playerName).toBe("Blake Rivers");
+    for (const key of [
+      "playerTeamProgram",
+      "playerTeamSchool",
+      "playerTeamSource",
+      "playerHand",
+      "playerBackhand",
+      "playerStyleSource",
+    ] as const)
+      expect(h.current.formData[key], key).toBeUndefined();
+    // Seat two is the same person, so what was answered for them stays.
+    expect(h.current.formData.opponentTeamSchool).toBe("Hillcrest Prep");
+    expect(h.current.formData.opponentHand).toBe("left");
+    expect(h.current.formData.opponentBackhand).toBe("one-handed");
+  });
+
+  test("choosing Scouting again over the same export keeps each seat's school and style", async () => {
+    const h = await scoutingImport();
+    h.current.handleInputChange("playerTeamSchool", "Riverside Academy");
+    h.render();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(h.current.formData.playerName).toBe("Jake Sterling");
+    expect(h.current.formData.playerTeamSchool).toBe("Riverside Academy");
+    expect(h.current.formData.opponentHand).toBe("left");
+  });
+
+  test("the refusal names only the seats the export names — never a blank", () => {
+    const typed = { playerOne: "Anyone", playerTwo: "Anyone Else" };
+    const noPlayerOne = scoutingImportSeatsRefusal(typed, {
+      playerName: "  ",
+      opponentName: "Alejandro Lopes",
+    });
+    expect(noPlayerOne).toBe(
+      "Player 2 must be Alejandro Lopes: this export names them as the opponent.",
+    );
+    for (const imported of [
+      { playerName: "", opponentName: "Alejandro Lopes" },
+      { playerName: "Jake Sterling", opponentName: "" },
+      { playerName: "Jake Sterling", opponentName: "Alejandro Lopes" },
+    ]) {
+      const line = scoutingImportSeatsRefusal(typed, imported)!;
+      expect(line).not.toMatch(/must be\s+(and|:)/);
+      expect(line).not.toMatch(/player 2\s*:/);
+      expect(line).not.toContain("  ");
+    }
+    // Nothing named is nothing held.
+    expect(
+      scoutingImportSeatsRefusal(typed, { playerName: "", opponentName: "" }),
+    ).toBeNull();
   });
 });
