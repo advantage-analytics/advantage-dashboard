@@ -150,6 +150,31 @@ export function subscriptionPeriod(subscription: Stripe.Subscription): {
   return { start: iso(start), end: iso(end) };
 }
 
+/** An id field, or the object it expands to. */
+type Expandable = string | { id: string } | null | undefined;
+
+/**
+ * The subscription an invoice is for, in either API shape. The client pins
+ * `2025-02-24.acacia`, where it is the top-level `subscription`; from
+ * `2025-03-31.basil` on — which is what the webhook endpoint's own version
+ * (`2025-10-29.clover`) sends — it is
+ * `parent.subscription_details.subscription` instead. Typed loosely because
+ * the installed `stripe` types know only the first. Null for an invoice that
+ * is no subscription's (a one-off sent from the Dashboard).
+ */
+export function invoiceSubscriptionId(invoice: object): string | null {
+  const shaped = invoice as {
+    subscription?: Expandable;
+    parent?: {
+      subscription_details?: { subscription?: Expandable } | null;
+    } | null;
+  };
+  return (
+    expandableId(shaped.subscription) ??
+    expandableId(shaped.parent?.subscription_details?.subscription)
+  );
+}
+
 export type SyncOutcome =
   | {
       outcome: "synced";

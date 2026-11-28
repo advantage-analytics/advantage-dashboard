@@ -359,15 +359,24 @@ export function fakeSubscription(over: {
   recurring?: FakeRecurring | null;
   /** Send the item Price's product expanded, as an object. */
   expandProduct?: boolean;
+  /**
+   * The `2025-03-31.basil`-and-later shape (what the webhook endpoint's
+   * `2025-10-29.clover` sends): the period is on the item, not the
+   * subscription.
+   */
+  periodOnItem?: boolean;
 }): Stripe.Subscription {
   const price = over.price ?? "price_player_m";
+  const period = {
+    current_period_start: seconds(over.start ?? "2027-04-01T00:00:00Z"),
+    current_period_end: seconds(over.end ?? "2027-05-01T00:00:00Z"),
+  };
   return {
     id: over.id ?? "sub_1",
     object: "subscription",
     customer: over.customer ?? "cus_1",
     status: over.status ?? "active",
-    current_period_start: seconds(over.start ?? "2027-04-01T00:00:00Z"),
-    current_period_end: seconds(over.end ?? "2027-05-01T00:00:00Z"),
+    ...(over.periodOnItem ? {} : period),
     cancel_at_period_end: over.cancel_at_period_end ?? false,
     schedule: over.schedule ?? null,
     latest_invoice: over.latest_invoice ?? null,
@@ -378,6 +387,7 @@ export function fakeSubscription(over: {
         {
           id: "si_1",
           price: itemPrice(price, TEST_PRICES, over),
+          ...(over.periodOnItem ? period : {}),
         },
       ],
     },

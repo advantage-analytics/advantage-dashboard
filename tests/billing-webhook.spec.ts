@@ -365,6 +365,120 @@ test.describe("delivery is not orderly", () => {
   });
 });
 
+/**
+ * The client pins `2025-02-24.acacia`, but the endpoint sends payloads in its
+ * own version, `2025-10-29.clover`: an invoice names its subscription under
+ * `parent.subscription_details`, and a subscription's period is on its item.
+ */
+test.describe("payloads in the endpoint's newer API version", () => {
+  const cloverInvoice = (
+    subscription: string | { id: string; object?: string } | null,
+  ) => ({
+    id: "in_1",
+    object: "invoice",
+    customer: "cus_1",
+    parent:
+      subscription === null
+        ? null
+        : {
+            type: "subscription_details",
+            quote_details: null,
+            subscription_details: { metadata: {}, subscription },
+          },
+  });
+
+  for (const type of ["invoice.paid", "invoice.payment_failed"] as const) {
+    for (const [shape, named] of [
+      ["an id", "sub_1"],
+      ["the expanded object", { id: "sub_1", object: "subscription" }],
+    ] as const) {
+      test(`${type} naming its subscription by ${shape} under parent syncs as the acacia shape does`, async () => {
+        const may = {
+          start: "2027-05-01T00:00:00Z",
+          end: "2027-06-01T00:00:00Z",
+          status:
+            type === "invoice.paid"
+              ? ("active" as const)
+              : ("past_due" as const),
+        };
+        const acacia = world({}, onPlayer());
+        acacia.stripeNow(may);
+        const clover = world({}, onPlayer());
+        clover.stripeNow(may);
+
+        const before = await acacia.send(type, invoice());
+        const after = await clover.send(type, cloverInvoice(named));
+        expect(after).toEqual(before);
+        expect(after.body).toEqual({ received: true, outcome: "synced" });
+        expect(clover.row()).toEqual(acacia.row());
+        expect(clover.row()).toMatchObject({
+          plan: "player",
+          plan_status: type === "invoice.paid" ? "active" : "past_due",
+          plan_period_start: "2027-05-01T00:00:00.000Z",
+          plan_period_end: "2027-06-01T00:00:00.000Z",
+        });
+      });
+    }
+  }
+
+  test("an invoice with neither shape's subscription is still not ours", async () => {
+    const { send, row } = world({}, onPlayer());
+    const before = { ...row() };
+    for (const object of [
+      cloverInvoice(null),
+      { id: "in_1", customer: "cus_1" },
+      {
+        id: "in_1",
+        customer: "cus_1",
+        parent: { type: "quote_details", subscription_details: null },
+      },
+    ]) {
+      expect((await send("invoice.paid", object)).body).toEqual({
+        received: true,
+        skipped: "no_subscription",
+      });
+    }
+    expect(row()).toEqual(before);
+  });
+
+  test("a clover `deleted` for a subscription Stripe no longer returns writes Free", async () => {
+    const { send, row, api } = world({}, onPlayer());
+    api.subscriptions.delete("sub_1");
+    const answer = await send(
+      "customer.subscription.deleted",
+      fakeSubscription({ status: "canceled", periodOnItem: true }),
+    );
+    expect(answer.body).toEqual({ received: true, outcome: "synced" });
+    expect(row()).toMatchObject({
+      ...FREE_ROW,
+      stripe_subscription_id: null,
+      stripe_customer_id: "cus_1",
+    });
+  });
+
+  test("a clover snapshot used as the fallback reads its plan and period from the item", async () => {
+    const { send, row, api } = world({}, onPlayer());
+    api.subscriptions.delete("sub_1");
+    await send(
+      "customer.subscription.updated",
+      fakeSubscription({
+        price: "price_pro_y",
+        start: "2027-04-16T00:00:00Z",
+        end: "2028-04-16T00:00:00Z",
+        periodOnItem: true,
+        expandProduct: true,
+      }),
+    );
+    expect(row()).toMatchObject({
+      plan: "player-pro",
+      plan_period: "yearly",
+      plan_status: "active",
+      plan_period_start: "2027-04-16T00:00:00.000Z",
+      plan_period_end: "2028-04-16T00:00:00.000Z",
+    });
+  });
+});
+
 test.describe("what changes nothing", () => {
   test("a price that maps to no plan: nothing written, and it is logged", async () => {
     const { send, row, db } = world({ price: "price_mystery" }, onPlayer());

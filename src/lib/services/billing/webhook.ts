@@ -51,7 +51,11 @@ import {
   fulfilPlanCheckout,
 } from "./checkout";
 import { errorMessage } from "./http";
-import { syncSubscription, type SyncOutcome } from "./subscription";
+import {
+  invoiceSubscriptionId,
+  syncSubscription,
+  type SyncOutcome,
+} from "./subscription";
 
 export interface WebhookAnswer {
   status: number;
@@ -264,10 +268,9 @@ export async function handleStripeEvent(params: {
 
     case "invoice.paid":
     case "invoice.payment_failed": {
-      const invoice = event.data.object as Stripe.Invoice;
-      const subscriptionId = expandableId(
-        invoice.subscription as string | { id: string } | null,
-      );
+      // The payload is in the endpoint's API version, not the client's:
+      // read the subscription from either shape.
+      const subscriptionId = invoiceSubscriptionId(event.data.object);
       // A one-off invoice (a college's, sent from the Dashboard) is not ours.
       if (!subscriptionId) return received({ skipped: "no_subscription" });
       return handleSubscription(event, stripe, admin, subscriptionId, null);
