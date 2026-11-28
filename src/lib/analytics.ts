@@ -5,6 +5,11 @@ import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
 import type { LoginDestination } from "@/lib/auth/next-area";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
+import type { AuthErrorField } from "@/lib/auth/error-messages";
+import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
+import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
+import type { TrimSkipReason } from "@/lib/video/trim-plan";
+import type { TrimDiscardedTrack } from "@/lib/video/trim-protocol";
 import type {
   AcquisitionSource,
   RosterSizeBand,
@@ -109,6 +114,22 @@ export interface AnalyticsEvents {
     file_size_mb: number | null;
   } & VideoFacts;
   upload_completed: { file_size_mb: number; upload_duration_sec: number };
+  // The browser could not cut/convert the picked video, so the ORIGINAL is
+  // being uploaded whole — the one record of why, which otherwise reached only
+  // the uploader's console (see trim-telemetry.ts). A whole-clip window is the
+  // normal no-cut case and is never sent.
+  video_cut_skipped: {
+    /** Which upload path: the match wizard, or adding/replacing on a match. */
+    surface: "wizard" | "attachment";
+    reason: Exclude<TrimSkipReason, "whole-clip">;
+    match_id: string | null;
+    job_id: string | null;
+    file_size_mb: number;
+    /** Tracks Mediabunny would have dropped; empty when that wasn't why. */
+    discarded_tracks: TrimDiscardedTrack[];
+    /** `type:codec:reason` per discarded track, for a flat breakdown. */
+    discarded_summary: string | null;
+  };
   match_created: {
     match_id: string | null;
     time_since_upload_started_sec: number | null;
@@ -130,6 +151,24 @@ export interface AnalyticsEvents {
     roster_size_band: RosterSizeBand | null;
     weekly_film_band: WeeklyFilmBand | null;
     acquisition_source: AcquisitionSource | null;
+  };
+  // The player's first run (`/onboarding`). One `onboarding_step_viewed` per
+  // page turn, forward or back, and step 1 on mount: the last one before a
+  // visit ends is where the person stopped. `step` is the `Step` id from
+  // `src/app/onboarding/steps.ts` (4 is the guardian step), `step_number` and
+  // `step_count` its position on the persona's path (`stepViewedProps`).
+  onboarding_step_viewed: {
+    step: number;
+    step_number: number | null;
+    step_count: number | null;
+    persona: "play" | "junior" | "coach" | null;
+  };
+  // A finishing action that answered with an error line instead of
+  // redirecting. Never the error text or any answer; the age gate's refusal
+  // is not sent at all (`isAgeRefusal`), since it would mark a minor.
+  onboarding_submit_failed: {
+    step: number;
+    persona: "play" | "junior" | "coach" | null;
   };
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
@@ -161,6 +200,10 @@ export interface AnalyticsEvents {
     connector: ConnectorApp | null;
   };
 
+  // The labeller's board (`/label`), once per page load: how many jobs it
+  // offered and how many the viewer could claim. Counts and flags only.
+  label_board_viewed: LabelBoardViewedProperties;
+
   // Ask (`/dashboard/ask`, `/dashboard/team/ask`). The server's `ask_run`
   // only sees a question that reached the run; these also catch one refused
   // before it or abandoned in flight. Never the question text or its tags.
@@ -182,6 +225,18 @@ export interface AnalyticsEvents {
     /** The route's refusal slug; `other` for any slug not listed; null when not refused. */
     refusal_code: AskRefusalCode | null;
     http_status: number | null;
+  };
+
+  // Sign-in and sign-up attempts that go nowhere. `login_started` is sent
+  // when the Google button is tapped, before any await, so a tap that never
+  // reaches Google (its `login_failed`, or nothing at all) is told from one
+  // never made. `sign_up_refused` is one per refused /sign-up submit: the
+  // field that owns the message and the rule's slug (`sign-up-refusal.ts`),
+  // never anything typed.
+  login_started: { method: "google" };
+  sign_up_refused: {
+    field: AuthErrorField;
+    reason: SignUpRefusalReason;
   };
 }
 

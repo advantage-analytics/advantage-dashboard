@@ -197,11 +197,12 @@ export interface Workspace {
    */
   videoHoursOverride?: number | null;
   /**
-   * `programs.pilot_eligible` — an admin put this NON-college team on the
-   * pilot's program processing pool (Admin › Teams › Pilot card, through
-   * `admin_set_pilot_eligible`). Raises `quotaTierFor()` to the program figure
-   * for a custom org exactly as `org_type = 'college'` does for a verified
-   * program. Absent or false for everyone else; a college never carries it.
+   * `programs.pilot_eligible` — an admin put this team on the pilot's
+   * program processing pool (Admin › Teams › Pilot card, through
+   * `admin_set_pilot_eligible`). In the beta it raises `quotaTierFor()` to the
+   * program figure for a custom org exactly as `org_type = 'college'` does for
+   * a verified program; from `PLANS_BEGIN` it is half of `pilotIsRunning()`
+   * for every kind of team, a college included. Absent or false otherwise.
    *
    * Optional, like `individualPilot`, so a constructor that does not read the
    * column fails CLOSED to the individual figure — the right direction for a
@@ -250,6 +251,13 @@ export interface Workspace {
    * (`hoursWindow()`). Null or absent falls back to the calendar month.
    */
   planPeriodStart?: string | null;
+  /**
+   * `users.plan_status` of the personal workspace's owner: `active`,
+   * `past_due`, `canceled`, or null for never subscribed. Only `past_due`
+   * changes anything: the plan stays but its unpaid window carries no plan
+   * hours (`allowanceFor()`). Absent reads as paid.
+   */
+  planStatus?: string | null;
   /**
    * `programs.status` as the server read it — the column `canSubmitVideo` is
    * derived from, carried raw. Null for a personal workspace, which has no
@@ -396,7 +404,7 @@ export interface Viewer {
    */
   avatarUrl: string | null;
   /**
-   * `users.plan` — 'free' | 'coach' | 'coach-pro', plus the legacy 'pro'. The
+   * `users.plan` — 'free' | 'player' | 'player-pro', plus the legacy 'pro'. The
    * paid entitlement, and only that. Read it through `planFor()` in
    * `lib/user/plan.ts`, which is where legacy and unknown values become Free.
    */

@@ -3,11 +3,12 @@
  * (at the end of the period, which the portal configuration sets); never a
  * plan switch.
  *
- * It opens ONLY on our own configuration (`STRIPE_PORTAL_CONFIGURATION`,
- * plan switching off). With none set, Stripe would fall back to the
+ * It opens ONLY on our own configuration (plan switching off), found as the
+ * active one whose `metadata.key` is `PORTAL_CONFIGURATION_KEY`
+ * (`portalConfigurationId()`). Without one, Stripe would fall back to the
  * account's default configuration, which anyone with Dashboard access can
  * turn plan switching on in — and a switch made there skips
- * `/api/billing/upgrade` and its credit rule. So an unset variable is a
+ * `/api/billing/upgrade` and its credit rule. So no configuration found is a
  * refusal, never a session.
  */
 
@@ -16,10 +17,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { PLAN_HREF } from "@/lib/services/credits/packs";
 import {
-  PORTAL_CONFIGURATION_ENV,
+  PORTAL_CONFIGURATION_KEY,
   portalConfigurationId,
 } from "@/lib/stripe/prices";
-import { SIGN_IN_REFUSAL, refuse, type BillingResult } from "./http";
+import {
+  SIGN_IN_REFUSAL,
+  errorMessage,
+  refuse,
+  type BillingResult,
+} from "./http";
 import type { CheckoutUser } from "./checkout";
 import { readBillingUser } from "./subscription";
 
@@ -44,17 +50,17 @@ export async function openPortal(params: {
         "no_customer",
       );
     }
-    const configuration = portalConfigurationId();
+    const configuration = await portalConfigurationId(stripe);
     if (!configuration) {
       console.error("[billing] the portal has no configuration to open on", {
         userId: user.id,
-        missing: PORTAL_CONFIGURATION_ENV,
+        missing: `metadata.key=${PORTAL_CONFIGURATION_KEY}`,
       });
       return refuse(
         "price_not_configured",
         503,
         "Billing isn't available yet. Try again later.",
-        PORTAL_CONFIGURATION_ENV,
+        `portal_configuration:${PORTAL_CONFIGURATION_KEY}`,
       );
     }
     const session = await stripe.billingPortal.sessions.create({
@@ -66,7 +72,7 @@ export async function openPortal(params: {
   } catch (error) {
     console.error("[billing] could not open the portal", {
       userId: user.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     });
     return refuse(
       "checkout_unavailable",
