@@ -4,6 +4,8 @@ import type { VideoRejectionReason } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
+import type { TrimSkipReason } from "@/lib/video/trim-plan";
+import type { TrimDiscardedTrack } from "@/lib/video/trim-protocol";
 import type {
   AcquisitionSource,
   RosterSizeBand,
@@ -108,6 +110,22 @@ export interface AnalyticsEvents {
     file_size_mb: number | null;
   } & VideoFacts;
   upload_completed: { file_size_mb: number; upload_duration_sec: number };
+  // The browser could not cut/convert the picked video, so the ORIGINAL is
+  // being uploaded whole — the one record of why, which otherwise reached only
+  // the uploader's console (see trim-telemetry.ts). A whole-clip window is the
+  // normal no-cut case and is never sent.
+  video_cut_skipped: {
+    /** Which upload path: the match wizard, or adding/replacing on a match. */
+    surface: "wizard" | "attachment";
+    reason: Exclude<TrimSkipReason, "whole-clip">;
+    match_id: string | null;
+    job_id: string | null;
+    file_size_mb: number;
+    /** Tracks Mediabunny would have dropped; empty when that wasn't why. */
+    discarded_tracks: TrimDiscardedTrack[];
+    /** `type:codec:reason` per discarded track, for a flat breakdown. */
+    discarded_summary: string | null;
+  };
   match_created: {
     match_id: string | null;
     time_since_upload_started_sec: number | null;
@@ -129,6 +147,24 @@ export interface AnalyticsEvents {
     roster_size_band: RosterSizeBand | null;
     weekly_film_band: WeeklyFilmBand | null;
     acquisition_source: AcquisitionSource | null;
+  };
+  // The player's first run (`/onboarding`). One `onboarding_step_viewed` per
+  // page turn, forward or back, and step 1 on mount: the last one before a
+  // visit ends is where the person stopped. `step` is the `Step` id from
+  // `src/app/onboarding/steps.ts` (4 is the guardian step), `step_number` and
+  // `step_count` its position on the persona's path (`stepViewedProps`).
+  onboarding_step_viewed: {
+    step: number;
+    step_number: number | null;
+    step_count: number | null;
+    persona: "play" | "junior" | "coach" | null;
+  };
+  // A finishing action that answered with an error line instead of
+  // redirecting. Never the error text or any answer; the age gate's refusal
+  // is not sent at all (`isAgeRefusal`), since it would mark a minor.
+  onboarding_submit_failed: {
+    step: number;
+    persona: "play" | "junior" | "coach" | null;
   };
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
