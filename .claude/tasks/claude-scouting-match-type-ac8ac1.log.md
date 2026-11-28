@@ -261,3 +261,24 @@ is the runner's. Newest entries at the bottom.
   - `StartOverDialog` wording still says "a different player" for scouting.
   - The binoculars glyph is drawn in two places (simplify candidate).
   - The 1280 frame comparison is left for /pr-check 3b.
+
+- **gate:** PASS (lint, typecheck, full npm test), after the guardrail fixes; completion review VERDICT: pass (re-judged after the fixes); pipeline-guardrails review: played path byte-identical.
+- **changed:**
+  - New `ScoutingPlayers.tsx`: two typed seats, school under the name, grey note from frame 1c.
+  - New `court-end-question.ts`: names both ends; "Player 1 / Player 2" before names exist, plus a hint.
+  - `isSelf` is false for scouting: no You pill, no Save to my profile.
+  - `validation.ts`: neutral `SEAT_LABELS`.
+  - `ImportIdentityNotice.tsx`: scouting branch.
+  - `program-crest.tsx`: new 20px size.
+  - New spec `upload-scouting-details.spec.ts` (25 tests).
+- **guardrail fixes:**
+  - Renaming a seat that was named at answer time clears `initialTopPlayerIsPlayer1` (`courtEndAnswerOutdated`).
+  - A subject-kind change into or out of scouting clears it.
+- **open for the author:**
+  - The trim step is asked before names exist, and an answer given while the seats are unnamed can be swapped later without detection.
+  - A read-back micro line under each name ("Top of frame at the start") would close it, but that's a layout addition to frame 1c′.
+- **follow-ups (/pr-check):**
+  - A ref is set inside the setFormData updater, and it isn't persisted with a draft.
+  - `validation.ts` uses a reverse label lookup.
+  - The 20px crest is a new DS size.
+  - Long names in the answer cards are nowrap.

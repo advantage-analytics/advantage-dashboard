@@ -219,7 +219,7 @@ ready).
 
 ## T16 · D3 · Two typed players on the details step
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T14
 - **files:** `src/components/dashboard/matches/new-match-wizard/DetailsStepContent.tsx`, `src/components/dashboard/matches/opponent-team-field.tsx`, `src/components/dashboard/matches/new-match-wizard/TrimStepContent.tsx`, a new `tests/upload-scouting-details.spec.ts` (guess)

@@ -121,7 +121,13 @@ import {
   opponentTeamUpdate,
 } from "./opponent-team";
 import { opponentIsTeammate, teammateSeat } from "./teammates";
-import { EMPTY_PLAYER_TEAM, resolveScoutingSeats } from "./scouting-seats";
+import {
+  EMPTY_PLAYER_TEAM,
+  courtEndAnswerOutdated,
+  courtEndAnsweredFor,
+  resolveScoutingSeats,
+  type CourtEndAnsweredFor,
+} from "./scouting-seats";
 import {
   deleteMatchDraft,
   deleteMatchDraftsForMatch,
@@ -1122,6 +1128,15 @@ export function useUploadMatchWizard({
    */
   const topPlayerAnswerStartRef = useRef<number | null>(null);
   /**
+   * SCOUTING ONLY: the two seat names the court-end question showed when it
+   * was last answered (`courtEndAnsweredFor`). The answer is about seat one,
+   * and seat one is whoever is typed there — so a seat that was named then
+   * and is retyped or swapped later takes the answer with it
+   * (`courtEndAnswerOutdated`, in `handleInputChange`). Null when no scouting
+   * answer has been given.
+   */
+  const courtEndAnsweredForRef = useRef<CourtEndAnsweredFor | null>(null);
+  /**
    * What `handleTrimChange` must know about the form without closing over it:
    * it is handed to the trim rail's gesture handlers, so rebuilding it when
    * the form changes would swap a callback mid-drag.
@@ -1249,15 +1264,24 @@ export function useUploadMatchWizard({
       (identityComparison?.requiresConfirmation === true &&
         !identityConfirmed) ||
       (askWhoPlayed && !matchSubject));
+  // Scouting has no selected athlete to compare the export with: its player 1
+  // IS seat one. The confirmation is still asked — by name, in
+  // `ImportIdentityNotice` — so these two sentences name the export's players
+  // rather than an athlete nobody chose.
+  const scoutingImport = matchSubject?.kind === "scouting";
   const identityMessage = !importIdentityBlocked
     ? null
     : identityRejected
-      ? "Choose a different file or player. The selected athlete must be player 1 in the export."
+      ? scoutingImport
+        ? "Choose a different file. Its statistics follow the player 1 it names."
+        : "Choose a different file or player. The selected athlete must be player 1 in the export."
       : !parsedImport
         ? "Choose a file and wait for its player names to be read."
         : askWhoPlayed && !matchSubject
           ? "Choose the player this match belongs to."
-          : "Confirm that player 1 in this export is the selected athlete before continuing.";
+          : scoutingImport
+            ? "Confirm the two players this export names before continuing."
+            : "Confirm that player 1 in this export is the selected athlete before continuing.";
   const confirmImportIdentity = useCallback(() => {
     if (
       !identityKey ||
@@ -2607,6 +2631,16 @@ export function useUploadMatchWizard({
           return;
       }
       const previous = matchSubjectRef.current;
+      // Into or out of Scouting, the court-end answer is about a different
+      // "player 1" — a typed stranger one way, one of ours the other — so it
+      // goes with the hand and backhand below. Between two of ours it stays,
+      // as it always has.
+      const scoutingChanged =
+        (subject.kind === "scouting") !== (previous?.kind === "scouting");
+      if (scoutingChanged) {
+        courtEndAnsweredForRef.current = null;
+        topPlayerAnswerStartRef.current = null;
+      }
       const otherPlayer =
         previous?.kind !== "roster" ||
         subject.kind !== "roster" ||
@@ -2627,8 +2661,8 @@ export function useUploadMatchWizard({
         // it drops on the way into Scouting and on the way out. Choosing
         // Scouting again keeps it, and a change between two of ours never
         // touches the keys.
-        ...((subject.kind === "scouting") !== (previous?.kind === "scouting")
-          ? EMPTY_PLAYER_TEAM
+        ...(scoutingChanged
+          ? { ...EMPTY_PLAYER_TEAM, initialTopPlayerIsPlayer1: undefined }
           : {}),
         // A style belongs to the player it was answered for. On a roster pick
         // of anyone else it drops — looked up (the uploader's profile, the
@@ -3593,11 +3627,38 @@ export function useUploadMatchWizard({
         };
         setTopPlayerAnswerStale(false);
       }
+      // Read once, outside the updater: the subject is not form state.
+      const scouting = matchSubjectRef.current?.kind === "scouting";
       setFormData((prev) => {
         const next = { ...prev, [field]: value };
         // When bestOf changes, reset numberOfSets so it uses the new format's default
         if (field === "bestOf") {
           next.numberOfSets = undefined;
+        }
+        // Scouting's court-end answer names both typed seats, so it belongs
+        // to the names it was given for. Remember them with the answer; when
+        // a seat that was named then is retyped or swapped, drop the answer
+        // so it is asked again rather than left pointing at someone else.
+        // Idempotent: both branches derive from `prev` alone.
+        if (scouting) {
+          if (
+            field === "initialTopPlayerIsPlayer1" &&
+            typeof value === "boolean"
+          ) {
+            courtEndAnsweredForRef.current = courtEndAnsweredFor({
+              playerOne: prev.playerName,
+              playerTwo: prev.opponentName,
+            });
+          } else if (
+            (field === "playerName" || field === "opponentName") &&
+            prev.initialTopPlayerIsPlayer1 !== undefined &&
+            courtEndAnswerOutdated(courtEndAnsweredForRef.current, {
+              playerOne: next.playerName,
+              playerTwo: next.opponentName,
+            })
+          ) {
+            next.initialTopPlayerIsPlayer1 = undefined;
+          }
         }
         return next;
       });
@@ -3726,6 +3787,7 @@ export function useUploadMatchWizard({
         ...formData,
         isProcessingProvider,
         playerSubjectIsRoster: matchSubject?.kind === "roster",
+        scouting: matchSubject?.kind === "scouting",
         adScoring: formData.adScoring ?? undefined,
         fixedCamera: formData.fixedCamera ?? undefined,
         initialTopPlayerIsPlayer1:

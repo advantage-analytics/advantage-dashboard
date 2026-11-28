@@ -151,6 +151,8 @@ import {
   teammatesMatching,
 } from "./teammates";
 import { ScoreCheckNotice } from "./ScoreCheckNotice";
+import { ScoutingPlayers } from "./ScoutingPlayers";
+import { SCOUTING_SEAT_FALLBACK } from "./court-end-question";
 import {
   bareMatchTiebreak,
   firstOpenSet,
@@ -261,6 +263,16 @@ export interface DetailsStepContentProps {
    * value. Each named field draws its own red underline and note.
    */
   flaggedMissing?: string;
+  /**
+   * Set for a scouting match, and only then: film of two players who are both
+   * somebody else's. The Players section becomes two typed rows and the grey
+   * scouting note (`ScoutingPlayers`), nothing on the step says "You" or
+   * offers to save a style to the uploader's profile, and no roster or
+   * last-match style is looked up for a seat that is not ours. `programName`
+   * is the program recording the film, named in the note. Every other match
+   * leaves this null and the step is exactly as it was.
+   */
+  scouting?: { programName: string } | null;
 }
 
 /** A required field's "still missing" line, under the field, in form red. */
@@ -363,6 +375,32 @@ function SectionHead({
         {required && <Required />}
       </span>
       <span className="text-micro">{micro}</span>
+    </div>
+  );
+}
+
+/**
+ * The Players section's shell — or, for a scouting match, the section that
+ * stands in its place.
+ *
+ * A scouting match has two typed players and none of the played match's rows
+ * (no roster player, no "You", no opponent menu), so `ScoutingPlayers` is the
+ * whole section and the children here are not rendered at all: nothing of
+ * the played rows mounts, focuses or runs. A wrapper rather than a branch in
+ * the JSX so the played match's rows stay where they are, untouched.
+ */
+function PlayersSection({
+  scouting,
+  children,
+}: {
+  /** The scouting section, or a falsy value for every other match. */
+  scouting: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  if (scouting) return <>{scouting}</>;
+  return (
+    <div className="flex flex-col gap-3.5 border-t border-[var(--border-hairline)] pt-6">
+      {children}
     </div>
   );
 }
@@ -1020,6 +1058,7 @@ function DetailsStepContentImpl({
   onUndoOneSet,
   video = null,
   flaggedMissing = "",
+  scouting = null,
 }: DetailsStepContentProps) {
   const flagged = useMemo(
     () => new Set(flaggedMissing ? flaggedMissing.split("|") : []),
@@ -1056,6 +1095,16 @@ function DetailsStepContentImpl({
     bareMatchTiebreak(scoreGames(formData));
   const [pendingFormat, setPendingFormat] = useState<string | null>(null);
   const admin = useAdminWizardMode();
+  const isScouting = scouting !== null;
+  // What the score rows and the "did it end early?" answers call each side.
+  // A scouting seat with no name yet is its seat, never "You" or "Your
+  // player" — neither side of that match is the uploader's.
+  const scoreNames = isScouting
+    ? {
+        player: subject.name.trim() || SCOUTING_SEAT_FALLBACK[0],
+        opponent: formData.opponentName.trim() || SCOUTING_SEAT_FALLBACK[1],
+      }
+    : { player: subject.name, opponent: formData.opponentName };
   const lookupScope = useMemo(
     () =>
       admin
@@ -1151,6 +1200,8 @@ function DetailsStepContentImpl({
     if (
       !SCHEDULE_ENABLED ||
       admin ||
+      // Scouting film is never one of our scheduled lines.
+      isScouting ||
       workspaceKind !== "team" ||
       line ||
       !formData.date
@@ -1170,6 +1221,7 @@ function DetailsStepContentImpl({
     };
   }, [
     admin,
+    isScouting,
     lookupScope,
     workspaceKind,
     line,
@@ -1228,7 +1280,9 @@ function DetailsStepContentImpl({
   // Nothing saved on the roster: their last match is the record.
   const styleAsked = useRef(false);
   useEffect(() => {
-    if (styleAsked.current || subject.isSelf) return;
+    // Nor for a scouting seat: it is nobody on this roster, and a lookup by
+    // a half-typed name would fill a stranger's hand and backhand.
+    if (styleAsked.current || subject.isSelf || isScouting) return;
     if (formData.playerHand || formData.playerBackhand) return;
     if (rosterHand || rosterBackhand) return;
     styleAsked.current = true;
@@ -1254,6 +1308,7 @@ function DetailsStepContentImpl({
   }, [
     lookupScope,
     subject.isSelf,
+    isScouting,
     subject.playerId,
     subject.name,
     formData.playerHand,
@@ -1676,8 +1731,8 @@ function DetailsStepContentImpl({
       <div ref={scoreRef} className="flex flex-col">
         <ScoreBlock
           formData={formData}
-          playerName={subject.name}
-          opponentName={formData.opponentName}
+          playerName={scoreNames.player}
+          opponentName={scoreNames.opponent}
           fromLine={fromLine}
           onScoreChange={(row, index, value) => {
             // "It was a match tiebreak" answered set 3 as it read then; new
@@ -1737,8 +1792,8 @@ function DetailsStepContentImpl({
                   onOneSet();
                 }}
                 onUndoOneSet={onUndoOneSet}
-                playerName={subject.name}
-                opponentName={formData.opponentName}
+                playerName={scoreNames.player}
+                opponentName={scoreNames.opponent}
                 onAnswer={(result, stopReason) => {
                   onInputChange("matchTiebreakConfirmed", undefined);
                   onInputChange("result", result);
@@ -1775,7 +1830,18 @@ function DetailsStepContentImpl({
       </div>
 
       {/* Players */}
-      <div className="flex flex-col gap-3.5 border-t border-[var(--border-hairline)] pt-6">
+      <PlayersSection
+        scouting={
+          scouting && (
+            <ScoutingPlayers
+              formData={formData}
+              onInputChange={onInputChange}
+              programName={scouting.programName}
+              flagged={flagged}
+            />
+          )
+        }
+      >
         <SectionHead
           label="Players"
           required
@@ -2131,7 +2197,7 @@ function DetailsStepContentImpl({
             </span>
           </div>
         )}
-      </div>
+      </PlayersSection>
 
       {/* Context */}
       <div className="flex flex-col gap-[18px] border-t border-[var(--border-hairline)] pt-6">

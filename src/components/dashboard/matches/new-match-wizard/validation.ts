@@ -87,6 +87,33 @@ export function identityNeedsConfirmation(
 }
 
 /**
+ * What a missing seat answer is called. A played match has "the player" and
+ * "the opponent"; a scouting match has two typed players and neither is the
+ * uploader, so its seats are numbered and nothing reads "your name".
+ *
+ * These strings are keys as well as words: the details step marks a field
+ * red by them and `jumpToMissingField()` finds it by them.
+ */
+export const SEAT_LABELS = {
+  played: {
+    playerName: "player name",
+    opponentName: "opponent",
+    playerHand: "player hand",
+    playerBackhand: "player backhand",
+    opponentHand: "opponent hand",
+    opponentBackhand: "opponent backhand",
+  },
+  scouting: {
+    playerName: "player 1 name",
+    opponentName: "player 2 name",
+    playerHand: "player 1 hand",
+    playerBackhand: "player 1 backhand",
+    opponentHand: "player 2 hand",
+    opponentBackhand: "player 2 backhand",
+  },
+} as const;
+
+/**
  * Required-answer collector for the match step.
  *
  * The list is pure: this is the same contract both wizard surfaces consume so
@@ -106,8 +133,24 @@ export function collectMatchCompletionRequirements(
   if (!input.opponentHand) labels.push("opponent hand");
   if (!input.opponentBackhand) labels.push("opponent backhand");
 
+  // A scouting match asks the same answers of two typed seats, so the same
+  // list is renamed by seat — and seat one's name, a field on the details
+  // step there, leads it in page order whatever the provider. Nothing about
+  // a scouting match is "your name".
+  if (input.scouting) {
+    const played: Record<string, string> = SEAT_LABELS.played;
+    const seats: Record<string, string> = SEAT_LABELS.scouting;
+    const renamed = labels.map((label) => {
+      const key = Object.keys(played).find((k) => played[k] === label);
+      return key ? seats[key] : label;
+    });
+    labels.length = 0;
+    if (!input.playerName.trim()) labels.push(SEAT_LABELS.scouting.playerName);
+    labels.push(...renamed);
+  }
+
   if (input.isProcessingProvider) {
-    if (!input.playerName.trim()) {
+    if (!input.scouting && !input.playerName.trim()) {
       labels.push(input.playerSubjectIsRoster ? "player name" : "your name");
     }
     if (input.adScoring === undefined) labels.push("scoring");

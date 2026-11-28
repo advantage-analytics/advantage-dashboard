@@ -585,6 +585,14 @@ export interface MatchCompletionRequirementInput {
   isProcessingProvider: boolean;
   hasAnySetScore: boolean;
   playerSubjectIsRoster: boolean;
+  /**
+   * A scouting match: both seats are somebody else's players, typed on the
+   * details step. The missing answers are then named by seat ("player 1
+   * name", "player 2 hand") — never "your name" and never "opponent", since
+   * neither seat is the uploader and both are opponents. Seat one's name is
+   * required whatever the provider: it is a field on that step.
+   */
+  scouting?: boolean;
   opponentName: string;
   date: string;
   playerName: string;

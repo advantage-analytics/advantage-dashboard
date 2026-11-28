@@ -155,3 +155,46 @@ export async function resolveScoutingSeats(input: {
   );
   return { scoutedPlayer1Id, opponentPlayerId };
 }
+
+/** The two typed seat names: `formData.playerName`, `formData.opponentName`. */
+export interface SeatNames {
+  playerOne: string;
+  playerTwo: string;
+}
+
+/**
+ * The two seat names as they stood when the court-end answer was given, in a
+ * form two spellings of one name compare equal in. `""` is a seat that had no
+ * name yet — the question then called it "Player 1" or "Player 2".
+ */
+export type CourtEndAnsweredFor = readonly [string, string];
+
+const nameKey = (name: string) =>
+  name.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** What to remember beside a scouting court-end answer. */
+export function courtEndAnsweredFor(names: SeatNames): CourtEndAnsweredFor {
+  return [nameKey(names.playerOne), nameKey(names.playerTwo)];
+}
+
+/**
+ * Does a scouting court-end answer still describe the seats it was given for?
+ *
+ * The answer was read as "Jake top, Alejandro bottom". If either of those
+ * seats is later retyped or the two are swapped, the stored boolean silently
+ * points at a different person — seat one is whoever is typed there now. So a
+ * seat that was NAMED when the answer was given must still hold that name.
+ *
+ * A seat that was unnamed then is free to be typed: that is the ordinary
+ * first pass, where the question is answered about "Player 1" a step before
+ * the names exist. Only spelling that survives trimming, case and spacing
+ * counts as the same name.
+ */
+export function courtEndAnswerOutdated(
+  answeredFor: CourtEndAnsweredFor | null,
+  names: SeatNames,
+): boolean {
+  if (!answeredFor) return false;
+  const now = courtEndAnsweredFor(names);
+  return answeredFor.some((shown, seat) => shown !== "" && shown !== now[seat]);
+}
