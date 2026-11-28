@@ -5,11 +5,15 @@ import { Binoculars, Pencil } from "lucide-react";
 import { OpponentTeamField } from "@/components/dashboard/matches/opponent-team-field";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { MenuSelect } from "@/components/ui/menu-select";
+import { StatePill } from "@/components/ui/state-pill";
 import { BACKHAND_OPTIONS, HAND_OPTIONS } from "@/lib/matches/hand-options";
 import type { Backhand, Hand } from "@/lib/matches/patch-match";
 import { advField } from "@/lib/ui/adv-field";
 import { cn } from "@/lib/utils";
-import { scoutingNamePlaceholders } from "./court-end-question";
+import {
+  scoutingCourtEnds,
+  scoutingNamePlaceholders,
+} from "./court-end-question";
 import { FieldCaption, Required } from "./FieldCaption";
 import { noteIconCls, noteStripCls } from "./styles";
 import type {
@@ -29,7 +33,7 @@ import { SEAT_LABELS } from "./validation";
  * uploader's own row), no opponent menu and no teammates. Both rows are the
  * same row:
  *
- *   [crest]  typed name ✎          Hand        Backhand
+ *   [crest]  typed name ✎ (end)    Hand        Backhand
  *            school ✎ / Add their team
  *
  * The crest slot sits left of the name; the school is the line under it,
@@ -42,7 +46,8 @@ import { SEAT_LABELS } from "./validation";
  * inputs that attribute every statistic to the wrong player when wrong
  * (`docs/ui-revamp-guardrails.md` §4). That answer was given a step earlier,
  * usually before either name existed, so each empty name field says which
- * end of the first frame it is the name for (`scoutingNamePlaceholders`).
+ * end of the first frame it is the name for (`scoutingNamePlaceholders`), and
+ * a typed one keeps saying it in a grey pill (`scoutingCourtEnds`).
  *
  * The grey note under the rows says who can see the match and where it shows.
  *
@@ -60,6 +65,11 @@ export interface ScoutingPlayersProps {
   onInputChange: (field: keyof FormData, value: InputValue) => void;
   /** The program recording the film — the note names its staff. */
   programName: string;
+  /**
+   * Whether this upload asks the court-end question. An import has no trim
+   * step, so an answer left from another source says nothing about it.
+   */
+  asksCourtEnd: boolean;
   /** The missing-answer labels Continue was pressed without. */
   flagged: ReadonlySet<string>;
 }
@@ -110,6 +120,7 @@ function SeatRow({
   seat,
   name,
   placeholder,
+  courtEnd,
   nameMissing,
   onName,
   program,
@@ -126,6 +137,8 @@ function SeatRow({
   seat: 1 | 2;
   name: string;
   placeholder: string;
+  /** The end this seat was answered for, or null with no answer. */
+  courtEnd: string | null;
   nameMissing: boolean;
   onName: (name: string) => void;
   program: OpponentTeamProgram | null | undefined;
@@ -214,7 +227,7 @@ function SeatRow({
               )}
             </>
           ) : (
-            <span className="flex h-5 min-w-0 items-center">
+            <span className="flex h-5 min-w-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -231,6 +244,12 @@ function SeatRow({
                   aria-hidden="true"
                 />
               </button>
+              {courtEnd && (
+                <StatePill className="shrink-0">
+                  {courtEnd}
+                  <span className="sr-only"> at the start</span>
+                </StatePill>
+              )}
             </span>
           )}
           <OpponentTeamField
@@ -281,11 +300,15 @@ export function ScoutingPlayers({
   formData,
   onInputChange,
   programName,
+  asksCourtEnd,
   flagged,
 }: ScoutingPlayersProps) {
-  const [placeholderOne, placeholderTwo] = scoutingNamePlaceholders(
-    formData.initialTopPlayerIsPlayer1 ?? undefined,
-  );
+  const courtEndAnswer = asksCourtEnd
+    ? (formData.initialTopPlayerIsPlayer1 ?? undefined)
+    : undefined;
+  const [placeholderOne, placeholderTwo] =
+    scoutingNamePlaceholders(courtEndAnswer);
+  const ends = scoutingCourtEnds(courtEndAnswer);
 
   return (
     <div
@@ -315,6 +338,7 @@ export function ScoutingPlayers({
           seat={1}
           name={formData.playerName}
           placeholder={placeholderOne}
+          courtEnd={ends?.[0] ?? null}
           nameMissing={flagged.has(SEAT.playerName)}
           onName={(name) => onInputChange("playerName", name)}
           program={formData.playerTeamProgram}
@@ -343,6 +367,7 @@ export function ScoutingPlayers({
           seat={2}
           name={formData.opponentName}
           placeholder={placeholderTwo}
+          courtEnd={ends?.[1] ?? null}
           nameMissing={flagged.has(SEAT.opponentName)}
           onName={(name) => {
             onInputChange("opponentName", name);

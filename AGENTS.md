@@ -124,8 +124,9 @@ per-row function call made every matches read ~35× slower
 `ask.my_match_ids()` repeat its scouting branch too. Change all five together;
 `tests/database/scouting.test.mjs` checks they agree. It is counted nowhere a record is counted: gate on `countsTowardRecord()` / `isScoutingMatch()`
 (`src/lib/matches/match-type.ts`). The profile is `/dashboard/opponents/[playerId]`.
-Still open: the name-only seat when the opponent program manages its own roster, and
-scouting not counting toward setup progress.
+Scouting does not count toward
+setup progress. Still open: the name-only seat when the opponent program manages its
+own roster.
 
 Edge functions in `supabase/functions/`: `process-match` (parses uploaded .xlsx
 asynchronously — upload returns immediately) and `generate-insights`.

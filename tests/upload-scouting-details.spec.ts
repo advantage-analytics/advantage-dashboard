@@ -15,6 +15,7 @@ import {
 import {
   courtEndHint,
   courtEndQuestion,
+  scoutingCourtEnds,
   scoutingNamePlaceholders,
   scoutingSeatLabels,
 } from "@/components/dashboard/matches/new-match-wizard/court-end-question";
@@ -182,6 +183,41 @@ const NAMED = form({
 // ─── Criterion 1: two typed players, each with the school search ───────────
 
 test.describe("the details step for a scouting subject", () => {
+  test("a named seat reads back the end it was answered for, after its name", () => {
+    for (const [answer, endOne, endTwo] of [
+      [true, "Top of frame", "Bottom of frame"],
+      [false, "Bottom of frame", "Top of frame"],
+    ] as const) {
+      const html = details({ ...NAMED, initialTopPlayerIsPlayer1: answer });
+      expect(scoutingCourtEnds(answer)).toEqual([endOne, endTwo]);
+      for (const [seat, name, end, other] of [
+        [1, "Jake Sterling", endOne, endTwo],
+        [2, "Alejandro Lopes", endTwo, endOne],
+      ] as const) {
+        const row = seatRow(html, seat);
+        const school =
+          seat === 1 ? "Ohio State University" : "Riverside Academy";
+        // On the name's line: after the name, before the school.
+        expect(row.indexOf(end)).toBeGreaterThan(row.indexOf(`>${name}<`));
+        expect(row.indexOf(end)).toBeLessThan(row.indexOf(`>${school}<`));
+        expect(row).not.toContain(other);
+      }
+      // The answer is changed by going Back, not from here.
+      expect(html).not.toContain("Change on step 3");
+    }
+  });
+
+  test("with no answer there is no end to read back", () => {
+    expect(scoutingCourtEnds(undefined)).toBeNull();
+    expect(text(details(NAMED))).not.toMatch(/(Top|Bottom) of frame/);
+    // An import never asks: an answer left from another source stays unsaid.
+    const imported = details(
+      { ...NAMED, initialTopPlayerIsPlayer1: true },
+      { isProcessingProvider: false },
+    );
+    expect(text(imported)).not.toMatch(/(Top|Bottom) of frame/);
+  });
+
   test("opens as two typed name fields, each offering the directory school search", () => {
     const html = details(form());
     for (const seat of [1, 2] as const) {

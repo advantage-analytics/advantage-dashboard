@@ -139,3 +139,18 @@ export function scoutingNamePlaceholders(
     ? [`${one}, top of frame`, `${two}, bottom of frame`]
     : [`${one}, bottom of frame`, `${two}, top of frame`];
 }
+
+/**
+ * Which end each seat was answered for, in seat order: the details step's
+ * read-back beside a name once it is typed, where the placeholder that said
+ * it is gone. A name typed into the wrong field then shows the wrong end.
+ * Null with no answer: there is nothing to read back.
+ */
+export function scoutingCourtEnds(
+  initialTopPlayerIsPlayer1: boolean | undefined,
+): readonly [string, string] | null {
+  if (initialTopPlayerIsPlayer1 === undefined) return null;
+  return initialTopPlayerIsPlayer1
+    ? ["Top of frame", "Bottom of frame"]
+    : ["Bottom of frame", "Top of frame"];
+}

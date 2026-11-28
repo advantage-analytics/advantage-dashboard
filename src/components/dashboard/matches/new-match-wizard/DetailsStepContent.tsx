@@ -1876,6 +1876,7 @@ function DetailsStepContentImpl({
               formData={formData}
               onInputChange={onInputChange}
               programName={scouting.programName}
+              asksCourtEnd={isProcessingProvider}
               flagged={flagged}
             />
           )

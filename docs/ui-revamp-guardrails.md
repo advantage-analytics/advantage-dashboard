@@ -1307,11 +1307,13 @@ ends with the typed names, or "Player 1" / "Player 2" before names exist, with
 a hint that Player 1 is the first player named on the next step. Renaming a
 seat that was named when answered, or changing the subject kind, clears the
 answer. A scouting SwingVision import has no trim step, so seat one must be the
-export's player 1. Three items stay open until confirmed: the name-only seat
-when the opponent program manages its own roster, scouting not counting toward
-setup progress, and an answer given while unnamed whose names are then typed
-into the opposite fields, which nothing can detect without a read-back line on
-the details step (the author's layout call).
+export's player 1. An answer given while unnamed, whose names are then
+typed into the opposite fields, cannot be detected; the details step reads it
+back instead, as a "Top of frame" / "Bottom of frame" pill after each settled
+name (`scoutingCourtEnds`), so never drop that pill or derive it from anything
+but `initialTopPlayerIsPlayer1`. Scouting does not count toward setup progress
+(confirmed 2026-11-28). One item stays open: the name-only seat when the
+opponent program manages its own roster.
 
 ---
 
