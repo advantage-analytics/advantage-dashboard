@@ -3,6 +3,7 @@ import { isPostHogConfigured } from "@/lib/posthog-client";
 import type { VideoRejectionReason } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
+import type { StepViewedProps } from "@/app/onboarding/steps";
 import type { LoginDestination } from "@/lib/auth/next-area";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
 import type { AuthErrorField } from "@/lib/auth/error-messages";
@@ -157,19 +158,11 @@ export interface AnalyticsEvents {
   // visit ends is where the person stopped. `step` is the `Step` id from
   // `src/app/onboarding/steps.ts` (4 is the guardian step), `step_number` and
   // `step_count` its position on the persona's path (`stepViewedProps`).
-  onboarding_step_viewed: {
-    step: number;
-    step_number: number | null;
-    step_count: number | null;
-    persona: "play" | "junior" | "coach" | null;
-  };
+  onboarding_step_viewed: StepViewedProps;
   // A finishing action that answered with an error line instead of
   // redirecting. Never the error text or any answer; the age gate's refusal
   // is not sent at all (`isAgeRefusal`), since it would mark a minor.
-  onboarding_submit_failed: {
-    step: number;
-    persona: "play" | "junior" | "coach" | null;
-  };
+  onboarding_submit_failed: Pick<StepViewedProps, "step" | "persona">;
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
   // request reaches them), `unclaimed` one with nobody yet (it waits for the

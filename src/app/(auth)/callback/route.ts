@@ -24,11 +24,11 @@ import { loginDestination } from "@/lib/auth/next-area";
  *
  * A successful exchange captures `login_completed { method: "google" }`
  * server-side, keyed on the user id, with where it is headed as an area
- * only (`loginDestination`) — never the path, which can carry a token. The method is fixed rather than read
- * from `user.app_metadata.provider`, which names the provider the account
- * was FIRST created with (an email account that later signs in with Google
- * still says "email"): the Google button is the only flow whose `redirectTo`
- * is this route — email confirmations land on `/confirm` and password
+ * only (`loginDestination`) — never the path, which can carry a token. The
+ * method is fixed rather than read from `user.app_metadata.provider`, which
+ * names the provider the account was FIRST created with (an email account
+ * that later signs in with Google still says "email"): the Google button is
+ * the only flow whose `redirectTo` is this route — email confirmations land on `/confirm` and password
  * recovery on `/update-password`.
  */
 export async function GET(request: NextRequest) {

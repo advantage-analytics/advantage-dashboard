@@ -89,6 +89,7 @@ function loadForm(
       window,
       document: { cookie: "" },
       sessionStorage: { getItem: () => null, setItem: () => {} },
+      URL,
       URLSearchParams,
     },
   });
@@ -133,7 +134,12 @@ test("an answer with no URL is a login_failed, and the form says so", async () =
     { event: "login_started", properties: { method: "google" } },
     {
       event: "login_failed",
-      properties: { method: "google", reason: "no_redirect_url" },
+      properties: {
+        method: "google",
+        reason: "no_redirect_url",
+        next_area: "dashboard",
+        has_next: false,
+      },
     },
   ]);
   expect(window.location.href).toBe("https://app.example/login");
@@ -151,7 +157,12 @@ test("a thrown sign-in is a login_failed too, not an unhandled rejection", async
     { event: "login_started", properties: { method: "google" } },
     {
       event: "login_failed",
-      properties: { method: "google", reason: "network" },
+      properties: {
+        method: "google",
+        reason: "network",
+        next_area: "dashboard",
+        has_next: false,
+      },
     },
   ]);
 });
@@ -163,7 +174,12 @@ test("a Supabase error still reads its reason from the error", async () => {
   }));
   expect(captures[1]).toEqual({
     event: "login_failed",
-    properties: { method: "google", reason: "rate_limited" },
+    properties: {
+      method: "google",
+      reason: "rate_limited",
+      next_area: "dashboard",
+      has_next: false,
+    },
   });
 });
 
