@@ -46,6 +46,8 @@ import {
   ASK_PLAN_ERRORS_RULE,
   ASK_PRACTICE_FILTER,
   ASK_PRACTICE_RULE,
+  ASK_RECORD_FILTER,
+  ASK_TEAM_SCOUTING_RULE,
   ASK_NO_ADVICE_SENTENCE,
   ASK_PLAN_EXAMPLE_BASELINE,
   ASK_PLAN_EXAMPLE_COMPARE,
@@ -89,6 +91,7 @@ import { ASK_COACH_SENTENCE } from "@/lib/services/ask/coach";
 import {
   askSchemaFocus,
   MAX_ASK_FOCUS_COLUMNS,
+  renderAskSchemaFocus,
 } from "@/lib/services/ask/focus";
 import {
   ASK_COMPARED_PREFIXES,
@@ -198,7 +201,7 @@ function migrationColumnComments(): Map<string, string> {
 }
 
 test.describe("ASK_SCHEMA", () => {
-  test("describes exactly the five ask views, in the guard's order", () => {
+  test("describes exactly the six ask views, in the guard's order", () => {
     expect(ASK_SCHEMA.map((view) => view.view)).toEqual([...ASK_VIEWS]);
     for (const view of ASK_SCHEMA) {
       const names = view.columns.map((column) => column.name);
@@ -216,18 +219,13 @@ test.describe("ASK_SCHEMA", () => {
         fromSchema.set(`${view.view}.${column.name}`, column.meaning);
       }
     }
-    // ask.scouting_stats is commented by its migration and described in
-    // schema.ts, but is not one of ASK_VIEWS yet: held to the same rule.
-    for (const column of ASK_SCOUTING_STATS_SCHEMA.columns) {
-      fromSchema.set(
-        `${ASK_SCOUTING_STATS_SCHEMA.view}.${column.name}`,
-        column.meaning,
-      );
-    }
+    // ask.scouting_stats is the sixth view, last in ASK_SCHEMA as in
+    // ASK_VIEWS, and the only one a personal planner is not shown.
     expect(ASK_SCOUTING_STATS_SCHEMA.columns).toHaveLength(89);
-    expect(ASK_VIEWS as readonly string[]).not.toContain(
-      ASK_SCOUTING_STATS_SCHEMA.view,
-    );
+    expect(ASK_SCHEMA[ASK_SCHEMA.length - 1]).toBe(ASK_SCOUTING_STATS_SCHEMA);
+    expect(
+      ASK_SCHEMA.filter((view) => view.teamOnly).map((view) => view.view),
+    ).toEqual(["scouting_stats"]);
     const fromMigrations = migrationColumnComments();
     expect(fromMigrations.size).toBeGreaterThan(100);
     // A hidden column is commented in the database but never described.
@@ -280,12 +278,13 @@ test.describe("buildPlanPrompt", () => {
         "",
       );
     }
+    // `teamOnly` views and columns are the team planner's; see the team
+    // describe. `mcpOnly` columns are describe_views' alone.
+    const personalViews = ASK_SCHEMA.filter((view) => !view.teamOnly);
     expect(listed).toEqual(
-      ASK_SCHEMA.map((view) => ({
+      personalViews.map((view) => ({
         view: view.view,
         columns: view.columns
-          // `teamOnly` columns are the team planner's; see the team describe.
-          // `mcpOnly` ones are describe_views' alone; see the MCP describe.
           .filter(
             (column) => !column.hidden && !column.teamOnly && !column.mcpOnly,
           )
@@ -293,17 +292,26 @@ test.describe("buildPlanPrompt", () => {
       })),
     );
 
-    // Nothing else in the prompt names an ask view that does not exist.
+    // Nothing else in the prompt names an ask view it does not list: not
+    // one that does not exist, and not the program's scouting view.
     const mentioned = new Set(
       [...prompt.matchAll(/\bask\.([a-z_]+)\b/g)].map((match) => match[1]),
     );
-    expect([...mentioned].sort()).toEqual([...ASK_VIEWS].sort());
+    expect([...mentioned].sort()).toEqual(
+      personalViews.map((view) => view.view).sort(),
+    );
+    expect(prompt).not.toContain("scouting_stats");
   });
 
   test("hides the three composite ratings from the planner, and nothing else", () => {
-    const hidden = ASK_SCHEMA.flatMap((view) =>
-      view.columns.filter((column) => column.hidden).map((c) => c.name),
-    );
+    // ask.scouting_stats repeats match_stats's columns, hidden ones included.
+    const hidden = [
+      ...new Set(
+        ASK_SCHEMA.flatMap((view) =>
+          view.columns.filter((column) => column.hidden).map((c) => c.name),
+        ),
+      ),
+    ];
     expect(hidden.sort()).toEqual([
       "return_rating",
       "serve_rating",
@@ -2463,6 +2471,46 @@ test.describe("the plan prompts — practice never counts toward a record", () =
     );
   });
 
+  test("the same rule says scouting never counts either, in words both prompts can print", () => {
+    // The pinned sentence: practice and scouting, left out of a record, a
+    // win–loss count, a head-to-head and a season statistic.
+    expect(ASK_PRACTICE_RULE).toMatch(/^- PRACTICE AND SCOUTING NEVER COUNT\./);
+    expect(ASK_PRACTICE_RULE).toContain(
+      "A row whose scouting is true is scouting film: two outside players filmed by a program's staff, nobody's own match, so its i_won is always null.",
+    );
+    expect(ASK_PRACTICE_RULE).toContain(
+      "Leave those rows out of every record, win–loss count, head-to-head, streak or run of results, and out of every statistic over a season",
+    );
+    expect(ASK_PRACTICE_RULE).toContain(
+      "Keep scouting rows only when the question asks about scouting film or a player in it (scope_sql filters scouting), and never count them into a record even then.",
+    );
+    // countsTowardRecord(): both halves in the one filter scope_sql adds.
+    expect(ASK_RECORD_FILTER).toBe(`${ASK_PRACTICE_FILTER} and not scouting`);
+    expect(ASK_PRACTICE_RULE).toContain(`scope_sql adds ${ASK_RECORD_FILTER},`);
+    // The personal prompt prints it too, and has no player_name column and
+    // no scouting view to point at.
+    expect(ASK_PRACTICE_RULE).not.toContain("player_name");
+    expect(ASK_PRACTICE_RULE).not.toContain("scouting_stats");
+  });
+
+  test("the team prompt alone says where scouting film is read, once, in the fixed prefix", () => {
+    const team = buildPlanPrompt({ ...PLAN_INPUT, scope: TEAM_SCOPE });
+    expect(team.split(ASK_TEAM_SCOUTING_RULE)).toHaveLength(2);
+    const at = team.indexOf(ASK_TEAM_SCOUTING_RULE);
+    expect(at).toBeGreaterThan(team.indexOf(ASK_PRACTICE_RULE));
+    expect(at).toBeLessThan(askPromptStaticPrefixLength(team));
+    expect(ASK_TEAM_SCOUTING_RULE).toContain(
+      "The scouted players' statistics are in ask.scouting_stats, one row per scouted player per match, keyed by player_name with no side.",
+    );
+    expect(ASK_TEAM_SCOUTING_RULE).toContain(
+      "ask.match_stats, ask.points, ask.shots and ask.point_plays hold no scouting rows.",
+    );
+    expect(team).toContain(
+      "Read only ask.matches, ask.match_stats, ask.points, ask.shots, ask.point_plays and ask.scouting_stats,",
+    );
+    expect(buildPlanPrompt(PLAN_INPUT)).not.toContain(ASK_TEAM_SCOUTING_RULE);
+  });
+
   test("the filter and its opposite pass the guard, and the record example leaves practice out", () => {
     const sql =
       "select sum(case when m.i_won then 1 else 0 end) as wins, sum(case when m.i_won = false then 1 else 0 end) as losses from ask.matches m where m.match_id in (select match_id from scope)";
@@ -2470,11 +2518,20 @@ test.describe("the plan prompts — practice never counts toward a record", () =
       `select match_id from ask.matches where ${ASK_PRACTICE_FILTER}`,
       `select match_id from ask.matches where opponent_name ilike '%ortiz%' and ${ASK_PRACTICE_FILTER}`,
       "select match_id from ask.matches where lower(trim(match_type)) = 'practice'",
+      `select match_id from ask.matches where ${ASK_RECORD_FILTER}`,
+      "select match_id from ask.matches where scouting",
     ]) {
       expect(checkAskSql({ scopeSql, sql }), scopeSql).toEqual({ ok: true });
     }
+    // The team rule's scouting read passes too.
+    expect(
+      checkAskSql({
+        scopeSql: "select match_id from ask.matches where scouting",
+        sql: "select s.player_name, sum(s.aces) as aces from ask.scouting_stats s join scope on scope.match_id = s.match_id where s.player_name ilike '%orti%' group by s.player_name",
+      }),
+    ).toEqual({ ok: true });
     expect(ASK_TEAM_PLAN_EXAMPLE_BREAKDOWN.scope_sql).toBe(
-      `select match_id from ask.matches where ${ASK_PRACTICE_FILTER}`,
+      `select match_id from ask.matches where ${ASK_RECORD_FILTER}`,
     );
   });
 
@@ -2613,6 +2670,25 @@ test.describe("the plan prompts — the schema shortlist (roadmap 1.7)", () => {
     expect(
       personal("x", { exampleReplies: ['{"sql": "select 1 from ask.shots"}'] }),
     ).toEqual(["shots"]);
+    // Scouting film is a program's: shortlisted for a team, never offered to
+    // a personal planner, which is not shown the view at all.
+    expect(
+      askSchemaFocus({
+        question: "How does Ortiz serve in our scouting film?",
+        team: true,
+      }).views,
+    ).toContain("scouting_stats");
+    const personalFocus = askSchemaFocus({
+      question: "How does Ortiz serve in our scouting film?",
+      team: false,
+    });
+    expect(personalFocus.views).not.toContain("scouting_stats");
+    expect(renderAskSchemaFocus(personalFocus)).not.toContain("scouting_stats");
+    expect(
+      renderAskSchemaFocus(askSchemaFocus({ question: "Hello", team: true }), {
+        team: true,
+      }),
+    ).toContain("ask.scouting_stats (two rows per scouting match");
   });
 
   test("askSchemaFocus: a view's key columns come first, the question's words pick the rest within the cap, hidden columns never; player_name for a team only", () => {

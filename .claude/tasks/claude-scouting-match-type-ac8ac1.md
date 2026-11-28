@@ -177,7 +177,7 @@ ready).
 
 ## T13 · C3b · Teach Ask and MCP that scouting never counts
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T6, T12
 - **files:** `src/lib/services/ask/prompts.ts`, `src/lib/services/mcp/describe.ts`, `src/lib/services/mcp/server.ts`, `src/lib/services/mcp/user-reads.ts` (guess), `tests/ask-prompt.spec.ts`, `tests/ask-views-parity.spec.ts`, `tests/mcp-route.spec.ts` (guess)

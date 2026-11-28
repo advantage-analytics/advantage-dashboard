@@ -207,3 +207,15 @@ is the runner's. Newest entries at the bottom.
 - **follow-ups:**
   - The PR description must say "scouting does not count toward setup progress" is built as proposed but not yet confirmed by the author.
   - The home feed's analyzing/analyzed/matchCount still include scouting rows (not in this task's scope).
+
+- **gate:** PASS (lint, typecheck, full npm test); completion review VERDICT: pass
+- **changed:**
+  - `prompts.ts`: `ASK_PRACTICE_RULE` now reads "PRACTICE AND SCOUTING NEVER COUNT" and uses `ASK_RECORD_FILTER` (adds `and not scouting`); new team-only `ASK_TEAM_SCOUTING_RULE`.
+  - `mcp/server.ts`: `INSTRUCTIONS` now says "six ask views"; `opponent_scouting` gains a `scouting` block; `list_matches`/`get_match` carry `scouting`; `get_match` returns `stats.players` for scouting.
+  - `describe.ts`: documents the view (team only) and the column.
+  - `schema.ts`, `sql-guard.ts`, `focus.ts`: `scouting_stats` moves into `ASK_VIEWS`, team-only. New guard rule: a query reading `scouting_stats` must mention `player_name`.
+  - Specs: `ask-prompt`, `ask-sql-guard`, `mcp-route`.
+  - `database.ts` and `mcp-auth.spec.ts` untouched.
+- **follow-ups:**
+  - **Deploy order:** the code reads `ask.matches.scouting` and `ask.scouting_stats`, so T12's migration must be applied before this ships, or every record query fails.
+  - The new player_name refusal in sql-guard needs the whole-branch review to look at it.

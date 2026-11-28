@@ -1,7 +1,7 @@
 import type { ASK_VIEWS } from "@/lib/services/ask/sql-guard";
 
 /**
- * The five `ask` views as the plan prompt describes them to the model: every
+ * The six `ask` views as the plan prompt describes them to the model: every
  * column, its type, and one line on what it means (design "Database" and
  * "Route → Plan step", plan step 6).
  *
@@ -22,8 +22,9 @@ import type { ASK_VIEWS } from "@/lib/services/ask/sql-guard";
  * contact/landing columns, `ask.matches.has_coords`,
  * `20261027032924_ask_shot_positions.sql`) followed on 2026-10-27, and
  * `ask.matches.scouting` with `20261126090000_ask_scouting_views.sql`. That
- * migration also creates a sixth view, `ask.scouting_stats`, described in
- * `ASK_SCOUTING_STATS_SCHEMA` below and not yet in this list.
+ * migration also creates the sixth view, `ask.scouting_stats`
+ * (`ASK_SCOUTING_STATS_SCHEMA`, last in this list): the one view with no
+ * me/opponent side, and the only `teamOnly` view.
  *
  * Pure data: imports a type only.
  */
@@ -216,6 +217,15 @@ export interface AskViewSchema {
    * the program and "me" is the program's own player in each.
    */
   teamMeaning: string;
+  /**
+   * True for a view only the TEAM planner is shown. `ask.scouting_stats`
+   * holds scouting film, which only a program's staff can upload: a personal
+   * workspace never has a row of it (the upload refuses personal scouting),
+   * so listing it there is 89 columns of nothing a small model would still
+   * try to read. The guard lets either scope read it; `renderAskSchemaBlock()`
+   * prints it for a team prompt only.
+   */
+  teamOnly?: true;
   columns: readonly AskColumn[];
 }
 
@@ -229,7 +239,8 @@ export const ASK_HIDDEN_COLUMNS: ReadonlySet<string> = new Set([
   "shots.speed_mph",
 ]);
 
-export const ASK_SCHEMA: readonly AskViewSchema[] = [
+/** The five views turned to "me", in the guard's order. */
+const ASK_SIDED_SCHEMA: readonly AskViewSchema[] = [
   {
     view: "matches",
     meaning:
@@ -1302,7 +1313,7 @@ export const ASK_SCHEMA: readonly AskViewSchema[] = [
 
 /** A stat column of `ask.match_stats`: everything but the match and the side. */
 const MATCH_STAT_COLUMNS: readonly AskColumn[] = (
-  ASK_SCHEMA.find((view) => view.view === "match_stats")?.columns ?? []
+  ASK_SIDED_SCHEMA.find((view) => view.view === "match_stats")?.columns ?? []
 ).filter((column) => column.name !== "match_id" && column.name !== "side");
 
 /**
@@ -1310,20 +1321,17 @@ const MATCH_STAT_COLUMNS: readonly AskColumn[] = (
  * statistics of scouting matches, one row per scouted player, keyed by name
  * because neither player is the viewer and there is no me/opponent side.
  *
- * Apart from `ASK_SCHEMA` on purpose. That list is `ASK_VIEWS`, view for
- * view: what the guard lets a query read and what both planners and
- * `describe_views` print. Until the view joins `ASK_VIEWS`, no prompt names
- * it and no query may read it; this is the copy that step will move into
- * `ASK_SCHEMA`. `tests/ask-prompt.spec.ts` already holds it to the
- * migration's comments, name for name and meaning for meaning.
+ * Last in `ASK_SCHEMA`, as it is last in `ASK_VIEWS`, and `teamOnly`: the
+ * team planner and a program's `describe_views` print it, a personal scope
+ * never has a scouting row to read. `tests/ask-prompt.spec.ts` holds it to
+ * the migration's comments, name for name and meaning for meaning.
  *
  * The 84 stat columns are `ask.match_stats`'s own entries, so each meaning
  * (and each `hidden` rating) is that view's: "this side" is the row's player.
  */
-export const ASK_SCOUTING_STATS_SCHEMA: Omit<AskViewSchema, "view"> & {
-  view: "scouting_stats";
-} = {
+export const ASK_SCOUTING_STATS_SCHEMA: AskViewSchema = {
   view: "scouting_stats",
+  teamOnly: true,
   meaning:
     "Statistics of scouting matches (ask.matches.scouting), one row per scouted player per match: two rows for a match with statistics. Neither player is the viewer, so there is no me/opponent side; each row is keyed by player_name. Counters are whole-match totals; _pct columns are percentages 0–100, null when the denominator is zero. Never part of a record or of the viewer's own statistics.",
   teamMeaning:
@@ -1362,3 +1370,9 @@ export const ASK_SCOUTING_STATS_SCHEMA: Omit<AskViewSchema, "view"> & {
     ...MATCH_STAT_COLUMNS,
   ],
 };
+
+/** Every `ask` view, in the guard's order (`ASK_VIEWS`). */
+export const ASK_SCHEMA: readonly AskViewSchema[] = [
+  ...ASK_SIDED_SCHEMA,
+  ASK_SCOUTING_STATS_SCHEMA,
+];

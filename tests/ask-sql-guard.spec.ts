@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  ASK_PLAYER_NAME_REQUIRED_REASON,
   ASK_SIDE_REQUIRED_REASON,
   ASK_SQL_FUNCTION_ALLOWLIST,
   ASK_VIEWS,
@@ -134,6 +135,41 @@ test.describe("checkAskSql — side on ask.match_stats", () => {
         "select match_id from ask.match_stats where aces > 5",
       ),
     ).toEqual({ ok: true });
+  });
+});
+
+test.describe("checkAskSql — player_name on ask.scouting_stats", () => {
+  test("ask.scouting_stats is readable, and has no side: a sum over it must name player_name instead", () => {
+    const result = check(
+      `select sum(s.aces) as aces
+       from ask.scouting_stats s join scope on scope.match_id = s.match_id`,
+    );
+    expectRefused(
+      result,
+      /reads ask\.scouting_stats but never mentions player_name/,
+    );
+    if (!result.ok) {
+      expect(result.reason).toBe(ASK_PLAYER_NAME_REQUIRED_REASON);
+      // Never the side rule: the view has no side to name.
+      expect(result.reason).not.toBe(ASK_SIDE_REQUIRED_REASON);
+    }
+    for (const sql of [
+      `select s.player_name, sum(s.aces) as aces from ask.scouting_stats s join scope on scope.match_id = s.match_id group by s.player_name`,
+      `select sum(aces) as aces from scouting_stats where player_name ilike '%orti%' and match_id in (select match_id from scope)`,
+    ]) {
+      expect(
+        check(sql, "select match_id from ask.matches where scouting"),
+        sql,
+      ).toEqual({
+        ok: true,
+      });
+    }
+    expectRefused(
+      check(
+        "with scouting_stats as (select 1 as match_id) select * from scouting_stats join scope on true",
+      ),
+      /A CTE may not be named "scouting_stats"/,
+    );
   });
 });
 
@@ -312,13 +348,14 @@ test.describe("checkAskSql — refuses", () => {
 });
 
 test.describe("checkAskSql — allowlists", () => {
-  test("the relation allowlist is the five ask views", () => {
+  test("the relation allowlist is the six ask views", () => {
     expect([...ASK_VIEWS]).toEqual([
       "matches",
       "match_stats",
       "points",
       "shots",
       "point_plays",
+      "scouting_stats",
     ]);
   });
 
@@ -338,11 +375,11 @@ test.describe("checkAskSql — allowlists", () => {
     ).toEqual({ ok: true });
     expectRefused(
       check("select * from ask.point_facts, scope"),
-      /"ask\.point_facts" is not one of the ask views \(matches, match_stats, points, shots, point_plays\)/,
+      /"ask\.point_facts" is not one of the ask views \(matches, match_stats, points, shots, point_plays, scouting_stats\)/,
     );
     expectRefused(
       check("select * from public.ask_point_facts, scope"),
-      /is not an ask view; only ask\.matches, ask\.match_stats, ask\.points, ask\.shots and ask\.point_plays may be read/,
+      /is not an ask view; only ask\.matches, ask\.match_stats, ask\.points, ask\.shots, ask\.point_plays and ask\.scouting_stats may be read/,
     );
     expectRefused(
       check(

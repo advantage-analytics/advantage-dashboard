@@ -10,7 +10,7 @@ import { parse } from "pgsql-ast-parser";
  * the database's own guards were all there was. They are server-only now
  * (20261013055928), which makes this check the one thing that decides WHICH
  * functions a query may call: the database still limits what can be read (a
- * pinned viewer, a role with `SELECT` on five views, a read-only
+ * pinned viewer, a role with `SELECT` on six views, a read-only
  * transaction), but it cannot stop a call to set_config, an advisory lock or
  * pg_notify, and this can. `runQuery()` in `ask.ts` runs it on every string
  * before it reaches the database. Every decision below falls on the side of
@@ -28,7 +28,8 @@ export type AskSqlCheck = { ok: true } | { ok: false; reason: string };
 
 /**
  * The `ask` views (design "Database"; `point_plays` since migration
- * 20261015090038), the only relations `scope_sql` may read.
+ * 20261015090038, `scouting_stats` since 20261126090000), the only relations
+ * `scope_sql` may read.
  */
 export const ASK_VIEWS = [
   "matches",
@@ -36,6 +37,7 @@ export const ASK_VIEWS = [
   "points",
   "shots",
   "point_plays",
+  "scouting_stats",
 ] as const;
 
 /** "ask.matches, ask.match_stats, … and ask.point_plays", for a refusal. */
@@ -238,6 +240,10 @@ interface WalkState {
   matchStatsReferenced: boolean;
   /** Whether a column named `side` was referenced anywhere in the statement. */
   sideReferenced: boolean;
+  /** Whether `ask.scouting_stats` was read anywhere in the statement. */
+  scoutingStatsReferenced: boolean;
+  /** Whether a column named `player_name` was referenced anywhere in the statement. */
+  playerNameReferenced: boolean;
   /** Whether `ask.shots` was read anywhere in the statement. */
   shotsReferenced: boolean;
   /** Whether a whole-row star appears: a bare `*` as a select-list column,
@@ -289,6 +295,18 @@ const SIDE_COLUMN = "side";
  */
 export const ASK_SIDE_REQUIRED_REASON =
   "sql reads ask.match_stats but never mentions side. That view has two rows per match (side = 'me' and side = 'opponent'); filter side = 'me', side = 'opponent', or sum with case when side = 'me' then … end.";
+
+/**
+ * `ask.scouting_stats` has two rows per scouting match too, but no `side`:
+ * neither scouted player is "me", and each row is keyed by `player_name`.
+ * The same rule as {@link ASK_SIDE_REQUIRED_REASON}, on that column: a sum
+ * that never names it adds one scouted player's figures to the other's.
+ * Exported so the team plan prompt can quote it.
+ */
+const SCOUTING_STATS_VIEW = "scouting_stats";
+const PLAYER_NAME_COLUMN = "player_name";
+export const ASK_PLAYER_NAME_REQUIRED_REASON =
+  "sql reads ask.scouting_stats but never mentions player_name. That view has one row per scouted player per match and no side; filter or group by player_name.";
 
 /**
  * Every CTE alias the statement defines, anywhere in its tree, collected
@@ -349,6 +367,7 @@ function checkRelation(name: Node, state: WalkState): void {
   }
   if ((ASK_VIEWS as readonly string[]).includes(relation)) {
     if (relation === TWO_SIDED_VIEW) state.matchStatsReferenced = true;
+    if (relation === SCOUTING_STATS_VIEW) state.scoutingStatsReferenced = true;
     if (relation === SHOTS_VIEW) {
       state.shotsReferenced = true;
       state.shotsNames.add(str(name.alias)?.toLowerCase() ?? SHOTS_VIEW);
@@ -485,6 +504,7 @@ function walk(value: unknown, state: WalkState): void {
         const column = str(value.name)?.toLowerCase();
         if (column !== undefined && !table) state.bareRefs.add(column);
         if (column === SIDE_COLUMN) state.sideReferenced = true;
+        if (column === PLAYER_NAME_COLUMN) state.playerNameReferenced = true;
         if (column === SPEED_COLUMN) refuse(ASK_SPEED_HIDDEN_REASON);
         // `sh.*` outside the select list (`array_agg(sh.*)`, `group by sh.*`,
         // `sh.* is null`) is the whole row as a value, speed and all.
@@ -532,6 +552,8 @@ function checkOne(text: string, mode: WalkState["mode"]): WalkState {
     scopeReferenced: false,
     matchStatsReferenced: false,
     sideReferenced: false,
+    scoutingStatsReferenced: false,
+    playerNameReferenced: false,
     shotsReferenced: false,
     starReferenced: false,
     shotsNames: new Set(),
@@ -541,6 +563,13 @@ function checkOne(text: string, mode: WalkState["mode"]): WalkState {
   walk(statement, state);
   if (mode === "sql" && state.matchStatsReferenced && !state.sideReferenced) {
     refuse(ASK_SIDE_REQUIRED_REASON);
+  }
+  if (
+    mode === "sql" &&
+    state.scoutingStatsReferenced &&
+    !state.playerNameReferenced
+  ) {
+    refuse(ASK_PLAYER_NAME_REQUIRED_REASON);
   }
   if (state.shotsReferenced && state.starReferenced) {
     refuse(ASK_SHOTS_STAR_REASON);
@@ -559,7 +588,7 @@ function checkOne(text: string, mode: WalkState["mode"]): WalkState {
  *
  * - each string is exactly one `SELECT` (CTEs and unions allowed; nothing
  *   data-modifying anywhere, including inside a CTE);
- * - every relation is one of the five `ask` views, a CTE the query itself
+ * - every relation is one of the six `ask` views, a CTE the query itself
  *   defines, or — in `sql` only — `scope`;
  * - `sql` reads `scope`, so the answer is computed over the matches the
  *   scope step chose;
@@ -568,6 +597,8 @@ function checkOne(text: string, mode: WalkState["mode"]): WalkState {
  *   ({@link ASK_SIDE_REQUIRED_REASON}); a mention is all that is checked —
  *   the view's two rows make a query without one wrong by construction, and
  *   one with it is the planner's to get right;
+ * - `sql` that reads `ask.scouting_stats`, which has no `side`, mentions
+ *   `player_name` the same way ({@link ASK_PLAYER_NAME_REQUIRED_REASON});
  * - every function is on {@link ASK_SQL_FUNCTION_ALLOWLIST};
  * - nothing reads `ask.shots.speed_mph`: by name (a column reference or a
  *   `join … using` list), through a `*` over `ask.shots`, as a whole row
