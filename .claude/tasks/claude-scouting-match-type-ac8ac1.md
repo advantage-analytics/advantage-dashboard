@@ -135,7 +135,7 @@ ready).
 
 ## T10 · C1b · Close the scouting leaks in home, team home and wizard lookups
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T9
 - **files:** `src/lib/data/home-feed-server.ts`, `src/lib/data/team-home-server.ts`, `src/lib/wizard/actions.ts`, `src/lib/data/setup-progress-server.ts`, plus `tests/practice-excluded-from-team.spec.ts` or a new `tests/scouting-excluded.spec.ts` (guess)

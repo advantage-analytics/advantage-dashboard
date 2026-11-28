@@ -33,7 +33,7 @@ export interface HomeFeed {
   analyzing: number;
   /** Matches with a finished report, inside the window. */
   analyzed: number;
-  /** Wins and losses over the five newest decided, non-practice matches. */
+  /** Wins and losses over the five newest decided matches that count toward the record. */
   lastFive: { wins: number; losses: number; played: number };
   matchCount: number;
   /**
@@ -190,8 +190,13 @@ export const getHomeFeed = cache(
   },
 );
 
-/** The title's figures over a list of matches, newest first. */
-function summarize(
+/**
+ * The title's figures over a list of matches, newest first. `lastFive` reads
+ * only matches that count toward the record (`countsTowardRecord`): no
+ * practice session, no scouting match. Exported for
+ * `tests/scouting-excluded.spec.ts`.
+ */
+export function summarize(
   matches: DisplayMatch[],
 ): Pick<HomeFeed, "analyzing" | "analyzed" | "lastFive" | "matchCount"> {
   // A level score is neither a win nor a loss, so it is not in the record.

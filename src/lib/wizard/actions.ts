@@ -374,6 +374,10 @@ export async function opponentsPlayed(
       // (`program_id` too), and PostgREST refuses an ambiguous one.
       "player2_name, date, opponent_hand, opponent_backhand, opponent_player_id, opponent_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
     )
+    // A scouting match's player two is somebody else's player, not anyone
+    // this workspace has played (`isScoutingMatch`). `not is true` keeps a
+    // row whose flag is null as well as false.
+    .not("scouting", "is", true)
     .order("date", { ascending: false })
     .limit(400);
   const { data } =
@@ -626,6 +630,9 @@ export async function playerStyleFromMatches(input: {
     // saved without an answer would otherwise hide every older one that had
     // it. Same filter Edit match's suggestion uses.
     .or("player_hand.not.is.null,player_backhand.not.is.null")
+    // Never a scouting match: its player one is an opponent, so the style it
+    // recorded is theirs, not this player's (`isScoutingMatch`).
+    .not("scouting", "is", true)
     .order("date", { ascending: false })
     .limit(1);
   // Scoped like opponentsPlayed above: this workspace's matches, never a

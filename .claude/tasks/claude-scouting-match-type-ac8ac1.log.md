@@ -192,3 +192,18 @@ is the runner's. Newest entries at the bottom.
   - `MatchKindRow.match_type` is now optional.
   - The 3 practice-exclusion specs gained scouting fixtures.
 - **follow-ups:** the `teamMatchRow` comment "A practice session is listed, never marked" now also applies to scouting.
+
+- **gate:**
+  - lint and typecheck PASS.
+  - First test run was killed by an outside SIGTERM partway through, with no failures before the kill.
+  - Re-run: 11104 passed, 1 failed. The failure was `viz-approach-filters-browser.spec.ts`, whose beforeAll harness start hit the 30s timeout; the machine was loaded (47 min run). It's unrelated to the diff, and re-run alone it passed 18/18. Treated as a flake.
+  - Completion review VERDICT: pass.
+- **changed:**
+  - `team-home-server.ts`: `teamSeasonCounts` (pure; drops scouting before analysed / new-results / matchCount / first report).
+  - `wizard/actions.ts`: `opponentsPlayed` and `playerStyleFromMatches` filter `.not("scouting","is",true)` in the query.
+  - `setup-progress-server.ts`: `anySentMatch` skips scouting.
+  - `home-feed-server.ts`: exports `summarize`.
+  - New `tests/scouting-excluded.spec.ts` (6 tests).
+- **follow-ups:**
+  - The PR description must say "scouting does not count toward setup progress" is built as proposed but not yet confirmed by the author.
+  - The home feed's analyzing/analyzed/matchCount still include scouting rows (not in this task's scope).
