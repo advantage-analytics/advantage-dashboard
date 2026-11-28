@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import type Stripe from "stripe";
 
 import { plansOnSale } from "@/lib/billing/plans";
@@ -9,19 +10,25 @@ import {
 } from "@/lib/services/billing/checkout";
 import { openPortal } from "@/lib/services/billing/portal";
 import {
+  APP_LOOKUP_KEYS,
+  LOOKUP_CACHE_MS,
+  LOOKUP_MISS_CACHE_MS,
   extraHourPriceId,
   firstMonthCouponId,
-  planForPriceId,
+  planForLookupKey,
+  planForPrice,
+  planLookupKey,
   portalConfigurationId,
   priceIdFor,
 } from "@/lib/stripe/prices";
 import {
+  TEST_COUPON,
+  TEST_PORTAL_CONFIGURATION,
   TEST_PRICES,
   fakeAdmin,
   fakeStripe,
   fakeSubscription,
   fakeUser,
-  setTestPrices,
   withEnv,
 } from "./fixtures/fake-billing";
 
@@ -33,10 +40,10 @@ import {
  * who has never had a subscription or a paid invoice, decided from Stripe and
  * our own row and never from the request. Yearly never gets it. Someone
  * already subscribed is sent to upgrade. Hours are 1–50 whole hours and need
- * no plan. An unset price refuses that one checkout with its own code.
+ * no plan. A price the account lacks (by lookup key) refuses that one
+ * checkout with its own code.
  */
 
-setTestPrices();
 const realError = console.error;
 test.beforeEach(() => {
   console.error = () => {};
@@ -123,7 +130,7 @@ test.describe("a plan checkout", () => {
         metadata: { user_id: "u1" },
         description: "Advantage Player, monthly",
       },
-      discounts: [{ coupon: "coupon_first_month" }],
+      discounts: [{ coupon: TEST_COUPON }],
     });
 
     // The customer was made for this user and stored with the service role.
@@ -420,51 +427,103 @@ test.describe("refused before anything is created", () => {
     expect(api.calls).toEqual([]);
   });
 
-  test("an unset price refuses that item only, with its own code", async () => {
-    const unset: [unknown, string][] = [
-      [MONTHLY, "STRIPE_PRICE_PLAYER_MONTHLY"],
-      [{ ...MONTHLY, period: "yearly" }, "STRIPE_PRICE_PLAYER_YEARLY"],
-      [{ ...YEARLY, period: "monthly" }, "STRIPE_PRICE_PLAYER_PRO_MONTHLY"],
-      [YEARLY, "STRIPE_PRICE_PLAYER_PRO_YEARLY"],
-      [{ kind: "hours", hours: 1 }, "STRIPE_PRICE_EXTRA_HOUR"],
+  test("a price the account lacks refuses that item only, naming its lookup key", async () => {
+    const items: [unknown, string, string][] = [
+      [MONTHLY, "advantage_player_monthly", "price_player_m"],
+      [
+        { ...MONTHLY, period: "yearly" },
+        "advantage_player_yearly",
+        "price_player_y",
+      ],
+      [
+        { ...YEARLY, period: "monthly" },
+        "advantage_player_pro_monthly",
+        "price_pro_m",
+      ],
+      [YEARLY, "advantage_player_pro_yearly", "price_pro_y"],
+      [{ kind: "hours", hours: 1 }, "advantage_extra_hour", "price_hour"],
     ];
-    for (const [body, name] of unset) {
-      for (const value of [undefined, "", "  ", "prod_not_a_price"]) {
-        await withEnv({ [name]: value }, async () => {
-          const { refusal, api, db } = await checkout(body);
-          expect(refusal, name).toEqual(["price_not_configured", 503, name]);
-          // Not even a customer is created for a checkout that cannot open.
-          expect(api.calls).toEqual([]);
-          expect(db.writes).toEqual([]);
+    for (const [body, key, id] of items) {
+      // Missing, archived, or moved to another key: all "not found".
+      const accounts = [
+        TEST_PRICES.filter((price) => price.id !== id),
+        TEST_PRICES.map((price) =>
+          price.id === id ? { ...price, active: false } : price,
+        ),
+        TEST_PRICES.map((price) =>
+          price.id === id ? { ...price, lookup_key: `${key}_old` } : price,
+        ),
+      ];
+      for (const prices of accounts) {
+        const { refusal, api, db } = await checkout(body, {
+          stripe: { prices },
         });
+        expect(refusal, key).toEqual(["price_not_configured", 503, key]);
+        // Not even a customer is created for a checkout that cannot open.
+        expect(api.names()).toEqual([]);
+        expect(api.lookups().map((entry) => entry.name)).toEqual([
+          "prices.list",
+        ]);
+        expect(db.writes).toEqual([]);
       }
     }
-    // The others still open while one is unset.
-    await withEnv({ STRIPE_PRICE_PLAYER_MONTHLY: undefined }, async () => {
-      expect((await checkout(YEARLY)).result.ok).toBe(true);
-      expect((await checkout({ kind: "hours", hours: 1 })).result.ok).toBe(
-        true,
-      );
-    });
+    // The others still open while one is missing.
+    const prices = TEST_PRICES.filter((price) => price.id !== "price_player_m");
+    expect((await checkout(YEARLY, { stripe: { prices } })).result.ok).toBe(
+      true,
+    );
+    expect(
+      (await checkout({ kind: "hours", hours: 1 }, { stripe: { prices } }))
+        .result.ok,
+    ).toBe(true);
   });
 
-  test("an unset coupon refuses the discounted checkout rather than charge full price", async () => {
-    await withEnv({ STRIPE_COUPON_FIRST_MONTH: undefined }, async () => {
-      const first = await checkout(MONTHLY);
-      expect(first.refusal).toEqual([
-        "price_not_configured",
-        503,
-        "STRIPE_COUPON_FIRST_MONTH",
-      ]);
-      expect(first.api.names()).not.toContain("checkout.sessions.create");
-
-      // Nobody else needs it: yearly, and a customer who has paid before.
-      expect((await checkout(YEARLY)).result.ok).toBe(true);
-      const again = await checkout(MONTHLY, {
-        user: returning({ plan_status: "canceled" }),
-      });
-      expect(again.result.ok).toBe(true);
+  test("Stripe cannot be asked for the price: unavailable, nothing created", async () => {
+    const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
+    const api = fakeStripe({});
+    api.fail["prices.list"] = () => new Error("stripe is down");
+    const result = await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: MONTHLY,
+      now: JANUARY,
     });
+    expect(result.ok ? null : [result.error.code, result.error.detail]).toEqual(
+      ["checkout_unavailable", "price_lookup"],
+    );
+    expect(api.names()).toEqual([]);
+    expect(db.writes).toEqual([]);
+
+    // A failed lookup is not cached: the next checkout asks again and opens.
+    api.fail["prices.list"] = undefined;
+    const again = await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: MONTHLY,
+      now: JANUARY,
+    });
+    expect(again.ok).toBe(true);
+    expect(api.lookups()).toHaveLength(2);
+  });
+
+  test("a coupon the account lacks refuses the discounted checkout rather than charge full price", async () => {
+    const first = await checkout(MONTHLY, { stripe: { coupons: [] } });
+    expect(first.refusal).toEqual(["price_not_configured", 503, TEST_COUPON]);
+    expect(first.result.ok).toBe(false);
+    // Stripe was asked for exactly our fixed id, and refused it.
+    expect(first.session?.discounts).toEqual([{ coupon: TEST_COUPON }]);
+
+    // Nobody else needs it: yearly, and a customer who has paid before.
+    expect(
+      (await checkout(YEARLY, { stripe: { coupons: [] } })).result.ok,
+    ).toBe(true);
+    const again = await checkout(MONTHLY, {
+      user: returning({ plan_status: "canceled" }),
+      stripe: { coupons: [] },
+    });
+    expect(again.result.ok).toBe(true);
   });
 
   test("before January 1 nothing is sold, unless the owner opens the sale", async () => {
@@ -513,7 +572,8 @@ test.describe("refused before anything is created", () => {
     expect(result.ok ? null : [result.error.code, result.error.detail]).toEqual(
       ["checkout_unavailable", "plan_model_missing"],
     );
-    expect(api.calls).toEqual([]);
+    // Only the price was looked up; nothing was created.
+    expect(api.names()).toEqual([]);
   });
 
   test("Stripe is down: unavailable, and nothing half-written", async () => {
@@ -565,9 +625,12 @@ test.describe("the customer", () => {
 });
 
 test.describe("the portal", () => {
-  const portal = async (user: ReturnType<typeof fakeUser>) => {
+  const portal = async (
+    user: ReturnType<typeof fakeUser>,
+    stripe: Seed = {},
+  ) => {
     const db = fakeAdmin({ users: [user] });
-    const api = fakeStripe({});
+    const api = fakeStripe(stripe);
     const result = await openPortal({
       stripe: api.stripe,
       admin: db.admin,
@@ -578,46 +641,76 @@ test.describe("the portal", () => {
   };
 
   test("opens for the user's own customer, on our configuration, and returns to Settings › Plan", async () => {
-    await withEnv({ STRIPE_PORTAL_CONFIGURATION: "bpc_123" }, async () => {
-      const { result, api } = await portal(returning());
-      expect(result).toEqual({
-        ok: true,
-        value: { url: "https://billing.stripe.test/session" },
-      });
-      expect(api.argsOf("billingPortal.sessions.create")).toEqual([
-        {
-          customer: "cus_1",
-          return_url: "https://app.example/dashboard/settings/plan",
-          configuration: "bpc_123",
-        },
-      ]);
+    // Ours is found by its metadata among others the account holds.
+    const { result, api } = await portal(returning(), {
+      portalConfigurations: [
+        { id: "bpc_default", active: true, metadata: {} },
+        { id: "bpc_old", active: false, metadata: { key: "advantage-2027" } },
+        TEST_PORTAL_CONFIGURATION,
+      ],
     });
+    expect(result).toEqual({
+      ok: true,
+      value: { url: "https://billing.stripe.test/session" },
+    });
+    expect(api.argsOf("billingPortal.configurations.list")).toEqual([
+      { active: true, limit: 100 },
+    ]);
+    expect(api.argsOf("billingPortal.sessions.create")).toEqual([
+      {
+        customer: "cus_1",
+        return_url: "https://app.example/dashboard/settings/plan",
+        configuration: "bpc_ours",
+      },
+    ]);
   });
 
-  test("no configuration: refused, never the account's default portal", async () => {
+  test("no configuration of ours: refused, never the account's default portal", async () => {
     // The default configuration may have plan switching on, which would
     // change a plan without `/api/billing/upgrade`.
-    const realError = console.error;
-    console.error = () => {};
-    try {
-      for (const value of [undefined, "", "not_a_configuration"]) {
-        await withEnv({ STRIPE_PORTAL_CONFIGURATION: value }, async () => {
-          const { result, api } = await portal(returning());
-          expect(
-            result.ok
-              ? null
-              : [result.error.code, result.error.status, result.error.detail],
-          ).toEqual([
-            "price_not_configured",
-            503,
-            "STRIPE_PORTAL_CONFIGURATION",
-          ]);
-          expect(api.names()).not.toContain("billingPortal.sessions.create");
-        });
-      }
-    } finally {
-      console.error = realError;
+    for (const portalConfigurations of [
+      [],
+      [{ id: "bpc_default", active: true, metadata: {} }],
+      [{ id: "bpc_other", active: true, metadata: { key: "advantage-2026" } }],
+      [{ ...TEST_PORTAL_CONFIGURATION, active: false }],
+    ]) {
+      const { result, api } = await portal(returning(), {
+        portalConfigurations,
+      });
+      expect(
+        result.ok
+          ? null
+          : [result.error.code, result.error.status, result.error.detail],
+      ).toEqual([
+        "price_not_configured",
+        503,
+        "portal_configuration:advantage-2027",
+      ]);
+      expect(api.names()).not.toContain("billingPortal.sessions.create");
     }
+  });
+
+  test("the configuration is looked up once, then cached", async () => {
+    const api = fakeStripe({});
+    const now = Date.UTC(2027, 0, 15);
+    expect(await portalConfigurationId(api.stripe, now)).toBe("bpc_ours");
+    expect(await portalConfigurationId(api.stripe, now + 60_000)).toBe(
+      "bpc_ours",
+    );
+    expect(api.lookups()).toHaveLength(1);
+    expect(await portalConfigurationId(api.stripe, now + LOOKUP_CACHE_MS)).toBe(
+      "bpc_ours",
+    );
+    expect(api.lookups()).toHaveLength(2);
+
+    // None found is retried soon, so a fresh setup run is picked up.
+    const empty = fakeStripe({ portalConfigurations: [] });
+    expect(await portalConfigurationId(empty.stripe, now)).toBeNull();
+    empty.portalConfigurations.push(TEST_PORTAL_CONFIGURATION);
+    expect(await portalConfigurationId(empty.stripe, now + 1_000)).toBeNull();
+    expect(
+      await portalConfigurationId(empty.stripe, now + LOOKUP_MISS_CACHE_MS),
+    ).toBe("bpc_ours");
   });
 
   test("nothing to manage for someone who never bought anything", async () => {
@@ -629,55 +722,153 @@ test.describe("the portal", () => {
   });
 });
 
-test.describe("price ids come from the environment, both ways", () => {
-  test("plan and period to price, and a price back to its plan", () => {
-    const pairs = [
-      ["player", "monthly", "price_player_m"],
-      ["player", "yearly", "price_player_y"],
-      ["player-pro", "monthly", "price_pro_m"],
-      ["player-pro", "yearly", "price_pro_y"],
-    ] as const;
-    for (const [plan, period, price] of pairs) {
-      expect(priceIdFor(plan, period)).toBe(price);
-      expect(planForPriceId(price)).toEqual({ plan, period });
+test.describe("Stripe objects are found by name, both ways", () => {
+  const PAIRS = [
+    ["player", "monthly", "advantage_player_monthly", "price_player_m"],
+    ["player", "yearly", "advantage_player_yearly", "price_player_y"],
+    ["player-pro", "monthly", "advantage_player_pro_monthly", "price_pro_m"],
+    ["player-pro", "yearly", "advantage_player_pro_yearly", "price_pro_y"],
+  ] as const;
+  const NOW = Date.UTC(2027, 0, 15);
+
+  test("the names: lookup keys, the coupon id", () => {
+    for (const [plan, period, key] of PAIRS) {
+      expect(planLookupKey(plan, period)).toBe(key);
     }
-    expect(extraHourPriceId()).toBe("price_hour");
-    expect(firstMonthCouponId()).toBe("coupon_first_month");
+    expect(APP_LOOKUP_KEYS).toEqual([
+      ...PAIRS.map(([, , key]) => key),
+      "advantage_extra_hour",
+    ]);
+    expect(firstMonthCouponId()).toBe("advantage-first-month-30-2027");
+    expect(firstMonthCouponId()).toBe(TEST_COUPON);
   });
 
-  test("a price that is not a plan maps to nothing", () => {
-    for (const price of [
-      "price_mystery",
-      "price_hour",
-      "",
-      null,
-      undefined,
-      "coupon_first_month",
-    ]) {
-      expect(planForPriceId(price)).toBeNull();
+  test("every price in ONE list call, by lookup key, cached for the next checkout", async () => {
+    const api = fakeStripe({});
+    for (const [plan, period, , id] of PAIRS) {
+      expect(await priceIdFor(api.stripe, plan, period, NOW)).toBe(id);
     }
+    expect(await extraHourPriceId(api.stripe, NOW)).toBe("price_hour");
+    expect(api.lookups()).toEqual([
+      {
+        name: "prices.list",
+        args: [{ lookup_keys: [...APP_LOOKUP_KEYS], active: true, limit: 10 }],
+      },
+    ]);
+
+    // A second checkout on the same client asks Stripe for no price.
+    const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
+    for (const body of [MONTHLY, YEARLY]) {
+      const result = await startCheckout({
+        stripe: api.stripe,
+        admin: db.admin,
+        user: USER,
+        body,
+        now: new Date(NOW + 60_000),
+      });
+      expect(result.ok).toBe(true);
+    }
+    expect(api.lookups()).toHaveLength(1);
+
+    // Ten minutes on, the prices are asked for again.
+    await priceIdFor(api.stripe, "player", "monthly", NOW + LOOKUP_CACHE_MS);
+    expect(api.lookups()).toHaveLength(2);
   });
 
-  test("an unset or malformed variable is absent, never a guess", () => {
-    const env = {
-      ...TEST_PRICES,
-      STRIPE_PRICE_PLAYER_MONTHLY: "",
-      STRIPE_PRICE_PLAYER_YEARLY: "prod_123",
-      STRIPE_PRICE_EXTRA_HOUR: undefined,
-      STRIPE_PORTAL_CONFIGURATION: "price_wrong_kind",
-    };
-    expect(priceIdFor("player", "monthly", env)).toBeNull();
-    expect(priceIdFor("player", "yearly", env)).toBeNull();
-    expect(priceIdFor("player-pro", "yearly", env)).toBe("price_pro_y");
-    expect(extraHourPriceId(env)).toBeNull();
-    expect(portalConfigurationId(env)).toBeNull();
-    // An unset variable must never match an empty price id.
-    expect(planForPriceId("", env)).toBeNull();
-    expect(planForPriceId("prod_123", env)).toBeNull();
+  test("concurrent first checkouts share one list call", async () => {
+    const api = fakeStripe({});
+    const ids = await Promise.all([
+      priceIdFor(api.stripe, "player", "monthly", NOW),
+      priceIdFor(api.stripe, "player-pro", "yearly", NOW),
+      extraHourPriceId(api.stripe, NOW),
+    ]);
+    expect(ids).toEqual(["price_player_m", "price_pro_y", "price_hour"]);
+    expect(api.lookups()).toHaveLength(1);
+  });
+
+  test("a missing lookup key is not cached for long, so a fresh setup is picked up", async () => {
+    const api = fakeStripe({
+      prices: TEST_PRICES.filter((price) => price.id !== "price_hour"),
+    });
+    expect(await extraHourPriceId(api.stripe, NOW)).toBeNull();
+    api.prices.push({
+      id: "price_hour_new",
+      lookup_key: "advantage_extra_hour",
+      active: true,
+    });
+    expect(await extraHourPriceId(api.stripe, NOW + 1_000)).toBeNull();
+    // A key that WAS found is still served from the same read meanwhile.
+    expect(await priceIdFor(api.stripe, "player", "monthly", NOW + 1_000)).toBe(
+      "price_player_m",
+    );
+    expect(api.lookups()).toHaveLength(1);
+    expect(await extraHourPriceId(api.stripe, NOW + LOOKUP_MISS_CACHE_MS)).toBe(
+      "price_hour_new",
+    );
+    expect(api.lookups()).toHaveLength(2);
+  });
+
+  test("a subscription's price back to its plan, by the price's lookup key", () => {
+    for (const [plan, period, key, id] of PAIRS) {
+      expect(planForLookupKey(key)).toEqual({ plan, period });
+      expect(planForPrice({ lookup_key: key })).toEqual({ plan, period });
+      const subscription = fakeSubscription({ price: id });
+      expect(planForPrice(subscription.items.data[0].price)).toEqual({
+        plan,
+        period,
+      });
+    }
+    // The id is never read: an unknown id under our key is still the plan.
     expect(
-      priceIdFor("player", "monthly", {
-        STRIPE_PRICE_PLAYER_MONTHLY: " price_x ",
-      }),
-    ).toBe("price_x");
+      planForPrice(
+        fakeSubscription({
+          price: "price_from_live_mode",
+          lookupKey: "advantage_player_pro_monthly",
+        }).items.data[0].price,
+      ),
+    ).toEqual({ plan: "player-pro", period: "monthly" });
+  });
+
+  test("a price with no lookup key, or one that is not a plan's, maps to nothing", () => {
+    for (const lookup_key of [
+      null,
+      "",
+      "advantage_extra_hour",
+      "advantage_player",
+      "advantage_player_weekly",
+      "advantage_coach_monthly",
+      "advantage_college_elite_spring",
+      "ADVANTAGE_PLAYER_MONTHLY",
+      " advantage_player_monthly",
+      TEST_COUPON,
+    ]) {
+      expect(planForPrice({ lookup_key }), String(lookup_key)).toBeNull();
+    }
+    expect(planForPrice(null)).toBeNull();
+    expect(planForPrice(undefined)).toBeNull();
+    expect(planForLookupKey(undefined)).toBeNull();
+  });
+
+  test("the setup script builds its names with the same functions", () => {
+    const script = readFileSync("scripts/stripe/setup-plans-2027.ts", "utf8");
+    expect(script).toMatch(
+      /import \{[^}]*\bplanLookupKey\b[^}]*\} from "\.\.\/\.\.\/src\/lib\/stripe\/prices"/,
+    );
+    for (const name of [
+      "EXTRA_HOUR_LOOKUP_KEY",
+      "PORTAL_CONFIGURATION_KEY",
+      "firstMonthCouponId",
+      "planProductId",
+    ]) {
+      expect(script, name).toContain(name);
+    }
+    expect(script).toContain("lookupKey = planLookupKey(planId, period)");
+    expect(script).toContain("const COUPON_ID = firstMonthCouponId();");
+    // Nothing is typed there that the app would have to match by hand.
+    expect(script).not.toMatch(
+      /advantage_\$\{planId|advantage-first-month-\$\{/,
+    );
+    expect(script).not.toMatch(/STRIPE_(PRICE|COUPON|PORTAL)_/);
+    expect(script).toContain("Nothing to paste: the app finds these by name.");
   });
 });

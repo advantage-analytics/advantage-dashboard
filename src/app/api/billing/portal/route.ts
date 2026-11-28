@@ -3,7 +3,7 @@
  * read invoices, cancel at the end of the period. Answers `{ url }`.
  *
  * Plan switching is NOT done there: the portal configuration has it off
- * (`STRIPE_PORTAL_CONFIGURATION`, made by `scripts/stripe/setup-plans-2027.ts`)
+ * (found by its `metadata.key`, made by `scripts/stripe/setup-plans-2027.ts`)
  * and an upgrade goes through `/api/billing/upgrade`, which is the only place
  * decision 7's credit is worked out.
  */

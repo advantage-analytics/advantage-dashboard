@@ -11,7 +11,6 @@ import {
   fakeStripe,
   fakeSubscription,
   fakeUser,
-  setTestPrices,
   stripeEvent,
 } from "./fixtures/fake-billing";
 
@@ -27,7 +26,6 @@ import {
  * there first — the webhook or `/api/billing/confirm`.
  */
 
-setTestPrices();
 let logged: unknown[][] = [];
 const real = { error: console.error, log: console.log };
 test.beforeEach(() => {
@@ -386,6 +384,49 @@ test.describe("what changes nothing", () => {
     expect(logged.some(([line]) => String(line).includes("no plan"))).toBe(
       true,
     );
+  });
+
+  test("a price with no lookup key, or one that is not a plan's: nothing written, no lookup", async () => {
+    for (const lookupKey of [
+      null,
+      "advantage_extra_hour",
+      "advantage_coach_monthly",
+      "advantage_college_elite_spring",
+    ]) {
+      // The id is a real plan's; only the lookup key decides.
+      const sub = { price: "price_pro_m", lookupKey };
+      const { send, row, db, api } = world(sub, onPlayer());
+      const before = { ...row() };
+      const answer = await send(
+        "customer.subscription.updated",
+        fakeSubscription(sub),
+      );
+      expect(answer, String(lookupKey)).toEqual({
+        status: 200,
+        body: { received: true, outcome: "unknown_price" },
+      });
+      expect(row()).toEqual(before);
+      expect(db.writes).toEqual([]);
+      // Mapping a price back to a plan never lists anything.
+      expect(api.lookups()).toEqual([]);
+    }
+  });
+
+  test("the plan comes from the price's lookup key, not its id", async () => {
+    // A live-mode id the test account never had: the key still names the plan.
+    const sub = {
+      price: "price_1LiveModeId",
+      lookupKey: "advantage_player_pro_yearly",
+      end: "2028-04-01T00:00:00Z",
+    };
+    const { send, row, api } = world(sub, onPlayer());
+    await send("customer.subscription.updated", fakeSubscription(sub));
+    expect(row()).toMatchObject({
+      plan: "player-pro",
+      plan_period: "yearly",
+      plan_status: "active",
+    });
+    expect(api.lookups()).toEqual([]);
   });
 
   test("an unknown price on a brand-new subscription leaves the user Free", async () => {

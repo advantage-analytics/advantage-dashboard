@@ -1,28 +1,36 @@
 /**
- * Create the Stripe objects the 2027 plans are sold through, and print the
- * `.env` lines that name them. Every price and hour count comes from
- * `src/lib/billing/plans.ts`; nothing is typed here.
+ * Create the Stripe objects the 2027 plans are sold through. Every price and
+ * hour count comes from `src/lib/billing/plans.ts`, and every NAME from
+ * `src/lib/stripe/prices.ts` — the module the app finds them with. Nothing is
+ * typed here.
+ *
+ * Nothing to paste afterwards: the app finds each object by name (Prices by
+ * lookup key, the coupon by its fixed id, the portal configuration by its
+ * metadata), so test mode and live mode share no ids and there is nothing to
+ * configure per environment. Run this once per mode and both just work.
  *
  * What it makes (docs/plans/2027-pricing.md, stage C):
  *
- *   - Player and Player Pro, each with a monthly and a yearly recurring Price;
- *   - "Extra video hour", a one-time Price sold by quantity;
+ *   - Player and Player Pro, each with a monthly and a yearly recurring Price,
+ *     under `planLookupKey(plan, period)` (`advantage_player_monthly`, …);
+ *   - "Extra video hour", a one-time Price sold by quantity, under
+ *     `EXTRA_HOUR_LOOKUP_KEY`;
  *   - a `duration: once` coupon for the first month, at the plan module's
- *     `FIRST_MONTH_DISCOUNT_PERCENT`. Its id carries the percentage
- *     (`advantage-first-month-30-2027`), so a changed offer makes a NEW
- *     coupon rather than refusing over the old one. The 50% coupon an
- *     earlier run made (`advantage-first-month-2027`) is no longer used:
- *     delete it in the Dashboard, and paste the new id into
- *     `STRIPE_COUPON_FIRST_MONTH`;
+ *     `FIRST_MONTH_DISCOUNT_PERCENT`, with the id `firstMonthCouponId()`. The
+ *     id carries the percentage (`advantage-first-month-30-2027`), so a
+ *     changed offer makes a NEW coupon, which the app then asks for by the
+ *     new id. The 50% coupon an earlier run made (`advantage-first-month-2027`)
+ *     is no longer used: delete it in the Dashboard;
  *   - six college products (Starter / Program / Elite × Spring / Full year),
  *     each with a one-time Price, so invoices sent from the Dashboard read
  *     the same. The app never checks these;
- *   - a Customer Portal configuration: card, invoices, cancel at the end of
- *     the period — and NO plan switching (an upgrade goes through the app).
+ *   - a Customer Portal configuration with `metadata.key` =
+ *     `PORTAL_CONFIGURATION_KEY`: card, invoices, cancel at the end of the
+ *     period — and NO plan switching (an upgrade goes through the app).
  *
  * IDEMPOTENT. Products and the coupon have fixed ids, Prices are found by
  * `lookup_key`, the portal configuration by its metadata. A second run
- * creates nothing and prints the same lines. A Price cannot be edited: if a
+ * creates nothing and prints what it found. A Price cannot be edited: if a
  * figure in the plan module changes, this refuses rather than silently keep
  * selling the old amount — archive the old Price in the Dashboard (or change
  * its lookup key) and run again.
@@ -50,20 +58,21 @@ import {
   type PlanTerm,
 } from "../../src/lib/billing/plans";
 import {
-  EXTRA_HOUR_PRICE_ENV,
-  FIRST_MONTH_COUPON_ENV,
+  EXTRA_HOUR_LOOKUP_KEY,
   PAID_PLAN_IDS,
   PLAN_PERIODS,
-  PLAN_PRICE_ENV,
-  PORTAL_CONFIGURATION_ENV,
+  PORTAL_CONFIGURATION_KEY,
+  firstMonthCouponId,
+  planLookupKey,
+  planProductId,
 } from "../../src/lib/stripe/prices";
 
 loadEnvLocal();
 
 /** "General — electronically supplied services", as the pack checkout uses. */
 const TAX_CODE = "txcd_10000000";
-const COUPON_ID = `advantage-first-month-${FIRST_MONTH_DISCOUNT_PERCENT}-2027`;
-const PORTAL_KEY = "advantage-2027";
+const COUPON_ID = firstMonthCouponId();
+const PORTAL_KEY = PORTAL_CONFIGURATION_KEY;
 const TERMS: readonly PlanTerm[] = ["spring", "full_year"];
 
 async function ensureProduct(
@@ -163,7 +172,9 @@ async function ensureCoupon(stripe: Stripe): Promise<string> {
 }
 
 async function ensurePortal(stripe: Stripe): Promise<string> {
+  // The same query the app finds it with (`portalConfigurationId()`).
   const listed = await stripe.billingPortal.configurations.list({
+    active: true,
     limit: 100,
   });
   const existing = listed.data.find(
@@ -217,7 +228,8 @@ async function main(): Promise<void> {
   const stripe = new Stripe(key, { apiVersion: "2025-02-24.acacia" });
   console.log(`Stripe ${live ? "LIVE" : "test"} mode\n`);
 
-  const env: [string, string][] = [];
+  /** What the app will find, by name, once this run is done. */
+  const found: [string, string][] = [];
   const INTERVAL: Record<PlanPeriod, "month" | "year"> = {
     monthly: "month",
     yearly: "year",
@@ -228,15 +240,16 @@ async function main(): Promise<void> {
     const plan = personalPlan(planId);
     const product = await ensureProduct(
       stripe,
-      `advantage_${planId.replace("-", "_")}`,
+      planProductId(planId),
       `Advantage ${plan.name}`,
       `${plan.hours} hours of match video analysed a month, about ${plan.matches} verified singles matches. Hours do not carry over.`,
     );
     for (const period of PLAN_PERIODS) {
-      env.push([
-        PLAN_PRICE_ENV[planId][period],
+      const lookupKey = planLookupKey(planId, period);
+      found.push([
+        `price    ${lookupKey}`,
         await ensurePrice(stripe, {
-          lookupKey: `advantage_${planId.replace("-", "_")}_${period}`,
+          lookupKey,
           product,
           dollars: plan[period],
           interval: INTERVAL[period],
@@ -253,10 +266,10 @@ async function main(): Promise<void> {
     "Extra video hour",
     `One hour of match video analysis. Expires ${EXTRA_HOUR_VALIDITY_MONTHS} months after purchase. All sales final, except where required by law.`,
   );
-  env.push([
-    EXTRA_HOUR_PRICE_ENV,
+  found.push([
+    `price    ${EXTRA_HOUR_LOOKUP_KEY}`,
     await ensurePrice(stripe, {
-      lookupKey: "advantage_extra_hour",
+      lookupKey: EXTRA_HOUR_LOOKUP_KEY,
       product: hourProduct,
       dollars: EXTRA_HOUR_PRICE,
       nickname: "Extra video hour",
@@ -264,7 +277,7 @@ async function main(): Promise<void> {
   ]);
 
   console.log("\nFirst-month discount");
-  env.push([FIRST_MONTH_COUPON_ENV, await ensureCoupon(stripe)]);
+  found.push(["coupon   (fixed id)", await ensureCoupon(stripe)]);
 
   console.log("\nCollege invoice products (the app never reads these)");
   for (const plan of COLLEGE_PLANS) {
@@ -288,12 +301,14 @@ async function main(): Promise<void> {
   }
 
   console.log("\nCustomer Portal");
-  env.push([PORTAL_CONFIGURATION_ENV, await ensurePortal(stripe)]);
+  found.push([
+    `portal   metadata.key=${PORTAL_KEY}`,
+    await ensurePortal(stripe),
+  ]);
 
-  console.log(
-    `\nPaste into .env.local${live ? " / Vercel (production)" : ""}:\n`,
-  );
-  for (const [name, value] of env) console.log(`${name}=${value}`);
+  console.log(`\nCreated or found (${live ? "LIVE" : "test"} mode):\n`);
+  for (const [name, id] of found) console.log(`  ${name}  ${id}`);
+  console.log("\nNothing to paste: the app finds these by name.");
   console.log(
     "\nThen subscribe the webhook endpoint to: checkout.session.completed, " +
       "checkout.session.async_payment_succeeded, customer.subscription.created, " +

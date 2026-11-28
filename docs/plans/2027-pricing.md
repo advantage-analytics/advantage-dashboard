@@ -92,9 +92,11 @@ personal prices and hours and the $35 extra hour.
 - **Names and ids.** `PersonalPlanId` is `free | player | player-pro`
   everywhere: types, view models, copy, emails, the preview fixtures, the
   Stripe setup script (products `advantage_player`, `advantage_player_pro`,
-  lookup keys to match) and the env names (`STRIPE_PRICE_PLAYER_MONTHLY`,
-  `STRIPE_PRICE_PLAYER_YEARLY`, `STRIPE_PRICE_PLAYER_PRO_MONTHLY`,
-  `STRIPE_PRICE_PLAYER_PRO_YEARLY`). A subscription's description in Stripe
+  lookup keys to match: `advantage_player_monthly`, `advantage_player_yearly`,
+  `advantage_player_pro_monthly`, `advantage_player_pro_yearly`, built by
+  `planLookupKey()` in `src/lib/stripe/prices.ts`). The app finds every Stripe
+  object by those names, not by ids in env vars — see "Stripe objects by
+  name" below. A subscription's description in Stripe
   reads "Advantage Player, monthly". "Coach" now only ever means a person: a
   team role or a persona.
 - **Old links still work.** `?plan=coach` and `?plan=coach-pro` (and a
@@ -121,7 +123,16 @@ player-pro` (plus the legacy `pro` while the check still allows it), and
   month"). The coupon's id carries the percentage,
   `advantage-first-month-30-2027`, so the setup script makes a new coupon; the
   50% one an earlier run made (`advantage-first-month-2027`) is unused and can
-  be deleted. `STRIPE_COUPON_FIRST_MONTH` takes the new id.
+  be deleted. Checkout asks for the coupon by that id
+  (`firstMonthCouponId()`), so nothing is configured.
+- **Stripe objects by name.** No Stripe id is in code or in the
+  environment, so test and live mode share none and need nothing set per
+  environment. `src/lib/stripe/prices.ts` resolves the five Prices by lookup
+  key in one `prices.list` (cached 10 minutes; a key not found is retried
+  after 60 seconds), the portal configuration by `metadata.key =
+"advantage-2027"`, and maps a subscription's Price back to a plan by its
+  `lookup_key`. A name the account lacks refuses that checkout with
+  `price_not_configured`; the portal never falls back to the account default.
 - **Stripe prices.** A Price cannot be edited. Where an earlier run of the
   setup script created the Coach products or the old Elite invoice prices,
   archive them; the script creates the new ones under the new ids and lookup

@@ -26,7 +26,8 @@
  *                               `deleted` for an old one changes nothing)
  *   incomplete                  nothing yet: the first payment is pending
  *
- * A price that maps to no plan (`planForPriceId()`) changes nothing and logs.
+ * A price that maps to no plan (`planForPrice()`: no lookup key, or one that
+ * is not a plan's) changes nothing and logs.
  *
  * ── One subscription per user ──────────────────────────────────────────────
  * Checkout refuses a second plan (`already_subscribed`), but only when the
@@ -53,7 +54,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { PersonalPlanId, PlanPeriod } from "@/lib/billing/plans";
 import { expandableId } from "@/lib/services/credits/checkout";
-import { planForPriceId } from "@/lib/stripe/prices";
+import { planForPrice } from "@/lib/stripe/prices";
 import { errorMessage } from "./http";
 
 export type PlanStatus = "active" | "past_due" | "canceled";
@@ -116,11 +117,11 @@ export function subscriptionOccupies(
   return OCCUPYING.has(subscription.status);
 }
 
-/** The subscription's one price. Our subscriptions have exactly one item. */
-export function subscriptionPriceId(
+/** The subscription's one Price. Our subscriptions have exactly one item. */
+export function subscriptionPrice(
   subscription: Pick<Stripe.Subscription, "items">,
-): string | null {
-  return subscription.items?.data?.[0]?.price?.id ?? null;
+): Stripe.Price | null {
+  return subscription.items?.data?.[0]?.price ?? null;
 }
 
 /**
@@ -560,13 +561,15 @@ export async function syncSubscription(params: {
     };
   }
 
-  const priceId = subscriptionPriceId(subscription);
-  const sold = planForPriceId(priceId);
+  const price = subscriptionPrice(subscription);
+  const priceId = price?.id ?? null;
+  const sold = planForPrice(price);
   if (!sold) {
     console.error("[billing] subscription on a price that is no plan", {
       subscriptionId: subscription.id,
       userId: user.id,
       priceId,
+      lookupKey: price?.lookup_key ?? null,
     });
     return { outcome: "unknown_price", userId: user.id, priceId };
   }
