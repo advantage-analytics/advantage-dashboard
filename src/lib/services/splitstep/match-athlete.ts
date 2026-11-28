@@ -54,7 +54,7 @@ export function athleteOnRow(
   match: MatchAthleteRow,
   userId: string,
 ): UploadSubjectChoice | null {
-  if (isScoutingMatch({ match_type: null, scouting: match.scouting })) {
+  if (isScoutingMatch(match)) {
     return { kind: "scouting" };
   }
   if (match.program_id === null) {

@@ -771,9 +771,22 @@ export function askReadHandlers(deps: AskReadDeps) {
   }): Promise<CallToolResult> {
     const scope = await resolveScope(program_id);
     const team = scope.kind === "team";
-    const data = team
-      ? await deps.reads.teamOpponents(scope.programId)
-      : await deps.reads.personalOpponents();
+    // Scouting film, kept apart from the record, which the Opponents loaders
+    // already build without it (`countsTowardRecord()`). Only a program has
+    // any: the upload refuses personal scouting, so a personal scope reads
+    // nothing. A member the program does not let see its film gets no rows
+    // from the view (`ask.my_matches()`). Independent of the record, so read
+    // together.
+    const [data, filmRows] = await Promise.all([
+      team
+        ? deps.reads.teamOpponents(scope.programId)
+        : deps.reads.personalOpponents(),
+      team
+        ? runAskQuery(scope, SCOUTING_MATCHES_SCOPE, SCOUTING_MATCHES_SQL).then(
+            (result) => result.rows,
+          )
+        : Promise.resolve([]),
+    ]);
     const needle = opponent?.toLowerCase() ?? null;
     const named = (name: unknown) =>
       needle === null ||
@@ -781,18 +794,9 @@ export function askReadHandlers(deps: AskReadDeps) {
     const listed = (data.opponents as (PersonalOpponent | TeamOpponent)[])
       .filter((entry) => named(entry.name))
       .slice(0, MCP_QUERY_ROW_CAP);
-    // Scouting film, kept apart from the record above, which the Opponents
-    // loaders already build without it (`countsTowardRecord()`). Only a
-    // program has any: the upload refuses personal scouting, so a personal
-    // scope reads nothing. A member the program does not let see its film
-    // gets no rows from the view (`ask.my_matches()`).
-    const film = team
-      ? (
-          await runAskQuery(scope, SCOUTING_MATCHES_SCOPE, SCOUTING_MATCHES_SQL)
-        ).rows.filter(
-          (row) => named(row.player_name) || named(row.opponent_name),
-        )
-      : [];
+    const film = filmRows.filter(
+      (row) => named(row.player_name) || named(row.opponent_name),
+    );
     return json({
       scope: scope.kind,
       program_id: team ? scope.programId : null,

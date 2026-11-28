@@ -90,9 +90,7 @@ export function useRememberOpponentsRows<
     const { visible } = applyOpponentCut(opponents, RESTING_OPPONENT_CUT);
     return {
       rows: visible.length,
-      scouted: visible.filter(
-        (o) => (o as { scoutingOnly?: boolean }).scoutingOnly === true,
-      ).length,
+      scouted: visible.filter((o) => o.scoutingOnly === true).length,
     };
   }, [opponents]);
   // Zero rows at rest with opponents to list is a default view that hides

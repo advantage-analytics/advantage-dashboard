@@ -14,7 +14,7 @@ import { ROSTER_DRAWER_MEASURES } from "@/lib/data/player-measures";
 import { canonicalRosterIds } from "@/lib/data/roster-ids";
 import { normalizedPersonName } from "@/lib/data/person-name";
 import { playerFormBar, type FormBar } from "@/lib/data/form-bar";
-import { countsTowardRecord } from "@/lib/matches/match-type";
+import { countsTowardRecord, isScoutingMatch } from "@/lib/matches/match-type";
 import { scoreSetsFrom, type ScoreLineSet } from "@/lib/ui/score-format";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
@@ -535,9 +535,10 @@ export const getRosterData = cache(async function getRosterData(
       const { data: stats, error: statsError } = await supabase
         .from("match_stats_with_percentages")
         .select(columns.join(", "))
+        // Scouting film seats nobody on the roster, so it has no stats to file.
         .in(
           "match_id",
-          rows.map((m) => m.id),
+          rows.filter((m) => !isScoutingMatch(m)).map((m) => m.id),
         );
       if (statsError)
         throw new Error("Could not load roster statistics", {

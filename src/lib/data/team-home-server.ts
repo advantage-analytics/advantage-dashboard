@@ -1786,7 +1786,11 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
   } = schedule;
 
   const season = (seasonRows ?? []) as DbSeasonMatch[];
-  const seasonIds = season.map((row) => row.id);
+  // Scouting film feeds no season figure (`teamSeasonCounts`,
+  // `teamSeasonKpis` both leave it out), so its jobs and stats are not read.
+  const seasonIds = season
+    .filter((row) => !isScoutingMatch(row))
+    .map((row) => row.id);
 
   const [jobs, stats] = await Promise.all([
     // `reap: true` is deliberately NOT passed. It is a write, and it belongs to

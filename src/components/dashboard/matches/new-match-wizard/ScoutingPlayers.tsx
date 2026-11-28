@@ -5,6 +5,8 @@ import { Binoculars, Pencil } from "lucide-react";
 import { OpponentTeamField } from "@/components/dashboard/matches/opponent-team-field";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { MenuSelect } from "@/components/ui/menu-select";
+import { BACKHAND_OPTIONS, HAND_OPTIONS } from "@/lib/matches/hand-options";
+import type { Backhand, Hand } from "@/lib/matches/patch-match";
 import { advField } from "@/lib/ui/adv-field";
 import { cn } from "@/lib/utils";
 import { scoutingNamePlaceholders } from "./court-end-question";
@@ -47,18 +49,6 @@ import { SEAT_LABELS } from "./validation";
  * Only this section is replaced: the score, context and video sections of
  * `DetailsStepContent` are the played match's own, unchanged.
  */
-
-type Hand = "right" | "left";
-type Backhand = "one-handed" | "two-handed";
-
-const HAND_OPTIONS: readonly { value: Hand; label: string }[] = [
-  { value: "right", label: "Right" },
-  { value: "left", label: "Left" },
-];
-const BACKHAND_OPTIONS: readonly { value: Backhand; label: string }[] = [
-  { value: "two-handed", label: "Two-handed" },
-  { value: "one-handed", label: "One-handed" },
-];
 
 const SEAT = SEAT_LABELS.scouting;
 

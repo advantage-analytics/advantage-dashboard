@@ -2,22 +2,22 @@ import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-user-server";
+import { UUID_RE } from "@/lib/admin/validation";
 import { normalizedPersonName } from "@/lib/data/person-name";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import type {
   DbPlayerMatchRow,
   PlayerMatchSide,
 } from "@/lib/data/player-profile-server";
 import {
   readAnalyzedMatches,
+  requestCaching,
+  toCourtsMatches,
   type PlayerSeason,
   type PlayerSeasonCourts,
 } from "@/lib/data/player-season-server";
 import { foldSeasonRows, foldSeasonTallies } from "@/lib/data/player-season";
-import {
-  seasonPointsCache,
-  type SeasonPointsCaching,
-} from "@/lib/data/season-points-cache";
+import type { SeasonPointsCaching } from "@/lib/data/season-points-cache";
 
 /**
  * A scouted player's profile (`/dashboard/opponents/[playerId]`, plan step
@@ -102,8 +102,6 @@ export interface ScoutedMatchSide extends PlayerMatchSide {
   match: DbScoutedMatchRow;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** `DbPlayerMatchRow`'s columns (`readPlayerMatchSides`) and the seat ids. */
 const SCOUTED_MATCH_COLUMNS =
   "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand, scouting, scouted_player1_id";
@@ -120,7 +118,7 @@ export function scoutedSeat(
   >,
   playerId: string,
 ): boolean | null {
-  if (match.scouting !== true) return null;
+  if (!isScoutingMatch(match)) return null;
   if (match.scouted_player1_id === playerId) return true;
   if (match.opponent_player_id === playerId) return false;
   return null;
@@ -136,7 +134,7 @@ export async function readScoutedPlayer(
   supabase: SupabaseClient,
   playerId: string,
 ): Promise<ScoutedPlayer | null> {
-  if (!UUID.test(playerId)) return null;
+  if (!UUID_RE.test(playerId)) return null;
   const { data, error } = await supabase.rpc("scouted_player", {
     p_player_id: playerId,
   });
@@ -173,7 +171,7 @@ export async function readScoutedMatchSides(
   programId: string,
   playerId: string,
 ): Promise<ScoutedMatchSide[]> {
-  if (!UUID.test(playerId)) return [];
+  if (!UUID_RE.test(playerId)) return [];
   const { data, error } = await supabase
     .from("matches")
     .select(SCOUTED_MATCH_COLUMNS)
@@ -247,50 +245,11 @@ export async function loadScoutedSeasonCourts(
     analyzed: perMatch.length,
     verified: perMatch.filter((m) => m.verified).length,
     matchesPlayed: sides.length,
-    perMatch: perMatch.map(
-      ({
-        matchId,
-        points,
-        isPlayer1,
-        isDerived,
-        errorSplitJudged,
-        date,
-        opponent,
-        opponentHand,
-        playerHand,
-        won,
-        score,
-        courtType,
-      }) => ({
-        matchId,
-        points,
-        isPlayer1,
-        isDerived,
-        errorSplitJudged,
-        date,
-        opponent,
-        opponentHand,
-        playerHand,
-        won,
-        score,
-        courtType,
-      }),
-    ),
+    perMatch: toCourtsMatches(perMatch),
   };
 }
 
 /* ── Request-time wrappers ───────────────────────────────────────────────── */
-
-async function requestCaching(
-  programId: string,
-): Promise<SeasonPointsCaching | null> {
-  const user = await getAuthUser();
-  if (!user) return null;
-  return {
-    cache: seasonPointsCache,
-    scope: { viewerId: user.id, programId },
-  };
-}
 
 /** The registry row for the request; `null` is the page's 404. */
 export const getScoutedPlayer = cache(async function getScoutedPlayer(

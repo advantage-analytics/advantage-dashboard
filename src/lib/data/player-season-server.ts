@@ -595,36 +595,43 @@ export async function loadPlayerSeasonCourts(
     // ("vs Lee · Nov 3"); a match's video is read as Advantage
     // Intelligence's (`SeasonVizMatch.hasPlayableVideo`), since signing each
     // match's playback here would be a storage probe per match per view.
-    perMatch: perMatch.map(
-      ({
-        matchId,
-        points,
-        isPlayer1,
-        isDerived,
-        errorSplitJudged,
-        date,
-        opponent,
-        opponentHand,
-        playerHand,
-        won,
-        score,
-        courtType,
-      }) => ({
-        matchId,
-        points,
-        isPlayer1,
-        isDerived,
-        errorSplitJudged,
-        date,
-        opponent,
-        opponentHand,
-        playerHand,
-        won,
-        score,
-        courtType,
-      }),
-    ),
+    perMatch: toCourtsMatches(perMatch),
   };
+}
+
+/** A season's matches as the Visualizations tab reads them: the points and what the opened card's readout needs. */
+export function toCourtsMatches(
+  perMatch: Awaited<ReturnType<typeof readAnalyzedMatches>>,
+): PlayerSeasonCourts["perMatch"] {
+  return perMatch.map(
+    ({
+      matchId,
+      points,
+      isPlayer1,
+      isDerived,
+      errorSplitJudged,
+      date,
+      opponent,
+      opponentHand,
+      playerHand,
+      won,
+      score,
+      courtType,
+    }) => ({
+      matchId,
+      points,
+      isPlayer1,
+      isDerived,
+      errorSplitJudged,
+      date,
+      opponent,
+      opponentHand,
+      playerHand,
+      won,
+      score,
+      courtType,
+    }),
+  );
 }
 
 /**
@@ -632,7 +639,7 @@ export async function loadPlayerSeasonCourts(
  * (`getAuthUser`, `cache()`d — the dashboard layout has already asked) and
  * the program. Nobody signed in caches nothing.
  */
-async function requestCaching(
+export async function requestCaching(
   programId: string,
 ): Promise<SeasonPointsCaching | null> {
   const user = await getAuthUser();

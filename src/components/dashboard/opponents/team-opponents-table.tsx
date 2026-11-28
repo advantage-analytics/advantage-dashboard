@@ -1,3 +1,5 @@
+"use client";
+
 import { LIST_TRACK_TRANSITION } from "@/components/dashboard/matches/match-list-layout";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";

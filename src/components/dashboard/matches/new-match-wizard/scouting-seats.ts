@@ -18,6 +18,9 @@
  * drives every branch without a database.
  */
 
+import { normalizedPersonName } from "@/lib/data/person-name";
+
+import type { ScoutingSeatNames } from "./court-end-question";
 import type { FormData } from "./types";
 
 /** The form keys seat one's school lives in. */
@@ -156,12 +159,6 @@ export async function resolveScoutingSeats(input: {
   return { scoutedPlayer1Id, opponentPlayerId };
 }
 
-/** The two typed seat names: `formData.playerName`, `formData.opponentName`. */
-export interface SeatNames {
-  playerOne: string;
-  playerTwo: string;
-}
-
 /**
  * The two seat names as they stood when the court-end answer was given, in a
  * form two spellings of one name compare equal in. `""` is a seat that had no
@@ -169,12 +166,14 @@ export interface SeatNames {
  */
 export type CourtEndAnsweredFor = readonly [string, string];
 
-const nameKey = (name: string) =>
-  name.trim().replace(/\s+/g, " ").toLowerCase();
-
 /** What to remember beside a scouting court-end answer. */
-export function courtEndAnsweredFor(names: SeatNames): CourtEndAnsweredFor {
-  return [nameKey(names.playerOne), nameKey(names.playerTwo)];
+export function courtEndAnsweredFor(
+  names: ScoutingSeatNames,
+): CourtEndAnsweredFor {
+  return [
+    normalizedPersonName(names.playerOne),
+    normalizedPersonName(names.playerTwo),
+  ];
 }
 
 /**
@@ -192,7 +191,7 @@ export function courtEndAnsweredFor(names: SeatNames): CourtEndAnsweredFor {
  */
 export function courtEndAnswerOutdated(
   answeredFor: CourtEndAnsweredFor | null,
-  names: SeatNames,
+  names: ScoutingSeatNames,
 ): boolean {
   if (!answeredFor) return false;
   const now = courtEndAnsweredFor(names);

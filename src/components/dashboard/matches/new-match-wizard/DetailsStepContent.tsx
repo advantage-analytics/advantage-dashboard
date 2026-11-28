@@ -1211,10 +1211,19 @@ function DetailsStepContentImpl({
   const [events, setEvents] = useState<YourEvent[]>([]);
 
   useEffect(() => {
+    // A scouting match has no played-opponent menu to fill.
+    if (isScouting) return;
     let cancelled = false;
     void opponentsPlayed(lookupScope).then((rows) => {
       if (!cancelled) setPlayed(rows);
     });
+    return () => {
+      cancelled = true;
+    };
+  }, [lookupScope, isScouting]);
+
+  useEffect(() => {
+    let cancelled = false;
     void yourEvents(lookupScope).then((rows) => {
       if (!cancelled) setEvents(rows);
     });
