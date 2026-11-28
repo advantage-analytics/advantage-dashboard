@@ -84,10 +84,10 @@ import {
   type UsageRow,
 } from "@/lib/services/splitstep/quota";
 import {
-  PLAN_PRICE_ENV,
   isPaidPlanId,
   isPlanPeriod,
-  planForPriceId,
+  planForPrice,
+  planLookupKey,
   priceIdFor,
   type PaidPlanId,
 } from "@/lib/stripe/prices";
@@ -101,7 +101,7 @@ import { planProductName, type CheckoutUser } from "./checkout";
 import {
   readBillingUser,
   subscriptionPeriod,
-  subscriptionPriceId,
+  subscriptionPrice,
   syncSubscription,
 } from "./subscription";
 
@@ -359,7 +359,7 @@ async function prepareUpgrade(params: {
       );
     }
 
-    const sold = planForPriceId(subscriptionPriceId(subscription));
+    const sold = planForPrice(subscriptionPrice(subscription));
     const asked =
       params.target?.plan !== undefined || params.target?.period !== undefined;
     const target = sold ? targetOf(sold, params.target) : null;
@@ -399,13 +399,18 @@ async function prepareUpgrade(params: {
       );
     }
 
-    const targetPriceId = priceIdFor(target.plan, target.period);
+    const targetPriceId = await priceIdFor(
+      stripe,
+      target.plan,
+      target.period,
+      now.getTime(),
+    );
     if (!targetPriceId) {
       return refuse(
         "price_not_configured",
         503,
         WORDS[kind].notConfigured,
-        PLAN_PRICE_ENV[target.plan][target.period],
+        planLookupKey(target.plan, target.period),
       );
     }
 

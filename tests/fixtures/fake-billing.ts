@@ -17,27 +17,143 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *    sessions and payment intents. Balance transactions, cancels and refunds
  *    honour idempotency keys, as Stripe does; cancelling a subscription that
  *    is already canceled and refunding a charge that is already refunded
- *    fail the way Stripe fails them.
+ *    fail the way Stripe fails them;
+ *  - the objects the app finds BY NAME (`src/lib/stripe/prices.ts`): Prices
+ *    with lookup keys, products and recurring intervals, as Stripe sends
+ *    them (`prices.list` filters by `lookup_keys` and `active`; a
+ *    subscription item carries the whole Price),
+ *    coupons by id (a session naming an unknown one fails as Stripe's "No
+ *    such coupon" does), and portal configurations with metadata
+ *    (`billingPortal.configurations.list` filters by `active`).
  *
  * Every Stripe call is appended to `calls`, so a spec can assert the ORDER of
- * calls, which is what the upgrade's failure handling depends on.
+ * calls, which is what the upgrade's failure handling depends on. `names()`
+ * leaves out the two cached name lookups (`LOOKUP_CALLS`), which may or may
+ * not happen depending on what an earlier call cached; `lookups()` lists them.
  */
 
-/* ---------- Environment: the price ids the specs use ---------- */
+/* ---------- The Stripe objects the specs' account holds ---------- */
 
-export const TEST_PRICES = {
-  STRIPE_PRICE_PLAYER_MONTHLY: "price_player_m",
-  STRIPE_PRICE_PLAYER_YEARLY: "price_player_y",
-  STRIPE_PRICE_PLAYER_PRO_MONTHLY: "price_pro_m",
-  STRIPE_PRICE_PLAYER_PRO_YEARLY: "price_pro_y",
-  STRIPE_PRICE_EXTRA_HOUR: "price_hour",
-  STRIPE_COUPON_FIRST_MONTH: "coupon_first_month",
-} as const;
-
-/** Put the test price ids in `process.env`. Call at the top of a spec file. */
-export function setTestPrices(): void {
-  Object.assign(process.env, TEST_PRICES);
+export interface FakeRecurring {
+  interval: "day" | "week" | "month" | "year";
+  interval_count: number;
 }
+
+export interface FakePrice {
+  id: string;
+  lookup_key: string | null;
+  active: boolean;
+  /** The Product id, as Stripe sends it unexpanded. */
+  product: string;
+  /** Null for a one-time Price. */
+  recurring: FakeRecurring | null;
+}
+
+export const MONTH: FakeRecurring = { interval: "month", interval_count: 1 };
+export const YEAR: FakeRecurring = { interval: "year", interval_count: 1 };
+
+/**
+ * The Prices the specs sell through, under the lookup keys and products the
+ * setup script creates. Written out, not built with `planLookupKey()` /
+ * `planProductId()`, so a change to either format fails here instead of
+ * passing silently.
+ */
+export const TEST_PRICES: readonly FakePrice[] = [
+  {
+    id: "price_player_m",
+    lookup_key: "advantage_player_monthly",
+    active: true,
+    product: "advantage_player",
+    recurring: MONTH,
+  },
+  {
+    id: "price_player_y",
+    lookup_key: "advantage_player_yearly",
+    active: true,
+    product: "advantage_player",
+    recurring: YEAR,
+  },
+  {
+    id: "price_pro_m",
+    lookup_key: "advantage_player_pro_monthly",
+    active: true,
+    product: "advantage_player_pro",
+    recurring: MONTH,
+  },
+  {
+    id: "price_pro_y",
+    lookup_key: "advantage_player_pro_yearly",
+    active: true,
+    product: "advantage_player_pro",
+    recurring: YEAR,
+  },
+  {
+    id: "price_hour",
+    lookup_key: "advantage_extra_hour",
+    active: true,
+    product: "advantage_extra_hour",
+    recurring: null,
+  },
+];
+
+/** The product a Price the test account does not hold is on: no plan's. */
+export const UNKNOWN_PRODUCT = "prod_not_ours";
+
+/** The first-month coupon's fixed id at the plan module's 30%. */
+export const TEST_COUPON = "advantage-first-month-30-2027";
+
+export interface FakePortalConfiguration {
+  id: string;
+  active: boolean;
+  metadata: Record<string, string>;
+}
+
+export const TEST_PORTAL_CONFIGURATION: FakePortalConfiguration = {
+  id: "bpc_ours",
+  active: true,
+  metadata: { key: "advantage-2027" },
+};
+
+/**
+ * A Price as a subscription item carries it: the account's own when it holds
+ * `id`, else one on `UNKNOWN_PRODUCT`, billed monthly. `expandProduct` sends
+ * the product as an object, as `expand: ["items.data.price.product"]` does.
+ */
+function itemPrice(
+  id: string,
+  account: readonly FakePrice[],
+  over: {
+    lookupKey?: string | null;
+    product?: string;
+    recurring?: FakeRecurring | null;
+    expandProduct?: boolean;
+  } = {},
+) {
+  const held = account.find((price) => price.id === id);
+  const product = over.product ?? held?.product ?? UNKNOWN_PRODUCT;
+  return {
+    id,
+    object: "price",
+    active: held?.active ?? true,
+    lookup_key:
+      over.lookupKey === undefined
+        ? (held?.lookup_key ?? null)
+        : over.lookupKey,
+    product: over.expandProduct ? { id: product, object: "product" } : product,
+    recurring:
+      over.recurring === undefined
+        ? held
+          ? held.recurring
+          : MONTH
+        : over.recurring,
+  };
+}
+
+/** The two reads the app caches; `names()` leaves them out. */
+export const LOOKUP_CALLS = [
+  "prices.list",
+  "billingPortal.configurations.list",
+] as const;
 
 /** Run `fn` with some variables changed (`undefined` unsets), then restore. */
 export async function withEnv<T>(
@@ -235,7 +351,16 @@ export function fakeSubscription(over: {
   cancel_at_period_end?: boolean;
   schedule?: string | null;
   latest_invoice?: string | null;
+  /** The item Price's lookup key; by default the test account's for `price`. */
+  lookupKey?: string | null;
+  /** The item Price's product id; by default the test account's for `price`. */
+  product?: string;
+  /** The item Price's recurring interval; null makes it a one-time Price. */
+  recurring?: FakeRecurring | null;
+  /** Send the item Price's product expanded, as an object. */
+  expandProduct?: boolean;
 }): Stripe.Subscription {
+  const price = over.price ?? "price_player_m";
   return {
     id: over.id ?? "sub_1",
     object: "subscription",
@@ -249,7 +374,12 @@ export function fakeSubscription(over: {
     cancellation_details: null,
     metadata: over.metadata ?? {},
     items: {
-      data: [{ id: "si_1", price: { id: over.price ?? "price_player_m" } }],
+      data: [
+        {
+          id: "si_1",
+          price: itemPrice(price, TEST_PRICES, over),
+        },
+      ],
     },
   } as unknown as Stripe.Subscription;
 }
@@ -260,6 +390,7 @@ export class FakeStripeError extends Error {
     readonly type: string,
     readonly statusCode?: number,
     readonly code?: string,
+    readonly param?: string,
   ) {
     super(message);
   }
@@ -360,6 +491,12 @@ export function fakeStripe(seed: {
   invoices?: FakeInvoice[];
   paymentIntents?: Record<string, Record<string, string>>;
   balance?: BalanceTransaction[];
+  /** The account's Prices; `TEST_PRICES` when left out. */
+  prices?: readonly FakePrice[];
+  /** The account's coupon ids; `[TEST_COUPON]` when left out. */
+  coupons?: readonly string[];
+  /** Portal configurations; `[TEST_PORTAL_CONFIGURATION]` when left out. */
+  portalConfigurations?: readonly FakePortalConfiguration[];
   /** What "now" is for objects Stripe stamps (`created`). */
   now?: () => Date;
 }) {
@@ -398,6 +535,11 @@ export function fakeStripe(seed: {
   const idempotent = new Map<string, BalanceTransaction>();
   const calls: Array<{ name: string; args: unknown[] }> = [];
   const now = seed.now ?? (() => new Date());
+  const prices = [...(seed.prices ?? TEST_PRICES)];
+  const coupons = new Set(seed.coupons ?? [TEST_COUPON]);
+  const portalConfigurations = [
+    ...(seed.portalConfigurations ?? [TEST_PORTAL_CONFIGURATION]),
+  ];
 
   /**
    * Script a failure: `fail["subscriptions.update"] = () => cardDeclined()`.
@@ -571,13 +713,41 @@ export function fakeStripe(seed: {
           ),
         })),
     },
+    prices: {
+      list: (params: {
+        lookup_keys?: string[];
+        active?: boolean;
+        limit?: number;
+      }) =>
+        call("prices.list", [params], () => ({
+          data: prices
+            .filter(
+              (price) =>
+                (params.lookup_keys === undefined ||
+                  (price.lookup_key !== null &&
+                    params.lookup_keys.includes(price.lookup_key))) &&
+                (params.active === undefined || price.active === params.active),
+            )
+            .slice(0, params.limit ?? 10)
+            .map((price) => ({ object: "price", ...price })),
+        })),
+    },
     checkout: {
       sessions: {
-        create: (params: unknown) =>
-          call("checkout.sessions.create", [params], () => ({
-            id: "cs_test_created00000",
-            client_secret: "cs_secret",
-          })),
+        create: (params: { discounts?: Array<{ coupon?: string }> }) =>
+          call("checkout.sessions.create", [params], () => {
+            const coupon = params.discounts?.[0]?.coupon;
+            if (coupon !== undefined && !coupons.has(coupon)) {
+              throw new FakeStripeError(
+                `No such coupon: '${coupon}'`,
+                "StripeInvalidRequestError",
+                400,
+                "resource_missing",
+                "discounts[0][coupon]",
+              );
+            }
+            return { id: "cs_test_created00000", client_secret: "cs_secret" };
+          }),
         retrieve: (id: string) =>
           call("checkout.sessions.retrieve", [id], () => {
             const session = sessions.get(id);
@@ -587,6 +757,18 @@ export function fakeStripe(seed: {
       },
     },
     billingPortal: {
+      configurations: {
+        list: (params: { active?: boolean; limit?: number }) =>
+          call("billingPortal.configurations.list", [params], () => ({
+            data: portalConfigurations
+              .filter(
+                (configuration) =>
+                  params.active === undefined ||
+                  configuration.active === params.active,
+              )
+              .map((configuration) => ({ ...configuration })),
+          })),
+      },
       sessions: {
         create: (params: unknown) =>
           call("billingPortal.sessions.create", [params], () => ({
@@ -636,7 +818,9 @@ export function fakeStripe(seed: {
       current_period_start: Math.floor(start.getTime() / 1000),
       current_period_end: Math.floor(end.getTime() / 1000),
       metadata: params.metadata ?? before.metadata,
-      items: { data: [{ id: "si_1", price: { id: price } }] },
+      items: {
+        data: [{ id: "si_1", price: itemPrice(price, prices) }],
+      },
     } as unknown as Stripe.Subscription;
     subscriptions.set(id, after);
     return after;
@@ -653,8 +837,19 @@ export function fakeStripe(seed: {
     charges,
     refunds,
     applyUpdate,
-    /** The names of the calls made, in order. */
-    names: () => calls.map((entry) => entry.name),
+    prices,
+    coupons,
+    portalConfigurations,
+    /** The names of the calls made, in order, without the cached lookups. */
+    names: () =>
+      calls
+        .map((entry) => entry.name)
+        .filter((name) => !(LOOKUP_CALLS as readonly string[]).includes(name)),
+    /** The cached name lookups made, in order. */
+    lookups: () =>
+      calls.filter((entry) =>
+        (LOOKUP_CALLS as readonly string[]).includes(entry.name),
+      ),
     /** The arguments of the first call with this name. */
     argsOf: (name: string) => calls.find((entry) => entry.name === name)?.args,
     /** Net of every balance transaction: 0 means no credit is outstanding. */

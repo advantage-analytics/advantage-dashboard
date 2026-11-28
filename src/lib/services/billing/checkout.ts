@@ -43,13 +43,12 @@ import { expandableId } from "@/lib/services/credits/checkout";
 import { PROVIDER_DISPLAY_NAME } from "@/lib/services/splitstep/config";
 import { isMissingColumn } from "@/lib/supabase/missing-function";
 import {
-  EXTRA_HOUR_PRICE_ENV,
-  FIRST_MONTH_COUPON_ENV,
-  PLAN_PRICE_ENV,
+  EXTRA_HOUR_LOOKUP_KEY,
   extraHourPriceId,
   firstMonthCouponId,
   isPaidPlanId,
   isPlanPeriod,
+  planLookupKey,
   priceIdFor,
   type PaidPlanId,
 } from "@/lib/stripe/prices";
@@ -276,18 +275,31 @@ export async function startCheckout(params: {
     );
   }
 
-  const priceId =
-    request.kind === "plan"
-      ? priceIdFor(request.plan, request.period)
-      : extraHourPriceId();
+  // Found by lookup key (one cached `prices.list`), before anything is
+  // created: a key the account lacks, or one sitting on another product's
+  // price, refuses rather than charge another price.
+  let priceId: string | null;
+  try {
+    priceId =
+      request.kind === "plan"
+        ? await priceIdFor(stripe, request.plan, request.period, now.getTime())
+        : await extraHourPriceId(stripe, now.getTime());
+  } catch (error) {
+    console.error("[billing] could not look up the price", {
+      userId: user.id,
+      kind: request.kind,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("price_lookup");
+  }
   if (!priceId) {
     return refuse(
       "price_not_configured",
       503,
       "Checkout isn't available yet. Try again later.",
       request.kind === "plan"
-        ? PLAN_PRICE_ENV[request.plan][request.period]
-        : EXTRA_HOUR_PRICE_ENV,
+        ? planLookupKey(request.plan, request.period)
+        : EXTRA_HOUR_LOOKUP_KEY,
     );
   }
 
@@ -354,17 +366,10 @@ export async function startCheckout(params: {
 
     // `FIRST_MONTH_DISCOUNT_PERCENT` off the first month, monthly only, first-time
     // customers only. Yearly already has a month free.
+    // The coupon's id is fixed, so it is not looked up: a Stripe account
+    // without it answers the session below with "no such coupon".
     const firstMonth = request.period === "monthly" && history.firstTime;
     const coupon = firstMonth ? firstMonthCouponId() : null;
-    if (firstMonth && !coupon) {
-      // The paywall promised the discount; never charge full price instead.
-      return refuse(
-        "price_not_configured",
-        503,
-        "Checkout isn't available yet. Try again later.",
-        FIRST_MONTH_COUPON_ENV,
-      );
-    }
 
     const metadata = {
       kind: PLAN_CHECKOUT_KIND,
@@ -383,10 +388,24 @@ export async function startCheckout(params: {
       },
       ...(coupon ? { discounts: [{ coupon }] } : {}),
     };
-    return started(
-      await stripe.checkout.sessions.create(sessionParams),
-      coupon !== null,
-    );
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await stripe.checkout.sessions.create(sessionParams);
+    } catch (error) {
+      if (!coupon || !isMissingCoupon(error)) throw error;
+      // The paywall promised the discount; never charge full price instead.
+      console.error("[billing] the first-month coupon is not on this account", {
+        userId: user.id,
+        coupon,
+      });
+      return refuse(
+        "price_not_configured",
+        503,
+        "Checkout isn't available yet. Try again later.",
+        coupon,
+      );
+    }
+    return started(session, coupon !== null);
   } catch (error) {
     console.error("[billing] could not create checkout session", {
       userId: user.id,
@@ -395,6 +414,20 @@ export async function startCheckout(params: {
     });
     return UNAVAILABLE("stripe_error");
   }
+}
+
+/**
+ * Stripe's answer to a session naming a coupon the account does not have:
+ * `resource_missing` on the `discounts[…][coupon]` parameter ("No such
+ * coupon: '…'").
+ */
+export function isMissingCoupon(error: unknown): boolean {
+  const e = error as { code?: unknown; param?: unknown; message?: unknown };
+  if (e?.code !== "resource_missing") return false;
+  return (
+    (typeof e.param === "string" && e.param.includes("coupon")) ||
+    (typeof e.message === "string" && /no such coupon/i.test(e.message))
+  );
 }
 
 function started(

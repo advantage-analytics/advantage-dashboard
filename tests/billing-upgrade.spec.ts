@@ -19,8 +19,9 @@ import {
   fakeSubscription,
   fakeUser,
   idempotencyInUse,
-  setTestPrices,
-  withEnv,
+  MONTH,
+  TEST_PRICES,
+  UNKNOWN_PRODUCT,
 } from "./fixtures/fake-billing";
 
 /**
@@ -35,7 +36,6 @@ import {
  * without an upgrade, never an upgrade without its credit.
  */
 
-setTestPrices();
 const realError = console.error;
 test.beforeEach(() => {
   // The failure paths log on purpose; keep the run readable.
@@ -573,6 +573,27 @@ test.describe("making the upgrade", () => {
     // A preview reads; it writes nothing anywhere.
     expect(api.names()).toEqual(["subscriptions.retrieve"]);
     expect(db.writes).toEqual([]);
+  });
+
+  test("a subscriber on a retired price with no lookup key can still upgrade", async () => {
+    // Player's price was changed the Stripe way: the key moved to a new
+    // Price and this subscriber stayed on the old one.
+    const { api, run } = setup({
+      sub: {
+        price: "price_player_m_2026",
+        product: "advantage_player",
+        recurring: MONTH,
+        lookupKey: null,
+      },
+    });
+    const result = await run({ expectedPayTodayCents: 22500 });
+    expect(result.ok && result.value).toMatchObject({
+      plan: "player-pro",
+      period: "monthly",
+    });
+    expect(api.argsOf("subscriptions.update")?.[1]).toMatchObject({
+      items: [{ id: "si_1", price: "price_pro_m" }],
+    });
   });
 
   test("the order: read, sweep, credit, update, then record", async () => {
@@ -1384,10 +1405,12 @@ test.describe("who cannot upgrade", () => {
     sub: Parameters<typeof fakeSubscription>[0] | null,
     user = subscriber(),
     target?: UpgradeRequest,
+    prices = TEST_PRICES,
   ) => {
     const db = fakeAdmin({ users: [user] });
     const api = fakeStripe({
       subscriptions: sub ? [fakeSubscription(sub)] : [],
+      prices,
     });
     const args = {
       stripe: api.stripe,
@@ -1445,10 +1468,45 @@ test.describe("who cannot upgrade", () => {
       "not_an_upgrade",
       "from_player-pro",
     ]);
-    expect(await attempt({ price: "price_mystery" })).toEqual([
-      "not_an_upgrade",
-      "unknown_price",
-    ]);
+    // Not on a plan's product (whatever its lookup key says), or not a
+    // monthly / yearly price: the plan is unknown.
+    for (const sub of [
+      { price: "price_mystery" },
+      {
+        price: "price_moved",
+        product: UNKNOWN_PRODUCT,
+        lookupKey: "advantage_player_monthly",
+      },
+      {
+        price: "price_moved",
+        product: UNKNOWN_PRODUCT,
+        lookupKey: "advantage_player_monthly",
+        expandProduct: true,
+      },
+      { price: "price_player_m", recurring: null },
+      {
+        price: "price_player_m",
+        recurring: { interval: "week", interval_count: 1 } as const,
+      },
+    ]) {
+      expect(await attempt(sub), JSON.stringify(sub)).toEqual([
+        "not_an_upgrade",
+        "unknown_price",
+      ]);
+    }
+    // The plan is read from the product and interval, never from the price
+    // id or its lookup key.
+    for (const expandProduct of [false, true]) {
+      expect(
+        await attempt({
+          price: "price_other_mode",
+          product: "advantage_player_pro",
+          recurring: MONTH,
+          lookupKey: null,
+          expandProduct,
+        }),
+      ).toEqual(["not_an_upgrade", "from_player-pro"]);
+    }
   });
 
   test("a failed payment is fixed first", async () => {
@@ -1492,13 +1550,11 @@ test.describe("who cannot upgrade", () => {
     ).toEqual(["not_an_upgrade", "from_player_monthly_to_player_monthly"]);
   });
 
-  test("the yearly price is not configured", async () => {
-    await withEnv({ STRIPE_PRICE_PLAYER_YEARLY: undefined }, async () => {
-      expect(await attempt({}, subscriber(), { period: "yearly" })).toEqual([
-        "price_not_configured",
-        "STRIPE_PRICE_PLAYER_YEARLY",
-      ]);
-    });
+  test("the yearly price is not on the account", async () => {
+    const prices = TEST_PRICES.filter((price) => price.id !== "price_player_y");
+    expect(
+      await attempt({}, subscriber(), { period: "yearly" }, prices),
+    ).toEqual(["price_not_configured", "advantage_player_yearly"]);
   });
 
   test("a change already scheduled for renewal", async () => {
@@ -1508,12 +1564,23 @@ test.describe("who cannot upgrade", () => {
     ]);
   });
 
-  test("the Player Pro price is not configured", async () => {
-    await withEnv({ STRIPE_PRICE_PLAYER_PRO_MONTHLY: undefined }, async () => {
-      expect(await attempt({})).toEqual([
-        "price_not_configured",
-        "STRIPE_PRICE_PLAYER_PRO_MONTHLY",
-      ]);
-    });
+  test("the Player Pro price is not on the account", async () => {
+    const prices = TEST_PRICES.filter((price) => price.id !== "price_pro_m");
+    expect(await attempt({}, subscriber(), undefined, prices)).toEqual([
+      "price_not_configured",
+      "advantage_player_pro_monthly",
+    ]);
+  });
+
+  test("the Player Pro key moved onto another product's price: refused, never charged", async () => {
+    for (const product of [UNKNOWN_PRODUCT, "advantage_player"]) {
+      const prices = TEST_PRICES.map((price) =>
+        price.id === "price_pro_m" ? { ...price, product } : price,
+      );
+      expect(
+        await attempt({}, subscriber(), undefined, prices),
+        product,
+      ).toEqual(["price_not_configured", "advantage_player_pro_monthly"]);
+    }
   });
 });
