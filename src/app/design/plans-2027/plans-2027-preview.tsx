@@ -234,6 +234,17 @@ const PREVIEW_YEARLY_SPENT: PreviewState = pricedPreview(
 
 const NEEDED = 1 * H + 52 * M;
 
+/** The same preview with what Stripe said about the charge changed. */
+function charged(
+  state: PreviewState,
+  over: { taxCents: number | null; totalCents: number | null },
+): PreviewState {
+  return state.status === "ready"
+    ? { status: "ready", preview: { ...state.preview, ...over } }
+    : state;
+}
+const TAX_UNKNOWN = { taxCents: null, totalCents: null };
+
 /* ---------- A failed renewal: the plan stays, the hours wait ---------- */
 
 const PAGE_PAST_DUE: PlanPageInput = {
@@ -517,6 +528,31 @@ const STATES: Record<string, State> = {
     mode: { kind: "upgrade" },
     account: ACCOUNT_PLAYER,
     preview: PREVIEW_DAYS,
+  },
+  "upgrade-tax-unknown": {
+    kind: "dialog",
+    label: "Dialog — Upgrade, tax not known",
+    page: PAGE_PLAYER,
+    mode: { kind: "upgrade" },
+    account: ACCOUNT_PLAYER,
+    preview: charged(PREVIEW_DAYS, TAX_UNKNOWN),
+  },
+  "upgrade-other-amounts": {
+    kind: "dialog",
+    label: "Dialog — Upgrade, tax and a $20 balance on the account",
+    page: PAGE_PLAYER,
+    mode: { kind: "upgrade" },
+    account: ACCOUNT_PLAYER,
+    preview: charged(PREVIEW_DAYS, { taxCents: 2475, totalCents: 22975 }),
+  },
+  "paywall-player-tax-unknown": {
+    kind: "dialog",
+    label: "Dialog — Upload paywall, Player out of hours, tax not known",
+    page: PAGE_PLAYER_SPENT,
+    mode: { kind: "paywall", neededSeconds: NEEDED },
+    account: ACCOUNT_PLAYER_SPENT,
+    preview: charged(PREVIEW_HOURS, TAX_UNKNOWN),
+    wizard: true,
   },
   "upgrade-hours": {
     kind: "dialog",
