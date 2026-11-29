@@ -1,0 +1,69 @@
+# Carries splitstep-integration to main, and so to production, once `verify`
+# has passed on its tip. The rule and what holds a release:
+# scripts/release/decide.mjs.
+#
+# OFF unless the repository variable AUTO_RELEASE_ENABLED is the string "true"
+# (Settings › Secrets and variables › Actions › Variables). Delete it, or set
+# anything else, to stop releases at once. It also needs Settings › Actions ›
+# General › "Allow GitHub Actions to create and approve pull requests".
+#
+# No personal token: a PR opened with GITHUB_TOKEN starts no workflows, so the
+# checks it needs come from the push to splitstep-integration (`verify` in
+# ci.yml, `base-guard` in base-guard.yml). Never check out anything but the
+# default branch here: this job can write.
+name: Auto release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [splitstep-integration]
+  # Taking `hold` off the release PR confirms the commit it is on.
+  pull_request:
+    types: [unlabeled]
+    branches: [main]
+  workflow_dispatch:
+
+# In order, never two at once: a second run reads what the first left.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  checks: read
+
+jobs:
+  release:
+    if: >-
+      vars.AUTO_RELEASE_ENABLED == 'true' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name == 'pull_request' &&
+          github.event.label.name == 'hold' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'splitstep-integration')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: splitstep-integration
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Release, hold or skip
+        run: node scripts/release/auto-release.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+          HOLD_CLEARED: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}

@@ -305,6 +305,13 @@ this branch's queue, then stop.`
   production and only ever takes `splitstep-integration` whole; the `base-guard` check
   fails any other PR into it. If a tool reports `main` as the default branch, the clone's
   `origin/HEAD` is stale: `git remote set-head origin splitstep-integration`.
+- **Merging to `splitstep-integration` ships it.** `.github/workflows/auto-release.yml`
+  carries the branch to `main` once `verify` passes on its tip (while the repository
+  variable `AUTO_RELEASE_ENABLED` is `true`), so finish `/pr-check` and apply any migration
+  **before** merging. A release that changes billing, `supabase/migrations/` or
+  `supabase/functions/`, or holds a PR labelled `hold`, waits: the release PR gets `hold`,
+  and only the user takes it off, which releases that commit. Rule:
+  `scripts/release/decide.mjs`.
 - `MAP.md` is generated — run `npm run map` after adding a route, or `npm test` fails.
 - **Vercel previews are opt-in**: only `main` and `splitstep-integration` build on
   push; a `[preview]` tag in the commit message builds any other branch (only when the
