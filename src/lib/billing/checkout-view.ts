@@ -517,7 +517,8 @@ function upgradeRow(
     };
   }
   const quote = preview.preview;
-  const exact = typeof quote.totalCents === "number";
+  const total = exactTotalCents(quote);
+  const exact = total !== null;
   const then =
     quote.period === "yearly"
       ? `then ${usd(pro.yearly)} a year`
@@ -531,7 +532,7 @@ function upgradeRow(
         : `${pro.hours ?? 0} fresh hours today`,
     // "plus tax" goes under the figure, which has no room beside it; the line
     // gives up the credit's reason to it (measured).
-    price: formatUsdCents(exact ? quote.totalCents! : quote.payTodayCents),
+    price: formatUsdCents(total ?? quote.payTodayCents),
     then: exact ? then : `plus tax, ${then}`,
     selectable: true,
     selected,
@@ -555,9 +556,15 @@ function changeDue(
   quote: UpgradePreviewView,
   format: (cents: number) => string,
 ): string {
-  return typeof quote.totalCents === "number"
-    ? format(quote.totalCents)
+  const total = exactTotalCents(quote);
+  return total !== null
+    ? format(total)
     : `${format(quote.payTodayCents)} plus tax`;
+}
+
+/** Stripe's total for the change, or null when it did not say. */
+function exactTotalCents(quote: UpgradePreviewView): number | null {
+  return typeof quote.totalCents === "number" ? quote.totalCents : null;
 }
 
 /** The amounts on screen, which the server checks before it charges. */
@@ -565,11 +572,10 @@ function quotedAmounts(quote: UpgradePreviewView): {
   payTodayCents: number;
   totalCents?: number;
 } {
+  const totalCents = exactTotalCents(quote);
   return {
     payTodayCents: quote.payTodayCents,
-    ...(typeof quote.totalCents === "number"
-      ? { totalCents: quote.totalCents }
-      : {}),
+    ...(totalCents !== null ? { totalCents } : {}),
   };
 }
 
@@ -579,8 +585,9 @@ function quotedAmounts(quote: UpgradePreviewView): {
  * Stripe did not say.
  */
 function otherAmountsCents(quote: UpgradePreviewView): number {
-  return typeof quote.totalCents === "number"
-    ? quote.totalCents - quote.payTodayCents - (quote.taxCents ?? 0)
+  const total = exactTotalCents(quote);
+  return total !== null
+    ? total - quote.payTodayCents - (quote.taxCents ?? 0)
     : 0;
 }
 
@@ -625,8 +632,7 @@ function changeReceipt(
       {
         label: "Tax",
         amount:
-          typeof quote.totalCents === "number" &&
-          typeof quote.taxCents === "number"
+          exactTotalCents(quote) !== null && typeof quote.taxCents === "number"
             ? receiptAmount(quote.taxCents)
             : "Added where it applies",
       },

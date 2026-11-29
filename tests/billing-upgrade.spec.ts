@@ -599,6 +599,19 @@ test.describe("what a preview adds to the quote", () => {
     ]);
   });
 
+  test("a scheduled end is cleared in the preview, as it is in the change", async () => {
+    const { db, api } = setup({ sub: { cancel_at: "2027-04-20T00:00:00Z" } });
+    await previewUpgrade({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      now: NOW,
+    });
+    expect(api.argsOf("invoices.createPreview")?.[0]).toMatchObject({
+      subscription_details: { cancel_at: "" },
+    });
+  });
+
   test("neither is worth refusing the preview over", async () => {
     const { db, api } = setup();
     api.fail["invoices.createPreview"] = () => connectionLost();

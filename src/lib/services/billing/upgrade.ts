@@ -554,6 +554,7 @@ async function readChargeToday(
             ],
             proration_behavior: "none",
             billing_cycle_anchor: "now",
+            ...keepRenewing(subscription),
           },
         },
         CHARGE_DETAIL,

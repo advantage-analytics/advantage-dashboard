@@ -1,6 +1,6 @@
 /**
- * `POST { payTodayCents?, totalCents?, period?, plan? }` — make one of the two plan changes
- * that are charged today:
+ * `POST { payTodayCents?, totalCents?, period?, plan? }` — make one of the two
+ * plan changes that are charged today:
  *
  *   `{}`                    Player → Player Pro on the same period (decision 7):
  *                           a new billing period starts today, the full Player
