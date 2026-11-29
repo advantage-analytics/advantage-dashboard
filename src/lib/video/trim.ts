@@ -56,7 +56,7 @@ export type PreparedVideo =
        * is why it was skipped. For `reportTrimSkip`; absent otherwise.
        */
       discarded?: TrimDiscardedTrack[];
-      /** With `failed`: what went wrong, for `reportTrimSkip`. */
+      /** What went wrong, when an error is why. For `reportTrimSkip`. */
       cause?: TrimFailureCause;
     };
 

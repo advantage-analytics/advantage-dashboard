@@ -781,7 +781,12 @@ export function useAttachmentFlow(
                 settle({ status: "idle" });
                 return;
               }
-              if (error instanceof OversizeVideoError) {
+              // `whole-clip` is the reason that sends nothing, and this
+              // original is going up because something threw.
+              if (
+                error instanceof OversizeVideoError &&
+                error.reason !== "whole-clip"
+              ) {
                 thrown = { ...thrown, reason: error.reason };
               }
             }

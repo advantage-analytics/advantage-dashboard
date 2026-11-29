@@ -1013,6 +1013,7 @@ test("a cut the browser cannot make records why the original went up", async ({
 for (const { prepare, reason } of [
   { prepare: "throw", reason: "failed" },
   { prepare: "oversize", reason: "no-encoder" },
+  { prepare: "oversize-whole", reason: "failed" },
 ]) {
   test(`a prepare that rejects (${prepare}) uploads the original and records ${reason}`, async ({
     page,

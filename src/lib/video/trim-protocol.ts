@@ -30,7 +30,7 @@ export type TrimWorkerResponse =
       type: "skip";
       reason: TrimSkipReason;
       detail?: string;
-      /** With `failed`: what went wrong, as a slug. */
+      /** What went wrong, as a slug, when an error is why. */
       cause?: TrimFailureCause;
       /** Tracks the conversion would have dropped, when that is the reason. */
       discarded?: TrimDiscardedTrack[];

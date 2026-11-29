@@ -18,7 +18,7 @@ export interface TrimDiscardedTrack {
   reason: string;
 }
 
-/** What went wrong behind a `failed` skip. A closed list: never free text. */
+/** What went wrong behind a skip, when something threw. Never free text. */
 export type TrimFailureCause =
   /** The worker script itself failed to load or crashed. */
   | "worker-crash"
@@ -60,12 +60,13 @@ export function trimFailureCause(error: unknown): TrimFailureCause {
     case "NotFoundError":
     case "NotAllowedError":
     case "NoModificationAllowedError":
-    case "InvalidStateError":
       return "storage-access";
     case "EncodingError":
     case "NotSupportedError":
     case "OperationError":
       return "codec-error";
+    // InvalidStateError stays here: storage handles and WebCodecs both throw
+    // it, so it names neither.
     default:
       return "other";
   }
@@ -77,9 +78,10 @@ export function trimFailureCause(error: unknown): TrimFailureCause {
  */
 export function safeCodecId(id: unknown): string | null {
   if (typeof id === "number" && Number.isFinite(id)) return String(id);
-  return typeof id === "string" && /^[A-Za-z0-9_./-]{1,24}$/.test(id)
-    ? id
-    : null;
+  if (typeof id !== "string") return null;
+  // A four-character code shorter than four is padded with spaces ("raw ").
+  const trimmed = id.trimEnd();
+  return /^[A-Za-z0-9_./-]{1,24}$/.test(trimmed) ? trimmed : null;
 }
 
 /** Never rejects: an id that can't be read must not change the skip. */

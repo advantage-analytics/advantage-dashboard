@@ -207,8 +207,14 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
     let sourceDurationSeconds: number;
     try {
       sourceDurationSeconds = await input.computeDuration();
-    } catch {
-      post({ type: "skip", reason: "unsupported" });
+    } catch (error) {
+      // The cause tells a file that stopped being readable (moved, its drive
+      // unplugged) from one in a format Mediabunny can't read.
+      post({
+        type: "skip",
+        reason: "unsupported",
+        cause: trimFailureCause(error),
+      });
       return;
     }
 
