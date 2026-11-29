@@ -102,6 +102,7 @@ import {
 import { planProductName, type CheckoutUser } from "./checkout";
 import {
   invoiceSubscriptionId,
+  keepRenewing,
   readBillingUser,
   subscriptionPeriod,
   subscriptionPrice,
@@ -655,18 +656,6 @@ async function sweepUpgradeCredits(params: {
     if (!ok) return "failed";
   }
   return "clear";
-}
-
-/**
- * What takes a scheduled cancellation off a subscription, if it has one.
- * `cancel_at_period_end` also fills `cancel_at`, and Stripe refuses both in
- * one call, so the flag is cleared when it is set and the date otherwise.
- */
-function keepRenewing(
-  subscription: Stripe.Subscription,
-): Pick<Stripe.SubscriptionUpdateParams, "cancel_at_period_end" | "cancel_at"> {
-  if (subscription.cancel_at_period_end) return { cancel_at_period_end: false };
-  return subscription.cancel_at ? { cancel_at: "" } : {};
 }
 
 export interface UpgradeDone {

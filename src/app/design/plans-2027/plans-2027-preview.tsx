@@ -402,6 +402,14 @@ const STATES: Record<string, State> = {
     label: "Settings › Plan — Player Pro",
     page: PAGE_PLAYER_PRO,
   },
+  "plan-ending": {
+    kind: "page",
+    label: "Settings › Plan — Player, canceled and ending May 14",
+    page: {
+      ...PAGE_PLAYER,
+      renewal: { kind: "ends", on: PERIOD_END.toISOString() },
+    },
+  },
   "plan-past-due": {
     kind: "page",
     label: "Settings › Plan — Player, the last payment failed",

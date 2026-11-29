@@ -96,6 +96,10 @@ export type PlanPageAction =
       mode: CheckoutMode;
     }
   | { kind: "portal"; label: string; tone: "primary" | "outline" }
+  /** Asks first (`cancelCopy()`), then ends the plan at the period's end. */
+  | { kind: "cancel"; label: string; copy: CancelCopy }
+  /** Takes a cancellation back. */
+  | { kind: "keep"; label: string }
   /**
    * MOCK ONLY: a quiet text action. With a `mode` it opens the checkout
    * dialog on it; without, it does nothing. `buildPlanPage()` makes one only
@@ -103,8 +107,19 @@ export type PlanPageAction =
    */
   | { kind: "quiet"; label: string; mode?: CheckoutMode };
 
+/** "Cancel Player?": what ending the plan costs and leaves alone. */
+export interface CancelCopy {
+  title: string;
+  contract: string;
+  keep: string;
+  /** "Until then nothing changes, and you keep **3h 12m** of video hours." */
+  until: { lead: string; hours: string | null; rest: string };
+  /** What Free includes. */
+  after: string;
+}
+
 export interface PlanPageRow {
-  id: "plan" | "yearly" | "extra" | "billing";
+  id: "plan" | "yearly" | "extra" | "billing" | "cancel";
   label: string;
   /** A grey `StatePill` beside the label ("Monthly"). */
   pill?: string;
@@ -115,6 +130,50 @@ export interface PlanPageRow {
 export interface PlanPageView {
   hours: { figure: string; unit: string; line: string };
   rows: PlanPageRow[];
+}
+
+/** When the plan ends if it is cancelled now, or is ending already. */
+function endDay(input: PlanPageInput): string | null {
+  const ends = input.renewal?.kind === "ends" ? input.renewal.on : null;
+  const on = ends ?? input.billing.periodEnd;
+  return on ? utcDayLabel(on, input.billing.period === "yearly") : null;
+}
+
+/** "**Player ends May 14.** You won't be charged again." Null when it renews. */
+export function endingNote(
+  input: PlanPageInput,
+): { lead: string; rest: string } | null {
+  if (input.plan === "free" || input.renewal?.kind !== "ends") return null;
+  const day = endDay(input);
+  return {
+    lead: `${personalPlan(input.plan).name} ends ${day ?? "soon"}.`,
+    rest: "You won't be charged again.",
+  };
+}
+
+function cancelCopy(input: PlanPageInput, name: string): CancelCopy {
+  const day = endDay(input);
+  // Hours are monthly on a yearly plan too, so what is left now says nothing
+  // about the months still paid for.
+  const hours =
+    input.billing.period === "monthly" &&
+    input.allowanceKind === "plan" &&
+    input.planLeftSeconds > 0
+      ? hoursLeftLabel(input.planLeftSeconds)
+      : null;
+  return {
+    title: `Cancel ${name}?`,
+    contract: `${name} ends ${day ?? "when the time you've paid for does"} and you won't be charged again.`,
+    keep: `Keep ${name}`,
+    until: hours
+      ? {
+          lead: "Until then nothing changes, and you keep ",
+          hours,
+          rest: " of video hours.",
+        }
+      : { lead: "Until then nothing changes.", hours: null, rest: "" },
+    after: `SwingVision uploads and ${ASK_QUESTIONS_PER_MONTH.free} Ask questions a month.`,
+  };
 }
 
 function hoursCard(input: PlanPageInput): PlanPageView["hours"] {
@@ -128,7 +187,9 @@ function hoursCard(input: PlanPageInput): PlanPageView["hours"] {
   }
   const figure = totalLeftLabel(left, extra);
   const plusExtra = extra > 0 ? ` + ${formatHoursLong(extra)} extra` : "";
-  const resets = resetsOn ? ` · Resets ${resetsOn}` : "";
+  // A plan ending with this window has no reset to promise.
+  const ending = input.renewal?.kind === "ends" && endDay(input) === resetsOn;
+  const resets = resetsOn ? ` · ${ending ? "Ends" : "Resets"} ${resetsOn}` : "";
 
   // A failed renewal: the line is that, where the reset day would be.
   if (isPastDue(input)) {
@@ -232,6 +293,16 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
 
     // MOCK ONLY: a change at renewal, drawn on the plan row.
     const mock = pastDue ? undefined : input.mock;
+    const ending =
+      !pastDue && !mock && input.renewal?.kind === "ends"
+        ? (endDay(input) ?? "soon")
+        : null;
+    if (ending) {
+      planRow.pill = `Ends ${ending}`;
+      planRow.description =
+        "Then you move to Free. Your matches and extra hours stay.";
+      planRow.action = { kind: "keep", label: `Keep ${current.name}` };
+    }
     if (mock?.kind === "change-plan") {
       planRow.action = {
         kind: "quiet",
@@ -267,6 +338,7 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     if (
       billing.period === "monthly" &&
       !pastDue &&
+      !ending &&
       mock?.kind !== "scheduled"
     ) {
       rows.push({
@@ -307,6 +379,30 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
       description: billingLine,
       action: { kind: "portal", label: "Manage billing ↗", tone: "outline" },
     });
+    // Not after a failed payment, which Stripe is still retrying: Manage
+    // billing settles that. Not when it is ending already: the plan row has
+    // Keep. A renewal Stripe did not answer about still offers it, since
+    // cancelling twice changes nothing.
+    if (
+      !isPastDue(input) &&
+      input.renewal?.kind !== "ends" &&
+      input.mock?.kind !== "scheduled"
+    ) {
+      const { name } = personalPlan(plan);
+      const day = endDay(input);
+      rows.push({
+        id: "cancel",
+        label: "Cancel plan",
+        description: day
+          ? `You keep ${name} until ${day}.`
+          : `You keep ${name} for the time you've paid for.`,
+        action: {
+          kind: "cancel",
+          label: "Cancel plan",
+          copy: cancelCopy(input, name),
+        },
+      });
+    }
   }
 
   return { hours: hoursCard(input), rows };

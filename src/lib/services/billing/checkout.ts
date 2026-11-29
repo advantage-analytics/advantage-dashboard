@@ -1,11 +1,11 @@
 /**
  * Plan and extra-hours checkout — server only.
  *
- * Like the credit packs it replaces (`services/credits/checkout.ts`), this is
- * Stripe EMBEDDED Checkout with `redirect_on_completion: "never"`: the upload
- * wizard's picked video is an in-memory `File`, and a redirect would lose it.
- * Stripe Tax is on, cards only, and the statement descriptor is the account's
- * own setting — all exactly as the pack checkout sets them.
+ * The dialog draws the page itself around Stripe's own card and address fields
+ * (`ui_mode: "elements"`) and never redirects: the upload wizard's picked
+ * video is an in-memory `File`, and a redirect would lose it. Stripe Tax is
+ * on, cards only (so nothing needs a return address), and the statement
+ * descriptor is the account's own setting.
  *
  * Two kinds, one endpoint (`POST /api/billing/checkout`):
  *
@@ -77,35 +77,44 @@ export const HOURS_CHECKOUT_KIND = "hours";
 export const MIN_EXTRA_HOURS = 1;
 export const MAX_EXTRA_HOURS = 50;
 
-/** Same levers as the pack checkout — see `CHECKOUT_BRANDING` there. */
-const CHECKOUT_BRANDING = {
-  display_name: "Advantage",
-  font_family: "inter",
-  border_style: "rounded",
-  button_color: "#3B82F6",
-  background_color: "#FFFFFF",
-} as const;
+/**
+ * The API version the session is created in, for that one call only. The
+ * client pins an older one, which refuses `ui_mode: "elements"`; this is the
+ * release the installed Stripe.js belongs to (`@stripe/stripe-js` loads the
+ * `dahlia` script), so the two move together. Nothing else reads a shape from
+ * it: confirm and the webhook read the session in their own versions.
+ */
+export const ELEMENTS_API_VERSION = "2026-03-25.dahlia";
 
-type EmbeddedParams = Stripe.Checkout.SessionCreateParams & {
-  branding_settings: typeof CHECKOUT_BRANDING;
+/** The installed SDK's types predate `elements` and `wallet_options`. */
+type ElementsParams = Omit<Stripe.Checkout.SessionCreateParams, "ui_mode"> & {
+  ui_mode: "elements";
   wallet_options: { link: { display: "never" } };
 };
 
-/** What both kinds share: embedded, no redirect, cards only, Stripe Tax. */
-function embeddedBase(customerId: string, userId: string) {
+/** What both kinds share: our own page, cards only, Stripe Tax. */
+function elementsBase(customerId: string, userId: string) {
   return {
-    ui_mode: "embedded",
-    redirect_on_completion: "never",
+    ui_mode: "elements",
     payment_method_types: ["card"],
     wallet_options: { link: { display: "never" } },
-    branding_settings: CHECKOUT_BRANDING,
     automatic_tax: { enabled: true },
     customer: customerId,
-    // Stripe Tax needs an address on the Customer; Checkout collects it and
+    // Stripe Tax needs an address on the Customer; the form collects it and
     // this lets it save what it collected.
     customer_update: { address: "auto", name: "auto" },
     client_reference_id: userId,
-  } as const satisfies Partial<EmbeddedParams>;
+  } as const satisfies Partial<ElementsParams>;
+}
+
+function createSession(
+  stripe: Stripe,
+  params: ElementsParams,
+): Promise<Stripe.Checkout.Session> {
+  return stripe.checkout.sessions.create(
+    params as unknown as Stripe.Checkout.SessionCreateParams,
+    { apiVersion: ELEMENTS_API_VERSION },
+  );
 }
 
 export type CheckoutUser = { id: string; email: string | null };
@@ -414,7 +423,7 @@ export async function startCheckout(params: {
       user,
       row,
     });
-    const base = embeddedBase(customerId, user.id);
+    const base = elementsBase(customerId, user.id);
 
     if (request.kind === "hours") {
       const metadata = {
@@ -422,7 +431,7 @@ export async function startCheckout(params: {
         hours: String(request.hours),
         user_id: user.id,
       };
-      const sessionParams: EmbeddedParams = {
+      const sessionParams: ElementsParams = {
         ...base,
         mode: "payment",
         line_items: [{ price: priceId, quantity: request.hours }],
@@ -432,14 +441,8 @@ export async function startCheckout(params: {
           description: hoursProductName(request.hours),
           ...(user.email ? { receipt_email: user.email } : {}),
         },
-        custom_text: {
-          submit: { message: "All sales final, except where required by law." },
-        },
       };
-      return started(
-        await stripe.checkout.sessions.create(sessionParams),
-        false,
-      );
+      return started(await createSession(stripe, sessionParams), false);
     }
 
     const history = await customerHistory({ stripe, customerId, created, row });
@@ -468,7 +471,7 @@ export async function startCheckout(params: {
       period: request.period,
       user_id: user.id,
     };
-    const sessionParams: EmbeddedParams = {
+    const sessionParams: ElementsParams = {
       ...base,
       mode: "subscription",
       line_items: [{ price: priceId, quantity: 1 }],
@@ -481,7 +484,7 @@ export async function startCheckout(params: {
     };
     let session: Stripe.Checkout.Session;
     try {
-      session = await stripe.checkout.sessions.create(sessionParams);
+      session = await createSession(stripe, sessionParams);
     } catch (error) {
       if (!coupon || !isMissingCoupon(error)) throw error;
       // The paywall promised the discount; never charge full price instead.

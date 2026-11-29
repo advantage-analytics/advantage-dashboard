@@ -3,8 +3,8 @@
  * Pro, monthly or yearly, or `POST { kind: "hours", hours }` for 1–50 extra
  * hours.
  *
- * Answers `{ clientSecret, sessionId, firstMonthDiscount }` for Stripe
- * Embedded Checkout, mounted in the one checkout dialog — never a redirect
+ * Answers `{ clientSecret, sessionId, firstMonthDiscount }` for the
+ * Stripe fields in the one checkout dialog — never a redirect
  * (see `services/billing/checkout.ts`). The buyer is this request's own
  * signed-in user; the price, the amount and the first-month discount are the
  * server's, and nothing in the body can name them.

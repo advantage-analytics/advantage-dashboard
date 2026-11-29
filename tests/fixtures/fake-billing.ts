@@ -656,6 +656,8 @@ export function fakeStripe(seed: {
         params: {
           items?: Array<{ id: string; price: string }>;
           metadata?: Record<string, string>;
+          cancel_at_period_end?: boolean;
+          cancel_at?: "";
         },
         options?: unknown,
       ) =>
@@ -770,8 +772,11 @@ export function fakeStripe(seed: {
     },
     checkout: {
       sessions: {
-        create: (params: { discounts?: Array<{ coupon?: string }> }) =>
-          call("checkout.sessions.create", [params], () => {
+        create: (
+          params: { discounts?: Array<{ coupon?: string }> },
+          options?: { apiVersion?: string },
+        ) =>
+          call("checkout.sessions.create", [params, options], () => {
             const coupon = params.discounts?.[0]?.coupon;
             if (coupon !== undefined && !coupons.has(coupon)) {
               throw new FakeStripeError(
@@ -850,6 +855,8 @@ export function fakeStripe(seed: {
     params: {
       items?: Array<{ id: string; price: string }>;
       metadata?: Record<string, string>;
+      cancel_at_period_end?: boolean;
+      cancel_at?: "";
     },
   ): Stripe.Subscription {
     const before = subscriptions.get(id);
@@ -859,6 +866,16 @@ export function fakeStripe(seed: {
       const merged = {
         ...before,
         metadata: { ...before.metadata, ...params.metadata },
+        // Ending at the period's end fills `cancel_at` too, as Stripe does.
+        ...(params.cancel_at_period_end === undefined
+          ? {}
+          : {
+              cancel_at_period_end: params.cancel_at_period_end,
+              cancel_at: params.cancel_at_period_end
+                ? before.current_period_end
+                : null,
+            }),
+        ...(params.cancel_at === "" ? { cancel_at: null } : {}),
       } as unknown as Stripe.Subscription;
       subscriptions.set(id, merged);
       return merged;
