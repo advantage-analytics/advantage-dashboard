@@ -416,8 +416,8 @@ export function markHover(mark: LabelMark, names: MarkNames): string {
       return "The point stops on a first serve that missed. Most often the serve was in: place its landing in the box. If it did miss, add the second serve.";
     case "serve_in_landing_out":
       return mark.params.landing === "net"
-        ? "The serve counts as in, but its landing is on the server’s side of the net. It publishes with that landing: place the bounce in the box if that is where it went."
-        : "The serve counts as in, but its landing is outside the service box. It publishes with that landing: place the bounce in the box if that is where it went.";
+        ? "The serve counts as in, but its landing is on the server’s side of the net. Left where the analysis put it, it publishes with no landing: place the bounce."
+        : "The serve counts as in, but its landing is outside the service box. Left where the analysis put it, it publishes with no landing: place the bounce.";
     case "serve_after_serve_in":
       return "A let that was played, or two points in one rally.";
     case "hit_before_serve": {

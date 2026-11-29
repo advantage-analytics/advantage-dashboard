@@ -348,7 +348,7 @@ export function courtEndAnsweredFor(
 /**
  * Does a scouting court-end answer still describe the seats it was given for?
  *
- * The answer was read as "Jake top, Alejandro bottom". If either of those
+ * The answer was read as "Jake is at the top of the frame". If either of those
  * seats is later retyped or the two are swapped, the stored boolean silently
  * points at a different person — seat one is whoever is typed there now. So a
  * seat that was NAMED when the answer was given must still hold that name.
