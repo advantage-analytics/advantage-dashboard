@@ -339,6 +339,13 @@ function PlanCheckoutContent({
   /** The form failed while a payment was being recorded: see `formKey`. */
   const formFailedRef = useRef(false);
   const recordingRef = useRef(false);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   /** A new form on the same session, when the kept one is no use. */
   const [formKey, setFormKey] = useState(0);
   const [formProblem, setFormProblem] = useState(held?.resume ?? null);
@@ -456,6 +463,11 @@ function PlanCheckoutContent({
     setProblem(message);
     setPhase({ kind: "choose" });
   }, []);
+  const onPaying = useCallback((now: boolean) => {
+    setPaying(now);
+    // Before Stripe is asked: a reload meanwhile must not lose the session.
+    if (now && sessionIdRef.current) rememberUnsettled(sessionIdRef.current);
+  }, []);
   const onFormFailed = useCallback(() => {
     if (recordingRef.current) {
       formFailedRef.current = true;
@@ -477,9 +489,14 @@ function PlanCheckoutContent({
       unsure,
     });
 
-  const finish = (outcome: Extract<ConfirmOutcome, { kind: "done" }>) => {
+  /** Nothing is left to settle. */
+  const release = () => {
     onHeld(null);
     forgetUnsettled();
+  };
+
+  const finish = (outcome: Extract<ConfirmOutcome, { kind: "done" }>) => {
+    release();
     if (outcome.result.kind === "hours") announceHoursBought();
     onDone(outcome.result);
   };
@@ -503,8 +520,7 @@ function PlanCheckoutContent({
         return null;
       case "refused":
       case "expired":
-        onHeld(null);
-        forgetUnsettled();
+        release();
         setProblem(outcome.message);
         setPhase({ kind: "choose" });
         return null;
@@ -544,12 +560,16 @@ function PlanCheckoutContent({
         return;
       case "refused":
       case "expired":
-        onHeld(null);
-        forgetUnsettled();
+        release();
         onPaymentReleased(outcome.message);
         return;
       case "unpaid":
-        onHeld({ ...held, state: "released", resume: outcome.message });
+        onHeld({
+          ...held,
+          state: "released",
+          // Closed while it was asked: the next opening starts at the rows.
+          resume: mountedRef.current ? outcome.message : null,
+        });
         onPaymentReleased(null);
         return;
       case "pending":
@@ -739,7 +759,7 @@ function PlanCheckoutContent({
                   pay={summary.pay}
                   terms={summary.terms}
                   onTotals={setTotals}
-                  onPaying={setPaying}
+                  onPaying={onPaying}
                   onPaid={onComplete}
                   onFailed={onFormFailed}
                   initialProblem={formProblem}

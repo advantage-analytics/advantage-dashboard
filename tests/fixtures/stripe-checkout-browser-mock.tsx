@@ -10,7 +10,7 @@ declare global {
   interface Window {
     __stripe: {
       /** What each `confirm` does, in order. */
-      confirms: Array<"throw" | "success" | "decline">;
+      confirms: Array<"throw" | "success" | "decline" | "hang">;
       secrets: string[];
     };
   }
@@ -48,6 +48,7 @@ const checkout = {
   tax: { status: "ready" },
   confirm: async () => {
     const next = window.__stripe.confirms.shift() ?? "success";
+    if (next === "hang") return new Promise<never>(() => {});
     if (next === "throw") throw new Error("socket hang up");
     return next === "decline"
       ? { type: "error", error: { message: "Your card was declined." } }

@@ -23,11 +23,10 @@ export type ConfirmAnswer = {
   body: Record<string, unknown> | null;
 } | null;
 
+type Purchase = Extract<CheckoutResult, { kind: "hours" | "plan" }>;
+
 export type ConfirmOutcome =
-  | {
-      kind: "done";
-      result: Extract<CheckoutResult, { kind: "hours" | "plan" }>;
-    }
+  | { kind: "done"; result: Purchase }
   /** A second plan: it is being refunded and never arrives. */
   | { kind: "refused"; message: string }
   /** Not charged, and the same session can still be paid. */
@@ -37,9 +36,7 @@ export type ConfirmOutcome =
   /** Paid but not recorded yet, or nobody knows. */
   | { kind: "pending" };
 
-function purchaseOf(
-  body: Record<string, unknown>,
-): Extract<ConfirmOutcome, { kind: "done" }>["result"] | null {
+function purchaseOf(body: Record<string, unknown>): Purchase | null {
   if (body.kind === "hours") {
     return {
       kind: "hours",

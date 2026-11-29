@@ -275,6 +275,24 @@ test("a reload while unknown: the next checkout names it, and one that was paid 
   expect(server.checkouts[2]).toEqual({ kind: "hours", hours: 1 });
 });
 
+test("a reload while Stripe is still being asked: the next checkout names it", async ({
+  page,
+}) => {
+  const server = await open(page);
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await page.evaluate(() => void window.__stripe.confirms.push("hang"));
+  await pay(page).click();
+  await expect(page.getByRole("button", { name: "Paying…" })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await expect.poll(() => server.checkouts.length).toBe(2);
+  expect(server.checkouts[1]).toEqual({
+    kind: "hours",
+    hours: 1,
+    replaces: "cs_test_session0001",
+  });
+});
+
 test("a declined card stays on the form, as before", async ({ page }) => {
   const server = await open(page);
   await page.getByRole("button", { name: /Continue to pay/ }).click();
