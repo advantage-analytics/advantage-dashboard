@@ -1078,6 +1078,18 @@ to put a testable seam.
 > unless that administrator is a member of the program, a personal one bills
 > the administrator, uncapped. `tests/admin-resubmit.spec.ts` pins all of it.
 
+> **An exception recorded after the fact, 2026-11-28: the skipped-cut event,
+> from #852.** It merged without this entry; the owner asked for it to be added
+> in session on 2026-11-28. One frozen file changed:
+>
+> - `submit-match-video.ts` — where the cut is skipped, `reportTrimSkip()`
+>   (`src/lib/video/trim-telemetry.ts`) replaces the `console.info` and also
+>   sends PostHog `video_cut_skipped`: the reason, ids, file size and the
+>   tracks Mediabunny would have dropped. Never a file name or error text.
+>
+> Unchanged: the trim window written to the job row, what is uploaded, what is
+> sent to the vendor, and what is billed. A send that throws is swallowed.
+
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
 

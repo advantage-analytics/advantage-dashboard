@@ -55,6 +55,11 @@ import {
   exceedsUploadLimit,
   type PreparedMode,
 } from "./trim-plan";
+import {
+  describeDiscardedTrack,
+  ShortWriteError,
+  trimFailureCause,
+} from "./trim-diagnostics";
 import type { TrimWorkerRequest, TrimWorkerResponse } from "./trim-protocol";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -275,8 +280,10 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
         // falls back to uploading the original.
         const written = access.write(chunk.data, { at: chunk.position });
         if (written !== chunk.data.byteLength) {
-          throw new Error(
-            `short write: ${written} of ${chunk.data.byteLength} bytes at ${chunk.position}`,
+          throw new ShortWriteError(
+            written,
+            chunk.data.byteLength,
+            chunk.position,
           );
         }
       },
@@ -351,11 +358,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       post({
         type: "skip",
         reason: noCodec ? "no-encoder" : "unsupported",
-        discarded: lost.map((d) => ({
-          type: d.track.type,
-          codec: d.track.codec ?? null,
-          reason: d.reason,
-        })),
+        discarded: await Promise.all(lost.map(describeDiscardedTrack)),
       });
       return;
     }
@@ -400,6 +403,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       post({
         type: "skip",
         reason: "failed",
+        cause: trimFailureCause(error),
         detail: error instanceof Error ? error.message : String(error),
       });
     }
