@@ -164,6 +164,18 @@ export function subscriptionPeriod(subscription: Stripe.Subscription): {
   return { start: iso(start), end: iso(end) };
 }
 
+/**
+ * What takes a scheduled cancellation off a subscription, if it has one.
+ * `cancel_at_period_end` also fills `cancel_at`, and Stripe refuses both in
+ * one call, so the flag is cleared when it is set and the date otherwise.
+ */
+export function keepRenewing(
+  subscription: Stripe.Subscription,
+): Pick<Stripe.SubscriptionUpdateParams, "cancel_at_period_end" | "cancel_at"> {
+  if (subscription.cancel_at_period_end) return { cancel_at_period_end: false };
+  return subscription.cancel_at ? { cancel_at: "" } : {};
+}
+
 /** An id field, or the object it expands to. */
 type Expandable = string | { id: string } | null | undefined;
 

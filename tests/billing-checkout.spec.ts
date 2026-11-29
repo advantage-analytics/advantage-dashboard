@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 
 import { plansOnSale } from "@/lib/billing/plans";
 import {
+  ELEMENTS_API_VERSION,
   fulfilHoursCheckout,
   parseCheckoutBody,
   startCheckout,
@@ -99,7 +100,19 @@ const MONTHLY = { kind: "plan", plan: "player", period: "monthly" };
 const YEARLY = { kind: "plan", plan: "player-pro", period: "yearly" };
 
 test.describe("a plan checkout", () => {
-  test("a first-time customer, monthly: embedded, taxed, and the first-month discount", async () => {
+  test("the session alone is made in the version Stripe.js expects", async () => {
+    const { api } = await checkout(MONTHLY);
+    expect(api.argsOf("checkout.sessions.create")?.[1]).toEqual({
+      apiVersion: ELEMENTS_API_VERSION,
+    });
+    // The two move together: the script the package loads, and the version.
+    const train = /RELEASE_TRAIN = '(\w+)'/.exec(
+      readFileSync("node_modules/@stripe/stripe-js/dist/index.js", "utf8"),
+    )?.[1];
+    expect(ELEMENTS_API_VERSION.endsWith(`.${train}`)).toBe(true);
+  });
+
+  test("a first-time customer, monthly: our own page, taxed, and the first-month discount", async () => {
     const { result, session, db, api } = await checkout(MONTHLY);
 
     expect(result).toEqual({
@@ -112,14 +125,12 @@ test.describe("a plan checkout", () => {
     });
     expect(session).toEqual({
       mode: "subscription",
-      // Embedded, never a redirect: the wizard's picked file is in memory.
-      ui_mode: "embedded",
-      redirect_on_completion: "never",
-      // Exactly as the pack checkout: cards only, no Link, Stripe Tax on,
-      // and no per-payment statement descriptor (the account's own is used).
+      // Our own page, never a redirect: the wizard's picked file is in memory.
+      ui_mode: "elements",
+      // Cards only (so nothing needs a return address), no Link, Stripe Tax
+      // on, and no per-payment statement descriptor (the account's own).
       payment_method_types: ["card"],
       wallet_options: { link: { display: "never" } },
-      branding_settings: expect.objectContaining({ display_name: "Advantage" }),
       automatic_tax: { enabled: true },
       customer: "cus_new",
       customer_update: { address: "auto", name: "auto" },
@@ -549,8 +560,7 @@ test.describe("an hours checkout", () => {
       expect(result.ok && result.value.firstMonthDiscount).toBe(false);
       expect(session).toMatchObject({
         mode: "payment",
-        ui_mode: "embedded",
-        redirect_on_completion: "never",
+        ui_mode: "elements",
         automatic_tax: { enabled: true },
         payment_method_types: ["card"],
         customer: "cus_new",

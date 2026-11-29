@@ -2,7 +2,7 @@
  * `POST { sessionId }` — record a just-completed plan or extra-hours checkout
  * now, rather than waiting on the webhook.
  *
- * The checkout dialog calls it from Embedded Checkout's `onComplete`, so the
+ * The checkout dialog calls it once Stripe says the payment went through, so the
  * plan or the hours are on the account before the page re-reads them. It asks
  * Stripe for the session itself, insists it belongs to this signed-in user,
  * and writes through the same idempotent functions the webhook does —

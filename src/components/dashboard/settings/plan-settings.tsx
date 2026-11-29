@@ -13,6 +13,7 @@ import {
   noteIconCls,
   noteStripCls,
 } from "@/components/dashboard/matches/new-match-wizard/styles";
+import { CancelPlanDialog } from "@/components/dashboard/settings/cancel-plan-dialog";
 import { PlanCheckoutDialog } from "@/components/dashboard/billing/plan-checkout-dialog";
 import { StatePill } from "@/components/ui/state-pill";
 import {
@@ -24,15 +25,26 @@ import {
 } from "@/lib/billing/checkout-view";
 import {
   buildPlanPage,
+  endingNote,
+  hoursResetDay,
   type PlanPageAction,
   type PlanPageInput,
+  type PlanRenewal,
 } from "@/lib/billing/plan-page-view";
 import { PLAN_SETTINGS_PATH } from "@/lib/billing/plan-intent";
+import { requestPlanEnding } from "@/lib/billing/cancel-client";
 import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
 const USAGE_HREF = "/dashboard/settings/usage";
+
+/** Cancelling, or taking it back, from the press to Stripe's answer. */
+type CancelState =
+  | { state: "idle" | "canceling" | "keeping" }
+  /** `message`: the last try failed, and the question is still open. */
+  | { state: "asking"; message?: string }
+  | { state: "keep-failed"; message: string };
 
 /**
  * Settings › Plan once plans are on sale — the viewer's OWN plan, in a
@@ -42,8 +54,8 @@ const USAGE_HREF = "/dashboard/settings/usage";
  * Two cards for every player: _Video hours_ is one figure and one line (the
  * meter lives on Usage), and _Plan_ is rows — the plan, extra hours and, for
  * a subscriber, billing. What each row says is `buildPlanPage()`'s; every
- * button opens the one checkout dialog, or Stripe's portal for card,
- * receipts and cancelling. A monthly subscriber has a Pay yearly row too, and
+ * button opens the one checkout dialog, the cancel question, or Stripe's
+ * portal for the card and receipts. A monthly subscriber has a Pay yearly row too, and
  * after a failed payment the plan row's button is Update card (the portal).
  *
  * `initialDialog` is `?plan=&period=` from the landing site: the dialog opens
@@ -55,7 +67,7 @@ export function PlanSettings({
   cleanUrl = false,
   preview,
   yearlyPreview,
-  ...input
+  ...page
 }: PlanPageInput & {
   /** The dialog to open on arrival. */
   initialDialog?: CheckoutMode | null;
@@ -74,9 +86,19 @@ export function PlanSettings({
     | { state: "opening" }
     | { state: "failed"; message: string }
   >({ state: "idle" });
+  const [cancel, setCancel] = useState<CancelState>({ state: "idle" });
+  /** Cancelled in this visit: the strip says so once the page reads it too. */
+  const [justCanceled, setJustCanceled] = useState(false);
   // The page's own figures are stale between a purchase and the re-read:
   // hold the buttons until it lands, so nobody buys the same plan twice.
   const [refreshing, startRefresh] = useTransition();
+
+  /** What Stripe last answered here, for a re-read that could not ask it. */
+  const [answered, setAnswered] = useState<PlanRenewal | null>(null);
+  const input: PlanPageInput =
+    answered && page.renewal?.kind === "unknown"
+      ? { ...page, renewal: answered }
+      : page;
 
   // Paid, but `/api/billing/confirm` never said so. Over once the page's own
   // figures move, which is the payment arriving; until then nothing is sold.
@@ -110,7 +132,7 @@ export function PlanSettings({
     period: input.billing.period,
     planLeftSeconds: input.planLeftSeconds,
     extraSeconds: input.extraSeconds,
-    resetsOn: input.allowanceKind === "plan" ? input.resetsOn : null,
+    resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
     firstMonthEligible: !input.billing.everSubscribed,
     pastDue: input.plan !== "free" && input.billing.status === "past_due",
   };
@@ -126,6 +148,25 @@ export function PlanSettings({
     setPortal({ state: "failed", message: answer.message });
   };
 
+  // Stripe has answered, but the page still reads as it did: `refreshing`
+  // holds Cancel and Keep until the re-read lands.
+  const changeEnding = async (keep: boolean) => {
+    setCancel({ state: keep ? "keeping" : "canceling" });
+    const answer = await requestPlanEnding(keep);
+    if (!answer.ok) {
+      setCancel({
+        state: keep ? "keep-failed" : "asking",
+        message: answer.message,
+      });
+      return;
+    }
+    setDone(null);
+    setAnswered(answer.renewal);
+    setJustCanceled(!keep);
+    setCancel({ state: "idle" });
+    startRefresh(() => router.refresh());
+  };
+
   const control = (action: PlanPageAction | undefined) => {
     if (!action) return undefined;
     if (action.kind === "portal") {
@@ -137,6 +178,30 @@ export function PlanSettings({
           className={advButton(action.tone, "sm")}
         >
           {portal.state === "opening" ? "Opening…" : action.label}
+        </button>
+      );
+    }
+    if (action.kind === "cancel") {
+      return (
+        <button
+          type="button"
+          disabled={refreshing || paymentPending}
+          onClick={() => setCancel({ state: "asking" })}
+          className={advButton("outline", "sm")}
+        >
+          {action.label}
+        </button>
+      );
+    }
+    if (action.kind === "keep") {
+      return (
+        <button
+          type="button"
+          disabled={refreshing || cancel.state === "keeping"}
+          onClick={() => void changeEnding(true)}
+          className={advButton("primary", "sm")}
+        >
+          {cancel.state === "keeping" ? "Keeping…" : action.label}
         </button>
       );
     }
@@ -165,7 +230,14 @@ export function PlanSettings({
     );
   };
 
-  const note = done ? purchaseNote(done) : null;
+  const note = done
+    ? purchaseNote(done)
+    : justCanceled
+      ? endingNote(input)
+      : null;
+  const cancelCopy = view.rows
+    .map((row) => row.action)
+    .find((action) => action?.kind === "cancel")?.copy;
 
   return (
     <div className="flex max-w-[640px] flex-col gap-5">
@@ -235,6 +307,10 @@ export function PlanSettings({
                 <span role="alert" className="text-[var(--danger)]">
                   {portal.message}
                 </span>
+              ) : row.id === "plan" && cancel.state === "keep-failed" ? (
+                <span role="alert" className="text-[var(--danger)]">
+                  {cancel.message}
+                </span>
               ) : (
                 row.description
               )
@@ -243,6 +319,19 @@ export function PlanSettings({
           />
         ))}
       </SettingsCard>
+
+      {cancelCopy && (
+        <CancelPlanDialog
+          open={cancel.state === "asking" || cancel.state === "canceling"}
+          onOpenChange={(open) => {
+            if (!open) setCancel({ state: "idle" });
+          }}
+          copy={cancelCopy}
+          pending={cancel.state === "canceling"}
+          error={cancel.state === "asking" ? (cancel.message ?? null) : null}
+          onConfirm={() => void changeEnding(false)}
+        />
+      )}
 
       <PlanCheckoutDialog
         open={dialog !== null}
