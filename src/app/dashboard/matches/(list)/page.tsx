@@ -13,7 +13,7 @@ import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canUploadForProgram } from "@/lib/workspace/types";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import {
   type DbMatch,
   type DisplayMatch,
@@ -95,7 +95,7 @@ export default async function MatchesPage({
   const query = supabase
     .from("matches")
     .select(
-      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, court_type, verified, verified_at, duration, source_provider, player2_id",
+      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id",
     )
     .order("date", { ascending: false });
   const [drafts, { data, error }] = await Promise.all([
@@ -225,6 +225,7 @@ async function MatchesResolvedTitle({
     id: m.id,
     status: m.analysis?.status,
     practice: isPracticeMatch(m.matchType),
+    scouting: isScoutingMatch(m),
   }));
   return (
     <MatchesTitleRow

@@ -20,6 +20,7 @@ function row(result: string | null): DbMatch {
     score: { player1: [6, 6], player2: [3, 4] },
     result,
     match_type: null,
+    scouting: false,
     court_type: null,
     verified: null,
     duration: null,

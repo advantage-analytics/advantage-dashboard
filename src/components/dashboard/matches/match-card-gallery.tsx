@@ -9,6 +9,7 @@ import {
   VERIFICATION_PENDING,
   VERIFIED_BY_ADVANTAGE,
 } from "@/lib/data/match-verification";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { MatchActionsMenu } from "@/components/dashboard/matches/match-actions/match-actions-menu";
 
 interface ScoreRowProps {
@@ -102,7 +103,7 @@ export function MatchCardGallery({
         className="block w-full overflow-hidden rounded-[14px] border border-[#F3F3F3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[box-shadow,border-color] duration-200 hover:border-[#E5E5EA] hover:shadow-[0px_6px_20px_0px_rgba(0,0,0,0.10)] focus-visible:outline-none"
       >
         <div className="p-5">
-          {scope === "team" && (
+          {scope === "team" && !isScoutingMatch(match) && (
             <p className="mb-3 text-[12px] text-[var(--ink-700)]">
               Roster · {match.player1.name}
             </p>

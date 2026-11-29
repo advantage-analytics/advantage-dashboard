@@ -1,3 +1,18 @@
+import { isScoutingMatch } from "@/lib/matches/match-type";
+
+/**
+ * The columns the seat questions read. `scouting` is optional so a select that
+ * left it out still type-checks, but a reader that can be handed a scouting
+ * row MUST select it: without the flag such a row is two null ids and nothing
+ * else, which is exactly what the uploader fallback in `viewerSide` reads as
+ * "the creator is player one".
+ */
+export interface SeatRow {
+  player1_id: string | null;
+  player2_id?: string | null;
+  scouting?: boolean | null;
+}
+
 /**
  * Which SEAT of a match a player occupies — player one, player two, or neither
  * — decided from the id columns alone.
@@ -21,11 +36,16 @@
  * has no viewer to speak of — a loader assembling one player's own history —
  * can ask only the seat question without tripping the uploader fallback, which
  * would hand a both-null row back as "player1".
+ *
+ * A scouting match (`isScoutingMatch`) has no seat for anyone: both players
+ * are somebody else's. It answers null before an id is looked at, so a stray
+ * id on such a row cannot seat a viewer either.
  */
 export function playerSeat(
-  match: { player1_id: string | null; player2_id?: string | null },
+  match: SeatRow,
   playerIds: readonly string[],
 ): "player1" | "player2" | null {
+  if (isScoutingMatch(match)) return null;
   if (match.player1_id && playerIds.includes(match.player1_id))
     return "player1";
   if (match.player2_id && playerIds.includes(match.player2_id))
@@ -54,13 +74,19 @@ export function playerSeat(
  * The seat is decided by `playerSeat` first; only a row with NEITHER id set
  * falls through to the uploader clause, which reads an unassigned personal
  * upload as the uploader's own.
+ *
+ * A scouting match never reaches that clause. Its ids are both null by
+ * constraint (`matches_scouting_shape`) and its creator is the coach who
+ * uploaded it, so the fallback would call a scouted player "you". It has no
+ * viewer side: null, whoever asks.
  */
 export function viewerSide(
-  match: { player1_id: string | null; player2_id?: string | null },
+  match: SeatRow,
   playerIds: readonly string[],
   viewerId: string,
   createdBy?: string | null,
 ): "player1" | "player2" | null {
+  if (isScoutingMatch(match)) return null;
   const seat = playerSeat(match, playerIds);
   if (seat) return seat;
   if (
@@ -82,12 +108,18 @@ export function viewerSide(
  * seat, and orienting from seat two there put the OPPONENT on top with the
  * team's crest beside their name. Only a row that names neither falls back to
  * seat two, which is what the page has always drawn for legacy rows.
+ *
+ * A scouting match is pinned to seat one. Nobody is "you" there, and the page
+ * still has to draw one seat first: seat one is the subject, the side
+ * `points`, `shots` and `match_stats` call player one. The seat-two fallback
+ * would turn the report to the other scouted player for no reason.
  */
 export function youSeat(
-  match: { player1_id: string | null; player2_id?: string | null },
+  match: SeatRow,
   myPlayerIds: readonly string[],
   rosterIds: readonly string[],
 ): "player1" | "player2" {
+  if (isScoutingMatch(match)) return "player1";
   return (
     playerSeat(match, myPlayerIds) ?? playerSeat(match, rosterIds) ?? "player2"
   );

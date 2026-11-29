@@ -641,7 +641,7 @@ export async function resubmitJob(params: {
       supabase
         .from("matches")
         .select(
-          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, format, fixed_camera, initial_top_player_is_player1",
+          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, scouting, format, fixed_camera, initial_top_player_is_player1",
         )
         .eq("id", parent.match_id)
         .maybeSingle(),
@@ -711,6 +711,7 @@ export async function resubmitJob(params: {
     program_id: string | null;
     player1_id: string | null;
     event_entry_id: string | null;
+    scouting?: boolean | null;
     format: { ad_scoring?: boolean } | null;
     fixed_camera: boolean | null;
     initial_top_player_is_player1: boolean | null;

@@ -8,7 +8,10 @@ import {
 } from "@/app/api/splitstep/upload-url/handler";
 import { buildPeek, capRefusalMessage } from "@/lib/services/splitstep/quota";
 import type { RosterIdentity } from "@/lib/workspace/upload-eligibility";
-import { PENDING_APPROVAL_NOTICE } from "@/lib/workspace/upload-eligibility";
+import {
+  PENDING_APPROVAL_NOTICE,
+  SCOUTING_STAFF_ONLY_REFUSAL,
+} from "@/lib/workspace/upload-eligibility";
 import {
   NO_BILLING_WORKSPACE_REFUSAL,
   type Workspace,
@@ -422,6 +425,23 @@ test("a team match with no athlete on the row → 403, never the uploader", asyn
   const r = await call(h);
   expectDenied(h, 403, r);
   expect(r.json.error).toMatch(/Choose who played/);
+});
+
+test("a scouting match has no athlete to choose → 200, not 'Choose who played'", async () => {
+  const h = harness({ match: match({ player1_id: null, scouting: true }) });
+  const r = await call(h);
+  expect(r.status).toBe(200);
+  expect(h.minted).toHaveLength(1);
+});
+
+test("a scouting match from a player account → 403, the scouting sentence", async () => {
+  const h = harness({
+    workspaces: [personal(), team({ role: "player" })],
+    match: match({ player1_id: null, scouting: true }),
+  });
+  const r = await call(h);
+  expectDenied(h, 403, r);
+  expect(r.json.error).toBe(SCOUTING_STAFF_ONLY_REFUSAL);
 });
 
 test("staff who hold a live profile pass through it, because the loader lists it", async () => {

@@ -17,6 +17,7 @@ import {
   OPPONENT_BACKHAND_OPTIONS,
   OPPONENT_HAND_OPTIONS,
   OPPONENT_SORTS,
+  OPPONENT_SOURCE_OPTIONS,
   OPPONENT_VIEWS,
   opponentSortTriggerLabel,
   toggleFacetValue,
@@ -91,6 +92,18 @@ const STYLE_SECTION: FilterPanelSection<OpponentFacetKey> = {
 };
 
 /**
+ * Source — Any · Faced · Scouting, the team page's coarsest cut: whether the
+ * roster has met an opponent or only seen them on scouting film. First in the
+ * panel because it partitions the whole list, and a segmented row because
+ * its three answers are fixed. Inside the one Filters panel, never a facet
+ * button of its own (the one consolidated Filter button).
+ */
+const SOURCE_SECTION: FilterPanelSection<OpponentFacetKey> = {
+  label: "Source",
+  segmented: [{ key: "source", options: [...OPPONENT_SOURCE_OPTIONS] }],
+};
+
+/**
  * One checklist section over a facet's choices, or nothing when the page
  * passed none. The panel draws `values` and words each through
  * `displayValue`, so the stored value stays the key and the label the text.
@@ -132,6 +145,7 @@ export function OpponentsToolbar({
   totalCount,
   programChoices,
   facedByChoices,
+  sourceFacet = false,
 }: {
   view: OpponentView;
   onViewChange: (next: OpponentView) => void;
@@ -150,16 +164,23 @@ export function OpponentsToolbar({
    */
   programChoices?: readonly OpponentFacetChoice[];
   facedByChoices?: readonly OpponentFacetChoice[];
+  /**
+   * Team page, staff only: offer the Source facet. A player never reads
+   * scouting film, so for them it could only ever empty the table.
+   */
+  sourceFacet?: boolean;
 }) {
-  // Facets about our own side first, then the counterparty's: who on the
-  // roster faced them, where they play, and how they play (law 6).
+  // Where we know them from, then facets about our own side, then the
+  // counterparty's: who on the roster faced them, where they play, and how
+  // they play (law 6).
   const sections = useMemo(
     () => [
+      ...(sourceFacet ? [SOURCE_SECTION] : []),
       ...checklistSection("Faced by", "facedBy", facedByChoices),
       ...checklistSection("Program", "programs", programChoices),
       STYLE_SECTION,
     ],
-    [facedByChoices, programChoices],
+    [facedByChoices, programChoices, sourceFacet],
   );
 
   return (

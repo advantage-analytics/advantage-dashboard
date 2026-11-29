@@ -61,6 +61,7 @@ export function ProfileStatisticsView({
   insightSignature,
   seasonAnalyzed = analyzed,
   scopeEmpty = false,
+  insight = true,
 }: {
   /** The roster's own id (`profile.playerId`) — what the insight route resolves. */
   playerId: string;
@@ -89,10 +90,16 @@ export function ProfileStatisticsView({
    *  card at all (nothing in the scope to sum up), and every card in its
    *  day-zero state, its sentence saying no match fits the scope. */
   scopeEmpty?: boolean;
+  /**
+   * False leaves the insight slot out altogether. The scouting profile
+   * passes it: `/api/player-insight` resolves a roster id, and a scouted
+   * player has none, so there is no claim to ask for and no status to show.
+   */
+  insight?: boolean;
 }) {
   return (
     <>
-      {scopeEmpty ? null : seasonAnalyzed > 0 && evidence ? (
+      {!insight || scopeEmpty ? null : seasonAnalyzed > 0 && evidence ? (
         // Keyed on the signature: a season that changes under the card
         // remounts it, so its cache lookup and stream start over cleanly.
         <ProfileInsightCard

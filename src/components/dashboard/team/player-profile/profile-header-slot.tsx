@@ -8,6 +8,17 @@ import { usePublishHeaderSlot } from "@/components/dashboard/header-slot";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 import { profileHref } from "@/components/dashboard/team/roster-table";
 
+/** The trail's first crumb: the list this profile was reached from. */
+export interface ProfileTrailRoot {
+  href: string;
+  label: string;
+}
+
+const ROSTER_ROOT: ProfileTrailRoot = {
+  href: "/dashboard/team/roster",
+  label: "Roster",
+};
+
 export interface SwitcherPlayer {
   id: string;
   name: string;
@@ -28,20 +39,28 @@ export interface SwitcherPlayer {
  * from the other side. The **You** pill on the identity row still marks
  * whose page it is.
  *
+ * `root` is the first crumb, the roster's by default. The scouting profile
+ * passes Opponents and no players: a scouted player is not in a squad to
+ * walk, so it gets the trail and the name with no switcher.
+ *
  * Renders nothing itself; the header draws what this publishes.
  */
 export function ProfileHeaderSlot({
   name,
   playerId,
   players,
+  root = ROSTER_ROOT,
 }: {
   name: string;
   playerId: string;
   players: SwitcherPlayer[];
+  root?: ProfileTrailRoot;
 }) {
   const node = useMemo(
-    () => <Trail name={name} playerId={playerId} players={players} />,
-    [name, playerId, players],
+    () => (
+      <Trail name={name} playerId={playerId} players={players} root={root} />
+    ),
+    [name, playerId, players, root],
   );
   usePublishHeaderSlot(node);
   return null;
@@ -51,10 +70,12 @@ function Trail({
   name,
   playerId,
   players,
+  root,
 }: {
   name: string;
   playerId: string;
   players: SwitcherPlayer[];
+  root: ProfileTrailRoot;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -67,10 +88,10 @@ function Trail({
       className="flex min-w-0 items-center gap-0.5 text-[11px]"
     >
       <Link
-        href="/dashboard/team/roster"
+        href={root.href}
         className="shrink-0 text-[#888888] transition-colors duration-200 hover:text-[#525252]"
       >
-        Roster
+        {root.label}
       </Link>
       <ChevronRight
         className="h-3 w-3 shrink-0 text-[#CCCCCC]"

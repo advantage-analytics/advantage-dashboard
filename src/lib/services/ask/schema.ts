@@ -1,7 +1,7 @@
 import type { ASK_VIEWS } from "@/lib/services/ask/sql-guard";
 
 /**
- * The five `ask` views as the plan prompt describes them to the model: every
+ * The six `ask` views as the plan prompt describes them to the model: every
  * column, its type, and one line on what it means (design "Database" and
  * "Route → Plan step", plan step 6).
  *
@@ -20,7 +20,11 @@ import type { ASK_VIEWS } from "@/lib/services/ask/sql-guard";
  * check, and `ask.point_plays` (37 columns, `20261015090038_ask_point_facts.sql`)
  * on 2026-10-15, checked the same way. The court positions (`ask.shots`
  * contact/landing columns, `ask.matches.has_coords`,
- * `20261027032924_ask_shot_positions.sql`) followed on 2026-10-27.
+ * `20261027032924_ask_shot_positions.sql`) followed on 2026-10-27, and
+ * `ask.matches.scouting` with `20261125220000_ask_scouting_views.sql`. That
+ * migration also creates the sixth view, `ask.scouting_stats`
+ * (`ASK_SCOUTING_STATS_SCHEMA`, last in this list): the one view with no
+ * me/opponent side, and the only `teamOnly` view.
  *
  * Pure data: imports a type only.
  */
@@ -213,6 +217,15 @@ export interface AskViewSchema {
    * the program and "me" is the program's own player in each.
    */
   teamMeaning: string;
+  /**
+   * True for a view only the TEAM planner is shown. `ask.scouting_stats`
+   * holds scouting film, which only a program's staff can upload: a personal
+   * workspace never has a row of it (the upload refuses personal scouting),
+   * so listing it there is 89 columns of nothing a small model would still
+   * try to read. The guard lets either scope read it; `renderAskSchemaBlock()`
+   * prints it for a team prompt only.
+   */
+  teamOnly?: true;
   columns: readonly AskColumn[];
 }
 
@@ -226,7 +239,8 @@ export const ASK_HIDDEN_COLUMNS: ReadonlySet<string> = new Set([
   "shots.speed_mph",
 ]);
 
-export const ASK_SCHEMA: readonly AskViewSchema[] = [
+/** The five views turned to "me", in the guard's order. */
+const ASK_SIDED_SCHEMA: readonly AskViewSchema[] = [
   {
     view: "matches",
     meaning:
@@ -248,7 +262,7 @@ export const ASK_SCHEMA: readonly AskViewSchema[] = [
         name: "opponent_name",
         type: "text",
         meaning:
-          "The other player's name; null when the viewer's side cannot be determined.",
+          "The other player's name; null when the viewer's side cannot be determined. On a scouting match, the second of the two scouted players.",
       },
       {
         name: "opponent_hand",
@@ -308,13 +322,13 @@ export const ASK_SCHEMA: readonly AskViewSchema[] = [
         name: "i_won",
         type: "boolean",
         meaning:
-          "True if the viewer won, false if they lost, null when the score cannot say (no score, level sets, or unknown side).",
+          "True if the viewer won, false if they lost, null when the score cannot say (no score, level sets, or unknown side). Always null on a scouting match.",
       },
       {
         name: "score_text",
         type: "text",
         meaning:
-          "Per-set games from the viewer's seat, e.g. 6-4, 3-6, 7-5 (viewer first); tiebreak points omitted; null when there is no score.",
+          "Per-set games from the viewer's seat, e.g. 6-4, 3-6, 7-5 (viewer first); tiebreak points omitted; null when there is no score. On a scouting match, the first scouted player's games first.",
       },
       {
         name: "source",
@@ -348,10 +362,16 @@ export const ASK_SCHEMA: readonly AskViewSchema[] = [
         mcpOnly: true,
       },
       {
+        name: "scouting",
+        type: "boolean",
+        meaning:
+          "True when the match is scouting film: two outside players, neither of them the viewer or on the viewer's team. Never counts toward a record, a win-loss count or a season statistic.",
+      },
+      {
         name: "player_name",
         type: "text",
         meaning:
-          "The player this match is turned to (\"me\" in the other views): in a program scope the roster player's name, one spelling per player; in a personal scope the viewer's name as stored on the match.",
+          'The player this match is turned to ("me" in the other views): in a program scope the roster player\'s name, one spelling per player; in a personal scope the viewer\'s name as stored on the match. On a scouting match, the first of the two scouted players, who is nobody\'s "me".',
         teamOnly: true,
       },
       {
@@ -1289,4 +1309,70 @@ export const ASK_SCHEMA: readonly AskViewSchema[] = [
       },
     ],
   },
+];
+
+/** A stat column of `ask.match_stats`: everything but the match and the side. */
+const MATCH_STAT_COLUMNS: readonly AskColumn[] = (
+  ASK_SIDED_SCHEMA.find((view) => view.view === "match_stats")?.columns ?? []
+).filter((column) => column.name !== "match_id" && column.name !== "side");
+
+/**
+ * `ask.scouting_stats` (`20261125220000_ask_scouting_views.sql`): the
+ * statistics of scouting matches, one row per scouted player, keyed by name
+ * because neither player is the viewer and there is no me/opponent side.
+ *
+ * Last in `ASK_SCHEMA`, as it is last in `ASK_VIEWS`, and `teamOnly`: the
+ * team planner and a program's `describe_views` print it, a personal scope
+ * never has a scouting row to read. `tests/ask-prompt.spec.ts` holds it to
+ * the migration's comments, name for name and meaning for meaning.
+ *
+ * The 84 stat columns are `ask.match_stats`'s own entries, so each meaning
+ * (and each `hidden` rating) is that view's: "this side" is the row's player.
+ */
+export const ASK_SCOUTING_STATS_SCHEMA: AskViewSchema = {
+  view: "scouting_stats",
+  teamOnly: true,
+  meaning:
+    "Statistics of scouting matches (ask.matches.scouting), one row per scouted player per match: two rows for a match with statistics. Neither player is the viewer, so there is no me/opponent side; each row is keyed by player_name. Counters are whole-match totals; _pct columns are percentages 0–100, null when the denominator is zero. Never part of a record or of the viewer's own statistics.",
+  teamMeaning:
+    "Statistics of the program's scouting matches (ask.matches.scouting), one row per scouted player per match: two rows for a match with statistics. Neither player is the program's own, so there is no me/opponent side; each row is keyed by player_name. Counters are whole-match totals; _pct columns are percentages 0–100, null when the denominator is zero. Never part of a record or of the program's own statistics.",
+  columns: [
+    {
+      name: "match_id",
+      type: "uuid",
+      meaning:
+        "The scouting match these statistics belong to; join to ask.matches.match_id.",
+    },
+    {
+      name: "player_name",
+      type: "text",
+      meaning:
+        "The scouted player this row's statistics belong to, as named on the match. Group by it to follow one player across matches.",
+    },
+    {
+      name: "player_school",
+      type: "text",
+      meaning:
+        "The school player_name plays for: the linked program's name, or the school as typed; null when not recorded.",
+    },
+    {
+      name: "opponent_name",
+      type: "text",
+      meaning:
+        "The player on the other side of the net in this match: the other scouted player.",
+    },
+    {
+      name: "opponent_school",
+      type: "text",
+      meaning:
+        "The school opponent_name plays for: the linked program's name, or the school as typed; null when not recorded.",
+    },
+    ...MATCH_STAT_COLUMNS,
+  ],
+};
+
+/** Every `ask` view, in the guard's order (`ASK_VIEWS`). */
+export const ASK_SCHEMA: readonly AskViewSchema[] = [
+  ...ASK_SIDED_SCHEMA,
+  ASK_SCOUTING_STATS_SCHEMA,
 ];

@@ -231,6 +231,7 @@ test.describe("the readers that sit on it", () => {
     score: { player1: [6, 6], player2: [3, 4] },
     result: null,
     match_type: null,
+    scouting: false,
     court_type: null,
     verified: null,
     duration: null,

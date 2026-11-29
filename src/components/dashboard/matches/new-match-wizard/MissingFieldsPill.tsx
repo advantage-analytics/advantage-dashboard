@@ -58,6 +58,15 @@ const TARGETS: Record<string, (root: HTMLElement) => HTMLElement | null> = {
   "opponent hand": (root) => root.querySelector('[aria-label="Opponent hand"]'),
   "opponent backhand": (root) =>
     root.querySelector('[aria-label="Opponent backhand"]'),
+  // A scouting match's two typed seats (`SEAT_LABELS.scouting`).
+  "player 1 name": (root) => root.querySelector('[aria-label="Player 1 name"]'),
+  "player 2 name": (root) => root.querySelector('[aria-label="Player 2 name"]'),
+  "player 1 hand": (root) => root.querySelector('[aria-label="Player 1 hand"]'),
+  "player 1 backhand": (root) =>
+    root.querySelector('[aria-label="Player 1 backhand"]'),
+  "player 2 hand": (root) => root.querySelector('[aria-label="Player 2 hand"]'),
+  "player 2 backhand": (root) =>
+    root.querySelector('[aria-label="Player 2 backhand"]'),
   scoring: (root) => root.querySelector('[data-field="Scoring"]'),
 };
 

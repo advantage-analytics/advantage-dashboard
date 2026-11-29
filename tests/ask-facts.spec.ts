@@ -260,6 +260,16 @@ test.describe("computeAskFacts — rows in date order", () => {
     ]);
   });
 
+  test("scouting film is nobody's result, and its flag is not a record", () => {
+    expect(
+      comparisonFacts([
+        { played_on: "2026-06-04", scouting: false, i_won: true },
+        { played_on: "2026-07-09", scouting: true, i_won: null },
+        { played_on: "2026-09-28", scouting: false, i_won: false },
+      ]),
+    ).toEqual(["i_won is true in 1 of the 2 rows and false in 1."]);
+  });
+
   test("practice rows are left out of that count when the result says which rows are practice, and counted when every row is", () => {
     // A run of results with one practice session in it: the record is over
     // the two matches, and the statement says the third was left out.

@@ -60,6 +60,11 @@ export interface UploadUrlMatch {
   player1_id: string | null;
   /** Set when the row is a scheduled line's match. */
   event_entry_id: string | null;
+  /**
+   * Scouting film: no athlete on the row, so the upload contract is asked
+   * its scouting question instead of "who played" (`athleteOnRow()`).
+   */
+  scouting?: boolean | null;
 }
 
 export interface UploadUrlDeps {

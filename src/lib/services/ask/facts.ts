@@ -1,4 +1,4 @@
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import type { AskRow } from "@/lib/services/ask/answer-render";
 import { askMeasure } from "@/lib/services/ask/measures";
 
@@ -1087,12 +1087,20 @@ function isPracticeRow(row: AskRow): boolean {
 function booleanStatements(rows: readonly AskRow[]): string[] {
   const first = rows[0];
   if (!first) return [];
-  const played = rows.filter((row) => !isPracticeRow(row));
-  const practice = rows.length - played.length;
+  // Scouting film is nobody's result here: it is dropped from a mixed count
+  // without a word, where practice is the viewer's own and is named.
+  const ours = rows.filter((row) => !isScoutingMatch(row));
+  const base = ours.length > 0 ? ours : rows;
+  const played = base.filter((row) => !isPracticeRow(row));
+  const practice = base.length - played.length;
   const mixed = practice > 0 && played.length > 0;
-  const counted = mixed ? played : rows;
+  const counted = mixed ? played : base;
   return Object.keys(first)
-    .filter((column) => rows.some((row) => typeof row[column] === "boolean"))
+    .filter(
+      (column) =>
+        column !== "scouting" &&
+        rows.some((row) => typeof row[column] === "boolean"),
+    )
     .slice(0, 2)
     .map((column) => {
       const yes = counted.filter((row) => row[column] === true).length;

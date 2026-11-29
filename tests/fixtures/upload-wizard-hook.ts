@@ -9,6 +9,8 @@ import * as scoreState from "@/components/dashboard/matches/new-match-wizard/sco
 import * as subjectEligibility from "@/components/dashboard/matches/new-match-wizard/subject-eligibility";
 import * as opponentTeam from "@/components/dashboard/matches/new-match-wizard/opponent-team";
 import * as teammates from "@/components/dashboard/matches/new-match-wizard/teammates";
+import * as scoutingSeats from "@/components/dashboard/matches/new-match-wizard/scouting-seats";
+import * as scoutingRefill from "@/components/dashboard/matches/new-match-wizard/scouting-refill";
 import * as styleSaveOffer from "@/components/dashboard/matches/new-match-wizard/style-save-offer";
 import * as courtOptions from "@/components/dashboard/matches/new-match-wizard/court-options";
 import { buildMatchData } from "@/components/dashboard/matches/new-match-wizard/utils";
@@ -110,6 +112,10 @@ export function uploadWizardHarness(
      * Defaults to a successful write.
      */
     draftSave?: "saved" | "refused";
+    /** Collects what the save hands `createProcessingJob`, then the upload. */
+    processingJobs?: Record<string, unknown>[];
+    /** The form a previous visit autosaved, as localStorage hands it back. */
+    storedFormData?: Partial<types.FormData>;
     /**
      * This month's cap, in seconds, as `monthlyCapSecondsFor()` reports it.
      * The stubbed usage reads return zero used, so this is also the remaining
@@ -125,6 +131,26 @@ export function uploadWizardHarness(
      * `{ success: true }`, which says nothing about the payment.
      */
     hoursLeftReads?: (Record<string, unknown> | "error" | "offline")[];
+    /**
+     * What `contribute_opponent_player` answers, given the call's arguments:
+     * the new row's id as `data`, or an `error` for a refusal. Unset, the RPC
+     * stays unstubbed and throws, as it always has here. Every call is
+     * recorded in `contributions` either way.
+     */
+    contributeOpponentPlayer?: (args: Record<string, unknown>) => {
+      data: string | null;
+      error: { message: string } | null;
+    };
+    /**
+     * What `record_scouted_player` answers, given the call's arguments: the
+     * team's `scouted_players` row id as `data`, or an `error` for a
+     * refusal. Unset, the RPC stays unstubbed and throws. Every call is
+     * recorded in `scoutedRecords`.
+     */
+    recordScoutedPlayer?: (args: Record<string, unknown>) => {
+      data: string | null;
+      error: { message: string } | null;
+    };
   } = {},
 ) {
   const slots: any[] = [];
@@ -162,6 +188,12 @@ export function uploadWizardHarness(
   const winnerCalls: unknown[][] = [];
   /** Every draft the hook asked `saveMatchDraft` to write, in order. */
   const draftSaves: { id: string }[] = [];
+  /** Every `contribute_opponent_player` call's arguments, in order. */
+  const contributions: Record<string, unknown>[] = [];
+  /** Every `record_scouted_player` call's arguments, in order. */
+  const scoutedRecords: Record<string, unknown>[] = [];
+  /** Every form the autosave put in localStorage, in order. */
+  const formSaves: unknown[] = [];
   const draftDeletes: string[] = [];
   /** Every matchId the hook asked `deleteMatchDraftsForMatch` to sweep. */
   const draftDeletesForMatch: string[] = [];
@@ -309,9 +341,20 @@ export function uploadWizardHarness(
     },
     // By name, so an RPC this harness has never heard of fails loudly
     // instead of being answered with — and counted as — a roster.
-    rpc: async (fn: string) => {
+    rpc: async (fn: string, args?: Record<string, unknown>) => {
       // The team pool total behind the footer meter: a scalar.
       if (fn === "program_usage_total") return { data: 0, error: null };
+      if (
+        fn === "contribute_opponent_player" &&
+        options.contributeOpponentPlayer
+      ) {
+        contributions.push(args ?? {});
+        return options.contributeOpponentPlayer(args ?? {});
+      }
+      if (fn === "record_scouted_player" && options.recordScoutedPlayer) {
+        scoutedRecords.push(args ?? {});
+        return options.recordScoutedPlayer(args ?? {});
+      }
       if (fn !== "program_roster_full")
         throw new Error(`upload-wizard-hook: unstubbed rpc "${fn}"`);
       rosterRpcCallCount++;
@@ -377,7 +420,19 @@ export function uploadWizardHarness(
         preferred: string | null;
       }) => linked || stored || preferred || "video",
     },
-    "@/lib/services/splitstep/submit-match-video": {},
+    // Unstubbed unless a spec asks for the jobs: the save then throws here,
+    // after the row is written, as it always has.
+    "@/lib/services/splitstep/submit-match-video": options.processingJobs
+      ? {
+          createProcessingJob: async (job: Record<string, unknown>) => {
+            options.processingJobs!.push(job);
+            return { id: "job-1" };
+          },
+          uploadAndSubmitVideo: async (job: Record<string, unknown>) => {
+            options.processingJobs!.push(job);
+          },
+        }
+      : {},
     "@/lib/services/splitstep/config": {
       currentBillingMonth: () => "2026-09",
       freeHoursReturnOn: () => "Oct 1",
@@ -458,6 +513,10 @@ export function uploadWizardHarness(
     // Pure: whether the "their team" field is empty, for the line fallback.
     "./opponent-team": opponentTeam,
     "./teammates": teammates,
+    // Pure: a scouting match's two seats, with the registry call handed in.
+    "./scouting-seats": scoutingSeats,
+    // Pure: the seed and the update of a scouting match's re-upload.
+    "./scouting-refill": scoutingRefill,
     "./validation": validation,
     // Pure: `resumesPastSource`, the rule a reload resumes past step 1 by.
     "./wizard-view": wizardView,
@@ -473,9 +532,9 @@ export function uploadWizardHarness(
         FORMAT_ANSWERED: "format",
         DRAFT_KEPT: "draft",
       },
-      loadFormDataFromStorage: () => null,
+      loadFormDataFromStorage: () => options.storedFormData ?? null,
       loadUploadedFileFromStorage: () => null,
-      saveFormDataToStorage() {},
+      saveFormDataToStorage: (form: unknown) => formSaves.push(form),
       clearStorageData() {},
       formatFileSize: () => "1 KB",
       getAdjustedScores: (scores: unknown) => scores,
@@ -602,6 +661,9 @@ export function uploadWizardHarness(
     queryCalls,
     winnerCalls,
     draftSaves,
+    formSaves,
+    contributions,
+    scoutedRecords,
     draftDeletes,
     draftDeletesForMatch,
     checks,

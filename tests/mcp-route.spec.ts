@@ -139,9 +139,60 @@ const LIST_ANSWER = {
   ],
 };
 
+/** A scouting match: seat one Zoe Park, seat two Bea Ortiz, neither the program's. */
+const SCOUTED_MATCH = "5c0a7e00-0000-4000-8000-00000000005c";
+
+/** What the scouting queries answer: one scouting match, as `ask.matches` names its two seats. */
+const SCOUTING_LIST_ANSWER = {
+  matches: [],
+  rows: [
+    {
+      match_id: SCOUTED_MATCH,
+      played_on: "2026-10-03",
+      player_name: "Zoe Park",
+      opponent_name: "Bea Ortiz",
+      opponent_school: "Northfield",
+      score_text: "6-2, 6-4",
+      tournament: "Fall Invitational",
+      has_stats: true,
+    },
+  ],
+};
+
+/** The scouting match's row as `get_match` reads it: no result, both seats named. */
+const SCOUTED_ROW_ANSWER = {
+  matches: [],
+  rows: [
+    {
+      match_id: SCOUTED_MATCH,
+      played_on: "2026-10-03",
+      opponent_name: "Bea Ortiz",
+      opponent_school: "Northfield",
+      score_text: "6-2, 6-4",
+      i_won: null,
+      source: "video",
+      tournament: "Fall Invitational",
+      match_type: "Tournament",
+      has_stats: true,
+      scouting: true,
+      player_name: "Zoe Park",
+    },
+  ],
+};
+
+/** `ask.scouting_stats` for the scouting match: one row per scouted player, in name order. */
+const SCOUTING_STATS_ANSWER = {
+  matches: [],
+  rows: [
+    { match_id: SCOUTED_MATCH, player_name: "Bea Ortiz", aces: 1 },
+    { match_id: SCOUTED_MATCH, player_name: "Zoe Park", aces: 7 },
+  ],
+};
+
 /** What `reads.matchReport()` answers: the caller sat in seat two, a summary per seat, one share link. */
 const REPORT: McpMatchReport = {
   seat: "player2",
+  viewerIsYou: true,
   insights: {
     player1: { summary: "Anna served big." },
     player2: { summary: "You returned deep.", strengths: [] },
@@ -323,6 +374,8 @@ interface World {
   squad: GenderedSquad | null;
   /** The one saved conversation `reads.conversation()` finds, if any. */
   conversation: { id: string; messages: [] } | null;
+  /** What `reads.teamOpponents()` answers; `OPPONENTS.team` when unset. */
+  teamOpponents?: unknown;
   rpc: Record<string, (args: unknown) => RpcResult>;
   limiter: rateLimit.RateLimiter;
   llm: () => Promise<AsyncIterable<string>>;
@@ -339,7 +392,21 @@ interface Calls {
 
 /** The service's reply to any SQL: the `list_matches` query gets rows shaped as the view, anything else the aggregate. */
 function answerQuery(args: unknown): RpcResult {
-  const sql = (args as { sql?: string }).sql ?? "";
+  const { sql = "", scope_sql: scopeSql = "" } = args as {
+    sql?: string;
+    scope_sql?: string;
+  };
+  if (/ask\.matches where scouting$/.test(scopeSql)) {
+    return { data: SCOUTING_LIST_ANSWER, error: null };
+  }
+  if (scopeSql.includes(SCOUTED_MATCH)) {
+    return {
+      data: /from ask\.scouting_stats s join scope/.test(sql)
+        ? SCOUTING_STATS_ANSWER
+        : SCOUTED_ROW_ANSWER,
+      error: null,
+    };
+  }
   return {
     data: /from ask\.match_stats s join scope/.test(sql)
       ? STATS_ANSWER
@@ -453,7 +520,7 @@ function fakeReads(state: World, calls: Calls, userId: string): McpUserReads {
     },
     teamOpponents: async (programId) => {
       calls.reads.push(`opponents:${programId}`);
-      return OPPONENTS.team as never;
+      return (state.teamOpponents ?? OPPONENTS.team) as never;
     },
   };
 }
@@ -861,9 +928,16 @@ test.describe("POST /api/mcp · the auth ladder", () => {
     );
     expect(initialized.serverInfo.name).toBe("advantage-ask");
     expect(initialized.instructions).toContain("describe_views");
-    // Practice never counts: the rule a connected client is told up front.
+    // Practice and scouting never count: the rule a connected client is
+    // told up front.
     expect(initialized.instructions).toContain(
-      "Practice never counts: a match whose match_type is practice (any case or padding) is left out of every record, win–loss count, head-to-head and season statistic unless the player asks about practice",
+      "Practice and scouting never count: a match whose match_type is practice (any case or padding) and a scouting match (scouting: true, a program staff's film of two players from other teams) are left out of every record, win–loss count, head-to-head and season statistic.",
+    );
+    expect(initialized.instructions).toContain(
+      "scouting film is read on its own (opponent_scouting's scouting block, get_match, ask.scouting_stats), never inside a record",
+    );
+    expect(initialized.instructions).toContain(
+      "describe_views once to learn the six ask views",
     );
 
     const listed = await listTools(route);
@@ -890,10 +964,13 @@ test.describe("POST /api/mcp · the auth ladder", () => {
       "leave them out when counting a record or a win–loss from this list, unless the question is about practice",
     );
     expect(described("opponent_scouting")).toContain(
-      "practice never counts toward a record",
+      "practice never counts toward a record, and neither does scouting film",
+    );
+    expect(described("list_matches")).toContain(
+      "Leave scouting rows out of every count, always.",
     );
     expect(described("run_query")).toContain(
-      "scope_sql leaves practice out (coalesce(lower(trim(match_type)), '') <> 'practice') unless the question asks about practice",
+      "scope_sql leaves practice and scouting out (coalesce(lower(trim(match_type)), '') <> 'practice' and not scouting); practice comes back only when the question asks about practice",
     );
     // The Connectors Directory checks these against behaviour: `ask` saves the
     // exchange and spends a question, so it is a write like the match writes.
@@ -970,6 +1047,7 @@ test.describe("POST /api/mcp · describe_views and list_matches", () => {
       tournament: null,
       match_type: "Tournament",
       has_stats: true,
+      scouting: false,
     });
     expect(structured.matches[1].source).toBe("swingvision");
 
@@ -1002,6 +1080,43 @@ test.describe("POST /api/mcp · describe_views and list_matches", () => {
       p_program_id: PROGRAM_ID,
     });
     expect((query.args as { sql: string }).sql).toContain("m.player_name");
+  });
+
+  test("list_matches marks a scouting match scouting: true, its two scouted players as player and opponent, with no result", async () => {
+    const withFilm = {
+      matches: LIST_ANSWER.matches,
+      rows: [...LIST_ANSWER.rows, SCOUTED_ROW_ANSWER.rows[0]],
+    };
+    const { route, calls } = loadRoute(
+      world({
+        rpc: {
+          ...world().rpc,
+          ask_run_team_query: () => ({ data: withFilm, error: null }),
+        },
+      }),
+    );
+    const result = await callTool(route, "list_matches", {
+      program_id: PROGRAM_ID,
+    });
+    expect(result.isError).toBeUndefined();
+    const { matches } = result.structuredContent as {
+      matches: Record<string, unknown>[];
+    };
+    expect(matches.map((match) => match.scouting)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(matches[2]).toMatchObject({
+      match_id: SCOUTED_MATCH,
+      player: "Zoe Park",
+      opponent: "Bea Ortiz",
+      i_won: null,
+      scouting: true,
+    });
+    expect((serviceCalls(calls)[0].args as { sql: string }).sql).toContain(
+      "m.scouting",
+    );
   });
 
   test("a program the caller is not in is refused before a row of it is read", async () => {
@@ -1117,6 +1232,96 @@ test.describe("POST /api/mcp · get_match", () => {
     expect(serviceCalls(calls)).toHaveLength(1);
   });
 
+  test("a scouting match carries scouting: true, and its stats are the two scouted players' rows from ask.scouting_stats, seat one first", async () => {
+    const { route, calls } = loadRoute(world());
+    const result = await callTool(route, "get_match", {
+      match_id: SCOUTED_MATCH,
+      program_id: PROGRAM_ID,
+    });
+    expect(result.isError).toBeUndefined();
+    const structured = result.structuredContent as Record<string, unknown>;
+    expect(structured.match).toMatchObject({
+      match_id: SCOUTED_MATCH,
+      player: "Zoe Park",
+      opponent: "Bea Ortiz",
+      i_won: null,
+      scouting: true,
+    });
+    expect(structured.stats).toEqual({
+      players: [
+        { match_id: SCOUTED_MATCH, player_name: "Zoe Park", aces: 7 },
+        { match_id: SCOUTED_MATCH, player_name: "Bea Ortiz", aces: 1 },
+      ],
+    });
+    const queries = serviceCalls(calls);
+    expect(queries.map((call) => call.fn)).toEqual([
+      "ask_run_team_query",
+      "ask_run_team_query",
+    ]);
+    const statsSql = (queries[1].args as { sql: string }).sql;
+    expect(statsSql).toContain("from ask.scouting_stats s join scope");
+    expect(statsSql).not.toContain("ask.match_stats");
+    expect(
+      checkAskSql({
+        scopeSql: "select match_id from ask.matches",
+        sql: statsSql,
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  test("a scouting match's insights are the two players by name in the observer voice, never me/opponent or 'you'", async () => {
+    const report: McpMatchReport = {
+      // What `matchReport()` answers for film: pinned to seat one, nobody's.
+      seat: "player1",
+      viewerIsYou: false,
+      insights: {
+        player1: {
+          summary: "You won 64% of first-serve points.",
+          observer_summary:
+            "[PLAYER] won 64% of first-serve points against [OPPONENT].",
+          strengths: ["First serve"],
+        },
+        // Summarised before the observer voice existed: no observer text.
+        player2: { summary: "You returned deep.", weaknesses: [] },
+      },
+      keyMoments: null,
+      shareToken: null,
+    };
+    const { route } = loadRoute(world({ report }));
+    const result = await callTool(route, "get_match", {
+      match_id: SCOUTED_MATCH,
+      program_id: PROGRAM_ID,
+    });
+    expect(result.isError).toBeUndefined();
+    const structured = result.structuredContent as Record<string, unknown>;
+    expect(structured.insights).toEqual({
+      players: [
+        {
+          player_name: "Zoe Park",
+          summary: "Park won 64% of first-serve points against Ortiz.",
+          strengths: ["First serve"],
+        },
+        // No observer wording to give: null, not the text that says "you".
+        { player_name: "Bea Ortiz", summary: null, weaknesses: [] },
+      ],
+    });
+    const said = JSON.stringify(structured.insights);
+    expect(said).not.toMatch(/\bYou\b|\[PLAYER\]|\[OPPONENT\]|observer_/);
+    expect(structured.insights).not.toHaveProperty("me");
+    expect(structured.insights).not.toHaveProperty("opponent");
+
+    // An ordinary match is what it was: `me` / `opponent`, the stored summary.
+    const own = await callTool(loadRoute(world()).route, "get_match", {
+      match_id: MATCH_A,
+    });
+    expect((own.structuredContent as Record<string, unknown>).insights).toEqual(
+      {
+        me: { summary: "You returned deep.", strengths: [] },
+        opponent: { summary: "Anna served big." },
+      },
+    );
+  });
+
   test("no share link and no insights read as null, never as an empty link", async () => {
     const { route } = loadRoute(world({ report: null }));
     const result = await callTool(route, "get_match", { match_id: MATCH_A });
@@ -1179,6 +1384,10 @@ test.describe("POST /api/mcp · opponent_scouting", () => {
       ],
     });
     expect(calls.reads).toEqual([`opponents:${USER_ID}`]);
+    // A personal scope has no scouting film: nothing is queried for it.
+    expect(
+      (result.structuredContent as { scouting: unknown }).scouting,
+    ).toEqual({ count: 0, matches: [] });
     expect(serviceCalls(calls)).toEqual([]);
   });
 
@@ -1217,6 +1426,129 @@ test.describe("POST /api/mcp · opponent_scouting", () => {
       opponent: "nobody",
     });
     expect((none.structuredContent as { count: number }).count).toBe(0);
+    expect(
+      (none.structuredContent as { scouting: { count: number } }).scouting
+        .count,
+    ).toBe(0);
+  });
+
+  test("team: scouting film comes back in its own scouting block, and the record is the same with and without it", async () => {
+    const withFilm = loadRoute(world());
+    const result = await callTool(withFilm.route, "opponent_scouting", {
+      program_id: PROGRAM_ID,
+      opponent: "ortiz",
+    });
+    expect(result.isError).toBeUndefined();
+    const structured = result.structuredContent as Record<string, unknown>;
+    expect(structured.scouting).toEqual({
+      count: 1,
+      matches: [
+        {
+          match_id: SCOUTED_MATCH,
+          played_on: "2026-10-03",
+          players: ["Zoe Park", "Bea Ortiz"],
+          second_player_school: "Northfield",
+          score: "6-2, 6-4",
+          tournament: "Fall Invitational",
+          has_stats: true,
+        },
+      ],
+    });
+    // The film is read through the view, every scouting match in scope.
+    const [film] = serviceCalls(withFilm.calls);
+    expect(film.fn).toBe("ask_run_team_query");
+    expect(film.args).toMatchObject({
+      p_program_id: PROGRAM_ID,
+      scope_sql: "select match_id from ask.matches where scouting",
+    });
+
+    // The same program with no scouting film: every record figure is equal.
+    const withoutFilm = loadRoute(
+      world({
+        rpc: {
+          ...world().rpc,
+          ask_run_team_query: () => ({
+            data: { matches: [], rows: [] },
+            error: null,
+          }),
+        },
+      }),
+    );
+    const bare = (
+      await callTool(withoutFilm.route, "opponent_scouting", {
+        program_id: PROGRAM_ID,
+        opponent: "ortiz",
+      })
+    ).structuredContent as Record<string, unknown>;
+    expect(bare.scouting).toEqual({ count: 0, matches: [] });
+    const record = (body: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(body).filter(([key]) => key !== "scouting"),
+      );
+    expect(record(structured)).toEqual(record(bare));
+    expect(record(structured)).toMatchObject({
+      totals: OPPONENTS.team.totals,
+      count: 1,
+    });
+  });
+
+  test("team: somebody seen only on film is no faced opponent, and the totals are the no-film totals", async () => {
+    // The loader's T18 row for Zoe Park: an empty record, her film's school
+    // counted as a program, and the page's totals over both rows.
+    const scoutedOnly = {
+      ...OPPONENTS.team.opponents[0],
+      key: "name:zoe park",
+      name: "Zoe Park",
+      played: 0,
+      analyzed: 0,
+      wins: 0,
+      losses: 0,
+      playedThisSeason: 0,
+      form: [],
+      lastMatch: { id: SCOUTED_MATCH, date: "2026-10-03", won: null, sets: [] },
+      program: null,
+      school: "Northfield",
+      matchIds: [],
+      facedBy: [],
+      scoutingOnly: true,
+      scoutingMatchIds: [SCOUTED_MATCH],
+    };
+    const withFilm = loadRoute(
+      world({
+        teamOpponents: {
+          ...OPPONENTS.team,
+          totals: { ...OPPONENTS.team.totals, opponents: 2, programs: 2 },
+          opponents: [
+            { ...OPPONENTS.team.opponents[0], scoutingOnly: false },
+            scoutedOnly,
+          ],
+        },
+      }),
+    );
+    const structured = (
+      await callTool(withFilm.route, "opponent_scouting", {
+        program_id: PROGRAM_ID,
+      })
+    ).structuredContent as {
+      totals: unknown;
+      count: number;
+      opponents: { name: string }[];
+      scouting: { count: number };
+    };
+    expect(structured.opponents.map((o) => o.name)).toEqual(["Bea Ortiz"]);
+    expect(structured.count).toBe(1);
+    // Her film is still reported, in the block of its own.
+    expect(structured.scouting.count).toBe(1);
+
+    const bare = (
+      await callTool(loadRoute(world()).route, "opponent_scouting", {
+        program_id: PROGRAM_ID,
+      })
+    ).structuredContent as typeof structured;
+    expect(structured.totals).toEqual(OPPONENTS.team.totals);
+    expect(structured.totals).toEqual(bare.totals);
+    // Every faced opponent's record is the one the no-film read gives.
+    expect(structured.opponents).toEqual(bare.opponents);
   });
 });
 

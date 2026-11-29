@@ -422,7 +422,7 @@ function OutOfHoursNotice() {
  */
 function IdentityQuestion() {
   const {
-    wizard: { importIdentity, handleRemoveFile, handleBack },
+    wizard: { importIdentity, handleRemoveFile, handleBack, whoPlayed },
     view: { identityNoticeVisible },
     meta: { workspaceKind, preset },
   } = useUploadWizard();
@@ -447,6 +447,13 @@ function IdentityQuestion() {
         onChangePlayer={
           workspaceKind === "team" && !preset ? handleBack : undefined
         }
+        /* Scouting selected nobody, so the question is asked by the export's
+           own two names rather than against an athlete that does not exist. */
+        scouting={
+          whoPlayed.subject?.kind === "scouting"
+            ? { opponentName: importIdentity.parsedNames?.opponentName ?? "" }
+            : null
+        }
       />
     </AnimatedHeight>
   );
@@ -464,9 +471,25 @@ export function TrimStep() {
       handleTrimChange,
       topPlayerAnswerStale,
       handleInputChange,
+      whoPlayed,
     },
     view: { subjectFirstName, firstUpload },
   } = useUploadWizard();
+
+  // A scouting match has no "you": the court-end question names the two
+  // typed seats instead (guardrails §4). Memoised because the step is
+  // `memo()`-wrapped; null for every other match.
+  const scouting = whoPlayed.subject?.kind === "scouting";
+  const scoutingSeats = useMemo(
+    () =>
+      scouting
+        ? {
+            playerOne: formData.playerName,
+            playerTwo: formData.opponentName,
+          }
+        : null,
+    [scouting, formData.playerName, formData.opponentName],
+  );
 
   // The two camera answers. Booleans only — the fields start undefined and
   // nothing here may default them (`docs/ui-revamp-guardrails.md` §3.1).
@@ -486,6 +509,7 @@ export function TrimStep() {
       minTrimSeconds={minTrimSeconds}
       refusal={error}
       subjectFirstName={subjectFirstName}
+      scoutingSeats={scoutingSeats}
       fixedCamera={formData.fixedCamera}
       initialTopPlayerIsPlayer1={formData.initialTopPlayerIsPlayer1}
       topPlayerAnswerStale={topPlayerAnswerStale}
@@ -526,6 +550,7 @@ export function MatchStep() {
   } = useUploadWizard();
   const workspaces = useWorkspace();
   const adminOwner = admin?.context.owner ?? null;
+  const scouting = whoPlayed.subject?.kind === "scouting";
 
   // `DetailsStepContent` is `memo()`-wrapped — it's the largest step body — so
   // this has to be the same object across renders that don't actually change
@@ -545,10 +570,20 @@ export function MatchStep() {
         ? undefined
         : whoPlayed.roster?.find((row) => row.playerId === playerId);
     return {
-      name: formData.playerName || whoPlayed.uploaderName || "You",
+      // Scouting's seat one is somebody else's player, typed on this step:
+      // a blank name stays blank, never the uploader's and never "You".
+      name: scouting
+        ? formData.playerName
+        : formData.playerName || whoPlayed.uploaderName || "You",
       // The console's player upload is the player's own match, but not the
-      // signed-in person's: nothing on it says "you".
-      isSelf: !preset && whoPlayed.subject?.kind !== "roster" && !adminOwner,
+      // signed-in person's: nothing on it says "you". Nor does a scouting
+      // match — "self" there would draw the You pill beside a scouted player
+      // and offer to save their hand and backhand to the uploader's profile.
+      isSelf:
+        !preset &&
+        whoPlayed.subject?.kind !== "roster" &&
+        !scouting &&
+        !adminOwner,
       playerId,
       userId: workspaces.viewer.id,
       rosterStyle: rosterRow ?? null,
@@ -569,7 +604,36 @@ export function MatchStep() {
     workspaces.viewer.id,
     workspaces.active,
     adminOwner,
+    scouting,
   ]);
+
+  // The details step's scouting mode: two typed players and the grey note,
+  // which names the program whose staff can see the film. Stable for the
+  // same reason as `subject`.
+  const scoutingProgramName = workspaces.active.name;
+  const scoutingDetails = useMemo(
+    () => (scouting ? { programName: scoutingProgramName } : null),
+    [scouting, scoutingProgramName],
+  );
+
+  // The program this upload records for, for the score grid's seat-one
+  // crest: the console's chosen program, else the active team. Null in a
+  // personal workspace. Stable for the same reason as `subject`.
+  const teamWorkspace =
+    workspaceKind !== "team"
+      ? null
+      : (workspaces.available.find(
+          (w) => w.kind === "team" && w.id === whoPlayed.programId,
+        ) ?? (workspaces.active.kind === "team" ? workspaces.active : null));
+  const teamProgramName = teamWorkspace?.name ?? null;
+  const teamProgramCrest = teamWorkspace?.iconUrl ?? null;
+  const teamProgram = useMemo(
+    () =>
+      teamProgramName === null
+        ? null
+        : { name: teamProgramName, crestUrl: teamProgramCrest },
+    [teamProgramName, teamProgramCrest],
+  );
 
   // The opponent menu's Teammates section: the program's roster minus whoever
   // this match is for. A team workspace's only, and only with somebody in it.
@@ -700,6 +764,8 @@ export function MatchStep() {
       onUndoOneSet={undoOneSet}
       video={video}
       flaggedMissing={flaggedMissing}
+      scouting={scoutingDetails}
+      teamProgram={teamProgram}
     />
   );
 }

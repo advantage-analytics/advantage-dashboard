@@ -33,6 +33,12 @@ export interface NewMatchSearchParams {
   source?: string;
   player?: string;
   match?: string;
+  /**
+   * `scouting` answers the For field with Scouting (`SCOUTING_UPLOAD_HREF`).
+   * Read by the creation wizard alone, and only for a viewer who is offered
+   * Scouting; any other value reads as absent.
+   */
+  subject?: string;
   /** The match a video is being attached to. */
   videoFor?: string;
   /** `add` | `replace` | `align`. Only meaningful beside `videoFor`. */
@@ -69,6 +75,18 @@ export function askReturnHref(matchId: string | null): string {
     ? `/dashboard/ask?sent=${encodeURIComponent(matchId)}`
     : "/dashboard/ask";
 }
+
+/**
+ * The wizard, opened to record scouting film: what "Upload scouting film" on
+ * a scouted player's profile and the Opponents empty state link to.
+ * `subject=scouting` is the For field's answer, and the page seeds it
+ * (`linkScoutingSubject()`) for a team's owner, coaches and staff — the
+ * viewers the For menu offers Scouting to. Anyone else gets the wizard at
+ * its own default, as if the parameter were not there. It never changes how
+ * the visit is classified: an attachment visit (`?videoFor=`) and a
+ * `?match=` video add are decided first and do not read it.
+ */
+export const SCOUTING_UPLOAD_HREF = "/dashboard/matches/new?subject=scouting";
 
 export type NewMatchVisit =
   | { kind: "create" }

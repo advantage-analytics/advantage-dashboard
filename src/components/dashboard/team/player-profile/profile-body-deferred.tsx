@@ -51,10 +51,15 @@ import { ProfileViewWhen, useProfileView } from "./profile-frame";
  * handed (`ProfileBodyCache`), so the round trip is paid once per view, not
  * once per switch.
  */
-export function ProfileStatisticsDeferred() {
+export function ProfileStatisticsDeferred({
+  insight = true,
+}: {
+  /** False on the scouting profile, which has no insight card. */
+  insight?: boolean;
+}) {
   return (
     <ProfileBodyDeferred view="statistics">
-      <ProfileStatisticsPanePending />
+      <ProfileStatisticsPanePending insight={insight} />
     </ProfileBodyDeferred>
   );
 }
@@ -156,11 +161,14 @@ export function ProfileBodySlot({
   view,
   scope,
   body,
+  insight = true,
 }: {
   view: ProfileView;
   /** The program the body was read in — the active workspace's id. */
   scope: string;
   body: ReactNode | null;
+  /** Whether the Statistics stand-in draws the insight card. */
+  insight?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -196,7 +204,7 @@ export function ProfileBodySlot({
 
   if (shown !== null) return <>{shown}</>;
   return view === "statistics" ? (
-    <ProfileStatisticsDeferred />
+    <ProfileStatisticsDeferred insight={insight} />
   ) : (
     <ProfileVisualizationsDeferred />
   );

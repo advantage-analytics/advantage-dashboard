@@ -8,7 +8,7 @@ import type {
 } from "./types";
 import { playerSeat } from "./viewer-side";
 import { totalErrors } from "./player-profile";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 
 /**
  * One row of `match_stats_with_percentages`, as `MATCH_STATS_VIEW_COLUMNS`
@@ -126,6 +126,7 @@ export interface SeatMatch {
   player2_id: string | null;
   /** Read only so practice can be left out — see `baselineMatches`. */
   match_type?: string | null;
+  scouting?: boolean | null;
 }
 
 /**
@@ -138,13 +139,10 @@ export interface SeatMatch {
  *
  * Pure, like `ownSeatRows`, so the rule is testable with plain objects.
  */
-export function baselineMatches<T extends Pick<SeatMatch, "id" | "match_type">>(
-  matches: readonly T[],
-  keepMatchId?: string,
-): T[] {
-  return matches.filter(
-    (m) => m.id === keepMatchId || !isPracticeMatch(m.match_type),
-  );
+export function baselineMatches<
+  T extends Pick<SeatMatch, "id" | "match_type" | "scouting">,
+>(matches: readonly T[], keepMatchId?: string): T[] {
+  return matches.filter((m) => m.id === keepMatchId || countsTowardRecord(m));
 }
 
 /**
@@ -200,7 +198,7 @@ async function fetchPlayerStatRows(
 
   let query = supabase
     .from("matches")
-    .select("id, date, player1_id, player2_id, match_type")
+    .select("id, date, player1_id, player2_id, match_type, scouting")
     .or(`player1_id.in.(${list}),player2_id.in.(${list})`);
   if (excludeMatchId) query = query.neq("id", excludeMatchId);
   const { data: matchRows } = await query;

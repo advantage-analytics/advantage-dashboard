@@ -9,6 +9,7 @@ import { TeamOpponentsPageContent } from "@/components/dashboard/opponents/team-
 import { getPersonalOpponents } from "@/lib/data/personal-opponents-server";
 import { getTeamOpponents } from "@/lib/data/team-opponents-server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
+import { isProgramStaff } from "@/lib/workspace/types";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
 export const metadata = { title: "Opponents" };
@@ -65,6 +66,7 @@ export default async function OpponentsPage({
           <TeamOpponents
             programId={workspace.active.id}
             viewerId={workspace.viewer.id}
+            canScout={isProgramStaff(workspace.active)}
             searchParams={searchParams}
           />
         </Suspense>
@@ -129,10 +131,13 @@ async function PersonalOpponents({
 async function TeamOpponents({
   programId,
   viewerId,
+  canScout,
   searchParams,
 }: {
   programId: string;
   viewerId: string;
+  /** Program staff — the audience that reads and uploads scouting film. */
+  canScout: boolean;
   searchParams: Promise<OpponentsSearchParams>;
 }) {
   const [{ opponents, totals }, { opponent, facedBy }] = await Promise.all([
@@ -154,6 +159,7 @@ async function TeamOpponents({
       initialSelectedKey={typeof opponent === "string" ? opponent : null}
       // A profile's "N opponents" link lands already cut to that player.
       initialFacedBy={facedBy ?? null}
+      canScout={canScout}
     />
   );
 }

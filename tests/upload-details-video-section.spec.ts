@@ -134,7 +134,7 @@ test("Details draws the section last, for a processing provider that holds the f
   const context = src.indexOf('<SectionHead label="Context"');
   const gate = src.indexOf("{isProcessingProvider && video && (");
   const head = src.indexOf(
-    '<SectionHead label="Video" micro="what uploads when you save" />',
+    '<SectionHead label="Video" micro="What uploads when you save" />',
   );
   const row = src.indexOf("<CheckedFileRow", gate);
   const note = src.indexOf(

@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { lazyAdminClient } from "@/lib/supabase/admin";
@@ -141,6 +142,9 @@ async function readSharedLabelPending(
  * login plus any roster profile they have claimed), through the same `youSeat`
  * the dashboard uses, so a match reads the same way up on both pages. A match
  * shared by a coach falls to the roster seat, exactly as the coach sees it.
+ * A scouting match is pinned to seat one for every sharer and is nobody's
+ * "you" (`resolveYouSide`); seat one's crest is its own school's, never the
+ * sharing program's (`match-crests.ts`).
  * The columns are read as stored and never reordered (guardrails §4).
  *
  * A link carries the Statistics view always and the Visualizations view when
@@ -193,6 +197,11 @@ export type ShareAudience =
   | { kind: "personal" }
   | {
       kind: "team";
+      /**
+       * Scouting film: owner, coaches and staff can open it and the players
+       * cannot, so the rung counts and names staff alone.
+       */
+      staffOnly?: boolean;
       /**
        * `programs.school_name` — the workspace's own name. Null when the
        * viewer cannot read the program (a custom org they are not in).
@@ -279,6 +288,7 @@ async function loadTeamAudience(
   supabase: SupabaseClient,
   matchId: string,
   programId: string,
+  staffOnly: boolean,
 ): Promise<ShareAudience> {
   const [programResult, roleResult, rosterResult, avatars] = await Promise.all([
     supabase
@@ -299,6 +309,7 @@ async function loadTeamAudience(
     });
     return {
       kind: "team",
+      staffOnly,
       programName,
       teamUrl: null,
       memberCount: null,
@@ -306,13 +317,17 @@ async function loadTeamAudience(
     };
   }
   logShareError("read the team roster", rosterResult.error, { programId });
-  const roster = (rosterResult.data ?? []) as {
-    user_id: string;
-    display_name: string | null;
-    email: string | null;
-  }[];
+  const roster = (
+    (rosterResult.data ?? []) as {
+      user_id: string;
+      display_name: string | null;
+      email: string | null;
+      role: string | null;
+    }[]
+  ).filter((member) => !staffOnly || member.role !== "player");
   return {
     kind: "team",
+    staffOnly,
     programName,
     teamUrl: matchPageUrl(matchId),
     memberCount: rosterResult.error ? null : roster.length,
@@ -359,7 +374,7 @@ export async function getMatchShareState(
     supabase.rpc("can_share_match_video", { p_match_id: matchId }),
     supabase
       .from("matches")
-      .select("program_id")
+      .select("program_id, scouting")
       .eq("id", matchId)
       .maybeSingle(),
     getWorkspaceContext(),
@@ -381,7 +396,12 @@ export async function getMatchShareState(
 
   const [audience, madeBy, linkExists] = await Promise.all([
     programId
-      ? loadTeamAudience(supabase, matchId, programId)
+      ? loadTeamAudience(
+          supabase,
+          matchId,
+          programId,
+          isScoutingMatch(matchResult.data ?? {}),
+        )
       : Promise.resolve<ShareAudience>({ kind: "personal" }),
     resolveLinkMaker(createdBy, viewer),
     // Only a viewer who could not read the row needs asking, and only once

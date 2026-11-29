@@ -107,6 +107,11 @@ export interface SubmitJobMatch {
   player1_id: string | null;
   /** Set when the row is a scheduled line's match. */
   event_entry_id: string | null;
+  /**
+   * Scouting film: no athlete on the row, so the upload contract is asked
+   * its scouting question instead of "who played" (`athleteOnRow()`).
+   */
+  scouting?: boolean | null;
   /** `ad_scoring` lives in here, not in a column of its own. */
   format: { ad_scoring?: boolean } | null;
   fixed_camera: boolean | null;

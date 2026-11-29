@@ -21,6 +21,7 @@ import {
 } from "@/lib/matches/patch-match";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canManageTeamSchedule } from "@/lib/workspace/types";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { takenRoundCodes } from "@/lib/matches/round-options";
 import {
   rosterPlayerOptions,
@@ -49,7 +50,7 @@ const BETA_FORCE_PRIVATE = true;
 // so the embed names its foreign key — without the hint PostgREST refuses the
 // read as ambiguous.
 const MATCH_COLUMNS =
-  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
+  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, scouting, player1_program_id, player1_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
 
 interface MatchRow {
   id: string;
@@ -59,6 +60,8 @@ interface MatchRow {
   event_entry_id: string | null;
   source_provider: string | null;
   opponent_program_id?: string | null;
+  /** Film of two outside players: no roster seat, no line (`isScoutingMatch`). */
+  scouting?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -80,6 +83,38 @@ export interface MatchEventContext {
    * `set_match_round_on_line` refuses them either way.
    */
   takenRounds: string[];
+}
+
+/**
+ * The `scouted_players` id for a name at a school, through the same function
+ * the upload uses and as the signed-in user; null leaves the seat name-only.
+ * A seat at the scouting team's own school is never recorded.
+ */
+async function recordScoutedSeat(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  seat: {
+    programId: string;
+    name: string;
+    schoolProgramId: string | null;
+    school: string | null;
+  },
+): Promise<string | null> {
+  const parts = seat.name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0 || seat.schoolProgramId === seat.programId) {
+    return null;
+  }
+  try {
+    const { data, error } = await supabase.rpc("record_scouted_player", {
+      p_program_id: seat.programId,
+      p_first_name: parts.slice(0, -1).join(" ") || null,
+      p_last_name: parts[parts.length - 1],
+      p_school_program_id: seat.schoolProgramId,
+      p_school: seat.schoolProgramId ? null : seat.school,
+    });
+    return !error && typeof data === "string" ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -352,7 +387,11 @@ export async function GET(
   // the inverse on the same terms: a team match that is on a line. The viewer
   // is `created_by` already — `loadOwnMatch` reads only their own match — and
   // `detach_match_from_event_line` re-checks both.
-  const attachable = !!match.program_id && !match.event_entry_id;
+  //
+  // Never scouting film: a line is a match one of ours played, and
+  // `matches_scouting_shape` keeps `event_entry_id` null on it.
+  const attachable =
+    !!match.program_id && !match.event_entry_id && !isScoutingMatch(match);
   const detachable = !!match.program_id && !!match.event_entry_id;
   const [analysisRead, event, workspace, rebuild] = await Promise.all([
     analysisFor(supabase, matchId),
@@ -472,6 +511,13 @@ export async function PATCH(
     teamMatch: stored.program_id !== null,
     matchType: (stored.match_type as string | null) ?? null,
     round: (stored.round as string | null) ?? null,
+    // Film seats no roster player: a body naming one is refused there as
+    // `scouting_no_roster_seat`, and a renamed seat drops its scouted id.
+    scouting: isScoutingMatch(stored),
+    player1Name: (stored.player1_name as string | null) ?? null,
+    player2Name: (stored.player2_name as string | null) ?? null,
+    opponentProgramId: (stored.opponent_program_id as string | null) ?? null,
+    opponentSchool: (stored.opponent_school as string | null) ?? null,
   });
   if (!result.ok) return badRequest(result.error, result.field, result.code);
 
@@ -574,6 +620,41 @@ export async function PATCH(
     }
   }
   if (BETA_FORCE_PRIVATE) update.private = true;
+
+  // A scouting seat renamed, or given another school, let go of the old
+  // person's id above. The new name at the new school is recorded the way an upload records one, so a corrected spelling keeps
+  // its film on a scouting profile. Never a precondition: a refusal or a
+  // failed call leaves the seat name-only, which is valid.
+  if (isScoutingMatch(stored) && stored.program_id) {
+    for (const seat of [
+      {
+        id: "scouted_player1_id",
+        name: "player1_name",
+        programId: stored.player1_program_id,
+        school: stored.player1_school,
+      },
+      {
+        id: "scouted_player2_id",
+        name: "player2_name",
+        programId:
+          "opponent_program_id" in update
+            ? update.opponent_program_id
+            : stored.opponent_program_id,
+        school:
+          "opponent_school" in update
+            ? update.opponent_school
+            : stored.opponent_school,
+      },
+    ] as const) {
+      if (update[seat.id] !== null) continue;
+      update[seat.id] = await recordScoutedSeat(supabase, {
+        programId: stored.program_id,
+        name: String(update[seat.name] ?? stored[seat.name] ?? ""),
+        schoolProgramId: (seat.programId as string | null) ?? null,
+        school: (seat.school as string | null) ?? null,
+      });
+    }
+  }
 
   const { data, error } = await supabase
     .from("matches")

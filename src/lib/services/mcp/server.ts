@@ -14,8 +14,10 @@
  *                     the views do not carry, and its links
  *   opponent_scouting the Opponents page's record per opponent — wins,
  *                     losses, form, the four measures with trend, recent
- *                     meetings — from the same loader the page uses
- *   describe_views    the five `ask` views and the rules a query is held to
+ *                     meetings — from the same loader the page uses, and
+ *                     apart from it a program's scouting film, which never
+ *                     counts toward that record
+ *   describe_views    the six `ask` views and the rules a query is held to
  *   run_query         one read-only SELECT over the views, checked by the
  *                     SQL guard and run as the caller through the two
  *                     server-only query functions
@@ -99,7 +101,7 @@ import {
   recordAskRun,
   type AskRunRecord,
 } from "@/lib/services/ask/runs";
-import { ASK_PRACTICE_FILTER } from "@/lib/services/ask/prompts";
+import { ASK_RECORD_FILTER } from "@/lib/services/ask/prompts";
 import { PERSONAL_ASK_SCOPE, type AskScope } from "@/lib/services/ask/scope";
 import { checkAskSql } from "@/lib/services/ask/sql-guard";
 import { MAX_ASK_TAGS, resolveAskTags } from "@/lib/services/ask/tags";
@@ -112,6 +114,10 @@ import {
   MCP_DAILY_CALL_CAP,
   type RateLimiter,
 } from "@/lib/services/mcp/rate-limit";
+import {
+  insightSummaryFor,
+  type InsightSummaryFields,
+} from "@/lib/data/insight-voice";
 import { matchPageUrl, matchShareUrl } from "@/lib/data/match-share-url";
 import {
   POINT_LAST_SHOTS,
@@ -128,6 +134,7 @@ import {
   visualizationLink,
 } from "@/lib/services/mcp/links";
 import { MAX_POINT_SET } from "@/lib/match-video/point-set";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { roundKindFor } from "@/lib/matches/round-options";
 import { siteUrl } from "@/lib/site-url";
 import {
@@ -147,7 +154,11 @@ import type {
   PersonalOpponent,
   PersonalOpponentRecentMatch,
 } from "@/lib/data/personal-opponents";
-import type { TeamOpponent } from "@/lib/data/team-opponents";
+import {
+  teamOpponentTotals,
+  type TeamOpponent,
+  type TeamOpponentTotals,
+} from "@/lib/data/team-opponents";
 import type { GenderedSquad } from "@/lib/data/squad";
 import type {
   McpDirectoryProgram,
@@ -190,7 +201,7 @@ const MAX_SQL_LENGTH = 20_000;
 /** How many of the scope's matches a query result lists back. */
 const MAX_LISTED_SOURCES = 100;
 
-const INSTRUCTIONS = `Advantage Ask: the signed-in player's own tennis match data (or one program's, with program_id). When a team or program is mentioned, call list_workspaces first: it is where a program_id comes from. Call list_matches to see what is in scope, get_match before summarising one match (its statistics, the AI summary and key moments, and links to open or share it), opponent_scouting for a record against an opponent, describe_views once to learn the five ask views and the query rules, run_query for a read-only SELECT over the views, open_visualization for a link to one court chart of a match (or of a team player's season) with filters applied, find_points for a link that plays chosen points of a match in its Video tab (by situation, serve, how the point ended, or how long the rally was), and ask to have Advantage answer a whole question (it saves the exchange to the player's Ask history and spends one of their monthly questions). Two more tools write: update_match fixes a match's details (never its score), and prepare_video_upload saves a draft and returns the link where the player picks the video and finishes — confirm what the player wants before calling either. Before setting an opponent's school, call search_programs and pass the program's id to update_match as opponent_program_id; send opponent_school text only for a school the directory does not hold. Practice never counts: a match whose match_type is practice (any case or padding) is left out of every record, win–loss count, head-to-head and season statistic unless the player asks about practice — opponent_scouting already leaves practice out, and a record you count from list_matches or run_query must too. Every number you report must come from a tool result; the views hold nobody else's data, except the matches of teams the player belongs to.`;
+const INSTRUCTIONS = `Advantage Ask: the signed-in player's own tennis match data (or one program's, with program_id). When a team or program is mentioned, call list_workspaces first: it is where a program_id comes from. Call list_matches to see what is in scope, get_match before summarising one match (its statistics, the AI summary and key moments, and links to open or share it), opponent_scouting for a record against an opponent, describe_views once to learn the six ask views and the query rules, run_query for a read-only SELECT over the views, open_visualization for a link to one court chart of a match (or of a team player's season) with filters applied, find_points for a link that plays chosen points of a match in its Video tab (by situation, serve, how the point ended, or how long the rally was), and ask to have Advantage answer a whole question (it saves the exchange to the player's Ask history and spends one of their monthly questions). Two more tools write: update_match fixes a match's details (never its score), and prepare_video_upload saves a draft and returns the link where the player picks the video and finishes — confirm what the player wants before calling either. Before setting an opponent's school, call search_programs and pass the program's id to update_match as opponent_program_id; send opponent_school text only for a school the directory does not hold. Practice and scouting never count: a match whose match_type is practice (any case or padding) and a scouting match (scouting: true, a program staff's film of two players from other teams) are left out of every record, win–loss count, head-to-head and season statistic. Practice comes back only when the player asks about practice; scouting film is read on its own (opponent_scouting's scouting block, get_match, ask.scouting_stats), never inside a record. opponent_scouting's record already leaves both out, and a record you count from list_matches or run_query must too. Every number you report must come from a tool result; the views hold nobody else's data, except the matches of teams the player belongs to and those teams' scouting film.`;
 
 const PROGRAM_NOT_FOUND =
   "That program isn't in the directory. Find its id with search_programs.";
@@ -233,6 +244,7 @@ function listMatchesSql(team: boolean): string {
     "m.tournament",
     "m.match_type",
     "m.has_stats",
+    "m.scouting",
     ...(team ? ["m.player_name"] : []),
   ];
   return `select ${columns.join(", ")} from ask.matches m join scope on scope.match_id = m.match_id order by m.played_on desc nulls last, m.match_id`;
@@ -257,6 +269,7 @@ const MATCH_ROW_COLUMNS = [
   "source",
   "duration_seconds",
   "has_stats",
+  "scouting",
 ] as const;
 
 /** `scope_sql` for one match: the view decides whether the caller may see it. */
@@ -277,6 +290,19 @@ function matchRowSql(team: boolean): string {
 /** Both sides of the match's stats row, `me` first; `side` named so the guard's rule holds. */
 const MATCH_STATS_SQL =
   "select s.* from ask.match_stats s join scope on scope.match_id = s.match_id order by s.side";
+
+/**
+ * A scouting match's two stat rows: `ask.match_stats` holds none, since
+ * neither seat is "me". `player_name` named so the guard's rule holds.
+ */
+const SCOUTING_STATS_SQL =
+  "select s.* from ask.scouting_stats s join scope on scope.match_id = s.match_id order by s.player_name";
+
+/** Every scouting match in scope: what `opponent_scouting`'s `scouting` block lists. */
+const SCOUTING_MATCHES_SCOPE =
+  "select match_id from ask.matches where scouting";
+const SCOUTING_MATCHES_SQL =
+  "select m.match_id, m.played_on, m.player_name, m.opponent_name, m.opponent_school, m.score_text, m.tournament, m.has_stats from ask.matches m join scope on scope.match_id = m.match_id order by m.played_on desc nulls last, m.match_id";
 
 type Row = Record<string, unknown>;
 
@@ -323,7 +349,25 @@ function listedMatch(row: Row, team: boolean): Row {
     tournament: row.tournament ?? null,
     match_type: row.match_type ?? null,
     has_stats: row.has_stats ?? null,
+    scouting: isScoutingMatch(row),
     ...(team ? { player: row.player_name ?? null } : {}),
+  };
+}
+
+/**
+ * One scouting match as `opponent_scouting` lists it: both scouted players by
+ * name, seat one first (`ask.matches` names it `player_name` on a scouting
+ * row), and no result, since neither of them is the program's.
+ */
+function scoutingFilm(row: Row): Row {
+  return {
+    match_id: row.match_id,
+    played_on: row.played_on ?? null,
+    players: [row.player_name ?? null, row.opponent_name ?? null],
+    second_player_school: row.opponent_school ?? null,
+    score: row.score_text ?? null,
+    tournament: row.tournament ?? null,
+    has_stats: row.has_stats ?? null,
   };
 }
 
@@ -421,6 +465,45 @@ function orientInsights(
     me: withoutObserverText(record[seat]),
     opponent: withoutObserverText(record[other]),
   };
+}
+
+/**
+ * A scouting match's insights: one entry per scouted player, seat one first,
+ * each under that player's name. There is no `me` and no `opponent` here —
+ * nobody reading film is either player — so the summary is the observer
+ * wording, filled with the two names by `insight-voice.ts`'s own rule
+ * (`insightSummaryFor`, observer voice). A seat summarised before the
+ * observer voice existed gets `summary: null`, never the text that says
+ * "you" (`observerFallback: "none"`, as on a share link). Null when neither
+ * seat has insights.
+ */
+function scoutedInsights(
+  insights: unknown,
+  names: { player1: string | null; player2: string | null },
+): { players: Row[] } | null {
+  const record = asRecord(insights);
+  if (!record) return null;
+  const seats = [
+    { seat: "player1", name: names.player1, other: names.player2 },
+    { seat: "player2", name: names.player2, other: names.player1 },
+  ] as const;
+  const players = seats.flatMap(({ seat, name, other }): Row[] => {
+    const side = asRecord(record[seat]);
+    if (!side) return [];
+    return [
+      {
+        player_name: name,
+        ...(withoutObserverText(side) as Row),
+        summary: insightSummaryFor(
+          side as InsightSummaryFields,
+          "observer",
+          { you: name ?? "", opp: other ?? "" },
+          "none",
+        ),
+      },
+    ];
+  });
+  return players.length > 0 ? { players } : null;
 }
 
 /**
@@ -528,14 +611,14 @@ function seasonPlayersNamed<
 /** The read tools' descriptions, shared by the connector and Ask's agent mode. */
 const READ_TOOL_DESCRIPTIONS = {
   list_matches:
-    "The matches in scope — the signed-in player's own, or one program's with program_id — newest first, with each match's id, date (played_on, UTC), opponent, the opponent's school (opponent_school: the linked program's name or the text typed), opponent_program_id and opponent_conference, score from the player's seat, result (i_won), source (video, swingvision, or null when entered by hand), tournament, match type and whether statistics exist for it. These are exactly the rows a query can read. Practice sessions (match_type practice, any case or padding) are listed too: leave them out when counting a record or a win–loss from this list, unless the question is about practice.",
+    "The matches in scope — the signed-in player's own, or one program's with program_id — newest first, with each match's id, date (played_on, UTC), opponent, the opponent's school (opponent_school: the linked program's name or the text typed), opponent_program_id and opponent_conference, score from the player's seat, result (i_won), source (video, swingvision, or null when entered by hand), tournament, match type, whether statistics exist for it, and scouting (true for a program staff's film of two players from other teams: player and opponent are the two scouted players and there is no result). These are exactly the rows a query can read. Practice sessions (match_type practice, any case or padding) are listed too: leave them out when counting a record or a win–loss from this list, unless the question is about practice. Leave scouting rows out of every count, always.",
   get_match:
-    "One match in full, with no SQL: its ask.matches row (date, opponent and their school, score from the player's seat, result, source, tournament), both sides of ask.match_stats (me and opponent — every count, percentage and rating the views carry), the AI summary with strengths and weaknesses for each side and the key moments where analysis produced them, the match page's URL, and its public share link when one has been created in the app. Call it before summarising a match.",
+    "One match in full, with no SQL: its ask.matches row (date, opponent and their school, score from the player's seat, result, source, tournament), both sides of ask.match_stats (me and opponent — every count, percentage and rating the views carry), the AI summary with strengths and weaknesses for each side and the key moments where analysis produced them, the match page's URL, and its public share link when one has been created in the app. A scouting match (scouting: true) has no me and opponent: its stats are the two scouted players' rows from ask.scouting_stats, under players, and its insights are under players too, one entry per scouted player named by player_name, each summary written about that player and never to the reader. Call it before summarising a match.",
   opponent_scouting:
-    "The Opponents page's record, one entry per opponent the player (or the program, with program_id) has faced: hand and backhand, matches played, wins and losses, the last five results as form, the most recent meeting, up to six recent meetings with the player's side of four measures (total points won, first-serve points won, first-return points won, break points converted), and each measure's recent average with its trend against earlier meetings. In a program scope each entry also says which roster players faced them. Practice sessions and teammates faced in practice are left out of it: practice never counts toward a record. Pass opponent to filter by name. Tendencies beyond these four measures — serve zones, rally lengths, return depth against one opponent — are a run_query away.",
+    "The Opponents page's record, one entry per opponent the player (or the program, with program_id) has faced: hand and backhand, matches played, wins and losses, the last five results as form, the most recent meeting, up to six recent meetings with the player's side of four measures (total points won, first-serve points won, first-return points won, break points converted), and each measure's recent average with its trend against earlier meetings. In a program scope each entry also says which roster players faced them. Practice sessions and teammates faced in practice are left out of it: practice never counts toward a record, and neither does scouting film. In a program scope the staff's scouting film comes back on its own, in scouting: each scouting match with both scouted players, never part of the record. Pass opponent to filter both by name. Tendencies beyond these four measures — serve zones, rally lengths, return depth against one opponent — are a run_query away.",
   describe_views:
-    "The five read-only views a query may read (ask.matches, ask.match_stats, ask.points, ask.shots, ask.point_plays), every column with its meaning, the percentage definitions, and the rules run_query holds a query to. Call it once before writing SQL.",
-  run_query: `One read-only SELECT over the ask views, as the signed-in player (or a program, with program_id). sql must read its matches from scope — "join scope on match_id" or "where match_id in (select match_id from scope)" — where scope holds the match ids scope_sql returns (default: every match in scope). Refused before it runs when it reads anything but the five views, calls a function off the allowlist, or sums ask.match_stats without mentioning side. For a record, a win–loss count, a head-to-head or a season statistic, scope_sql leaves practice out (${ASK_PRACTICE_FILTER}) unless the question asks about practice. At most ${MCP_QUERY_ROW_CAP} rows.`,
+    "The six read-only views a query may read (ask.matches, ask.match_stats, ask.points, ask.shots, ask.point_plays, and ask.scouting_stats for a program's scouting film), every column with its meaning, the percentage definitions, and the rules run_query holds a query to. Call it once before writing SQL.",
+  run_query: `One read-only SELECT over the ask views, as the signed-in player (or a program, with program_id). sql must read its matches from scope — "join scope on match_id" or "where match_id in (select match_id from scope)" — where scope holds the match ids scope_sql returns (default: every match in scope). Refused before it runs when it reads anything but the six views, calls a function off the allowlist, sums ask.match_stats without mentioning side, or sums ask.scouting_stats without mentioning player_name. For a record, a win–loss count, a head-to-head or a season statistic, scope_sql leaves practice and scouting out (${ASK_RECORD_FILTER}); practice comes back only when the question asks about practice. At most ${MCP_QUERY_ROW_CAP} rows.`,
 } as const;
 
 /** What the read tools need: the question's database, the user-side reads, and whose they are. */
@@ -681,14 +764,27 @@ export function askReadHandlers(deps: AskReadDeps) {
     const scope = await resolveScope(program_id);
     const team = scope.kind === "team";
     const row = await matchInScope(scope, match_id);
+    const scouting = isScoutingMatch(row);
     const [{ rows: statRows }, report] = await Promise.all([
       row.has_stats === true
-        ? runAskQuery(scope, oneMatchScope(match_id), MATCH_STATS_SQL)
+        ? runAskQuery(
+            scope,
+            oneMatchScope(match_id),
+            scouting ? SCOUTING_STATS_SQL : MATCH_STATS_SQL,
+          )
         : Promise.resolve({ rows: [] as Row[] }),
       deps.reads.matchReport(match_id),
     ]);
     const side = (name: "me" | "opponent") =>
       statRows.find((stat) => stat.side === name) ?? null;
+    // A scouting match has no me/opponent: its two rows are the two scouted
+    // players, seat one (the row's player_name) first.
+    const scoutedPlayers = () =>
+      [...statRows].sort(
+        (a, b) =>
+          Number(b.player_name === row.player_name) -
+          Number(a.player_name === row.player_name),
+      );
     return json({
       scope: scope.kind,
       program_id: team ? scope.programId : null,
@@ -701,10 +797,21 @@ export function askReadHandlers(deps: AskReadDeps) {
         duration_seconds: row.duration_seconds ?? null,
       },
       stats:
-        statRows.length > 0
-          ? { me: side("me"), opponent: side("opponent") }
-          : null,
-      insights: report ? orientInsights(report.insights, report.seat) : null,
+        statRows.length === 0
+          ? null
+          : scouting
+            ? { players: scoutedPlayers() }
+            : { me: side("me"), opponent: side("opponent") },
+      // Film has no reader's side: both players by name, in the observer
+      // wording. Every other match keeps `me` / `opponent`.
+      insights: !report
+        ? null
+        : scouting
+          ? scoutedInsights(report.insights, {
+              player1: stringOrNull(row.player_name),
+              player2: stringOrNull(row.opponent_name),
+            })
+          : orientInsights(report.insights, report.seat),
       key_moments: report?.keyMoments ?? null,
       match_url: matchPageUrl(match_id),
       share_url: report?.shareToken ? matchShareUrl(report.shareToken) : null,
@@ -721,22 +828,58 @@ export function askReadHandlers(deps: AskReadDeps) {
   }): Promise<CallToolResult> {
     const scope = await resolveScope(program_id);
     const team = scope.kind === "team";
-    const data = team
-      ? await deps.reads.teamOpponents(scope.programId)
-      : await deps.reads.personalOpponents();
+    // Scouting film, kept apart from the record, which the Opponents loaders
+    // already build without it (`countsTowardRecord()`). Only a program has
+    // any: the upload refuses personal scouting, so a personal scope reads
+    // nothing. A member the program does not let see its film gets no rows
+    // from the view (`ask.my_matches()`). Independent of the record, so read
+    // together.
+    const [data, filmRows] = await Promise.all([
+      team
+        ? deps.reads.teamOpponents(scope.programId)
+        : deps.reads.personalOpponents(),
+      team
+        ? runAskQuery(scope, SCOUTING_MATCHES_SCOPE, SCOUTING_MATCHES_SQL).then(
+            (result) => result.rows,
+          )
+        : Promise.resolve([]),
+    ]);
     const needle = opponent?.toLowerCase() ?? null;
-    const listed = (data.opponents as (PersonalOpponent | TeamOpponent)[])
-      .filter(
-        (entry) => needle === null || entry.name.toLowerCase().includes(needle),
-      )
+    const named = (name: unknown) =>
+      needle === null ||
+      (typeof name === "string" && name.toLowerCase().includes(needle));
+    // Somebody seen only on film is a row of the Opponents page (T18) but
+    // nobody the program faced: their empty record would read as a meeting.
+    // They are in the `scouting` block below, and out of the list and its
+    // totals, which are recounted over the faced rows the loader's way.
+    const all = data.opponents as (PersonalOpponent | TeamOpponent)[];
+    const faced = all.filter(
+      (entry) => !("scoutingOnly" in entry && entry.scoutingOnly),
+    );
+    const totals =
+      faced.length === all.length
+        ? data.totals
+        : teamOpponentTotals(
+            faced as TeamOpponent[],
+            (data.totals as TeamOpponentTotals).unattributed,
+          );
+    const listed = faced
+      .filter((entry) => named(entry.name))
       .slice(0, MCP_QUERY_ROW_CAP);
+    const film = filmRows.filter(
+      (row) => named(row.player_name) || named(row.opponent_name),
+    );
     return json({
       scope: scope.kind,
       program_id: team ? scope.programId : null,
       season: data.season,
-      totals: data.totals,
+      totals,
       count: listed.length,
       opponents: listed.map(scoutedOpponent),
+      scouting: {
+        count: film.length,
+        matches: film.map(scoutingFilm),
+      },
     });
   }
 

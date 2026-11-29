@@ -10,8 +10,37 @@ import type { PlayerProfile } from "@/lib/data/player-profile-server";
  * `profile-rail.tsx` and `profile-frame.tsx` through `createLoader()`. The
  * report frame's parts are thin stand-ins that keep the rail's `label`, so
  * the landmark name is checked; `next/link` is a plain `<a>`, `FormStrip` a
- * marker, and `viewRowClass` a stub that names the active row.
+ * marker, `viewRowClass` a stub that names the active row, and
+ * `ChromeTooltip` stamps its label on its trigger as `data-tooltip` (the real
+ * one draws its content on hover only).
+ *
+ * The header is profile header D, one component for the roster profile's rail
+ * and the scouting profile's.
  */
+
+const SCHOOL: {
+  name: string;
+  abbrev: string | null;
+  conference: string | null;
+  crestUrl: string | null;
+} = {
+  name: "University of Georgia",
+  abbrev: "UGA",
+  conference: "SEC",
+  crestUrl: "https://crests.test/uga.png",
+};
+
+function ChromeTooltipStub({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactElement;
+}) {
+  return React.cloneElement(children, {
+    "data-tooltip": label,
+  } as Record<string, unknown>);
+}
 
 function LinkStub({
   href,
@@ -24,17 +53,8 @@ function LinkStub({
   return React.createElement("a", { href, ...rest }, children);
 }
 
-function render(
-  props: {
-    profile?: Partial<PlayerProfile>;
-    isSelf?: boolean;
-    newMatchHref?: string | null;
-    matchesCount?: number;
-    opponentsCount?: number;
-  } = {},
-  query = "",
-) {
-  const loader = createLoader({
+function loadRail(query = "") {
+  return createLoader({
     stubs: {
       "next/link": { __esModule: true, default: LinkStub },
       "next/navigation": {
@@ -59,11 +79,55 @@ function render(
       "@/components/dashboard/shared/form-strip": {
         FormStrip: marker("FormStrip"),
       },
+      "@/components/dashboard/shared/chrome-tooltip": {
+        ChromeTooltip: ChromeTooltipStub,
+      },
     },
-  });
-  const { ProfileRail } = loader.load(
+  }).load(
     "src/components/dashboard/team/player-profile/profile-rail.tsx",
-  ) as { ProfileRail: React.FC<Record<string, unknown>> };
+  ) as Record<
+    "ProfileRail" | "ScoutedProfileRail",
+    React.FC<Record<string, unknown>>
+  >;
+}
+
+function renderScouted(player: Record<string, unknown> = {}) {
+  const { ScoutedProfileRail } = loadRail();
+  return renderToStaticMarkup(
+    React.createElement(ScoutedProfileRail, {
+      player: {
+        playerId: "reg-1",
+        name: "Jake Sterling",
+        firstName: "Jake",
+        hand: "right",
+        backhand: "two-handed",
+        lineupSpot: 1,
+        lineupAsOf: `${new Date().getFullYear()}-11-21T15:00:00Z`,
+        schoolName: "Ohio State University",
+        schoolAbbrev: "OSU",
+        conference: "Big Ten",
+        canSetLineup: true,
+        ...player,
+      },
+      matchesCount: 2,
+      opponentsCount: 2,
+      uploadHref: "/dashboard/matches/new?scouting=1",
+    }),
+  );
+}
+
+function render(
+  props: {
+    profile?: Partial<PlayerProfile>;
+    school?: Partial<typeof SCHOOL>;
+    isSelf?: boolean;
+    newMatchHref?: string | null;
+    matchesCount?: number;
+    opponentsCount?: number;
+  } = {},
+  query = "",
+) {
+  const { ProfileRail } = loadRail(query);
 
   const profile = {
     playerId: "pp-1",
@@ -84,6 +148,7 @@ function render(
   return renderToStaticMarkup(
     React.createElement(ProfileRail, {
       profile,
+      school: { ...SCHOOL, ...props.school },
       isSelf: props.isSelf ?? false,
       photoUrl: null,
       matchesCount: props.matchesCount ?? 12,
@@ -100,29 +165,135 @@ test("the rail is the Player summary landmark", () => {
   expect(render()).toContain('aria-label="Player summary"');
 });
 
-test("the player block: name, facts, record with form, and how they play", () => {
+test("the player block: name, record with form, lineup and how they play", () => {
   const html = render();
   expect(html).toContain("Maya Chen");
-  expect(html).toContain("Junior · Singles 2");
   expect(html).toContain("3–1");
   expect(html).toContain('data-component="FormStrip"');
-  expect(html).toContain("<dt");
-  expect(html).toContain(">Record<");
-  expect(html).toContain(">Plays<");
+  expect(html).toMatch(
+    /<dl[^>]*><dt[^>]*>Record<\/dt>.*<dt[^>]*>Lineup<\/dt>.*<dt[^>]*>Plays<\/dt>/,
+  );
   expect(html).toContain("Right · Two-handed");
   // No pill on a teammate's claimed page.
   expect(html).not.toContain(">You<");
   expect(html).not.toContain("Coach-managed");
 });
 
-test("an unrecorded fact is left out, not drawn as a dash", () => {
+test("D · the avatar carries the program's crest as a badge", () => {
+  // Inside the 44px avatar's box, 18px, ringed in the card's surface.
+  expect(render()).toMatch(
+    /<span class="relative size-11 shrink-0">(?:(?!<\/span><div).)*<img data-crest-badge="" decoding="async" src="https:\/\/crests\.test\/uga\.png" alt="" aria-hidden="true" class="[^"]*size-\[18px\][^"]*ring-2 ring-\[var\(--surface-card\)\][^"]*"/,
+  );
+
+  // No crest uploaded: the school's letter, still a badge.
+  const lettered = render({ school: { crestUrl: null } });
+  expect(lettered).toMatch(/<span data-crest-badge=""[^>]*>U<\/span>/);
+  expect(lettered).not.toContain("<img data-crest-badge");
+});
+
+test("D · abbreviation · conference under the name, the full name on hover", () => {
+  const html = render();
+  expect(html).toMatch(
+    /<span tabindex="0" class="[^"]*text-\[var\(--ink-600\)\][^"]*" data-tooltip="University of Georgia"><span aria-hidden="true">UGA<\/span><span class="sr-only">University of Georgia<\/span><span class="text-\[var\(--ink-500\)\]"> · SEC<\/span><\/span>/,
+  );
+  // The school line replaced the facts line: no class year under the name.
+  expect(html).not.toContain("Junior");
+  expect(render({ school: { conference: null } })).not.toContain(" · SEC");
+});
+
+test("D · no abbreviation: the school's own name, with no hover to repeat it", () => {
+  const html = render({ school: { abbrev: null } });
+  expect(html).toMatch(
+    /">University of Georgia<span class="text-\[var\(--ink-500\)\]"> · SEC<\/span><\/span>/,
+  );
+  expect(html).not.toContain("data-tooltip");
+
+  const bare = render({ school: { abbrev: null, conference: null } });
+  expect(bare).toContain(">University of Georgia</span>");
+});
+
+test("D · Lineup reads lineup_spot, undated on the roster profile", () => {
+  expect(render()).toMatch(/<dt[^>]*>Lineup<\/dt><dd[^>]*>#2 singles<\/dd>/);
+  expect(render()).not.toMatch(/as of/i);
+  expect(render({ profile: { lineupSpot: null } })).toMatch(
+    /<dt[^>]*>Lineup<\/dt><dd[^>]*><span aria-hidden="true"[^>]*>—<\/span><span class="sr-only">No lineup spot recorded<\/span><\/dd>/,
+  );
+});
+
+test("D · an unrecorded fact is the table's dash, and every row stays", () => {
   const html = render({
-    profile: { classYear: null, lineupSpot: null, hand: null, backhand: null },
+    profile: {
+      hand: null,
+      backhand: null,
+      wins: 0,
+      losses: 0,
+      form: [],
+    },
   });
-  expect(html).not.toContain("Singles");
-  expect(html).not.toContain("·");
-  expect(html).not.toContain("handed");
-  expect(html).not.toContain(">Plays<");
+  expect(html).toMatch(
+    /<dt[^>]*>Record<\/dt><dd[^>]*><span aria-hidden="true"[^>]*>—<\/span><span class="sr-only">No record yet<\/span>/,
+  );
+  expect(html).toMatch(
+    /<dt[^>]*>Plays<\/dt><dd[^>]*><span aria-hidden="true"[^>]*>—<\/span><span class="sr-only">Hand and backhand not recorded<\/span>/,
+  );
+});
+
+test("the date is drawn only when the header is told the player is scouted", () => {
+  const { PlayerIdentity } = createLoader({
+    stubs: {
+      "@/components/dashboard/shared/chrome-tooltip": {
+        ChromeTooltip: ChromeTooltipStub,
+      },
+    },
+  }).load("src/components/dashboard/team/player-identity.tsx") as {
+    PlayerIdentity: React.FC<Record<string, unknown>>;
+  };
+  const header = (scouted: boolean) =>
+    renderToStaticMarkup(
+      React.createElement(PlayerIdentity, {
+        name: "Maya Chen",
+        lineupSpot: 2,
+        lineupAsOf: "2026-11-21T15:00:00Z",
+        scouted,
+      }),
+    );
+  expect(header(false)).not.toMatch(/as of/i);
+  expect(header(true)).toContain(" · As of Nov 21");
+});
+
+test("the scouting rail draws the same header, with its dated lineup", () => {
+  const html = renderScouted({ crestUrl: "https://crests.test/osu.png" });
+  expect(html).toContain("Jake Sterling");
+  expect(html).toContain('data-tooltip="Ohio State University"');
+  expect(html).toContain('src="https://crests.test/osu.png"');
+  expect(html).toMatch(/sr-only">No record against your team</);
+  expect(html).toMatch(
+    /<dd[^>]*>#1 singles<span class="text-\[var\(--ink-500\)\]"> · As of Nov 21<\/span><\/dd>/,
+  );
+  expect(html).toContain("Right · Two-handed");
+  expect(html).toContain("Upload scouting film");
+
+  // The same parts as the roster's, not a copy of them.
+  const shape = (markup: string) => markup.match(/<dl class="[^"]*"/g);
+  expect(shape(html)).toEqual(shape(render()));
+  // Neither mark can be about somebody else's player.
+  expect(html).not.toContain(">You<");
+  expect(html).not.toContain("Coach-managed");
+});
+
+test("the scouting rail: no date, no crest, no school the viewer may read", () => {
+  expect(renderScouted({ lineupAsOf: null })).not.toMatch(/as of/i);
+  // A date with no spot dates nothing.
+  expect(renderScouted({ lineupSpot: null })).not.toMatch(/as of/i);
+  // No crest handed over: the letter stands in.
+  expect(renderScouted()).toMatch(/<span data-crest-badge=""[^>]*>O<\/span>/);
+  const hidden = renderScouted({
+    schoolName: null,
+    schoolAbbrev: null,
+    conference: null,
+  });
+  expect(hidden).not.toContain("data-crest-badge");
+  expect(hidden).not.toContain("Big Ten");
 });
 
 test("You on the viewer's own page; Coach-managed on an unclaimed teammate's", () => {
@@ -226,4 +397,41 @@ test("New match fills the footer only when the viewer can upload", () => {
   const none = render({ newMatchHref: null });
   expect(none).not.toContain("New match");
   expect(none).not.toContain("<footer>");
+});
+
+test("the link back to Roster is still rendered", () => {
+  // Published into the shell's header rather than drawn by the rail.
+  let published: React.ReactNode = null;
+  const { ProfileHeaderSlot } = createLoader({
+    stubs: {
+      "next/link": { __esModule: true, default: LinkStub },
+      "next/navigation": { useRouter: () => ({ push: () => {} }) },
+      "@/components/dashboard/header-slot": {
+        usePublishHeaderSlot: (node: React.ReactNode) => {
+          published = node;
+        },
+      },
+      "@/components/ui/float-menu": {
+        FloatMenu: ({ trigger }: { trigger: React.ReactNode }) => trigger,
+        FloatMenuItem: marker("FloatMenuItem"),
+      },
+      "@/components/dashboard/team/roster-table": {
+        profileHref: (id: string) => `/dashboard/team/roster/${id}`,
+      },
+    },
+  }).load(
+    "src/components/dashboard/team/player-profile/profile-header-slot.tsx",
+  ) as { ProfileHeaderSlot: React.FC<Record<string, unknown>> };
+  renderToStaticMarkup(
+    React.createElement(ProfileHeaderSlot, {
+      name: "Maya Chen",
+      playerId: "pp-1",
+      players: [{ id: "pp-1", name: "Maya Chen", lineupSpot: 2 }],
+    }),
+  );
+  expect(
+    renderToStaticMarkup(React.createElement(React.Fragment, null, published)),
+  ).toMatch(
+    /<nav aria-label="Breadcrumb"[^>]*><a href="\/dashboard\/team\/roster"[^>]*>Roster<\/a>/,
+  );
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Pencil, Search } from "lucide-react";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { useProgramSearch } from "@/components/dashboard/schedule/static/use-program-search";
@@ -86,6 +86,13 @@ const ROW_CLS =
  * already set is marked "Current" in the results, so a change is never a
  * guess about which row is the one there now.
  *
+ * `layout="under-name"` is the scouting upload's Players rows (frame 1c′),
+ * where the crest sits left of the player's NAME and the school is the line
+ * under it. The caller draws that crest from the same value, so the chosen
+ * state here is the school and a pencil — the name row's own edit mark —
+ * with no crest and no "Change" word. The link and the search are unchanged.
+ * `forName` then tells the two rows' controls apart for a screen reader.
+ *
  * Design: Team Opponents → "Giving an opponent a team".
  */
 export function OpponentTeamField({
@@ -99,6 +106,8 @@ export function OpponentTeamField({
   searchNote,
   onDismiss,
   blurStaysOpen,
+  layout = "line",
+  forName,
   className,
 }: {
   /** The directory program, when the team is one. */
@@ -128,6 +137,13 @@ export function OpponentTeamField({
    * Tab can reach it. The caller then owns closing when focus leaves it.
    */
   blurStaysOpen?: (next: Element | null) => boolean;
+  /**
+   * `"under-name"`: the caller draws the crest beside the player's name, so
+   * the chosen state is the school and a pencil. Default `"line"`.
+   */
+  layout?: "line" | "under-name";
+  /** Whose team this is, for the controls' accessible names. */
+  forName?: string;
   className?: string;
 }) {
   const searchOnly = onDismiss !== undefined;
@@ -244,7 +260,7 @@ export function OpponentTeamField({
                   autoFocus
                   value={term}
                   placeholder="Search schools"
-                  aria-label="Their team"
+                  aria-label={forName ? `Their team, ${forName}` : "Their team"}
                   role="combobox"
                   aria-autocomplete="list"
                   // True whenever the menu is on screen (a hint, then rows) —
@@ -421,6 +437,7 @@ export function OpponentTeamField({
         ref={triggerRef}
         type="button"
         onClick={open}
+        aria-label={forName ? `Add their team, ${forName}` : undefined}
         className={cn(LINK_CLS, !lead && cn("self-start", className))}
       >
         Add their team
@@ -432,6 +449,51 @@ export function OpponentTeamField({
         {lead}
         {link}
       </span>
+    );
+  }
+
+  if (layout === "under-name") {
+    const school = (
+      <>
+        <span className="min-w-0 truncate">{name}</span>
+        {chosenSquad && (
+          <span className="shrink-0 text-[var(--ink-500)]">
+            {" "}
+            · {chosenSquad}
+          </span>
+        )}
+      </>
+    );
+    if (locked) {
+      return (
+        <span
+          className={cn(
+            "flex min-w-0 items-center text-[12px] text-[var(--ink-700)]",
+            className,
+          )}
+        >
+          {school}
+        </span>
+      );
+    }
+    return (
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={open}
+        aria-label={`Change their team, ${name}`}
+        className={cn(
+          "group inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 self-start text-left text-[12px] text-[var(--ink-700)]",
+          className,
+        )}
+      >
+        {school}
+        <Pencil
+          className="size-3 shrink-0 text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] group-hover:text-[var(--ink-700)]"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      </button>
     );
   }
 

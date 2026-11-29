@@ -16,7 +16,7 @@ import {
   transformDbMatch,
 } from "@/lib/data/matches-list-types";
 import { isAnalysisReady, isInFlight } from "@/lib/data/match-analysis";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord, isScoutingMatch } from "@/lib/matches/match-type";
 import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 
 /**
@@ -33,7 +33,7 @@ export interface HomeFeed {
   analyzing: number;
   /** Matches with a finished report, inside the window. */
   analyzed: number;
-  /** Wins and losses over the five newest decided, non-practice matches. */
+  /** Wins and losses over the five newest decided matches that count toward the record. */
   lastFive: { wins: number; losses: number; played: number };
   matchCount: number;
   /**
@@ -89,7 +89,7 @@ export const getHomeFeed = cache(
     const supabase = await createClient();
 
     const COLUMNS =
-      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, court_type, verified, verified_at, duration, source_provider, player2_id, video_thumbnail_key";
+      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id, video_thumbnail_key";
     const newest = () =>
       supabase
         .from("matches")
@@ -190,23 +190,42 @@ export const getHomeFeed = cache(
   },
 );
 
-/** The title's figures over a list of matches, newest first. */
-function summarize(
+/**
+ * The title's figures over a list of matches, newest first. `lastFive` reads
+ * only matches that count toward the record (`countsTowardRecord`): no
+ * practice session, no scouting match. Exported for
+ * `tests/scouting-excluded.spec.ts`.
+ *
+ * Scouting film is in none of the four, as Team Home's season figures leave
+ * it out (`teamSeasonCounts`): "3 matches analyzed" is a count of the team's
+ * own matches, here and on the pilot card that prints the same number. A
+ * team whose only matches are film therefore reads `matchCount` 0 — the
+ * title's first-match line, which is true — while `latest` still lists the
+ * film, so the list never draws its empty band over rows that can be opened.
+ */
+export function summarize(
   matches: DisplayMatch[],
 ): Pick<HomeFeed, "analyzing" | "analyzed" | "lastFive" | "matchCount"> {
   // A level score is neither a win nor a loss, so it is not in the record.
   const decided = matches
-    .filter((match) => !isPracticeMatch(match.matchType) && !match.level)
+    .filter(
+      (match) =>
+        countsTowardRecord({
+          match_type: match.matchType,
+          scouting: match.scouting,
+        }) && !match.level,
+    )
     .slice(0, 5);
   const wins = decided.filter((m) => m.score.winner === "player1").length;
+  const own = matches.filter((match) => !isScoutingMatch(match));
   return {
-    analyzing: matches.filter(
+    analyzing: own.filter(
       (match) => match.analysis && isInFlight(match.analysis.status),
     ).length,
-    analyzed: matches.filter(
+    analyzed: own.filter(
       (match) => match.analysis && isAnalysisReady(match.analysis.status),
     ).length,
     lastFive: { wins, losses: decided.length - wins, played: decided.length },
-    matchCount: matches.length,
+    matchCount: own.length,
   };
 }

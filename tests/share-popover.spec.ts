@@ -229,6 +229,14 @@ test("arrow keys cannot choose: rungs are buttons with one roving tab stop", () 
   expect(tags[1]).toContain('tabindex="-1"');
 });
 
+test("scouting film's team rung names coaches and staff, never the team", () => {
+  const html = render(null, { audience: { ...TEAM, staffOnly: true } });
+  expect(html).toContain("Coaches and staff can open it");
+  expect(html).toContain("Coaches and staff sign in to open this link.");
+  expect(html).not.toContain("Everyone on the team");
+  expect(html).not.toContain("Teammates sign in");
+});
+
 test("a non-member viewing a team match gets no team link, faces or count", () => {
   const html = render(null, {
     audience: {

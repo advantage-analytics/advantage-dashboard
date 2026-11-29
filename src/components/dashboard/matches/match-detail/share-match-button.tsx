@@ -482,7 +482,9 @@ export function SharePopoverPanel({
   const privateRung = team
     ? {
         label: team.programName ?? "The team",
-        description: "Everyone on the team can open it",
+        description: team.staffOnly
+          ? "Coaches and staff can open it"
+          : "Everyone on the team can open it",
         trailing: <TeamFaces faces={team.faces} count={team.memberCount} />,
       }
     : { label: "Only you", description: "Private to your account" };
@@ -681,7 +683,9 @@ export function SharePopoverPanel({
     // Just turned on: the maker and date arrive with the page's next render.
     note = "Anyone with the link can open this match report.";
   } else if (team?.teamUrl && !isPublic) {
-    note = "Teammates sign in to open this link.";
+    note = team.staffOnly
+      ? "Coaches and staff sign in to open this link."
+      : "Teammates sign in to open this link.";
   } else {
     // What a new link starts with: Visualizations always, Video when the
     // match has one and this viewer may share it.

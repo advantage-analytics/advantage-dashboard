@@ -135,17 +135,25 @@ export function windowArgs(
  * rows). `program_usage_total` before January 1, 2027, its window sibling
  * after — and the month read again if that sibling is not on this database
  * yet, so a meter degrades to the month's figure rather than to an error.
+ * `byMonth` says which of the two the figure is.
  */
 export async function readProgramUsedSeconds(
   supabase: SupabaseClient,
   programId: string,
   allowance: AllowanceScope,
-): Promise<{ usedSeconds: number; error: { message: string } | null }> {
-  const byMonth = () =>
-    supabase.rpc("program_usage_total", {
+): Promise<{
+  usedSeconds: number;
+  byMonth: boolean;
+  error: { message: string } | null;
+}> {
+  let readByMonth = false;
+  const byMonth = () => {
+    readByMonth = true;
+    return supabase.rpc("program_usage_total", {
       p_program_id: programId,
       p_billing_month: allowance.billingMonth,
     });
+  };
   const result = allowance.windowed
     ? await withMonthFallback(
         () =>
@@ -158,6 +166,7 @@ export async function readProgramUsedSeconds(
     : await byMonth();
   return {
     usedSeconds: Number(result.data ?? 0),
+    byMonth: readByMonth,
     error: result.error,
   };
 }

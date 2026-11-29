@@ -9,6 +9,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
+import type { SeatSchool } from "@/lib/data/match-crests";
 import { playsMatchTiebreak, scoreColumns } from "./score-state";
 import type { FormData } from "./types";
 import { setHasData } from "./utils";
@@ -226,6 +228,7 @@ export function ScoreBlock({
   onSetsChange,
   gamesTo = 6,
   setsLabel,
+  crests,
 }: {
   formData: Pick<
     FormData,
@@ -268,6 +271,14 @@ export function ScoreBlock({
    * set, and "Best of 1" would not say whether it runs to 6 or is a pro-set.
    */
   setsLabel?: string;
+  /**
+   * Each row's school, drawn as a 20px crest left of the name
+   * (`wizardSeatSchools`, `match-crests.ts`). Keyed by row, so it never moves
+   * a player: the player row stays seat one whatever is drawn beside it. With
+   * no school on either side no slot is drawn; with one, the other row keeps
+   * an empty slot of the same width so the two names stay aligned.
+   */
+  crests?: { player: SeatSchool | null; opponent: SeatSchool | null };
 }) {
   const bestOf = parseInt(formData.bestOf, 10) || 3;
   // Sets with anything in them, counted from the front.
@@ -414,6 +425,25 @@ export function ScoreBlock({
         : " · No-Ad"
   }`;
 
+  const crestSlots = Boolean(crests?.player || crests?.opponent);
+  const renderCrest = (school: SeatSchool | null) =>
+    school ? (
+      <span data-score-crest="school" className="flex shrink-0">
+        <ProgramCrest
+          name={school.name}
+          crestUrl={school.crestUrl}
+          shortCode={school.shortCode}
+          size={20}
+        />
+      </span>
+    ) : (
+      <span
+        aria-hidden="true"
+        data-score-crest="empty"
+        className="size-[20px] shrink-0"
+      />
+    );
+
   // A render function, not a component: declared inside render, a component
   // would remount on every keystroke and lose the cell that has focus.
   const renderRow = (
@@ -426,19 +456,30 @@ export function ScoreBlock({
     const tbs =
       row === "player" ? formData.playerTiebreaks : formData.opponentTiebreaks;
     const r = row === "player" ? "p" : "o";
+    const nameCell =
+      row === "opponent" && opponentSlot ? (
+        <span className="relative flex min-w-0 flex-1">{opponentSlot}</span>
+      ) : (
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-[14px]",
+            muted ? "text-[var(--ink-600)]" : "text-[var(--ink-900)]",
+          )}
+        >
+          {name}
+        </span>
+      );
     return (
       <div className="flex items-center gap-4">
-        {row === "opponent" && opponentSlot ? (
-          <span className="relative flex min-w-0 flex-1">{opponentSlot}</span>
-        ) : (
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate text-[14px]",
-              muted ? "text-[var(--ink-600)]" : "text-[var(--ink-900)]",
+        {crestSlots ? (
+          <span className="flex min-w-0 flex-1 items-center gap-3">
+            {renderCrest(
+              (row === "player" ? crests?.player : crests?.opponent) ?? null,
             )}
-          >
-            {name}
+            {nameCell}
           </span>
+        ) : (
+          nameCell
         )}
         <span className="flex gap-3">
           {Array.from({ length: displayed }, (_, i) => (

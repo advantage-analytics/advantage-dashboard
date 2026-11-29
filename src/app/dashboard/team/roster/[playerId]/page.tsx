@@ -11,6 +11,7 @@ import {
 import {
   getPlayerMatchSides,
   getPlayerProfile,
+  getProfileSchool,
 } from "@/lib/data/player-profile-server";
 import {
   getPlayerSeason,
@@ -229,7 +230,7 @@ export default async function PlayerProfilePage({
       early.catch(() => {});
   }
 
-  const [profile, roster, myPlayerIds, sides] = await Promise.all([
+  const [profile, roster, myPlayerIds, sides, school] = await Promise.all([
     getPlayerProfile(active.id, playerId),
     getRosterData(active.id),
     getMyPlayerIds(),
@@ -238,6 +239,9 @@ export default async function PlayerProfilePage({
     // taken from without waiting for the season. Null exactly when the
     // profile is.
     getPlayerMatchSides(active.id, playerId),
+    // The header's abbreviation and conference; the name and crest are the
+    // workspace's own.
+    getProfileSchool(active.id),
   ]);
 
   // The loader returns null for an id that names nobody on this roster. It
@@ -310,6 +314,12 @@ export default async function PlayerProfilePage({
       <MatchReportFrame>
         <ProfileRail
           profile={profile}
+          school={{
+            name: active.name,
+            abbrev: school?.abbrev ?? null,
+            conference: school?.conference ?? null,
+            crestUrl: active.iconUrl ?? null,
+          }}
           isSelf={isSelf}
           // The viewer's own from the workspace (fresh after a Profile
           // change); anyone else's from the roster row this page already read.

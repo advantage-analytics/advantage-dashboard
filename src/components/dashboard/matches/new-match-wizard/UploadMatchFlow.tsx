@@ -15,6 +15,7 @@
  */
 
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { AdminFileSubmissionStatus } from "./AdminFileSubmissionStatus";
 import { useAdminWizardMode } from "./admin-mode";
 import {
@@ -27,7 +28,7 @@ import {
 } from "react";
 import type { ProviderId } from "@/lib/services/upload";
 import { followServerPreset, type EventPreset, type MatchDraft } from "./types";
-import type { RosterSubject, VideoUploadEvent } from "./useUploadMatchWizard";
+import type { SeedSubject, VideoUploadEvent } from "./useUploadMatchWizard";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { PinnedLineBar } from "./PinnedLineBar";
 import { StartOverDialog } from "./StartOverDialog";
@@ -57,6 +58,7 @@ import {
   type CreatedMatch,
   type UploadState,
 } from "./upload-progress";
+import type { ScoutingRefill } from "./scouting-refill";
 import { WizardShell } from "./WizardShell";
 import { sweepPreparedVideos } from "@/lib/video/trim";
 import {
@@ -92,6 +94,8 @@ export function UploadMatchFlow({
   initialProvider,
   preferredProvider,
   initialSubject,
+  scoutingRefill,
+  closedHref,
   firstUpload = false,
   returnTo = null,
 }: {
@@ -110,7 +114,17 @@ export function UploadMatchFlow({
   /** The source the viewer's onboarding answer points at — see the hook. */
   preferredProvider?: ProviderId | null;
   /** A roster player named by the link that opened the wizard — see the hook. */
-  initialSubject?: RosterSubject | null;
+  initialSubject?: SeedSubject | null;
+  /** The existing scouting match to upload a new video for — see the hook. */
+  scoutingRefill?: ScoutingRefill | null;
+  /**
+   * Where to go instead: the scouting match this visit names takes no new
+   * video (`getScoutingRefillTarget()`). Read once, when the flow opens, and
+   * not a server redirect: the wizard refreshes the page right after it
+   * saves, by when the match carries the job it has just created, and a
+   * redirect then would unmount the screen showing the upload.
+   */
+  closedHref?: string | null;
   /**
    * The viewer has never created a match — the page's own count. Only the
    * trim step reads it, to explain "{who} at the start" once.
@@ -124,6 +138,16 @@ export function UploadMatchFlow({
   returnTo?: WizardReturnTarget | null;
 } = {}) {
   const admin = useAdminWizardMode();
+  const router = useRouter();
+  const [closedAtOpen] = useState(closedHref ?? null);
+  useEffect(() => {
+    if (closedAtOpen) router.replace(closedAtOpen);
+  }, [closedAtOpen, router]);
+  // State for the same reason as the preset's: the page's later renders, after
+  // the save, must not change what this flow fills.
+  const [refill, setRefill] = useState(scoutingRefill ?? null);
+  // Set when a refill's draft has been saved: the next upload is a new one.
+  const [draftSpent, setDraftSpent] = useState(false);
   // The line this flow is filling. State rather than the prop because the
   // pinned bar's Change menu swaps it for another line of the same event
   // (design 10a) without leaving the page — the file already dropped stays.
@@ -147,6 +171,7 @@ export function UploadMatchFlow({
   const EXIT_HREF =
     admin?.exitHref ??
     preset?.eventHref ??
+    (refill ? `/dashboard/matches/${refill.matchId}` : null) ??
     (returnTo === "ask" ? askReturnHref(null) : PERSONAL_EXIT_HREF);
   const [created, setCreated] = useState<CreatedMatch | null>(null);
   // Read by the failure listener below, which is registered once. Set where
@@ -303,11 +328,18 @@ export function UploadMatchFlow({
           setCreated(null);
           setRemovedError(null);
           setUploads(new Map());
+          // The match just filled has its video; another upload is a new one.
+          if (refill) {
+            setRefill(null);
+            setDraftSpent(true);
+          }
           setRunId((n) => n + 1);
         }}
       />
     );
   }
+
+  if (closedAtOpen) return null;
 
   return (
     <UploadMatchWizard
@@ -318,17 +350,18 @@ export function UploadMatchFlow({
       // show B's name over A's id — the name/id mismatch the For field exists
       // to prevent. No linked path does that today; the key is what keeps it
       // from mattering if one is ever added.
-      key={`${runId}:${initialSubject?.playerId ?? ""}`}
+      key={`${runId}:${initialSubject?.kind === "roster" ? initialSubject.playerId : (initialSubject?.kind ?? "")}`}
       onCreated={handleCreated}
       onVideoUpload={handleVideoUpload}
       exitHref={EXIT_HREF}
       preset={preset}
       onSwitchPreset={setPreset}
-      draft={draft ?? null}
+      draft={draftSpent ? null : (draft ?? null)}
       draftRefusal={draftRefusal ?? null}
       initialProvider={initialProvider ?? null}
       preferredProvider={preferredProvider ?? null}
       initialSubject={initialSubject ?? null}
+      scoutingRefill={refill}
       firstUpload={firstUpload}
     />
   );
@@ -396,7 +429,14 @@ function UploadWizardPage() {
       subjectFirstName,
     },
     actions,
-    meta: { contentRef, exitHref, preset, onSwitchPreset, workspaceKind },
+    meta: {
+      contentRef,
+      exitHref,
+      preset,
+      onSwitchPreset,
+      refillsMatch,
+      workspaceKind,
+    },
   } = useUploadWizard();
   const { active: workspace, viewer } = useWorkspace();
 
@@ -487,7 +527,8 @@ function UploadWizardPage() {
           <SubjectBar
             subject={whoPlayed.subject}
             workspace={workspace}
-            onNotSubject={onNotSubject}
+            // A refilled match is scouting film already.
+            onNotSubject={refillsMatch ? null : onNotSubject}
             personalName={admin?.context.owner?.viewer.name ?? null}
             asAdmin={Boolean(admin)}
           />
@@ -571,21 +612,22 @@ function UploadWizardPage() {
           onPaymentPending={handlePaymentPending}
         />
       )}
-      {startOverStep && subjectName && (
-        <StartOverDialog
-          open={startOverOpen}
-          onOpenChange={setStartOverOpen}
-          step={startOverStep}
-          subjectName={subjectName}
-          firstName={subjectFirstName}
-          onConfirm={() => {
-            startOver();
-            // The early-end question belongs to the score just cleared; the
-            // next score is asked about afresh at its own Save.
-            actions.dismissScoreCheck();
-          }}
-        />
-      )}
+      {startOverStep &&
+        (subjectName || whoPlayed.subject?.kind === "scouting") && (
+          <StartOverDialog
+            open={startOverOpen}
+            onOpenChange={setStartOverOpen}
+            step={startOverStep}
+            subjectName={subjectName}
+            firstName={subjectFirstName}
+            onConfirm={() => {
+              startOver();
+              // The early-end question belongs to the score just cleared; the
+              // next score is asked about afresh at its own Save.
+              actions.dismissScoreCheck();
+            }}
+          />
+        )}
     </WizardShell>
   );
 }

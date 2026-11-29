@@ -10,9 +10,10 @@
  * other. Pure, so both route handlers and their fixture tests can call it.
  */
 
-import type { AthleteChoice } from "@/lib/workspace/upload-eligibility";
+import { isScoutingMatch } from "@/lib/matches/match-type";
+import type { UploadSubjectChoice } from "@/lib/workspace/upload-eligibility";
 
-/** The two columns of `matches` the mapping reads. */
+/** The three columns of `matches` the mapping reads. */
 export interface MatchAthleteRow {
   /** NULL is a personal match; a program id is whose roster the athlete is on. */
   program_id: string | null;
@@ -21,6 +22,13 @@ export interface MatchAthleteRow {
    * login id; the uploader's own login on a personal match. NULL is nobody.
    */
   player1_id: string | null;
+  /**
+   * `matches.scouting` — film of two players who are both somebody else's, so
+   * the row has no athlete (`matches_scouting_shape` keeps `player1_id` NULL).
+   * Optional so a row read before the column existed, or by a select that
+   * left it out, reads as not scouting.
+   */
+  scouting?: boolean | null;
 }
 
 /**
@@ -35,11 +43,20 @@ export interface MatchAthleteRow {
  * player-role member whose row carries their own login is still a `roster`
  * choice here, resolved by the roster rather than by equality with the
  * caller — that is what lets an arm-3 player pass and a staff login fail.
+ *
+ * A scouting row is asked about first and answers `scouting`, in either kind
+ * of workspace: its NULL `player1_id` is "nobody of ours played", not
+ * "nothing chosen yet", and must not be refused as `athlete-required` — nor
+ * read as `self` on a personal row, which would pass a match the trigger
+ * refuses. The contract decides from there (`scoutingEligibility()`).
  */
 export function athleteOnRow(
   match: MatchAthleteRow,
   userId: string,
-): AthleteChoice | null {
+): UploadSubjectChoice | null {
+  if (isScoutingMatch(match)) {
+    return { kind: "scouting" };
+  }
   if (match.program_id === null) {
     return match.player1_id === null || match.player1_id === userId
       ? { kind: "self" }

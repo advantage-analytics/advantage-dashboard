@@ -91,6 +91,13 @@ export interface Match {
    */
   isPractice?: boolean;
   /**
+   * Scouting film: two players who are both somebody else's
+   * (`isScoutingMatch` over `matches.scouting`). Set by
+   * `transformDbMatchToMatch`; absent reads as not scouting. The report reads
+   * it to draw `ScoutingBadge` beside its title.
+   */
+  isScouting?: boolean;
+  /**
    * The opponent the report draws (the seat that is not "you") is on the
    * match's own program roster — a teammate, not a rival. Set by the
    * match-detail loader only (`opponentIsTeammate`); absent reads as false.

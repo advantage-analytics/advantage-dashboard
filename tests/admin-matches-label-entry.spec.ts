@@ -5,6 +5,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  adminRowWon,
   labelJobIdFor,
   type LabelJobCandidate,
 } from "@/lib/data/admin-match-progress";
@@ -240,4 +241,33 @@ test("neither the control nor the loader reads the queue's cut-off", () => {
   );
   expect(helper).not.toContain('from "@/lib/services/labels/queue"');
   expect(helper).not.toContain("2026-10-29");
+});
+
+test.describe("a scouting match in Admin › Matches", () => {
+  test("has no result, whoever took the sets; a played match keeps its own", () => {
+    expect(adminRowWon("player1", "player1", true)).toBeNull();
+    expect(adminRowWon("player2", "player1", true)).toBeNull();
+    expect(adminRowWon("player1", "player1", false)).toBe(true);
+    expect(adminRowWon("player1", "player2", false)).toBe(false);
+    expect(adminRowWon(null, "player1", false)).toBeNull();
+  });
+
+  test("the list reads `scouting` and builds the result from that rule", () => {
+    const loader = readFileSync(
+      resolve("src/lib/data/admin-matches-server.ts"),
+      "utf8",
+    );
+    expect(loader).toMatch(/const LIST_COLUMNS =\s*"[^"]*\bscouting\b/);
+    expect(loader).toContain(
+      "won: adminRowWon(winner, seat, isScoutingMatch(m)),",
+    );
+    // The admin match page's analysing line takes the dashboard's own rule.
+    const page = readFileSync(
+      resolve("src/app/admin/matches/[matchId]/page.tsx"),
+      "utf8",
+    );
+    expect(page).toMatch(
+      /matchLineResult\(\{\s*sets: lineSets,\s*won: match\.won,\s*scouting: match\.isScouting === true,\s*\}\)/,
+    );
+  });
 });

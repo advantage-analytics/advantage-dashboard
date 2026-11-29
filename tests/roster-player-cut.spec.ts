@@ -76,6 +76,7 @@ test("the list row carries seat two's id, so the roster can resolve it", () => {
     score: { player1: [6], player2: [3] },
     result: null,
     match_type: "singles",
+    scouting: false,
     court_type: null,
     verified: null,
     duration: null,
