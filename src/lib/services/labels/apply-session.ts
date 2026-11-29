@@ -572,6 +572,7 @@ async function relinkBookmarks(
 export type PublishResult =
   | {
       ok: true;
+      /** Points that count: a replayed let is written too, but is no point. */
       points: number;
       shots: number;
       /** Build problems published past: a point left out, or written partly. */
@@ -761,7 +762,7 @@ export async function publishPlanned(params: {
     : (await requestMatchInsights({ supabase: db, matchId })).ok;
   return {
     ok: true,
-    points: plan.built.points.length,
+    points: plan.stats.points,
     shots: written.shots,
     leftOut: plan.built.problems,
     bookmarksRelinked,

@@ -139,6 +139,11 @@ export interface StoredMatchForPatch {
    * drops its `scouted_players` id. Absent reads as not scouting.
    */
   scouting?: boolean | null;
+  /**
+   * A scouting seat the save will try to record, its `scouted_players` id
+   * still null. A body that changes nothing is then not "Nothing to save".
+   */
+  unrecordedSeat?: boolean;
   /** The two names as stored, for telling a rename from a re-send. */
   player1Name?: string | null;
   player2Name?: string | null;
@@ -633,7 +638,10 @@ export function normalizeMatchPatch(
     if (scoutedSchoolChanged(update, stored)) update.scouted_player2_id = null;
   }
 
-  if (Object.keys(update).length === 0) {
+  if (
+    Object.keys(update).length === 0 &&
+    !(isScoutingMatch(stored) && stored.unrecordedSeat === true)
+  ) {
     return { ok: false, error: "Nothing to save." };
   }
   return { ok: true, update };

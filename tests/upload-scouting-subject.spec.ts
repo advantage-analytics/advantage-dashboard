@@ -39,6 +39,7 @@ import {
   parsedNames,
   uploadWizardHarness,
 } from "./fixtures/upload-wizard-hook";
+import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * T14 (plan step D1) — the scouting subject in the wizard's MODEL and WRITER.
@@ -1138,5 +1139,350 @@ test.describe("switching into or out of Scouting drops the other match", () => {
     await plain.flush();
     expect(plain.current.formData.opponentName).toBe("Blake Rivers");
     expect(plain.current.formData.playerScores).toEqual([6, 6, null]);
+  });
+});
+
+// ─── The stored form, and whose it was ─────────────────────────────────────
+
+const WIZARD_PROPS = { initialProvider: "splitstep" } as const;
+
+/** A scouting form typed in full: both seats, both schools, styles, score. */
+function typeScouting(h: ReturnType<typeof uploadWizardHarness>) {
+  h.current.whoPlayed.choose({ kind: "scouting" });
+  h.render();
+  const answers: Partial<FormData> = {
+    playerName: "Avery Stone",
+    playerTeamSchool: "Riverside Academy",
+    playerTeamSource: "typed",
+    playerHand: "left",
+    playerBackhand: "one-handed",
+    playerStyleSource: "history",
+  };
+  for (const [field, value] of Object.entries(answers))
+    h.current.handleInputChange(field as keyof FormData, value as string);
+  typeMatchup(h);
+}
+
+/** Nothing of {@link typeScouting}'s two players or their score is left. */
+function expectNoScouting(
+  form: FormData,
+  seatOne = { playerName: "", playerHand: undefined as unknown },
+) {
+  for (const field of MATCHUP)
+    expect(form[field], field).toEqual(DEFAULT_FORM_DATA[field]);
+  expect(form.playerName).toBe(seatOne.playerName);
+  expect(form.playerHand).toBe(seatOne.playerHand);
+  expect(form.playerBackhand).toBeUndefined();
+  expect(form.playerTeamSchool).toBeUndefined();
+  expect(form.playerTeamProgram).toBeUndefined();
+  expect(form.playerTeamSource).toBeUndefined();
+  // The match's own facts are nobody's.
+  expect(form.eventName).toBe("Fall Regionals");
+}
+
+test.describe("a stored scouting form never restores as a played match", () => {
+  async function storedScouting() {
+    const storage = new Map<string, string>();
+    const h = uploadWizardHarness({
+      team: true,
+      storage,
+      props: WIZARD_PROPS,
+    });
+    await h.flush();
+    typeScouting(h);
+    h.runTimers();
+    return { h, storage };
+  }
+
+  test("a reload with nobody chosen drops it, and a roster pick stays clean", async () => {
+    const { storage } = await storedScouting();
+    const next = uploadWizardHarness({
+      team: true,
+      storage,
+      props: WIZARD_PROPS,
+    });
+    // Before the uploader's own prefill lands.
+    expectNoScouting(next.current.formData);
+    await next.flush();
+    next.current.whoPlayed.choose(roster("athlete"));
+    next.render();
+    expectNoScouting(next.current.formData, {
+      playerName: "Player athlete",
+      playerHand: undefined,
+    });
+    // And the next autosave says so.
+    next.runTimers();
+    expect(storage.has("uploadFormDataSubject")).toBe(false);
+  });
+
+  test("a ?player= link drops it and keeps the link's player", async () => {
+    const { storage } = await storedScouting();
+    const next = uploadWizardHarness({
+      team: true,
+      storage,
+      props: { ...WIZARD_PROPS, initialSubject: roster("athlete") },
+    });
+    await next.flush();
+    expectNoScouting(next.current.formData, {
+      playerName: "Player athlete",
+      playerHand: undefined,
+    });
+  });
+
+  test("Save draft, then a fresh upload: team, another team, personal", async () => {
+    for (const fresh of [
+      { team: true },
+      { team: true, workspace: { id: "team-b", name: "Team B" } },
+      { team: false },
+    ]) {
+      const { h, storage } = await storedScouting();
+      storage.clear();
+      // The footer's real handler, over the real storage helpers.
+      const saveDraft = draftSaver(h, storage);
+      await saveDraft();
+      expect(storage.get("uploadFormDataSubject")).toBe("scouting");
+      expect(storage.get("uploadDraftKept")).toBe("1");
+      const next = uploadWizardHarness({
+        ...fresh,
+        storage,
+        props: WIZARD_PROPS,
+      });
+      await next.flush();
+      // Seat one is empty for the uploader's own prefill to fill.
+      expectNoScouting(next.current.formData, {
+        playerName: "Riley Player",
+        playerHand: undefined,
+      });
+    }
+  });
+
+  test("a reload on ?subject=scouting restores both seats and the score", async () => {
+    const { storage } = await storedScouting();
+    const props = {
+      ...WIZARD_PROPS,
+      initialSubject: { kind: "scouting" as const },
+    };
+    const next = uploadWizardHarness({ team: true, storage, props });
+    await next.flush();
+    expect(next.current.formData).toMatchObject({
+      playerName: "Avery Stone",
+      playerTeamSchool: "Riverside Academy",
+      playerHand: "left",
+      opponentName: "Blake Rivers",
+      result: "Retired",
+    });
+    expect(next.current.formData.playerScores[0]).toBe(7);
+
+    // Another team's Scouting link is not the team that typed them.
+    const other = uploadWizardHarness({
+      team: true,
+      workspace: { id: "team-b", name: "Team B" },
+      storage,
+      props,
+    });
+    await other.flush();
+    expectNoScouting(other.current.formData);
+  });
+
+  test("a scouting draft still resumes over its own stored copy", async () => {
+    const { storage } = await storedScouting();
+    const next = uploadWizardHarness({
+      team: true,
+      storage,
+      props: {
+        initialSubject: { kind: "scouting" },
+        draft: {
+          id: "draft-1",
+          provider: "splitstep",
+          formData: form(),
+          subject: { kind: "scouting" },
+        } as unknown as MatchDraft,
+      },
+    });
+    await next.flush();
+    expect(next.current.formData.playerName).toBe("Avery Stone");
+    expect(next.current.formData.opponentName).toBe("Blake Rivers");
+    expect(next.current.formData.playerScores).toEqual([6, 6]);
+  });
+
+  test("a played form is untouched by the rule", async () => {
+    const storage = new Map<string, string>();
+    const h = uploadWizardHarness({ team: true, storage, props: WIZARD_PROPS });
+    await h.flush();
+    h.current.whoPlayed.choose(roster("athlete"));
+    h.render();
+    typeMatchup(h);
+    h.runTimers();
+    expect(storage.has("uploadFormDataSubject")).toBe(false);
+    const next = uploadWizardHarness({
+      team: true,
+      storage,
+      props: WIZARD_PROPS,
+    });
+    await next.flush();
+    expect(next.current.formData.opponentName).toBe("Blake Rivers");
+    expect(next.current.formData.playerScores[0]).toBe(7);
+  });
+
+  test("the shell's clear drops the tag with the form", () => {
+    const utils = source(`${WIZARD}/utils.ts`);
+    const body = utils.slice(
+      utils.indexOf("export function clearStorageData"),
+      utils.indexOf("Seconds as hours"),
+    );
+    expect(body).toContain("removeItem(STORAGE_KEYS.FORM_DATA_SUBJECT)");
+  });
+});
+
+/** The real `useDraftSaving` handler over one harness and its storage. */
+function draftSaver(
+  h: ReturnType<typeof uploadWizardHarness>,
+  storage: Map<string, string>,
+): () => Promise<void> {
+  const localStorage = {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => void storage.set(k, v),
+    removeItem: (k: string) => void storage.delete(k),
+  };
+  // Stubbed React, so this is a plain call and not a hook.
+  const { useDraftSaving: draftSaving } = createLoader({
+    globals: { localStorage, window: {} },
+    stubs: {
+      react: {
+        useCallback: (run: unknown) => run,
+        useEffect() {},
+        useState: (init: unknown) => [
+          typeof init === "function" ? init() : init,
+          () => {},
+        ],
+      },
+      "next/navigation": { useRouter: () => ({ push() {} }) },
+      "@/components/dashboard/header-status": { usePublishHeaderStatus() {} },
+    },
+  }).load(`${WIZARD}/useDraftSaving.ts`) as {
+    useDraftSaving: (wizard: unknown, exitHref: string) => () => Promise<void>;
+  };
+  return draftSaving(h.current, "/dashboard/matches");
+}
+
+test.describe("switching workspace in place drops scouting", () => {
+  for (const to of [
+    { id: "team-b", kind: "team", name: "Team B" },
+    { id: "user", kind: "personal", name: "Personal", role: "owner" },
+  ] as const)
+    for (const autosaved of [true, false])
+      test(`team to ${to.kind}, ${autosaved ? "autosaved" : "before the autosave"}`, async () => {
+        const storage = new Map<string, string>();
+        const h = uploadWizardHarness({
+          team: true,
+          storage,
+          props: WIZARD_PROPS,
+        });
+        await h.flush();
+        typeScouting(h);
+        h.current.handleTrimChange(30, 4000);
+        h.current.handleInputChange("initialTopPlayerIsPlayer1", true);
+        h.current.handleInputChange("fixedCamera", true);
+        h.render();
+        if (autosaved) h.runTimers();
+        h.workspace.active = { ...h.workspace.active, ...to } as Workspace;
+        h.render();
+        expect(h.current.whoPlayed.subject).toBeNull();
+        expectNoScouting(h.current.formData);
+        // The court end was about a scouted player; the rest of the video
+        // check is about the recording.
+        expect(h.current.formData.initialTopPlayerIsPlayer1).toBeUndefined();
+        expect(h.current.formData.fixedCamera).toBe(true);
+        expect(h.current.formData.videoStartSeconds).toBe(30);
+        await h.flush();
+        // Seat one is nobody's until the uploader's own prefill.
+        expect(h.current.formData.playerName).toBe("Riley Player");
+        if (to.kind === "team") {
+          h.current.whoPlayed.choose(roster("athlete"));
+          h.render();
+          expectNoScouting(h.current.formData, {
+            playerName: "Player athlete",
+            playerHand: undefined,
+          });
+        }
+      });
+
+  test("a roster player's typed opponent is left as it was", async () => {
+    const h = uploadWizardHarness({
+      team: true,
+      storage: new Map(),
+      props: WIZARD_PROPS,
+    });
+    await h.flush();
+    h.current.whoPlayed.choose(roster("athlete"));
+    h.render();
+    typeMatchup(h);
+    h.workspace.active = { ...h.workspace.active, id: "team-b" };
+    h.render();
+    expect(h.current.formData.opponentName).toBe("Blake Rivers");
+  });
+});
+
+// ─── An export over a court-end answer ─────────────────────────────────────
+
+test.describe("an export that moves a scouted player takes the court-end answer", () => {
+  /** Both seats typed, then the court end answered about those two names. */
+  async function answered() {
+    const h = uploadWizardHarness({
+      team: true,
+      props: { initialSubject: { kind: "scouting" } },
+    });
+    await h.flush();
+    h.current.handleInputChange("playerName", "Avery Stone");
+    h.current.handleInputChange("opponentName", "Blake Rivers");
+    h.render();
+    h.current.handleInputChange("initialTopPlayerIsPlayer1", true);
+    h.render();
+    return h;
+  }
+
+  for (const [label, one, two, kept] of [
+    ["swaps the seats", "Blake Rivers", "Avery Stone", false],
+    ["renames seat one", "Casey Vale", "Blake Rivers", false],
+    ["renames seat two", "Avery Stone", "Casey Vale", false],
+    ["names the same two", "avery  stone", "Blake Rivers", true],
+  ] as const) {
+    test(`a file that ${label}`, async () => {
+      const h = await answered();
+      (await h.pick("match.csv")).resolve(parsedNames(one, two));
+      await h.flush();
+      expect(h.current.formData.playerName).toBe(one);
+      expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(
+        kept ? true : undefined,
+      );
+      // Answered again, it belongs to the names in front of it.
+      h.current.handleInputChange("initialTopPlayerIsPlayer1", false);
+      h.render();
+      expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(false);
+      h.current.handleInputChange("playerName", "Somebody Else");
+      h.render();
+      expect(h.current.formData.initialTopPlayerIsPlayer1).toBeUndefined();
+    });
+  }
+
+  test("Scouting chosen again over an export whose seats were swapped by hand", async () => {
+    const h = await answered();
+    (await h.pick("match.csv")).resolve(
+      parsedNames("Avery Stone", "Blake Rivers"),
+    );
+    await h.flush();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(h.current.formData.initialTopPlayerIsPlayer1).toBe(true);
+
+    h.current.handleInputChange("playerName", "Blake Rivers");
+    h.current.handleInputChange("opponentName", "Avery Stone");
+    h.render();
+    h.current.handleInputChange("initialTopPlayerIsPlayer1", true);
+    h.render();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(h.current.formData.playerName).toBe("Avery Stone");
+    expect(h.current.formData.initialTopPlayerIsPlayer1).toBeUndefined();
   });
 });

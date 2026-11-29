@@ -529,6 +529,27 @@ function payLabel(amountCents: number, sendsAfterPay: boolean): string {
   return sendsAfterPay ? `Pay ${amount} and send` : `Continue to pay ${amount}`;
 }
 
+/**
+ * What to do with an answer from `/api/billing/confirm` that did not record
+ * the purchase (`null`: no answer at all).
+ *
+ *   retry     the payment is still settling (`not_paid`), it is paid but not
+ *             written yet (503), or nobody answered;
+ *   refused   a second plan (`already_subscribed`): it is being refunded, so
+ *             it never arrives — the server's sentence says so;
+ *   pending   anything else. Money may have moved: never offer Pay again.
+ */
+export function afterConfirmRefusal(
+  answer: { status: number; code?: string } | null,
+): "retry" | "refused" | "pending" {
+  if (!answer || answer.status === 503) return "retry";
+  if (answer.status === 409 && answer.code === "not_paid") return "retry";
+  if (answer.status === 409 && answer.code === "already_subscribed") {
+    return "refused";
+  }
+  return "pending";
+}
+
 export function buildCheckoutView(input: {
   mode: CheckoutMode;
   account: CheckoutAccount;

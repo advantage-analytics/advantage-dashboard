@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   EXTRA_HOURS_MAX,
   EXTRA_HOURS_MIN,
+  afterConfirmRefusal,
   afterUpgradeRefusal,
   buildCheckoutView,
   checkoutScene,
@@ -1129,5 +1130,36 @@ test.describe("MOCK: a change at renewal", () => {
     expect(checkoutScene({ kind: "change", change: DOWN }, FREE)).toBe(
       "choose",
     );
+  });
+});
+
+test.describe("an answer from confirm that recorded nothing", () => {
+  test("only a payment still settling, a 503 or no answer is asked again", () => {
+    expect(afterConfirmRefusal(null)).toBe("retry");
+    expect(afterConfirmRefusal({ status: 409, code: "not_paid" })).toBe(
+      "retry",
+    );
+    expect(
+      afterConfirmRefusal({ status: 503, code: "checkout_unavailable" }),
+    ).toBe("retry");
+  });
+
+  test("a second plan is never on its way: its own sentence, at once", () => {
+    expect(
+      afterConfirmRefusal({ status: 409, code: "already_subscribed" }),
+    ).toBe("refused");
+  });
+
+  test("anything else may have moved money: on its way, never Pay again", () => {
+    for (const answer of [
+      { status: 409 },
+      { status: 404, code: "not_found" },
+      { status: 500 },
+      { status: 502, code: "checkout_unavailable" },
+      // A 200 with a body nobody understands.
+      { status: 200 },
+    ]) {
+      expect(afterConfirmRefusal(answer)).toBe("pending");
+    }
   });
 });

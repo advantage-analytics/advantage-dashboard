@@ -28,7 +28,9 @@
  *              attempt and subscription. Fails → stop; nothing to undo.
  *   3. update  subscriptions.update: the target's price, anchor now, no
  *              proration, `payment_behavior: "error_if_incomplete"`, and
- *              `metadata.upgrade_attempt = <attempt>` in the SAME call.
+ *              `metadata.upgrade_attempt = <attempt>` in the SAME call, which
+ *              also clears a cancellation that was scheduled: the dialog
+ *              promises a renewal, and the old end would break it.
  *              Stripe invoices the new period at once, applies the balance,
  *              charges the card. If the card fails the whole update is
  *              refused (402): no new price, no new period, no metadata.
@@ -224,10 +226,13 @@ interface Prepared {
 async function readSliceUsedSeconds(
   admin: SupabaseClient,
   userId: string,
-  periodStart: string,
+  subscribed: { period: PlanPeriod; start: string; end: string },
   now: Date,
 ): Promise<number> {
-  const slice = hoursWindow(periodStart, now);
+  const slice = hoursWindow(subscribed.start, now, {
+    planPeriod: subscribed.period,
+    planPeriodEnd: subscribed.end,
+  });
   const { data, error } = await scopeToAllowance(
     admin
       .from("processing_usage")
@@ -257,12 +262,17 @@ async function readSliceUsedSeconds(
  * when it is paid, is this subscription's, and bills the current period (a
  * line whose period starts where the subscription's does). `quoteUpgrade()`
  * caps the figure at list price.
+ *
+ * `"pending"` when it is this period's invoice and still draft or open: a
+ * renewal Stripe has not charged yet (it holds the draft about an hour). What
+ * was paid is not knowable then, and may turn out to be nothing, so the
+ * caller refuses rather than credit money nobody has paid.
  */
 async function periodPaidCents(
   stripe: Stripe,
   subscription: Stripe.Subscription,
   userId: string,
-): Promise<number | null> {
+): Promise<number | "pending" | null> {
   const fallback = (reason: string, error?: unknown) => {
     console.error(
       "[billing] upgrade credit falls back to list price: the period's invoice could not be read",
@@ -288,7 +298,6 @@ async function periodPaidCents(
     return fallback("invoice_read_failed", error);
   }
 
-  if (invoice.status !== "paid") return fallback(`invoice_${invoice.status}`);
   const invoiceSubscription = invoiceSubscriptionId(invoice);
   if (invoiceSubscription && invoiceSubscription !== subscription.id) {
     return fallback("invoice_of_another_subscription");
@@ -301,6 +310,8 @@ async function periodPaidCents(
   ) {
     return fallback("invoice_not_for_this_period");
   }
+  if (invoice.status === "draft" || invoice.status === "open") return "pending";
+  if (invoice.status !== "paid") return fallback(`invoice_${invoice.status}`);
 
   // After discounts, before tax. `total_excluding_tax` is exactly that in the
   // API version this SDK pins; `total − tax` is the same figure without it.
@@ -418,9 +429,22 @@ async function prepareUpgrade(params: {
 
     // The same read feeds the preview and the charge, so they agree.
     const [usedSeconds, paidForPeriodCents] = await Promise.all([
-      readSliceUsedSeconds(admin, user.id, period.start, now),
+      readSliceUsedSeconds(
+        admin,
+        user.id,
+        { period: sold.period, start: period.start, end: period.end },
+        now,
+      ),
       periodPaidCents(stripe, subscription, user.id),
     ]);
+    if (paidForPeriodCents === "pending") {
+      return refuse(
+        "invoice_pending",
+        409,
+        "Your last payment is still going through. Try again in an hour.",
+        "period_invoice_not_paid",
+      );
+    }
     return {
       ok: true,
       value: {
@@ -633,6 +657,18 @@ async function sweepUpgradeCredits(params: {
   return "clear";
 }
 
+/**
+ * What takes a scheduled cancellation off a subscription, if it has one.
+ * `cancel_at_period_end` also fills `cancel_at`, and Stripe refuses both in
+ * one call, so the flag is cleared when it is set and the date otherwise.
+ */
+function keepRenewing(
+  subscription: Stripe.Subscription,
+): Pick<Stripe.SubscriptionUpdateParams, "cancel_at_period_end" | "cancel_at"> {
+  if (subscription.cancel_at_period_end) return { cancel_at_period_end: false };
+  return subscription.cancel_at ? { cancel_at: "" } : {};
+}
+
 export interface UpgradeDone {
   plan: PaidPlanId;
   period: PlanPeriod;
@@ -761,6 +797,7 @@ export async function executeUpgrade(params: {
         // Checkout named the subscription after the plan it started on;
         // Stripe's portal prints that beside the new price unless it follows.
         description: planProductName(target.plan, target.period),
+        ...keepRenewing(subscription),
         metadata: { ...subscription.metadata, upgrade_attempt: attempt },
       },
       { idempotencyKey: `${attempt}:update` },

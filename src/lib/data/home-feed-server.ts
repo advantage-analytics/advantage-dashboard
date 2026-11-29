@@ -21,7 +21,9 @@ import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 
 /**
  * How many of the newest matches both Homes read. The page draws six rows and
- * counts "analyzing" and the last five results off the same rows — the Matches page stays the place that reads them all.
+ * counts "analyzing" and the last five results off the same rows, or off the
+ * newest 40 without scouting film when film takes part of a full window — the
+ * Matches page stays the place that reads them all.
  */
 const FEED_WINDOW = 40;
 /** The Latest matches table is a glance, not a list: the Matches page pages. */
@@ -114,14 +116,31 @@ export const getHomeFeed = cache(
       );
     };
 
-    const { data, error } = await (isTeam
-      ? newest().eq("program_id", active.id)
-      : newest().eq("created_by", viewer.id).is("program_id", null));
+    const scoped = () =>
+      isTeam
+        ? newest().eq("program_id", active.id)
+        : newest().eq("created_by", viewer.id).is("program_id", null);
+    const { data, error } = await scoped();
     if (error)
       throw new Error("Could not load the home feed", { cause: error });
 
     const rows = (data ?? []) as FeedRow[];
     const matches = await display(rows);
+
+    // The title counts no film. When film fills part of a full window, the
+    // matches it pushed out are read on their own.
+    let counted = matches;
+    if (rows.length === FEED_WINDOW && rows.some(isScoutingMatch)) {
+      const { data: ownRows, error: ownRowsError } = await scoped().eq(
+        "scouting",
+        false,
+      );
+      if (ownRowsError)
+        throw new Error("Could not load the home feed", {
+          cause: ownRowsError,
+        });
+      counted = await display((ownRows ?? []) as FeedRow[]);
+    }
 
     // Each row's still, signed here so the list renders a plain image and
     // never opens a video. Only for rows this read returned through the
@@ -172,7 +191,7 @@ export const getHomeFeed = cache(
       : [];
 
     return {
-      ...summarize(matches),
+      ...summarize(counted),
       latest: withStills(matches.slice(0, HOME_LATEST_ROWS)),
       player: myPlayerId
         ? {

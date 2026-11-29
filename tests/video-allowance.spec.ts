@@ -493,6 +493,67 @@ test.describe("the hours window", () => {
     );
   });
 
+  test("a monthly window is the subscription's own period: February 28 to March 31, once", () => {
+    // Bought on January 31: the renewal rewrote the anchor to February 28.
+    const period = {
+      planPeriod: "monthly",
+      planPeriodStart: "2027-02-28T12:00:00Z",
+      planPeriodEnd: "2027-03-31T12:00:00Z",
+    } as const;
+    const inside = window("2027-02-28T12:00:00Z", "2027-03-31T12:00:00Z");
+    const spans = (now: string, over = {}) => {
+      const allowance = allowanceFor(
+        personal({ plan: "player", planStatus: "active", ...period, ...over }),
+        new Date(now),
+      );
+      return [
+        allowance.windowStart.toISOString(),
+        allowance.windowEnd.toISOString(),
+      ];
+    };
+    // A month from the anchor is March 28: those three days were a second,
+    // free window.
+    for (const now of [
+      "2027-02-28T12:00:00Z",
+      "2027-03-28T11:59:59Z",
+      "2027-03-28T12:00:00Z",
+      "2027-03-31T11:59:59Z",
+    ]) {
+      expect(spans(now), now).toEqual(inside);
+    }
+    expect(
+      allowanceResetsOn(
+        allowanceFor(
+          personal({ plan: "player", ...period }),
+          new Date("2027-03-29T00:00:00Z"),
+        ),
+      ),
+    ).toBe("Mar 31");
+
+    // The renewal has not been written yet: months step from the period's
+    // end, which is where the renewal will put the anchor.
+    expect(spans("2027-03-31T12:00:00Z")).toEqual(
+      window("2027-03-31T12:00:00Z", "2027-04-30T12:00:00Z"),
+    );
+    expect(spans("2027-05-10T00:00:00Z")).toEqual(
+      window("2027-04-30T12:00:00Z", "2027-05-31T12:00:00Z"),
+    );
+
+    // Yearly, unknown, or an end that says nothing: by month, as before.
+    const stepped = window("2027-03-28T12:00:00Z", "2027-04-28T12:00:00Z");
+    for (const over of [
+      { planPeriod: "yearly", planPeriodEnd: "2028-02-28T12:00:00Z" },
+      { planPeriod: null },
+      { planPeriodEnd: null },
+      { planPeriodEnd: "not a date" },
+      { planPeriodEnd: "2027-02-28T12:00:00Z" },
+    ]) {
+      expect(spans("2027-03-29T00:00:00Z", over), JSON.stringify(over)).toEqual(
+        stepped,
+      );
+    }
+  });
+
   test("an upgrade moves the anchor, and with it the window", () => {
     const now = "2027-01-25T00:00:00Z";
     expect(at("2027-01-05T00:00:00Z", now)).toEqual(

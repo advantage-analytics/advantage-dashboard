@@ -12,6 +12,8 @@ import {
   formatPilotEnd,
   freeHoursReturnOn,
 } from "@/lib/services/splitstep/config";
+import { readPlanRenewal } from "@/lib/services/billing/renewal";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isPaidPlan, isProPlan, planFor } from "@/lib/user/plan";
 import { PersonalPlan } from "@/components/dashboard/settings/personal-plan";
@@ -48,14 +50,20 @@ export default async function PlanPage({
     const query = await searchParams;
     const intent = parsePlanIntent(query.plan, query.period);
     const plan = planFor(context.viewer.plan).id;
-    const [usage, billing] = await Promise.all([
+    const [usage, billing, renewal] = await Promise.all([
       getPersonalUsage(own, currentBillingMonth()),
       readPlanBilling(await createClient(), context.viewer.id),
+      // Asks Stripe, so only for someone it could have an answer about. The
+      // id is the signed-in viewer's own.
+      plan === "free"
+        ? undefined
+        : readPlanRenewal(createAdminClient(), context.viewer.id),
     ]);
     return (
       <PlanSettings
         plan={plan}
         billing={billing}
+        renewal={renewal}
         allowanceKind={allowanceFor(own).kind}
         capSeconds={usage.capSeconds}
         planLeftSeconds={secondsLeft(usage.usedSeconds, usage.capSeconds)}

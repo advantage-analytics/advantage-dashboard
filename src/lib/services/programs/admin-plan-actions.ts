@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { planDraftProblem, setProgramPlanArgs } from "@/lib/billing/plan-draft";
 import type { CollegePlanId, PlanTerm } from "@/lib/billing/plans";
 import { isMissingFunction } from "@/lib/supabase/missing-function";
+import { formatMatchDayMedium, utcToday } from "@/lib/data/match-day";
+import { isMissingTable } from "@/lib/data/season-points-cache";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "./admin-guard";
 
@@ -45,11 +48,36 @@ function refusal(error: RpcError, fallback: string): string {
 }
 
 /**
+ * Why a plan starting on `startsOn` would cut a running season short, or
+ * null. A team has ONE `program_plans` row, so saving next season's plan
+ * replaces this season's: its hours would be gone until the new first day.
+ */
+async function runningSeasonProblem(
+  programId: string,
+  startsOn: string,
+): Promise<string | null> {
+  const today = utcToday();
+  if (startsOn <= today) return null;
+  const { data, error } = await createAdminClient()
+    .from("program_plans")
+    .select("starts_on, ends_on")
+    .eq("program_id", programId)
+    .maybeSingle();
+  // No table yet is the RPC's own refusal to give; any other failed read
+  // could be hiding a running season.
+  if (error) return isMissingTable(error) ? null : "Couldn't save the plan.";
+  const saved = data as { starts_on: string; ends_on: string } | null;
+  if (!saved || saved.starts_on > today || saved.ends_on < today) return null;
+  return `This team's season runs until ${formatMatchDayMedium(saved.ends_on)}, and a plan that starts later would replace it now. Save it once that season ends.`;
+}
+
+/**
  * Assign or replace a team's season plan.
  *
  * The plan and term are checked against the plan module's ids and the dates
  * as real calendar days before the RPC is asked, so a refusal reads as a
  * sentence and not as the driver's wording. The RPC checks all of it again.
+ * A plan that starts later is refused while the saved one is running.
  * Saving also pulls a pilot still running on `startsOn` back to the day
  * before, inside the RPC.
  */
@@ -80,6 +108,9 @@ export async function setProgramPlan(input: {
     note: input.note ?? "",
   });
   if (!args) return { ok: false, error: "Couldn't save the plan." };
+
+  const running = await runningSeasonProblem(input.programId, input.startsOn);
+  if (running) return { ok: false, error: running };
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("admin_set_program_plan", args);

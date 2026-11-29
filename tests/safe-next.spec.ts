@@ -34,6 +34,25 @@ test.describe("safeNext clamps a hostile destination", () => {
     expect(safeNext("/\\evil.com")).toBe("/dashboard");
   });
 
+  test("a path that parses to a protocol-relative one is refused", () => {
+    // Each stays on this origin the first time it is parsed, as the PATH
+    // `//evil.com` — which the Location header parses again, as a host.
+    for (const value of [
+      "/.//evil.com",
+      "/..//evil.com",
+      "/%2e//evil.com",
+      "/%2e%2e//evil.com",
+      "/x/..//evil.com",
+      "/.//evil.com/path?next=1",
+      "/./\\evil.com",
+      ".//evil.com",
+    ]) {
+      expect(safeNext(value), value).toBe("/dashboard");
+    }
+    // A double slash further in is a path and nothing more.
+    expect(safeNext("/join//abc")).toBe("/join//abc");
+  });
+
   test("a javascript: URL is refused", () => {
     expect(safeNext("javascript:alert(1)")).toBe("/dashboard");
   });

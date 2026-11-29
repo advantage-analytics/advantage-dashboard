@@ -26,6 +26,14 @@ const DRAW_VERB =
 const TOURNAMENT_DRAW =
   /\b(?:the|a|main|qualifying|qualies|tournament|consolation|back|singles|doubles)\s+draw\b/i;
 
+/** A table to read, never table tennis. */
+const TABLE_WORD = /\b(?:tables?(?!\s+tennis)|tabular|tabulated?)\b/i;
+
+/** Whether the question asks for the answer as a table. */
+export function asksForTable(question: string): boolean {
+  return TABLE_WORD.test(question);
+}
+
 /** Whether the question asks for the answer as a chart. */
 export function asksForChart(question: string): boolean {
   if (CHART_WORD.test(question) || PICTURE.test(question)) return true;

@@ -19,7 +19,7 @@
 import { squadLabel, type Squad } from "@/lib/data/squad";
 import type { ProgramStatus } from "@/lib/services/programs/claim-state";
 import type { RecordingSource } from "@/app/onboarding/answers";
-import type { ProgramPlanRef } from "@/lib/billing/plans";
+import type { PlanPeriod, ProgramPlanRef } from "@/lib/billing/plans";
 
 /** A member's standing inside a team workspace. Personal is always `owner`. */
 export type ProgramRole = "owner" | "coach" | "staff" | "player";
@@ -251,6 +251,14 @@ export interface Workspace {
    * (`hoursWindow()`). Null or absent falls back to the calendar month.
    */
   planPeriodStart?: string | null;
+  /**
+   * `users.plan_period` of the personal workspace's owner, when it is one this
+   * build knows. A `monthly` plan's hours cover the subscription's own period,
+   * to `planPeriodEnd`; a yearly one's step by month (`hoursWindow()`).
+   */
+  planPeriod?: PlanPeriod | null;
+  /** `users.plan_period_end` of the same owner, an ISO instant. */
+  planPeriodEnd?: string | null;
   /**
    * `users.plan_status` of the personal workspace's owner: `active`,
    * `past_due`, `canceled`, or null for never subscribed. Only `past_due`

@@ -616,6 +616,8 @@ test.describe("making the upgrade", () => {
       "customers.createBalanceTransaction",
       "subscriptions.update",
       "customers.updateBalanceTransaction",
+      // The sync: what it writes, and whether that is still what Stripe holds.
+      "subscriptions.retrieve",
       "subscriptions.retrieve",
     ]);
 
@@ -657,6 +659,31 @@ test.describe("making the upgrade", () => {
       plan_period_end: "2027-05-16T00:00:00.000Z",
     });
     expect(api.balance[0].metadata.applied).toBe("1");
+  });
+
+  test("a scheduled cancellation is cleared in the same call: the dialog promises a renewal", async () => {
+    for (const [sub, sent] of [
+      // At period end also fills `cancel_at`, and Stripe takes only one.
+      [
+        { cancel_at_period_end: true, cancel_at: "2027-05-01T00:00:00Z" },
+        { cancel_at_period_end: false },
+      ],
+      [{ cancel_at: "2027-04-25T00:00:00Z" }, { cancel_at: "" }],
+      [{}, {}],
+    ] as const) {
+      for (const target of [undefined, { period: "yearly" } as const]) {
+        const { api, run } = setup({ sub });
+        expect((await run({ target })).ok).toBe(true);
+        const params = api.argsOf("subscriptions.update")?.[1] as Record<
+          string,
+          unknown
+        >;
+        const { cancel_at_period_end, cancel_at } = params;
+        expect(
+          JSON.parse(JSON.stringify({ cancel_at_period_end, cancel_at })),
+        ).toEqual(sent);
+      }
+    }
   });
 
   test("a declined card: nothing changes and the credit is taken back", async () => {
@@ -1068,6 +1095,8 @@ test.describe("pay yearly: making the switch", () => {
       "customers.createBalanceTransaction",
       "subscriptions.update",
       "customers.updateBalanceTransaction",
+      // The sync: what it writes, and whether that is still what Stripe holds.
+      "subscriptions.retrieve",
       "subscriptions.retrieve",
     ]);
 
@@ -1339,6 +1368,28 @@ test.describe("the credit comes from what was paid", () => {
     expect(shown.ok && shown.value).toMatchObject({ creditCents: 5250 });
   });
 
+  test("this period's invoice still draft or open: refused, never credited at list price", async () => {
+    for (const status of ["draft", "open"]) {
+      const world = setup({
+        sub: SUB,
+        invoices: [fakeInvoice({ paid: 15000, status })],
+      });
+      for (const result of [
+        await preview(world),
+        await world.run({ expectedPayTodayCents: 22500 }),
+        await world.run({ target: { period: "yearly" } }),
+      ]) {
+        expect(
+          result.ok ? null : [result.error.code, result.error.status],
+        ).toEqual(["invoice_pending", 409]);
+        expect(result.ok ? "" : result.error.message).toContain("in an hour");
+      }
+      expect(world.api.names()).not.toContain("subscriptions.update");
+      expect(world.api.balance).toEqual([]);
+      expect(world.db.writes).toEqual([]);
+    }
+  });
+
   test("an invoice that cannot be read falls back to list price, and says so", async () => {
     const cases: Array<[string, Parameters<typeof setup>[0], boolean]> = [
       ["no_latest_invoice", {}, false],
@@ -1348,8 +1399,8 @@ test.describe("the credit comes from what was paid", () => {
         true,
       ],
       [
-        "invoice_open",
-        { sub: SUB, invoices: [fakeInvoice({ paid: 10500, status: "open" })] },
+        "invoice_void",
+        { sub: SUB, invoices: [fakeInvoice({ paid: 10500, status: "void" })] },
         false,
       ],
       [

@@ -96,4 +96,5 @@ export {
   loadFormDataFromStorage,
   loadUploadedFileFromStorage,
   saveFormDataToStorage,
+  storedScoutingForm,
 } from "./utils";

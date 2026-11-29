@@ -49,6 +49,19 @@ export function askStageModels(): {
   };
 }
 
+/**
+ * A reply cut off by an abort, as an error. Both SDKs end an aborted stream
+ * quietly, so half an answer would read as a whole one and be saved and paid
+ * for.
+ */
+async function* failIfAborted(
+  chunks: AsyncIterable<string>,
+  signal: AbortSignal,
+): AsyncIterable<string> {
+  for await (const chunk of chunks) yield chunk;
+  if (signal.aborted) throw signal.reason;
+}
+
 export function askAdapterModel(input: {
   /** Whose question: the trace's distinct id. */
   userId: string;
@@ -65,8 +78,8 @@ export function askAdapterModel(input: {
   };
   return {
     configured: isLLMConfigured(),
-    stream: (systemPrompt, messages, call) =>
-      getLLMStream(systemPrompt, messages, observability, {
+    stream: async (systemPrompt, messages, call) => {
+      const chunks = await getLLMStream(systemPrompt, messages, observability, {
         span: call ? `ask.${call.stage}` : "ask",
         model: call?.stage === "answer" ? stage.answer : stage.plan,
         temperature: call?.temperature,
@@ -78,7 +91,9 @@ export function askAdapterModel(input: {
         staticPrefixLength: call?.staticPrefixLength,
         signal: input.signal,
         onServed: record(call?.stage === "answer" ? "answer" : "plan"),
-      }),
+      });
+      return input.signal ? failIfAborted(chunks, input.signal) : chunks;
+    },
     // Agent mode's turns (`agent.ts`) run on the plan stage's model: they
     // write the plan. The loop's deadline aborts a turn beside the request.
     toolTurn: (systemPrompt, messages, tools, call) =>

@@ -14,6 +14,7 @@ import * as scoutingRefill from "@/components/dashboard/matches/new-match-wizard
 import * as styleSaveOffer from "@/components/dashboard/matches/new-match-wizard/style-save-offer";
 import * as courtOptions from "@/components/dashboard/matches/new-match-wizard/court-options";
 import { buildMatchData } from "@/components/dashboard/matches/new-match-wizard/utils";
+import { createLoader } from "./vm-modules";
 import * as scoreFormat from "@/lib/ui/score-format";
 import * as adminApproval from "@/lib/admin/uploads/approval";
 import * as quota from "@/lib/services/splitstep/quota";
@@ -117,6 +118,12 @@ export function uploadWizardHarness(
     /** The form a previous visit autosaved, as localStorage hands it back. */
     storedFormData?: Partial<types.FormData>;
     /**
+     * A localStorage that outlives one harness: hand the same map to a second
+     * one for a reload or a later visit. With it set the hook runs the REAL
+     * storage helpers (`utils.ts`), and `runTimers()` fires the autosave.
+     */
+    storage?: Map<string, string>;
+    /**
      * This month's cap, in seconds, as `monthlyCapSecondsFor()` reports it.
      * The stubbed usage reads return zero used, so this is also the remaining
      * allowance — `0` is the spent-month case. Defaults to 2 hours.
@@ -206,12 +213,19 @@ export function uploadWizardHarness(
    * spec can tell an `update(…).eq("id", M)` from an `insert(…)`.
    */
   const queryCalls: { method: string; args: unknown[] }[] = [];
-  const stored = new Map<string, string>();
+  const stored = options.storage ?? new Map<string, string>();
+  const timers = new Map<number, () => void>();
+  let timerId = 0;
   const storage = {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => stored.set(key, value),
     removeItem: (key: string) => stored.delete(key),
   };
+  const storageHelpers = options.storage
+    ? createLoader({ globals: { localStorage: storage } }).load(
+        "src/components/dashboard/matches/new-match-wizard/utils.ts",
+      )
+    : null;
   function memo(factory: () => any, deps?: unknown[]) {
     const index = cursor++;
     const prior = slots[index];
@@ -535,7 +549,17 @@ export function uploadWizardHarness(
       loadFormDataFromStorage: () => options.storedFormData ?? null,
       loadUploadedFileFromStorage: () => null,
       saveFormDataToStorage: (form: unknown) => formSaves.push(form),
+      storedScoutingForm: () => "none",
       clearStorageData() {},
+      ...(storageHelpers
+        ? {
+            STORAGE_KEYS: storageHelpers.STORAGE_KEYS,
+            loadFormDataFromStorage: storageHelpers.loadFormDataFromStorage,
+            saveFormDataToStorage: storageHelpers.saveFormDataToStorage,
+            storedScoutingForm: storageHelpers.storedScoutingForm,
+            clearStorageData: storageHelpers.clearStorageData,
+          }
+        : {}),
       formatFileSize: () => "1 KB",
       getAdjustedScores: (scores: unknown) => scores,
       determineWinner: (...args: unknown[]) => {
@@ -581,7 +605,14 @@ export function uploadWizardHarness(
     crypto,
     localStorage: storage,
     sessionStorage: storage,
-    window: { setTimeout: () => 1, clearTimeout() {}, dispatchEvent() {} },
+    window: {
+      setTimeout: (run: () => void) => {
+        timers.set(++timerId, run);
+        return timerId;
+      },
+      clearTimeout: (id: number) => void timers.delete(id),
+      dispatchEvent() {},
+    },
     setTimeout() {},
     CustomEvent: class {},
     FormData,
@@ -662,6 +693,13 @@ export function uploadWizardHarness(
     winnerCalls,
     draftSaves,
     formSaves,
+    /** Fire what is pending on `window.setTimeout` (the autosave), once. */
+    runTimers() {
+      const due = [...timers.values()];
+      timers.clear();
+      due.forEach((run) => run());
+      if (dirty) render();
+    },
     contributions,
     scoutedRecords,
     draftDeletes,

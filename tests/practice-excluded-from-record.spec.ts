@@ -261,6 +261,30 @@ test.describe("getOverallPerformance (the figures /api/home-insight quotes)", ()
       VIEWER,
     );
 
+  test("a window is read in days: the hour stored beside the day changes nothing", () => {
+    const at = (n: number, time: string) =>
+      `${daysAgo(n).slice(0, 10)}T${time}+00:00`;
+    for (const time of ["00:00:00", "12:00:00", "23:59:59"]) {
+      const { views } = build(
+        [
+          match("today", at(0, time), WIN, "Tournament"),
+          match("six", at(6, time), WIN, "Tournament"),
+          match("seven", at(7, time), LOSS, "Tournament"),
+          match("thirty", at(30, time), LOSS, "Tournament"),
+        ],
+        [],
+      );
+      expect(
+        views.map(({ wins, losses }) => [wins, losses]),
+        time,
+      ).toEqual([
+        [2, 2],
+        [2, 1],
+        [2, 0],
+      ]);
+    }
+  });
+
   test("matchCount, the overall record and the last-30-days record skip practice", () => {
     const without = build(COMPETITIVE, COMPETITIVE_STATS);
     const withPractice = build(WITH_PRACTICE, WITH_PRACTICE_STATS);

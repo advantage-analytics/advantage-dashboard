@@ -15,6 +15,8 @@ import {
 import { isUuid } from "@/lib/services/match-video/access";
 import { isPlainObject } from "@/lib/services/match-video/http";
 import {
+  BACKHANDS,
+  HANDS,
   normalizeMatchPatch,
   type MatchFormat,
   type MatchScore,
@@ -50,7 +52,7 @@ const BETA_FORCE_PRIVATE = true;
 // so the embed names its foreign key — without the hint PostgREST refuses the
 // read as ambiguous.
 const MATCH_COLUMNS =
-  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, scouting, player1_program_id, player1_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
+  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, scouting, scouted_player1_id, scouted_player2_id, player1_program_id, player1_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
 
 interface MatchRow {
   id: string;
@@ -85,6 +87,54 @@ export interface MatchEventContext {
   takenRounds: string[];
 }
 
+/** Each scouting seat's columns: its id, and what recording it reads. */
+const SCOUTING_SEATS = [
+  {
+    id: "scouted_player1_id",
+    name: "player1_name",
+    programId: "player1_program_id",
+    school: "player1_school",
+    hand: "player_hand",
+    backhand: "player_backhand",
+  },
+  {
+    id: "scouted_player2_id",
+    name: "player2_name",
+    programId: "opponent_program_id",
+    school: "opponent_school",
+    hand: "opponent_hand",
+    backhand: "opponent_backhand",
+  },
+] as const;
+
+type ScoutingSeatColumns = (typeof SCOUTING_SEATS)[number];
+
+/** Trimmed text, or null. */
+function textOf(value: unknown): string | null {
+  return (typeof value === "string" && value.trim()) || null;
+}
+
+/** A style `record_scouted_player` accepts, or null: it refuses any other. */
+function styleOf(value: unknown, allowed: readonly string[]): string | null {
+  return typeof value === "string" && allowed.includes(value) ? value : null;
+}
+
+/**
+ * Whether a save should record this seat although the save does not change
+ * it: it has no `scouted_players` id (an earlier call failed), and it names
+ * somebody at a school that is not the scouting team's own.
+ */
+function seatUnrecorded(
+  row: Record<string, unknown>,
+  seat: ScoutingSeatColumns,
+): boolean {
+  if (textOf(row[seat.id]) || !textOf(row[seat.name])) return false;
+  const schoolProgramId = textOf(row[seat.programId]);
+  return schoolProgramId
+    ? schoolProgramId !== row.program_id
+    : textOf(row[seat.school]) !== null;
+}
+
 /**
  * The `scouted_players` id for a name at a school, through the same function
  * the upload uses and as the signed-in user; null leaves the seat name-only.
@@ -97,6 +147,8 @@ async function recordScoutedSeat(
     name: string;
     schoolProgramId: string | null;
     school: string | null;
+    hand: string | null;
+    backhand: string | null;
   },
 ): Promise<string | null> {
   const parts = seat.name.trim().split(/\s+/).filter(Boolean);
@@ -110,6 +162,8 @@ async function recordScoutedSeat(
       p_last_name: parts[parts.length - 1],
       p_school_program_id: seat.schoolProgramId,
       p_school: seat.schoolProgramId ? null : seat.school,
+      p_hand: seat.hand,
+      p_backhand: seat.backhand,
     });
     return !error && typeof data === "string" ? data : null;
   } catch {
@@ -514,6 +568,9 @@ export async function PATCH(
     // Film seats no roster player: a body naming one is refused there as
     // `scouting_no_roster_seat`, and a renamed seat drops its scouted id.
     scouting: isScoutingMatch(stored),
+    unrecordedSeat:
+      stored.program_id !== null &&
+      SCOUTING_SEATS.some((seat) => seatUnrecorded(stored, seat)),
     player1Name: (stored.player1_name as string | null) ?? null,
     player2Name: (stored.player2_name as string | null) ?? null,
     opponentProgramId: (stored.opponent_program_id as string | null) ?? null,
@@ -622,37 +679,27 @@ export async function PATCH(
   if (BETA_FORCE_PRIVATE) update.private = true;
 
   // A scouting seat renamed, or given another school, let go of the old
-  // person's id above. The new name at the new school is recorded the way an upload records one, so a corrected spelling keeps
-  // its film on a scouting profile. Never a precondition: a refusal or a
-  // failed call leaves the seat name-only, which is valid.
+  // person's id above. The new name at the new school is recorded the way an
+  // upload records one, so a corrected spelling keeps its film on a scouting
+  // profile. A seat this save leaves alone is recorded too when an earlier
+  // call failed and left it without an id (`seatUnrecorded`). Never a
+  // precondition: a refusal or a failed call leaves the seat name-only, which
+  // is valid.
   if (isScoutingMatch(stored) && stored.program_id) {
-    for (const seat of [
-      {
-        id: "scouted_player1_id",
-        name: "player1_name",
-        programId: stored.player1_program_id,
-        school: stored.player1_school,
-      },
-      {
-        id: "scouted_player2_id",
-        name: "player2_name",
-        programId:
-          "opponent_program_id" in update
-            ? update.opponent_program_id
-            : stored.opponent_program_id,
-        school:
-          "opponent_school" in update
-            ? update.opponent_school
-            : stored.opponent_school,
-      },
-    ] as const) {
-      if (update[seat.id] !== null) continue;
-      update[seat.id] = await recordScoutedSeat(supabase, {
+    // The row as it will read once saved.
+    const next: Record<string, unknown> = { ...stored, ...update };
+    for (const seat of SCOUTING_SEATS) {
+      const released = update[seat.id] === null;
+      if (!released && !seatUnrecorded(next, seat)) continue;
+      const recordedId = await recordScoutedSeat(supabase, {
         programId: stored.program_id,
-        name: String(update[seat.name] ?? stored[seat.name] ?? ""),
-        schoolProgramId: (seat.programId as string | null) ?? null,
-        school: (seat.school as string | null) ?? null,
+        name: String(next[seat.name] ?? ""),
+        schoolProgramId: textOf(next[seat.programId]),
+        school: textOf(next[seat.school]),
+        hand: styleOf(next[seat.hand], HANDS),
+        backhand: styleOf(next[seat.backhand], BACKHANDS),
       });
+      if (released || recordedId) update[seat.id] = recordedId;
     }
   }
 

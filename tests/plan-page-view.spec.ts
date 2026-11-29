@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 import type { PlanBilling } from "@/lib/billing/plan-fields";
 import {
@@ -193,6 +194,26 @@ test.describe("Plan rows", () => {
     );
     // The renewal is the Billing row's line: the plan row has no room for it.
     expect(billing.description).toBe("Renews Feb 14 at $150");
+
+    // The same line, by what Stripe says of the period's end.
+    const said = (over: Partial<PlanPageInput>) => {
+      const view = buildPlanPage({ ...PLAYER, ...over }).rows;
+      expect(view.map((row) => row.id)).toEqual([
+        "plan",
+        "yearly",
+        "extra",
+        "billing",
+      ]);
+      return view.at(-1)?.description;
+    };
+    expect(said({ renewal: { kind: "renews" } })).toBe("Renews Feb 14 at $150");
+    expect(said({ renewal: { kind: "ends", on: null } })).toBe("Ends Feb 14");
+    expect(
+      said({ renewal: { kind: "ends", on: "2027-02-10T08:00:00Z" } }),
+    ).toBe("Ends Feb 10");
+    expect(said({ renewal: { kind: "unknown" } })).toBe(
+      "Current period ends Feb 14",
+    );
     expect(billing.action).toEqual({
       kind: "portal",
       label: "Manage billing ↗",
@@ -386,5 +407,40 @@ test.describe("Plan rows", () => {
     expect(scheduled.rows[2].description).toBe(
       "Card, receipts and cancelling.",
     );
+  });
+});
+
+test.describe("the page holds what the dialog needs", () => {
+  const source = readFileSync(
+    "src/components/dashboard/settings/plan-settings.tsx",
+    "utf8",
+  );
+
+  test("a payment that has not shown up: the dialog knows, the buttons wait, the page re-reads", () => {
+    expect(source).toContain("paymentPending={paymentPending}");
+    expect(source).toContain("disabled={refreshing || paymentPending}");
+    expect(source).toMatch(
+      /onPaymentPending=\{\(\) => \{\s*setPendingAt\(figures\);\s*startRefresh\(\(\) => router\.refresh\(\)\);/,
+    );
+    // Over when the page's own figures move.
+    expect(source).toContain("const paymentPending = pendingAt === figures;");
+  });
+
+  test("back from the portal, the button is not left Opening…", () => {
+    expect(source).toContain(
+      'if (event.persisted) setPortal({ state: "idle" });',
+    );
+    expect(source).toContain('window.addEventListener("pageshow", onShow)');
+  });
+
+  test("the renewal is read on the server, for a paid plan only", () => {
+    const page = readFileSync(
+      "src/app/dashboard/settings/plan/page.tsx",
+      "utf8",
+    );
+    expect(page).toMatch(
+      /plan === "free"\s*\? undefined\s*: readPlanRenewal\(/,
+    );
+    expect(page).toContain("renewal={renewal}");
   });
 });

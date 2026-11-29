@@ -27,7 +27,25 @@ import {
   type BillingResult,
 } from "./http";
 import type { CheckoutUser } from "./checkout";
-import { readBillingUser } from "./subscription";
+import { isMissingResource, readBillingUser } from "./subscription";
+
+/** Never bought anything: there is no card or invoice to show. */
+const NOTHING_TO_MANAGE = (detail: string) =>
+  refuse("no_subscription", 409, "There's no billing to manage yet.", detail);
+
+/**
+ * Stripe has no such customer: deleted, or an id of the other mode. Nothing
+ * is created here — there is no card or invoice behind a new one. (The
+ * session names a configuration too, and that missing is another matter.)
+ */
+function isMissingCustomer(error: unknown): boolean {
+  const e = error as { param?: unknown; message?: unknown } | null;
+  return (
+    isMissingResource(error) &&
+    (e?.param === "customer" ||
+      (typeof e?.message === "string" && /no such customer/i.test(e.message)))
+  );
+}
 
 export async function openPortal(params: {
   stripe: Stripe;
@@ -42,13 +60,7 @@ export async function openPortal(params: {
   try {
     const row = await readBillingUser(admin, "id", user.id);
     if (!row?.stripe_customer_id) {
-      // Never bought anything: there is no card or invoice to show.
-      return refuse(
-        "no_subscription",
-        409,
-        "There's no billing to manage yet.",
-        "no_customer",
-      );
+      return NOTHING_TO_MANAGE("no_customer");
     }
     const configuration = await portalConfigurationId(stripe);
     if (!configuration) {
@@ -70,6 +82,12 @@ export async function openPortal(params: {
     });
     return { ok: true, value: { url: session.url } };
   } catch (error) {
+    if (isMissingCustomer(error)) {
+      console.error("[billing] the stored customer is not in Stripe", {
+        userId: user.id,
+      });
+      return NOTHING_TO_MANAGE("customer_missing");
+    }
     console.error("[billing] could not open the portal", {
       userId: user.id,
       error: errorMessage(error),

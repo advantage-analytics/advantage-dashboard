@@ -907,11 +907,12 @@ export default function HelpCenterPage() {
               <div className="flex flex-col gap-2.5">
                 <span className={blockLabelClass}>Your questions</span>
                 <p className={proseClass}>
-                  Questions are counted per calendar month, across personal and
-                  team Ask; how many you have left shows beside the question
-                  box, and the count resets on the 1st. Earlier questions stay
-                  in the rail, where you can rename, pin or delete them —
-                  deleting doesn&apos;t give the question back.
+                  A free account has a set number of questions each month, a
+                  team on a season plan shares one monthly pool, and a paid
+                  player plan is unlimited, with fair use; counts reset on the
+                  1st. Earlier questions stay in the rail, where you can rename,
+                  pin or delete them — deleting doesn&apos;t give the question
+                  back.
                 </p>
               </div>
 
@@ -968,10 +969,10 @@ export default function HelpCenterPage() {
               <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
                 <span className={blockLabelClass}>What it uses</span>
                 <p className={proseClass}>
-                  Questions the app asks through Advantage count toward your
-                  monthly Ask questions and appear in your Ask history. It sees
-                  your matches and, for a team you belong to, that team&apos;s —
-                  nothing another account could not already see.
+                  Questions the app asks through Advantage count the same way as
+                  questions you ask in Ask and appear in your Ask history. It
+                  sees your matches and, for a team you belong to, that
+                  team&apos;s — nothing another account could not already see.
                 </p>
               </div>
 

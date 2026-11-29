@@ -1,3 +1,4 @@
+import { readAllPages } from "@/lib/data/admin-range-read";
 import { toSquad, type Squad } from "@/lib/data/squad";
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -532,7 +533,9 @@ function teamAllowance(
 
 /**
  * Video seconds per program over each program's OWN allowance window, for
- * exactly the ids on one page — one query, not one per row.
+ * exactly the ids on one page — one paged query, not one per row: a season's
+ * rows for fifty teams pass PostgREST's 1,000-row cap, and a capped read is a
+ * total that is quietly too small.
  *
  * The filter is `readUsage`'s in `admin-team-server.ts`, widened from one
  * `account_id` to the page's: `account_type = 'program'`, `not released`,
@@ -545,7 +548,7 @@ function teamAllowance(
  * no total. A program with no rows is 0; a failed read is null for the whole
  * page, never a page of zeroes.
  */
-async function videoUsedSecondsFor(
+export async function videoUsedSecondsFor(
   admin: SupabaseClient,
   allowances: ReadonlyMap<string, VideoAllowance>,
 ): Promise<Map<string, number> | null> {
@@ -571,20 +574,23 @@ async function videoUsedSecondsFor(
     query = query.eq("billing_month", all[0].billingMonth);
   }
 
-  const { data, error } = await query;
-  if (error) {
-    console.error("[admin teams] could not read program usage", {
-      error: error.message,
-    });
-    return null;
-  }
-
-  for (const row of (data ?? []) as {
+  let rows: {
     account_id: string;
     reserved_seconds: number | null;
     actual_seconds: number | null;
     created_at: string;
-  }[]) {
+  }[];
+  try {
+    rows = await readAllPages(query.order("id"), "program usage read failed");
+  } catch (error) {
+    const cause = (error as { cause?: { message?: string } | null }).cause;
+    console.error("[admin teams] could not read program usage", {
+      error: cause?.message ?? String(error),
+    });
+    return null;
+  }
+
+  for (const row of rows) {
     const allowance = allowances.get(row.account_id);
     if (!allowance) continue;
     if (allowance.windowed) {

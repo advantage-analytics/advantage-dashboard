@@ -151,7 +151,9 @@ interface World {
   } | null;
   rpc: Record<string, () => RpcResult>;
   /** What `getLLMStream()` does; the default is a provider that is down. */
-  llm: () => Promise<AsyncIterable<string>>;
+  llm: (signal?: AbortSignal) => Promise<AsyncIterable<string>>;
+  /** What `AbortSignal.timeout()` answers; the real one by default. */
+  deadline?: (ms: number) => AbortSignal;
   /** What `embedText()` answers; the default is none, as on the Anthropic path. */
   embedding?: number[] | null;
   /** Replaces `ndjsonStreamResponse()` when set. */
@@ -313,10 +315,15 @@ function loadRoute(state: World) {
       isLLMConfigured: () => state.configured,
       resolvedLLMModel: () => null,
       createLLMObservabilityContext: () => ({}),
-      getLLMStream: async (system: string) => {
+      getLLMStream: async (
+        system: string,
+        _messages: unknown,
+        _context: unknown,
+        options?: { signal?: AbortSignal },
+      ) => {
         calls.llm += 1;
         calls.prompts.push(system);
-        return state.llm();
+        return state.llm(options?.signal);
       },
     },
     "@/lib/llm/embeddings": {
@@ -381,7 +388,12 @@ function loadRoute(state: World) {
       TextEncoder,
       TextDecoder,
       AbortController,
-      AbortSignal,
+      AbortSignal: state.deadline
+        ? {
+            any: (signals: AbortSignal[]) => AbortSignal.any(signals),
+            timeout: state.deadline,
+          }
+        : AbortSignal,
     },
   }).load(ROUTE) as {
     POST: (request: Request) => Promise<Response>;
@@ -1286,6 +1298,60 @@ test.describe("POST /api/ask · the answer", () => {
       p_user_id: USER_ID,
     });
   });
+
+  for (const stage of ["plan", "answer"] as const) {
+    test(`a ${stage} cut off by the server's deadline fails as an error and gives its question back`, async () => {
+      const controller = new AbortController();
+      const asked: number[] = [];
+      let replies = 0;
+      const { route, calls } = loadRoute(
+        world({
+          configured: true,
+          deadline: (ms) => {
+            asked.push(ms);
+            return controller.signal;
+          },
+          llm: async (signal) => {
+            replies += 1;
+            const plan = JSON.stringify({
+              scope_sql: "select match_id from ask.matches",
+              sql: "select count(*) as matches from scope",
+              asks_for_advice: false,
+            });
+            const cut = stage === "plan" || replies > 1;
+            return (async function* chunks() {
+              if (!cut) {
+                yield plan;
+                return;
+              }
+              yield "You played {{r1.matches}} matches.";
+              // As the SDKs do: an aborted stream ends without an error.
+              controller.abort(new DOMException("timed out", "TimeoutError"));
+              expect(signal?.aborted).toBe(true);
+            })();
+          },
+        }),
+      );
+      const response = await route.POST(post(QUESTION));
+      const stream = await events(response);
+      // Well inside `maxDuration`, so the release still runs.
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toBeLessThanOrEqual(52_000);
+      expect(stream.at(-1)).toMatchObject({
+        type: "error",
+        code: "llm_unavailable",
+      });
+      expect(rpcNames(calls)).not.toContain("ask_save_exchange_ids");
+      expect(rpcNames(calls)).not.toContain("ask_cache_put");
+      expect(
+        rpcNames(calls).filter((fn) => fn === "ask_release_question"),
+      ).toHaveLength(1);
+      expect(calls.rpc.at(-1)).toMatchObject({
+        fn: "ask_record_run",
+        args: { p_run: { outcome: "llm_unavailable" } },
+      });
+    });
+  }
 
   test("a stream that never opens gives its question back too", async () => {
     const { route, calls } = loadRoute(

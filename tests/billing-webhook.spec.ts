@@ -1401,6 +1401,117 @@ test.describe("one subscription per user", () => {
   });
 });
 
+test.describe("two callers at once: a stale write never stands", () => {
+  const retrieves = (api: ReturnType<typeof world>["api"]) =>
+    api.names().filter((name) => name === "subscriptions.retrieve").length;
+
+  test("it ended between the read and the write: the plan comes off again", async () => {
+    const { send, api, row, stripeNow } = world({}, onPlayer());
+    let reads = 0;
+    api.fail["subscriptions.retrieve"] = () => {
+      // Retrieved active; ended (and written Free by another event) since.
+      if ((reads += 1) === 2) stripeNow({ status: "canceled" });
+      return null;
+    };
+    const answer = await send("invoice.paid", invoice());
+    expect(answer.body).toEqual({ received: true, outcome: "synced" });
+    expect(row()).toMatchObject({ ...FREE_ROW, stripe_subscription_id: null });
+    // Read, checked, decided again, checked.
+    expect(retrieves(api)).toBe(3);
+  });
+
+  test("a change of price, period, status or cancellation is followed; nothing else is", async () => {
+    for (const [next, again] of [
+      [{ price: "price_pro_m" }, true],
+      [{ start: "2027-05-01T00:00:00Z", end: "2027-06-01T00:00:00Z" }, true],
+      [{ status: "past_due" }, true],
+      [{ cancel_at_period_end: true }, true],
+      [{ metadata: { upgrade_attempt: "x" } }, false],
+    ] as const) {
+      const { send, api, stripeNow, db } = world({}, onPlayer());
+      let reads = 0;
+      api.fail["subscriptions.retrieve"] = () => {
+        if ((reads += 1) === 2) stripeNow(next);
+        return null;
+      };
+      await send("invoice.paid", invoice());
+      expect(db.writes, JSON.stringify(next)).toHaveLength(again ? 2 : 1);
+    }
+  });
+
+  test("the row moved first: the subscription is read again, not only the row", async () => {
+    // Another event ended the subscription and freed the slot between this
+    // one's read and its write. Re-reading only the row would find an empty
+    // slot and put the stale plan back on it.
+    const { db, api, row, stripeNow } = world({}, onPlayer());
+    const real = db.admin.from.bind(db.admin);
+    let overtaken = false;
+    const admin = {
+      from(table: string) {
+        const query = real(table);
+        return {
+          ...query,
+          update: (values: Record<string, unknown>) => {
+            if (!overtaken) {
+              overtaken = true;
+              stripeNow({ status: "canceled" });
+              Object.assign(row(), {
+                ...FREE_ROW,
+                stripe_subscription_id: null,
+              });
+            }
+            return query.update(values);
+          },
+        };
+      },
+    } as unknown as typeof db.admin;
+    const answer = await handleStripeEvent({
+      event: stripeEvent("invoice.paid", invoice()),
+      stripe: api.stripe,
+      admin,
+    });
+    expect(answer.body).toEqual({ received: true, outcome: "superseded" });
+    expect(row()).toMatchObject({ ...FREE_ROW, stripe_subscription_id: null });
+  });
+
+  test("it never stops moving: three passes, then Stripe is asked to retry", async () => {
+    const { send, api, stripeNow, db } = world({}, onPlayer());
+    let reads = 0;
+    api.fail["subscriptions.retrieve"] = () => {
+      reads += 1;
+      stripeNow({ status: reads % 2 ? "active" : "past_due" });
+      return null;
+    };
+    expect((await send("invoice.paid", invoice())).status).toBe(500);
+    expect(db.writes).toHaveLength(3);
+  });
+});
+
+test("a live subscription our checkout sold, with no account left: logged loudly, on its own line", async () => {
+  for (const [sub, loud] of [
+    [{ metadata: { user_id: "u_gone" } }, true],
+    [{ metadata: { user_id: "u_gone" }, status: "canceled" }, false],
+    [{}, false],
+  ] as const) {
+    logged = [];
+    const { send } = world(sub);
+    const answer = await send(
+      "customer.subscription.updated",
+      fakeSubscription(sub),
+    );
+    expect(answer.body.outcome).toBe("no_user");
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0][0]).includes("LIVE SUBSCRIPTION")).toBe(loud);
+    if (loud) {
+      expect(logged[0][1]).toMatchObject({
+        userId: "u_gone",
+        subscriptionId: "sub_1",
+        customerId: "cus_1",
+      });
+    }
+  }
+});
+
 test("a first payment that never completed leaves a Free user untouched", async () => {
   const expired = {
     status: "incomplete_expired",

@@ -44,7 +44,21 @@
  * A row pointing at a subscription that has ended (or that Stripe no longer
  * has) is replaced, as before. And the write itself is a compare-and-set on
  * the subscription id that was read, so two first events for two different
- * subscriptions cannot both land: the loser re-reads and finds the winner.
+ * subscriptions cannot both land: the loser starts over and finds the winner.
+ *
+ * ── Two callers at once ────────────────────────────────────────────────────
+ * "Fetched fresh" is only as fresh as the fetch: a caller that retrieved
+ * `active` and was then overtaken by one that retrieved and wrote `canceled`
+ * must not put the plan back. Two things stop it:
+ *
+ *   before   Losing the compare-and-set starts over from the retrieve — the
+ *            row AND the subscription may have moved, so both are read again.
+ *   after    A write that landed is followed by one more retrieve. If the
+ *            status, price, period or cancellation is no longer what was
+ *            written, the whole decision is made again on the newer object.
+ *            Whoever wrote last has therefore seen what Stripe held after it.
+ *
+ * Both share one bound, `MAX_PASSES`. Past it, throw: the event is retried.
  *
  * The user is the row holding the subscription's customer
  * (`stripe_customer_id`), else the user id our own checkout put on the
@@ -112,7 +126,7 @@ const OCCUPYING: ReadonlySet<Stripe.Subscription.Status> = new Set([
   "incomplete",
 ]);
 
-/** Whether a subscription still stands in the way of buying another. */
+/** Whether a subscription still holds the customer's one slot. */
 export function subscriptionOccupies(
   subscription: Pick<Stripe.Subscription, "status">,
 ): boolean {
@@ -205,7 +219,11 @@ export type SyncOutcome =
   /** `incomplete`: the first payment has not gone through. */
   | { outcome: "pending"; userId: string };
 
-function isMissingResource(error: unknown): boolean {
+/** How many times one sync may decide from the start. See "Two callers at once". */
+const MAX_PASSES = 3;
+
+/** Stripe's "no such object" — also what a key of the other mode answers. */
+export function isMissingResource(error: unknown): boolean {
   const e = error as { code?: string; statusCode?: number } | null;
   return e?.code === "resource_missing" || e?.statusCode === 404;
 }
@@ -230,6 +248,22 @@ function markedDuplicateOf(subscription: Stripe.Subscription): string | null {
   return subscription.metadata?.[DUPLICATE_METADATA_KEY] || null;
 }
 
+/**
+ * What a written row was derived from. Two objects with the same answer here
+ * write the same row; a different answer means the write is already stale.
+ */
+function writtenFrom(subscription: Stripe.Subscription): string {
+  const period = subscriptionPeriod(subscription);
+  return JSON.stringify([
+    subscription.status,
+    subscriptionPrice(subscription)?.id ?? null,
+    period.start,
+    period.end,
+    subscription.cancel_at_period_end ?? false,
+    subscription.cancel_at ?? null,
+  ]);
+}
+
 /** Whether the subscription the row holds is still live in Stripe, asked now. */
 async function isLiveInStripe(stripe: Stripe, id: string): Promise<boolean> {
   try {
@@ -248,7 +282,7 @@ async function isLiveInStripe(stripe: Stripe, id: string): Promise<boolean> {
  * alone, the refund carries an idempotency key on the invoice, and Stripe's
  * own `charge_already_refunded` reads as done. Throws on any other failure.
  */
-async function refundLatestInvoice(
+export async function refundLatestInvoice(
   stripe: Stripe,
   subscription: Stripe.Subscription,
   keptSubscriptionId: string | null,
@@ -453,18 +487,75 @@ export async function syncSubscription(params: {
   fallback?: Stripe.Subscription | null;
   userIdHint?: string | null;
 }): Promise<SyncOutcome> {
-  const { admin, stripe, subscriptionId } = params;
+  const { admin, stripe, subscriptionId, fallback } = params;
 
-  let subscription: Stripe.Subscription;
-  /** Whether `subscription` is what Stripe holds now, not an event's copy. */
-  let fresh = true;
-  try {
-    subscription = await stripe.subscriptions.retrieve(subscriptionId);
-  } catch (error) {
-    if (!params.fallback || !isMissingResource(error)) throw error;
-    subscription = params.fallback;
-    fresh = false;
+  /** What Stripe holds now, else (it holds nothing) the event's own copy. */
+  const fetchNow = async (): Promise<FetchedSubscription> => {
+    try {
+      return {
+        subscription: await stripe.subscriptions.retrieve(subscriptionId),
+        fresh: true,
+      };
+    } catch (error) {
+      if (!fallback || !isMissingResource(error)) throw error;
+      return { subscription: fallback, fresh: false };
+    }
+  };
+
+  let fetched = await fetchNow();
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    const decided = await decideOnce({
+      admin,
+      stripe,
+      fetched,
+      userIdHint: params.userIdHint,
+    });
+    if (decided.kind === "nothing_written") return decided.outcome;
+
+    // Lost the compare-and-set, or wrote: look again either way.
+    const before = fetched;
+    if (decided.kind === "written") {
+      // An event's copy of a subscription Stripe no longer has: there is
+      // nothing newer to compare it with.
+      if (!before.fresh) return decided.outcome;
+      fetched = await fetchNow();
+      if (
+        !fetched.fresh ||
+        writtenFrom(fetched.subscription) === writtenFrom(before.subscription)
+      ) {
+        return decided.outcome;
+      }
+    } else {
+      fetched = await fetchNow();
+    }
   }
+  throw new Error("Could not write the plan: it kept changing");
+}
+
+interface FetchedSubscription {
+  subscription: Stripe.Subscription;
+  /** Whether it is what Stripe holds now, not an event's copy. */
+  fresh: boolean;
+}
+
+/** One decision, from the subscription as fetched and the row as it is now. */
+async function decideOnce(params: {
+  admin: SupabaseClient;
+  stripe: Stripe;
+  fetched: FetchedSubscription;
+  userIdHint?: string | null;
+}): Promise<
+  | { kind: "written"; outcome: SyncOutcome }
+  | { kind: "nothing_written"; outcome: SyncOutcome }
+  /** The row moved between the read and the write. */
+  | { kind: "lost" }
+> {
+  const { admin, stripe } = params;
+  const { subscription, fresh } = params.fetched;
+  const stay = (outcome: SyncOutcome) => ({
+    kind: "nothing_written" as const,
+    outcome,
+  });
 
   const customerId = expandableId(
     subscription.customer as string | { id: string } | null,
@@ -472,11 +563,23 @@ export async function syncSubscription(params: {
   const hint = params.userIdHint ?? subscription.metadata?.user_id ?? null;
   const user = await findUser(admin, customerId, hint || null);
   if (!user) {
-    console.error("[billing] subscription with no user", {
-      subscriptionId: subscription.id,
-      customerId,
-    });
-    return { outcome: "no_user" };
+    const ours = subscription.metadata?.user_id ?? null;
+    if (LIVE.has(subscription.status) && ours) {
+      // Loud on purpose: our own checkout sold this and it is still being
+      // charged, with no account left to give the plan to.
+      console.error("[billing] LIVE SUBSCRIPTION WITH NO USER", {
+        subscriptionId: subscription.id,
+        customerId,
+        userId: ours,
+        status: subscription.status,
+      });
+    } else {
+      console.error("[billing] subscription with no user", {
+        subscriptionId: subscription.id,
+        customerId,
+      });
+    }
+    return stay({ outcome: "no_user" });
   }
 
   /**
@@ -533,7 +636,7 @@ export async function syncSubscription(params: {
   };
 
   if (subscription.status === "incomplete") {
-    return { outcome: "pending", userId: user.id };
+    return stay({ outcome: "pending", userId: user.id });
   }
 
   if (!LIVE.has(subscription.status)) {
@@ -556,9 +659,9 @@ export async function syncSubscription(params: {
           duplicate: subscription,
           alreadyCancelled: true,
         });
-        if (!settled.refunded) return settled;
+        if (!settled.refunded) return stay(settled);
       }
-      return { outcome: "superseded", userId: user.id };
+      return stay({ outcome: "superseded", userId: user.id });
     }
     // `canceled` and `incomplete_expired` are final, so the slot is freed.
     // `unpaid` / `paused` can still come back, so the id stays to be found.
@@ -577,14 +680,17 @@ export async function syncSubscription(params: {
       },
       subscription.id,
     );
-    // Replaced between the read and the write: it is no longer theirs to end.
-    if (!ended) return { outcome: "superseded", userId: user.id };
+    // Moved between the read and the write: it may no longer be theirs to end.
+    if (!ended) return { kind: "lost" };
     return {
-      outcome: "synced",
-      userId: user.id,
-      plan: "free",
-      period: null,
-      status: "canceled",
+      kind: "written",
+      outcome: {
+        outcome: "synced",
+        userId: user.id,
+        plan: "free",
+        period: null,
+        status: "canceled",
+      },
     };
   }
 
@@ -600,7 +706,7 @@ export async function syncSubscription(params: {
       interval: price?.recurring?.interval ?? null,
       lookupKey: price?.lookup_key ?? null,
     });
-    return { outcome: "unknown_price", userId: user.id, priceId };
+    return stay({ outcome: "unknown_price", userId: user.id, priceId });
   }
 
   const status: PlanStatus =
@@ -616,37 +722,36 @@ export async function syncSubscription(params: {
     ...(customerId ? { stripe_customer_id: customerId } : {}),
   };
 
-  // Compare-and-set on the id the row held when it was read. Losing means
-  // another event wrote first: read again and decide again (the row now
-  // holds this subscription — write it — or another, which is then judged
-  // like any other held subscription).
-  let held = user.stripe_subscription_id;
-  for (let pass = 0; pass < 3; pass += 1) {
-    if (held && held !== subscription.id) {
-      if (await isLiveInStripe(stripe, held)) {
-        // An event's stale copy of a subscription Stripe no longer has is
-        // not grounds to cancel or refund anything: just do not overwrite.
-        if (!fresh) return { outcome: "superseded", userId: user.id };
-        return settleDuplicate({
-          stripe,
-          userId: user.id,
-          kept: held,
-          duplicate: subscription,
-        });
-      }
-    }
-    if (await write(values, held)) {
-      return {
-        outcome: "synced",
+  const held = user.stripe_subscription_id;
+  if (
+    held &&
+    held !== subscription.id &&
+    (await isLiveInStripe(stripe, held))
+  ) {
+    // An event's stale copy of a subscription Stripe no longer has is not
+    // grounds to cancel or refund anything: just do not overwrite.
+    if (!fresh) return stay({ outcome: "superseded", userId: user.id });
+    return stay(
+      await settleDuplicate({
+        stripe,
         userId: user.id,
-        plan: sold.plan,
-        period: sold.period,
-        status,
-      };
-    }
-    const again = await readBillingUser(admin, "id", user.id);
-    if (!again) return { outcome: "no_user" };
-    held = again.stripe_subscription_id;
+        kept: held,
+        duplicate: subscription,
+      }),
+    );
   }
-  throw new Error("Could not write the plan: the row kept changing");
+  // Compare-and-set on the id the row held when it was read. Losing means
+  // another caller wrote first: the row now holds this subscription, or
+  // another (then judged like any other held one), or none.
+  if (!(await write(values, held))) return { kind: "lost" };
+  return {
+    kind: "written",
+    outcome: {
+      outcome: "synced",
+      userId: user.id,
+      plan: sold.plan,
+      period: sold.period,
+      status,
+    },
+  };
 }
