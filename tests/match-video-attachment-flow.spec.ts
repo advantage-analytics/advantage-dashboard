@@ -990,19 +990,52 @@ test("a cut the browser cannot make records why the original went up", async ({
       properties: {
         surface: "attachment",
         reason: "unsupported",
+        failure_cause: null,
         match_id: matchId,
         job_id: null,
         file_size_mb: expect.any(Number),
         discarded_tracks: [
-          { type: "audio", codec: null, reason: "unknown_source_codec" },
+          {
+            type: "audio",
+            codec: null,
+            codec_id: "apac",
+            reason: "unknown_source_codec",
+          },
         ],
-        discarded_summary: "audio:unknown:unknown_source_codec",
+        discarded_summary: "audio:apac:unknown_source_codec",
       },
     },
   ]);
   // Ids, enums and a size: never the picked file's name.
   expect(JSON.stringify(skipEvents)).not.toContain("h264-faststart");
 });
+
+for (const { prepare, reason } of [
+  { prepare: "throw", reason: "failed" },
+  { prepare: "oversize", reason: "no-encoder" },
+]) {
+  test(`a prepare that rejects (${prepare}) uploads the original and records ${reason}`, async ({
+    page,
+  }) => {
+    const matchId = matchIdFor("ok");
+    await armAdd(page, matchId, "00:00:00.500", {
+      query: `${CUT_QUERY}&prepare=${prepare}`,
+    });
+    await continueButton(page).click();
+    await expect(page.getByTestId("attachment-saved")).toBeVisible();
+
+    const skipEvents = await page.evaluate(
+      () => (window as unknown as AttachmentFlowHarnessWindow).skipEvents,
+    );
+    expect(skipEvents).toHaveLength(1);
+    expect(skipEvents[0].properties).toMatchObject({
+      reason,
+      failure_cause: "prepare-threw",
+      discarded_tracks: [],
+    });
+    expect(JSON.stringify(skipEvents)).not.toContain("secret-file");
+  });
+}
 
 test("a whole-clip window is the normal no-cut case and sends nothing", async ({
   page,

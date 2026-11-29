@@ -4,6 +4,23 @@ import {
   trimSkipProperties,
   type VideoCutSkippedEvent,
 } from "@/lib/video/trim-telemetry";
+import {
+  describeDiscardedTrack,
+  safeCodecId,
+  ShortWriteError,
+  trimFailureCause,
+} from "@/lib/video/trim-diagnostics";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  ALL_FORMATS,
+  BufferSource,
+  Conversion,
+  Input,
+  Mp4OutputFormat,
+  NullTarget,
+  Output,
+} from "mediabunny";
 import type { TrimSkipReason } from "@/lib/video/trim-plan";
 
 /**
@@ -48,6 +65,7 @@ for (const reason of SKIPS) {
         properties: {
           surface: "wizard",
           reason,
+          failure_cause: null,
           match_id: CONTEXT.matchId,
           job_id: CONTEXT.jobId,
           file_size_mb: 5427.2,
@@ -71,8 +89,18 @@ test("the tracks Mediabunny would drop travel with the event", () => {
     {
       reason: "unsupported",
       discarded: [
-        { type: "audio", codec: null, reason: "unknown_source_codec" },
-        { type: "video", codec: "hevc", reason: "undecodable_source_codec" },
+        {
+          type: "audio",
+          codec: null,
+          codec_id: "apac",
+          reason: "unknown_source_codec",
+        },
+        {
+          type: "video",
+          codec: "hevc",
+          codec_id: "hvc1",
+          reason: "undecodable_source_codec",
+        },
       ],
     },
     { ...CONTEXT, surface: "attachment", jobId: undefined },
@@ -81,11 +109,21 @@ test("the tracks Mediabunny would drop travel with the event", () => {
     surface: "attachment",
     job_id: null,
     discarded_tracks: [
-      { type: "audio", codec: null, reason: "unknown_source_codec" },
-      { type: "video", codec: "hevc", reason: "undecodable_source_codec" },
+      {
+        type: "audio",
+        codec: null,
+        codec_id: "apac",
+        reason: "unknown_source_codec",
+      },
+      {
+        type: "video",
+        codec: "hevc",
+        codec_id: "hvc1",
+        reason: "undecodable_source_codec",
+      },
     ],
     discarded_summary:
-      "audio:unknown:unknown_source_codec,video:hevc:undecodable_source_codec",
+      "audio:apac:unknown_source_codec,video:hevc:undecodable_source_codec",
   });
 });
 
@@ -95,4 +133,81 @@ test("a send that throws never stops the upload", () => {
       throw new Error("posthog down");
     }),
   ).not.toThrow();
+});
+
+// Real bytes, so these hold what `getInternalCodecId` returns: a second audio
+// track in a codec Mediabunny doesn't know. `apac` is that same file with the
+// track's sample entry relabelled to the iPhone's.
+for (const codecId of ["ima4", "apac"]) {
+  test(`a track Mediabunny can't name is named by its container id (${codecId})`, async () => {
+    const bytes = readFileSync(
+      resolve(__dirname, "fixtures/match-video/extra-audio.mov"),
+    );
+    const relabelled = Buffer.from(
+      bytes.toString("latin1").replaceAll("ima4", codecId),
+      "latin1",
+    );
+    const conversion = await Conversion.init({
+      input: new Input({
+        source: new BufferSource(relabelled),
+        formats: ALL_FORMATS,
+      }),
+      output: new Output({
+        format: new Mp4OutputFormat({ fastStart: false }),
+        target: new NullTarget(),
+      }),
+      tracks: "all",
+      copy: { mode: "forced", shiftTolerance: 0, boundaryPolicy: "expand" },
+      showWarnings: false,
+    });
+    expect(
+      await Promise.all(conversion.discardedTracks.map(describeDiscardedTrack)),
+    ).toEqual([
+      {
+        type: "audio",
+        codec: null,
+        codec_id: codecId,
+        reason: "unknown_source_codec",
+      },
+    ]);
+  });
+}
+
+test("a codec id that isn't codec-shaped is dropped", () => {
+  expect(safeCodecId("apac")).toBe("apac");
+  expect(safeCodecId("A_AAC/MPEG4/LC")).toBe("A_AAC/MPEG4/LC");
+  expect(safeCodecId(85)).toBe("85");
+  expect(safeCodecId("My match.mov")).toBeNull();
+  expect(safeCodecId("a".repeat(25))).toBeNull();
+  expect(safeCodecId(new Uint8Array([1]))).toBeNull();
+  expect(safeCodecId(null)).toBeNull();
+});
+
+test("a failure's cause comes from the error's type, never its message", () => {
+  const named = (name: string) =>
+    Object.assign(new Error("secret-file.mov"), { name });
+  expect(trimFailureCause(new ShortWriteError(1, 2, 3))).toBe("short-write");
+  expect(trimFailureCause(new DOMException("x", "QuotaExceededError"))).toBe(
+    "storage-full",
+  );
+  expect(trimFailureCause(named("NotReadableError"))).toBe("storage-access");
+  expect(trimFailureCause(named("EncodingError"))).toBe("codec-error");
+  expect(trimFailureCause(named("secret-file.mov"))).toBe("other");
+  expect(trimFailureCause("secret-file.mov")).toBe("other");
+});
+
+test("the cause travels with a failed skip, and nothing off the allowlist does", () => {
+  const track = {
+    type: "audio",
+    codec: null,
+    codec_id: "apac",
+    reason: "unknown_source_codec",
+    name: "secret-file.mov",
+  };
+  const properties = trimSkipProperties(
+    { reason: "failed", cause: "short-write", discarded: [track] },
+    CONTEXT,
+  );
+  expect(properties?.failure_cause).toBe("short-write");
+  expect(JSON.stringify(properties)).not.toContain("secret-file");
 });
