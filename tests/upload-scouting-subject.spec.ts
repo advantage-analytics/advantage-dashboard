@@ -27,6 +27,7 @@ import {
   determineWinner,
   type MatchMetadata,
 } from "@/components/dashboard/matches/new-match-wizard/utils";
+import type { UseUploadMatchWizardProps } from "@/components/dashboard/matches/new-match-wizard/useUploadMatchWizard";
 import type { RosterPlayerOption } from "@/lib/data/roster-shared";
 import { resolveRosterSubject } from "@/lib/wizard/roster-subject";
 import type { Workspace } from "@/lib/workspace/types";
@@ -516,9 +517,11 @@ async function saveScouting(
   recordScoutedPlayer: NonNullable<
     Parameters<typeof uploadWizardHarness>[0]
   >["recordScoutedPlayer"],
+  onCreated?: UseUploadMatchWizardProps["onCreated"],
 ) {
   const h = uploadWizardHarness({
     team: true,
+    props: { onCreated },
     recordScoutedPlayer,
     // A scouting save must never reach the shared registry.
     contributeOpponentPlayer: () => ({ data: "never", error: null }),
@@ -599,6 +602,16 @@ test.describe("saving a scouting match", () => {
     });
     // Nobody of ours: the winner is decided with no attribution at all.
     expect(h.winnerCalls[0]?.[3]).toBeNull();
+  });
+
+  test("the success screen says neither Won nor Lost", async () => {
+    const created: (boolean | null)[] = [];
+    const h = await saveScouting(
+      () => ({ data: "sp-1", error: null }),
+      (match) => created.push(match.won),
+    );
+    expect(h.current.error).toBeNull();
+    expect(created).toEqual([null]);
   });
 
   test("a refused record still saves, with that seat name-only", async () => {
@@ -939,5 +952,191 @@ test.describe("a draft that resumes as a scouting subject", () => {
     expect(team).toMatch(
       /rosterSubjectFor\(\s*active\.id,\s*\{ draft: loadedDraft \},\s*active,\s*\)/,
     );
+  });
+});
+
+// ─── Switching into or out of Scouting ─────────────────────────────────────
+
+/** Seat two and the score, as a person types them. */
+function typeMatchup(h: ReturnType<typeof uploadWizardHarness>) {
+  const answers: Partial<FormData> = {
+    opponentName: "Blake Rivers",
+    opponentSource: "teammate",
+    opponentPlayerId: "row-1",
+    opponentHand: "left",
+    opponentBackhand: "one-handed",
+    opponentStyleSource: "history",
+    opponentTeamProgram: program("prog-y", "Yale"),
+    opponentTeamSchool: "Riverside Academy",
+    opponentTeamSource: "picked",
+    result: "Retired",
+    retiredSide: "opponent",
+    stopReason: "retired",
+    matchTiebreakConfirmed: true,
+    eventName: "Fall Regionals",
+    courtType: "Clay Court",
+  };
+  for (const [field, value] of Object.entries(answers))
+    h.current.handleInputChange(field as keyof FormData, value as string);
+  h.current.handleScoreChange("player", 0, "7");
+  h.current.handleScoreChange("opponent", 0, "6");
+  h.current.handleTiebreakChange("opponent", 0, "5");
+  h.render();
+}
+
+const MATCHUP = [
+  "opponentName",
+  "opponentSource",
+  "opponentPlayerId",
+  "opponentHand",
+  "opponentBackhand",
+  "opponentStyleSource",
+  "opponentTeamProgram",
+  "opponentTeamSchool",
+  "opponentTeamSource",
+  "playerScores",
+  "opponentScores",
+  "playerTiebreaks",
+  "opponentTiebreaks",
+  "numberOfSets",
+  "result",
+  "retiredSide",
+  "stopReason",
+  "matchTiebreakConfirmed",
+] as const satisfies readonly (keyof FormData)[];
+
+const roster = (playerId: string) =>
+  ({ kind: "roster", playerId, name: `Player ${playerId}` }) as const;
+
+test.describe("switching into or out of Scouting drops the other match", () => {
+  test("typed: seat two and the score go both ways, the match's own facts stay", async () => {
+    const h = uploadWizardHarness({
+      team: true,
+      props: { initialProvider: "splitstep" },
+    });
+    await h.flush();
+    h.current.whoPlayed.choose(roster("athlete"));
+    h.render();
+    for (const next of [{ kind: "scouting" } as const, roster("athlete")]) {
+      typeMatchup(h);
+      expect(h.current.formData.opponentName).toBe("Blake Rivers");
+      h.current.whoPlayed.choose(next);
+      h.render();
+      for (const field of MATCHUP)
+        expect(h.current.formData[field], `${next.kind} ${field}`).toEqual(
+          DEFAULT_FORM_DATA[field],
+        );
+      expect(h.current.formData.eventName).toBe("Fall Regionals");
+      expect(h.current.formData.courtType).toBe("Clay Court");
+    }
+  });
+
+  test("between two roster players, and Scouting again, nothing moves", async () => {
+    const h = uploadWizardHarness({
+      team: true,
+      props: { initialProvider: "splitstep" },
+    });
+    await h.flush();
+    for (const [from, to] of [
+      [roster("first"), roster("second")],
+      [{ kind: "scouting" } as const, { kind: "scouting" } as const],
+    ]) {
+      h.current.whoPlayed.choose(from);
+      h.render();
+      typeMatchup(h);
+      const before = h.current.formData;
+      h.current.whoPlayed.choose(to);
+      h.render();
+      for (const field of MATCHUP)
+        expect(h.current.formData[field], field).toEqual(before[field]);
+    }
+  });
+
+  test("an export's players and score are the file's, and stay", async () => {
+    const h = uploadWizardHarness({ team: true });
+    await h.flush();
+    h.current.whoPlayed.choose(roster("athlete"));
+    h.render();
+    h.current.handleProviderContinue();
+    h.render();
+    const file = await h.pick("match.csv");
+    file.resolve(parsedNames("Avery Stone", "Blake Rivers"));
+    await h.flush();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(h.current.formData).toMatchObject({
+      playerName: "Avery Stone",
+      opponentName: "Blake Rivers",
+      playerScores: [6],
+      opponentScores: [4],
+    });
+  });
+
+  test("a line's Detach does not bring the other match's opponent back", async () => {
+    const h = uploadWizardHarness({
+      team: true,
+      props: { initialProvider: "splitstep" },
+    });
+    await h.flush();
+    h.current.whoPlayed.choose(roster("athlete"));
+    h.render();
+    typeMatchup(h);
+    h.current.attachLine({
+      entryId: "entry-1",
+      matchId: null,
+      eventId: "event-1",
+      eventName: "Stanford",
+      eventKind: "dual",
+      slot: "S1",
+      playerName: "Player athlete",
+      opponentName: "Line Opponent",
+      opponentProgramKey: "stanford-m",
+      opponentSchool: "Stanford",
+      date: "2026-11-20",
+      site: "home",
+      surface: "hard",
+      bestOf: 3,
+      adScoring: false,
+    });
+    h.render();
+    h.current.whoPlayed.choose({ kind: "scouting" });
+    h.render();
+    expect(h.current.formData.opponentName).toBe("");
+    h.current.detachLine();
+    h.render();
+    expect(h.current.formData.opponentName).toBe("");
+    expect(h.current.formData.opponentSchool).toBeUndefined();
+  });
+
+  test("a ?subject=scouting link over a stored form opens with neither seat nor score", async () => {
+    const storedFormData: Partial<FormData> = {
+      playerName: "Player athlete",
+      opponentName: "Blake Rivers",
+      opponentPlayerId: "row-1",
+      opponentTeamSchool: "Riverside Academy",
+      opponentHand: "left",
+      playerScores: [6, 6, null],
+      opponentScores: [3, 4, null],
+      result: "Unfinished",
+      eventName: "Fall Regionals",
+    };
+    const seeded = uploadWizardHarness({
+      team: true,
+      storedFormData,
+      props: { initialSubject: { kind: "scouting" } },
+    });
+    await seeded.flush();
+    expect(seeded.current.formData.playerName).toBe("");
+    for (const field of MATCHUP)
+      expect(seeded.current.formData[field], field).toEqual(
+        DEFAULT_FORM_DATA[field],
+      );
+    expect(seeded.current.formData.eventName).toBe("Fall Regionals");
+
+    // Any other visit resumes the stored form as before.
+    const plain = uploadWizardHarness({ team: true, storedFormData });
+    await plain.flush();
+    expect(plain.current.formData.opponentName).toBe("Blake Rivers");
+    expect(plain.current.formData.playerScores).toEqual([6, 6, null]);
   });
 });

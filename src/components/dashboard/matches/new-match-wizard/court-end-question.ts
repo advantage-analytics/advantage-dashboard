@@ -20,6 +20,8 @@
  * branch.
  */
 
+import { firstNameOf } from "./style-save-offer";
+
 /** The two typed seats of a scouting match, as the form holds them. */
 export interface ScoutingSeatNames {
   /** Seat one — `formData.playerName`, saved as `player1_name`. */
@@ -42,8 +44,6 @@ export interface CourtEndQuestion {
   ];
 }
 
-const firstWord = (name: string) => name.trim().split(/\s+/)[0] ?? "";
-
 /**
  * How the two seats are named on the question, in seat order.
  *
@@ -58,8 +58,8 @@ export function scoutingSeatLabels(
 ): readonly [string, string] {
   const one = names.playerOne.trim();
   const two = names.playerTwo.trim();
-  const firstOne = firstWord(one);
-  const firstTwo = firstWord(two);
+  const firstOne = firstNameOf(one);
+  const firstTwo = firstNameOf(two);
   const sameFirst =
     firstOne !== "" && firstOne.toLowerCase() === firstTwo.toLowerCase();
   return [

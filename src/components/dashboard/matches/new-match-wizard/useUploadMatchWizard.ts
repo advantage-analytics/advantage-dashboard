@@ -132,6 +132,7 @@ import {
   scoutingImportSeatsRefusal,
   type CourtEndAnsweredFor,
 } from "./scouting-seats";
+import { scoutingRefillUpdate, type ScoutingRefill } from "./scouting-refill";
 import {
   deleteMatchDraft,
   deleteMatchDraftsForMatch,
@@ -156,6 +157,7 @@ import {
 import {
   asksIfEndedEarly,
   isStoppedResult,
+  presetTiebreaks,
   sameRecordedScore,
   scoreCheckAnswered,
   scoreGames,
@@ -258,14 +260,55 @@ const START_OVER_FIELDS = [
   "initialTopPlayerIsPlayer1",
 ] as const satisfies readonly (keyof MatchFormData)[];
 
-/** {@link START_OVER_FIELDS} at their defaults, arrays copied, never shared. */
-function startOverDefaults(): Partial<MatchFormData> {
+/**
+ * The half of {@link START_OVER_FIELDS} that a change INTO or OUT OF Scouting
+ * returns to its defaults: seat two and the score. The other half (seat one's
+ * name, school and style, and the court end) `chooseMatchSubject` settles
+ * itself.
+ *
+ * A scouting match's two players and the score between them are not answers
+ * about a match one of ours played, nor the other way round: kept, our
+ * opponent would be saved as a scouted player, or a stranger's result as our
+ * athlete's own. Between two roster players nothing here moves.
+ */
+const MATCHUP_FIELDS = [
+  "opponentName",
+  "opponentSource",
+  "opponentPlayerId",
+  "opponentHand",
+  "opponentBackhand",
+  "opponentStyleSource",
+  "opponentProgramKey",
+  "opponentSchool",
+  "opponentTeamProgram",
+  "opponentTeamSchool",
+  "opponentTeamSource",
+  "playerScores",
+  "opponentScores",
+  "playerTiebreaks",
+  "opponentTiebreaks",
+  "numberOfSets",
+  "result",
+  "retiredSide",
+  "stopReason",
+  "matchTiebreakConfirmed",
+] as const satisfies readonly (typeof START_OVER_FIELDS)[number][];
+
+/** `fields` at their defaults, arrays copied, never shared. */
+function defaultsOf(
+  fields: readonly (keyof MatchFormData)[],
+): Partial<MatchFormData> {
   const reset: Record<string, unknown> = {};
-  for (const field of START_OVER_FIELDS) {
+  for (const field of fields) {
     const value = DEFAULT_FORM_DATA[field];
     reset[field] = Array.isArray(value) ? [...value] : value;
   }
   return reset as Partial<MatchFormData>;
+}
+
+/** {@link START_OVER_FIELDS} at their defaults. */
+function startOverDefaults(): Partial<MatchFormData> {
+  return defaultsOf(START_OVER_FIELDS);
 }
 
 /**
@@ -299,34 +342,6 @@ const LINE_SWAP_FIELDS = [
   "playerTiebreaks",
   "opponentTiebreaks",
 ] as const satisfies readonly (keyof MatchFormData)[];
-
-/**
- * A recorded score's tiebreak POINTS as the form's two tiebreak rows, or
- * nothing when the record has none (a score saved before the tiebreak cells
- * existed) — then the rows stay as they are, which on a first seed or after a
- * swap is `DEFAULT_FORM_DATA`'s nulls.
- *
- * Copied cell for cell, side for side: `player1_tiebreaks` is our row, and the
- * points stay on whichever side the record put them (the set's loser). Games
- * never come from here and points never go into the games — guardrails §4.3.
- * Padded to at least the default's length so a two-set score still has a
- * third tiebreak cell.
- */
-function presetTiebreaks(
-  score: NonNullable<EventPreset["score"]>,
-): Partial<Pick<MatchFormData, "playerTiebreaks" | "opponentTiebreaks">> {
-  if (!score.player1_tiebreaks && !score.player2_tiebreaks) return {};
-  const size = Math.max(
-    score.player1.length,
-    DEFAULT_FORM_DATA.playerTiebreaks.length,
-  );
-  const row = (points: (number | null)[] | undefined) =>
-    Array.from({ length: size }, (_, i) => points?.[i] ?? null);
-  return {
-    playerTiebreaks: row(score.player1_tiebreaks),
-    opponentTiebreaks: row(score.player2_tiebreaks),
-  };
-}
 
 /** Name, size and mtime — enough to tell one picked recording from another. */
 function videoSignature(file: File): string {
@@ -542,6 +557,17 @@ export interface UseUploadMatchWizardProps {
    * author may still scout here (`draftScoutingSubject()`). It names nobody.
    */
   initialSubject?: SeedSubject | null;
+  /**
+   * The existing scouting match whose video is being uploaded again, already
+   * checked by the page (`getScoutingRefillTarget()`). Comes with
+   * `initialSubject: { kind: "scouting" }` and never with a preset.
+   *
+   * The flow opens on the file step with the stored answers filled in, the
+   * subject and the source are settled (the match exists), and Save updates
+   * this row. With a `draft`, the draft's answers stand in for the stored
+   * ones and the target stays the same.
+   */
+  scoutingRefill?: ScoutingRefill | null;
 }
 
 /**
@@ -954,7 +980,10 @@ export function useUploadMatchWizard({
   initialProvider,
   preferredProvider,
   initialSubject,
+  scoutingRefill,
 }: UseUploadMatchWizardProps): UseUploadMatchWizardReturn {
+  /** The existing scouting match this flow fills, or null. */
+  const refillMatchId = scoutingRefill?.matchId ?? null;
   const admin = useAdminWizardMode();
   const isAdminMode = Boolean(admin);
   // A server prop, so stable across renders — unlike `admin`, which the
@@ -1373,7 +1402,11 @@ export function useUploadMatchWizard({
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
   }, [activeWorkspace]);
-  const existingMatchId = draftTargetMatchId({ preset, attachedLine });
+  const existingMatchId = draftTargetMatchId({
+    preset,
+    attachedLine,
+    scoutingMatchId: refillMatchId,
+  });
   const [pinnedMatchWorkspace, setPinnedMatchWorkspace] =
     useState<Workspace | null>(null);
   useEffect(() => {
@@ -1763,6 +1796,8 @@ export function useUploadMatchWizard({
    * the step back to the file.
    */
   const seededDraftIdRef = useRef<string | null>(null);
+  /** The refilled match already seeded — once per match, as a draft is. */
+  const seededRefillRef = useRef<string | null>(null);
 
   // The wizard autosaves as you answer (design 11c): every change lands in
   // localStorage a moment later, and the header says so. A draft ROW is
@@ -1771,11 +1806,13 @@ export function useUploadMatchWizard({
   useEffect(() => {
     if (!open || admin) return;
     const handle = window.setTimeout(() => {
-      saveFormDataToStorage(formData, storageWorkspaceKey);
+      // A refill reopens from its match, never from storage, and what it
+      // holds is that match's: a fresh wizard must not open on it.
+      if (!refillMatchId) saveFormDataToStorage(formData, storageWorkspaceKey);
       setLastChangedAt(Date.now());
     }, 400);
     return () => window.clearTimeout(handle);
-  }, [open, formData, admin, storageWorkspaceKey]);
+  }, [open, formData, admin, storageWorkspaceKey, refillMatchId]);
 
   const saveDraft = useCallback(async (): Promise<boolean> => {
     if (admin) return false;
@@ -1809,6 +1846,8 @@ export function useUploadMatchWizard({
         // (Doubles never gets here — see the return above), so a draft saved
         // ON step 1 resumes there and asks it again.
         ...(step === "provider" ? {} : { discipline: "singles" as const }),
+        // A refill's draft fills the same match when it is resumed.
+        ...(refillMatchId ? { scoutingMatchId: refillMatchId } : {}),
       });
       if (!saved) {
         // Every reason `saveMatchDraft` returns null — no workspace context,
@@ -1838,6 +1877,7 @@ export function useUploadMatchWizard({
     preset,
     attachedLine,
     matchSubject,
+    refillMatchId,
   ]);
 
   // Load data from localStorage when modal opens
@@ -2027,7 +2067,7 @@ export function useUploadMatchWizard({
       if (seededDraftIdRef.current === draft.id) return;
       seededDraftIdRef.current = draft.id;
       const draftProvider =
-        draft.provider && isProviderSupported(draft.provider)
+        !refillMatchId && draft.provider && isProviderSupported(draft.provider)
           ? (draft.provider as ProviderId)
           : DEFAULT_PROVIDER_ID;
       setSelectedProvider(draftProvider);
@@ -2083,14 +2123,33 @@ export function useUploadMatchWizard({
         // saved player on the roster and seeded it as `initialSubject`; a
         // guess or a link pre-fills the picker, and the draft lands one step
         // earlier, on it: see `draftResumeStep`.
+        // A refill has no step 1: the match answered it.
         setStep(
-          draftResumeStep(
-            askWhoPlayed,
-            seedIsDraftsOwnSubject(seeded, draft.subject),
-            draft.discipline === "singles",
-          ),
+          refillMatchId
+            ? "file"
+            : draftResumeStep(
+                askWhoPlayed,
+                seedIsDraftsOwnSubject(seeded, draft.subject),
+                draft.discipline === "singles",
+              ),
         );
       }
+      return;
+    }
+
+    // A scouting match being given its video again: its stored answers, on
+    // the file step, with the video source. Nothing of the stored video check
+    // is in the seed — the new file asks all of it.
+    if (scoutingRefill) {
+      if (seededRefillRef.current === scoutingRefill.matchId) return;
+      seededRefillRef.current = scoutingRefill.matchId;
+      setSelectedProvider(DEFAULT_PROVIDER_ID);
+      setFormData({
+        ...getDefaultFormData(formatDefaults),
+        ...scoutingRefill.form,
+      });
+      setProgressKind(DEFAULT_PROVIDER_KIND);
+      setStep("file");
       return;
     }
 
@@ -2157,9 +2216,11 @@ export function useUploadMatchWizard({
         // A scouting seed (`?subject=scouting`) opens the way choosing
         // Scouting in the For menu does: storage can hold the previous
         // visit's player — a name, a school and a style answered for one of
-        // ours — and seat one must never open holding them.
+        // ours — and seat one must never open holding them. Its opponent and
+        // score go the same way (`MATCHUP_FIELDS`).
         ...(seededScouting
           ? {
+              ...defaultsOf(MATCHUP_FIELDS),
               playerName: "",
               ...EMPTY_PLAYER_TEAM,
               playerHand: undefined,
@@ -2320,6 +2381,8 @@ export function useUploadMatchWizard({
     adminOwner,
     formatDefaults,
     storageWorkspaceKey,
+    scoutingRefill,
+    refillMatchId,
   ]);
 
   /**
@@ -2663,6 +2726,8 @@ export function useUploadMatchWizard({
     !admin && scoutingSubjectOffered(eligibilityWorkspace);
   const chooseMatchSubject = useCallback(
     (subject: MatchSubject, awaitingReload = false) => {
+      // Whether a match is scouting film is set when it is created.
+      if (refillMatchId) return;
       if (subject.kind === "scouting") {
         if (!scoutingOffered) return;
       } else if (eligibilityWorkspace.kind === "team") {
@@ -2685,6 +2750,22 @@ export function useUploadMatchWizard({
         courtEndAnsweredForRef.current = null;
         topPlayerAnswerStartRef.current = null;
       }
+      // Seat two and the score go with it when they were typed. An export's
+      // are the file's own and stay, whoever the subject is.
+      const matchupCleared =
+        scoutingChanged && (isProcessingProvider || !parsedImport);
+      const line = attachedLineRef.current;
+      if (matchupCleared && line && detachSnapshot.current) {
+        // Detach puts back what the line replaced. An opponent typed for the
+        // other kind of match must not come back with it.
+        detachSnapshot.current = {
+          ...detachSnapshot.current,
+          opponentName: "",
+          opponentSource: undefined,
+          opponentProgramKey: undefined,
+          opponentSchool: undefined,
+        };
+      }
       const otherPlayer =
         previous?.kind !== "roster" ||
         subject.kind !== "roster" ||
@@ -2700,6 +2781,18 @@ export function useUploadMatchWizard({
           : null;
       setFormData((prev) => ({
         ...prev,
+        ...(matchupCleared
+          ? {
+              ...defaultsOf(MATCHUP_FIELDS),
+              // A line still attached owns this pair.
+              ...(line
+                ? {
+                    opponentProgramKey: prev.opponentProgramKey,
+                    opponentSchool: prev.opponentSchool,
+                  }
+                : {}),
+            }
+          : {}),
         // Scouting names nobody: seat one is typed on the details step, and
         // must never open holding the uploader's name or the last pick's.
         playerName:
@@ -2753,6 +2846,7 @@ export function useUploadMatchWizard({
       }));
     },
     [
+      refillMatchId,
       scoutingOffered,
       eligibilityWorkspace.kind,
       teamRoster,
@@ -3300,7 +3394,8 @@ export function useUploadMatchWizard({
 
   // Derived from the active order rather than a hardcoded map, so adding a step
   // to STEP_ORDER_BY_KIND is the only edit a new flow needs.
-  const firstStep: Step = preset ? "file" : "provider";
+  // A preset or a refill names a match that already answered step 1.
+  const firstStep: Step = preset || refillMatchId ? "file" : "provider";
 
   /**
    * SCOUTING ONLY, on the way out of the details step (Back, or Continue):
@@ -3348,6 +3443,9 @@ export function useUploadMatchWizard({
    * the selected source.
    */
   const startOver = useCallback(() => {
+    // A refill's subject is its match's own; there is no other to start over
+    // with.
+    if (refillMatchId) return;
     applyMatchSubject(null);
     resetIdentityAnswer();
     setError(null);
@@ -3368,7 +3466,7 @@ export function useUploadMatchWizard({
     setAttachedLine(null);
     setFormData((prev) => ({ ...prev, ...startOverDefaults() }));
     setStep(firstStep);
-  }, [applyMatchSubject, resetIdentityAnswer, firstStep]);
+  }, [applyMatchSubject, resetIdentityAnswer, firstStep, refillMatchId]);
 
   /**
    * "Not Marcus?" on an import flow. See
@@ -3863,6 +3961,18 @@ export function useUploadMatchWizard({
         setError("Scouting film can't be uploaded from the admin console.");
         return;
       }
+      // A refill updates a scouting match with a video's answers. Nothing in
+      // the flow can leave either; said again at the write, where a wrong one
+      // would put a played match's answers on scouting film.
+      if (
+        scoutingRefill &&
+        !(freshEligibility.scouting && isProcessingProvider)
+      ) {
+        setError(
+          "The match could not be saved. Nothing was uploaded — try again.",
+        );
+        return;
+      }
       // A scheduled line is a match one of ours played, and a scouting row
       // cannot carry one (`matches_scouting_shape`). An offer accepted before
       // the subject became Scouting is refused out loud rather than dropped:
@@ -4172,11 +4282,17 @@ export function useUploadMatchWizard({
         // A scouting match has neither: `matches_scouting_shape` keeps
         // `event_entry_id` NULL, and a line's existing match is one of ours.
         // A preset never coexists with it (`wizardAthleteChoice`) and an
-        // attached line was refused above, so it always inserts, with no
-        // line — and `line` says so itself rather than leaning on that.
+        // attached line was refused above, so it carries no line — and `line`
+        // says so itself rather than leaning on that. It inserts, unless it
+        // refills an existing scouting match (`scoutingRefill`), which it
+        // updates.
         const scouting = freshEligibility.scouting === true;
         const line = scouting ? null : (preset ?? attachedLine);
-        const existingTarget = draftTargetMatchId({ preset, attachedLine });
+        const existingTarget = draftTargetMatchId({
+          preset,
+          attachedLine,
+          scoutingMatchId: refillMatchId,
+        });
         const matchId = existingTarget ?? crypto.randomUUID();
         const reusingMatch = existingTarget !== null;
 
@@ -4343,12 +4459,15 @@ export function useUploadMatchWizard({
         if (scouting) {
           scoutedSeats = await resolveScoutingSeats({
             form: formData,
-            programId: activeWorkspace.id,
+            // The match's own program: a refill keeps it however the
+            // switcher has moved since, and the database seats only that
+            // program's scouted players. Any other upload has one workspace.
+            programId: eligibilityWorkspace.id,
             record: async (player) => {
               const { data: recorded } = await supabase.rpc(
                 "record_scouted_player",
                 {
-                  p_program_id: activeWorkspace.id,
+                  p_program_id: eligibilityWorkspace.id,
                   p_first_name: player.firstName,
                   p_last_name: player.lastName,
                   p_school_program_id: player.schoolProgramId,
@@ -4435,55 +4554,65 @@ export function useUploadMatchWizard({
         const { data: written, error: matchError } = reusingMatch
           ? await supabase
               .from("matches")
-              .update({
-                // `score.winner` comes from this pass's own "Who retired?"
-                // answer (`buildMatchData`), never carried from the line: a
-                // score corrected to a finished match is decided by its sets.
-                score: matchRow.score,
-                player1_name: matchRow.player1_name,
-                player2_name: matchRow.player2_name,
-                // The score page can have written "Retired"/"Defaulted"; a
-                // refill that no longer stopped must not keep that label.
-                // `stop_reason` travels with `result`: written exactly when
-                // `result` is, so the two never disagree on the row.
-                ...(stopped
-                  ? {
-                      result: matchRow.result,
-                      stop_reason: matchRow.stop_reason,
-                    }
-                  : preset?.ending
-                    ? {
-                        result: matchRow.result || "Final Score",
-                        stop_reason: matchRow.stop_reason,
-                      }
-                    : {}),
-                // Only when one was resolved. Spreading it unconditionally would
-                // write null over an identity a previous pass established, which
-                // is worse than never having set it — the opponent's profile
-                // would lose the match rather than never gain it.
-                ...(opponentPlayerId
-                  ? { opponent_player_id: opponentPlayerId }
-                  : {}),
-                // Their team: both keys together when this pass has one to
-                // write (the field's, or the dual line's program), neither when
-                // it has none — an empty field must not clear a team another
-                // path set on this row (`opponentTeamUpdate`).
-                ...opponentTeamUpdate(formData, lineOpponentProgramId),
-                // Required answers on the details step, so they are written
-                // here as on an insert — this branch used to drop all four,
-                // leaving a filled line's match with no style at all.
-                player_hand: matchRow.player_hand,
-                player_backhand: matchRow.player_backhand,
-                opponent_hand: matchRow.opponent_hand,
-                opponent_backhand: matchRow.opponent_backhand,
-                ...(isProcessingProvider
-                  ? {
-                      fixed_camera: formData.fixedCamera ?? null,
-                      initial_top_player_is_player1:
-                        formData.initialTopPlayerIsPlayer1 ?? null,
-                    }
-                  : {}),
-              })
+              .update(
+                scoutingRefill
+                  ? scoutingRefillUpdate({
+                      refill: scoutingRefill,
+                      form: formData,
+                      row: matchRow,
+                      seats: scoutedSeats,
+                      stopped,
+                    })
+                  : {
+                      // `score.winner` comes from this pass's own "Who retired?"
+                      // answer (`buildMatchData`), never carried from the line: a
+                      // score corrected to a finished match is decided by its sets.
+                      score: matchRow.score,
+                      player1_name: matchRow.player1_name,
+                      player2_name: matchRow.player2_name,
+                      // The score page can have written "Retired"/"Defaulted"; a
+                      // refill that no longer stopped must not keep that label.
+                      // `stop_reason` travels with `result`: written exactly when
+                      // `result` is, so the two never disagree on the row.
+                      ...(stopped
+                        ? {
+                            result: matchRow.result,
+                            stop_reason: matchRow.stop_reason,
+                          }
+                        : preset?.ending
+                          ? {
+                              result: matchRow.result || "Final Score",
+                              stop_reason: matchRow.stop_reason,
+                            }
+                          : {}),
+                      // Only when one was resolved. Spreading it unconditionally would
+                      // write null over an identity a previous pass established, which
+                      // is worse than never having set it — the opponent's profile
+                      // would lose the match rather than never gain it.
+                      ...(opponentPlayerId
+                        ? { opponent_player_id: opponentPlayerId }
+                        : {}),
+                      // Their team: both keys together when this pass has one to
+                      // write (the field's, or the dual line's program), neither when
+                      // it has none — an empty field must not clear a team another
+                      // path set on this row (`opponentTeamUpdate`).
+                      ...opponentTeamUpdate(formData, lineOpponentProgramId),
+                      // Required answers on the details step, so they are written
+                      // here as on an insert — this branch used to drop all four,
+                      // leaving a filled line's match with no style at all.
+                      player_hand: matchRow.player_hand,
+                      player_backhand: matchRow.player_backhand,
+                      opponent_hand: matchRow.opponent_hand,
+                      opponent_backhand: matchRow.opponent_backhand,
+                      ...(isProcessingProvider
+                        ? {
+                            fixed_camera: formData.fixedCamera ?? null,
+                            initial_top_player_is_player1:
+                              formData.initialTopPlayerIsPlayer1 ?? null,
+                          }
+                        : {}),
+                    },
+              )
               .eq("id", matchId)
               // `.select()` so an update that matched NO ROW is visible. This is
               // a browser-client write against a policy of `auth.uid() =
@@ -4593,7 +4722,9 @@ export function useUploadMatchWizard({
           opponentName: matchRow.player2_name,
           sets: playedSets(scoreSetsFrom(matchRow.score)),
           // A score nobody won — stopped, unfinished — gets no result word.
-          won: undecided ? null : winner.name === formData.playerName,
+          // Neither does scouting film: nobody of ours won or lost it.
+          won:
+            undecided || scouting ? null : winner.name === formData.playerName,
           follows: processingStrategy
             ? uploadedFile?.file
               ? "video"
@@ -4761,6 +4892,9 @@ export function useUploadMatchWizard({
     formData,
     rebindCourtEndAnswer,
     scoutingImportRefusal,
+    scoutingRefill,
+    refillMatchId,
+    eligibilityWorkspace.id,
     uploadedFile,
     selectedProvider,
     isProcessingProvider,

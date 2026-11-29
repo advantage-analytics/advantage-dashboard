@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import type { ProviderId } from "@/lib/services/upload";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import type { EventPreset, MatchDraft } from "./types";
+import type { ScoutingRefill } from "./scouting-refill";
 import type { CreatedMatch } from "./upload-progress";
 import {
   useUploadMatchWizard,
@@ -85,6 +86,8 @@ export interface UploadWizardContextValue {
     preset: EventPreset | null;
     onSwitchPreset: (next: EventPreset) => void;
     draftRefusal: string | null;
+    /** The flow fills an existing scouting match, whose subject is settled. */
+    refillsMatch: boolean;
     workspaceKind: "team" | "personal";
   };
 }
@@ -112,6 +115,8 @@ export interface UploadWizardProviderProps {
   initialProvider: ProviderId | null;
   preferredProvider: ProviderId | null;
   initialSubject: SeedSubject | null;
+  /** The existing scouting match this flow re-uploads — see the hook. */
+  scoutingRefill?: ScoutingRefill | null;
   /** The entry page's count: the viewer has never created a match. */
   firstUpload?: boolean;
   children: ReactNode;
@@ -128,6 +133,7 @@ export function UploadWizardProvider({
   initialProvider,
   preferredProvider,
   initialSubject,
+  scoutingRefill = null,
   firstUpload = false,
   children,
 }: UploadWizardProviderProps) {
@@ -164,6 +170,7 @@ export function UploadWizardProvider({
     initialProvider,
     preferredProvider,
     initialSubject,
+    scoutingRefill,
   });
   const { step } = wizard;
 
@@ -253,6 +260,7 @@ export function UploadWizardProvider({
       preset,
       onSwitchPreset,
       draftRefusal,
+      refillsMatch: scoutingRefill !== null,
       workspaceKind: workspaces.active.kind === "team" ? "team" : "personal",
     },
   };

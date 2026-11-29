@@ -731,6 +731,42 @@ test.describe("scouting film in Edit match", () => {
     );
   });
 
+  test("seat two given another school drops its scouted player, a re-send keeps it", () => {
+    const film: StoredMatchForPatch = {
+      ...oneOff,
+      teamMatch: true,
+      scouting: true,
+      opponentProgramId: null,
+      opponentSchool: "Meridian State",
+    };
+    const patch = (body: Record<string, unknown>, stored = film) =>
+      normalizeMatchPatch(body, stored);
+
+    expect(
+      patch({ opponent_program_id: null, opponent_school: "Fairfield" }),
+    ).toMatchObject({ ok: true, update: { scouted_player2_id: null } });
+    // Cleared is a change too: the player is recorded with no school.
+    expect(
+      patch({ opponent_program_id: null, opponent_school: null }),
+    ).toMatchObject({ ok: true, update: { scouted_player2_id: null } });
+    // The same school, respelled in case and spacing, is the same player.
+    const resent = patch({
+      opponent_program_id: null,
+      opponent_school: " meridian  state ",
+    });
+    expect(resent.ok && "scouted_player2_id" in resent.update).toBe(false);
+    // A save that does not touch the school, and a played match, never do.
+    const untouched = patch({ tournament_name: "Fall Open" });
+    expect(untouched.ok && "scouted_player2_id" in untouched.update).toBe(
+      false,
+    );
+    const played = patch(
+      { opponent_program_id: null, opponent_school: "Fairfield" },
+      { ...film, scouting: false },
+    );
+    expect(played.ok && "scouted_player2_id" in played.update).toBe(false);
+  });
+
   test("a roster id is refused before any other rule, a played match as before", () => {
     const film: StoredMatchForPatch = {
       ...oneOff,

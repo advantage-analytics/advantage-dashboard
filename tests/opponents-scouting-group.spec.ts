@@ -326,6 +326,13 @@ test.describe("the Scouting empty state", () => {
     expect(isScoutingFilmEmpty(faced, { source: "faced" })).toBe(false);
     // Film exists but the cut hid it: the generic empty sentence, not this.
     expect(isScoutingFilmEmpty(LISTED, { source: "scouting" })).toBe(false);
+    // Film of somebody the roster has also met is film all the same.
+    expect(
+      isScoutingFilmEmpty(
+        [{ scoutingOnly: false, scoutingMatchIds: ["film-1"] }],
+        { source: "scouting" },
+      ),
+    ).toBe(false);
   });
 
   test("renders under the column headers with the upload link", () => {

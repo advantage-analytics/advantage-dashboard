@@ -4023,3 +4023,54 @@ test("renaming a scouting seat clears that seat's id, for every writer, and a re
     );
     assert.deepEqual(rows, [{ ok: false }, { ok: false }]);
   }));
+
+// ── So does a seat moved to another school (20261129120000) ────────────────
+
+test("moving a scouting seat to another school clears that seat's id; a re-send or a cleared school keeps it", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    await db.exec(
+      await readFile(
+        new URL(
+          "../../supabase/migrations/20261129120000_scouting_school_release.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    const film = (
+      await db.query(
+        "select id, player2_name as two, scouted_player1_id as s1, scouted_player2_id as s2 from matches where scouting and scouted_player1_id is not null and scouted_player2_id is not null limit 1",
+      )
+    ).rows[0];
+    const seats = async () =>
+      (
+        await db.query(
+          "select scouted_player1_id as s1, scouted_player2_id as s2 from matches where id = $1",
+          [film.id],
+        )
+      ).rows[0];
+    const set = (sql, ...args) =>
+      db.query(`update matches set ${sql} where id = $1`, [film.id, ...args]);
+
+    // Start from a typed school, the id set in the same write.
+    await set(
+      "opponent_program_id = null, opponent_school = 'Meridian State', scouted_player2_id = $2",
+      film.s2,
+    );
+    await set("scouted_player2_id = $2", film.s2);
+    // Case and spacing are a respelling.
+    await set("opponent_school = ' meridian  STATE '");
+    assert.deepEqual(await seats(), { s1: film.s1, s2: film.s2 });
+    // Cleared: what deleting the program does too.
+    await set("opponent_school = null");
+    assert.deepEqual(await seats(), { s1: film.s1, s2: film.s2 });
+    // Moved: seat two only.
+    await set("opponent_school = 'Fairfield'");
+    assert.deepEqual(await seats(), { s1: film.s1, s2: null });
+    // A rename still releases, and a date never does.
+    await set("scouted_player2_id = $2", film.s2);
+    await set("date = '2026-11-22'");
+    assert.deepEqual(await seats(), { s1: film.s1, s2: film.s2 });
+    await set("player2_name = 'Somebody Else'");
+    assert.deepEqual(await seats(), { s1: film.s1, s2: null });
+  }));

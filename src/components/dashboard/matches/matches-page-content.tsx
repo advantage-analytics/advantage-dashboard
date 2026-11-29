@@ -401,9 +401,11 @@ function hasReadableReport(m: DisplayMatch) {
  * The program's players on a team row, for the Roster facet: seat one —
  * which `toTeamSide` makes the program's side — and seat two too when it is
  * also on the roster (a match between teammates), so filtering by either
- * teammate finds it whichever of them the viewer's turn put first.
+ * teammate finds it whichever of them the viewer's turn put first. Scouting
+ * film seats nobody of ours.
  */
 function rosterNames(m: DisplayMatch): string[] {
+  if (isScoutingMatch(m)) return [];
   return m.player2.profileId
     ? [m.player1.name, m.player2.name]
     : [m.player1.name];

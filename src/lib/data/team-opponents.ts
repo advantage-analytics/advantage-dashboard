@@ -389,13 +389,11 @@ function sameSchool(a: SchoolSaid, b: SchoolSaid): boolean {
 function facedRowFor(
   name: string,
   said: SchoolSaid,
-  faced: readonly TeamOpponent[],
+  facedByName: ReadonlyMap<string, readonly TeamOpponent[]>,
 ): TeamOpponent | null {
   const normalized = normalizedPersonName(name);
   if (!normalized) return null;
-  const sameName = faced.filter(
-    (opponent) => normalizedPersonName(opponent.name) === normalized,
-  );
+  const sameName = facedByName.get(normalized) ?? [];
   const exact = sameName.find((opponent) => sameSchool(said, opponent));
   if (exact) return exact;
   const possible = sameName.filter(
@@ -663,7 +661,7 @@ export function groupTeamOpponents(
     const school = program
       ? null
       : (sources
-          .map((s) => (s.opponent_school ?? "").trim().replace(/\s+/g, " "))
+          .map((s) => tidy(s.opponent_school))
           .find((typed) => typed !== "") ?? null);
 
     return {
@@ -690,13 +688,20 @@ export function groupTeamOpponents(
   // school plus name, within this team) or, failing one, becomes a row of
   // their own. The whole list keeps `groupPersonalOpponents`' order: last
   // match, then name.
+  const facedByName = new Map<string, TeamOpponent[]>();
+  for (const opponent of faced) {
+    const key = normalizedPersonName(opponent.name);
+    const same = facedByName.get(key);
+    if (same) same.push(opponent);
+    else facedByName.set(key, [opponent]);
+  }
   const claimsByFacedKey = new Map<string, FilmClaim[]>();
   const scoutingOnly: TeamOpponent[] = [];
   for (const [key, seats] of scoutedByKey) {
     const sorted = [...seats].sort((a, b) => byDateDescending(a.date, b.date));
     const name = sorted.map((s) => s.name).find((n) => n !== "") ?? "";
     const said = schoolOfSeats(sorted);
-    const row = facedRowFor(name, said, faced);
+    const row = facedRowFor(name, said, facedByName);
     if (!row) {
       scoutingOnly.push(scoutingOnlyOpponent(key, seats));
       continue;

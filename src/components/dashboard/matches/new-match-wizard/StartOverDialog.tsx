@@ -11,7 +11,8 @@
  * so changing the player means redoing them, and the dialog says so before
  * anything is cleared. The work itself is the hook's `startOver()`.
  *
- * Copy is author-approved (2026-09-23) — keep it verbatim.
+ * Copy is author-approved (2026-09-23) — keep it verbatim. The scouting
+ * wording restates it without a player's name.
  */
 
 import {
@@ -30,11 +31,29 @@ export function startOverCopy({
   firstName,
 }: {
   step: StartOverStep;
-  /** The subject's full name — "Marcus Reid". */
-  subjectName: string;
+  /** The subject's full name — "Marcus Reid". Null for scouting film. */
+  subjectName: string | null;
   /** "Marcus", for the Keep button. */
   firstName: string | null;
 }) {
+  const cleared =
+    step === "trim"
+      ? "the trim window and both camera answers."
+      : "the trim window, both camera answers, this score and the players.";
+  // "Not scouting?": nobody is named, so the same question is asked about
+  // the film.
+  if (subjectName === null)
+    return {
+      title: "Start over with a different match?",
+      description:
+        step === "trim"
+          ? "The video check was set up for scouting film, so you'll choose who it's for again and redo it."
+          : "The video check and this score were set up for scouting film, so you'll go through each step again from step 1.",
+      kept: "your video file",
+      cleared,
+      confirmLabel: "Start over",
+      cancelLabel: "Keep scouting",
+    };
   return {
     title: "Start over with a different player?",
     description:
@@ -42,10 +61,7 @@ export function startOverCopy({
         ? `The video check was set up for ${subjectName}, so you'll pick the player again and redo it.`
         : `The video check and this score were set up for ${subjectName}, so you'll go through each step again from step 1.`,
     kept: "your video file",
-    cleared:
-      step === "trim"
-        ? "the trim window and both camera answers."
-        : "the trim window, both camera answers, this score and the players.",
+    cleared,
     confirmLabel: "Start over",
     // The first name even on the viewer's own profile ("Not you?"): the
     // sentence above names them in full, so "Keep Casey" reads as the same
@@ -65,7 +81,7 @@ export function StartOverDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   step: StartOverStep;
-  subjectName: string;
+  subjectName: string | null;
   firstName: string | null;
   /** `wizard.startOver()` — the dialog closes itself afterwards. */
   onConfirm: () => void;

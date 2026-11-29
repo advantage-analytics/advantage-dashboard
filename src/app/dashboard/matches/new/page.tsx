@@ -8,6 +8,10 @@ import {
 import { loadMatchDraft } from "@/lib/wizard/actions";
 import { redirect } from "next/navigation";
 import { getAddVideoTarget } from "@/lib/data/add-video-server";
+import {
+  getScoutingRefillTarget,
+  scoutingRefillProps,
+} from "@/lib/data/scouting-refill-server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { rosterSubjectFor } from "@/lib/data/roster-subject-server";
 import { isProviderSupported, type ProviderId } from "@/lib/services/upload";
@@ -201,6 +205,18 @@ export default async function NewMatchPage({
         )
       : null;
 
+  // A draft of a scouting match's re-upload fills that match or opens nothing:
+  // as a new upload it would save a second one.
+  const refill =
+    draft?.scoutingMatchId && workspace
+      ? await getScoutingRefillTarget(
+          workspace.active,
+          workspace.viewer.id,
+          draft.scoutingMatchId,
+        )
+      : null;
+  if (draft?.scoutingMatchId && !refill) redirect(MATCHES_LIST_HREF);
+
   const initialProvider: ProviderId | null =
     source && isProviderSupported(source) ? (source as ProviderId) : null;
   // How the viewer said they record, asked once at onboarding. The weakest
@@ -239,6 +255,7 @@ export default async function NewMatchPage({
       initialProvider={initialProvider}
       preferredProvider={preferredProvider}
       initialSubject={initialSubject}
+      {...scoutingRefillProps(refill)}
       firstUpload={firstUpload}
       // `?return=ask`: Ask handed this visit off and wants it back.
       returnTo={wizardReturnTarget(params)}

@@ -38,6 +38,7 @@ import {
   setWinner,
 } from "@/components/dashboard/matches/new-match-wizard/score-state";
 import { normalizedPersonName } from "@/lib/data/person-name";
+import { isScoutingMatch } from "./match-type";
 import { normalizeRound, roundFits, roundKindFor } from "./round-options";
 
 export const HANDS = ["right", "left"] as const;
@@ -141,6 +142,9 @@ export interface StoredMatchForPatch {
   /** The two names as stored, for telling a rename from a re-send. */
   player1Name?: string | null;
   player2Name?: string | null;
+  /** Seat two's school as stored, for telling a changed one from a re-send. */
+  opponentProgramId?: string | null;
+  opponentSchool?: string | null;
 }
 
 /**
@@ -162,6 +166,33 @@ const SCOUTED_ID_BY_NAME = {
   player2_name: ["player2Name", "scouted_player2_id"],
 } as const;
 
+/** `record_scouted_player`'s school comparison: case and spacing aside. */
+function schoolKey(school: unknown): string {
+  return normalizedPersonName(typeof school === "string" ? school : null);
+}
+
+/** Whether the update moves seat two to a different school. */
+function scoutedSchoolChanged(
+  update: Record<string, unknown>,
+  stored: Pick<StoredMatchForPatch, "opponentProgramId" | "opponentSchool">,
+): boolean {
+  if (!("opponent_program_id" in update) && !("opponent_school" in update)) {
+    return false;
+  }
+  const programId =
+    "opponent_program_id" in update
+      ? update.opponent_program_id
+      : stored.opponentProgramId;
+  const school =
+    "opponent_school" in update
+      ? update.opponent_school
+      : stored.opponentSchool;
+  return (
+    (programId ?? null) !== (stored.opponentProgramId ?? null) ||
+    schoolKey(school) !== schoolKey(stored.opponentSchool)
+  );
+}
+
 /**
  * Whether Edit match picks this match's player from the roster: a team match,
  * and never scouting film, whose seat one is somebody else's player and is
@@ -171,7 +202,7 @@ export function picksPlayerFromRoster(match: {
   program_id: string | null;
   scouting?: boolean | null;
 }): boolean {
-  return match.program_id !== null && match.scouting !== true;
+  return match.program_id !== null && !isScoutingMatch(match);
 }
 
 export type PatchResult =
@@ -337,7 +368,7 @@ export function normalizeMatchPatch(
 
   // Film seats nobody of ours. Refused before anything else is read, so the
   // answer is the same whatever else the body carries.
-  if (stored.scouting === true) {
+  if (isScoutingMatch(stored)) {
     const seat = SCOUTING_SEAT_IDS.find((key) => key in body);
     if (seat) {
       return {
@@ -585,7 +616,7 @@ export function normalizeMatchPatch(
   // update — a name-only seat is valid (`matches_scouting_shape` asks for
   // nothing there). The same name re-sent, or respelled only in case and
   // spacing (the rule `record_scouted_player` converges on), keeps it.
-  if (stored.scouting === true) {
+  if (isScoutingMatch(stored)) {
     for (const [nameKey, [storedKey, idKey]] of Object.entries(
       SCOUTED_ID_BY_NAME,
     )) {
@@ -597,6 +628,9 @@ export function normalizeMatchPatch(
         update[idKey] = null;
       }
     }
+    // A scouted player is a name AT A SCHOOL, so seat two given another
+    // school is somebody else too. Seat one's school has no edit path.
+    if (scoutedSchoolChanged(update, stored)) update.scouted_player2_id = null;
   }
 
   if (Object.keys(update).length === 0) {

@@ -648,3 +648,24 @@ test.describe("the Ask entry points (`entry.ts`)", () => {
     expect(askQuestionFromQuery({ q: ["a", "b"] })).toBe("");
   });
 });
+
+test("scouting film is listed by both names and adds no opponent or player", () => {
+  const film = match({
+    player1_id: null,
+    player1_name: "Rival One",
+    player2_name: "Rival Two",
+    scouting: true,
+  });
+  const options = buildTeamAskTagOptions(
+    [{ ...film, event_entry_id: null }],
+    [],
+  );
+  expect(options.matches[0]).toMatchObject({
+    playerName: "Rival One",
+    opponentName: "Rival Two",
+    playerId: null,
+    iWon: null,
+  });
+  expect(options.opponents).toEqual([]);
+  expect(options.players).toEqual([]);
+});

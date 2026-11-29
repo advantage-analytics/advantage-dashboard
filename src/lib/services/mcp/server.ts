@@ -134,6 +134,7 @@ import {
   visualizationLink,
 } from "@/lib/services/mcp/links";
 import { MAX_POINT_SET } from "@/lib/match-video/point-set";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { roundKindFor } from "@/lib/matches/round-options";
 import { siteUrl } from "@/lib/site-url";
 import {
@@ -348,7 +349,7 @@ function listedMatch(row: Row, team: boolean): Row {
     tournament: row.tournament ?? null,
     match_type: row.match_type ?? null,
     has_stats: row.has_stats ?? null,
-    scouting: row.scouting === true,
+    scouting: isScoutingMatch(row),
     ...(team ? { player: row.player_name ?? null } : {}),
   };
 }
@@ -763,7 +764,7 @@ export function askReadHandlers(deps: AskReadDeps) {
     const scope = await resolveScope(program_id);
     const team = scope.kind === "team";
     const row = await matchInScope(scope, match_id);
-    const scouting = row.scouting === true;
+    const scouting = isScoutingMatch(row);
     const [{ rows: statRows }, report] = await Promise.all([
       row.has_stats === true
         ? runAskQuery(

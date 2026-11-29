@@ -49,8 +49,11 @@ export function SubjectBar({
   /** `wizard.whoPlayed.subject` — the chosen athlete, read-only here. */
   subject: MatchSubject | null;
   workspace: Workspace;
-  /** "Not Marcus?" — back toward the For field. */
-  onNotSubject: () => void;
+  /**
+   * "Not Marcus?" — back toward the For field. Null where the subject cannot
+   * change (a scouting match that already exists), and then not offered.
+   */
+  onNotSubject: (() => void) | null;
   /** The console's player upload: whose personal workspace this is. */
   personalName?: string | null;
   /** The admin console is uploading — say so at the bar's right edge. */
@@ -107,13 +110,15 @@ export function SubjectBar({
         </span>
         <span className="flex-1" />
         {adminNote}
-        <button
-          type="button"
-          onClick={onNotSubject}
-          className={NOT_SUBJECT_CLS}
-        >
-          Not scouting?
-        </button>
+        {onNotSubject && (
+          <button
+            type="button"
+            onClick={onNotSubject}
+            className={NOT_SUBJECT_CLS}
+          >
+            Not scouting?
+          </button>
+        )}
       </div>
     );
   // Otherwise a team subject is always a roster athlete; `self` is
@@ -148,9 +153,19 @@ export function SubjectBar({
       </span>
       <span className="flex-1" />
       {adminNote}
-      <button type="button" onClick={onNotSubject} className={NOT_SUBJECT_CLS}>
-        {isViewer ? "Not you?" : firstName ? `Not ${firstName}?` : "Not them?"}
-      </button>
+      {onNotSubject && (
+        <button
+          type="button"
+          onClick={onNotSubject}
+          className={NOT_SUBJECT_CLS}
+        >
+          {isViewer
+            ? "Not you?"
+            : firstName
+              ? `Not ${firstName}?`
+              : "Not them?"}
+        </button>
+      )}
     </div>
   );
 }

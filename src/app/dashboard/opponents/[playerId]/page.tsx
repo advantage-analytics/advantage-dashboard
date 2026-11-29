@@ -210,12 +210,13 @@ export default async function ScoutedPlayerPage({
             <ProfileBodySlot
               view="statistics"
               scope={active.id}
+              insight={false}
               body={
                 courtsOnly ? null : (
                   <Suspense
                     fallback={
                       <ProfileViewWhen view="statistics">
-                        <ProfileStatisticsPanePending />
+                        <ProfileStatisticsPanePending insight={false} />
                       </ProfileViewWhen>
                     }
                   >

@@ -837,6 +837,13 @@ export interface MatchDraft {
    * question is asked (`draftResumeStep`).
    */
   discipline?: "singles";
+  /**
+   * The existing scouting match this draft uploads a new video for
+   * (`ScoutingRefill`). Absent on every other draft. A payload the viewer
+   * wrote, so both upload pages re-resolve it (`getScoutingRefillTarget()`)
+   * and never open the draft as a new match instead.
+   */
+  scoutingMatchId?: string | null;
   updatedAt: string;
 }
 

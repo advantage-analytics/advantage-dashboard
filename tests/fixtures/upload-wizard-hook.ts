@@ -10,6 +10,7 @@ import * as subjectEligibility from "@/components/dashboard/matches/new-match-wi
 import * as opponentTeam from "@/components/dashboard/matches/new-match-wizard/opponent-team";
 import * as teammates from "@/components/dashboard/matches/new-match-wizard/teammates";
 import * as scoutingSeats from "@/components/dashboard/matches/new-match-wizard/scouting-seats";
+import * as scoutingRefill from "@/components/dashboard/matches/new-match-wizard/scouting-refill";
 import * as styleSaveOffer from "@/components/dashboard/matches/new-match-wizard/style-save-offer";
 import * as courtOptions from "@/components/dashboard/matches/new-match-wizard/court-options";
 import { buildMatchData } from "@/components/dashboard/matches/new-match-wizard/utils";
@@ -111,6 +112,10 @@ export function uploadWizardHarness(
      * Defaults to a successful write.
      */
     draftSave?: "saved" | "refused";
+    /** Collects what the save hands `createProcessingJob`, then the upload. */
+    processingJobs?: Record<string, unknown>[];
+    /** The form a previous visit autosaved, as localStorage hands it back. */
+    storedFormData?: Partial<types.FormData>;
     /**
      * This month's cap, in seconds, as `monthlyCapSecondsFor()` reports it.
      * The stubbed usage reads return zero used, so this is also the remaining
@@ -187,6 +192,8 @@ export function uploadWizardHarness(
   const contributions: Record<string, unknown>[] = [];
   /** Every `record_scouted_player` call's arguments, in order. */
   const scoutedRecords: Record<string, unknown>[] = [];
+  /** Every form the autosave put in localStorage, in order. */
+  const formSaves: unknown[] = [];
   const draftDeletes: string[] = [];
   /** Every matchId the hook asked `deleteMatchDraftsForMatch` to sweep. */
   const draftDeletesForMatch: string[] = [];
@@ -413,7 +420,19 @@ export function uploadWizardHarness(
         preferred: string | null;
       }) => linked || stored || preferred || "video",
     },
-    "@/lib/services/splitstep/submit-match-video": {},
+    // Unstubbed unless a spec asks for the jobs: the save then throws here,
+    // after the row is written, as it always has.
+    "@/lib/services/splitstep/submit-match-video": options.processingJobs
+      ? {
+          createProcessingJob: async (job: Record<string, unknown>) => {
+            options.processingJobs!.push(job);
+            return { id: "job-1" };
+          },
+          uploadAndSubmitVideo: async (job: Record<string, unknown>) => {
+            options.processingJobs!.push(job);
+          },
+        }
+      : {},
     "@/lib/services/splitstep/config": {
       currentBillingMonth: () => "2026-09",
       freeHoursReturnOn: () => "Oct 1",
@@ -496,6 +515,8 @@ export function uploadWizardHarness(
     "./teammates": teammates,
     // Pure: a scouting match's two seats, with the registry call handed in.
     "./scouting-seats": scoutingSeats,
+    // Pure: the seed and the update of a scouting match's re-upload.
+    "./scouting-refill": scoutingRefill,
     "./validation": validation,
     // Pure: `resumesPastSource`, the rule a reload resumes past step 1 by.
     "./wizard-view": wizardView,
@@ -511,9 +532,9 @@ export function uploadWizardHarness(
         FORMAT_ANSWERED: "format",
         DRAFT_KEPT: "draft",
       },
-      loadFormDataFromStorage: () => null,
+      loadFormDataFromStorage: () => options.storedFormData ?? null,
       loadUploadedFileFromStorage: () => null,
-      saveFormDataToStorage() {},
+      saveFormDataToStorage: (form: unknown) => formSaves.push(form),
       clearStorageData() {},
       formatFileSize: () => "1 KB",
       getAdjustedScores: (scores: unknown) => scores,
@@ -640,6 +661,7 @@ export function uploadWizardHarness(
     queryCalls,
     winnerCalls,
     draftSaves,
+    formSaves,
     contributions,
     scoutedRecords,
     draftDeletes,

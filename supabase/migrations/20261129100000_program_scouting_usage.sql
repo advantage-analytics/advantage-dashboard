@@ -1,7 +1,6 @@
 -- Settings › Usage: how much of a program's analysis time was scouting film
 --
--- NOT YET APPLIED TO THE LIVE DATABASE. The app reads without it: a missing
--- function draws no line. Apply after 20261125180000_scouting_matches (it
+-- The app reads without it: a missing function draws no line. Apply after 20261125180000_scouting_matches (it
 -- reads `matches.scouting`).
 --
 -- Two functions, one per period the usage card can cover, each the scouting

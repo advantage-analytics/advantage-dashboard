@@ -6,5 +6,5 @@ import { PlayerProfileSkeleton } from "@/components/dashboard/loading/player-pro
  * Statistics · Visualizations rows, and the pane for the view in `?tab=`.
  */
 export default function Loading() {
-  return <PlayerProfileSkeleton />;
+  return <PlayerProfileSkeleton scouted />;
 }

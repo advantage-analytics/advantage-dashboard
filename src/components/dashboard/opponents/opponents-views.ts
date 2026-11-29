@@ -195,6 +195,8 @@ export function matchesBackhandFilter(
 interface SourceFields {
   /** Team rows only (`TeamOpponent.scoutingOnly`); absent reads as faced. */
   scoutingOnly?: boolean;
+  /** Team rows only: this player's film, faced or not. */
+  scoutingMatchIds?: readonly string[];
 }
 
 /**
@@ -241,7 +243,9 @@ export function isScoutingFilmEmpty(
 ): boolean {
   return (
     filters.source === "scouting" &&
-    !opponents.some((o) => o.scoutingOnly === true)
+    !opponents.some(
+      (o) => o.scoutingOnly === true || (o.scoutingMatchIds?.length ?? 0) > 0,
+    )
   );
 }
 

@@ -516,6 +516,8 @@ export async function PATCH(
     scouting: isScoutingMatch(stored),
     player1Name: (stored.player1_name as string | null) ?? null,
     player2Name: (stored.player2_name as string | null) ?? null,
+    opponentProgramId: (stored.opponent_program_id as string | null) ?? null,
+    opponentSchool: (stored.opponent_school as string | null) ?? null,
   });
   if (!result.ok) return badRequest(result.error, result.field, result.code);
 
@@ -619,8 +621,8 @@ export async function PATCH(
   }
   if (BETA_FORCE_PRIVATE) update.private = true;
 
-  // A renamed scouting seat let go of the old person's id above. The new name
-  // is recorded the way an upload records one, so a corrected spelling keeps
+  // A scouting seat renamed, or given another school, let go of the old
+  // person's id above. The new name at the new school is recorded the way an upload records one, so a corrected spelling keeps
   // its film on a scouting profile. Never a precondition: a refusal or a
   // failed call leaves the seat name-only, which is valid.
   if (isScoutingMatch(stored) && stored.program_id) {
@@ -647,7 +649,7 @@ export async function PATCH(
       if (update[seat.id] !== null) continue;
       update[seat.id] = await recordScoutedSeat(supabase, {
         programId: stored.program_id,
-        name: String(update[seat.name] ?? ""),
+        name: String(update[seat.name] ?? stored[seat.name] ?? ""),
         schoolProgramId: (seat.programId as string | null) ?? null,
         school: (seat.school as string | null) ?? null,
       });
