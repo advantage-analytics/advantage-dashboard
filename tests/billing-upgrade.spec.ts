@@ -549,6 +549,70 @@ function setup(
   };
 }
 
+/** What a preview asks Stripe, all of it reads. */
+const PREVIEW_READS = [
+  "subscriptions.retrieve",
+  "invoices.createPreview",
+  "customers.retrieve",
+];
+
+test.describe("what a preview adds to the quote", () => {
+  test("the tax of the same change, and the card on the subscription", async () => {
+    const { db, api } = setup();
+    Object.assign(api.subscriptions.get("sub_1")!, {
+      default_payment_method: "pm_1",
+    });
+    (
+      api.stripe.invoices as unknown as {
+        createPreview: (params: unknown) => Promise<unknown>;
+      }
+    ).createPreview = async (params) => {
+      expect(params).toEqual({
+        customer: "cus_1",
+        subscription: "sub_1",
+        subscription_details: {
+          items: [{ id: "si_1", price: "price_pro_m" }],
+          proration_behavior: "none",
+          billing_cycle_anchor: "now",
+        },
+      });
+      return { total: 32475, total_excluding_tax: 30000 };
+    };
+    const preview = await previewUpgrade({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      now: NOW,
+    });
+    expect(preview.ok && preview.value).toMatchObject({
+      taxCents: 2475,
+      card: { brand: "visa", last4: "4242" },
+      // The quote itself is untouched: it is what the charge is checked by.
+      payTodayCents: 22500,
+    });
+  });
+
+  test("neither is worth refusing the preview over", async () => {
+    const { db, api } = setup();
+    api.fail["invoices.createPreview"] = () => connectionLost();
+    api.fail["customers.retrieve"] = () => connectionLost();
+    const realError = console.error;
+    console.error = () => {};
+    const preview = await previewUpgrade({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      now: NOW,
+    });
+    console.error = realError;
+    expect(preview.ok && preview.value).toMatchObject({
+      payTodayCents: 22500,
+      taxCents: null,
+      card: null,
+    });
+  });
+});
+
 test.describe("making the upgrade", () => {
   test("the preview is the worked example, from the ledger's own rows", async () => {
     const { db, api } = setup();
@@ -570,8 +634,14 @@ test.describe("making the upgrade", () => {
       newPeriodPriceCents: 30000,
       nextBillingDay: "2027-05-16",
     });
+    expect(preview.ok && preview.value).toMatchObject({
+      startsOn: "2027-04-16",
+      taxCents: 0,
+      // No card on the subscription, and the customer's default has none.
+      card: null,
+    });
     // A preview reads; it writes nothing anywhere.
-    expect(api.names()).toEqual(["subscriptions.retrieve"]);
+    expect(api.names()).toEqual(PREVIEW_READS);
     expect(db.writes).toEqual([]);
   });
 
@@ -1071,7 +1141,7 @@ test.describe("pay yearly: making the switch", () => {
       newPeriodPriceCents: 165000,
       nextBillingDay: "2028-04-16",
     });
-    expect(api.names()).toEqual(["subscriptions.retrieve"]);
+    expect(api.names()).toEqual(PREVIEW_READS);
     expect(db.writes).toEqual([]);
   });
 
@@ -1311,6 +1381,7 @@ test.describe("the credit comes from what was paid", () => {
     expect(world.api.names()).toEqual([
       "subscriptions.retrieve",
       "invoices.retrieve",
+      ...PREVIEW_READS.slice(1),
     ]);
     expect(world.api.argsOf("invoices.retrieve")?.[0]).toBe("in_1");
 

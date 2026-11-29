@@ -161,8 +161,10 @@ function fakeClient(
     from(table: string) {
       return new FakeQuery(table, tables[table] ?? [], log);
     },
-    rpc(name: string) {
+    rpc(name: string, args?: { p_match_ids?: string[] }) {
       log.push(`rpc:${name}`);
+      if (args?.p_match_ids)
+        log.push(`rpc:${name}(${[...args.p_match_ids].sort().join(",")})`);
       const answer = rpcs[name];
       if (answer instanceof Error) {
         return Promise.resolve({
@@ -1585,4 +1587,115 @@ test("a failed points read still throws with caching on, and leaves nothing cach
     console.error = error;
   }
   expect(caching.cache.size).toBe(0);
+});
+
+/* ── One read for the season's points ────────────────────────────────────── */
+
+test.describe("the season's points in one read (`season_points`)", () => {
+  /** The function's rows for `ids`, from the same point and shot fixtures. */
+  const batchRows = (tables: Record<string, unknown>, ids: readonly string[]) =>
+    ids.flatMap((id) => {
+      const points = (tables.points as Row[]).filter((p) => p.match_id === id);
+      return points.length === 0
+        ? []
+        : [
+            {
+              match_id: id,
+              points,
+              shots: (tables.shots as Row[]).filter((s) => s.match_id === id),
+            },
+          ];
+    });
+
+  async function bothWays(
+    seasonPoints: (tables: Record<string, unknown>) => unknown,
+  ) {
+    const tables = fullTables({ match_points_versions: VERSIONS });
+    const alone = fakeClient(tables, { program_roster_full: ROSTER });
+    const batched = fakeClient(tables, {
+      program_roster_full: ROSTER,
+      season_points: seasonPoints(tables),
+    });
+    const sides = await readPlayerMatchSides(alone.client, PROGRAM, "p-ada");
+    if (!sides) throw new Error("no sides");
+    return {
+      own: sides.own,
+      alone,
+      batched,
+    };
+  }
+
+  test("is the same season as match by match, with no points read of its own", async () => {
+    const { own, alone, batched } = await bothWays((tables) =>
+      batchRows(tables, ["m-a", "m-b", "m-d"]),
+    );
+    const one = await loadPlayerSeasonCourts(alone.client, own);
+    const two = await loadPlayerSeasonCourts(batched.client, own);
+    expect(two).toEqual(one);
+    expect(batched.log.filter((e) => e === "rpc:season_points")).toHaveLength(
+      1,
+    );
+    expect(batched.log.some((e) => e.startsWith("points.match"))).toBe(false);
+  });
+
+  test("a failed batch throws rather than folding a season without its matches", async () => {
+    const { own, batched } = await bothWays(() => new Error("rpc down"));
+    await expect(loadPlayerSeasonCourts(batched.client, own)).rejects.toThrow(
+      "Could not read the points of match",
+    );
+  });
+
+  test("a match already cached at its version is not asked for again", async () => {
+    const { own, batched } = await bothWays((tables) =>
+      batchRows(tables, ["m-a", "m-b", "m-d"]),
+    );
+    const caching: SeasonPointsCaching = {
+      cache: new BoundedLru<MatchPoint[]>({
+        maxWeight: 10_000,
+        ttlMs: 60_000,
+        weigh: pointsWeight,
+      }),
+      scope: { viewerId: "v", programId: PROGRAM },
+      versionsState: versionsReadState(),
+    };
+    const first = await loadPlayerSeasonCourts(batched.client, own, caching);
+    const second = await loadPlayerSeasonCourts(batched.client, own, caching);
+    expect(second).toEqual(first);
+    // `m-c` has no points yet, which is never cached: it alone is asked again.
+    expect(
+      batched.log.filter((e) => e.startsWith("rpc:season_points(")),
+    ).toEqual(["rpc:season_points(m-a,m-b,m-c,m-d)", "rpc:season_points(m-c)"]);
+  });
+});
+
+test("the lob files: a file read is kept for its points version, and one with no answer is asked again", async () => {
+  const { client, sides } = await adaSides(
+    fullTables({ match_points_versions: VERSIONS }),
+  );
+  const { deps, asked } = fakeBallPaths({
+    "m-b": { ok: true, value: LOB_FILE },
+  });
+  const caching: SeasonPointsCaching = {
+    cache: new BoundedLru<MatchPoint[]>({
+      maxWeight: 10_000,
+      ttlMs: 60_000,
+      weigh: pointsWeight,
+    }),
+    lobs: new BoundedLru<ReadonlySet<number>>({
+      maxWeight: 10_000,
+      ttlMs: 60_000,
+      weigh: (keys) => keys.size,
+    }),
+    scope: { viewerId: "v", programId: PROGRAM },
+    versionsState: versionsReadState(),
+  };
+  const first = await loadPlayerSeason(client, sides.own, deps, caching);
+  const second = await loadPlayerSeason(client, sides.own, deps, caching);
+  expect(second.tallies).toEqual(first.tallies);
+  expect(second.perMatch.find((m) => m.matchId === "m-b")?.lobKeys).toEqual(
+    new Set([lobKeyOf(LOB_CONTACT)]),
+  );
+  // The file that was read is not read again; the one that had no answer is.
+  expect(asked.filter((id) => id === "m-b")).toHaveLength(1);
+  expect(asked.filter((id) => id === "m-d")).toHaveLength(2);
 });

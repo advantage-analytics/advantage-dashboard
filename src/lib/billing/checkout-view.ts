@@ -126,6 +126,12 @@ export interface CheckoutAccount {
 export type UpgradePreviewView = UpgradeQuote & {
   period: PlanPeriod;
   fromPeriod?: PlanPeriod;
+  /** The day the new period starts, `YYYY-MM-DD`. */
+  startsOn?: string;
+  /** Tax on the new period; null or left out when Stripe did not say. */
+  taxCents?: number | null;
+  /** The card that is charged; null or left out when Stripe did not say. */
+  card?: { brand: string; last4: string } | null;
 };
 
 export type PreviewState =
@@ -137,7 +143,7 @@ export type PreviewState =
 /**
  * What a refused `POST /api/billing/upgrade` does to the quote on screen.
  * A refusal says why the charge did not go through, not that the price is
- * gone: the row, the figure and "Continue to pay $X" stay, the sentence
+ * gone: the rows, the receipt and "Pay $X and upgrade" stay, the sentence
  * shows beside them and the button stays pressable once the card is fixed.
  * Only `quote_changed` — the figure moved — asks for the price again.
  */
@@ -190,6 +196,11 @@ export interface CheckoutRowView {
   pending?: boolean;
 }
 
+export interface ReceiptView {
+  lines: { label: string; detail?: string; amount: string }[];
+  due: string;
+}
+
 export interface CheckoutView {
   scene: CheckoutScene;
   band: {
@@ -204,6 +215,11 @@ export interface CheckoutView {
   periodPills: boolean;
   radioLabel: string;
   rows: CheckoutRowView[];
+  /**
+   * What a plan change comes to, between the rows and the aside: the full
+   * price, the credit, the tax. `"pending"` while it is being priced.
+   */
+  receipt?: ReceiptView | "pending";
   aside: string | null;
   /** "See a sample report" closes the aside. */
   sampleLink: boolean;
@@ -497,7 +513,7 @@ function upgradeRow(
       quote.creditCents > 0
         ? `${pro.hours ?? 0} fresh hours today · ${formatUsdCents(quote.creditCents)} credit for ${creditFor(quote)}`
         : `${pro.hours ?? 0} fresh hours today`,
-    price: formatUsdCents(quote.payTodayCents),
+    price: formatUsdCents(changeDueCents(quote)),
     then:
       quote.period === "yearly"
         ? `then ${usd(pro.yearly)} a year`
@@ -507,21 +523,112 @@ function upgradeRow(
   };
 }
 
-/** "…billed $300 on the 26th of each month" / "…$3,300 a year, next on Nov 26, 2027". */
-function billedFrom(quote: UpgradePreviewView): string {
-  const price = formatUsdCents(quote.newPeriodPriceCents);
-  const next = new Date(`${quote.nextBillingDay}T00:00:00Z`);
-  if (Number.isNaN(next.getTime())) return `From today you're billed ${price}`;
-  if (quote.period === "yearly") {
-    const day = next.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    });
-    return `From today you're billed ${price} a year, next on ${day}`;
-  }
-  return `From today you're billed ${price} on the ${ordinal(next.getUTCDate())} of each month`;
+/** `$105.00`: a receipt figure, which always carries its cents. */
+export function receiptAmount(cents: number): string {
+  const dollars = (Math.abs(Math.round(cents)) / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${cents < 0 ? "−" : ""}$${dollars}`;
+}
+
+/** What a plan change charges now: the quote, plus the tax when it is known. */
+function changeDueCents(quote: UpgradePreviewView): number {
+  return quote.payTodayCents + (quote.taxCents ?? 0);
+}
+
+/**
+ * The share of the old period that set the credit: "15 of 30 days left" or
+ * "3h 31m of 5h left". It is the smaller of the two, so it is the one shown.
+ */
+function creditDetail(quote: UpgradePreviewView): string {
+  const left =
+    quote.creditBasis === "days"
+      ? `${quote.daysLeft} of ${plural(quote.periodDays, "day", "days")} left`
+      : `${hoursLeftLabel(quote.periodHoursLeftSeconds)} of ${formatHoursLong(quote.periodHoursSeconds)} left`;
+  // A discount cut what was paid; otherwise it is the plan's own price.
+  const of =
+    quote.creditBaseCents < quote.oldPeriodPriceCents
+      ? `the ${formatUsdCents(quote.creditBaseCents)} you paid`
+      : `your ${formatUsdCents(quote.creditBaseCents)} ${(quote.fromPeriod ?? quote.period) === "yearly" ? "year" : "month"}`;
+  return `${left}, of ${of}`;
+}
+
+/** The full price, the credit (at $0.00 too, with its reason), the tax. */
+function changeReceipt(
+  quote: UpgradePreviewView,
+  label: string,
+  fromName: string,
+): ReceiptView {
+  const withYear = quote.period === "yearly";
+  const from = quote.startsOn ? utcDayLabel(quote.startsOn, withYear) : null;
+  const to = utcDayLabel(quote.nextBillingDay, withYear);
+  return {
+    lines: [
+      {
+        label,
+        ...(from && to ? { detail: `${from} to ${to}` } : {}),
+        amount: receiptAmount(quote.newPeriodPriceCents),
+      },
+      {
+        label: `${fromName} credit`,
+        detail: creditDetail(quote),
+        amount: receiptAmount(quote.creditCents > 0 ? -quote.creditCents : 0),
+      },
+      {
+        label: "Tax",
+        amount:
+          typeof quote.taxCents === "number"
+            ? receiptAmount(quote.taxCents)
+            : "Added where it applies",
+      },
+    ],
+    due: receiptAmount(changeDueCents(quote)),
+  };
+}
+
+const CARD_BRANDS: Record<string, string> = {
+  amex: "American Express",
+  diners: "Diners Club",
+  discover: "Discover",
+  jcb: "JCB",
+  mastercard: "Mastercard",
+  unionpay: "UnionPay",
+  visa: "Visa",
+};
+
+/** Which card, when the next bill is and what it is, and what stays. */
+function changeAside(quote: UpgradePreviewView, extraSeconds: number): string {
+  const card = quote.card
+    ? `Charged to ${CARD_BRANDS[quote.card.brand] ?? "the card"} ending ${quote.card.last4}.`
+    : "Charged to the card on file.";
+  const yearly = quote.period === "yearly";
+  const next = utcDayLabel(quote.nextBillingDay, yearly);
+  const price = `${formatUsdCents(quote.newPeriodPriceCents)}${(quote.taxCents ?? 0) > 0 ? " plus tax" : ""}`;
+  const bill = next
+    ? ` Next bill: ${price} on ${next}${yearly ? "" : ", then monthly"}.`
+    : "";
+  const extra =
+    extraSeconds > 0
+      ? ` Your ${unbroken(formatHoursLong(extraSeconds))} of extra hours stays.`
+      : "";
+  return `${card}${bill}${extra}`;
+}
+
+/** "4h 12m", or "1h extra" once the plan's own hours are gone. */
+function changeLeftLabel(account: CheckoutAccount): string {
+  return account.planLeftSeconds <= 0 && account.extraSeconds > 0
+    ? `${formatHoursLong(account.extraSeconds)} extra`
+    : totalLeftLabel(account.planLeftSeconds, account.extraSeconds);
+}
+
+/** Nothing left of the old period's hours, so nothing comes back for it. */
+function noHoursToCredit(preview: PreviewState): boolean {
+  return (
+    preview.status === "ready" &&
+    preview.preview.creditCents === 0 &&
+    preview.preview.periodHoursLeftSeconds <= 0
+  );
 }
 
 function payLabel(amountCents: number, sendsAfterPay: boolean): string {
@@ -795,6 +902,10 @@ export function buildCheckoutView(input: {
       upgrading && preview.status === "ready"
         ? { kind: "upgrade", payTodayCents: preview.preview.payTodayCents }
         : { kind: "hours", hours, amountCents: hoursCents };
+    const dueCents =
+      upgrading && preview.status === "ready"
+        ? changeDueCents(preview.preview)
+        : hoursCents;
     return {
       scene,
       band: {
@@ -816,10 +927,7 @@ export function buildCheckoutView(input: {
       ...(pastDue ? { portalLink: true } : {}),
       problem: null,
       secondary,
-      primary: payLabel(
-        action.kind === "upgrade" ? action.payTodayCents : action.amountCents,
-        sendsAfterPay,
-      ),
+      primary: payLabel(dueCents, sendsAfterPay),
       action,
     };
   }
@@ -844,7 +952,6 @@ export function buildCheckoutView(input: {
       ? preview.preview.period
       : (account.period ?? "monthly");
   const yearly = period === "yearly";
-  const row = upgradeRow(preview, true);
   const currentRow: CheckoutRowView = {
     id: "current",
     name: player.name,
@@ -855,49 +962,60 @@ export function buildCheckoutView(input: {
     selectable: false,
     selected: false,
   };
-
-  let aside: string | null = null;
-  let action: CheckoutAction | null = null;
-  let primary = "Continue to pay";
-  if (preview.status === "ready") {
-    const quote = preview.preview;
-    const extra =
-      account.extraSeconds > 0
-        ? `, and your ${unbroken(formatHoursLong(account.extraSeconds))} of extra hours stays`
-        : "";
-    // A discount cut what was paid: say what the two shares are of.
-    const paidNote =
-      quote.creditBaseCents < quote.oldPeriodPriceCents
-        ? `, of the ${formatUsdCents(quote.creditBaseCents)} you paid this ${yearly ? "year" : "month"}`
-        : "";
-    aside =
-      `Your credit is the smaller of what's left of your ${player.name} ${yearly ? "year" : "month"}: ` +
-      `${unbroken(plural(quote.daysLeft, "day", "days"))} (${formatUsdCents(quote.daysCreditCents)}) or ` +
-      `${unbroken(hoursLeftLabel(quote.periodHoursLeftSeconds))} of plan hours (${formatUsdCents(quote.hoursCreditCents)})${paidNote}. ` +
-      `${billedFrom(quote)}${extra}.`;
-    action = { kind: "upgrade", payTodayCents: quote.payTodayCents };
-    primary = payLabel(quote.payTodayCents, false);
-  }
+  const row: CheckoutRowView = {
+    id: "upgrade",
+    name: pro.name,
+    line: planLine("player-pro"),
+    price: usd(yearly ? pro.yearly : pro.monthly),
+    then: yearly ? "a year" : "a month",
+    selectable: true,
+    selected: true,
+  };
+  const fresh = `${pro.hours ?? 0} fresh hours${yearly ? `, then ${pro.hours ?? 0} more each month` : ""}`;
 
   return {
     scene,
     band: {
-      lead: "Move up to",
+      lead: "Upgrade to",
       figure: pro.name,
       trail: ".",
-      body: `${pro.hours ?? 0} hours of match video a month, about ${pro.matches} matches. Your new ${yearly ? "year" : "month"} starts today with all ${pro.hours ?? 0} hours.`,
-      ...subscriberOffer,
+      body: noHoursToCredit(preview)
+        ? `You've used this ${yearly ? "year" : "month"}'s hours, so there's no credit. Starts today with ${fresh}.`
+        : `Starts today with ${fresh}. What's left of ${player.name} comes off the price.`,
+      offer: `You're on ${player.name} · ${changeLeftLabel(account)} left`,
+      offerDetail: "",
     },
     periodPills: false,
     radioLabel: "Plan",
-    rows: row ? [row, currentRow] : [currentRow],
-    aside,
+    rows: preview.status === "failed" ? [currentRow] : [row, currentRow],
+    ...changeParts(preview, pro.name, player.name, account.extraSeconds),
     sampleLink: false,
     problem: preview.status === "failed" ? preview.message : null,
     secondary,
-    primary,
-    action,
-    working: `Moving you up to ${pro.name}…`,
+    primary:
+      preview.status === "ready"
+        ? `Pay ${formatUsdCents(changeDueCents(preview.preview))} and upgrade`
+        : "Pay and upgrade",
+    action:
+      preview.status === "ready"
+        ? { kind: "upgrade", payTodayCents: preview.preview.payTodayCents }
+        : null,
+    working: `Upgrading you to ${pro.name}…`,
+  };
+}
+
+/** The receipt and the small print under it, for either plan change. */
+function changeParts(
+  preview: PreviewState,
+  label: string,
+  fromName: string,
+  extraSeconds: number,
+): Pick<CheckoutView, "receipt" | "aside"> {
+  if (preview.status === "failed") return { aside: null };
+  if (preview.status !== "ready") return { receipt: "pending", aside: null };
+  return {
+    receipt: changeReceipt(preview.preview, label, fromName),
+    aside: changeAside(preview.preview, extraSeconds),
   };
 }
 
@@ -934,56 +1052,17 @@ function payYearlyView(input: {
   const name = `${current.name}, yearly`;
 
   const rows: CheckoutRowView[] = [];
-  let aside: string | null = null;
-  let action: CheckoutAction | null = null;
-  let primary = "Continue to pay";
-
-  if (preview.status === "loading") {
+  if (preview.status !== "failed") {
     rows.push({
       id: "yearly",
       name,
-      line: "Checking today's price",
-      price: "",
-      selectable: false,
-      selected: true,
-      pending: true,
-    });
-  } else if (preview.status === "ready") {
-    const quote = preview.preview;
-    rows.push({
-      id: "yearly",
-      name,
-      line:
-        quote.creditCents > 0
-          ? `${formatUsdCents(quote.creditCents)} credit for ${creditFor(quote)}`
-          : `${hours} fresh hours today, then ${hours} each month`,
-      price: formatUsdCents(quote.payTodayCents),
-      then: `then ${usd(current.yearly)} a year`,
+      line: planLine(current.id as PaidPlan),
+      price: usd(current.yearly),
+      then: "a year",
       selectable: true,
       selected: true,
     });
-    const extra =
-      account.extraSeconds > 0
-        ? `, and your ${unbroken(formatHoursLong(account.extraSeconds))} of extra hours stays`
-        : "";
-    const paidNote =
-      quote.creditBaseCents < quote.oldPeriodPriceCents
-        ? `, of the ${formatUsdCents(quote.creditBaseCents)} you paid this month`
-        : "";
-    const next = utcDayLabel(quote.nextBillingDay, true);
-    aside =
-      `Your credit is the smaller of what's left of your ${current.name} month: ` +
-      `${unbroken(plural(quote.daysLeft, "day", "days"))} (${formatUsdCents(quote.daysCreditCents)}) or ` +
-      `${unbroken(hoursLeftLabel(quote.periodHoursLeftSeconds))} of plan hours (${formatUsdCents(quote.hoursCreditCents)})${paidNote}. ` +
-      `Then ${usd(current.yearly)} a year${next ? `, next on ${next}` : ""}${extra}.`;
-    action = {
-      kind: "upgrade",
-      payTodayCents: quote.payTodayCents,
-      period: "yearly",
-    };
-    primary = payLabel(quote.payTodayCents, false);
   }
-
   rows.push({
     id: "current",
     name: `${current.name}, monthly`,
@@ -998,22 +1077,34 @@ function payYearlyView(input: {
   return {
     scene: "pay-yearly",
     band: {
-      lead: "Pay",
+      lead: "Switch to",
       figure: "yearly",
       trail: ".",
-      body: `${current.name} for ${usd(current.yearly)} a year: one month free. Your year starts today with a fresh ${hours} hours, and ${hours} more each month.`,
-      offer: `${current.name} · ${totalLeftLabel(account.planLeftSeconds, account.extraSeconds)} left this month`,
-      offerDetail: account.resetsOn ? `Hours reset ${account.resetsOn}` : "",
+      body: noHoursToCredit(preview)
+        ? `You've used this month's hours, so there's no credit. Starts today with ${hours} fresh hours, then ${hours} more each month.`
+        : `12 months for the price of ${Math.round(current.yearly / current.monthly)}. Starts today with ${hours} fresh hours, then ${hours} more each month.`,
+      offer: `You're on ${current.name}, monthly · ${changeLeftLabel(account)} left`,
+      offerDetail: "",
     },
     periodPills: false,
     radioLabel: "Billing",
     rows,
-    aside,
+    ...changeParts(preview, name, current.name, account.extraSeconds),
     sampleLink: false,
     problem: preview.status === "failed" ? preview.message : null,
     secondary,
-    primary,
-    action,
+    primary:
+      preview.status === "ready"
+        ? `Pay ${formatUsdCents(changeDueCents(preview.preview))} and switch`
+        : "Pay and switch",
+    action:
+      preview.status === "ready"
+        ? {
+            kind: "upgrade",
+            payTodayCents: preview.preview.payTodayCents,
+            period: "yearly",
+          }
+        : null,
     working: "Switching you to yearly…",
   };
 }

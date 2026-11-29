@@ -37,8 +37,11 @@
  *   serve with a second serve after it, else as a let, with a warning — as
  *   'In' it would count as a first serve in beside the serve that counted.
  * - A serve stored in whose landing reads out or net (`inServeLandingMiss`)
- *   is written as in with its landing and zone as labelled: the call is the
- *   labeller's, and the landing is what they placed.
+ *   is written as in: the call is the labeller's. A landing they placed goes
+ *   out with its zone; one still exactly as seeded (`hasUntouchedMissLanding`)
+ *   is the vendor's wrong bounce, so it and its zone are left out until
+ *   someone places it — unless only the contact is wrong
+ *   (`serveContactSlips`), where the bounce is right and goes out.
  * - A stroke whose landing is the next air stroke's contact, filled or stored
  *   there (volley-link.ts), is written with the `zone` that place reads as and
  *   no `landing_x` / `landing_y`: the ball never bounced there. A landing stored
@@ -73,12 +76,13 @@ import {
   publishEnding,
 } from "./ending-derived";
 import {
-  inServeLandingMiss,
+  hasUntouchedMissLanding,
   isServeByReceiver,
   playedOnResult,
 } from "./shot-derived";
 import { filledLanding, landingTakesContact } from "./volley-link";
 import { gameKey, labelScores, type LabelGameBand } from "./score";
+import { serveContactSlips } from "./serve-contact-slip";
 import { labelSetScores } from "./set-scores";
 import {
   isLetServe,
@@ -432,6 +436,7 @@ function buildShotRows(
   ending: LabelEnding | null,
   vendor: ReadonlyMap<number, VendorShotFacts> | undefined,
   at: string,
+  slips: Readonly<Record<string, true>> = {},
 ): {
   shots: AppliedShotRow[];
   played: LabelShot[];
@@ -503,18 +508,23 @@ function buildShotRows(
         `${at}: ${named(shot)} is a serve called in before the serve that counted — published as ${again === "fault" ? "a fault" : "a let"}`,
       );
     }
+    // A fault's landing is a miss wherever it fell; only a serve going out as
+    // in can contradict where it came down.
+    const wrongBounce =
+      !again && !slips[shot.id] && hasUntouchedMissLanding(shot);
+    const landed = !metInAir && !wrongBounce;
     byId.set(shot.id, {
       ...base(shot),
       shot_number: shotNumber(i, from),
-      landing_x: metInAir ? null : shot.landingX,
-      landing_y: metInAir ? null : shot.landingY,
+      landing_x: landed ? shot.landingX : null,
+      landing_y: landed ? shot.landingY : null,
       result:
         again === "fault"
           ? null
           : again === "let"
             ? LET_RESULT
             : shotResultOf(playedOnResult(shot, next, ending)),
-      zone: again ? null : zone,
+      zone: again || wrongBounce ? null : zone,
     });
   });
   for (const shot of lets) {
@@ -587,6 +597,7 @@ export function buildAppliedRows(input: ApplyInput): AppliedRows {
   const problems: string[] = [];
   const warnings: string[] = [];
   const scores = labelScores(points, adScoring, start);
+  const slips = serveContactSlips(points, adScoring, start, scores);
   const bandByGame = new Map(scores.games.map((band) => [gameKey(band), band]));
   // A label game number is a key, not an order: a game the console opens or
   // starts mid-set takes the session's highest number plus one. Published,
@@ -665,7 +676,7 @@ export function buildAppliedRows(input: ApplyInput): AppliedRows {
     }
 
     const live = liveShotsInOrder(point, true);
-    const built = buildShotRows(live, server, ending, vendor, at);
+    const built = buildShotRows(live, server, ending, vendor, at, slips);
     problems.push(...built.problems);
     warnings.push(...built.warnings);
     const { played, from, shots } = built;

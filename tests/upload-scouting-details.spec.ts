@@ -465,12 +465,14 @@ test.describe("the court-end question for a scouting subject", () => {
       subjectFirstName: null,
       scouting: SEATS,
     });
-    expect(scouting.options).toEqual([
-      { value: true, label: "Jake top, Alejandro bottom" },
-      { value: false, label: "Alejandro top, Jake bottom" },
-    ]);
-    expect(scouting.subject).toBeUndefined();
-    expect(scouting.label).toBe("Ends at the start");
+    expect(scouting).toEqual({
+      subject: "Jake",
+      label: "at the start",
+      options: [
+        { value: true, label: "Top of frame" },
+        { value: false, label: "Bottom of frame" },
+      ],
+    });
 
     // Every other match asks exactly what it asked before.
     for (const [first, who] of [
@@ -488,28 +490,29 @@ test.describe("the court-end question for a scouting subject", () => {
     }
   });
 
-  test("the trim step labels both ends with the typed names and never renders You", () => {
+  test("the trim step asks about seat one by name and never renders You", () => {
     const html = trim({ scoutingSeats: SEATS });
     const group = courtEnd(html);
-    const top = group.indexOf("Jake top, Alejandro bottom");
-    const bottom = group.indexOf("Alejandro top, Jake bottom");
+    const top = group.indexOf("Top of frame");
+    const bottom = group.indexOf("Bottom of frame");
     expect(top).toBeGreaterThanOrEqual(0);
     expect(bottom).toBeGreaterThan(top);
-    expect(html).toContain('aria-label="Ends at the start"');
+    expect(html).toContain('aria-label="Jake at the start"');
     expect(text(html)).not.toMatch(/\bYou\b/);
-    expect(html).not.toContain("Top of frame<");
+    // No name on a card: a typed name can be longer than the card.
+    expect(group).not.toMatch(/>[^<]*(Jake|Alejandro)/);
     // The first card is the `true` answer: chosen when player 1 is at the top.
     const chosenTop = courtEnd(
       trim({ scoutingSeats: SEATS, initialTopPlayerIsPlayer1: true }),
     );
     expect(chosenTop).toMatch(
-      /aria-checked="true"[^>]*>(?:(?!<\/button>)[\s\S])*Jake top, Alejandro bottom/,
+      /aria-checked="true"[^>]*>(?:(?!<\/button>)[\s\S])*Top of frame/,
     );
     const chosenBottom = courtEnd(
       trim({ scoutingSeats: SEATS, initialTopPlayerIsPlayer1: false }),
     );
     expect(chosenBottom).toMatch(
-      /aria-checked="true"[^>]*>(?:(?!<\/button>)[\s\S])*Alejandro top, Jake bottom/,
+      /aria-checked="true"[^>]*>(?:(?!<\/button>)[\s\S])*Bottom of frame/,
     );
     // Still about the first frame of the window, camera-relative.
     expect(html).toContain(
@@ -525,15 +528,13 @@ test.describe("the court-end question for a scouting subject", () => {
     expect(own).not.toContain("Player 1");
     const roster = trim({ subjectFirstName: "Marcus", scoutingSeats: null });
     expect(roster).toContain('aria-label="Marcus at the start"');
-    expect(roster).not.toContain("Ends at the start");
   });
 
-  test("before the names exist the ends are the seats, and each name field says which end it is", () => {
+  test("before the names exist it asks about Player 1, and each name field says which end it is", () => {
     const blank = { playerOne: "", playerTwo: "  " };
     expect(scoutingSeatLabels(blank)).toEqual(["Player 1", "Player 2"]);
     const html = trim({ scoutingSeats: blank });
-    expect(courtEnd(html)).toContain("Player 1 top, Player 2 bottom");
-    expect(courtEnd(html)).toContain("Player 2 top, Player 1 bottom");
+    expect(html).toContain('aria-label="Player 1 at the start"');
     expect(text(html)).not.toMatch(/\bYou\b/);
     // The hint says which typed field Player 1 will be — and stops saying it
     // once both seats are named.
@@ -724,7 +725,7 @@ test.describe("what a scouting match is asked for", () => {
 
 /**
  * `initialTopPlayerIsPlayer1` is about seat one, and seat one is whoever is
- * typed there. Answered as "Jake top, Alejandro bottom", it must not survive
+ * typed there. Answered as "Jake is at the top of the frame", it must not survive
  * the two names being retyped or swapped — the stored boolean would then say
  * Alejandro is on top, with nothing on screen looking wrong. Driven through
  * the real hook (`uploadWizardHarness`, a VM — no DOM, no database).

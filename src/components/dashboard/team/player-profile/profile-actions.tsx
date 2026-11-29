@@ -20,7 +20,7 @@ import {
 } from "@/components/dashboard/matches/match-actions/menu-row-classes";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { cn } from "@/lib/utils";
-import type { RosterMember } from "@/lib/data/team-roster-server";
+import type { RosterSquadMember } from "@/lib/data/team-roster-server";
 
 /**
  * The match report's title-row icon button (`MatchReportAskLink`), so Ask and
@@ -78,12 +78,10 @@ export function ProfileActions({
    * The roster row behind this profile, for Edit player — and, with it, the
    * rest of the squad the dialog needs to say who else holds a lineup spot.
    * Both are null/empty unless this viewer can actually open that dialog: a
-   * `RosterMember` carries its own recent matches and measures, so handing
-   * the whole squad to a page that cannot edit anybody would serialise tens
-   * of kilobytes to the browser for a control that never renders.
+   * page that cannot edit anybody has no use for the squad.
    */
-  member: RosterMember | null;
-  roster: RosterMember[];
+  member: RosterSquadMember | null;
+  roster: RosterSquadMember[];
   /** The team's Ask page with this player tagged, or null to draw no link. */
   askHref?: string | null;
   /** The player's first name, for the tooltip's words; "your matches" on the viewer's own page. */
@@ -95,7 +93,7 @@ export function ProfileActions({
   const { active, viewer } = useWorkspace();
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState<{
-    member: RosterMember;
+    member: RosterSquadMember;
     startAt: "edit" | "confirm";
   } | null>(null);
 

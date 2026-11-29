@@ -29,7 +29,7 @@ import {
   spotHeldNote,
   spotHolders,
 } from "@/components/dashboard/team/player-fields";
-import type { RosterMember } from "@/lib/data/team-roster-server";
+import type { RosterSquadMember } from "@/lib/data/team-roster-server";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { mayRemoveStaffProfile } from "./add-self-dialog";
 
@@ -89,9 +89,9 @@ export function EditPlayerDialog({
   startAt = "edit",
 }: {
   /** The row being edited, or null when closed. */
-  member: RosterMember | null;
+  member: RosterSquadMember | null;
   /** Everyone on the roster, so the lineup-spot note can name who else holds one. */
-  roster: RosterMember[];
+  roster: RosterSquadMember[];
   onOpenChange: (open: boolean) => void;
   /**
    * Offers Remove from roster, and runs once the player is archived — the

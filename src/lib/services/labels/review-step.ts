@@ -839,7 +839,12 @@ function stepAnswers(
   }
   const dismiss = dismissAnswer(item, extraDismiss);
   if (dismiss) answers.push(dismiss);
-  if (point.checkedAt === null) {
+  // A serve landing nobody placed is not right as it is: no check closes it
+  // (`reviewFlag`), so it is placed or dismissed, never confirmed.
+  const unplaced = openMembers(item).some(
+    ({ mark }) => mark.code === "serve_in_landing_out" && mark.params.untouched,
+  );
+  if (point.checkedAt === null && !unplaced) {
     // "Looks right" confirms what this question is about. On the point's last
     // open question that is the whole point, so it is the check tick; before
     // then it closes this question alone (its marks dismissed), so the

@@ -62,16 +62,18 @@ import { formatMatchDayShort } from "@/lib/data/match-day";
 import { pointSetQuery } from "@/lib/match-video/point-set";
 
 /**
- * The season's opened card: `VizLightboxShell` over data the page computed
- * on the server (`buildSeasonLightbox`, `lib/data/player-season-viz.ts`).
+ * The season's opened card: `VizLightboxShell` over data folded by
+ * `buildSeasonLightbox` (`lib/data/player-season-viz.ts`): by the view above
+ * it in the browser once the season is there, else by the page on
+ * the server. "The server's answer" below is whichever of the two.
  *
  * This container owns nothing but the hand-off. It turns the server's two
  * lookups into the functions the shell wants — `statRowDots` from the
  * per-row mark positions, `countWith` from the per-option counts — and every
  * change the reader makes (a filter, "Clear filter", You | Opponent, close)
  * goes to the URL through the tab's one store (`useVizState`, `viz-url.ts`),
- * so the page's Server Component recomputes and hands new props back. It
- * never sees a point and never re-derives a figure.
+ * which folds the court again and hands new props back. It never sees a
+ * point and never re-derives a figure.
  *
  * Read-only by decision (2026-11-08): no Points column, no band editor, no
  * draft — the shell draws court, legend filter, Filters and Statistics. The

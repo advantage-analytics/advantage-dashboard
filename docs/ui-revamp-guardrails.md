@@ -1045,7 +1045,7 @@ to put a testable seam.
 > "out of hours" on the file step instead), and the trim step's Continue — and
 > the re-check in `handleCreateMatch` — open the Add video hours dialog rather
 > than setting `error`, with the same `billableSeconds()` figure. Checkout is
-> Stripe Embedded Checkout inside the dialog, never a redirect: the picked
+> Stripe's own fields inside the dialog, never a redirect: the picked
 > `File` and the trim survive it. Teams and the admin console are unchanged.
 > Unchanged: what is sent to the vendor, the five vendor fields, the trim
 > invariants, and `reserveQuota()` as the only authority.
@@ -1359,12 +1359,12 @@ column gives (`scoutedSeat`: `scouted_player1_id` is seat one,
 `scouted_player2_id` seat two) and the opponent drawer's film rows from the
 seat the loader recorded (`TeamOpponent.scoutingSeats`), so never derive a
 seat from a name. The court-end question (#1 above)
-therefore names the two typed names, never "you" or a roster player; its meaning
+therefore names seat one's typed name, never "you" or a roster player; its meaning
 is unchanged, so keep it camera-relative at the first frame. The trim step asks
-it (`court-end-question.ts`, `TrimStepContent.tsx`): each answer labels both
-ends with the typed names, or "Player 1" / "Player 2" before names exist, with
-a hint that Player 1 is the first player named on the next step. Renaming a
-seat that was named when answered, or changing the subject kind, clears the
+it (`court-end-question.ts`, `TrimStepContent.tsx`): "Jake at the
+start", or "Player 1 at the start" before a name exists, answered Top of frame
+or Bottom of frame, with a hint that Player 1 is the first player named on the
+next step. Renaming a seat that was named when answered, or changing the subject kind, clears the
 answer. A scouting SwingVision import has no trim step, so seat one must be the
 export's player 1. An answer given while unnamed, whose names are then
 typed into the opposite fields, cannot be detected; the details step reads it

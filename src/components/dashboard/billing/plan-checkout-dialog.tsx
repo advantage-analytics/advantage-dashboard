@@ -4,8 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
-import { PendingBar } from "@/components/dashboard/loading/pending";
+import { ArrowRight, Check, X } from "lucide-react";
+import { CheckoutFormPending } from "@/components/dashboard/billing/checkout-form-pending";
+import { CheckoutPanel } from "@/components/dashboard/billing/checkout-panel";
+import {
+  PendingBar,
+  PendingRegion,
+} from "@/components/dashboard/loading/pending";
 import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
 import { StatePill } from "@/components/ui/state-pill";
@@ -15,7 +20,6 @@ import {
   buildCheckoutView,
   initialSelection,
   needsUpgradePreview,
-  planPricing,
   upgradeRequestFor,
   type CheckoutAccount,
   type CheckoutAction,
@@ -24,13 +28,16 @@ import {
   type CheckoutRowView,
   type CheckoutSelection,
   type PreviewState,
+  type ReceiptView,
   type UpgradePreviewView,
 } from "@/lib/billing/checkout-view";
 import {
-  personalPlan,
-  formatUsdCents,
-  type PlanPeriod,
-} from "@/lib/billing/plans";
+  buildPaymentSummary,
+  paidActionName,
+  type CheckoutTotals,
+  type PaidAction,
+} from "@/lib/billing/payment-summary";
+import { personalPlan, type PlanPeriod } from "@/lib/billing/plans";
 import { announceHoursBought } from "@/lib/billing/hours-signal";
 import {
   PORTAL_TAB_BLOCKED,
@@ -39,17 +46,10 @@ import {
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
-/** Stripe's checkout, fetched only once Pay is pressed. */
-const EmbeddedCheckout = dynamic(
-  () => import("@/components/dashboard/credits/embedded-credits-checkout"),
-  {
-    ssr: false,
-    loading: () => (
-      <p role="status" className="py-6 text-[13px] text-[var(--ink-600)]">
-        Opening checkout…
-      </p>
-    ),
-  },
+/** Stripe's fields, fetched only once Continue is pressed. */
+const CheckoutPaymentForm = dynamic(
+  () => import("@/components/dashboard/billing/checkout-payment-form"),
+  { ssr: false, loading: () => <CheckoutFormPending /> },
 );
 
 /** Checkout cannot open without the publishable key. */
@@ -92,10 +92,11 @@ const OFFLINE =
  * (`lib/billing/checkout-view.ts`); this file owns the shell and the money
  * movement, not the copy.
  *
- * A new plan and extra hours pay through Stripe Embedded Checkout IN the
- * dialog (`/api/billing/checkout`, then `/api/billing/confirm`). It never
- * redirects: in the wizard the picked video is an in-memory `File`, and
- * leaving the page would lose it and the trim. An upgrade and the switch to
+ * A new plan and extra hours pay through Stripe's own fields IN the dialog
+ * (`/api/billing/checkout`, then `/api/billing/confirm`), which widens for
+ * that one step: the order on the brand panel, the form beside it, the panel
+ * on top below 960px. It never redirects: in the wizard the picked video is
+ * an in-memory `File`, and leaving the page would lose it and the trim. An upgrade and the switch to
  * yearly have no checkout — `/api/billing/upgrade` charges the card on file
  * and answers directly. A change at renewal (`scene: "change"`) is a mock:
  * its button closes the dialog and calls nothing.
@@ -202,30 +203,19 @@ export function CheckoutProblemLine({
   );
 }
 
-/** What Stripe's embedded form is opened for: a new plan, or extra hours. */
-type PaidAction = Extract<CheckoutAction, { kind: "plan" | "hours" }>;
-
 type Phase =
   | { kind: "choose" }
-  | { kind: "checkout"; action: PaidAction }
+  /** `secret`: the session, asked for by the press that opened this step. */
+  | {
+      kind: "checkout";
+      action: PaidAction;
+      secret: Promise<string>;
+    }
   /** The upgrade is charging the card on file. */
   | { kind: "working" }
-  | { kind: "recording"; what: string }
+  | { kind: "recording"; action: PaidAction }
   /** Paid, but it has not shown up yet. Never offers Pay again. */
   | { kind: "pending" };
-
-function actionKey(action: PaidAction) {
-  return action.kind === "plan"
-    ? `plan:${action.plan}:${action.period}`
-    : `hours:${action.hours}`;
-}
-
-/** "Player, monthly" / "2 extra hours" — what is being paid for. */
-function actionName(action: PaidAction) {
-  return action.kind === "plan"
-    ? `${personalPlan(action.plan).name}, ${action.period}`
-    : `${action.hours} extra ${action.hours === 1 ? "hour" : "hours"}`;
-}
 
 function PlanCheckoutContent({
   mode,
@@ -271,6 +261,11 @@ function PlanCheckoutContent({
   const [discounted, setDiscounted] = useState<boolean | null>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const sessionIdRef = useRef<string | null>(null);
+  /** The latest checkout asked for: an earlier one's answer is dropped. */
+  const requestRef = useRef(0);
+  /** Stripe's figures for the open checkout. */
+  const [totals, setTotals] = useState<CheckoutTotals | null>(null);
+  const [paying, setPaying] = useState(false);
 
   const preview = previewOverride ?? fetched;
   // The switch to yearly names its period; the plan upgrade sends nothing.
@@ -322,28 +317,28 @@ function PlanCheckoutContent({
     [mode, account, selection, preview, sendsAfterPay, onShortenTrim],
   );
 
-  const checkoutAction = phase.kind === "checkout" ? phase.action : null;
-
-  const fetchClientSecret = useCallback(async () => {
-    if (!checkoutAction) throw new Error("No checkout to open");
-    const request =
-      checkoutAction.kind === "plan"
-        ? {
-            kind: "plan",
-            plan: checkoutAction.plan,
-            period: checkoutAction.period,
-          }
-        : { kind: "hours", hours: checkoutAction.hours };
-    const answer = await postJson("/api/billing/checkout", request).catch(
-      () => null,
-    );
+  /**
+   * Ask for a session. Called from a press, never from an effect or an
+   * initializer, so one press opens exactly one session.
+   */
+  const openSession = async (action: PaidAction): Promise<string> => {
+    const request = ++requestRef.current;
+    const answer = await postJson(
+      "/api/billing/checkout",
+      action.kind === "plan"
+        ? { kind: "plan", plan: action.plan, period: action.period }
+        : { kind: "hours", hours: action.hours },
+    ).catch(() => null);
     const body = answer?.body as {
       clientSecret?: string;
       sessionId?: string;
       firstMonthDiscount?: boolean;
       error?: string;
     } | null;
-    if (!answer?.ok || !body?.clientSecret || !body.sessionId) {
+    const clientSecret = answer?.ok ? body?.clientSecret : undefined;
+    const sessionId = body?.sessionId;
+    if (request !== requestRef.current) throw new Error("superseded");
+    if (!clientSecret || !sessionId) {
       const message = answer
         ? (body?.error ?? "Checkout couldn't open. Try again in a moment.")
         : OFFLINE;
@@ -351,14 +346,28 @@ function PlanCheckoutContent({
       setPhase({ kind: "choose" });
       throw new Error(message);
     }
-    sessionIdRef.current = body.sessionId;
-    setDiscounted(body.firstMonthDiscount === true);
-    return body.clientSecret;
-  }, [checkoutAction]);
+    sessionIdRef.current = sessionId;
+    setDiscounted(body?.firstMonthDiscount === true);
+    return clientSecret;
+  };
+
+  /** Back to the rows: whatever the open checkout answers no longer counts. */
+  const leaveCheckout = useCallback((message: string | null) => {
+    requestRef.current += 1;
+    setPaying(false);
+    setProblem(message);
+    setPhase({ kind: "choose" });
+  }, []);
+  const onFormFailed = useCallback(
+    () => leaveCheckout("Checkout couldn't open. Try again in a moment."),
+    [leaveCheckout],
+  );
+
+  const checkoutAction = phase.kind === "checkout" ? phase.action : null;
 
   const onComplete = useCallback(async () => {
-    const what = checkoutAction ? actionName(checkoutAction) : "your purchase";
-    setPhase({ kind: "recording", what });
+    if (!checkoutAction) return;
+    setPhase({ kind: "recording", action: checkoutAction });
     const sessionId = sessionIdRef.current;
     // Up to a few tries: the payment can settle a moment after Checkout says
     // it is complete, and the webhook may also land first (a no-op here).
@@ -490,7 +499,11 @@ function PlanCheckoutContent({
       return;
     }
     setDiscounted(null);
-    setPhase({ kind: "checkout", action });
+    setTotals(null);
+    const secret = openSession(action);
+    // Handled where it is asked for; the form only ever sees it resolve.
+    secret.catch(() => {});
+    setPhase({ kind: "checkout", action, secret });
   };
 
   const busy =
@@ -499,15 +512,35 @@ function PlanCheckoutContent({
     phase.kind === "recording";
   const primaryDisabled =
     view.action === null ||
-    // Only Stripe's embedded form needs the publishable key.
+    // Only Stripe's form needs the publishable key.
     ((view.action.kind === "plan" || view.action.kind === "hours") &&
       !CHECKOUT_CONFIGURED);
+
+  // A plan change, whose one press pays. By the scene, not the receipt: a
+  // change that cannot be priced keeps its shape.
+  const planChange = view.scene === "upgrade" || view.scene === "pay-yearly";
+
+  // The payment step keeps its wide shape until the purchase is recorded.
+  const payAction =
+    phase.kind === "checkout" || phase.kind === "recording"
+      ? phase.action
+      : null;
+  const summary = payAction
+    ? buildPaymentSummary({
+        action: payAction,
+        firstMonth: discounted ?? account.firstMonthEligible,
+        totals,
+        sendsAfterPay,
+        keepsVideo: mode.kind === "paywall",
+      })
+    : null;
 
   return (
     <DialogPrimitive.Content
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        primaryRef.current?.focus();
+        // Not scrolled to: a tall dialog on a short screen opens at its title.
+        primaryRef.current?.focus({ preventScroll: true });
       }}
       // z-[51]: Radix portals the content and the overlay separately, and
       // the content can land first in the DOM — at an equal z-index the
@@ -519,208 +552,247 @@ function PlanCheckoutContent({
       onEscapeKeyDown={(event) => {
         if (busy) event.preventDefault();
       }}
-      className="fixed top-10 left-1/2 z-[51] max-h-[calc(100dvh-80px)] -translate-x-1/2 overflow-y-auto bg-[var(--surface-card)] outline-none data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0"
-      style={{
-        width: "540px",
-        maxWidth: "calc(100vw - 32px)",
-        borderRadius: "var(--radius-card)",
-        boxShadow: "var(--shadow-floating)",
-      }}
+      className={cn(
+        "fixed left-1/2 z-[51] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-[var(--radius-card)] bg-[var(--surface-card)] outline-none data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0",
+        // The panel is a column of its own from 960px. Below that it is the
+        // top band and the whole dialog scrolls, Pay staying at the foot. Its
+        // height is the form's with every address field open from the start:
+        // Stripe's address suggestions drop below their field, and a form at
+        // its closed height would clip them.
+        summary
+          ? "top-[clamp(16px,6dvh,72px)] grid max-h-[calc(100dvh-clamp(16px,6dvh,72px)-24px)] w-[680px] grid-cols-[minmax(0,1fr)] overflow-y-auto min-[60rem]:min-h-[min(720px,calc(100dvh-clamp(16px,6dvh,72px)-24px))] min-[60rem]:w-[min(1120px,calc(100vw-64px))] min-[60rem]:grid-cols-[clamp(290px,33vw,400px)_minmax(0,1fr)] min-[60rem]:grid-rows-[minmax(0,1fr)] min-[60rem]:overflow-hidden"
+          : planChange
+            ? // A receipt makes it tall: less air around it, more inside.
+              "top-6 max-h-[calc(100dvh-48px)] w-[540px] overflow-y-auto"
+            : "top-10 max-h-[calc(100dvh-80px)] w-[540px] overflow-y-auto",
+      )}
+      style={{ boxShadow: "var(--shadow-floating)" }}
     >
-      <Band
-        band={view.band}
-        // Not while money is moving: the purchase is being made or recorded.
-        closeHidden={phase.kind === "working" || phase.kind === "recording"}
-      />
-
-      {phase.kind === "choose" ? (
-        <div className="flex flex-col gap-5 px-7 pt-6 pb-7">
-          {view.periodPills && (
-            <ChoicePills
-              label="Billing"
-              value={selection.period}
-              onChange={(period) =>
-                setSelection((current) => ({ ...current, period }))
-              }
-              options={[
-                { value: "monthly", label: "Monthly" },
-                { value: "yearly", label: "Yearly · 1 month free" },
-              ]}
-            />
-          )}
-          {view.scene === "hours" && (
-            <ChoicePills
-              label="Hours"
-              value={String(selection.hours)}
-              onChange={(hours) =>
-                setSelection((current) => ({
-                  ...current,
-                  hours: Number(hours),
-                }))
-              }
-              options={HOUR_PICKS.map((hours) => ({
-                value: String(hours),
-                label: `${hours}h`,
-              }))}
-            />
-          )}
-
-          <div
-            role={view.scene === "hours" ? undefined : "radiogroup"}
-            aria-label={view.scene === "hours" ? undefined : view.radioLabel}
-            className="flex flex-col gap-2"
-          >
-            {view.rows.map((row) => (
-              <CheckoutRow
-                key={row.id}
-                row={row}
-                radio={view.scene !== "hours"}
-                onChoose={() => {
-                  if (row.id === "current") return;
-                  const choice = row.id;
-                  setProblem(null);
-                  setSelection((current) => ({ ...current, choice }));
-                }}
+      {summary && payAction ? (
+        <>
+          <CheckoutPanel
+            summary={summary}
+            onBack={
+              phase.kind === "checkout" && !paying
+                ? () => leaveCheckout(null)
+                : undefined
+            }
+          />
+          <div className="flex min-h-0 min-w-0 flex-col min-[60rem]:pt-11">
+            {phase.kind === "checkout" ? (
+              <CheckoutPaymentForm
+                clientSecret={phase.secret}
+                pay={summary.pay}
+                terms={summary.terms}
+                onTotals={setTotals}
+                onPaying={setPaying}
+                onPaid={onComplete}
+                onFailed={onFormFailed}
               />
-            ))}
-          </div>
-
-          {(problem ?? view.problem) ? (
-            <CheckoutProblemLine
-              message={problem ?? view.problem ?? ""}
-              portalUrl={problem === PORTAL_TAB_BLOCKED ? portalUrl : null}
-            />
-          ) : (
-            view.aside && (
-              <ConfirmAside>
-                {view.aside}
-                {view.portalLink && (
-                  <>
-                    {" "}
-                    <button
-                      type="button"
-                      onClick={() => void openCardPortal()}
-                      className="cursor-pointer text-[var(--blue)] hover:text-[var(--blue-hover)]"
-                    >
-                      Update card ↗
-                    </button>
-                  </>
-                )}
-                {view.sampleLink && (
-                  <>
-                    {" "}
-                    <a
-                      href="/dashboard/matches/sample"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
-                    >
-                      See a sample report
-                    </a>
-                    .
-                  </>
-                )}
-              </ConfirmAside>
-            )
-          )}
-
-          <div className="flex items-center gap-2.5">
-            {view.secondary === "Shorten the trim instead" && onShortenTrim ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenChange(false);
-                  onShortenTrim();
-                }}
-                className="cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
-              >
-                Shorten the trim instead
-              </button>
             ) : (
-              <DialogPrimitive.Close className="cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]">
-                Not now
-              </DialogPrimitive.Close>
-            )}
-            <span className="flex-1" />
-            <button
-              ref={primaryRef}
-              type="button"
-              disabled={primaryDisabled}
-              onClick={onPrimary}
-              className={advButton("primary", "md")}
-            >
-              {view.primary}
-              <ArrowRight className="size-3.5" strokeWidth={1.5} aria-hidden />
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4 px-7 pt-5 pb-7">
-          {phase.kind === "checkout" ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setPhase({ kind: "choose" })}
-                className="inline-flex cursor-pointer items-center gap-1.5 self-start text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
-              >
-                <ArrowLeft className="size-3.5" strokeWidth={1.5} aria-hidden />
-                {actionName(phase.action)}
-                {/* The amount once the server has said whether the discount
-                    applies; Stripe's own form shows the same total. */}
-                {phase.action.kind === "hours"
-                  ? ` · ${formatUsdCents(phase.action.amountCents)}`
-                  : discounted === null
-                    ? ""
-                    : ` · ${formatUsdCents(
-                        planPricing(
-                          phase.action.plan,
-                          phase.action.period,
-                          discounted,
-                        ).dueCents,
-                      )}`}{" "}
-                — change
-              </button>
-              {/* Stripe's own frame. The key forces a new session when the choice changes. */}
-              <EmbeddedCheckout
-                key={actionKey(phase.action)}
-                fetchClientSecret={fetchClientSecret}
-                onComplete={onComplete}
-              />
-              <ConfirmAside>
-                {phase.action.kind === "hours"
-                  ? "All sales final, except where required by law."
-                  : "Cancel any time in Settings › Plan."}
-                {mode.kind === "paywall"
-                  ? " Your trim and video stay put while you pay."
-                  : ""}
-              </ConfirmAside>
-            </>
-          ) : phase.kind === "working" ? (
-            <p role="status" className="py-6 text-[13px] text-[var(--ink-600)]">
-              {view.working ??
-                `Moving you up to ${personalPlan("player-pro").name}…`}
-            </p>
-          ) : phase.kind === "recording" ? (
-            <p role="status" className="py-6 text-[13px] text-[var(--ink-600)]">
-              Adding {phase.what} to your account…
-            </p>
-          ) : (
-            <>
               <p
                 role="status"
-                className="pt-2 text-[13px] leading-[1.6] text-[var(--ink-700)]"
+                className="px-6 py-10 text-[13px] text-[var(--ink-600)] sm:px-8 min-[75rem]:px-12"
               >
-                Your payment went through. It will show on your account within a
-                minute, and a receipt is on its way to your email.
+                Adding {paidActionName(payAction)} to your account…
               </p>
-              <div className="flex justify-end">
-                <DialogPrimitive.Close className={advButton("outline", "md")}>
-                  Close
-                </DialogPrimitive.Close>
-              </div>
-            </>
+            )}
+          </div>
+          {phase.kind === "checkout" && (
+            <DialogPrimitive.Close
+              aria-label="Close"
+              hidden={paying}
+              className="absolute top-4 right-4 z-10 flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors outline-none hover:bg-white/15 hover:text-white focus-visible:shadow-[var(--focus-ring)] min-[60rem]:text-[var(--ink-500)] min-[60rem]:hover:bg-[var(--surface-subtle)] min-[60rem]:hover:text-[var(--ink-900)] touch:hit-area"
+            >
+              <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </DialogPrimitive.Close>
           )}
-        </div>
+        </>
+      ) : (
+        <>
+          <Band
+            band={view.band}
+            // Not while money is moving: the purchase is being made or recorded.
+            closeHidden={phase.kind === "working"}
+            compact={planChange}
+          />
+
+          {phase.kind === "choose" ? (
+            <div className="flex flex-col gap-5 px-7 pt-6 pb-7">
+              {view.periodPills && (
+                <ChoicePills
+                  label="Billing"
+                  value={selection.period}
+                  onChange={(period) =>
+                    setSelection((current) => ({ ...current, period }))
+                  }
+                  options={[
+                    { value: "monthly", label: "Monthly" },
+                    { value: "yearly", label: "Yearly · 1 month free" },
+                  ]}
+                />
+              )}
+              {view.scene === "hours" && (
+                <ChoicePills
+                  label="Hours"
+                  value={String(selection.hours)}
+                  onChange={(hours) =>
+                    setSelection((current) => ({
+                      ...current,
+                      hours: Number(hours),
+                    }))
+                  }
+                  options={HOUR_PICKS.map((hours) => ({
+                    value: String(hours),
+                    label: `${hours}h`,
+                  }))}
+                />
+              )}
+
+              <div
+                role={view.scene === "hours" ? undefined : "radiogroup"}
+                aria-label={
+                  view.scene === "hours" ? undefined : view.radioLabel
+                }
+                className="flex flex-col gap-2"
+              >
+                {view.rows.map((row) => (
+                  <CheckoutRow
+                    key={row.id}
+                    row={row}
+                    radio={view.scene !== "hours"}
+                    onChoose={() => {
+                      if (row.id === "current") return;
+                      const choice = row.id;
+                      setProblem(null);
+                      setSelection((current) => ({ ...current, choice }));
+                    }}
+                  />
+                ))}
+              </div>
+
+              {view.receipt && <Receipt receipt={view.receipt} />}
+
+              {(problem ?? view.problem) ? (
+                <CheckoutProblemLine
+                  message={problem ?? view.problem ?? ""}
+                  portalUrl={problem === PORTAL_TAB_BLOCKED ? portalUrl : null}
+                />
+              ) : view.receipt === "pending" ? (
+                <span aria-hidden className="flex h-[19px] items-center">
+                  <PendingBar className="h-2.5 w-4/5" />
+                </span>
+              ) : (
+                view.aside && (
+                  <ConfirmAside>
+                    {view.aside}
+                    {view.portalLink && (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          onClick={() => void openCardPortal()}
+                          className="cursor-pointer text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                        >
+                          Update card ↗
+                        </button>
+                      </>
+                    )}
+                    {view.sampleLink && (
+                      <>
+                        {" "}
+                        <a
+                          href="/dashboard/matches/sample"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                        >
+                          See a sample report
+                        </a>
+                        .
+                      </>
+                    )}
+                  </ConfirmAside>
+                )
+              )}
+
+              <div
+                className={cn(
+                  "flex items-center gap-2.5",
+                  // Pay stays in view when a short screen scrolls the receipt.
+                  planChange &&
+                    "sticky bottom-0 -mx-7 -mt-2 -mb-7 bg-[var(--surface-card)] px-7 pt-3 pb-6",
+                )}
+              >
+                {view.secondary === "Shorten the trim instead" &&
+                onShortenTrim ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenChange(false);
+                      onShortenTrim();
+                    }}
+                    className="cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                  >
+                    Shorten the trim instead
+                  </button>
+                ) : (
+                  <DialogPrimitive.Close className="cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]">
+                    Not now
+                  </DialogPrimitive.Close>
+                )}
+                <span className="flex-1" />
+                <button
+                  ref={primaryRef}
+                  type="button"
+                  disabled={primaryDisabled}
+                  onClick={onPrimary}
+                  className={advButton("primary", "md")}
+                >
+                  {view.primary}
+                  {/* No arrow on a plan change: pressing it pays, there is
+                      no next step. */}
+                  {!planChange && (
+                    <ArrowRight
+                      className="size-3.5"
+                      strokeWidth={1.5}
+                      aria-hidden
+                    />
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4 px-7 pt-5 pb-7">
+              {phase.kind === "working" ? (
+                <p
+                  role="status"
+                  className="py-6 text-[13px] text-[var(--ink-600)]"
+                >
+                  {view.working ??
+                    `Upgrading you to ${personalPlan("player-pro").name}…`}
+                </p>
+              ) : (
+                <>
+                  <p
+                    role="status"
+                    className="pt-2 text-[13px] leading-[1.6] text-[var(--ink-700)]"
+                  >
+                    Your payment went through. It will show on your account
+                    within a minute, and a receipt is on its way to your email.
+                  </p>
+                  <div className="flex justify-end">
+                    <DialogPrimitive.Close
+                      className={advButton("outline", "md")}
+                    >
+                      Close
+                    </DialogPrimitive.Close>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </>
       )}
     </DialogPrimitive.Content>
   );
@@ -734,6 +806,7 @@ function PlanCheckoutContent({
 function Band({
   band,
   closeHidden,
+  compact,
 }: {
   band: {
     lead: string;
@@ -744,9 +817,16 @@ function Band({
     offerDetail: string;
   };
   closeHidden: boolean;
+  /** Less air, for the dialogs that carry a receipt. */
+  compact: boolean;
 }) {
   return (
-    <div className="brand-mesh-gradient relative overflow-hidden px-7 pt-6 pb-6 text-white">
+    <div
+      className={cn(
+        "brand-mesh-gradient relative overflow-hidden px-7 text-white",
+        compact ? "pt-5 pb-4" : "pt-6 pb-6",
+      )}
+    >
       <LiveDots />
       <div className="relative flex items-center gap-2.5">
         <Image
@@ -765,7 +845,12 @@ function Band({
           <X className="size-3.5" strokeWidth={1.5} aria-hidden />
         </DialogPrimitive.Close>
       </div>
-      <DialogPrimitive.Title className="relative mt-8 text-[30px] leading-[36px] font-light tracking-[-0.6px] text-balance text-white/80">
+      <DialogPrimitive.Title
+        className={cn(
+          compact ? "mt-5" : "mt-8",
+          "relative text-[30px] leading-[36px] font-light tracking-[-0.6px] text-balance text-white/80",
+        )}
+      >
         {band.lead}{" "}
         <span className="whitespace-nowrap text-white tabular-nums">
           {band.figure}
@@ -775,12 +860,74 @@ function Band({
       <DialogPrimitive.Description className="relative mt-3 max-w-[42ch] text-[13px] leading-[21px] tracking-[0.1px] text-pretty text-white/90">
         {band.body}
       </DialogPrimitive.Description>
-      <div className="relative mt-6 flex items-baseline gap-3 border-t border-white/25 pt-4">
+      <div
+        className={cn(
+          "relative flex items-baseline gap-3 border-t border-white/25",
+          compact ? "mt-4 pt-3" : "mt-6 pt-4",
+        )}
+      >
         <span className="text-[13px] font-medium text-white">{band.offer}</span>
         <span className="flex-1" />
         <span className="text-[12px] text-white/85 tabular-nums">
           {band.offerDetail}
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** What a plan change comes to; bars at the lines' own heights while priced. */
+function Receipt({ receipt }: { receipt: ReceiptView | "pending" }) {
+  if (receipt === "pending") {
+    const line = (detail: boolean) => (
+      <div className="flex justify-between gap-6">
+        <span className="flex flex-col">
+          <span className="flex h-5 items-center">
+            <PendingBar className="h-2.5 w-28" />
+          </span>
+          {detail && (
+            <span className="flex h-[18px] items-center">
+              <PendingBar className="h-2.5 w-40" />
+            </span>
+          )}
+        </span>
+        <span className="flex h-5 items-center">
+          <PendingBar className="h-2.5 w-14" />
+        </span>
+      </div>
+    );
+    return (
+      <PendingRegion
+        label="today's price"
+        innerClassName="flex flex-col gap-2.5 px-0.5"
+      >
+        {line(true)}
+        {line(true)}
+        {line(false)}
+        <div className="border-t border-[var(--border-hairline)] pt-3">
+          {line(false)}
+        </div>
+      </PendingRegion>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2.5 px-0.5 text-[13px] leading-5 text-[var(--ink-900)] tabular-nums">
+      {receipt.lines.map((line) => (
+        <div key={line.label} className="flex justify-between gap-6">
+          <span className="min-w-0">
+            {line.label}
+            {line.detail && (
+              <span className="block text-[12px] leading-[18px] text-[var(--ink-500)]">
+                {line.detail}
+              </span>
+            )}
+          </span>
+          <span className="shrink-0">{line.amount}</span>
+        </div>
+      ))}
+      <div className="flex justify-between gap-6 border-t border-[var(--border-hairline)] pt-3 text-[14px] font-medium">
+        <span>Due today</span>
+        <span>{receipt.due}</span>
       </div>
     </div>
   );

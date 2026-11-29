@@ -1587,7 +1587,7 @@ test.describe("the Visualizations view, rendered", () => {
       /const player =\s*state\.cut === null \? state\.filters\.player : wallPlayer;/,
     );
     // Any side the browser holds counts — the server's, or the other one
-    // once it has streamed in (`otherSideCards`).
+    // once the season's points are here to fold it.
     expect(source).toContain("const ready = cardsBySide[player];");
     expect(source).toMatch(
       /if \(ready && \(shown\.cards !== ready \|\| shown\.side !== player\)\)/,

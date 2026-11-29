@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/data/paged-query";
 import { gameNumbersInSet } from "@/lib/data/game-in-set";
 import { pickServeShot, pickReturnShot } from "@/lib/data/serve-return-shots";
+import { isMissingFunction } from "@/lib/supabase/missing-function";
 import { isLetPointFlags } from "@/lib/data/let-points";
 
 /** One shot inside a point, in rally order — the film room's shot feed. */
@@ -413,6 +414,75 @@ export async function getMatchPointsFromSupabase(
   ]);
   if (!shots) return null;
 
+  return toMatchPoints(points, shots, savedByPointId);
+}
+
+/** Until when `season_points` counts as missing, per server instance: the
+ *  migration is applied by hand, and a database without it costs one failed
+ *  call per this long rather than one per season read. */
+let seasonPointsAbsentUntil = 0;
+const SEASON_POINTS_RETRY_MS = 10 * 60 * 1000;
+
+/**
+ * The points of several matches in one read (`season_points`, a SECURITY
+ * INVOKER function: the caller's own RLS, as the per-match read), without
+ * bookmarks and without replayed lets: what the player profile's season
+ * reads. Each match's answer is what `getMatchPointsFromSupabase` returns for
+ * it, `[]` for one with no points the caller can read.
+ *
+ * Fails closed like it: `"failed"` is no answer about any of them.
+ * `"unavailable"` says this database has no such function (the migration is
+ * applied by hand), and the caller reads match by match.
+ */
+export async function getSeasonPointsFromSupabase(
+  supabase: SupabaseClient,
+  matchIds: readonly string[],
+): Promise<Map<string, MatchPoint[]> | "failed" | "unavailable"> {
+  if (Date.now() < seasonPointsAbsentUntil) return "unavailable";
+  const { data, error } = await supabase.rpc("season_points", {
+    p_match_ids: [...matchIds],
+  });
+  if (error) {
+    if (isMissingFunction(error)) {
+      seasonPointsAbsentUntil = Date.now() + SEASON_POINTS_RETRY_MS;
+      return "unavailable";
+    }
+    console.error("Failed to fetch season points:", error.message);
+    return "failed";
+  }
+  if (!Array.isArray(data)) return "unavailable";
+  const byMatch = new Map<string, MatchPoint[]>(matchIds.map((id) => [id, []]));
+  const noBookmarks = new Map<
+    string,
+    { userId: string; name: string | null }[]
+  >();
+  for (const row of data as {
+    match_id: string;
+    points: DbPoint[];
+    shots: DbShot[];
+  }[]) {
+    byMatch.set(
+      row.match_id,
+      toMatchPoints(
+        row.points.filter((point) => !isLetPointFlags(point.flags)),
+        row.shots,
+        noBookmarks,
+      ),
+    );
+  }
+  return byMatch;
+}
+
+/** One match's rows as its points, shots attached. Shots arrive in rally
+ *  order within each point. */
+function toMatchPoints(
+  points: readonly DbPoint[],
+  shots: readonly DbShot[],
+  savedByPointId: ReadonlyMap<
+    string,
+    { userId: string; name: string | null }[]
+  >,
+): MatchPoint[] {
   // Group shots by point_id
   const shotsByPointId = new Map<string, DbShot[]>();
   for (const shot of shots) {

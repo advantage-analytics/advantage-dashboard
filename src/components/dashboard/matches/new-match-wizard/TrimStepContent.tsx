@@ -141,7 +141,7 @@ export interface TrimStepContentProps {
   subjectFirstName: string | null;
   /**
    * A scouting match's two typed seats, and only for a scouting match. The
-   * court-end question then names both of them at each end and never says
+   * court-end question then asks about seat one by name and never says
    * "You" — neither player is the uploader (`court-end-question.ts`). Absent
    * or null for every other match.
    */
@@ -1174,7 +1174,7 @@ function TrimStepContentImpl({
   }, [aspect, railWidth, filmstrip.frames, duration]);
 
   // Who the court-end question is about, and what each answer says. For a
-  // scouting match that is both typed names and never "You"; its meaning —
+  // scouting match that is seat one's typed name and never "You"; its meaning —
   // `true` is player 1 at the top of the first frame — is the same either way.
   const courtEnd = courtEndQuestion({
     subjectFirstName,

@@ -202,8 +202,8 @@ export function landingMiss(shot: ShotGeometry): string | null {
  * placed, a serve not stored in, and any other stroke. An in serve cannot
  * have come down outside the service box, so such a landing is the wrong
  * bounce: the console says so on the open point (marks-state.ts
- * `serveInLandingOut`); the publish writes the call and the landing as the
- * labeller left them (apply.ts).
+ * `serveInLandingOut`); the publish writes the call, and the landing only when
+ * it was placed by hand (`hasUntouchedMissLanding`, apply.ts).
  *
  * `"net"` is read from which side of the net the CONTACT is on, so a contact
  * stored on the wrong side would make a good landing read as one. Measured
@@ -229,6 +229,25 @@ export function inServeLandingMiss(shot: {
     landing_y: shot.landingY ?? null,
   });
   return landing === "out" || landing === "net" ? landing : null;
+}
+
+/**
+ * An in serve whose landing contradicts it and is still exactly where the seed
+ * put it: the vendor's wrong bounce, which nobody placed. Measured 2026-11-29
+ * over every complete session, 337 of 342 in serves outside the box. False
+ * with no seed to compare: an added stroke's landing was placed by hand.
+ */
+export function hasUntouchedMissLanding(
+  shot: Parameters<typeof inServeLandingMiss>[0] & {
+    seed?: Pick<LabelShotSeedValues, "landing_x" | "landing_y"> | null;
+  },
+): boolean {
+  const { seed, landingX, landingY } = shot;
+  if (!seed || inServeLandingMiss(shot) === null) return false;
+  // Within float round-trip: the row is a double, the seed is JSON.
+  const same = (a: number | null, b: number | null | undefined) =>
+    a != null && b != null && Math.abs(a - b) < 1e-6;
+  return same(seed.landing_x, landingX) && same(seed.landing_y, landingY);
 }
 
 /**

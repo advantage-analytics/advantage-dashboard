@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import type { PlanBilling } from "@/lib/billing/plan-fields";
 import {
   buildPlanPage,
+  endingNote,
+  hoursResetDay,
   type PlanPageInput,
 } from "@/lib/billing/plan-page-view";
 import { planHoursSeconds } from "@/lib/billing/plans";
@@ -179,6 +181,7 @@ test.describe("Plan rows", () => {
       ["yearly", "Pay yearly", "Switch to yearly"],
       ["extra", "Extra hours", "Buy hours"],
       ["billing", "Billing", "Manage billing ↗"],
+      ["cancel", "Cancel plan", "Cancel plan"],
     ]);
     const [plan, , extra, billing] = buildPlanPage(PLAYER).rows;
     expect(plan.pill).toBe("Monthly");
@@ -198,13 +201,7 @@ test.describe("Plan rows", () => {
     // The same line, by what Stripe says of the period's end.
     const said = (over: Partial<PlanPageInput>) => {
       const view = buildPlanPage({ ...PLAYER, ...over }).rows;
-      expect(view.map((row) => row.id)).toEqual([
-        "plan",
-        "yearly",
-        "extra",
-        "billing",
-      ]);
-      return view.at(-1)?.description;
+      return view.find((row) => row.id === "billing")?.description;
     };
     expect(said({ renewal: { kind: "renews" } })).toBe("Renews Feb 14 at $150");
     expect(said({ renewal: { kind: "ends", on: null } })).toBe("Ends Feb 14");
@@ -232,6 +229,7 @@ test.describe("Plan rows", () => {
       ["plan", "Player Pro", undefined],
       ["extra", "Extra hours", "Buy hours"],
       ["billing", "Billing", "Manage billing ↗"],
+      ["cancel", "Cancel plan", "Cancel plan"],
     ]);
     const [plan, , billing] = buildPlanPage(input).rows;
     expect(plan.pill).toBe("Yearly");
@@ -279,6 +277,7 @@ test.describe("Plan rows", () => {
       ["yearly", "Pay yearly", "Switch to yearly"],
       ["extra", "Extra hours", "Buy hours"],
       ["billing", "Billing", "Manage billing ↗"],
+      ["cancel", "Cancel plan", "Cancel plan"],
     ]);
     expect(buildPlanPage(pro).rows[1].description).toBe(
       "$3,300 a year. One month free.",
@@ -343,6 +342,114 @@ test.describe("Plan rows", () => {
     ).toEqual(["plan", "Free", "Choose a plan"]);
   });
 
+  test("Cancel plan: the last row, and what its question says", () => {
+    const cancel = buildPlanPage(PLAYER).rows.at(-1);
+    expect(cancel).toEqual({
+      id: "cancel",
+      label: "Cancel plan",
+      description: "You keep Player until Feb 14.",
+      action: {
+        kind: "cancel",
+        label: "Cancel plan",
+        copy: {
+          title: "Cancel Player?",
+          contract: "Player ends Feb 14 and you won't be charged again.",
+          keep: "Keep Player",
+          until: {
+            lead: "Until then nothing changes, and you keep ",
+            hours: "3h 12m",
+            rest: " of video hours.",
+          },
+          after: "SwingVision uploads and 20 Ask questions a month.",
+        },
+      },
+    });
+    const until = (over: Partial<PlanPageInput>) => {
+      const action = buildPlanPage({ ...PLAYER, ...over }).rows.at(-1)?.action;
+      return action?.kind === "cancel" ? action.copy.until : null;
+    };
+    const plain = {
+      lead: "Until then nothing changes.",
+      hours: null,
+      rest: "",
+    };
+    // Nothing left, hours that are not the plan's, or a year of months.
+    expect(until({ planLeftSeconds: 0 })).toEqual(plain);
+    expect(until({ allowanceKind: "override" })).toEqual(plain);
+    expect(until({ billing: { ...ACTIVE, period: "yearly" } })).toEqual(plain);
+    // Stripe did not answer, or the day is not on record: still offered.
+    expect(
+      buildPlanPage({ ...PLAYER, renewal: { kind: "unknown" } }).rows.at(-1)
+        ?.id,
+    ).toBe("cancel");
+    expect(
+      buildPlanPage({
+        ...PLAYER,
+        billing: { ...ACTIVE, periodEnd: null },
+      }).rows.at(-1),
+    ).toMatchObject({
+      id: "cancel",
+      description: "You keep Player for the time you've paid for.",
+    });
+    // Nobody without a plan has one to cancel.
+    expect(rows(FREE).map(([id]) => id)).not.toContain("cancel");
+    // The page itself is never blocked by unlimited hours.
+    expect(
+      rows({ ...PLAYER, capSeconds: UNLIMITED_CAP_SECONDS }).at(-1)?.[0],
+    ).toBe("cancel");
+  });
+
+  test("a canceled plan: the day it ends, Keep, and no Cancel, upgrade or yearly", () => {
+    const ending: PlanPageInput = {
+      ...PLAYER,
+      renewal: { kind: "ends", on: "2027-02-14T08:00:00Z" },
+    };
+    expect(rows(ending)).toEqual([
+      ["plan", "Player", "Keep Player"],
+      ["extra", "Extra hours", "Buy hours"],
+      ["billing", "Billing", "Manage billing ↗"],
+    ]);
+    const { rows: view, hours } = buildPlanPage(ending);
+    expect(view[0]).toMatchObject({
+      pill: "Ends Feb 14",
+      description: "Then you move to Free. Your matches and extra hours stay.",
+      action: { kind: "keep", label: "Keep Player" },
+    });
+    // No reset is promised on the day the plan ends.
+    expect(hours.line).toBe(
+      "3h 12m of Player this month + 1h extra · Ends Feb 14",
+    );
+    // A yearly plan's months still reset until its year is up.
+    expect(
+      buildPlanPage({
+        ...ending,
+        billing: { ...ACTIVE, period: "yearly" },
+        renewal: { kind: "ends", on: "2028-01-14T08:00:00Z" },
+      }).hours.line,
+    ).toBe("3h 12m of Player this month + 1h extra · Resets Feb 14");
+    // Until its last one, whose reset day is the day it ends.
+    expect(
+      buildPlanPage({
+        ...ending,
+        billing: { ...ACTIVE, period: "yearly" },
+        renewal: { kind: "ends", on: "2028-01-14T08:00:00Z" },
+        resetsOn: "Jan 14",
+      }).hours.line,
+    ).toBe("3h 12m of Player this month + 1h extra · Ends Jan 14");
+
+    // Nor in the dialog the page opens.
+    expect(hoursResetDay(ending)).toBeNull();
+    expect(hoursResetDay(PLAYER)).toBe("Feb 14");
+    expect(hoursResetDay({ ...PLAYER, resetsOn: null })).toBeNull();
+
+    expect(endingNote(ending)).toEqual({
+      lead: "Player ends Feb 14.",
+      rest: "You won't be charged again.",
+    });
+    expect(endingNote(PLAYER)).toBeNull();
+    expect(endingNote({ ...FREE, renewal: ending.renewal })).toBeNull();
+  });
+
   test("the real page offers no downgrade and nothing at renewal", () => {
     for (const input of [FREE, PLAYER]) {
       const view = buildPlanPage(input);
@@ -352,11 +459,13 @@ test.describe("Plan rows", () => {
         row.action?.label ?? "",
       ]);
       expect(labels.join(" ")).not.toMatch(
-        /downgrade|change plan|move down|moves to|keep player/i,
+        /downgrade|change plan|move down|moves to/i,
       );
-      // Nothing but the two real kinds of action: a dialog, or the portal.
+      // Nothing but the real kinds of action: a dialog, the portal, or cancel.
       for (const row of view.rows) {
-        expect(["dialog", "portal", undefined]).toContain(row.action?.kind);
+        expect(["dialog", "portal", "cancel", undefined]).toContain(
+          row.action?.kind,
+        );
         if (row.action?.kind === "dialog") {
           expect(row.action.mode.kind).not.toBe("change");
         }

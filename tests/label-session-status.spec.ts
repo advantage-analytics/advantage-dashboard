@@ -782,6 +782,55 @@ test.describe("completeWarnings", () => {
     ]);
   });
 
+  test("a serve in whose landing nobody placed is outside the box is named, checked or not", () => {
+    const session = labelSessionFixture();
+    const serve = (pointId: string) => {
+      const shot = labelShot(`s-${pointId}`, pointId, {
+        eventId: 7,
+        hitter: "p1",
+        stroke: "first_serve",
+        result: "in",
+        contactX: 1,
+        contactY: 0,
+        landingX: -1,
+        landingY: 23,
+        videoTime: 10,
+      });
+      return {
+        ...shot,
+        seed: {
+          hitter: shot.hitter,
+          stroke: shot.stroke,
+          result: shot.result,
+          spin: shot.spin,
+          contact_x: 1,
+          contact_y: 0,
+          landing_x: -1,
+          landing_y: 23,
+          video_time: 10,
+        },
+      };
+    };
+    const at = (id: string, index: number, dismissed: string[] = []) =>
+      labelPoint(id, index, {
+        checkedAt: "2026-11-29T00:00:00.000Z",
+        dismissed,
+        shots: [serve(id)],
+      });
+    const lines = (points: LabelSession["points"]) =>
+      warningsOf(
+        { ...session, points: [...session.points, ...points] },
+        EMPTY_MARKS,
+      ).filter((w) => w.includes("outside the box"));
+    expect(lines([at("x", 9)])).toEqual([
+      "1 serve in with its landing outside the box, published without it",
+    ]);
+    expect(lines([at("x", 9), at("y", 10)])).toEqual([
+      "2 serves in with their landing outside the box, published without it",
+    ]);
+    expect(lines([at("x", 9, ["serve_landing:s-x"])])).toEqual([]);
+  });
+
   test("a stored ending that cannot be true of its winner is named, dismissed hint or not", () => {
     const session = labelSessionFixture();
     const lines = (fields: Partial<LabelSession["points"][number]>) =>

@@ -451,33 +451,62 @@ test.describe("buildAppliedRows", () => {
     });
   });
 
-  test("an in serve whose landing is outside the box is written in, its landing and zone kept", () => {
+  test("an in serve landing outside the box is written in, its landing only when placed by hand", () => {
     // Hit from behind the baseline on +x; the far service box ends 6.4 m
-    // past the net, so y 23 is long. The call is the labeller's and the
-    // landing is what they placed: both go out as labelled.
-    const placed = (landingY: number) =>
+    // past the net, so y 23 is long and +x is the wrong box.
+    type Place = { x: number; y: number };
+    const served = (at: Place, seeded: Place | null) =>
       build([
         pt(0, "p1", "ace", (p) => [
           shot(p, "p1", "first_serve", "in", {
             contactX: 1,
             contactY: 0,
-            landingX: -1,
-            landingY,
+            landingX: at.x,
+            landingY: at.y,
+            seed: (seeded && {
+              landing_x: seeded.x,
+              landing_y: seeded.y,
+            }) as LabelShot["seed"],
           }),
         ]),
       ]).points[0].shots[0];
-    const long = placed(23);
-    expect(long).toMatchObject({
-      result: "In",
-      landing_x: -1,
-      landing_y: 23,
-      contact_x: 1,
-    });
-    expect(long.zone).not.toBeNull();
-    // The same serve with its bounce in the box keeps both.
-    const inBox = placed(16);
-    expect(inBox.landing_y).toBe(16);
-    expect(inBox.zone).not.toBeNull();
+    const long = { x: -1, y: 23 };
+    const none = { result: "In", landing_x: null, landing_y: null, zone: null };
+    // Still where the seed put it: long, wrong box, and short of the net.
+    for (const at of [long, { x: 1, y: 16 }, { x: -1, y: 8 }]) {
+      expect(served(at, at)).toMatchObject({ ...none, contact_x: 1 });
+    }
+    // A float that came back from JSON a hair off is still untouched.
+    expect(served(long, { x: -1 + 1e-9, y: 23 })).toMatchObject(none);
+    // Moved by the labeller on either axis, or on an added stroke: theirs.
+    for (const seeded of [{ x: -2, y: 23 }, { x: -1, y: 22 }, null]) {
+      const kept = served(long, seeded);
+      expect(kept).toMatchObject({
+        result: "In",
+        landing_x: -1,
+        landing_y: 23,
+      });
+      expect(kept.zone).not.toBeNull();
+    }
+    // In the box, untouched or not, it goes out with its zone.
+    const inBox = { x: -1, y: 16 };
+    const kept = served(inBox, inBox);
+    expect(kept.landing_y).toBe(16);
+    expect(kept.zone).not.toBeNull();
+  });
+
+  test("a serve called in but hit again keeps its untouched landing: it goes out as a fault", () => {
+    const at = { landingX: -1, landingY: 23, contactX: 1, contactY: 0 };
+    const [first] = build([
+      pt(0, "p1", "ace", (p) => [
+        shot(p, "p1", "first_serve", "in", {
+          ...at,
+          seed: { landing_x: -1, landing_y: 23 } as LabelShot["seed"],
+        }),
+        shot(p, "p1", "second_serve", "in"),
+      ]),
+    ]).points[0].shots;
+    expect(first).toMatchObject({ result: null, landing_x: -1, landing_y: 23 });
   });
 
   test("an empty result the next stroke played is written In", () => {
