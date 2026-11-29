@@ -13,8 +13,10 @@
  * - A played match asks about its one subject: "Marcus at the start" /
  *   "You at the start", answered Top of frame or Bottom of frame.
  * - A scouting match has no "you" and no roster player (guardrails §4,
- *   "Scouting uploads"): both seats are typed names. So each answer names
- *   BOTH ends — "Jake top, Alejandro bottom" — and never says "You".
+ *   "Scouting uploads"): both seats are typed names. So it asks the same
+ *   question about seat one, by name — "Jake at the start" — and never says
+ *   "You". Seat two is at the other end. Names stay out of the answers: both
+ *   on one card ("Jake top, Alejandro bottom") ran past its edge.
  *
  * No JSX, no client: `tests/upload-scouting-details.spec.ts` drives every
  * branch.
@@ -34,8 +36,8 @@ export interface ScoutingSeatNames {
 export const SCOUTING_SEAT_FALLBACK = ["Player 1", "Player 2"] as const;
 
 export interface CourtEndQuestion {
-  /** A name leading the caption (`FieldCaption`'s `subject`), when it has one. */
-  subject?: string;
+  /** The name leading the caption (`FieldCaption`'s `subject`). */
+  subject: string;
   label: string;
   /** `value` is what `initialTopPlayerIsPlayer1` becomes. */
   options: readonly [
@@ -48,10 +50,9 @@ export interface CourtEndQuestion {
  * How the two seats are named on the question, in seat order.
  *
  * First names, as the question is spoken everywhere else — unless they are
- * the same word, where two "Jake"s would make both answers read alike and
- * the full names are the only thing that tells the ends apart. A seat with no
- * name yet (the trim step comes before the names are typed) is "Player 1" or
- * "Player 2": the seat it will be typed into.
+ * the same word, where "Jake" alone would not say which of the two is meant.
+ * A seat with no name yet (the trim step comes before the names are typed) is
+ * "Player 1" or "Player 2": the seat it will be typed into.
  */
 export function scoutingSeatLabels(
   names: ScoutingSeatNames,
@@ -76,9 +77,8 @@ export function scoutingSeatUnnamed(names: ScoutingSeatNames): boolean {
 /**
  * The question as the trim step draws it.
  *
- * `true` is always "player 1 is at the top of the frame" — for scouting that
- * is seat one, so the `true` answer puts seat one's name at the top and seat
- * two's at the bottom, and the `false` answer the reverse.
+ * `true` is always "player 1 is at the top of the frame". The subject is
+ * always player 1 — for scouting, seat one — so the answers never change.
  */
 export function courtEndQuestion(input: {
   /** "Marcus" for a roster player's match; null for the uploader's own. */
@@ -86,22 +86,15 @@ export function courtEndQuestion(input: {
   /** Set for a scouting match only. */
   scouting?: ScoutingSeatNames | null;
 }): CourtEndQuestion {
-  if (!input.scouting) {
-    return {
-      subject: input.subjectFirstName ?? "You",
-      label: "at the start",
-      options: [
-        { value: true, label: "Top of frame" },
-        { value: false, label: "Bottom of frame" },
-      ],
-    };
-  }
-  const [one, two] = scoutingSeatLabels(input.scouting);
+  const subject = input.scouting
+    ? scoutingSeatLabels(input.scouting)[0]
+    : (input.subjectFirstName ?? "You");
   return {
-    label: "Ends at the start",
+    subject,
+    label: "at the start",
     options: [
-      { value: true, label: `${one} top, ${two} bottom` },
-      { value: false, label: `${two} top, ${one} bottom` },
+      { value: true, label: "Top of frame" },
+      { value: false, label: "Bottom of frame" },
     ],
   };
 }
