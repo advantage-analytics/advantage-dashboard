@@ -9,6 +9,7 @@ import { AttachmentWizardRoute } from "@/components/dashboard/matches/match-vide
 import type { AttachmentFlowDeps } from "@/components/dashboard/matches/match-video-attachment/use-attachment-flow";
 import type { SourcePoint, SourceShot } from "@/lib/match-video/alignment";
 import { defaultAttachmentTrimWindow } from "@/lib/match-video/trim-window";
+import { OversizeVideoError } from "@/lib/video/trim";
 import { reportTrimSkip } from "@/lib/video/trim-telemetry";
 import {
   matchVideoError,
@@ -50,6 +51,8 @@ import type {
  *   skip (default)  resolves `{ trimmed: false, reason: "whole-clip" }`
  *   unsupported     resolves `{ trimmed: false, reason: "unsupported" }` with
  *                   an iPhone's unreadable spatial-audio track as discarded
+ *   throw           rejects with an ordinary error
+ *   oversize        rejects with `OversizeVideoError`, reason "no-encoder"
  *   cut             resolves a cut: the first half of the picked file's bytes
  *   hold            reports 50%, then waits for `releasePrepare()` to cut
  *
@@ -168,9 +171,19 @@ function fakeDeps(params: URLSearchParams): Partial<AttachmentFlowDeps> {
         file,
         reason: "unsupported",
         discarded: [
-          { type: "audio", codec: null, reason: "unknown_source_codec" },
+          {
+            type: "audio",
+            codec: null,
+            codec_id: "apac",
+            reason: "unknown_source_codec",
+          },
         ],
       };
+    }
+
+    if (kind === "throw") throw new Error("secret-file.mov");
+    if (kind === "oversize") {
+      throw new OversizeVideoError(file.size, "no-encoder");
     }
 
     if (kind === "hold") {

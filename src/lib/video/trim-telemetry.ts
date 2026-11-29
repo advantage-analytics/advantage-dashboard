@@ -1,6 +1,6 @@
 import { toMb, track, type AnalyticsEvents } from "@/lib/analytics";
 import type { TrimSkipReason } from "./trim-plan";
-import type { TrimDiscardedTrack } from "./trim-protocol";
+import type { TrimDiscardedTrack, TrimFailureCause } from "./trim-diagnostics";
 
 /**
  * Why a match video went up uncut, recorded where it can be found later.
@@ -30,6 +30,7 @@ export interface TrimSkipContext {
 export interface TrimSkip {
   reason: TrimSkipReason;
   discarded?: readonly TrimDiscardedTrack[];
+  cause?: TrimFailureCause;
 }
 
 /** The event's properties, or null for a skip that is not worth one. */
@@ -38,14 +39,18 @@ export function trimSkipProperties(
   context: TrimSkipContext,
 ): VideoCutSkippedEvent | null {
   if (skip.reason === "whole-clip") return null;
+  // Field by field: an allowlist, so nothing else a caller's object carries
+  // can reach the event.
   const discarded = (skip.discarded ?? []).map((d) => ({
     type: d.type,
     codec: d.codec,
+    codec_id: d.codec_id,
     reason: d.reason,
   }));
   return {
     surface: context.surface,
     reason: skip.reason,
+    failure_cause: skip.cause ?? null,
     match_id: context.matchId,
     job_id: context.jobId ?? null,
     file_size_mb: toMb(context.fileSizeBytes),
@@ -53,7 +58,10 @@ export function trimSkipProperties(
     discarded_summary:
       discarded.length > 0
         ? discarded
-            .map((d) => `${d.type}:${d.codec ?? "unknown"}:${d.reason}`)
+            .map(
+              (d) =>
+                `${d.type}:${d.codec ?? d.codec_id ?? "unknown"}:${d.reason}`,
+            )
             .join(",")
         : null,
   };

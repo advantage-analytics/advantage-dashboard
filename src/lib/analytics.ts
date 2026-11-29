@@ -10,7 +10,10 @@ import type { AuthErrorField } from "@/lib/auth/error-messages";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
 import type { TrimSkipReason } from "@/lib/video/trim-plan";
-import type { TrimDiscardedTrack } from "@/lib/video/trim-protocol";
+import type {
+  TrimDiscardedTrack,
+  TrimFailureCause,
+} from "@/lib/video/trim-diagnostics";
 import type {
   AcquisitionSource,
   RosterSizeBand,
@@ -123,12 +126,17 @@ export interface AnalyticsEvents {
     /** Which upload path: the match wizard, or adding/replacing on a match. */
     surface: "wizard" | "attachment";
     reason: Exclude<TrimSkipReason, "whole-clip">;
+    /**
+     * What went wrong when something failed or threw, as a slug; null for a
+     * skip that was simply decided.
+     */
+    failure_cause: TrimFailureCause | null;
     match_id: string | null;
     job_id: string | null;
     file_size_mb: number;
     /** Tracks Mediabunny would have dropped; empty when that wasn't why. */
     discarded_tracks: TrimDiscardedTrack[];
-    /** `type:codec:reason` per discarded track, for a flat breakdown. */
+    /** `type:codec:reason` (the codec, else the container's id for it) per discarded track, for a flat breakdown. */
     discarded_summary: string | null;
   };
   match_created: {
