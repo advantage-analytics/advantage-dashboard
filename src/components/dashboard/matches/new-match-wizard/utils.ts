@@ -620,6 +620,13 @@ export const STORAGE_KEYS = {
    * `loadFormDataFromStorage`.
    */
   FORM_DATA_WORKSPACE: "uploadFormDataWorkspace",
+  /**
+   * "scouting" when `FORM_DATA` was answered for a scouting subject, absent
+   * otherwise. The subject itself is never stored, and the form cannot say:
+   * without this, two strangers and their score restore under whoever is
+   * chosen next — see `storedScoutingForm`.
+   */
+  FORM_DATA_SUBJECT: "uploadFormDataSubject",
   UPLOADED_FILE: "uploadedFile",
   SELECTED_PROVIDER: "selectedProvider",
   /**
@@ -647,6 +654,7 @@ export const STORAGE_KEYS = {
 export function clearStorageData(): void {
   localStorage.removeItem(STORAGE_KEYS.FORM_DATA);
   localStorage.removeItem(STORAGE_KEYS.FORM_DATA_WORKSPACE);
+  localStorage.removeItem(STORAGE_KEYS.FORM_DATA_SUBJECT);
   localStorage.removeItem(STORAGE_KEYS.UPLOADED_FILE);
   localStorage.removeItem(STORAGE_KEYS.SELECTED_PROVIDER);
   localStorage.removeItem(STORAGE_KEYS.FORMAT_ANSWERED);
@@ -741,6 +749,26 @@ export function loadFormDataFromStorage(workspaceKey: string): FormData | null {
   }
 }
 
+/**
+ * Was the stored form answered for a scouting subject, and in this workspace?
+ * A scouted pair belongs to the team that typed it, so a scouting form from
+ * another workspace (`"elsewhere"`) restores nowhere, Scouting included.
+ */
+export function storedScoutingForm(
+  workspaceKey: string,
+): "none" | "here" | "elsewhere" {
+  try {
+    if (localStorage.getItem(STORAGE_KEYS.FORM_DATA_SUBJECT) !== "scouting")
+      return "none";
+    return localStorage.getItem(STORAGE_KEYS.FORM_DATA_WORKSPACE) ===
+      workspaceKey
+      ? "here"
+      : "elsewhere";
+  } catch {
+    return "none";
+  }
+}
+
 /** Persisted file metadata — the actual `File` can't survive localStorage. */
 export type StoredUploadedFile = Pick<
   UploadedFile,
@@ -764,16 +792,23 @@ export function loadUploadedFileFromStorage(): StoredUploadedFile | null {
 
 /**
  * Save form data to localStorage, tagged with the workspace it was answered
- * in (see `loadFormDataFromStorage`). The video check is left out — see
+ * in (see `loadFormDataFromStorage`) and with whether it is a scouting form
+ * (see `storedScoutingForm`). The video check is left out — see
  * `VIDEO_CHECK_FIELDS`.
  */
 export function saveFormDataToStorage(
   formData: FormData,
   workspaceKey: string,
+  scouting: boolean,
 ): void {
+  // First: a write that fails part-way must leave a form tagged scouting that
+  // is not, never the reverse.
+  if (scouting)
+    localStorage.setItem(STORAGE_KEYS.FORM_DATA_SUBJECT, "scouting");
   localStorage.setItem(
     STORAGE_KEYS.FORM_DATA,
     JSON.stringify(withoutVideoCheck(formData)),
   );
   localStorage.setItem(STORAGE_KEYS.FORM_DATA_WORKSPACE, workspaceKey);
+  if (!scouting) localStorage.removeItem(STORAGE_KEYS.FORM_DATA_SUBJECT);
 }

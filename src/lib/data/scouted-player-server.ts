@@ -3,7 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/server";
 import { UUID_RE } from "@/lib/admin/validation";
-import { normalizedPersonName } from "@/lib/data/person-name";
+import {
+  groupFilmSeats,
+  type FilmSeatIdentity,
+} from "@/lib/data/team-opponents";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 import type {
   DbPlayerMatchRow,
@@ -110,6 +113,21 @@ export interface DbScoutedMatchRow extends DbPlayerMatchRow {
   scouting: boolean | null;
   scouted_player1_id: string | null;
   scouted_player2_id: string | null;
+  /** The scouting team, whose own players are never counted as scouted. */
+  program_id?: string | null;
+  /** Where each seat plays: a directory program, else a school as typed. */
+  player1_program_id?: string | null;
+  player1_school?: string | null;
+  opponent_program_id?: string | null;
+  opponent_school?: string | null;
+  player1_program?: DbSeatProgram | DbSeatProgram[] | null;
+  opponent_program?: DbSeatProgram | DbSeatProgram[] | null;
+}
+
+/** A seat's program, as embedded. */
+interface DbSeatProgram {
+  id: string;
+  school_name: string;
 }
 
 /** One scouting match and the seat the scouted player sat in. */
@@ -117,9 +135,9 @@ export interface ScoutedMatchSide extends PlayerMatchSide {
   match: DbScoutedMatchRow;
 }
 
-/** `DbPlayerMatchRow`'s columns (`readPlayerMatchSides`) and the seat ids. */
+/** `DbPlayerMatchRow`'s columns (`readPlayerMatchSides`), the seat ids and the seats' schools. */
 const SCOUTED_MATCH_COLUMNS =
-  "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand, scouting, scouted_player1_id, scouted_player2_id";
+  "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand, scouting, scouted_player1_id, scouted_player2_id, program_id, player1_program_id, player1_school, opponent_program_id, opponent_school, player1_program:programs!matches_player1_program_id_fkey(id, school_name), opponent_program:programs!matches_opponent_program_id_fkey(id, school_name)";
 
 /** The public crest bucket — `CRESTS_BUCKET` in `programs-server.ts`, as `opponents-load.ts` restates it. */
 const CRESTS_BUCKET = "program-crests";
@@ -236,24 +254,38 @@ export async function readScoutedMatchSides(
   );
 }
 
+/** Who the other seat of a side is, or null when it is one of our own. */
+function acrossTheNet({
+  match,
+  isPlayer1,
+}: ScoutedMatchSide): FilmSeatIdentity | null {
+  const programId = isPlayer1
+    ? match.opponent_program_id
+    : match.player1_program_id;
+  if (programId && programId === match.program_id) return null;
+  const embed = isPlayer1 ? match.opponent_program : match.player1_program;
+  const program = (Array.isArray(embed) ? embed[0] : embed) ?? null;
+  return {
+    playerId: isPlayer1 ? match.scouted_player2_id : match.scouted_player1_id,
+    name: isPlayer1 ? match.player2_name : match.player1_name,
+    // RLS may keep the program's name back; its id still tells schools apart.
+    program: programId
+      ? { id: programId, schoolName: program?.school_name ?? "" }
+      : null,
+    school: (isPlayer1 ? match.opponent_school : match.player1_school) ?? null,
+  };
+}
+
 /**
- * Distinct players across the net in those matches, told apart by the other
- * seat's `scouted_players` id, else its normalised typed name. A seat naming nobody
- * counts nobody.
+ * Distinct players across the net in those matches, told apart as the
+ * Opponents page tells them (`groupFilmSeats`): the other seat's
+ * `scouted_players` id, else its normalised name at its school. A seat naming
+ * nobody counts nobody, and neither does one of our own players.
  */
 export function scoutedOpponentCount(
   sides: readonly ScoutedMatchSide[],
 ): number {
-  const keys = new Set<string>();
-  for (const { match, isPlayer1 } of sides) {
-    const id = isPlayer1 ? match.scouted_player2_id : match.scouted_player1_id;
-    const name = normalizedPersonName(
-      isPlayer1 ? match.player2_name : match.player1_name,
-    );
-    if (id) keys.add(`id:${id}`);
-    else if (name) keys.add(`name:${name}`);
-  }
-  return keys.size;
+  return groupFilmSeats(sides.flatMap((side) => acrossTheNet(side) ?? [])).size;
 }
 
 /**

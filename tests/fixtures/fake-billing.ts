@@ -349,6 +349,8 @@ export function fakeSubscription(over: {
   end?: string;
   metadata?: Record<string, string>;
   cancel_at_period_end?: boolean;
+  /** When it is set to end, an ISO instant; null when it is not. */
+  cancel_at?: string | null;
   schedule?: string | null;
   latest_invoice?: string | null;
   /** The item Price's lookup key; by default the test account's for `price`. */
@@ -378,6 +380,7 @@ export function fakeSubscription(over: {
     status: over.status ?? "active",
     ...(over.periodOnItem ? {} : period),
     cancel_at_period_end: over.cancel_at_period_end ?? false,
+    cancel_at: over.cancel_at ? seconds(over.cancel_at) : null,
     schedule: over.schedule ?? null,
     latest_invoice: over.latest_invoice ?? null,
     cancellation_details: null,
@@ -417,12 +420,13 @@ export const idempotencyInUse = () =>
     409,
     "idempotency_key_in_use",
   );
-const missing = (what: string) =>
+const missing = (what: string, param?: string) =>
   new FakeStripeError(
     `No such ${what}`,
     "StripeInvalidRequestError",
     404,
     "resource_missing",
+    param,
   );
 
 export interface FakeInvoice {
@@ -507,6 +511,10 @@ export function fakeStripe(seed: {
   coupons?: readonly string[];
   /** Portal configurations; `[TEST_PORTAL_CONFIGURATION]` when left out. */
   portalConfigurations?: readonly FakePortalConfiguration[];
+  /** Customer ids Stripe does not have in this mode. */
+  missingCustomers?: readonly string[];
+  /** Customer ids Stripe answers `deleted: true` for. */
+  deletedCustomers?: readonly string[];
   /** What "now" is for objects Stripe stamps (`created`). */
   now?: () => Date;
 }) {
@@ -546,6 +554,7 @@ export function fakeStripe(seed: {
   const calls: Array<{ name: string; args: unknown[] }> = [];
   const now = seed.now ?? (() => new Date());
   const prices = [...(seed.prices ?? TEST_PRICES)];
+  const missingCustomers = new Set(seed.missingCustomers ?? []);
   const coupons = new Set(seed.coupons ?? [TEST_COUPON]);
   const portalConfigurations = [
     ...(seed.portalConfigurations ?? [TEST_PORTAL_CONFIGURATION]),
@@ -574,6 +583,13 @@ export function fakeStripe(seed: {
     customers: {
       create: (params: unknown, options?: unknown) =>
         call("customers.create", [params, options], () => ({ id: "cus_new" })),
+      retrieve: (id: string) =>
+        call("customers.retrieve", [id], () => {
+          if (missingCustomers.has(id)) throw missing("customer", "customer");
+          return seed.deletedCustomers?.includes(id)
+            ? { id, deleted: true }
+            : { id };
+        }),
       createBalanceTransaction: (
         customer: string,
         params: { amount: number; metadata?: Record<string, string> },
@@ -624,11 +640,17 @@ export function fakeStripe(seed: {
           return subscription;
         }),
       list: (params: { customer: string }) =>
-        call("subscriptions.list", [params], () => ({
-          data: [...subscriptions.values()].filter(
-            (sub) => sub.customer === params.customer,
-          ),
-        })),
+        call("subscriptions.list", [params], () => {
+          if (missingCustomers.has(params.customer)) {
+            throw missing("customer", "customer");
+          }
+          return {
+            data: [...subscriptions.values()].filter(
+              (sub) => sub.customer === params.customer,
+            ),
+            has_more: false,
+          };
+        }),
       update: (
         id: string,
         params: {
@@ -655,7 +677,11 @@ export function fakeStripe(seed: {
           }
           const after = {
             ...before,
-            status: "canceled",
+            // A first payment that never went through expires instead.
+            status:
+              before.status === "incomplete"
+                ? "incomplete_expired"
+                : "canceled",
             cancellation_details: {
               comment: params?.cancellation_details?.comment ?? null,
               feedback: null,
@@ -758,6 +784,26 @@ export function fakeStripe(seed: {
             }
             return { id: "cs_test_created00000", client_secret: "cs_secret" };
           }),
+        list: (params: { customer: string; status?: string }) =>
+          call("checkout.sessions.list", [params], () => ({
+            data: [...sessions.values()].filter(
+              (session) =>
+                session.customer === params.customer &&
+                session.status === params.status,
+            ),
+            has_more: false,
+          })),
+        expire: (id: string) =>
+          call("checkout.sessions.expire", [id], () => {
+            const before = sessions.get(id);
+            if (!before) throw missing("session");
+            const after = {
+              ...before,
+              status: "expired",
+            } as Stripe.Checkout.Session;
+            sessions.set(id, after);
+            return after;
+          }),
         retrieve: (id: string) =>
           call("checkout.sessions.retrieve", [id], () => {
             const session = sessions.get(id);
@@ -780,10 +826,13 @@ export function fakeStripe(seed: {
           })),
       },
       sessions: {
-        create: (params: unknown) =>
-          call("billingPortal.sessions.create", [params], () => ({
-            url: "https://billing.stripe.test/session",
-          })),
+        create: (params: { customer: string }) =>
+          call("billingPortal.sessions.create", [params], () => {
+            if (missingCustomers.has(params.customer)) {
+              throw missing("customer", "customer");
+            }
+            return { url: "https://billing.stripe.test/session" };
+          }),
       },
     },
     paymentIntents: {

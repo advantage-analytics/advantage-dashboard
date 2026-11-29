@@ -38,6 +38,8 @@ import {
 import { getPersonalMatches } from "@/lib/data/personal-matches-server";
 import { getMatchVideo } from "@/lib/data/match-video-server";
 import { getMyPlayerIds, playerSide } from "@/lib/data/player-identity-server";
+import { LET_POINT_FILTER } from "@/lib/data/let-points";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { youSeat } from "@/lib/data/viewer-side";
 import { readAskVisual, type AskVisual } from "@/lib/services/ask/events";
 import {
@@ -75,17 +77,26 @@ const TEAM_MATCH_COLUMNS =
  */
 interface AskScopeRows {
   matchIds: string[];
-  optionsFor(keep?: ReadonlySet<string>): AskTagOptions;
+  optionsFor(
+    keep?: ReadonlySet<string>,
+    options?: { film: boolean },
+  ): AskTagOptions;
 }
 
-function askScopeRows<M extends { id: string }>(
+function askScopeRows<M extends { id: string; scouting?: boolean | null }>(
   rows: readonly M[],
   build: (rows: readonly M[]) => AskTagOptions,
 ): AskScopeRows {
   return {
     matchIds: rows.map((row) => row.id),
-    optionsFor: (keep) =>
-      build(keep ? rows.filter((row) => keep.has(row.id)) : rows),
+    optionsFor: (keep, options) =>
+      build(
+        rows.filter(
+          (row) =>
+            (!keep || keep.has(row.id)) &&
+            (options?.film !== false || !isScoutingMatch(row)),
+        ),
+      ),
   };
 }
 
@@ -175,7 +186,8 @@ export const getAskTagOptions = cache(async function getAskTagOptions(
  * The same options over only the matches with statistics, for the starter
  * questions (`askStarters()`): a row still uploading, or a failed attempt at
  * the same match, has nothing to answer from and must not make a rival out of
- * one opponent. A failed `match_stats` read answers no options, so no starters:
+ * one opponent. Scouting film is left out too: nobody of ours played it, so
+ * "How did we do against …?" has no answer. A failed `match_stats` read answers no options, so no starters:
  * better no suggestion than one about a match still being analysed.
  */
 export async function getAskStarterOptions(
@@ -197,6 +209,7 @@ export async function getAskStarterOptions(
   }
   return scope.optionsFor(
     new Set((data ?? []).map((row) => row.match_id as string)),
+    { film: false },
   );
 }
 
@@ -641,8 +654,8 @@ export async function getAskPageSeats(
 /**
  * Each match's first point and who served it, for many matches in one read.
  * Every match numbers its points from 1, so point 1 is asked for across the
- * batch; a match that does not have one (none today) falls back to its own
- * lowest-numbered point, so the answer is still the FIRST point. A point
+ * batch; a match that does not have one, or whose point 1 is a replayed let
+ * (no point in Ask's views either), falls back to its own lowest-numbered one, so the answer is still the FIRST point. A point
  * with no served-by is left out — the caller links nothing for it.
  */
 async function readFirstPoints(
@@ -672,7 +685,8 @@ async function readFirstPoints(
     .from("points")
     .select("match_id, point_number, server_is_player1")
     .in("match_id", ids)
-    .eq("point_number", 1);
+    .eq("point_number", 1)
+    .not(...LET_POINT_FILTER);
   if (error) return first;
   for (const point of (data ?? []) as FirstPoint[]) take(point);
 
@@ -683,6 +697,7 @@ async function readFirstPoints(
         .from("points")
         .select("match_id, point_number, server_is_player1")
         .eq("match_id", id)
+        .not(...LET_POINT_FILTER)
         .order("point_number", { ascending: true })
         .limit(1)
         .maybeSingle();

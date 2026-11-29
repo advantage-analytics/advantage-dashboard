@@ -16,6 +16,11 @@ import {
   showsStoredNote,
 } from "@/lib/data/match-analysis";
 import { matchOutcome, type MatchScore } from "@/lib/data/match-utils";
+import {
+  personalVideoAllowance,
+  readPersonalUsageRows,
+} from "@/lib/data/admin-pilots-server";
+import { readPlanWindows } from "@/lib/billing/plan-fields";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { formatHoursShort } from "@/lib/data/usage-format";
 import { readAllPages } from "@/lib/data/admin-range-read";
@@ -26,11 +31,7 @@ import {
   ASK_FEEDBACK_REASON_LABELS,
   type AskFeedbackReason,
 } from "@/lib/services/ask/feedback";
-import {
-  PROVIDER_ID,
-  currentBillingMonth,
-} from "@/lib/services/splitstep/config";
-import { monthlyCapSecondsFor } from "@/lib/services/splitstep/quota";
+import { PROVIDER_ID } from "@/lib/services/splitstep/config";
 import {
   hideInFlightReprocess,
   type ReprocessLinkRow,
@@ -63,9 +64,9 @@ import { scoreSetsFrom, type ScoreLineSet } from "@/lib/ui/score-format";
  *                    flag — a flag that can move the score, by `classifyFlags`.
  *                    Grey flags (data hints) do not put a match here, and a
  *                    session already under way is someone's work in progress.
- *   pilot            a pilot individual with 90%+ of this month's personal cap
- *                    used, cap from `monthlyCapSecondsFor()` with their
- *                    `video_hours_override`; usage as Admin › Pilots counts it.
+ *   pilot            a pilot individual with 90%+ of their personal cap used:
+ *                    cap, window and usage as Admin › Pilots counts them
+ *                    (`personalVideoAllowance()`).
  *   ask              a thumbs down that is unread: `ask_feedback` has no read
  *                    state, so "unread" is the Ask page's own definition — set
  *                    after this admin's latest look at Admin › Ask and not
@@ -734,60 +735,50 @@ async function pilotDrafts(db: AdminClient): Promise<Draft[]> {
   }[];
   if (pilots.length === 0) return [];
 
-  const month = currentBillingMonth();
-  const { data: usage, error: usageError } = await db
-    .from("processing_usage")
-    .select("account_id, reserved_seconds, actual_seconds, created_at")
-    .eq("account_type", "individual")
-    .eq("billing_month", month)
-    .eq("released", false)
-    .in(
-      "account_id",
-      pilots.map((p) => p.id),
-    )
-    .order("created_at", { ascending: true });
-  if (usageError) {
-    console.error("[admin today] could not read usage", usageError.message);
+  // From January 1, 2027 the pilot's 10 h is gone and the plan decides, over
+  // its own window — the cap and the rows it counts come from one answer.
+  const planWindows = await readPlanWindows(
+    db,
+    pilots.map((p) => p.id),
+  );
+  const metered = pilots
+    .map((pilot) => ({
+      pilot,
+      allowance: personalVideoAllowance(
+        { ...pilot, individual_pilot: true },
+        planWindows.get(pilot.id),
+      ),
+    }))
+    .filter(({ allowance }) => allowance.capSeconds > 0);
+
+  let rowsOf: { seconds: number; at: string }[][];
+  try {
+    rowsOf = await Promise.all(
+      metered.map(({ pilot, allowance }) =>
+        readPersonalUsageRows(db, pilot.id, allowance),
+      ),
+    );
+  } catch (usageError) {
+    console.error(
+      "[admin today] could not read usage",
+      usageError instanceof Error ? usageError.message : String(usageError),
+    );
     return [];
-  }
-  const byUser = new Map<string, { seconds: number; at: string }[]>();
-  for (const row of (usage ?? []) as {
-    account_id: string;
-    reserved_seconds: number | null;
-    actual_seconds: number | null;
-    created_at: string;
-  }[]) {
-    const list = byUser.get(row.account_id) ?? [];
-    list.push({
-      seconds: Number(row.actual_seconds ?? row.reserved_seconds ?? 0),
-      at: row.created_at,
-    });
-    byUser.set(row.account_id, list);
   }
 
   const drafts: Draft[] = [];
-  for (const pilot of pilots) {
-    const override =
-      pilot.video_hours_override == null
-        ? null
-        : Number(pilot.video_hours_override);
-    const cap = monthlyCapSecondsFor({
-      kind: "personal",
-      orgType: null,
-      individualPilot: true,
-      pilotEligible: false,
-      unlimitedVideo: pilot.is_admin === true,
-      videoHoursOverride: Number.isFinite(override) ? override : null,
-      // From January 1, 2027 the pilot's 10 h is gone and the plan decides.
-      plan: pilot.plan,
-    });
-    if (!(cap > 0)) continue;
+  for (const [index, { pilot, allowance }] of metered.entries()) {
+    const cap = allowance.capSeconds;
+    // One row per allowance period: the calendar month, or the plan's window.
+    const month = allowance.windowed
+      ? allowance.windowStart.toISOString().slice(0, 10)
+      : allowance.billingMonth;
     const threshold = cap * PILOT_NEARLY_OUT;
 
     // The upload that carried them over the line is when it started waiting.
     let used = 0;
     let crossedAt: string | null = null;
-    for (const row of byUser.get(pilot.id) ?? []) {
+    for (const row of rowsOf[index]) {
       used += row.seconds;
       if (!crossedAt && used >= threshold) crossedAt = row.at;
     }

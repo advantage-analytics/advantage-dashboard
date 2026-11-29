@@ -29,6 +29,7 @@ import {
   conversationTurnsFromMessages,
   ASK_NOTHING_NEW_MESSAGE,
   REPEATS_PREVIOUS_REASON,
+  askRowsKey,
   asksPreviousQuestionAgain,
   droppedPlayerFilter,
   followUpShrank,
@@ -445,6 +446,7 @@ test.describe("a completed answer", () => {
       // The plan named every match; the question's tag is its scope.
       scopeSql: `select match_id from ask.matches where match_id in ('${MATCH_A}')`,
       mock: false,
+      rowsKey: askRowsKey(ROWS),
     } satisfies AskSavedAnswer);
   });
 
@@ -2306,6 +2308,7 @@ test.describe("a review question", () => {
         "matchIds",
         "mock",
         "noAdvice",
+        "rowsKey",
         "scopeSql",
         "sources",
         "sql",
@@ -3096,7 +3099,12 @@ test.describe("a follow-up that changes only the filter", () => {
 // ── A percentage nobody documented ──────────────────────────────────────────
 
 test.describe("a follow-up planned as the previous query", () => {
-  const PREVIOUS = { scope_sql: PLAN.scope_sql, sql: PLAN.sql };
+  // Saved with the key of the rows the fake database answers.
+  const PREVIOUS = {
+    scope_sql: PLAN.scope_sql,
+    sql: PLAN.sql,
+    rowsKey: askRowsKey(ROWS),
+  };
   const OTHER: AskPlanQuery = {
     ...PLAN,
     scope_sql: "select match_id from ask.matches where opponent_hand = 'left'",
@@ -3174,13 +3182,15 @@ test.describe("a follow-up planned as the previous query", () => {
     expect(modelCalls[1].messages.at(-1)?.content).toContain(
       REPEATS_PREVIOUS_REASON,
     );
-    // The repeated plan never ran.
+    // The repeated plan ran once, to compare its rows with the saved ones.
     const runs = calls.filter((call) => call.fn === "ask_run_query");
-    expect(runs).toHaveLength(1);
-    expect(runs[0].args?.scope_sql).toBe(OTHER.scope_sql);
+    expect(runs.map((call) => call.args?.scope_sql)).toEqual([
+      PLAN.scope_sql,
+      OTHER.scope_sql,
+    ]);
   });
 
-  test("the same plan a second time says there is nothing new, runs nothing and spends nothing", async () => {
+  test("the same plan a second time with the same rows, says there is nothing new and spends nothing", async () => {
     const { db, calls, releases } = fakeDb();
     const { model, calls: modelCalls } = fakeModel([
       JSON.stringify(PLAN),
@@ -3203,12 +3213,86 @@ test.describe("a follow-up planned as the previous query", () => {
       error: ASK_NOTHING_NEW_MESSAGE,
     });
     expect(modelCalls).toHaveLength(2);
-    expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(0);
+    // Compared once; the second plan is known to be the same.
+    expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(1);
     expect(releases()).toHaveLength(1);
   });
 
+  for (const [name, previousPlan] of [
+    [
+      "the same query over new rows is answered",
+      { ...PREVIOUS, rowsKey: askRowsKey([{ matches: 1 }]) },
+    ],
+    [
+      "an answer saved without its rows refuses nothing",
+      { scope_sql: PLAN.scope_sql, sql: PLAN.sql },
+    ],
+  ] as const) {
+    test(name, async () => {
+      const { db, calls } = fakeDb();
+      const { model, calls: modelCalls } = fakeModel([
+        JSON.stringify(PLAN),
+        ANSWER,
+      ]);
+      const events = await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question: "And now?",
+            conversation: EARLIER,
+            previousPlan,
+          }),
+        ),
+      );
+      expect(last(events).type).toBe("done");
+      expect(modelCalls).toHaveLength(2);
+      expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(
+        1,
+      );
+    });
+  }
+
+  for (const question of [
+    "Chart that",
+    "Put that in a table",
+    "Show it as a table please",
+  ]) {
+    test(`"${question}" is the same query shown another way, never refused`, async () => {
+      const { db } = fakeDb();
+      const { model, calls: modelCalls } = fakeModel([
+        JSON.stringify(PLAN),
+        ANSWER,
+      ]);
+      const events = await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question,
+            conversation: EARLIER,
+            previousPlan: PREVIOUS,
+          }),
+        ),
+      );
+      expect(last(events).type).toBe("done");
+      expect(modelCalls).toHaveLength(2);
+    });
+  }
+
+  test("an answer saves its rows' key, and the next turn reads it back", async () => {
+    const { db, saves } = fakeDb();
+    const { model } = fakeModel([JSON.stringify(PLAN), ANSWER]);
+    await collect(askQuestion(input({ db, model })));
+    const content = saves()[0].args?.p_answer;
+    expect(content).toMatchObject({ rowsKey: askRowsKey(ROWS) });
+    expect(previousPlanFromMessages([{ role: "assistant", content }])).toEqual(
+      PREVIOUS,
+    );
+  });
+
   test("a repeat first planned on the last attempt says there is nothing new, not the generic refusal", async () => {
-    const { db, calls } = fakeDb({ run: [RUN_FAILED, RUN_FAILED] });
+    const { db, calls } = fakeDb({ run: [RUN_FAILED, RUN_FAILED, RUN_OK] });
     const { model, calls: modelCalls } = fakeModel([
       JSON.stringify(OTHER),
       JSON.stringify(OTHER),
@@ -3231,8 +3315,8 @@ test.describe("a follow-up planned as the previous query", () => {
       error: ASK_NOTHING_NEW_MESSAGE,
     });
     expect(modelCalls).toHaveLength(3);
-    // The two refused queries ran; the repeat did not.
-    expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(2);
+    // The two refused queries, and the repeat's own rows to compare.
+    expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(3);
   });
 
   test("the previous question asked again may have the previous answer", async () => {
@@ -3732,7 +3816,12 @@ test.describe("thread memory as a state object", () => {
     expect(saved.noAdvice).toBe(false);
     expect(
       previousPlanFromMessages([{ role: "assistant", content: saved }]),
-    ).toEqual({ scope_sql: PLAN.scope_sql, sql: PLAN.sql, state: STATE });
+    ).toEqual({
+      scope_sql: PLAN.scope_sql,
+      sql: PLAN.sql,
+      rowsKey: askRowsKey(ROWS),
+      state: STATE,
+    });
   });
 
   test("a reply without a state, or an all-empty one, saves none: the saved shape is as it was", async () => {

@@ -44,6 +44,8 @@ export type BillingRefusalCode =
   | "payment_failed"
   /** The same upgrade is already being made, or was just tried. */
   | "upgrade_in_progress"
+  /** This period's invoice is not paid yet, so there is no credit to work out. */
+  | "invoice_pending"
   /** The amount the dialog showed is no longer the amount. */
   | "quote_changed"
   | "checkout_unavailable"

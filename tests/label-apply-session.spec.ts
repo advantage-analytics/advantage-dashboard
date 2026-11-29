@@ -713,6 +713,27 @@ test("deferInsights: the publish writes everything and asks for nothing", async 
   expect(at(fake.calls, "calculate_match_stats")).toBeGreaterThan(-1);
 });
 
+test("the points a publish reports leave replayed lets out", async () => {
+  const fake = fakeDatabase();
+  const context = sessionContext("forced");
+  const plan = planApply(context);
+  plan.built.points[0].flags.push("let_replayed");
+  plan.stats = expectedStats(plan.built.points);
+  const result = await publishPlanned({
+    db: fake.db,
+    context,
+    plan,
+    acceptScore: true,
+    deferInsights: true,
+  });
+  expect(result).toMatchObject({
+    ok: true,
+    points: plan.built.points.length - 1,
+  });
+  // The let is still written, to be shown.
+  expect(fake.state.points).toHaveLength(plan.built.points.length);
+});
+
 test("the script's publish is unchanged for the summary: asked after the stats, no verify — and it gets the marker", async () => {
   const fake = fakeDatabase();
   const context = sessionContext("forced");

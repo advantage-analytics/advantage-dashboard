@@ -1,6 +1,6 @@
 /**
  * The plan facts a video allowance hangs off that are not on the row every
- * loader already reads: a player's `users.plan_period_start` and
+ * loader already reads: a player's `users.plan_period` and its dates and
  * `plan_status`, and a team's `program_plans` row. Each builder of a billing `Workspace` — the
  * dashboard's loader, the admin console's, the auto-retry's — asks here, so
  * they cannot differ on what a missing migration means.
@@ -217,11 +217,10 @@ export async function readPlanBilling(
       plan_status?: string | null;
       plan_period_end?: string | null;
     } | null;
-    const period = row?.plan_period;
     return {
       plan: row?.plan ?? null,
       periodStart: row?.plan_period_start ?? null,
-      period: period === "monthly" || period === "yearly" ? period : null,
+      period: toPlanPeriod(row?.plan_period),
       status: row?.plan_status ?? null,
       periodEnd: row?.plan_period_end ?? null,
       everSubscribed: (row?.plan_status ?? null) !== null,
@@ -235,29 +234,58 @@ export async function readPlanBilling(
 }
 
 /**
- * The two `users` columns a paid plan's hours window is read from, under the
+ * The `users` columns a paid plan's hours window is read from, under the
  * `Workspace` field names they spread onto.
  */
 export interface PlanWindowFacts {
+  /** `users.plan_period`, when it is one this build knows. */
+  planPeriod: PlanPeriod | null;
   /** `users.plan_period_start`, an ISO instant: the window's anchor. */
   planPeriodStart: string | null;
+  /** `users.plan_period_end`, an ISO instant: a monthly window's end. */
+  planPeriodEnd: string | null;
   /** `users.plan_status`; `past_due` is a window with no plan hours. */
   planStatus: string | null;
 }
 
 export const NO_PLAN_WINDOW: PlanWindowFacts = {
+  planPeriod: null,
   planPeriodStart: null,
+  planPeriodEnd: null,
   planStatus: null,
 };
 
+/** The columns `PlanWindowFacts` is read from. */
+const PLAN_WINDOW_COLUMNS =
+  "plan_period, plan_period_start, plan_period_end, plan_status";
+
+interface PlanWindowRow {
+  plan_period?: string | null;
+  plan_period_start?: string | null;
+  plan_period_end?: string | null;
+  plan_status?: string | null;
+}
+
+function toPlanPeriod(value: unknown): PlanPeriod | null {
+  return value === "monthly" || value === "yearly" ? value : null;
+}
+
+function toPlanWindow(row: PlanWindowRow | null): PlanWindowFacts {
+  return {
+    planPeriod: toPlanPeriod(row?.plan_period),
+    planPeriodStart: row?.plan_period_start ?? null,
+    planPeriodEnd: row?.plan_period_end ?? null,
+    planStatus: row?.plan_status ?? null,
+  };
+}
+
 /**
- * `users.plan_period_start` and `plan_status` for one user — the anchor of a
- * paid plan's hours window, and whether its last payment failed — or nulls.
- * Never throws.
+ * One user's plan period, its two dates and `plan_status` — the paid plan's
+ * hours window, and whether its last payment failed — or nulls. Never throws.
  *
  * Its own read, never names in a wider select: a select that names a missing
- * column fails whole, and would take the rest of the row with it. The two
- * arrive with the same migration, so they are asked for together.
+ * column fails whole, and would take the rest of the row with it. They arrive
+ * with the same migration, so they are asked for together.
  */
 export async function readPlanWindow(
   supabase: SupabaseClient,
@@ -266,7 +294,7 @@ export async function readPlanWindow(
   try {
     const { data, error } = await supabase
       .from("users")
-      .select("plan_period_start, plan_status")
+      .select(PLAN_WINDOW_COLUMNS)
       .eq("id", userId)
       .maybeSingle();
     if (error) {
@@ -277,18 +305,48 @@ export async function readPlanWindow(
       }
       return NO_PLAN_WINDOW;
     }
-    const row = data as {
-      plan_period_start?: string | null;
-      plan_status?: string | null;
-    } | null;
-    return {
-      planPeriodStart: row?.plan_period_start ?? null,
-      planStatus: row?.plan_status ?? null,
-    };
+    return toPlanWindow(data as PlanWindowRow | null);
   } catch (error) {
     console.error("[plans] could not read the plan period", {
       error: error instanceof Error ? error.message : String(error),
     });
     return NO_PLAN_WINDOW;
   }
+}
+
+/**
+ * The same for several users in one read, keyed by user id — for a list that
+ * would otherwise ask once per row. A user it could not read has no entry.
+ * Never throws.
+ */
+export async function readPlanWindows(
+  supabase: SupabaseClient,
+  userIds: readonly string[],
+): Promise<Map<string, PlanWindowFacts>> {
+  const windows = new Map<string, PlanWindowFacts>();
+  if (userIds.length === 0) return windows;
+  try {
+    const { data, error } = await supabase
+      .from("users")
+      .select(`id, ${PLAN_WINDOW_COLUMNS}`)
+      .in("id", [...userIds]);
+    if (error) {
+      if (!isMissingColumn(error)) {
+        console.error("[plans] could not read the plan periods", {
+          error: error.message,
+        });
+      }
+      return windows;
+    }
+    for (const row of (data ?? []) as unknown as (PlanWindowRow & {
+      id: string;
+    })[]) {
+      windows.set(row.id, toPlanWindow(row));
+    }
+  } catch (error) {
+    console.error("[plans] could not read the plan periods", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return windows;
 }

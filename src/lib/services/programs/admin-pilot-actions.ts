@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { readPlanWindow } from "@/lib/billing/plan-fields";
 import {
   ALLOWANCE_COLUMNS,
   avatarUrlFor,
@@ -98,7 +99,7 @@ export async function previewAccount(
       isAdmin: user.is_admin === true,
       matchCount,
       joinedAt: user.created_at ?? null,
-      ...personalAllowance(user),
+      ...personalAllowance(user, await readPlanWindow(db, user.id)),
     },
   };
 }

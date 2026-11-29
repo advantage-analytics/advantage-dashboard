@@ -78,6 +78,27 @@ export function PlanSettings({
   // hold the buttons until it lands, so nobody buys the same plan twice.
   const [refreshing, startRefresh] = useTransition();
 
+  // Paid, but `/api/billing/confirm` never said so. Over once the page's own
+  // figures move, which is the payment arriving; until then nothing is sold.
+  const figures = `${input.plan}:${input.billing.period}:${input.extraSeconds}`;
+  const [pendingAt, setPendingAt] = useState<string | null>(null);
+  const paymentPending = pendingAt === figures;
+  if (pendingAt !== null && !paymentPending) {
+    // It arrived: the dialog's "on its way" line has nothing more to say.
+    setPendingAt(null);
+    setDialog(null);
+  }
+
+  // Back from Stripe's portal by the browser's Back: the page is restored as
+  // it was left, mid-"Opening…", with nothing left to open.
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setPortal({ state: "idle" });
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   useEffect(() => {
     if (!cleanUrl) return;
     window.history.replaceState(null, "", PLAN_SETTINGS_PATH);
@@ -135,7 +156,7 @@ export function PlanSettings({
     return (
       <button
         type="button"
-        disabled={refreshing}
+        disabled={refreshing || paymentPending}
         onClick={() => setDialog(action.mode)}
         className={advButton(action.tone, "sm")}
       >
@@ -226,10 +247,18 @@ export function PlanSettings({
       <PlanCheckoutDialog
         open={dialog !== null}
         onOpenChange={(open) => {
-          if (!open) setDialog(null);
+          if (open) return;
+          setDialog(null);
+          // The webhook may have landed while the "on its way" line was up.
+          if (paymentPending) startRefresh(() => router.refresh());
         }}
         mode={dialog ?? { kind: "choose" }}
         account={account}
+        paymentPending={paymentPending}
+        onPaymentPending={() => {
+          setPendingAt(figures);
+          startRefresh(() => router.refresh());
+        }}
         preview={dialog?.kind === "yearly" ? yearlyPreview : preview}
         onDone={(result) => {
           setDialog(null);

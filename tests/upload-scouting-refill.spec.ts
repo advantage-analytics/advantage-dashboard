@@ -243,7 +243,7 @@ test.describe("the refilled wizard", () => {
       source(
         "src/components/dashboard/matches/new-match-wizard/useUploadMatchWizard.ts",
       ),
-    ).toContain("if (!refillMatchId) saveFormDataToStorage(");
+    ).toMatch(/if \(!refillMatchId\)\s*saveFormDataToStorage\(/);
   });
 });
 
@@ -563,6 +563,7 @@ async function resolveTarget(
     row?: Record<string, unknown> | null;
     status?: string | null;
     jobsFail?: boolean;
+    readFails?: boolean;
   } = {},
 ) {
   const filters: unknown[][] = [];
@@ -590,7 +591,10 @@ async function resolveTarget(
   const chain = {
     select: () => chain,
     eq: (...args: unknown[]) => (filters.push(args), chain),
-    maybeSingle: async () => ({ data: dbRow }),
+    maybeSingle: async () =>
+      over.readFails
+        ? { data: null, error: { message: "connection reset" } }
+        : { data: dbRow, error: null },
   };
   const session = { from: () => chain };
   const server = createLoader({
@@ -654,6 +658,12 @@ test.describe("getScoutingRefillTarget", () => {
       { row: null },
     ])
       expect((await resolveTarget(over)).target).toBeNull();
+  });
+
+  test("a failed read of the match throws rather than reading as no match", async () => {
+    await expect(resolveTarget({ readFails: true })).rejects.toThrow(
+      "Could not read the scouting match: connection reset",
+    );
   });
 
   test("a live or analysed job, or an unreadable one, closes it", async () => {

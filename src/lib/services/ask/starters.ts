@@ -6,7 +6,7 @@
  * box, which a first visit met with "what can I even ask?". A starter is a
  * question the viewer's own data can answer — the last match by name, the
  * opponent they have played most, left-handers when there are some — built
- * from the composer's `@` menu options cut down to the matches with statistics
+ * from the composer's `@` menu options cut down to our own matches with statistics
  * (`getAskStarterOptions()`), so every tag in it resolves and every question
  * has rows behind it. Nothing here is personal beyond names the viewer already
  * sees in the menu.

@@ -369,6 +369,29 @@ test("the matches read keeps this player's scouting film and sides each row", as
   expect(scoutedOpponentCount(sides)).toBe(2);
 });
 
+test("players across the net are told apart by school, and ours are not counted", async () => {
+  const OSU = { id: "prog-osu", school_name: "Ohio State University" };
+  const { client } = fakeClient({
+    matches: [
+      { scouted_player2_id: OKORO, opponent_school: "Duke" },
+      // The recorded Okoro again, unrecorded on this film.
+      { opponent_school: " duke " },
+      // The same name at two other schools, one typed and picked.
+      { opponent_school: "UNC" },
+      { opponent_program_id: OSU.id, opponent_program: OSU },
+      { opponent_school: "Ohio State University" },
+      // One of the scouting team's own players.
+      { player2_name: "Our Player", opponent_program_id: PROGRAM },
+    ].map((over, i) =>
+      matchRow({ id: `c-${i}`, scouted_player1_id: STERLING, ...over }),
+    ),
+  });
+  const sides = await readScoutedMatchSides(client, PROGRAM, STERLING);
+  expect(sides).toHaveLength(6);
+  // Duke, UNC, Ohio State.
+  expect(scoutedOpponentCount(sides)).toBe(3);
+});
+
 test("a player in seat two gets seat two's statistics, and seat one's as the opponent", async () => {
   const { client } = fakeClient(TABLES);
   const sides = await readScoutedMatchSides(client, PROGRAM, STERLING);

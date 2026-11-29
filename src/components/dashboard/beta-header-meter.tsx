@@ -11,6 +11,7 @@ import {
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { HoursRing } from "@/components/dashboard/shared/hours-ring";
 import { PendingBar } from "@/components/dashboard/loading/pending";
+import { onHoursBought } from "@/lib/billing/hours-signal";
 import type { HoursLeft } from "@/lib/services/splitstep/quota";
 import {
   planPillHref,
@@ -52,7 +53,8 @@ import {
  * The figure comes from `/api/splitstep/hours-left`, the same peek the upload
  * refuses on. Advisory: the reservation at submit time still decides.
  * Re-read on every navigation, because the header outlives pages and an
- * upload spends hours without remounting it.
+ * upload spends hours without remounting it — and when the plan the workspace
+ * is on changes, or extra hours are bought, on the page already showing.
  */
 export function BetaHeaderMeter() {
   const { active } = useWorkspace();
@@ -430,6 +432,10 @@ function useHoursLeft(): HoursLeft | "loading" | null {
     hours: HoursLeft | null;
   } | null>(null);
 
+  // Extra hours change nothing on the workspace, so a purchase says so itself.
+  const [bought, setBought] = useState(0);
+  useEffect(() => onHoursBought(() => setBought((n) => n + 1)), []);
+
   useEffect(() => {
     const workspaceId = active.id;
     const controller = new AbortController();
@@ -457,7 +463,16 @@ function useHoursLeft(): HoursLeft | "loading" | null {
         if (!controller.signal.aborted) fail();
       });
     return () => controller.abort();
-  }, [active.id, pathname]);
+  }, [
+    active.id,
+    active.plan,
+    active.planPeriod,
+    active.planPeriodStart,
+    active.planPeriodEnd,
+    active.planStatus,
+    bought,
+    pathname,
+  ]);
 
   return read?.workspaceId === active.id ? read.hours : "loading";
 }

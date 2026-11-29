@@ -60,6 +60,7 @@ import {
   type BillingResult,
 } from "./http";
 import {
+  isMissingResource,
   readBillingUser,
   subscriptionOccupies,
   syncSubscription,
@@ -140,12 +141,30 @@ const UNAVAILABLE = (detail: string) =>
     detail,
   );
 
+/** Whether Stripe, in the mode this key is for, still has the customer. */
+async function customerExists(
+  stripe: Stripe,
+  customerId: string,
+): Promise<boolean> {
+  try {
+    return (await stripe.customers.retrieve(customerId)).deleted !== true;
+  } catch (error) {
+    if (isMissingResource(error)) return false;
+    throw error;
+  }
+}
+
 /**
  * The user's Stripe customer, created and stored if there is none.
  *
- * Created with an idempotency key on the user id, and stored only where the
- * column is still null, then read back: two tabs opening checkout at once end
- * on ONE customer, whichever wrote first.
+ * A stored id Stripe does not have — deleted, or made in the other mode (a
+ * test-mode id on a live account) — would fail every checkout for good, so it
+ * is checked, replaced, and the replacement counts as just created.
+ *
+ * Created with an idempotency key on the user id (and the id it replaces, so
+ * Stripe never replays the customer that is gone), and stored only where the
+ * column still holds what was read, then read back: two tabs opening checkout
+ * at once end on ONE customer, whichever wrote first.
  */
 export async function ensureCustomer(params: {
   admin: SupabaseClient;
@@ -154,8 +173,9 @@ export async function ensureCustomer(params: {
   row: BillingUser;
 }): Promise<{ customerId: string; created: boolean }> {
   const { admin, stripe, user, row } = params;
-  if (row.stripe_customer_id) {
-    return { customerId: row.stripe_customer_id, created: false };
+  const stored = row.stripe_customer_id;
+  if (stored && (await customerExists(stripe, stored))) {
+    return { customerId: stored, created: false };
   }
 
   const customer = await stripe.customers.create(
@@ -163,14 +183,20 @@ export async function ensureCustomer(params: {
       ...(user.email ? { email: user.email } : {}),
       metadata: { user_id: user.id },
     },
-    { idempotencyKey: `customer:${user.id}` },
+    {
+      idempotencyKey: stored
+        ? `customer:${user.id}:replaces:${stored}`
+        : `customer:${user.id}`,
+    },
   );
 
-  const { error } = await admin
+  const mine = admin
     .from("users")
     .update({ stripe_customer_id: customer.id })
-    .eq("id", user.id)
-    .is("stripe_customer_id", null);
+    .eq("id", user.id);
+  const { error } = await (stored
+    ? mine.eq("stripe_customer_id", stored)
+    : mine.is("stripe_customer_id", null));
   if (error) {
     throw new Error(`Could not store the customer: ${error.message}`, {
       cause: error,
@@ -187,8 +213,13 @@ export async function ensureCustomer(params: {
  * request.
  *
  * First-time means: our row has never held a subscription, Stripe has no
- * subscription for the customer in ANY status (canceled included), and no
- * paid invoice above zero.
+ * subscription for the customer in any status (canceled included) but the
+ * two that were never paid for — `incomplete` and `incomplete_expired`, a
+ * first payment declined or walked away from — and no paid invoice above zero.
+ *
+ * `unpaid` lists the `incomplete` ones. They do not count as subscribed: the
+ * checkout cancels them and goes on, or a declined card would lock the buyer
+ * out until Stripe expires it, about 23 hours later.
  */
 async function customerHistory(params: {
   stripe: Stripe;
@@ -196,7 +227,7 @@ async function customerHistory(params: {
   /** Just created by this request: Stripe has no history to read. */
   created: boolean;
   row: BillingUser;
-}): Promise<{ subscribed: boolean; firstTime: boolean }> {
+}): Promise<{ subscribed: boolean; firstTime: boolean; unpaid: string[] }> {
   const { stripe, customerId, created, row } = params;
   const everOurs =
     row.stripe_subscription_id !== null ||
@@ -204,7 +235,9 @@ async function customerHistory(params: {
     isPaidPlanId(row.plan);
   const subscribedOurs =
     isPaidPlanId(row.plan) && row.plan_status !== "canceled";
-  if (created) return { subscribed: subscribedOurs, firstTime: !everOurs };
+  if (created) {
+    return { subscribed: subscribedOurs, firstTime: !everOurs, unpaid: [] };
+  }
 
   const [subscriptions, invoices] = await Promise.all([
     stripe.subscriptions.list({
@@ -217,10 +250,42 @@ async function customerHistory(params: {
   const paidBefore = invoices.data.some(
     (invoice) => (invoice.amount_paid ?? 0) > 0,
   );
+  const unpaid = subscriptions.data.filter((s) => s.status === "incomplete");
+  const neverPaid = (s: Stripe.Subscription) =>
+    s.status === "incomplete" || s.status === "incomplete_expired";
   return {
-    subscribed: subscribedOurs || subscriptions.data.some(subscriptionOccupies),
-    firstTime: !everOurs && subscriptions.data.length === 0 && !paidBefore,
+    subscribed:
+      subscribedOurs ||
+      subscriptions.data.some((s) => subscriptionOccupies(s) && !neverPaid(s)),
+    firstTime: !everOurs && subscriptions.data.every(neverPaid) && !paidBefore,
+    unpaid: unpaid.map((s) => s.id),
   };
+}
+
+/**
+ * Cancel the first payments that never went through. False when one could
+ * not be cancelled, for any reason but being gone already: it may still be
+ * paid, so a second plan must not be sold beside it.
+ */
+async function cancelUnpaid(
+  stripe: Stripe,
+  userId: string,
+  subscriptionIds: string[],
+): Promise<boolean> {
+  for (const subscriptionId of subscriptionIds) {
+    try {
+      await stripe.subscriptions.cancel(subscriptionId);
+    } catch (error) {
+      if (isMissingResource(error)) continue;
+      console.error("[billing] could not cancel an unpaid first payment", {
+        userId,
+        subscriptionId,
+        error: errorMessage(error),
+      });
+      return false;
+    }
+  }
+  return true;
 }
 
 export function planProductName(plan: PaidPlanId, period: PlanPeriod): string {
@@ -355,7 +420,10 @@ export async function startCheckout(params: {
     }
 
     const history = await customerHistory({ stripe, customerId, created, row });
-    if (history.subscribed) {
+    if (
+      history.subscribed ||
+      !(await cancelUnpaid(stripe, user.id, history.unpaid))
+    ) {
       return refuse(
         "already_subscribed",
         409,

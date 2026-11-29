@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { purgeMatchStorage } from "@/lib/services/matches/purge-match-storage";
+import { endBillingForDeletion } from "@/lib/services/billing/end-billing";
 import { releaseStoragePurgeClaims } from "@/lib/services/matches/release-storage-purge-claim";
 import { revalidatePath } from "next/cache";
 import { AGE_REFUSAL, DOB_ERROR, ageBand } from "@/app/onboarding/age";
@@ -253,8 +254,12 @@ export async function requestPasswordReset(): Promise<ActionResult> {
  * blobs, the vendor results and the uploaded provider files. So the ordering
  * is enforced here, in code, where the storage step exists.
  *
- * Order: release from programs, then storage, then personal matches, then
- * stragglers, then the auth user last. If an earlier step fails the account
+ * A paid plan ends first: nothing about the rows reaches Stripe, so a
+ * subscription left behind would charge a deleted account's card for good.
+ * When Stripe cannot be asked, nothing is deleted.
+ *
+ * Order: release from programs, then billing, then storage, then personal
+ * matches, then stragglers, then the auth user last. If an earlier step fails the account
  * still exists and the user can retry — every step is idempotent — where
  * the reverse would leave orphaned data belonging to nobody.
  *
@@ -352,6 +357,21 @@ export async function deleteAccount(): Promise<ActionResult> {
 
   const matchIds = (matches ?? []).map((m) => m.id as string);
 
+  // Billing BEFORE anything is purged: past here there may be no row left to
+  // find the subscription by, and no account to cancel it from.
+  const billing = await endBillingForDeletion(adminClient, user.id);
+  if (!billing.ok) {
+    // No purge has run, so there are no purge claims to give back yet.
+    await releaseDeletionClaims(supabase, adminClient, null);
+    return {
+      ok: false,
+      error:
+        "We could not cancel your plan, so nothing was deleted. Try again.",
+    };
+  }
+  // Said by a failure further down: the account is still there, the plan is not.
+  const planNote = billing.cancelled > 0 ? " Your plan was cancelled." : "";
+
   // Storage BEFORE rows — the object keys live on `processing_jobs`, which
   // cascades away with the match.
   try {
@@ -363,9 +383,9 @@ export async function deleteAccount(): Promise<ActionResult> {
     return {
       ok: false,
       error:
-        error instanceof Error
+        (error instanceof Error
           ? error.message
-          : "Match deletion is unavailable.",
+          : "Match deletion is unavailable.") + planNote,
     };
   }
 
@@ -383,8 +403,9 @@ export async function deleteAccount(): Promise<ActionResult> {
       await releaseDeletionClaims(supabase, adminClient, matchIds);
       return {
         ok: false,
-        error:
-          "We could not delete your matches, so your account is unchanged. Try again.",
+        error: billing.cancelled
+          ? `We could not delete your matches, so your account is still here. Try again.${planNote}`
+          : "We could not delete your matches, so your account is unchanged. Try again.",
       };
     }
   }

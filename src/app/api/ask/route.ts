@@ -159,6 +159,13 @@ export const dynamic = "force-dynamic";
  */
 export const maxDuration = 60;
 
+/**
+ * When the provider calls are stopped, from the start of the request: early
+ * enough that a slow question still fails as an event and gives its
+ * reservation back before the platform kills the function at `maxDuration`.
+ */
+const ASK_DEADLINE_MS = 50_000;
+
 /* -------------------------------------------------------------------------
  * Refusals
  * ---------------------------------------------------------------------- */
@@ -345,6 +352,11 @@ async function abandon(events: AsyncGenerator<AskEvent, void, undefined>) {
 
 export async function POST(request: Request): Promise<Response> {
   const started = Date.now();
+  // The browser closing the tab, or the deadline: either stops the provider.
+  const signal = AbortSignal.any([
+    request.signal,
+    AbortSignal.timeout(ASK_DEADLINE_MS),
+  ]);
   const origin = checkSameOrigin(request, [siteUrl()]);
   if (origin) return errorResponse(origin);
 
@@ -445,13 +457,13 @@ export async function POST(request: Request): Promise<Response> {
   // The question's embedding, for the nearest rated examples (`examples.ts`).
   // Started here, beside the reads, since it needs nothing but the question;
   // null at once when no provider is configured, and null on any failure.
-  // Its own controller beside the request's, so a cache hit below can stop it:
+  // Its own controller beside the request's signal, so a cache hit below can stop it:
   // a replayed answer has no use for the vector.
   const embeddingAbort = new AbortController();
   const embedding: Promise<number[] | null> =
     isLLMConfigured() && !appHelp
       ? embedText(body.question, {
-          signal: AbortSignal.any([request.signal, embeddingAbort.signal]),
+          signal: AbortSignal.any([signal, embeddingAbort.signal]),
         }).catch(() => null)
       : Promise.resolve(null);
 
@@ -555,10 +567,10 @@ export async function POST(request: Request): Promise<Response> {
     viewerId: user.id,
   });
   // One trace per question, a model per stage, and the browser closing the
-  // tab aborting the provider request too (`model.ts`).
+  // tab or the deadline aborting the provider request too (`model.ts`).
   const model: AskModel = askAdapterModel({
     userId: user.id,
-    signal: request.signal,
+    signal,
   });
   const stageModels = askStageModels();
   // Every question leaves a row in ask_runs (as the asker) and one `ask_run`

@@ -10,6 +10,7 @@ import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
 import { StatePill } from "@/components/ui/state-pill";
 import {
+  afterConfirmRefusal,
   afterUpgradeRefusal,
   buildCheckoutView,
   initialSelection,
@@ -30,6 +31,7 @@ import {
   formatUsdCents,
   type PlanPeriod,
 } from "@/lib/billing/plans";
+import { announceHoursBought } from "@/lib/billing/hours-signal";
 import {
   PORTAL_TAB_BLOCKED,
   openBillingPortalTab,
@@ -374,6 +376,7 @@ function PlanCheckoutContent({
           period?: string | null;
         };
         if (body.kind === "hours") {
+          announceHoursBought();
           onDone({
             kind: "hours",
             hours: body.hours ?? 0,
@@ -395,7 +398,16 @@ function PlanCheckoutContent({
         }
         break;
       }
-      if (answer && answer.status !== 409 && answer.status !== 503) break;
+      const refusal = answer?.body as Refusal;
+      const next = afterConfirmRefusal(
+        answer && { status: answer.status, code: refusal?.code },
+      );
+      if (next === "refused") {
+        setProblem(refusal?.error ?? "You already have a plan.");
+        setPhase({ kind: "choose" });
+        return;
+      }
+      if (next === "pending") break;
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
     setPhase({ kind: "pending" });

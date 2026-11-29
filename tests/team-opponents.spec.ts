@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test } from "@playwright/test";
 
 import {
@@ -562,7 +564,7 @@ test.describe("a scouting match", () => {
       expect.arrayContaining([
         ["id:pp-zoe", false, "prog-state"],
         ["scouted:sp-zoe", true, "prog-tech"],
-        ["film:zoe quinn", true, "Harbor College"],
+        ["film:zoe quinn|school:harbor college", true, "Harbor College"],
       ]),
     );
     expect(zoes).toHaveLength(3);
@@ -737,7 +739,7 @@ test.describe("a scouting match", () => {
     expect(zoe.name).toBe("Z. Quinn");
   });
 
-  test("a name-only seat still appears, keyed by name with no player id", () => {
+  test("a name-only seat still appears, keyed by name and school with no player id", () => {
     const { opponents } = groupTeamOpponents(
       [
         film({
@@ -751,12 +753,94 @@ test.describe("a scouting match", () => {
     );
     // `film:`, never `name:` — a faced row's key, which another Zoe Quinn at
     // another school may hold on the same page.
-    const zoe = opponents.find((o) => o.key === "film:zoe quinn")!;
+    const zoe = opponents.find(
+      (o) => o.key === "film:zoe quinn|school:harbor college",
+    )!;
     expect(zoe.opponentPlayerId).toBeNull();
     expect(zoe.scoutedPlayerId).toBeNull();
     expect(zoe.name).toBe("zoe QUINN");
     expect(zoe.school).toBe("Harbor College");
     expect(zoe.scoutingOnly).toBe(true);
+  });
+
+  /** The film rows named Zoe Quinn: key, and the films on each. */
+  function zoes(inputs: TeamOpponentMatchInput[]) {
+    return Object.fromEntries(
+      groupTeamOpponents(inputs, ROSTER, SEASON)
+        .opponents.filter((o) => o.name === "Zoe Quinn")
+        .map((o) => [o.key, [...o.scoutingMatchIds].sort()]),
+    );
+  }
+
+  test("a name-only player at two known schools is two people", () => {
+    expect(
+      zoes([
+        film({ id: "s1", player1_program: STATE }),
+        film({ id: "s2", player1_school: "state  UNIVERSITY" }),
+        film({ id: "t1", player1_program: TECH }),
+        film({ id: "n1" }),
+      ]),
+    ).toEqual({
+      // Typed and picked, it is one school.
+      "film:zoe quinn|id:prog-state": ["s1", "s2"],
+      "film:zoe quinn|id:prog-tech": ["t1"],
+      "film:zoe quinn": ["n1"],
+    });
+  });
+
+  test("a name-only seat folds into the one recorded player at its school", () => {
+    expect(
+      zoes([
+        film({
+          id: "rec",
+          scouted_player1_id: "sp-state",
+          player1_program: STATE,
+        }),
+        film({ id: "s1", player1_program: STATE }),
+        film({ id: "s2", player1_school: "State University" }),
+        film({ id: "t1", player1_program: TECH }),
+        film({ id: "n1" }),
+      ]),
+    ).toEqual({
+      "scouted:sp-state": ["rec", "s1", "s2"],
+      "film:zoe quinn|id:prog-tech": ["t1"],
+      "film:zoe quinn": ["n1"],
+    });
+
+    // Two recorded players fit: neither is picked.
+    expect(
+      zoes([
+        film({ id: "a", scouted_player1_id: "sp-a", player1_program: STATE }),
+        film({ id: "b", scouted_player1_id: "sp-b", player1_program: STATE }),
+        film({ id: "s1", player1_program: STATE }),
+      ]),
+    ).toEqual({
+      "scouted:sp-a": ["a"],
+      "scouted:sp-b": ["b"],
+      "film:zoe quinn|id:prog-state": ["s1"],
+    });
+  });
+
+  test("a seat at the workspace's own program is not an opponent", () => {
+    const inputs = [
+      film({ id: "f1", player1_program: STATE }),
+      film({
+        id: "f2",
+        player2_name: "Cara Ellis",
+        opponent_program: STATE,
+        scouted_player2_id: "sp-cara",
+        player1_program: TECH,
+      }),
+    ];
+    const names = (own: string | null) =>
+      groupTeamOpponents(inputs, ROSTER, SEASON, null, own)
+        .opponents.map((o) => `${o.name} ${o.program?.id ?? "-"}`)
+        .sort();
+    expect(names(STATE.id)).toEqual(["Ana Castillo -", "Zoe Quinn prog-tech"]);
+    expect(names(null)).toHaveLength(4);
+    expect(readFileSync("src/lib/data/opponents-load.ts", "utf8")).toContain(
+      "groupTeamOpponents(inputs, roster, season, viewerId, programId)",
+    );
   });
 
   test("only film is still a list, and a seat naming nobody is left out", () => {

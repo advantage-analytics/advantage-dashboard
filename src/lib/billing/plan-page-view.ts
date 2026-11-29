@@ -36,10 +36,22 @@ import {
   type PersonalPlanId,
 } from "./plans";
 
+/**
+ * What Stripe says happens at the end of the current period
+ * (`readPlanRenewal()`). `ends` carries the day when it is not the period's
+ * end; `unknown` is a read that did not come back, and promises neither.
+ */
+export type PlanRenewal =
+  | { kind: "renews" }
+  | { kind: "ends"; on: string | null }
+  | { kind: "unknown" };
+
 export interface PlanPageInput {
   /** `planFor(users.plan).id`. */
   plan: PersonalPlanId;
   billing: PlanBilling;
+  /** Left out (the design preview): the plan renews. */
+  renewal?: PlanRenewal;
   /** `VideoAllowance.kind` for the viewer's personal workspace. */
   allowanceKind: string;
   capSeconds: number;
@@ -238,11 +250,17 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     // The renewal, on the Billing row: the plan row's one line has no room.
     // A failed payment has no renewal to promise, and a change waiting for
     // renewal is already the plan row's line.
-    const renews = billing.periodEnd
-      ? utcDayLabel(billing.periodEnd, yearly)
-      : null;
-    if (renews && !pastDue && mock?.kind !== "scheduled") {
-      billingLine = `Renews ${renews} at ${usd(yearly ? current.yearly : current.monthly)}`;
+    const renewal = input.renewal ?? { kind: "renews" };
+    const turnsOn =
+      (renewal.kind === "ends" ? renewal.on : null) ?? billing.periodEnd;
+    const day = turnsOn ? utcDayLabel(turnsOn, yearly) : null;
+    if (day && !pastDue && mock?.kind !== "scheduled") {
+      billingLine =
+        renewal.kind === "renews"
+          ? `Renews ${day} at ${usd(yearly ? current.yearly : current.monthly)}`
+          : renewal.kind === "ends"
+            ? `Ends ${day}`
+            : `Current period ends ${day}`;
     }
 
     // Pay yearly: one month free, for a monthly subscriber in good standing.

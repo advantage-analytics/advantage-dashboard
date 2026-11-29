@@ -302,8 +302,9 @@ export function withoutColumns(
  * with, so equal baselines there are simply true.
  */
 export function scopeIsNarrowed(scopeSql: string): boolean {
+  // Leaving film out narrows nothing: no view with figures holds it.
   return /\b(?:where|limit|join|having|intersect|except|offset)\b/i.test(
-    scopeSql,
+    scopeSql.replace(/\bwhere\s+not\s+scouting\s*$/i, ""),
   );
 }
 

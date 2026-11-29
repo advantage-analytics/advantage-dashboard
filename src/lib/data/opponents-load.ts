@@ -428,5 +428,8 @@ export async function loadTeamOpponents(
     };
   });
 
-  return { ...groupTeamOpponents(inputs, roster, season, viewerId), season };
+  return {
+    ...groupTeamOpponents(inputs, roster, season, viewerId, programId),
+    season,
+  };
 }

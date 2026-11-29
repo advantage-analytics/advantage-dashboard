@@ -263,6 +263,8 @@ export interface AskPreviousPlan {
   compare?: AskCompareKind | null;
   /** What that turn said the conversation was about (`thread-state.ts`); absent for an answer saved without one. */
   state?: AskThreadState | null;
+  /** The key of the rows that query returned (`askRowsKey()`); never printed, only compared. */
+  rowsKey?: string;
 }
 
 /** A previous query longer than this is cut in the plan prompt. */

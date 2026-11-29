@@ -9,9 +9,9 @@
  *
  *  - personal: Free has none; Player and Player Pro draw their monthly hours
  *    over the HOURS WINDOW, a month-long slice anchored on the subscription
- *    (`users.plan_period_start` plus whole months), which is the Stripe
- *    period for a monthly subscriber and a fresh month twelve times a year
- *    for a yearly one;
+ *    (`users.plan_period_start`): for a monthly subscriber the Stripe period
+ *    itself, to `plan_period_end`; for a yearly one a fresh month, whole
+ *    months from the anchor, twelve times a year;
  *  - team: a season plan's hours over the season, one pool, counted from the
  *    later of the season's first day and the moment the plan was first saved
  *    (`program_plans.hours_from`); else a running pilot's 75 h a calendar
@@ -101,7 +101,9 @@ export type AllowanceWorkspace = Pick<
   | "pilotEndedAt"
   | "programPlan"
   | "plan"
+  | "planPeriod"
   | "planPeriodStart"
+  | "planPeriodEnd"
   | "planStatus"
   | "unlimitedVideo"
   | "videoHoursOverride"
@@ -171,13 +173,31 @@ export function addMonthsUtc(anchor: Date, months: number): Date {
  * The hours window `now` falls in: `anchor` plus N whole months, for the
  * largest N whose start is not after `now`, to one month later. With no
  * anchor (or an unreadable one) it is the calendar month.
+ *
+ * A MONTHLY subscription's anchor is rewritten at every renewal, so the 31st
+ * it was bought on is lost: bought on January 31 it reads February 28 in
+ * March, and a month from there is March 28 while Stripe's period runs to
+ * March 31 — three days of a second window, with its hours over again. So a
+ * monthly window IS the period, `[anchor, planPeriodEnd)`. Past its end (a
+ * renewal that has not been written yet) the months step from the end. An
+ * end that is missing, unreadable or not after the anchor is ignored.
  */
 export function hoursWindow(
   anchor: string | null | undefined,
   now: Date,
+  billing: Pick<AllowanceWorkspace, "planPeriod" | "planPeriodEnd"> = {},
 ): { start: Date; end: Date } {
-  const from = anchor ? new Date(anchor) : null;
+  let from = anchor ? new Date(anchor) : null;
   if (!from || Number.isNaN(from.getTime())) return calendarMonthWindow(now);
+
+  if (billing.planPeriod === "monthly" && billing.planPeriodEnd) {
+    const end = new Date(billing.planPeriodEnd);
+    // An unreadable end is NaN, and no comparison with it holds.
+    if (end.getTime() > from.getTime() && now.getTime() >= from.getTime()) {
+      if (now.getTime() < end.getTime()) return { start: from, end };
+      from = end;
+    }
+  }
 
   let n =
     (now.getUTCFullYear() - from.getUTCFullYear()) * 12 +
@@ -291,7 +311,9 @@ export function allowanceFor(
     // else — Free, an override on a Free account, an admin — keeps the
     // calendar month, and so does a paid plan whose period start is missing.
     const slice =
-      planSeconds > 0 ? hoursWindow(workspace.planPeriodStart, now) : month;
+      planSeconds > 0
+        ? hoursWindow(workspace.planPeriodStart, now, workspace)
+        : month;
     const window = { windowStart: slice.start, windowEnd: slice.end };
 
     const override = overrideSeconds(workspace);

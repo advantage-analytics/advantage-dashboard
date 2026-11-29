@@ -165,19 +165,33 @@ test.describe("a team's plan row", () => {
 });
 
 test.describe("a player's hours window", () => {
-  test("the period start and the status come from one read", async () => {
+  test("the period, its dates and the status come from one read", async () => {
     const { client, selects } = fake(() => ({
       data: {
+        plan_period: "monthly",
         plan_period_start: "2027-01-14T00:00:00+00:00",
+        plan_period_end: "2027-02-14T00:00:00+00:00",
         plan_status: "past_due",
       },
       error: null,
     }));
     expect(await readPlanWindow(client, "u1")).toEqual({
+      planPeriod: "monthly",
       planPeriodStart: "2027-01-14T00:00:00+00:00",
+      planPeriodEnd: "2027-02-14T00:00:00+00:00",
       planStatus: "past_due",
     });
-    expect(selects).toEqual([["users", "plan_period_start, plan_status"]]);
+    expect(selects).toEqual([
+      ["users", "plan_period, plan_period_start, plan_period_end, plan_status"],
+    ]);
+  });
+
+  test("a period this build does not know is none", async () => {
+    const { client } = fake(() => ({
+      data: { plan_period: "weekly" },
+      error: null,
+    }));
+    expect((await readPlanWindow(client, "u1")).planPeriod).toBeNull();
   });
 
   test("no row, or a database without the columns, reads as never subscribed", async () => {

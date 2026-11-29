@@ -76,7 +76,7 @@ async function programOf(
  *   decides it: a live job refuses a second one, and an analysed match must
  *   not have its court end rewritten under the statistics built on it.
  *
- * An unreadable job state is closed too.
+ * An unreadable job state is closed too. A failed read of the match throws.
  */
 export async function getScoutingRefillTarget(
   workspace: Pick<Workspace, "id" | "kind" | "role">,
@@ -86,7 +86,7 @@ export async function getScoutingRefillTarget(
   if (!scoutingSubjectOffered(workspace)) return null;
 
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("matches")
     .select(
       `id, created_by, source_provider, player1_name, player2_name, player1_program_id, player1_school, opponent_program_id, opponent_school, player_hand, player_backhand, opponent_hand, opponent_backhand, tournament_name, round, date, court_type, match_type, result, stop_reason, format, score, player1_program:programs!matches_player1_program_id_fkey(${PROGRAM_COLUMNS}), opponent_program:programs!matches_opponent_program_id_fkey(${PROGRAM_COLUMNS})`,
@@ -95,6 +95,10 @@ export async function getScoutingRefillTarget(
     .eq("program_id", workspace.id)
     .eq("scouting", true)
     .maybeSingle();
+  // A failed read is not "no such match": null would open a new upload.
+  if (error) {
+    throw new Error(`Could not read the scouting match: ${error.message}`);
+  }
   if (!data) return null;
   const row = data as unknown as Row;
   const closed: ScoutingRefillTarget = {

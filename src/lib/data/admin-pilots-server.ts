@@ -1,8 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFresh, lookAtSurface } from "@/lib/admin/seen-server";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
-import { currentBillingMonth } from "@/lib/services/splitstep/config";
-import { monthlyCapSecondsFor } from "@/lib/services/splitstep/quota";
+import { readAllPages } from "@/lib/data/admin-range-read";
+import {
+  NO_PLAN_WINDOW,
+  readPlanWindows,
+  type PlanWindowFacts,
+} from "@/lib/billing/plan-fields";
+import {
+  allowanceFor,
+  type VideoAllowance,
+} from "@/lib/services/splitstep/allowance";
+import { scopeToAllowance } from "@/lib/services/splitstep/quota";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
 import {
@@ -14,7 +23,8 @@ import {
 
 /**
  * Admin › Pilots — every pilot individual (`users.individual_pilot`) with
- * this month's personal-workspace video, their allowance and match count.
+ * the personal-workspace video used in their allowance's window, the
+ * allowance and their match count.
  *
  * Service role, because `users` RLS is own-row only and `processing_usage` is
  * scoped to its creator. Re-runs the admin gate rather than trusting the
@@ -38,27 +48,78 @@ interface AllowanceSource {
 }
 
 /**
- * One account's personal allowance, through the same `monthlyCapSecondsFor()`
- * every meter and `reserveQuota()` use, so this page names the figure the
- * database will enforce.
+ * One account's personal video allowance — the cap AND the window it covers —
+ * through the same `allowanceFor()` every meter and `reserveQuota()` use, so
+ * this page names the figure the database will enforce over the rows it
+ * counts. `planWindow` is `readPlanWindows()`'s: a paid plan's own period, and
+ * whether its last payment failed.
  */
-export function personalAllowance(user: AllowanceSource): AccountAllowance {
-  const overrideHours =
-    user.video_hours_override == null
-      ? null
-      : Number(user.video_hours_override);
-  return {
-    overrideHours,
-    capSeconds: monthlyCapSecondsFor({
+export function personalVideoAllowance(
+  user: AllowanceSource,
+  planWindow: PlanWindowFacts = NO_PLAN_WINDOW,
+  now?: Date,
+): VideoAllowance {
+  const override = overrideHoursOf(user);
+  return allowanceFor(
+    {
       kind: "personal",
       orgType: null,
       individualPilot: user.individual_pilot === true,
       pilotEligible: false,
       unlimitedVideo: user.is_admin === true,
-      videoHoursOverride: overrideHours,
+      videoHoursOverride: override,
       plan: user.plan ?? null,
-    }),
+      ...planWindow,
+    },
+    now,
+  );
+}
+
+function overrideHoursOf(user: AllowanceSource): number | null {
+  return user.video_hours_override == null
+    ? null
+    : Number(user.video_hours_override);
+}
+
+/** The two figures of it the page prints. */
+export function personalAllowance(
+  user: AllowanceSource,
+  planWindow: PlanWindowFacts = NO_PLAN_WINDOW,
+): AccountAllowance {
+  return {
+    overrideHours: overrideHoursOf(user),
+    capSeconds: personalVideoAllowance(user, planWindow).capSeconds,
   };
+}
+
+/** One personal ledger's rows inside its allowance's window, oldest first. */
+export async function readPersonalUsageRows(
+  db: SupabaseClient,
+  userId: string,
+  allowance: VideoAllowance,
+): Promise<{ seconds: number; at: string }[]> {
+  const rows = await readAllPages<{
+    reserved_seconds: number | null;
+    actual_seconds: number | null;
+    created_at: string;
+  }>(
+    scopeToAllowance(
+      db
+        .from("processing_usage")
+        .select("reserved_seconds, actual_seconds, created_at")
+        .eq("account_id", userId)
+        .eq("account_type", "individual")
+        .eq("released", false),
+      allowance,
+    )
+      .order("created_at", { ascending: true })
+      .order("id"),
+    "Could not read pilot usage",
+  );
+  return rows.map((row) => ({
+    seconds: Number(row.actual_seconds ?? row.reserved_seconds ?? 0),
+    at: row.created_at,
+  }));
 }
 
 export function avatarUrlFor(
@@ -121,25 +182,53 @@ async function readPilots(db: SupabaseClient): Promise<PilotUser[]> {
   return (data ?? []) as PilotUser[];
 }
 
-/** This month's free-hours use per user, on the personal ledger. */
+/** Allowance hours used per user, each over their own window. */
 async function readUsedSeconds(
   db: SupabaseClient,
-  ids: readonly string[],
+  allowances: ReadonlyMap<string, VideoAllowance>,
 ): Promise<Map<string, number>> {
-  const { data, error } = await db
-    .from("processing_usage")
-    .select("account_id, reserved_seconds, actual_seconds")
-    .eq("account_type", "individual")
-    .eq("billing_month", currentBillingMonth())
-    .eq("released", false)
-    .in("account_id", ids);
-  if (error) throw new Error(`Could not read pilot usage: ${error.message}`);
-  const used = new Map<string, number>();
-  for (const row of data ?? []) {
-    const seconds = Number(row.actual_seconds ?? row.reserved_seconds ?? 0);
-    used.set(row.account_id, (used.get(row.account_id) ?? 0) + seconds);
+  const used = await Promise.all(
+    [...allowances].map(async ([id, allowance]) => {
+      const rows = await readPersonalUsageRows(db, id, allowance);
+      return [id, rows.reduce((sum, row) => sum + row.seconds, 0)] as const;
+    }),
+  );
+  return new Map(used);
+}
+
+/** Credit-paid video per user over the same windows. Spends carry no billing
+ *  month, so they are counted by when they were made. */
+async function readCreditSeconds(
+  db: SupabaseClient,
+  allowances: ReadonlyMap<string, VideoAllowance>,
+): Promise<Map<string, number>> {
+  const from = Math.min(
+    ...[...allowances.values()].map((a) => a.windowStart.getTime()),
+  );
+  const rows = await readAllPages<{
+    user_id: string;
+    seconds: number | null;
+    created_at: string;
+  }>(
+    db
+      .from("video_credit_spends")
+      .select("user_id, seconds, created_at")
+      .eq("released", false)
+      .gte("created_at", new Date(from).toISOString())
+      .in("user_id", [...allowances.keys()])
+      .order("id"),
+    "Could not read pilot credit use",
+  );
+  const credit = new Map<string, number>();
+  for (const row of rows) {
+    const start = allowances.get(row.user_id)?.windowStart.getTime();
+    if (start === undefined || Date.parse(row.created_at) < start) continue;
+    credit.set(
+      row.user_id,
+      (credit.get(row.user_id) ?? 0) + Number(row.seconds ?? 0),
+    );
   }
-  return used;
+  return credit;
 }
 
 /**
@@ -168,29 +257,19 @@ export async function listAdminPilots(): Promise<AdminPilotRow[]> {
   }
 
   const ids = users.map((user) => user.id);
-  // The credit-paid part of this month's jobs. Spends carry no billing month,
-  // so they are counted by when they were made, on the same UTC month.
-  const [used, matches, seen, spends] = await Promise.all([
-    readUsedSeconds(db, ids),
+  const planWindows = await readPlanWindows(db, ids);
+  const allowances = new Map(
+    users.map((user) => [
+      user.id,
+      personalVideoAllowance(user, planWindows.get(user.id)),
+    ]),
+  );
+  const [used, matches, seen, credit] = await Promise.all([
+    readUsedSeconds(db, allowances),
     countPersonalMatches(db, ids),
     lookAtSurface(admin.id, "pilots"),
-    db
-      .from("video_credit_spends")
-      .select("user_id, seconds")
-      .eq("released", false)
-      .gte("created_at", `${currentBillingMonth()}T00:00:00Z`)
-      .in("user_id", ids),
+    readCreditSeconds(db, allowances),
   ]);
-  if (spends.error) {
-    throw new Error(`Could not read pilot credit use: ${spends.error.message}`);
-  }
-  const credit = new Map<string, number>();
-  for (const row of spends.data ?? []) {
-    credit.set(
-      row.user_id,
-      (credit.get(row.user_id) ?? 0) + Number(row.seconds ?? 0),
-    );
-  }
 
   return users.map((user) => {
     const email = user.email ?? "";
@@ -204,7 +283,7 @@ export async function listAdminPilots(): Promise<AdminPilotRow[]> {
       matchCount: matches.get(user.id) ?? 0,
       addedAt: user.individual_pilot_at,
       fresh: isFresh(seen, `pilot:${user.id}`, user.individual_pilot_at),
-      ...personalAllowance(user),
+      ...personalAllowance(user, planWindows.get(user.id)),
     };
   });
 }

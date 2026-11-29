@@ -164,6 +164,7 @@ test.describe("a plan checkout", () => {
     expect(session?.customer).toBe("cus_1");
     // Reused, not created again; and Stripe was asked for the history.
     expect(api.names()).toEqual([
+      "customers.retrieve",
       "subscriptions.list",
       "invoices.list",
       "checkout.sessions.create",
@@ -181,15 +182,6 @@ test.describe("a plan checkout", () => {
         {
           subscriptions: [
             fakeSubscription({ id: "sub_old", status: "canceled" }),
-          ],
-        },
-      ],
-      [
-        "a subscription that never completed, in Stripe",
-        returning(),
-        {
-          subscriptions: [
-            fakeSubscription({ id: "sub_old", status: "incomplete_expired" }),
           ],
         },
       ],
@@ -275,9 +267,24 @@ test.describe("a plan checkout", () => {
         { subscriptions: [fakeSubscription({ status: "past_due" })] },
       ],
       [
-        "first payment pending in Stripe",
+        "unpaid in Stripe",
         returning(),
-        { subscriptions: [fakeSubscription({ status: "incomplete" })] },
+        { subscriptions: [fakeSubscription({ status: "unpaid" })] },
+      ],
+      [
+        "paused in Stripe",
+        returning(),
+        { subscriptions: [fakeSubscription({ status: "paused" })] },
+      ],
+      [
+        "active beside a first payment that never went through",
+        returning(),
+        {
+          subscriptions: [
+            fakeSubscription({}),
+            fakeSubscription({ id: "sub_2", status: "incomplete" }),
+          ],
+        },
       ],
       [
         "our row says so, though Stripe lists nothing",
@@ -299,8 +306,121 @@ test.describe("a plan checkout", () => {
           "has_subscription",
         ]);
         expect(api.names(), name).not.toContain("checkout.sessions.create");
+        // Refused is refused: nothing of theirs is cancelled on the way.
+        expect(api.names(), name).not.toContain("subscriptions.cancel");
       }
     }
+  });
+
+  test("a first payment that never went through: cancelled, and bought again at the first-month price", async () => {
+    const { result, session, api } = await checkout(MONTHLY, {
+      user: returning(),
+      stripe: {
+        subscriptions: [
+          fakeSubscription({ id: "sub_declined", status: "incomplete" }),
+          fakeSubscription({ id: "sub_old", status: "incomplete_expired" }),
+        ],
+      },
+    });
+    expect(result.ok && result.value.firstMonthDiscount).toBe(true);
+    expect(session?.discounts).toEqual([{ coupon: TEST_COUPON }]);
+    expect(api.names()).toEqual([
+      "customers.retrieve",
+      "subscriptions.list",
+      "invoices.list",
+      "subscriptions.cancel",
+      "checkout.sessions.create",
+    ]);
+    expect(api.argsOf("subscriptions.cancel")?.[0]).toBe("sub_declined");
+    expect(api.subscriptions.get("sub_declined")?.status).toBe(
+      "incomplete_expired",
+    );
+  });
+
+  test("one that cannot be cancelled refuses; one already gone does not", async () => {
+    for (const [gone, code] of [
+      [false, "already_subscribed"],
+      [true, null],
+    ] as const) {
+      const db = fakeAdmin({ users: [returning()] });
+      const api = fakeStripe({
+        subscriptions: [fakeSubscription({ status: "incomplete" })],
+      });
+      api.fail["subscriptions.cancel"] = () =>
+        gone
+          ? Object.assign(new Error("No such subscription"), {
+              code: "resource_missing",
+            })
+          : new Error("stripe is down");
+      const result = await startCheckout({
+        stripe: api.stripe,
+        admin: db.admin,
+        user: USER,
+        body: MONTHLY,
+        now: JANUARY,
+      });
+      expect(result.ok ? null : result.error.code).toBe(code);
+      expect(api.names().includes("checkout.sessions.create")).toBe(gone);
+    }
+  });
+
+  test("a stored customer Stripe does not have is replaced, not refused for good", async () => {
+    for (const stripe of [
+      { missingCustomers: ["cus_1"] },
+      { deletedCustomers: ["cus_1"] },
+    ]) {
+      for (const body of [MONTHLY, { kind: "hours", hours: 1 }]) {
+        const { result, session, db, api } = await checkout(body, {
+          user: returning(),
+          stripe,
+        });
+        expect(result.ok).toBe(true);
+        expect(session?.customer).toBe("cus_new");
+        expect(db.user("u1")?.stripe_customer_id).toBe("cus_new");
+        // Its own key: Stripe must not replay the customer that is gone.
+        expect(api.argsOf("customers.create")?.[1]).toEqual({
+          idempotencyKey: "customer:u1:replaces:cus_1",
+        });
+        // Just created: there is no history to read.
+        expect(api.names()).not.toContain("subscriptions.list");
+      }
+    }
+  });
+
+  test("two tabs replacing it at once end on the one that was stored", async () => {
+    const db = fakeAdmin({ users: [returning()] });
+    const api = fakeStripe({ missingCustomers: ["cus_1"] });
+    api.fail["customers.create"] = () => {
+      db.user("u1")!.stripe_customer_id = "cus_other_tab";
+      return null;
+    };
+    await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: MONTHLY,
+      now: JANUARY,
+    });
+    expect(db.user("u1")?.stripe_customer_id).toBe("cus_other_tab");
+    expect(api.argsOf("checkout.sessions.create")?.[0]).toMatchObject({
+      customer: "cus_other_tab",
+    });
+  });
+
+  test("Stripe not answering about the customer replaces nothing", async () => {
+    const db = fakeAdmin({ users: [returning()] });
+    const api = fakeStripe({});
+    api.fail["customers.retrieve"] = () => new Error("stripe is down");
+    const result = await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: MONTHLY,
+      now: JANUARY,
+    });
+    expect(result.ok ? null : result.error.detail).toBe("stripe_error");
+    expect(api.names()).toEqual(["customers.retrieve"]);
+    expect(db.writes).toEqual([]);
   });
 
   test("a plan that ended can be bought again, at full price", async () => {
@@ -333,6 +453,33 @@ test.describe("a plan checkout", () => {
       expect(api.calls).toEqual([]);
     }
   });
+});
+
+test("the portal on a customer Stripe does not have: nothing to manage, nothing made", async () => {
+  const open = async (fail?: Error) => {
+    const db = fakeAdmin({ users: [returning()] });
+    const api = fakeStripe(fail ? {} : { missingCustomers: ["cus_1"] });
+    if (fail) api.fail["billingPortal.sessions.create"] = () => fail;
+    const result = await openPortal({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      origin: "https://example.test",
+    });
+    expect(api.names()).toEqual(["billingPortal.sessions.create"]);
+    expect(db.writes).toEqual([]);
+    return result.ok ? null : [result.error.code, result.error.detail];
+  };
+  expect(await open()).toEqual(["no_subscription", "customer_missing"]);
+  // A configuration that went missing is ours to fix, not "no billing yet".
+  expect(
+    await open(
+      Object.assign(new Error("No such configuration: 'bpc_ours'"), {
+        code: "resource_missing",
+        param: "configuration",
+      }),
+    ),
+  ).toEqual(["checkout_unavailable", "stripe_error"]);
 });
 
 test.describe("an hours checkout", () => {

@@ -1097,6 +1097,36 @@ to put a testable seam.
 > Unchanged: the trim window written to the job row, what is uploaded, what is
 > sent to the vendor, and what is billed. A send that throws is swallowed.
 
+> **An exception recorded after the fact, 2026-11-29: the 2027 plan windows,
+> from `97ac024c`, `1aaeec12`, `15a7837f` and the pre-release fixes.** The
+> stage merged without this entry; the rules are the owner's decisions in
+> `docs/plans/2027-pricing.md`. From January 1, 2027 (and earlier for a player
+> already on a paid plan) the video hours a workspace draws are its plan's,
+> over a window, not a calendar month. Two frozen files changed:
+>
+> - `quota.ts` — the cap and the rows it counts both come from `allowanceFor()`
+>   (`allowance.ts`); `reserveQuota()` and `peekQuota()` call the month-keyed
+>   RPCs before the switch and the window-keyed ones after it
+>   (`reserve_plan_personal_quota`, `reserve_plan_program_quota`,
+>   `20261126070000_plans_2027_allowances.sql`). A failed renewal's window
+>   holds no plan hours.
+> - `resubmit-job.ts` — `resolveAutoRetryWorkspace()` re-reads what the window
+>   hangs off, so a retry draws what a fresh submission would: for a player
+>   `users.plan` and `readPlanWindow()` (the period, its two dates and
+>   `plan_status`); for a team `readProgramPlanRef()` and the pilot columns
+>   `pilot_ends_on` / `pilot_ended_at`. A read that fails is no plan and no
+>   pilot: fewer hours, never more.
+>
+> A monthly subscriber's window is the subscription's own period
+> (`plan_period_start` to `plan_period_end`); a yearly one's steps by month.
+> Every builder of a personal billing workspace must carry all four fields, or
+> its meter and the reservation count different rows.
+>
+> Unchanged: what is sent to the vendor, the five vendor fields, the trim
+> invariants, the failed-state, duplicate, blob and metadata checks, and
+> `reserveQuota()` as the only authority. `tests/video-allowance.spec.ts` and
+> `tests/plan-fields.spec.ts` pin the windows and the reads.
+
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
 
