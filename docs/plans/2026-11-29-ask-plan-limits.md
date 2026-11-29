@@ -1,6 +1,6 @@
 # Ask limits that follow the plan
 
-Not built. Decision 1 is settled (B, 2026-11-29); 2–5 carry a recommendation.
+Built 2026-11-29 (PR #870) with decision 1 as settled and 2–5 as recommended.
 
 ## The problem
 
@@ -111,7 +111,6 @@ the repo first, one transaction, fingerprint check, then verify grants.
 | `src/lib/data/ask-server.ts`                                    | `getAskQuota(programId?)`, `AskQuota.scope`                                                                                    |
 | `src/app/dashboard/team/ask/page.tsx`                           | passes the program; its header comment says the limit is the asker's own and is rewritten                                      |
 | `src/components/dashboard/ask/ask-rail.tsx`, `ask-composer.tsx` | "Unlimited questions" for paid (the admins' block), "Fair-use limit reached" at it; the bar and "Shared by the team" on a pool |
-| `src/lib/billing/plan-copy.ts`, `plan-page-view.ts`             | paid plans say "Unlimited Ask questions"; no figure                                                                            |
 | landing pricing page, `llms.txt` (separate PR)                  | "Unlimited, fair use"                                                                                                          |
 
 Wording at the limit, per decision 9 ("Contact us", not a paywall). Draft, for
@@ -121,8 +120,8 @@ Cj's yes:
 - Player, Player Pro: "You've reached this month's fair-use limit. Ask comes
   back on Dec 1." and a Contact us button. The rail swaps "Unlimited questions"
   for "Fair-use limit reached", so the two never sit together.
-- Team: "Your team has used all 1,000 questions for this month. Contact us if
-  you need more."
+- Team: notice "Your team has used this month's 1,000 questions"; refusal "Your
+  team has used all 1,000 questions for this month. Contact us if you need more."
 
 ## Tests
 
@@ -157,6 +156,8 @@ About one session of work plus the gate.
 
 ## Left out
 
+- An "Unlimited Ask questions" line on the paid plan rows in Settings › Plan and
+  checkout: a new line on screens nobody has seen it on. Cj's call.
 - Agent-mode weight (decision 3).
 - Buying extra questions, or a pool per squad.
 - Showing who on a team used what. The rows hold it; no screen asks for it.
