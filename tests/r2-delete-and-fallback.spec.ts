@@ -18,6 +18,7 @@ import {
   sampleVideoStore,
   storeOf,
 } from "@/lib/services/video-storage/stores";
+import { withEnv as withEnvKeys } from "./fixtures/with-env";
 
 /**
  * The /pr-check fixes on the R2 playback branch (docs/r2-video-storage-plan.md):
@@ -33,18 +34,11 @@ const UID = "55555555-5555-4555-8555-555555555555";
 const COPY = `playback/${UID}/${MATCH}/original.mp4`;
 const UPLOAD = `videos/${UID}/${MATCH}/original.mov`;
 
-function withEnv<T>(vars: Record<string, string | undefined>, run: () => T): T {
-  const previous = { ...process.env };
-  try {
-    for (const [k, v] of Object.entries(vars)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-    return run();
-  } finally {
-    process.env = previous;
-  }
-}
+/** Holds `vars` until `run` settles: a delete reads the environment late. */
+const withEnv = <T>(
+  vars: Record<string, string | undefined>,
+  run: () => T | Promise<T>,
+): Promise<T> => withEnvKeys(Object.keys(vars), vars, async () => run());
 
 const AZURE_ENV = {
   AZURE_STORAGE_ACCOUNT: "devstoreaccount1",
@@ -105,8 +99,8 @@ test("VIDEO_READ_STORE=azure: the chooser never asks R2", async () => {
   expect(choice).toMatchObject({ store: "azure", source: "upload" });
 });
 
-test("VIDEO_READ_STORE=azure: every signer signs Azure, sample included", () => {
-  withEnv(
+test("VIDEO_READ_STORE=azure: every signer signs Azure, sample included", async () => {
+  await withEnv(
     {
       ...AZURE_ENV,
       ...R2_ENV,
@@ -129,7 +123,7 @@ test("VIDEO_READ_STORE=azure: every signer signs Azure, sample included", () => 
     },
   );
   // And with the switch off, the same calls sign R2.
-  withEnv(
+  await withEnv(
     {
       ...AZURE_ENV,
       ...R2_ENV,
