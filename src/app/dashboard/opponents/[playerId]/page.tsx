@@ -16,10 +16,10 @@ import {
   buildSeasonLightbox,
   buildSeasonViewCards,
   parseSeasonVizState,
-  type SeasonCard,
 } from "@/lib/data/player-season-viz";
 import { seasonErrorSplitJudged } from "@/lib/data/player-season";
 import { getBandSettings } from "@/lib/data/viz-bands-server";
+import { streamSeason } from "@/lib/data/season-viz-stream";
 import { getPreferences } from "@/lib/data/preferences-server";
 import { SCOUTING_UPLOAD_HREF } from "@/lib/matches/new-match-visit";
 // The report frame's parts by their named exports: this is a Server
@@ -33,7 +33,6 @@ import {
   MatchReportTitleActions,
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
-import { otherPlayer } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
 import { seasonPlayerChipLabels } from "@/components/dashboard/matches/match-detail/shots/player-chip-labels";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { ProfileHeaderSlot } from "@/components/dashboard/team/player-profile/profile-header-slot";
@@ -128,6 +127,19 @@ export default async function ScoutedPlayerPage({
   // and no program to read it for.
   const { active } = workspace;
   if (active.kind !== "team") redirect("/dashboard");
+
+  // The body's reads start now, beside the page's own, as on the roster
+  // profile: each is `cache()`d, and `.catch` only marks the early promise
+  // handled (the body still sees, and throws, any failure).
+  for (const early of parseProfileView(query[PROFILE_VIEW_PARAM]) ===
+  "visualizations"
+    ? [
+        getScoutedSeasonCourts(active.id, playerId),
+        getBandSettings(active.id),
+        requestPreferences(),
+      ]
+    : [getScoutedSeason(active.id, playerId)])
+    early.catch(() => {});
 
   const [player, sides] = await Promise.all([
     getScoutedPlayer(active.id, playerId),
@@ -333,7 +345,7 @@ async function ScoutedStatisticsBody({
  * The Visualizations tab's body: the same wall and lightbox as the roster
  * profile's, computed here from the scouting season's points. No saved
  * views: a view is saved against a roster player's season, and this is not
- * one. No `MatchPoint` leaves this function.
+ * one. The points follow in the stream (`streamSeason`).
  */
 async function ScoutedVisualizationsBody({
   programId,
@@ -359,22 +371,10 @@ async function ScoutedVisualizationsBody({
   const side = state.filters.player;
   // Never "You": nobody reading this page is the player it is about.
   const chipLabels = seasonPlayerChipLabels(playerName, false);
-  // The other side's wall, streamed behind the page, on the wall only (the
-  // roster profile's `ProfileVisualizationsBody` has the reasoning).
-  const otherSideCards =
-    state.cut === null
-      ? new Promise<SeasonCard[]>((resolve, reject) =>
-          setTimeout(() => {
-            try {
-              resolve(
-                buildSeasonCards(season.perMatch, otherPlayer(side), bands),
-              );
-            } catch (error) {
-              reject(error);
-            }
-          }, 0),
-        )
-      : undefined;
+  // The season's points, streamed behind the page (the roster profile's
+  // `ProfileVisualizationsBody` has the reasoning).
+  const seasonPoints =
+    season.perMatch.length > 0 ? streamSeason(season.perMatch) : undefined;
   return (
     <ProfileViewWhen view="visualizations">
       <ProfileVisualizationsView
@@ -394,7 +394,8 @@ async function ScoutedVisualizationsBody({
           chipLabels,
         )}
         errorSplitJudged={errorSplitJudged}
-        otherSideCards={otherSideCards}
+        seasonPoints={seasonPoints}
+        bands={bands}
       />
     </ProfileViewWhen>
   );

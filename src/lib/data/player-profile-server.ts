@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { getRosterRows } from "@/lib/data/roster-rows-server";
 import { matchOutcome, type MatchScore } from "@/lib/data/match-utils";
 import {
   canonicalRosterIds,
@@ -231,14 +232,17 @@ export async function readPlayerMatchSides(
   supabase: SupabaseClient,
   programId: string,
   playerId: string,
+  /** The roster read, when the request already has one (`getRosterRows`). */
+  rosterRead?: PromiseLike<{
+    data: unknown;
+    error: { message: string } | null;
+  }>,
 ): Promise<PlayerMatchSides | null> {
   // The roster is the identity source, and the one place that knows how to
   // name somebody who has no login. Its rows also carry both of a claimed
   // player's ids, which is what `canonicalRosterIds` folds.
-  const { data: rosterRows, error: rosterError } = await supabase.rpc(
-    "program_roster_full",
-    { p_program_id: programId },
-  );
+  const { data: rosterRows, error: rosterError } = await (rosterRead ??
+    supabase.rpc("program_roster_full", { p_program_id: programId }));
   // A failed read is not "not on the roster": as one, every profile would
   // 404 and the insight route would answer player_not_found.
   if (rosterError) {
@@ -321,7 +325,12 @@ export const getPlayerMatchSides = cache(async function getPlayerMatchSides(
   playerId: string,
 ): Promise<PlayerMatchSides | null> {
   const supabase = await createClient();
-  return readPlayerMatchSides(supabase, programId, playerId);
+  return readPlayerMatchSides(
+    supabase,
+    programId,
+    playerId,
+    getRosterRows(programId),
+  );
 });
 
 /**

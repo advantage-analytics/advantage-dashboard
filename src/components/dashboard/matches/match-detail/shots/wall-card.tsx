@@ -286,6 +286,9 @@ export function WallCard({
   return (
     <Link
       href={href}
+      // A click is answered in the page, never by this URL: a wall of these
+      // would prefetch the report it is already on, once per card.
+      prefetch={false}
       id={domId}
       onClick={handleClick}
       aria-label={label}

@@ -886,18 +886,16 @@ test("Matches: a row in Filters opens the Matches sheet; its Won, Opponent plays
   expect(errors).toEqual([]);
 });
 
-test("with the other side streamed in, the wall's You | Opponent swaps at once: no server answer, the URL still follows", async ({
+test("with the points here, the wall's You | Opponent swaps at once: no server answer, the URL still follows", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1512, height: 982 });
   // A slow server (4s), so a switch that waited for it would show busy.
-  await page.goto(
-    `${origin}${PROFILE}?tab=visualizations&otherside=1&delay=4000`,
-  );
+  await page.goto(`${origin}${PROFILE}?tab=visualizations&points=1&delay=4000`);
   const wall = page.getByRole("list", { name: "Default views" });
   await expect(wall.getByRole("link").first()).toBeVisible();
   const landed = await page.locator("main").getAttribute("data-landed");
-  // Let the streamed side land (50ms in the harness).
+  // Let the points land (50ms in the harness).
   await page.waitForTimeout(300);
   await wallPressed(page).waitFor();
   await page
@@ -1393,4 +1391,110 @@ test("a scope that keeps no match: the picker and the facts line both read 0 of 
   await expect(page.locator("[data-match-scope-facts-line]")).toContainText(
     "Showing 0 of 3 analyzed matches",
   );
+});
+
+test("with the points here, opening a card, its filters, the chart and the player are folded in the browser: no server answer, and the same court the server draws", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1512, height: 982 });
+  // A server that never answers in time: anything that shows was folded here.
+  await page.goto(
+    `${origin}${PROFILE}?tab=visualizations&hands=1&points=1&delay=60000`,
+  );
+  const landed = await page.locator("main").getAttribute("data-landed");
+  const wall = page.getByRole("list", { name: "Default views" });
+  await expect(wall.getByRole("link").first()).toBeVisible();
+  await page.waitForTimeout(300);
+
+  await wall.getByRole("link", { name: /^All serves, Avery Kim/ }).click();
+  const dialog = page.getByRole("dialog", { name: "All serves" });
+  await expect(dialog).toBeVisible({ timeout: 8_000 });
+  const all = await marks(dialog).count();
+  expect(all).toBeGreaterThan(0);
+
+  // A filter: fewer marks, at once, and the URL follows.
+  await dialog.getByRole("button", { name: "Filters" }).click();
+  const panel = page.getByRole("dialog", { name: "Filter the court" });
+  await panel.getByRole("radio", { name: "T", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect
+    .poll(() => marks(dialog).count(), { timeout: 2_000 })
+    .toBeLessThan(all);
+  expect(new URL(page.url()).searchParams.get("zone")).toBe("t");
+
+  // The other player's court, then closed: the wall is the player's again.
+  await dialog
+    .getByRole("group", { name: "Player" })
+    .getByRole("button", { name: "Opponent" })
+    .click();
+  await expect(page.getByRole("dialog").first()).toContainText("Opponents", {
+    timeout: 2_000,
+  });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(wallBusy(page)).toHaveCount(0);
+  await expect(page.locator("main")).toHaveAttribute(
+    "data-landed",
+    landed ?? "",
+  );
+  expect(errors).toEqual([]);
+});
+
+test("a change made before the points land is a round trip, and the points landing under the open card keep its court", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(
+    `${origin}${PROFILE}?tab=visualizations&points=1500&delay=400`,
+  );
+  const wall = page.getByRole("list", { name: "Default views" });
+  await wall.getByRole("link", { name: /^All serves, Avery Kim/ }).click();
+  const dialog = page.getByRole("dialog", { name: "All serves" });
+  await expect(dialog).toBeVisible({ timeout: 8_000 });
+  await expect(page.locator("main")).toHaveAttribute(
+    "data-landed",
+    /cut=serve/,
+  );
+  // The points land under the open card: the same court stays.
+  const before = await marks(dialog).count();
+  await page.waitForTimeout(1_800);
+  await expect(dialog).toBeVisible();
+  expect(await marks(dialog).count()).toBe(before);
+});
+
+for (const points of ["fail", "bad"])
+  test(`points that never arrive (${points}) leave every change on its round trip: the card opens, its pending frame settles`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width: 1512, height: 982 });
+    await page.goto(
+      `${origin}${PROFILE}?tab=visualizations&points=${points}&delay=400`,
+    );
+    const wall = page.getByRole("list", { name: "Default views" });
+    await expect(wall.getByRole("link").first()).toBeVisible();
+    await page.waitForTimeout(300);
+    await wall.getByRole("link", { name: /^All serves, Avery Kim/ }).click();
+    const dialog = page.getByRole("dialog", { name: "All serves" });
+    await expect(marks(dialog).first()).toBeVisible({ timeout: 8_000 });
+    await expect(page.locator("[data-pending-bar]")).toHaveCount(0);
+    await expect(page.locator("main")).toHaveAttribute(
+      "data-landed",
+      /cut=serve/,
+    );
+    expect(errors).toEqual([]);
+  });
+
+test("a season with nothing analyzed and the points stream on still draws the empty wall, never a skeleton", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}${PROFILE}?tab=visualizations&empty=1&points=1`);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("season-viz-empty")).toBeVisible();
+  await expect(page.locator("[data-pending-bar]")).toHaveCount(0);
 });
