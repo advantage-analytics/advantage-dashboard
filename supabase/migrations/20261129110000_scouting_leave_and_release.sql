@@ -440,17 +440,17 @@ as $$
 begin
   if new.scouted_player1_id is not null
      and new.scouted_player1_id is not distinct from old.scouted_player1_id
-     and lower(btrim(regexp_replace(coalesce(new.player1_name, ''), '[\s\u00a0]+', ' ', 'g')))
+     and lower(btrim(regexp_replace(translate(coalesce(new.player1_name, ''), chr(160), ' '), '\s+', ' ', 'g')))
          is distinct from
-         lower(btrim(regexp_replace(coalesce(old.player1_name, ''), '[\s\u00a0]+', ' ', 'g')))
+         lower(btrim(regexp_replace(translate(coalesce(old.player1_name, ''), chr(160), ' '), '\s+', ' ', 'g')))
   then
     new.scouted_player1_id := null;
   end if;
   if new.scouted_player2_id is not null
      and new.scouted_player2_id is not distinct from old.scouted_player2_id
-     and lower(btrim(regexp_replace(coalesce(new.player2_name, ''), '[\s\u00a0]+', ' ', 'g')))
+     and lower(btrim(regexp_replace(translate(coalesce(new.player2_name, ''), chr(160), ' '), '\s+', ' ', 'g')))
          is distinct from
-         lower(btrim(regexp_replace(coalesce(old.player2_name, ''), '[\s\u00a0]+', ' ', 'g')))
+         lower(btrim(regexp_replace(translate(coalesce(old.player2_name, ''), chr(160), ' '), '\s+', ' ', 'g')))
   then
     new.scouted_player2_id := null;
   end if;
