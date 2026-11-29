@@ -29,11 +29,17 @@
 
 import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { loadEnvLocal } from "../lib/env.ts";
 import { ACTS_ON_DATA, parsePathSpec } from "../eyes-on/path-spec.mjs";
@@ -43,6 +49,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const RUNS = 3;
 const TIMEOUT = 45_000;
+/** How long a click looks for its control. */
+const CLICK_TIMEOUT = 10_000;
 /** How long nothing may be in flight before a page counts as settled. */
 const QUIET_MS = 500;
 
@@ -93,6 +101,10 @@ const parsed = specs.map((spec) => {
 });
 
 loadEnvLocal(ROOT);
+// Without it the counter counts nothing, and nothing compares equal to nothing.
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+if (!supabaseUrl) stopWith("NEXT_PUBLIC_SUPABASE_URL is unset", 2);
+const dbHost = new URL(supabaseUrl).host;
 
 // ── server ─────────────────────────────────────────────────────────────────
 function freePort() {
@@ -110,7 +122,10 @@ const port = await freePort();
 const base = `http://localhost:${port}`;
 const fetchLog = join(tmpdir(), `speed-fetches-${process.pid}.log`);
 writeFileSync(fetchLog, "");
-const dbCount = () => statSync(fetchLog).size;
+/** Requests the page under way sent to Supabase from the browser. */
+let browserDb = 0;
+/** Every request to Supabase so far, the server's and the browser's. */
+const dbCount = () => statSync(fetchLog).size + browserDb;
 
 // `next start` directly, not through npx: one process, so stopping it stops
 // the server and never somebody else's.
@@ -128,17 +143,20 @@ const server = spawn(
     env: {
       ...process.env,
       SPEED_FETCH_LOG: fetchLog,
-      SPEED_FETCH_HOST: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
+      SPEED_FETCH_HOST: supabaseUrl,
       NODE_OPTIONS: [
         process.env.NODE_OPTIONS,
-        `--import=${join(HERE, "count-fetches.mjs")}`,
+        `--import=${pathToFileURL(join(HERE, "count-fetches.mjs")).href}`,
       ]
         .filter(Boolean)
         .join(" "),
     },
   },
 );
-const stopServer = () => server.kill("SIGTERM");
+const stopServer = () => {
+  server.kill("SIGTERM");
+  rmSync(fetchLog, { force: true });
+};
 process.on("exit", stopServer);
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(1));
 
@@ -175,9 +193,12 @@ function watch(page) {
   const inFlight = new Set();
   let lastEnd = Date.now();
   page.on("request", (request) => {
+    const url = new URL(request.url());
+    // A storage object (a photo, a crest) is a file, not a query.
+    const db = url.host === dbHost && !url.pathname.startsWith("/storage/");
+    if (db) browserDb++;
     const prefetch = request.headers()["next-router-prefetch"] !== undefined;
-    if (!prefetch && new URL(request.url()).origin === base)
-      inFlight.add(request);
+    if (db || (!prefetch && url.origin === base)) inFlight.add(request);
   });
   const done = (request) => {
     if (inFlight.delete(request)) lastEnd = Date.now();
@@ -309,11 +330,19 @@ for (const [i, spec] of parsed.entries()) {
           if (isServerRender(request, pathname)) serverRenders++;
         };
         page.on("request", onRequest);
-        const control = click === "Escape" ? null : controlNamed(page, click);
-        await control?.waitFor({ timeout: TIMEOUT });
-        const from = Date.now();
-        if (control) await control.click({ timeout: TIMEOUT });
-        else await page.keyboard.press("Escape");
+        let from = 0;
+        try {
+          const control = click === "Escape" ? null : controlNamed(page, click);
+          await control?.waitFor({ timeout: CLICK_TIMEOUT });
+          from = Date.now();
+          if (control) await control.click({ timeout: CLICK_TIMEOUT });
+          else await page.keyboard.press("Escape");
+        } catch {
+          // The load stands; this click and the ones after it do not.
+          page.off("request", onRequest);
+          entry.clicks.push({ name: click, error: "no such control" });
+          break;
+        }
         await page.waitForTimeout(100); // let the click start its requests
         const at = await activity.quiet(from);
         const dbAfter = await dbSettled(page);
@@ -340,10 +369,13 @@ for (const [i, spec] of parsed.entries()) {
   console.log(
     entry.error
       ? `!! ${entry.path} ${entry.error}`
-      : `ok ${entry.path} ttfb=${Math.round(entry.load.ttfbMs)}ms settled=${Math.round(entry.load.settledMs)}ms bytes=${entry.load.bytes} db=${entry.load.dbRequests}${entry.clicks.map((c) => `\n   ${c.name}: ${c.ms}ms renders=${c.serverRenders} db=${c.dbRequests}`).join("")}`,
+      : `ok ${entry.path} ttfb=${Math.round(entry.load.ttfbMs)}ms settled=${Math.round(entry.load.settledMs)}ms bytes=${entry.load.bytes} db=${entry.load.dbRequests}${entry.clicks.map((c) => `\n   ${c.name}: ${c.error ?? `${c.ms}ms renders=${c.serverRenders} db=${c.dbRequests}`}`).join("")}`,
   );
 }
 await browser.close();
+// A signed-in page always asks the database something.
+if (report.pages.some((p) => p.load) && statSync(fetchLog).size === 0)
+  stopWith("no server request to Supabase was counted — the counter is broken");
 writeFileSync(out, JSON.stringify(report, null, 2));
 console.log(out);
 process.exit(report.pages.some((p) => p.error) ? 1 : 0);

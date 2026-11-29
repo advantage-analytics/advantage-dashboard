@@ -29,7 +29,7 @@ test("a click that renders the page on the server fails unless it did before", (
   expect(levels(slow, run())).toEqual(["FAIL", "FAIL"]);
   // A page the base does not have: nothing to compare, and still a fail.
   expect(levels(slow, null)).toEqual(["FAIL"]);
-  expect(levels(slow, { pages: [] })).toEqual(["FAIL"]);
+  expect(levels(slow, { pages: [] })).toEqual(["WARN", "FAIL"]);
   expect(levels(slow, slow)).toEqual(["WARN"]);
 });
 
@@ -64,7 +64,8 @@ test("a page that could not be measured fails, and a base that could not is no b
   const broken = run({ load: null, clicks: [], error: "bounced to /login" });
   expect(levels(broken, run())).toEqual(["FAIL"]);
   expect(verdictOf(compareRuns(broken, run()))).toBe("fail");
-  expect(levels(run(), broken)).toEqual([]);
+  // Said, not silent.
+  expect(levels(run(), broken)).toEqual(["WARN"]);
 });
 
 test("a click is compared only with the same click", () => {
@@ -85,4 +86,14 @@ test("a click that acts on data is refused by both harnesses", () => {
     expect(ACTS_ON_DATA.test(name)).toBe(true);
   for (const name of ["Filters", "T", "All serves*", "Opponents"])
     expect(ACTS_ON_DATA.test(name)).toBe(false);
+});
+
+test("a control the base does not have keeps the page's baseline", () => {
+  const base = run({ clicks: [{ name: "T", error: "no such control" }] });
+  expect(levels(run(), base)).toEqual([]);
+  expect(levels(run({ load: { ...load, dbRequests: 70 } }), base)).toEqual([
+    "FAIL",
+  ]);
+  // On the branch itself a click that could not be pressed is a fail.
+  expect(levels(base, run())).toEqual(["FAIL"]);
 });

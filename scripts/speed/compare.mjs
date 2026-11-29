@@ -19,9 +19,9 @@ export const BYTES_MIN = 50_000;
 
 /** The middle of `values`; the mean of the two middles when even. */
 export function median(values) {
+  if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  if (sorted.length === 0) return null;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
@@ -46,6 +46,13 @@ export function compareRuns(head, base) {
       continue;
     }
     const usable = was && !was.error ? was : null;
+    if (base && !usable)
+      add(
+        "WARN",
+        page.path,
+        "load",
+        was ? `no baseline: ${was.error}` : "no baseline: not on the base",
+      );
     if (usable) {
       const { load } = page;
       const before = usable.load;
@@ -73,8 +80,13 @@ export function compareRuns(head, base) {
     }
 
     page.clicks.forEach((click, i) => {
+      if (click.error) {
+        add("FAIL", page.path, click.name, `not measured: ${click.error}`);
+        return;
+      }
       const before = usable?.clicks[i] ?? null;
-      const same = before !== null && before.name === click.name;
+      const same =
+        before !== null && !before.error && before.name === click.name;
       const wasRenders = same ? before.serverRenders : 0;
       if (click.serverRenders > wasRenders)
         add(
