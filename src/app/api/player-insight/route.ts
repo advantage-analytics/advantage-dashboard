@@ -12,7 +12,11 @@ import {
   type PlayerSeason,
   type PlayerSeasonDeps,
 } from "@/lib/data/player-season-server";
-import { createLLMObservabilityContext, getLLMStream } from "@/lib/llm/adapter";
+import {
+  createLLMObservabilityContext,
+  getLLMStream,
+  INSIGHT_MODEL,
+} from "@/lib/llm/adapter";
 import { isUuid } from "@/lib/services/match-video/access";
 import {
   errorResponse,
@@ -210,7 +214,7 @@ export async function POST(request: Request): Promise<Response> {
       }),
       [{ role: "user", content: "Generate this player's season insight." }],
       createLLMObservabilityContext(workspace.viewer.id),
-      { span: "player.insight" },
+      { span: "player.insight", model: INSIGHT_MODEL },
     );
   } catch (err) {
     console.error("LLM adapter error:", err);

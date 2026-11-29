@@ -23,6 +23,10 @@ Match-report insights are **not** this adapter: they come from the
 | `anthropic`    | `@anthropic-ai/sdk` | `ANTHROPIC_API_KEY` | `claude-opus-5-5`       |
 | `openai`       | `openai`            | `OPENAI_API_KEY`    | `gemini-3.5-flash-lite` |
 
+The insight routes ask for `claude-haiku-5-5` (`INSIGHT_MODEL` in `adapter.ts`)
+whatever the default is; on the `openai` branch a `claude-*` id is ignored and
+they run on its default.
+
 `openai` is a misnomer kept for compatibility: the branch drives the OpenAI
 SDK against **Gemini's OpenAI-compatible endpoint**
 (`generativelanguage.googleapis.com/v1beta/openai/`), so `OPENAI_API_KEY`

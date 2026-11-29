@@ -161,6 +161,15 @@ export function closedJsonSchema(schema: unknown): unknown {
   return out;
 }
 
+/**
+ * The model the insight routes (`/api/home-insight`, `/api/team-insight`,
+ * `/api/player-insight`) ask for: each writes a short claim from figures it is
+ * handed, so the Anthropic default is far more model than the job needs. A
+ * constant, not a variable — on the Gemini path a `claude-*` id is ignored
+ * (`modelFor()`), so nothing has to be set per environment.
+ */
+export const INSIGHT_MODEL = "claude-haiku-5-5";
+
 function modelFor(
   provider: LLMProvider,
   requested: string | undefined,
