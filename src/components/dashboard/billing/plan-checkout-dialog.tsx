@@ -13,6 +13,7 @@ import {
 } from "@/components/dashboard/loading/pending";
 import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
+import { OutArrow } from "@/components/ui/out-arrow";
 import { StatePill } from "@/components/ui/state-pill";
 import {
   afterConfirmRefusal,
@@ -202,7 +203,8 @@ export function CheckoutProblemLine({
             rel="noopener noreferrer"
             className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
           >
-            Open billing ↗
+            Open billing
+            <OutArrow />
           </a>
         </>
       )}
@@ -713,7 +715,8 @@ function PlanCheckoutContent({
                           onClick={() => void openCardPortal()}
                           className="cursor-pointer text-[var(--blue)] hover:text-[var(--blue-hover)]"
                         >
-                          Update card ↗
+                          Update card
+                          <OutArrow />
                         </button>
                       </>
                     )}

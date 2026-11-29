@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { OutArrow } from "@/components/ui/out-arrow";
 import { useParams } from "next/navigation";
 import {
   SETTINGS_FACT_FIGURE,
@@ -520,7 +521,12 @@ export function SettingsPlanPending() {
       <Column label="plan">
         <SettingsCard className="gap-2">
           <SettingsCardTitle
-            trailing={<Text className="text-[12px]">See usage ↗</Text>}
+            trailing={
+              <Text className="text-[12px]">
+                See usage
+                <OutArrow />
+              </Text>
+            }
           >
             Video hours
           </SettingsCardTitle>
@@ -557,7 +563,19 @@ export function SettingsPlanPending() {
             <CardRow
               label="Billing"
               description="Renews Feb 14 at $150"
-              control={<Button>Manage billing ↗</Button>}
+              control={
+                <Button>
+                  Manage billing
+                  <ArrowUpRight className="size-3.5" strokeWidth={1.5} />
+                </Button>
+              }
+            />
+          )}
+          {paid && (
+            <CardRow
+              label="Cancel plan"
+              description="You keep Player until Feb 14."
+              control={<Button>Cancel plan</Button>}
             />
           )}
         </SettingsCard>
