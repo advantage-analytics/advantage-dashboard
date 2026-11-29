@@ -546,9 +546,12 @@ function PlanCheckoutContent({
       className={cn(
         "fixed left-1/2 z-[51] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-[var(--radius-card)] bg-[var(--surface-card)] outline-none data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0",
         // The panel is a column of its own from 960px. Below that it is the
-        // top band and the whole dialog scrolls, Pay staying at the foot.
+        // top band and the whole dialog scrolls, Pay staying at the foot. Its
+        // height is the form's with every address field open from the start:
+        // Stripe's address suggestions drop below their field, and a form at
+        // its closed height would clip them.
         summary
-          ? "top-[clamp(16px,6dvh,72px)] grid max-h-[calc(100dvh-clamp(16px,6dvh,72px)-24px)] w-[680px] grid-cols-[minmax(0,1fr)] overflow-y-auto min-[60rem]:w-[min(1120px,calc(100vw-64px))] min-[60rem]:grid-cols-[clamp(290px,33vw,400px)_minmax(0,1fr)] min-[60rem]:grid-rows-[minmax(0,1fr)] min-[60rem]:overflow-hidden"
+          ? "top-[clamp(16px,6dvh,72px)] grid max-h-[calc(100dvh-clamp(16px,6dvh,72px)-24px)] w-[680px] grid-cols-[minmax(0,1fr)] overflow-y-auto min-[60rem]:min-h-[min(720px,calc(100dvh-clamp(16px,6dvh,72px)-24px))] min-[60rem]:w-[min(1120px,calc(100vw-64px))] min-[60rem]:grid-cols-[clamp(290px,33vw,400px)_minmax(0,1fr)] min-[60rem]:grid-rows-[minmax(0,1fr)] min-[60rem]:overflow-hidden"
           : "top-10 max-h-[calc(100dvh-80px)] w-[540px] overflow-y-auto",
       )}
       style={{ boxShadow: "var(--shadow-floating)" }}

@@ -29,7 +29,7 @@ export function CheckoutFormPending() {
       className="flex min-h-0 flex-1 flex-col"
       innerClassName="flex flex-1 flex-col"
     >
-      <div className="flex-1 px-6 pt-6 pb-5 sm:px-8 min-[60rem]:pt-0 min-[75rem]:px-12">
+      <div className="flex-1 px-6 pt-6 pb-5 max-[59.99rem]:min-h-[620px] sm:px-8 min-[60rem]:pt-0 min-[75rem]:px-12">
         <p className={heading}>Card</p>
         <div className="grid grid-cols-[2fr_1fr_1fr] gap-3">
           <Field />

@@ -191,7 +191,7 @@ function PaymentForm({
         void submit();
       }}
     >
-      <div className="min-h-0 flex-1 px-6 pt-6 pb-5 sm:px-8 min-[60rem]:overflow-y-auto min-[60rem]:pt-0 min-[75rem]:px-12">
+      <div className="min-h-0 flex-1 px-6 pt-6 pb-5 max-[59.99rem]:min-h-[620px] sm:px-8 min-[60rem]:overflow-y-auto min-[60rem]:pt-0 min-[75rem]:px-12">
         {!checkout.email && (
           <label className="mb-5 block text-[12px] text-[var(--ink-600)]">
             Email for the receipt
