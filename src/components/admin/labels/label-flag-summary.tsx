@@ -418,7 +418,7 @@ export function LabelFlagSummary({
           <FloatMenuNote>
             {notice ? `${notice.detail} ` : null}
             {data
-              ? "Wrong data that rarely moves the score. Each goes when its point is checked."
+              ? "Wrong data that rarely moves the score. Each goes when its point is checked, except a serve landing nobody placed."
               : "Only what can move the score. Wrong data is the grey list beside this one."}
           </FloatMenuNote>
         ) : null}
