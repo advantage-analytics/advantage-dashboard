@@ -88,8 +88,13 @@ type FormProps = {
   onTotals: (totals: CheckoutTotals) => void;
   /** The payment is being made: no way out until it answers. */
   onPaying: (paying: boolean) => void;
-  /** `unsure`: Stripe's answer was lost, so the charge may not be made. */
-  onPaid: (unsure: boolean) => void;
+  /**
+   * `unsure`: Stripe's answer was lost, so the charge may not be made. Answers
+   * with a sentence when it was not and this same form can be paid again.
+   */
+  onPaid: (unsure: boolean) => Promise<string | null>;
+  /** What the form opens under: the last try on this session was not made. */
+  initialProblem?: string | null;
   /** The form could not open at all. */
   onFailed: () => void;
 };
@@ -128,10 +133,11 @@ function PaymentForm({
   onPaying,
   onPaid,
   onFailed,
+  initialProblem = null,
 }: FormProps) {
   const state = useCheckoutElements();
   const [paying, setPaying] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(initialProblem);
   const [email, setEmail] = useState("");
 
   const failed = state.type === "error";
@@ -174,11 +180,13 @@ function PaymentForm({
     }
     onPaying(false);
     const next = afterStripeConfirm(outcome);
-    if (next.kind !== "refused") {
-      onPaid(next.kind === "unsure");
-      return;
-    }
-    setProblem(next.message);
+    const message =
+      next.kind === "refused"
+        ? next.message
+        : await onPaid(next.kind === "unsure");
+    // Recorded, or pending: this form is done with.
+    if (message === null) return;
+    setProblem(message);
     setPaying(false);
   };
 

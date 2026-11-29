@@ -244,7 +244,7 @@ test.describe("the browser's call", () => {
 test("a scheduled change: a sentence for each direction", async () => {
   const cancel = await ask(false, { schedule: "sub_sched_1" });
   expect(cancel.message).toBe(
-    "A change to your plan is already scheduled. Contact us to cancel it.",
+    "A change to your plan is already scheduled. Contact us to cancel your plan.",
   );
   const keep = await ask(true, { schedule: "sub_sched_1" });
   expect(keep.message).toBe(

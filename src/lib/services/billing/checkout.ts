@@ -53,6 +53,7 @@ import {
   type PaidPlanId,
 } from "@/lib/stripe/prices";
 import {
+  billingRefusal,
   SIGN_IN_REFUSAL,
   errorMessage,
   refuse,
@@ -336,6 +337,69 @@ export interface CheckoutStarted {
 }
 
 /**
+ * Close the checkout a new one takes the place of: one whose payment's answer
+ * was lost, so it may still be paid. Stripe will not expire a session that
+ * completed, so after this it can never be paid as well as the new one.
+ */
+async function retireSession(
+  stripe: Stripe,
+  user: CheckoutUser,
+  sessionId: unknown,
+): Promise<{ ok: false; error: BillingRefusal } | null> {
+  if (!isSessionId(sessionId)) {
+    return refuse(
+      "invalid_request",
+      400,
+      "Checkout couldn't open. Try again in a moment.",
+      "bad_replaces",
+    );
+  }
+  const read = () => stripe.checkout.sessions.retrieve(sessionId);
+  try {
+    let session = await read();
+    const owner = session.metadata?.user_id || session.client_reference_id;
+    // Another account's, left in this browser: nothing of this buyer's to close.
+    if (owner !== user.id) return null;
+    if (session.status === "open") {
+      try {
+        await stripe.checkout.sessions.expire(sessionId);
+        return null;
+      } catch {
+        // It completed or expired meanwhile: its state says which.
+        session = await read();
+      }
+    }
+    if (session.status === "expired") return null;
+    if (session.status === "complete") {
+      return refuse(
+        "payment_found",
+        409,
+        "Your last payment went through.",
+        "replaced_session_complete",
+      );
+    }
+    return UNAVAILABLE("replaced_session_open");
+  } catch (error) {
+    // One Stripe does not have (the other mode's) can never be paid.
+    if (isMissingResource(error)) return null;
+    console.error("[billing] could not close the checkout being replaced", {
+      userId: user.id,
+      sessionId,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("replace_failed");
+  }
+}
+
+/** A Checkout Session id. */
+function isSessionId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(value)
+  );
+}
+
+/**
  * Open a checkout for `user`. Every refusal is a `BillingRefusal` with its
  * own `code`; a Stripe or database failure is `checkout_unavailable`.
  */
@@ -370,6 +434,12 @@ export async function startCheckout(params: {
       "Plans open on January 1.",
       "before_plans_on_sale",
     );
+  }
+
+  const replaces = (params.body as { replaces?: unknown }).replaces;
+  if (replaces !== undefined) {
+    const refusal = await retireSession(stripe, user, replaces);
+    if (refusal) return refusal;
   }
 
   // Found by lookup key (one cached `prices.list`), before anything is
@@ -730,10 +800,7 @@ export async function confirmCheckout(params: {
 }): Promise<BillingResult<ConfirmValue>> {
   const { stripe, admin, user, sessionId } = params;
   if (!user) return { ok: false, error: SIGN_IN_REFUSAL };
-  if (
-    typeof sessionId !== "string" ||
-    !/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(sessionId)
-  ) {
+  if (!isSessionId(sessionId)) {
     return NOT_FOUND("bad_session_id");
   }
 
@@ -744,13 +811,23 @@ export async function confirmCheckout(params: {
     return NOT_FOUND("stripe_lookup");
   }
 
-  const pending = (what: string): { ok: false; error: BillingRefusal } =>
-    refuse(
-      "not_paid",
-      409,
-      `The payment hasn't gone through yet. Your ${what} will appear as soon as it does.`,
-      "unpaid",
-    );
+  // The session's own state goes with it: the dialog may offer the same
+  // session's Pay again only while Stripe has it open and unpaid.
+  const pending = (what: string): { ok: false; error: BillingRefusal } => ({
+    ok: false,
+    error: {
+      ...billingRefusal(
+        "not_paid",
+        409,
+        `The payment hasn't gone through yet. Your ${what} will appear as soon as it does.`,
+        "unpaid",
+      ),
+      clientDetail: {
+        status: session.status,
+        paymentStatus: session.payment_status,
+      },
+    },
+  });
   // The payment stands; the webhook will record it. Say so rather than fail.
   const later = (what: string, error: unknown) => {
     console.error("[billing] confirm could not record the purchase", {

@@ -113,7 +113,7 @@ export async function setPlanEnding(params: {
         409,
         keep
           ? "A change to your plan is already scheduled. Contact us to keep your plan."
-          : "A change to your plan is already scheduled. Contact us to cancel it.",
+          : "A change to your plan is already scheduled. Contact us to cancel your plan.",
         "has_schedule",
       );
     }

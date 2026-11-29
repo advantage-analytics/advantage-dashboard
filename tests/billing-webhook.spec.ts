@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type Stripe from "stripe";
 
 import { confirmCheckout } from "@/lib/services/billing/checkout";
+import { billingResponse } from "@/lib/services/billing/http";
 import { handleStripeEvent } from "@/lib/services/billing/webhook";
 import { DUPLICATE_MARK } from "@/lib/services/billing/subscription";
 import {
@@ -15,6 +16,7 @@ import {
   fakeSubscription,
   fakeUser,
   stripeEvent,
+  withEnv,
 } from "./fixtures/fake-billing";
 
 /**
@@ -984,6 +986,32 @@ test.describe("confirming a plan", () => {
     expect(result.ok ? null : [result.error.code, result.error.status]).toEqual(
       ["not_paid", 409],
     );
+  });
+
+  test("not paid: the session's own state goes with it, in production too", async () => {
+    for (const [status, paymentStatus] of [
+      ["open", "unpaid"],
+      ["expired", "unpaid"],
+      ["complete", "unpaid"],
+    ] as const) {
+      const over = { status, payment_status: paymentStatus };
+      for (const session of [hoursSession(over), planSession(over)]) {
+        const { result } = await confirm(session, "u1");
+        const body = await withEnv({ NODE_ENV: "production" }, () =>
+          billingResponse(result).json(),
+        );
+        expect(body).toMatchObject({
+          code: "not_paid",
+          detail: { status, paymentStatus },
+        });
+      }
+    }
+    // Another account's session says nothing about itself.
+    const { result } = await confirm(
+      hoursSession({ status: "open", payment_status: "unpaid" }),
+      "u2",
+    );
+    expect(result.ok ? null : result.error.clientDetail).toBeUndefined();
   });
 
   test("signed out, a malformed id, an unknown session, a session that is not ours", async () => {

@@ -221,7 +221,9 @@ export function PlanSettings({
     return (
       <button
         type="button"
-        disabled={refreshing || paymentPending}
+        // Open while a payment is pending: the dialog then sells nothing and
+        // is where it can be checked again.
+        disabled={refreshing}
         onClick={() => setDialog(action.mode)}
         className={advButton(action.tone, "sm")}
       >
@@ -348,6 +350,7 @@ export function PlanSettings({
           setPendingAt(figures);
           startRefresh(() => router.refresh());
         }}
+        onPaymentReleased={() => setPendingAt(null)}
         preview={dialog?.kind === "yearly" ? yearlyPreview : preview}
         onDone={(result) => {
           setDialog(null);

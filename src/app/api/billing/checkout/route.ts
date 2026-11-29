@@ -3,6 +3,9 @@
  * Pro, monthly or yearly, or `POST { kind: "hours", hours }` for 1–50 extra
  * hours.
  *
+ * `replaces` names the caller's own earlier session, when its payment's answer
+ * was lost: it is expired first, so the two can never both be paid.
+ *
  * Answers `{ clientSecret, sessionId, firstMonthDiscount }` for the
  * Stripe fields in the one checkout dialog — never a redirect
  * (see `services/billing/checkout.ts`). The buyer is this request's own
@@ -10,7 +13,8 @@
  * server's, and nothing in the body can name them.
  *
  * Refusal codes: `unauthenticated`, `invalid_request`, `plans_not_on_sale`,
- * `price_not_configured`, `already_subscribed`, `checkout_unavailable`.
+ * `price_not_configured`, `already_subscribed`, `payment_found` (`replaces`
+ * was paid), `checkout_unavailable`.
  */
 
 import { stripe } from "@/lib/stripe/client";
