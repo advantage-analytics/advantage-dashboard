@@ -161,10 +161,13 @@ test("personal, private: Only you is chosen and no link of any kind is offered",
     { label: "Only you", checked: true },
     { label: "Anyone with the link", checked: false },
   ]);
-  expect(html).toContain("A link shows the match report only.");
+  expect(html).toContain("A link shows the match report and visualizations.");
   // The video is only mentioned for a match that has one.
   expect(render(null, { hasVideo: true })).toContain(
-    "The video is not on a link unless you add it.",
+    "A link shows the match report, visualizations and video.",
+  );
+  expect(render(null, { hasVideo: true, canShareVideo: false })).toContain(
+    "A link shows the match report and visualizations.",
   );
   // The link's option belongs to the link: no box without one.
   expect(html).not.toContain("On the link");
@@ -224,6 +227,14 @@ test("arrow keys cannot choose: rungs are buttons with one roving tab stop", () 
   expect(tags).toHaveLength(2);
   expect(tags[0]).toContain('tabindex="0"');
   expect(tags[1]).toContain('tabindex="-1"');
+});
+
+test("scouting film's team rung names coaches and staff, never the team", () => {
+  const html = render(null, { audience: { ...TEAM, staffOnly: true } });
+  expect(html).toContain("Coaches and staff can open it");
+  expect(html).toContain("Coaches and staff sign in to open this link.");
+  expect(html).not.toContain("Everyone on the team");
+  expect(html).not.toContain("Teammates sign in");
 });
 
 test("a non-member viewing a team match gets no team link, faces or count", () => {

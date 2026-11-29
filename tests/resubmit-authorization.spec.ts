@@ -16,6 +16,7 @@ import type { QuotaReservation } from "@/lib/services/splitstep/quota";
 import {
   LINE_REQUIRES_STAFF_REFUSAL,
   PENDING_APPROVAL_NOTICE,
+  SCOUTING_STAFF_ONLY_REFUSAL,
   type RosterIdentity,
 } from "@/lib/workspace/upload-eligibility";
 import {
@@ -508,6 +509,19 @@ test("an id from another program's roster → not_eligible", async () => {
   const r = await manual(h);
   expectRefused(h, r, "not_eligible");
   expect(r.message).toMatch(/isn't on Westfield University's roster/);
+});
+
+test("a scouting match with no athlete on the row is not refused for one", async () => {
+  const h = harness({ match: matchRow({ player1_id: null, scouting: true }) });
+  const r = await manual(h);
+  expect(r.ok, r.ok ? "" : r.message).toBe(true);
+});
+
+test("a scouting match retried from a player account → not_eligible", async () => {
+  const h = harness({ match: matchRow({ player1_id: null, scouting: true }) });
+  const r = await manual(h, team({ role: "player" }));
+  expectRefused(h, r, "not_eligible");
+  expect(r.message).toBe(SCOUTING_STAFF_ONLY_REFUSAL);
 });
 
 test("a match on a scheduled line, retried by a player → not_eligible", async () => {

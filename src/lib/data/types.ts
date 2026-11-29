@@ -91,6 +91,13 @@ export interface Match {
    */
   isPractice?: boolean;
   /**
+   * Scouting film: two players who are both somebody else's
+   * (`isScoutingMatch` over `matches.scouting`). Set by
+   * `transformDbMatchToMatch`; absent reads as not scouting. The report reads
+   * it to draw `ScoutingBadge` beside its title.
+   */
+  isScouting?: boolean;
+  /**
    * The opponent the report draws (the seat that is not "you") is on the
    * match's own program roster — a teammate, not a rival. Set by the
    * match-detail loader only (`opponentIsTeammate`); absent reads as false.
@@ -162,32 +169,32 @@ export interface MatchSummaryStats {
 export interface PlayerStatistics {
   aces: number | null;
   doubleFaults: number | null;
-  firstServeInPct: number;
-  firstServeWinPct: number;
+  firstServeInPct: number | null;
+  firstServeWinPct: number | null;
   secondServeWinPct: number | null;
   breakpointsWon: number;
   tiebreaksWon: number;
   servicePointsWon: number;
   serviceGamesWon: number;
-  serviceGamesWonPct: number;
+  serviceGamesWonPct: number | null;
   returnPointsWon: number;
   firstReturnPointsWon: number;
   secondReturnPointsWon: number;
   returnGamesWon: number;
   firstReturnInPct: number | null;
   secondReturnInPct: number | null;
-  firstReturnWonPct: number;
-  secondReturnWonPct: number;
-  returnGamesWonPct: number;
-  breakpointsWonPct: number;
+  firstReturnWonPct: number | null;
+  secondReturnWonPct: number | null;
+  returnGamesWonPct: number | null;
+  breakpointsWonPct: number | null;
   totalPoints: number;
   totalPointsWon: number;
   serveRating: number;
   returnRating: number;
   underPressureRating: number;
-  shortRallyWonPct: number;
-  mediumRallyWonPct: number;
-  longRallyWonPct: number;
+  shortRallyWonPct: number | null;
+  mediumRallyWonPct: number | null;
+  longRallyWonPct: number | null;
   winners: number;
   unforcedErrors: number;
   /**

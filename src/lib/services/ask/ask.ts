@@ -1,5 +1,14 @@
+import { createHash } from "node:crypto";
+
 import { isUuid, UUID_RE } from "@/lib/admin/validation";
 import type { ChatMessage } from "@/lib/llm/adapter";
+import {
+  askProgramArgs,
+  readAskAllowance,
+  readAskLimitMessage,
+  type AskAllowance,
+  type AskLimitDetail,
+} from "@/lib/services/ask/allowance";
 import type { AskAppHelp } from "@/lib/services/ask/app-help";
 import {
   ASK_AGENT_BOUNDS,
@@ -44,6 +53,7 @@ import {
   baselineIsWholeScope,
   compareMisfit,
   movesPreviousQuestion,
+  questionMeasures,
   compareColumn,
   compareKindOfSql,
   compareSql,
@@ -105,6 +115,8 @@ import {
   winningPlaysSql,
   rallyLengthOf,
   rallyLengthOfPlaysSql,
+  courtOfPlaysSql,
+  playsCourtOf,
   winningPlaysSubject,
   losingPlaysSql,
   losingPlaysSubject,
@@ -114,7 +126,6 @@ import {
   asksForServePlusOne,
   buildServePlusOneAnswer,
   continuesServePlusOne,
-  namesASide,
   plusOneSides,
   plusOneWithSides,
   servePlusOneRequest,
@@ -145,7 +156,8 @@ import {
   asksAboutMomentum,
   buildMomentumAnswer,
 } from "@/lib/services/ask/momentum";
-import { asksForChart } from "@/lib/services/ask/chart-request";
+import { asksForChart, asksForTable } from "@/lib/services/ask/chart-request";
+import { viewsReadBySql } from "@/lib/services/ask/focus";
 import { checkAskSql } from "@/lib/services/ask/sql-guard";
 import type { AskResolvedTags } from "@/lib/services/ask/tags";
 
@@ -274,14 +286,19 @@ export interface AskModel {
   ): Promise<AsyncIterable<string>>;
   /** One tool turn (`getLLMToolTurn()`), for agent mode; absent, agent mode does not run. */
   toolTurn?: AskAgentToolTurn;
+  /**
+   * The model the stage's calls ended on so far — the other provider's when
+   * one failed over, even if that one failed too — or undefined before any
+   * call ended on a provider. `plan`
+   * covers the plan, pattern and agent calls. The run record prefers this
+   * to the model the stage was configured with.
+   */
+  servedModel?(stage: "plan" | "answer"): string | undefined;
 }
 
 /** One spent question, as `ask_reserve_question()` returned it. */
-export interface AskReservation {
+export interface AskReservation extends AskAllowance {
   usageId: string;
-  used: number;
-  /** Null for a platform admin: no limit. */
-  cap: number | null;
   /** `YYYY-MM-DD`. */
   resetsOn: string;
 }
@@ -293,7 +310,7 @@ export type AskReserveResult =
   | {
       ok: false;
       code: "ask_limit_reached";
-      detail: { used: number; cap: number; resets_on: string } | null;
+      detail: AskLimitDetail | null;
     }
   /** The function failed or answered an unexpected shape. */
   | { ok: false; code: "reserve_failed"; message: string };
@@ -417,30 +434,38 @@ const LIMIT_MESSAGE = /^ask_limit_reached/;
  * Spend one question for the caller, before the stream opens. In mock mode
  * (`model.configured` false) nothing is spent and nothing is called: a
  * sample answer is not a question.
+ *
+ * `scope` only says where it was asked. Whether that team pays is the
+ * function's to decide, from the plan and the caller's own membership.
  */
 export async function reserveAskQuestion(
   db: AskDatabase,
   model: Pick<AskModel, "configured">,
+  scope: AskScope,
 ): Promise<AskReserveResult> {
   if (!model.configured) return { ok: true, reservation: null };
 
-  const { data, error } = await rpc(db, "ask_reserve_question");
+  const { data, error } = await rpc(
+    db,
+    "ask_reserve_question",
+    askProgramArgs(scope),
+  );
   if (error) {
     if (error.code === "54000" && LIMIT_MESSAGE.test(error.message)) {
       return {
         ok: false,
         code: "ask_limit_reached",
-        detail: readLimitDetail(error.message),
+        detail: readAskLimitMessage(error.message),
       };
     }
     return { ok: false, code: "reserve_failed", message: error.message };
   }
 
   const row = asRecord(data);
+  const allowance = readAskAllowance(row);
   if (
+    !allowance ||
     typeof row?.usage_id !== "string" ||
-    typeof row.used !== "number" ||
-    (typeof row.cap !== "number" && row.cap !== null) ||
     typeof row.resets_on !== "string"
   ) {
     return {
@@ -452,21 +477,11 @@ export async function reserveAskQuestion(
   return {
     ok: true,
     reservation: {
+      ...allowance,
       usageId: row.usage_id,
-      used: row.used,
-      cap: row.cap,
       resetsOn: row.resets_on,
     },
   };
-}
-
-/** `ask_limit_reached: 20 questions this month, resets on 2026-11-01` → the 429's detail. */
-function readLimitDetail(message: string) {
-  const match =
-    /(\d+) questions this month, resets on (\d{4}-\d{2}-\d{2})/.exec(message);
-  if (!match) return null;
-  const cap = Number(match[1]);
-  return { used: cap, cap, resets_on: match[2] };
 }
 
 // ── The question ─────────────────────────────────────────────────────────────
@@ -660,6 +675,65 @@ export function followUpShrank(
 }
 
 /**
+ * What a follow-up says when the planner, told once, still plans the query
+ * the previous answer ran and it returns the same rows: nothing new to show, said plainly, rather than the
+ * same answer again. The question is released like any other refusal.
+ */
+export const ASK_NOTHING_NEW_MESSAGE =
+  "That's everything these matches show on it. Ask about another part of the game, another player, or a different set of matches.";
+
+/** What the planner is told when a follow-up's plan is the previous query. */
+export const REPEATS_PREVIOUS_REASON =
+  "That is the previous question's query exactly: scope_sql and sql are unchanged, so the answer would be the previous answer again. The follow-up asks for something new. Change what it changes — the measure, the split, the period, the player or the matches — and keep the rest. If the follow-up only complains about the previous answer, plan the previous question again the way the complaint asks; if the views hold nothing more on it, reply with cannot_answer.";
+
+/** A query's rows as one short key, saved with the answer so a repeat can be told from new data. */
+export function askRowsKey(rows: readonly unknown[]): string {
+  return createHash("sha256")
+    .update(JSON.stringify(rows))
+    .digest("hex")
+    .slice(0, 32);
+}
+
+const sameText = (text: string) =>
+  text.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Whether `plan` runs the query the previous answer ran: the same scope and
+ * the same query, or the same one of the server's comparisons, or the
+ * review again. Whitespace and case are set aside.
+ */
+export function repeatsPreviousPlan(
+  previous: AskPreviousPlan | null,
+  plan: { scope_sql: string; sql: string },
+): boolean {
+  if (!previous) return false;
+  if (sameText(previous.scope_sql) !== sameText(plan.scope_sql)) return false;
+  if (previous.compare) return compareKindOfSql(plan.sql) === previous.compare;
+  if (previous.sql === null) return plan.sql === ASK_REVIEW_SQL;
+  return sameText(previous.sql) === sameText(plan.sql);
+}
+
+/**
+ * Whether `question` is the previous question asked again — the same words,
+ * punctuation and case aside. Asking again is allowed the same answer; a new
+ * question is not.
+ */
+export function asksPreviousQuestionAgain(
+  question: string,
+  conversation: readonly AskPromptTurn[],
+): boolean {
+  const last = [...conversation].reverse().find((turn) => turn.role === "user");
+  if (!last) return false;
+  const words = (text: string) =>
+    text
+      .replace(/\s*\(about: [^)]*\)\s*$/, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  return words(last.content) === words(question);
+}
+
+/**
  * Why a follow-up's scope reads as having dropped the previous turn's
  * player, or null: the previous scope filtered `player_name ilike`, the
  * question refers back with a pronoun, and the new scope names neither a
@@ -809,6 +883,33 @@ export function playerOpponentScope(
 
 export const ASK_ALL_MATCHES_SCOPE = "select match_id from ask.matches";
 
+/**
+ * Every match but scouting film: what the server falls back to when the
+ * planner named no matches. `scouting` is on `ask.matches` in both scopes.
+ */
+export const ASK_OWN_MATCHES_SCOPE = `${ASK_ALL_MATCHES_SCOPE} where not scouting`;
+
+/** Forms of `scouting` in a scope that leave film out. */
+const SCOUTING_EXCLUDED =
+  /\bnot\s*\(?\s*(?:coalesce\s*\(\s*)?(?:\w+\.)?scouting\b(?!\s+is\s+not\b|\s*(?:=|is)\s*false\b)|\bcoalesce\s*\(\s*(?:\w+\.)?scouting\s*,\s*false\s*\)\s*(?:=\s*false|is\s+false)\b|\b(?:\w+\.)?scouting\s*(?:=\s*false|is\s+false|is\s+not\s+true|<>\s*true|!=\s*true)\b/gi;
+
+/**
+ * Whether a plan is about scouting film: it reads `ask.scouting_stats`, or
+ * its scope keeps film rows. The default `not scouting` filter is neither.
+ */
+export function plansScoutingFilm(plan: {
+  scope_sql: string;
+  sql: string;
+}): boolean {
+  if (viewsReadBySql(plan.sql.toLowerCase()).includes("scouting_stats")) {
+    return true;
+  }
+  const scope = plan.scope_sql
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .replace(SCOUTING_EXCLUDED, " ");
+  return /\bscouting\b/i.test(scope);
+}
+
 /** The scope a question's tags name — exactly their match ids — or null without tags. */
 export function scopeFromTags(tags: AskResolvedTags): string | null {
   const ids = tags.matchIds.filter((id) => UUID_RE.test(id));
@@ -859,10 +960,15 @@ export function previousPlanFromMessages(
     const compare = compareKindOfSql(sql);
     // The state that answer saved (`thread-state.ts`), when it saved one.
     const state = readAskThreadState(record?.state);
+    const rowsKey = stringOrNull(record?.rowsKey);
     const plan: AskPreviousPlan = compare
       ? { scope_sql: scopeSql, sql: null, compare }
       : { scope_sql: scopeSql, sql: sql === ASK_REVIEW_SQL ? null : sql };
-    return state ? { ...plan, state } : plan;
+    return {
+      ...plan,
+      ...(rowsKey ? { rowsKey } : {}),
+      ...(state ? { state } : {}),
+    };
   }
   return null;
 }
@@ -913,7 +1019,8 @@ export async function* askQuestion(
   // In agent mode the plan is usually a query the loop already ran
   // (`finish` with a query_id), so the question's query results are kept
   // and an identical query is answered from them rather than sent again.
-  const db = agentOn ? withQueryMemo(input.db) : input.db;
+  const keyed = withRowKeys(agentOn ? withQueryMemo(input.db) : input.db);
+  const db = keyed.db;
   // Agent mode (`agent.ts`): the read tools, bound to this question's
   // database — the run record's counting wrapper, when there is one.
   const agentToolbox = agentOn && input.agent ? input.agent.toolbox(db) : null;
@@ -991,6 +1098,15 @@ export async function* askQuestion(
     let reviewText: string | null = null;
     let queried = false;
     let followUpRefusalRetried = false;
+    // A follow-up whose plan is the previous query and whose rows are the
+    // previous answer's: sent back once, and when the second plan is the same
+    // again, answered with ASK_NOTHING_NEW_MESSAGE.
+    let repeatSentBack = false;
+    const questionNamesMeasures = questionMeasures(input.question).length > 0;
+    const askedAgain = asksPreviousQuestionAgain(
+      input.question,
+      input.conversation,
+    );
     // A shot pattern, read once by the reading step (`pattern.ts`). Never in
     // mock mode: its plan is fixed and there is no model to read with.
     const patternAsked =
@@ -1169,7 +1285,7 @@ export async function* askQuestion(
             : (planned ??
               tagScope ??
               previous?.scope_sql ??
-              ASK_ALL_MATCHES_SCOPE);
+              ASK_OWN_MATCHES_SCOPE);
         return forced(
           {
             scope_sql: scopeSql,
@@ -1182,17 +1298,23 @@ export async function* askQuestion(
           plusOne,
         );
       }
+      const questionSides = plusOneSides(input.question);
+      // The side a plays answer can narrow to: named as a side or a court.
+      // Any other mention of one ("at deuce", the score; "deuce and ad", a
+      // split) is the planner's, as it was before the plays took a side.
+      const playsCourt = playsCourtOf(input.question);
+      const playsTakeSide =
+        !questionSides.bySide &&
+        (questionSides.court === undefined || playsCourt !== null);
       // "What are Eli's losing plays?": strokes and directions, from the
       // shots. Only the planner's scope is kept — the fixed comparisons read
       // match totals and cannot say which shot a point was lost on.
       if (
         !patternAsked &&
         asksForLosingPlays(input.question) &&
-        // A side named ("on the ad side") is the planner's to answer: the
-        // fixed plays answers count the whole match and would drop it.
-        !namesASide(input.question) &&
-        // So is a rally length: the losing plays count every point.
-        rallyLengthOf(input.question) === null &&
+        // One side ("on the ad side") and a rally length narrow the plays
+        // query; a split by side ("deuce and ad") is the planner's.
+        playsTakeSide &&
         (step.ok || refused)
       ) {
         const subject = losingPlaysSubject(
@@ -1204,8 +1326,12 @@ export async function* askQuestion(
           {
             scope_sql: step.ok
               ? step.plan.scope_sql
-              : (tagScope ?? previous?.scope_sql ?? ASK_ALL_MATCHES_SCOPE),
-            sql: losingPlaysSql(subject),
+              : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
+            sql: losingPlaysSql(
+              subject,
+              rallyLengthOf(input.question),
+              playsCourt,
+            ),
             asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
           },
           false,
@@ -1218,9 +1344,8 @@ export async function* askQuestion(
       if (
         !patternAsked &&
         asksForWinningPlays(input.question) &&
-        // A side named ("on the ad side") is the planner's to answer: the
-        // fixed plays answers count the whole match and would drop it.
-        !namesASide(input.question) &&
+        // One side narrows the plays query; a split by side is the planner's.
+        playsTakeSide &&
         (step.ok || refused)
       ) {
         const subject = winningPlaysSubject(
@@ -1232,9 +1357,13 @@ export async function* askQuestion(
           {
             scope_sql: step.ok
               ? step.plan.scope_sql
-              : (tagScope ?? previous?.scope_sql ?? ASK_ALL_MATCHES_SCOPE),
-            // "Best plays in short rallies": only the points of that length.
-            sql: winningPlaysSql(subject, rallyLengthOf(input.question)),
+              : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
+            // "Best plays in short rallies", "…on the ad side": only those points.
+            sql: winningPlaysSql(
+              subject,
+              rallyLengthOf(input.question),
+              playsCourt,
+            ),
             asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
           },
           false,
@@ -1249,7 +1378,7 @@ export async function* askQuestion(
       if (refused && asksWhatToWorkOn(input.question)) {
         return forced(
           {
-            scope_sql: tagScope ?? ASK_ALL_MATCHES_SCOPE,
+            scope_sql: tagScope ?? ASK_OWN_MATCHES_SCOPE,
             sql: ASK_REVIEW_SQL,
             asks_for_advice: true,
           },
@@ -1270,7 +1399,7 @@ export async function* askQuestion(
             false,
             { kind: "players", measures: null },
           );
-        if (refused) return players(tagScope ?? ASK_ALL_MATCHES_SCOPE, false);
+        if (refused) return players(tagScope ?? ASK_OWN_MATCHES_SCOPE, false);
         if (
           step.ok &&
           !step.review &&
@@ -1281,12 +1410,14 @@ export async function* askQuestion(
         }
       }
       // "What happened in …", "why did we lose": the comparison with the
-      // opponents over the planner's own scope, not a query it made up.
+      // opponents over the planner's own scope, not a query it made up. Film
+      // has no side of ours to compare: its query stays the planner's.
       if (
         step.ok &&
         !step.review &&
         step.compare === null &&
-        asksWhatHappened(input.question)
+        asksWhatHappened(input.question) &&
+        !plansScoutingFilm(step.plan)
       ) {
         return forced(
           {
@@ -1431,7 +1562,7 @@ export async function* askQuestion(
       matchup: NonNullable<ReturnType<typeof playerOpponentScope>>,
       planned: AskPlanQuery,
     ) => {
-      const scopeSql = `${ASK_ALL_MATCHES_SCOPE} where opponent_name ilike '${matchup.opponentPattern}'`;
+      const scopeSql = `${ASK_OWN_MATCHES_SCOPE} and opponent_name ilike '${matchup.opponentPattern}'`;
       const retry: AskPlanQuery = {
         scope_sql: scopeSql,
         sql: ASK_COMPARE_OPPONENT_SQL,
@@ -1450,7 +1581,7 @@ export async function* askQuestion(
         const theirs = await runQuery(
           db,
           {
-            scope_sql: `${ASK_ALL_MATCHES_SCOPE} where player_name ilike '${matchup.player}'`,
+            scope_sql: `${ASK_OWN_MATCHES_SCOPE} and player_name ilike '${matchup.player}'`,
             sql: "select count(*) as scope_matches from scope",
             asks_for_advice: false,
           },
@@ -1529,7 +1660,7 @@ export async function* askQuestion(
             plan: {
               scope_sql: step.ok
                 ? step.plan.scope_sql
-                : (tagScope ?? ASK_ALL_MATCHES_SCOPE),
+                : (tagScope ?? ASK_OWN_MATCHES_SCOPE),
               sql: patternSql(reading.pattern),
               asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
             },
@@ -1649,7 +1780,11 @@ export async function* askQuestion(
       const foreign = foreignScopeName(step.plan.scope_sql, known);
       if (foreign !== null && foreignSentBack && foreign.example) {
         step.plan.scope_sql =
-          previous?.scope_sql ?? tagScope ?? ASK_ALL_MATCHES_SCOPE;
+          previous?.scope_sql ??
+          tagScope ??
+          (plansScoutingFilm(step.plan)
+            ? ASK_ALL_MATCHES_SCOPE
+            : ASK_OWN_MATCHES_SCOPE);
       }
       // A tagged question planned over matches its tags do not name is
       // answered over exactly the tagged matches: a question answered
@@ -1685,6 +1820,47 @@ export async function* askQuestion(
         step.compare !== null && !step.forced && !misfitSentBack
           ? compareMisfit(input.question)
           : null;
+      // A new question planned as the previous one's query, whose rows are
+      // the previous answer's too: the answer would be that answer again.
+      // Told back once. The same query over new data is a new answer, and
+      // asking to see it as a chart or a table is not asking for new data.
+      // An answer saved without its rows' key cannot be compared, so its
+      // query is simply run again.
+      // One of the app's comparisons narrows its answer to the measures the
+      // question or the planner names ("and his return?"), so over the same
+      // scope it repeats only when neither names any.
+      const compareNarrowed =
+        step.compare !== null &&
+        (questionNamesMeasures ||
+          (Array.isArray(step.compare.measures) &&
+            step.compare.measures.length > 0));
+      // A plan the server chose itself (`forced`) is the server's decision,
+      // not the planner's to change: "as a table" keeps the breakdown.
+      let early: Awaited<ReturnType<typeof runQuery>> | null = null;
+      let sameAsBefore = false;
+      if (
+        guard.ok &&
+        !step.forced &&
+        !askedAgain &&
+        !compareNarrowed &&
+        !asksForChart(input.question) &&
+        !asksForTable(input.question) &&
+        previous?.rowsKey &&
+        repeatsPreviousPlan(previous, step.plan)
+      ) {
+        if (keyed.keyOf(step.plan) === null) {
+          if (!queried) {
+            queried = true;
+            yield { type: "status", stage: "querying" };
+          }
+          early = await runQuery(db, step.plan, scope);
+        }
+        sameAsBefore = keyed.keyOf(step.plan) === previous.rowsKey;
+      }
+      // Sent back while an attempt is left to answer with; on the last one,
+      // or once told, it ends below as ASK_NOTHING_NEW_MESSAGE.
+      const repeated =
+        sameAsBefore && !repeatSentBack && attempt < MAX_PLAN_ATTEMPTS - 1;
       const check: typeof guard = !guard.ok
         ? guard
         : free && namesScopeCountColumn(step.plan.sql)
@@ -1693,15 +1869,22 @@ export async function* askQuestion(
             ? { ok: false, reason: foreignNameReason(foreign.core) }
             : misfit !== null
               ? { ok: false, reason: misfit }
-              : lostPlayer !== null
-                ? { ok: false, reason: lostPlayer }
-                : attempt === 0 &&
-                    free &&
-                    ignoresBigPoints(input.question, step.plan.sql)
-                  ? { ok: false, reason: BIG_POINTS_REASON }
-                  : guard;
+              : repeated
+                ? { ok: false, reason: REPEATS_PREVIOUS_REASON }
+                : lostPlayer !== null
+                  ? { ok: false, reason: lostPlayer }
+                  : attempt === 0 &&
+                      free &&
+                      ignoresBigPoints(input.question, step.plan.sql)
+                    ? { ok: false, reason: BIG_POINTS_REASON }
+                    : guard;
       if (guard.ok && foreign !== null) foreignSentBack = true;
       if (misfit !== null) misfitSentBack = true;
+      // Only when the repeat is what the planner was told: a plan sent back
+      // for another reason has not heard it, and keeps its one try.
+      if (!check.ok && check.reason === REPEATS_PREVIOUS_REASON) {
+        repeatSentBack = true;
+      }
       if (!check.ok) {
         if (fallback) {
           ({ plan, result } = fallback);
@@ -1721,11 +1904,24 @@ export async function* askQuestion(
         return;
       }
 
+      // Told once (or out of attempts) and the previous query came back
+      // again: nothing new to say, and the previous answer is already on the
+      // screen above. An earlier attempt's result, when there is one, is a
+      // different answer and is used instead.
+      if (sameAsBefore) {
+        if (fallback) {
+          ({ plan, result } = fallback);
+          break;
+        }
+        yield await fail("cannot_answer", ASK_NOTHING_NEW_MESSAGE);
+        return;
+      }
+
       if (!queried) {
         queried = true;
         yield { type: "status", stage: "querying" };
       }
-      const run = await runQuery(db, step.plan, scope);
+      const run = early ?? (await runQuery(db, step.plan, scope));
       if (!run.ok) {
         if (fallback) {
           ({ plan, result } = fallback);
@@ -1882,14 +2078,23 @@ export async function* askQuestion(
         plan = step.plan;
         const rows = withScopeCount(ran.rows, ran.matches.length);
         const voice = subjectVoice(step.plays, ran.matches, team);
+        const rally = rallyLengthOfPlaysSql(step.plan.sql);
+        const court = courtOfPlaysSql(step.plan.sql);
         const written = step.winning
           ? buildWinningPlaysAnswer(
               rows,
               voice,
               ran.matches.length,
-              rallyLengthOfPlaysSql(step.plan.sql),
+              rally,
+              court,
             )
-          : buildLosingPlaysAnswer(rows, voice, ran.matches.length);
+          : buildLosingPlaysAnswer(
+              rows,
+              voice,
+              ran.matches.length,
+              rally,
+              court,
+            );
         result = { matches: ran.matches, rows: written === null ? [] : rows };
         if (written === null) {
           emptyReason = ASK_NO_SHOTS_MESSAGE;
@@ -2260,6 +2465,7 @@ export async function* askQuestion(
       p_answer: savedAnswer(answer, result, plan, noAdvice, model.configured, {
         state: planState.value,
         coach: coached,
+        rowsKey: keyed.keyOf(plan),
       }),
       // Named only for a team question: a personal save is the three
       // arguments it always was.
@@ -2280,7 +2486,7 @@ export async function* askQuestion(
       type: "done",
       conversationId: ids.conversationId,
       ...(ids.answerId !== null ? { answerId: ids.answerId } : {}),
-      ...(await spentCount(db, input.reservation)),
+      ...(await spentCount(db, input.reservation, scope)),
     };
   } finally {
     // A consumer that stopped reading before `done` — a closed tab — did not
@@ -2443,6 +2649,35 @@ function withQueryMemo(db: AskDatabase): AskDatabase {
       kept.set(key, result);
       return result;
     },
+  };
+}
+
+/**
+ * The question's database, remembering the key of each query's rows
+ * (`askRowsKey()`), so the one that was answered can be saved with it.
+ */
+function withRowKeys(db: AskDatabase): {
+  db: AskDatabase;
+  /** The key of what this plan's query returned, or null if it has not run. */
+  keyOf(plan: { scope_sql: string; sql: string }): string | null;
+} {
+  const keys = new Map<string, string>();
+  const name = (scopeSql: unknown, sql: unknown) =>
+    JSON.stringify([scopeSql, sql]);
+  return {
+    db: {
+      async rpc(fn, args) {
+        const answer = await db.rpc(fn, args);
+        if (fn === "ask_run_query" || fn === "ask_run_team_query") {
+          const rows = answer.error ? null : asRecord(answer.data)?.rows;
+          if (Array.isArray(rows)) {
+            keys.set(name(args?.scope_sql, args?.sql), askRowsKey(rows));
+          }
+        }
+        return answer;
+      },
+    },
+    keyOf: (plan) => keys.get(name(plan.scope_sql, plan.sql)) ?? null,
   };
 }
 
@@ -2888,6 +3123,7 @@ function subjectVoice(
             : null,
       ),
     ),
+    team,
   );
 }
 
@@ -3015,6 +3251,12 @@ export interface AskSavedAnswer {
    */
   state?: AskThreadState;
   /**
+   * The key of the rows the query returned (`askRowsKey()`), so a follow-up
+   * planned as the same query can tell whether it has anything new. Absent on
+   * answers saved before it existed.
+   */
+  rowsKey?: string;
+  /**
    * True when the answer was written in coach mode to a question that asked
    * for advice: it may recommend, so `noAdvice` is false, and a reader may
    * show the coach notice (`ASK_COACH_SENTENCE`) instead. Absent otherwise.
@@ -3035,10 +3277,11 @@ function savedAnswer(
   plan: AskPlanQuery,
   noAdvice: boolean,
   configured: boolean,
-  thread: { state: AskThreadState | null; coach: boolean } = {
-    state: null,
-    coach: false,
-  },
+  thread: {
+    state: AskThreadState | null;
+    coach: boolean;
+    rowsKey: string | null;
+  } = { state: null, coach: false, rowsKey: null },
 ): AskSavedAnswer {
   const coached = thread.coach;
   return {
@@ -3055,6 +3298,7 @@ function savedAnswer(
     scopeSql: plan.scope_sql,
     mock: !configured,
     ...(thread.state ? { state: thread.state } : {}),
+    ...(thread.rowsKey && configured ? { rowsKey: thread.rowsKey } : {}),
     ...(coached ? { coach: true as const } : {}),
   };
 }
@@ -3067,14 +3311,14 @@ function savedAnswer(
 async function spentCount(
   db: AskDatabase,
   reservation: AskReservation | null,
-): Promise<{ used: number; cap: number | null }> {
-  if (reservation) return { used: reservation.used, cap: reservation.cap };
-  const { data } = await rpc(db, "ask_quota");
-  const row = asRecord(data);
-  return typeof row?.used === "number" &&
-    (typeof row.cap === "number" || row.cap === null)
-    ? { used: row.used, cap: row.cap }
-    : { used: 0, cap: 0 };
+  scope: AskScope,
+): Promise<Partial<AskAllowance>> {
+  if (reservation) {
+    const { used, cap, payer, limitReached } = reservation;
+    return { used, cap, payer, limitReached };
+  }
+  const { data } = await rpc(db, "ask_quota", askProgramArgs(scope));
+  return readAskAllowance(asRecord(data)) ?? {};
 }
 
 // ── Conversation turns ───────────────────────────────────────────────────────

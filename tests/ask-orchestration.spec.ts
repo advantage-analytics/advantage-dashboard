@@ -27,8 +27,13 @@ import {
   SCOPE_COUNT_COLUMN_REASON,
   askQuestion,
   conversationTurnsFromMessages,
+  ASK_NOTHING_NEW_MESSAGE,
+  REPEATS_PREVIOUS_REASON,
+  askRowsKey,
+  asksPreviousQuestionAgain,
   droppedPlayerFilter,
   followUpShrank,
+  repeatsPreviousPlan,
   equalBaselineDetail,
   parsePlanReply,
   namesScopeCountColumn,
@@ -61,6 +66,12 @@ import {
   type AskPlanQuery,
 } from "@/lib/services/ask/prompts";
 import { ASK_REVIEW_MEASURES, ASK_REVIEW_SQL } from "@/lib/services/ask/review";
+import { compareSql } from "@/lib/services/ask/compare";
+import {
+  losingPlaysSql,
+  rallyLengthOf,
+  winningPlaysSql,
+} from "@/lib/services/ask/plays";
 import { PERSONAL_ASK_SCOPE } from "@/lib/services/ask/scope";
 import { resolveAskTags, type AskResolvedTags } from "@/lib/services/ask/tags";
 
@@ -89,6 +100,8 @@ const RESERVATION: AskReservation = {
   usageId: USAGE_ID,
   used: 4,
   cap: 20,
+  payer: "personal",
+  limitReached: false,
   resetsOn: "2026-11-01",
 };
 
@@ -344,6 +357,8 @@ test.describe("a completed answer", () => {
       answerId: ANSWER_ID,
       used: 4,
       cap: 20,
+      payer: "personal",
+      limitReached: false,
     });
 
     // The database: one query, one save, no release — the generator does not
@@ -431,6 +446,7 @@ test.describe("a completed answer", () => {
       // The plan named every match; the question's tag is its scope.
       scopeSql: `select match_id from ask.matches where match_id in ('${MATCH_A}')`,
       mock: false,
+      rowsKey: askRowsKey(ROWS),
     } satisfies AskSavedAnswer);
   });
 
@@ -1268,7 +1284,11 @@ test.describe("mock mode (no provider configured)", () => {
   test("reserves nothing", async () => {
     const { db, calls } = fakeDb();
 
-    const result = await reserveAskQuestion(db, { configured: false });
+    const result = await reserveAskQuestion(
+      db,
+      { configured: false },
+      PERSONAL_ASK_SCOPE,
+    );
 
     expect(result).toEqual({ ok: true, reservation: null });
     expect(calls).toHaveLength(0);
@@ -1326,6 +1346,8 @@ test.describe("mock mode (no provider configured)", () => {
       answerId: ANSWER_ID,
       used: 3,
       cap: 20,
+      payer: "personal",
+      limitReached: false,
     });
     expect(releases()).toHaveLength(0);
     expect((saves()[0].args?.p_answer as AskSavedAnswer).mock).toBe(true);
@@ -1361,7 +1383,11 @@ test.describe("reserveAskQuestion", () => {
   test("spends one question and returns the reservation", async () => {
     const { db, calls } = fakeDb();
 
-    const result = await reserveAskQuestion(db, { configured: true });
+    const result = await reserveAskQuestion(
+      db,
+      { configured: true },
+      PERSONAL_ASK_SCOPE,
+    );
 
     expect(result).toEqual({ ok: true, reservation: RESERVATION });
     expect(calls).toEqual([{ fn: "ask_reserve_question", args: undefined }]);
@@ -1379,12 +1405,60 @@ test.describe("reserveAskQuestion", () => {
       },
     });
 
-    const result = await reserveAskQuestion(db, { configured: true });
+    const result = await reserveAskQuestion(
+      db,
+      { configured: true },
+      PERSONAL_ASK_SCOPE,
+    );
 
     expect(result).toEqual({
       ok: false,
       code: "ask_limit_reached",
-      detail: { used: 20, cap: 20, resets_on: "2026-11-01" },
+      detail: { payer: "personal", cap: 20, resetsOn: "2026-11-01" },
+    });
+  });
+
+  test("a team question names its program; what the database says of the payer comes back", async () => {
+    const { db, calls } = fakeDb({
+      reserve: {
+        data: {
+          usage_id: USAGE_ID,
+          used: 1000,
+          cap: 1000,
+          resets_on: "2026-11-01",
+          scope: "team",
+          limit_reached: true,
+        },
+        error: null,
+      },
+    });
+
+    const result = await reserveAskQuestion(
+      db,
+      { configured: true },
+      {
+        kind: "team",
+        programId: "pppppppp-0000-4000-8000-000000000001",
+        programName: "Westbrook College",
+      },
+    );
+
+    expect(calls).toEqual([
+      {
+        fn: "ask_reserve_question",
+        args: { p_program_id: "pppppppp-0000-4000-8000-000000000001" },
+      },
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      reservation: {
+        usageId: USAGE_ID,
+        used: 1000,
+        cap: 1000,
+        payer: "team",
+        limitReached: true,
+        resetsOn: "2026-11-01",
+      },
     });
   });
 
@@ -1396,7 +1470,9 @@ test.describe("reserveAskQuestion", () => {
       },
     });
 
-    expect(await reserveAskQuestion(db, { configured: true })).toEqual({
+    expect(
+      await reserveAskQuestion(db, { configured: true }, PERSONAL_ASK_SCOPE),
+    ).toEqual({
       ok: false,
       code: "reserve_failed",
       message: "not authenticated",
@@ -1405,7 +1481,9 @@ test.describe("reserveAskQuestion", () => {
     const { db: odd } = fakeDb({
       reserve: { data: { usage_id: 7 }, error: null },
     });
-    expect(await reserveAskQuestion(odd, { configured: true })).toMatchObject({
+    expect(
+      await reserveAskQuestion(odd, { configured: true }, PERSONAL_ASK_SCOPE),
+    ).toMatchObject({
       ok: false,
       code: "reserve_failed",
     });
@@ -2230,6 +2308,7 @@ test.describe("a review question", () => {
         "matchIds",
         "mock",
         "noAdvice",
+        "rowsKey",
         "scopeSql",
         "sources",
         "sql",
@@ -3019,6 +3098,288 @@ test.describe("a follow-up that changes only the filter", () => {
 
 // ── A percentage nobody documented ──────────────────────────────────────────
 
+test.describe("a follow-up planned as the previous query", () => {
+  // Saved with the key of the rows the fake database answers.
+  const PREVIOUS = {
+    scope_sql: PLAN.scope_sql,
+    sql: PLAN.sql,
+    rowsKey: askRowsKey(ROWS),
+  };
+  const OTHER: AskPlanQuery = {
+    ...PLAN,
+    scope_sql: "select match_id from ask.matches where opponent_hand = 'left'",
+  };
+  const EARLIER = [
+    { role: "user" as const, content: "How is my second serve?" },
+    { role: "assistant" as const, content: "Your second serve held up." },
+  ];
+
+  test("repeatsPreviousPlan: the same scope and query, spacing and case aside", () => {
+    expect(repeatsPreviousPlan(PREVIOUS, PLAN)).toBe(true);
+    expect(
+      repeatsPreviousPlan(PREVIOUS, {
+        scope_sql: `  ${PLAN.scope_sql.toUpperCase()} `,
+        sql: PLAN.sql.replace(/ /g, "  "),
+      }),
+    ).toBe(true);
+    expect(repeatsPreviousPlan(PREVIOUS, OTHER)).toBe(false);
+    expect(
+      repeatsPreviousPlan(PREVIOUS, { ...PLAN, sql: "select 1 as aces" }),
+    ).toBe(false);
+    expect(repeatsPreviousPlan(null, PLAN)).toBe(false);
+    // A review before and a review again; a comparison before and the same one again.
+    expect(
+      repeatsPreviousPlan(
+        { scope_sql: PLAN.scope_sql, sql: null },
+        { scope_sql: PLAN.scope_sql, sql: ASK_REVIEW_SQL },
+      ),
+    ).toBe(true);
+    expect(
+      repeatsPreviousPlan(
+        { scope_sql: PLAN.scope_sql, sql: null, compare: "opponent" },
+        { scope_sql: PLAN.scope_sql, sql: compareSql("opponent", false) },
+      ),
+    ).toBe(true);
+  });
+
+  test("asksPreviousQuestionAgain: the same words, punctuation, case and tags aside", () => {
+    expect(asksPreviousQuestionAgain("how is my second serve", EARLIER)).toBe(
+      true,
+    );
+    expect(
+      asksPreviousQuestionAgain("How is my second serve?", [
+        {
+          role: "user",
+          content: "How is my second serve? (about: opponent Marek)",
+        },
+      ]),
+    ).toBe(true);
+    expect(asksPreviousQuestionAgain("bad answer", EARLIER)).toBe(false);
+    expect(asksPreviousQuestionAgain("How is my second serve?", [])).toBe(
+      false,
+    );
+  });
+
+  test("sent back once; a different second plan is answered", async () => {
+    const { db, calls } = fakeDb();
+    const { model, calls: modelCalls } = fakeModel([
+      JSON.stringify(PLAN),
+      JSON.stringify(OTHER),
+      ANSWER,
+    ]);
+    const events = await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: "And against lefties?",
+          conversation: EARLIER,
+          previousPlan: PREVIOUS,
+        }),
+      ),
+    );
+    expect(last(events).type).toBe("done");
+    expect(modelCalls[1].messages.at(-1)?.content).toContain(
+      REPEATS_PREVIOUS_REASON,
+    );
+    // The repeated plan ran once, to compare its rows with the saved ones.
+    const runs = calls.filter((call) => call.fn === "ask_run_query");
+    expect(runs.map((call) => call.args?.scope_sql)).toEqual([
+      PLAN.scope_sql,
+      OTHER.scope_sql,
+    ]);
+  });
+
+  test("the same plan a second time with the same rows, says there is nothing new and spends nothing", async () => {
+    const { db, calls, releases } = fakeDb();
+    const { model, calls: modelCalls } = fakeModel([
+      JSON.stringify(PLAN),
+      JSON.stringify(PLAN),
+    ]);
+    const events = await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: "bad answer",
+          conversation: EARLIER,
+          previousPlan: PREVIOUS,
+        }),
+      ),
+    );
+    expect(last(events)).toMatchObject({
+      type: "error",
+      code: "cannot_answer",
+      error: ASK_NOTHING_NEW_MESSAGE,
+    });
+    expect(modelCalls).toHaveLength(2);
+    // Compared once; the second plan is known to be the same.
+    expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(1);
+    expect(releases()).toHaveLength(1);
+  });
+
+  for (const [name, previousPlan] of [
+    [
+      "the same query over new rows is answered",
+      { ...PREVIOUS, rowsKey: askRowsKey([{ matches: 1 }]) },
+    ],
+    [
+      "an answer saved without its rows refuses nothing",
+      { scope_sql: PLAN.scope_sql, sql: PLAN.sql },
+    ],
+  ] as const) {
+    test(name, async () => {
+      const { db, calls } = fakeDb();
+      const { model, calls: modelCalls } = fakeModel([
+        JSON.stringify(PLAN),
+        ANSWER,
+      ]);
+      const events = await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question: "And now?",
+            conversation: EARLIER,
+            previousPlan,
+          }),
+        ),
+      );
+      expect(last(events).type).toBe("done");
+      expect(modelCalls).toHaveLength(2);
+      expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(
+        1,
+      );
+    });
+  }
+
+  for (const question of [
+    "Chart that",
+    "Put that in a table",
+    "Show it as a table please",
+  ]) {
+    test(`"${question}" is the same query shown another way, never refused`, async () => {
+      const { db } = fakeDb();
+      const { model, calls: modelCalls } = fakeModel([
+        JSON.stringify(PLAN),
+        ANSWER,
+      ]);
+      const events = await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question,
+            conversation: EARLIER,
+            previousPlan: PREVIOUS,
+          }),
+        ),
+      );
+      expect(last(events).type).toBe("done");
+      expect(modelCalls).toHaveLength(2);
+    });
+  }
+
+  test("an answer saves its rows' key, and the next turn reads it back", async () => {
+    const { db, saves } = fakeDb();
+    const { model } = fakeModel([JSON.stringify(PLAN), ANSWER]);
+    await collect(askQuestion(input({ db, model })));
+    const content = saves()[0].args?.p_answer;
+    expect(content).toMatchObject({ rowsKey: askRowsKey(ROWS) });
+    expect(previousPlanFromMessages([{ role: "assistant", content }])).toEqual(
+      PREVIOUS,
+    );
+  });
+
+  test("a repeat first planned on the last attempt says there is nothing new, not the generic refusal", async () => {
+    const { db, calls } = fakeDb({ run: [RUN_FAILED, RUN_FAILED, RUN_OK] });
+    const { model, calls: modelCalls } = fakeModel([
+      JSON.stringify(OTHER),
+      JSON.stringify(OTHER),
+      JSON.stringify(PLAN),
+    ]);
+    const events = await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: "And against lefties?",
+          conversation: EARLIER,
+          previousPlan: PREVIOUS,
+        }),
+      ),
+    );
+    expect(last(events)).toMatchObject({
+      type: "error",
+      code: "cannot_answer",
+      error: ASK_NOTHING_NEW_MESSAGE,
+    });
+    expect(modelCalls).toHaveLength(3);
+    // The two refused queries, and the repeat's own rows to compare.
+    expect(calls.filter((call) => call.fn === "ask_run_query")).toHaveLength(3);
+  });
+
+  test("the previous question asked again may have the previous answer", async () => {
+    const { db } = fakeDb();
+    const { model, calls: modelCalls } = fakeModel([
+      JSON.stringify(PLAN),
+      ANSWER,
+    ]);
+    const events = await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: "How is my second serve?",
+          conversation: EARLIER,
+          previousPlan: PREVIOUS,
+        }),
+      ),
+    );
+    expect(last(events).type).toBe("done");
+    expect(modelCalls).toHaveLength(2);
+  });
+});
+
+test.describe("plays questions narrowed to a side or a rally length", () => {
+  const routedSql = async (question: string) => {
+    const { db, calls } = fakeDb();
+    const { model } = fakeModel([JSON.stringify(PLAN), ANSWER]);
+    await collect(askQuestion(input({ db, model, question })));
+    return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+  };
+
+  test("one side reaches the plays queries, narrowed to it", async () => {
+    expect(await routedSql("What are my losing plays on the ad side?")).toBe(
+      losingPlaysSql("mine", null, "Ad"),
+    );
+    expect(await routedSql("What are my best plays on the deuce side?")).toBe(
+      winningPlaysSql("mine", null, "Deuce"),
+    );
+  });
+
+  test("a rally length now narrows the losing plays too", async () => {
+    expect(await routedSql("What are my losing plays in short rallies?")).toBe(
+      losingPlaysSql("mine", rallyLengthOf("short rallies"), null),
+    );
+  });
+
+  test("'at deuce' is the score, not the side: the planner's, as before", async () => {
+    expect(await routedSql("What are my losing plays at deuce?")).toBe(
+      PLAN.sql,
+    );
+    expect(
+      await routedSql("What are my losing plays on the deuce court?"),
+    ).toBe(losingPlaysSql("mine", null, "Deuce"));
+  });
+
+  test("a split by side stays the planner's", async () => {
+    expect(
+      await routedSql("What are my losing plays on the deuce and ad sides?"),
+    ).toBe(PLAN.sql);
+  });
+});
+
 test.describe("a percentage with no documented definition and nothing beside it", () => {
   const BARE: AskRpcResult = {
     data: { matches: MATCH_ROWS, rows: [{ unforced_errors_pct: 25.9 }] },
@@ -3455,7 +3816,12 @@ test.describe("thread memory as a state object", () => {
     expect(saved.noAdvice).toBe(false);
     expect(
       previousPlanFromMessages([{ role: "assistant", content: saved }]),
-    ).toEqual({ scope_sql: PLAN.scope_sql, sql: PLAN.sql, state: STATE });
+    ).toEqual({
+      scope_sql: PLAN.scope_sql,
+      sql: PLAN.sql,
+      rowsKey: askRowsKey(ROWS),
+      state: STATE,
+    });
   });
 
   test("a reply without a state, or an all-empty one, saves none: the saved shape is as it was", async () => {
@@ -3487,9 +3853,10 @@ test.describe("thread memory as a state object", () => {
               content: "Your serve held up.\n\nYou won most points.",
             },
           ],
+          // A different query from this turn's, so the turn is not a repeat.
           previousPlan: {
             scope_sql: PLAN.scope_sql,
-            sql: PLAN.sql,
+            sql: "select count(*) as matches from scope",
             state: STATE,
           },
         }),

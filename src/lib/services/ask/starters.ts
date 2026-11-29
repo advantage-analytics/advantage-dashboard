@@ -6,7 +6,7 @@
  * box, which a first visit met with "what can I even ask?". A starter is a
  * question the viewer's own data can answer — the last match by name, the
  * opponent they have played most, left-handers when there are some — built
- * from the composer's `@` menu options cut down to the matches with statistics
+ * from the composer's `@` menu options cut down to our own matches with statistics
  * (`getAskStarterOptions()`), so every tag in it resolves and every question
  * has rows behind it. Nothing here is personal beyond names the viewer already
  * sees in the menu.
@@ -153,7 +153,6 @@ export function askStarters(
 export function askFollowUps(question: string, scope: AskScope): AskStarter[] {
   const text = question.toLowerCase();
   const team = scope.kind === "team";
-  const we = team ? "the team" : "I";
   const my = team ? "the team's" : "my";
   const picks: string[] = [];
 
@@ -174,7 +173,11 @@ export function askFollowUps(question: string, scope: AskScope): AskStarter[] {
     /\b(record|win|won|wins)\b/.test(text) &&
     !/clay|hard|surface/.test(text)
   ) {
-    picks.push(`Am ${we === "I" ? "I" : "we"} better on hard courts or clay?`);
+    picks.push(
+      team
+        ? "Is the team better on hard courts or clay?"
+        : "Am I better on hard courts or clay?",
+    );
   }
   if (/\b(improve|work on|practise|practice|fix)\b/.test(text)) {
     picks.push(`How has ${my} first serve percentage changed this season?`);

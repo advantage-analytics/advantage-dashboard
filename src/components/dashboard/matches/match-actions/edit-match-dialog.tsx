@@ -36,6 +36,7 @@ import type { AnalysisStatus } from "@/lib/data/match-analysis";
 import {
   BACKHANDS,
   HANDS,
+  picksPlayerFromRoster,
   scoreForSave,
   type Backhand,
   type Hand,
@@ -123,6 +124,12 @@ interface RawMatch {
   program_id: string | null;
   event_entry_id: string | null;
   source_provider: string | null;
+  /**
+   * Scouting film: two players from outside the team. Seat one is typed,
+   * never picked from the roster, and the match goes on no line
+   * (`picksPlayerFromRoster`).
+   */
+  scouting?: boolean | null;
   /** Their team: a directory program OR a school as typed, never both. */
   opponent_program_id: string | null;
   opponent_school: string | null;
@@ -410,7 +417,12 @@ export function EditMatchDialog({
         if (!live) return;
         const m = data.match;
         setPlayerId(m.player1_id);
-        setRoster(m.program_id ? (suggestions?.roster ?? []) : null);
+        // Null is "the player is typed": a personal match, and scouting film,
+        // whose seat one is nobody on this roster. The route refuses a roster
+        // id on film (`scouting_no_roster_seat`); this is what never sends it.
+        setRoster(
+          picksPlayerFromRoster(m) ? (suggestions?.roster ?? []) : null,
+        );
         setTournament(eventFieldValue(m));
         setDate(dayOf(m.date));
         setRound(normalizeRound(m.round) ?? "");
@@ -1405,7 +1417,8 @@ export function EditMatchDialog({
                 }
                 // No one-off note or "Add to an event" while the Schedule is a
                 // coming-soon page (`lib/schedule/availability.ts`).
-                teamMatch={SCHEDULE_ENABLED && !!match.program_id}
+                // Nor for scouting film, which no line can hold.
+                teamMatch={SCHEDULE_ENABLED && picksPlayerFromRoster(match)}
                 canAttach={!!loaded?.canAttach}
                 onAdd={() => setPicking(true)}
               />

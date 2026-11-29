@@ -50,3 +50,30 @@ export function opponentPlaysLabel(
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
+
+/**
+ * The team table's Plays shorthand: "R · 2H" — the hand's initial, then the
+ * backhand as "1H" / "2H". Either half alone is the whole cell ("L", "1H");
+ * null when neither is known. `title` is the same reading in full words
+ * ("Right-handed · Two-handed backhand") for the cell's hover.
+ */
+export function opponentPlaysShort(
+  hand: string | null | undefined,
+  backhand: string | null | undefined,
+): { label: string; title: string } | null {
+  const handLabel = opponentHandLabel(hand);
+  const backhandLabel = opponentBackhandLabel(backhand);
+  const short: string[] = [];
+  const full: string[] = [];
+  if (handLabel) {
+    short.push(handLabel.charAt(0));
+    full.push(handLabel);
+  }
+  if (backhandLabel) {
+    short.push(backhandLabel === "One-handed" ? "1H" : "2H");
+    full.push(`${backhandLabel} backhand`);
+  }
+  return short.length > 0
+    ? { label: short.join(" · "), title: full.join(" · ") }
+    : null;
+}

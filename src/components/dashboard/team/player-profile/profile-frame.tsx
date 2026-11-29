@@ -101,16 +101,27 @@ export function ProfileViewSwitcher() {
  * The pane's first heading, naming the active view — `MatchReportTitle`'s
  * type (`.text-title-lg`, tracking −0.3px inline because the class is
  * unlayered).
+ *
+ * `badge` is what the page is, drawn beside the heading and outside it: the
+ * scouting profile's `ScoutingBadge` (frame 2d). The roster profile passes
+ * none and gets the bare `<h1>` it always had.
  */
-export function ProfileTitle() {
+export function ProfileTitle({ badge = null }: { badge?: ReactNode }) {
   const view = useProfileView();
-  return (
+  const heading = (
     <h1
       className="text-title-lg whitespace-nowrap"
       style={{ letterSpacing: "-0.3px" }}
     >
       {profileViewLabel(view)}
     </h1>
+  );
+  if (!badge) return heading;
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      {heading}
+      {badge}
+    </div>
   );
 }
 

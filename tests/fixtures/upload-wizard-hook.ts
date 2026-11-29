@@ -9,14 +9,20 @@ import * as scoreState from "@/components/dashboard/matches/new-match-wizard/sco
 import * as subjectEligibility from "@/components/dashboard/matches/new-match-wizard/subject-eligibility";
 import * as opponentTeam from "@/components/dashboard/matches/new-match-wizard/opponent-team";
 import * as teammates from "@/components/dashboard/matches/new-match-wizard/teammates";
+import * as scoutingSeats from "@/components/dashboard/matches/new-match-wizard/scouting-seats";
+import * as scoutingRefill from "@/components/dashboard/matches/new-match-wizard/scouting-refill";
 import * as styleSaveOffer from "@/components/dashboard/matches/new-match-wizard/style-save-offer";
 import * as courtOptions from "@/components/dashboard/matches/new-match-wizard/court-options";
 import { buildMatchData } from "@/components/dashboard/matches/new-match-wizard/utils";
+import { createLoader } from "./vm-modules";
 import * as scoreFormat from "@/lib/ui/score-format";
 import * as adminApproval from "@/lib/admin/uploads/approval";
 import * as quota from "@/lib/services/splitstep/quota";
 import * as draftTarget from "@/lib/wizard/draft-target";
 import { secondsLeft } from "@/lib/data/usage-format";
+import * as billingPlans from "@/lib/billing/plans";
+import * as planCopy from "@/lib/billing/plan-copy";
+import * as userPlan from "@/lib/user/plan";
 import type {
   UseUploadMatchWizardProps,
   UseUploadMatchWizardReturn,
@@ -48,7 +54,7 @@ export function rosterRow(
     email: null,
     role: "player",
     lineup_spot: null,
-    managed_by: "coach",
+    managed_by: "player",
     ...overrides,
   };
 }
@@ -107,6 +113,16 @@ export function uploadWizardHarness(
      * Defaults to a successful write.
      */
     draftSave?: "saved" | "refused";
+    /** Collects what the save hands `createProcessingJob`, then the upload. */
+    processingJobs?: Record<string, unknown>[];
+    /** The form a previous visit autosaved, as localStorage hands it back. */
+    storedFormData?: Partial<types.FormData>;
+    /**
+     * A localStorage that outlives one harness: hand the same map to a second
+     * one for a reload or a later visit. With it set the hook runs the REAL
+     * storage helpers (`utils.ts`), and `runTimers()` fires the autosave.
+     */
+    storage?: Map<string, string>;
     /**
      * This month's cap, in seconds, as `monthlyCapSecondsFor()` reports it.
      * The stubbed usage reads return zero used, so this is also the remaining
@@ -115,6 +131,33 @@ export function uploadWizardHarness(
     quotaCapSeconds?: number;
     /** A personal player's credits, from `readCreditBalance`. Defaults to 0. */
     creditSeconds?: number;
+    /**
+     * Successive answers of `/api/splitstep/hours-left`, the past-due
+     * re-read, consumed in call order with the last one held. `"error"` is a
+     * 503, `"offline"` a rejected fetch. Unset, the route answers the generic
+     * `{ success: true }`, which says nothing about the payment.
+     */
+    hoursLeftReads?: (Record<string, unknown> | "error" | "offline")[];
+    /**
+     * What `contribute_opponent_player` answers, given the call's arguments:
+     * the new row's id as `data`, or an `error` for a refusal. Unset, the RPC
+     * stays unstubbed and throws, as it always has here. Every call is
+     * recorded in `contributions` either way.
+     */
+    contributeOpponentPlayer?: (args: Record<string, unknown>) => {
+      data: string | null;
+      error: { message: string } | null;
+    };
+    /**
+     * What `record_scouted_player` answers, given the call's arguments: the
+     * team's `scouted_players` row id as `data`, or an `error` for a
+     * refusal. Unset, the RPC stays unstubbed and throws. Every call is
+     * recorded in `scoutedRecords`.
+     */
+    recordScoutedPlayer?: (args: Record<string, unknown>) => {
+      data: string | null;
+      error: { message: string } | null;
+    };
   } = {},
 ) {
   const slots: any[] = [];
@@ -152,6 +195,12 @@ export function uploadWizardHarness(
   const winnerCalls: unknown[][] = [];
   /** Every draft the hook asked `saveMatchDraft` to write, in order. */
   const draftSaves: { id: string }[] = [];
+  /** Every `contribute_opponent_player` call's arguments, in order. */
+  const contributions: Record<string, unknown>[] = [];
+  /** Every `record_scouted_player` call's arguments, in order. */
+  const scoutedRecords: Record<string, unknown>[] = [];
+  /** Every form the autosave put in localStorage, in order. */
+  const formSaves: unknown[] = [];
   const draftDeletes: string[] = [];
   /** Every matchId the hook asked `deleteMatchDraftsForMatch` to sweep. */
   const draftDeletesForMatch: string[] = [];
@@ -164,12 +213,19 @@ export function uploadWizardHarness(
    * spec can tell an `update(…).eq("id", M)` from an `insert(…)`.
    */
   const queryCalls: { method: string; args: unknown[] }[] = [];
-  const stored = new Map<string, string>();
+  const stored = options.storage ?? new Map<string, string>();
+  const timers = new Map<number, () => void>();
+  let timerId = 0;
   const storage = {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => stored.set(key, value),
     removeItem: (key: string) => stored.delete(key),
   };
+  const storageHelpers = options.storage
+    ? createLoader({ globals: { localStorage: storage } }).load(
+        "src/components/dashboard/matches/new-match-wizard/utils.ts",
+      )
+    : null;
   function memo(factory: () => any, deps?: unknown[]) {
     const index = cursor++;
     const prior = slots[index];
@@ -256,6 +312,7 @@ export function uploadWizardHarness(
   // consumes the next entry of `programStatusReads`, holding the last one
   // once exhausted, so a spec can script "unknown, then active" for a Retry.
   let rosterRpcCallCount = 0;
+  let hoursLeftCallCount = 0;
   let programStatusCallCount = 0;
   const programStatusReads = options.programStatusReads ?? [
     (active.programStatus ?? "active") as
@@ -298,9 +355,20 @@ export function uploadWizardHarness(
     },
     // By name, so an RPC this harness has never heard of fails loudly
     // instead of being answered with — and counted as — a roster.
-    rpc: async (fn: string) => {
+    rpc: async (fn: string, args?: Record<string, unknown>) => {
       // The team pool total behind the footer meter: a scalar.
       if (fn === "program_usage_total") return { data: 0, error: null };
+      if (
+        fn === "contribute_opponent_player" &&
+        options.contributeOpponentPlayer
+      ) {
+        contributions.push(args ?? {});
+        return options.contributeOpponentPlayer(args ?? {});
+      }
+      if (fn === "record_scouted_player" && options.recordScoutedPlayer) {
+        scoutedRecords.push(args ?? {});
+        return options.recordScoutedPlayer(args ?? {});
+      }
       if (fn !== "program_roster_full")
         throw new Error(`upload-wizard-hook: unstubbed rpc "${fn}"`);
       rosterRpcCallCount++;
@@ -366,14 +434,46 @@ export function uploadWizardHarness(
         preferred: string | null;
       }) => linked || stored || preferred || "video",
     },
-    "@/lib/services/splitstep/submit-match-video": {},
+    // Unstubbed unless a spec asks for the jobs: the save then throws here,
+    // after the row is written, as it always has.
+    "@/lib/services/splitstep/submit-match-video": options.processingJobs
+      ? {
+          createProcessingJob: async (job: Record<string, unknown>) => {
+            options.processingJobs!.push(job);
+            return { id: "job-1" };
+          },
+          uploadAndSubmitVideo: async (job: Record<string, unknown>) => {
+            options.processingJobs!.push(job);
+          },
+        }
+      : {},
     "@/lib/services/splitstep/config": {
       currentBillingMonth: () => "2026-09",
       freeHoursReturnOn: () => "Oct 1",
     },
+    // The resolver the meter reads: the harness's cap, on a fixed calendar
+    // month, keyed the month way (before January 1, 2027).
+    "@/lib/services/splitstep/allowance": {
+      // The one rule of the real resolver these specs need beside the cap:
+      // a failed renewal keeps the plan and holds no plan hours.
+      allowanceFor: (billed: Partial<Workspace>) => ({
+        ...(billed.planStatus === "past_due"
+          ? { kind: "plan", capSeconds: 0, pastDue: true }
+          : { kind: "beta", capSeconds: options.quotaCapSeconds ?? 7200 }),
+        windowStart: new Date("2026-09-01T00:00:00Z"),
+        windowEnd: new Date("2026-10-01T00:00:00Z"),
+        windowed: false,
+        billingMonth: "2026-09-01",
+      }),
+      allowanceResetsOn: () => "Oct 1",
+    },
     "@/lib/services/splitstep/quota": {
       accountTypeFor: () => "user",
       monthlyCapSecondsFor: () => options.quotaCapSeconds ?? 7200,
+      // Pure, so the real ones: the month filter and the team's total read
+      // go to the harness's own Supabase mock.
+      scopeToAllowance: quota.scopeToAllowance,
+      readProgramUsedSeconds: quota.readProgramUsedSeconds,
       // Pure, so the real one.
       sumUsedSeconds: quota.sumUsedSeconds,
       readCreditBalance: async () => ({
@@ -385,6 +485,12 @@ export function uploadWizardHarness(
     // so the real clamp — the meter's remaining figure is what several of
     // these specs assert on.
     "@/lib/data/usage-format": { formatResetDate: () => "Oct 1", secondsLeft },
+    // Pure, so the real ones: the plan a workspace is on, and whether plans
+    // are on sale (which decides the paywall the wizard opens).
+    "@/lib/billing/plans": billingPlans,
+    // Pure too: the words a team's footer meter closes with from January 1.
+    "@/lib/billing/plan-copy": planCopy,
+    "@/lib/user/plan": userPlan,
     // Pure string constant shared with the admin upload file route's own 500
     // body; the hook string-matches it verbatim.
     "@/lib/admin/uploads/types": {
@@ -421,6 +527,10 @@ export function uploadWizardHarness(
     // Pure: whether the "their team" field is empty, for the line fallback.
     "./opponent-team": opponentTeam,
     "./teammates": teammates,
+    // Pure: a scouting match's two seats, with the registry call handed in.
+    "./scouting-seats": scoutingSeats,
+    // Pure: the seed and the update of a scouting match's re-upload.
+    "./scouting-refill": scoutingRefill,
     "./validation": validation,
     // Pure: `resumesPastSource`, the rule a reload resumes past step 1 by.
     "./wizard-view": wizardView,
@@ -436,10 +546,20 @@ export function uploadWizardHarness(
         FORMAT_ANSWERED: "format",
         DRAFT_KEPT: "draft",
       },
-      loadFormDataFromStorage: () => null,
+      loadFormDataFromStorage: () => options.storedFormData ?? null,
       loadUploadedFileFromStorage: () => null,
-      saveFormDataToStorage() {},
+      saveFormDataToStorage: (form: unknown) => formSaves.push(form),
+      storedScoutingForm: () => "none",
       clearStorageData() {},
+      ...(storageHelpers
+        ? {
+            STORAGE_KEYS: storageHelpers.STORAGE_KEYS,
+            loadFormDataFromStorage: storageHelpers.loadFormDataFromStorage,
+            saveFormDataToStorage: storageHelpers.saveFormDataToStorage,
+            storedScoutingForm: storageHelpers.storedScoutingForm,
+            clearStorageData: storageHelpers.clearStorageData,
+          }
+        : {}),
       formatFileSize: () => "1 KB",
       getAdjustedScores: (scores: unknown) => scores,
       determineWinner: (...args: unknown[]) => {
@@ -485,7 +605,14 @@ export function uploadWizardHarness(
     crypto,
     localStorage: storage,
     sessionStorage: storage,
-    window: { setTimeout: () => 1, clearTimeout() {}, dispatchEvent() {} },
+    window: {
+      setTimeout: (run: () => void) => {
+        timers.set(++timerId, run);
+        return timerId;
+      },
+      clearTimeout: (id: number) => void timers.delete(id),
+      dispatchEvent() {},
+    },
     setTimeout() {},
     CustomEvent: class {},
     FormData,
@@ -496,8 +623,17 @@ export function uploadWizardHarness(
         this.onload?.();
       }
     },
-    fetch: async (url: string, init: { body: string }) =>
-      url.startsWith("/api/admin/") && options.adminFetch
+    fetch: async (url: string, init: { body: string }) => {
+      if (url === "/api/splitstep/hours-left" && options.hoursLeftReads) {
+        const reads = options.hoursLeftReads;
+        const read = reads[Math.min(hoursLeftCallCount, reads.length - 1)];
+        hoursLeftCallCount++;
+        if (read === "offline") throw new TypeError("Failed to fetch");
+        return read === "error"
+          ? { ok: false, json: async () => ({ error: "Could not read usage" }) }
+          : { ok: true, json: async () => read };
+      }
+      return url.startsWith("/api/admin/") && options.adminFetch
         ? options.adminFetch(url, init)
         : {
             ok: true,
@@ -507,7 +643,8 @@ export function uploadWizardHarness(
                     success: true,
                   })
                 : { success: true },
-          },
+          };
+    },
   });
   const props: UseUploadMatchWizardProps = {
     open: true,
@@ -546,12 +683,25 @@ export function uploadWizardHarness(
     get rosterRpcCallCount() {
       return rosterRpcCallCount;
     },
+    get hoursLeftCallCount() {
+      return hoursLeftCallCount;
+    },
     workspace,
     props,
     writes,
     queryCalls,
     winnerCalls,
     draftSaves,
+    formSaves,
+    /** Fire what is pending on `window.setTimeout` (the autosave), once. */
+    runTimers() {
+      const due = [...timers.values()];
+      timers.clear();
+      due.forEach((run) => run());
+      if (dirty) render();
+    },
+    contributions,
+    scoutedRecords,
     draftDeletes,
     draftDeletesForMatch,
     checks,

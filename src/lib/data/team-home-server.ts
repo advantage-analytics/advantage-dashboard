@@ -2,6 +2,7 @@ import { cache } from "react";
 import { getAskPins } from "@/lib/data/ask-server";
 import { createClient } from "@/lib/supabase/server";
 import { getProgramUsage, type ProgramUsage } from "@/lib/data/usage-server";
+import type { AllowanceWorkspace } from "@/lib/services/splitstep/allowance";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { getRosterData } from "@/lib/data/team-roster-server";
 import { topMovers, type TopMover } from "@/lib/data/team-movers";
@@ -31,7 +32,11 @@ import {
   type MatchScore,
 } from "@/lib/data/match-utils";
 import { programSide } from "@/lib/data/program-side";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import {
+  countsTowardRecord,
+  isPracticeMatch,
+  isScoutingMatch,
+} from "@/lib/matches/match-type";
 import { rosterMatchIds, type RosterIdRow } from "@/lib/data/roster-ids";
 import {
   seasonStrip,
@@ -455,7 +460,8 @@ export interface RosterProgress {
 export interface TeamHomeData {
   usage: ProgramUsage;
   /**
-   * Every match the program has filed, video still in flight included.
+   * Every match the program has filed, video still in flight included, and
+   * no scouting match (`teamSeasonCounts`).
    *
    * A count rather than the rows: Ta3 has no matches list — `/dashboard/matches`
    * is where they are read — and the page asks only whether there are any.
@@ -1154,6 +1160,8 @@ export interface DbSeasonMatch {
    * state it; the season read always selects it.
    */
   match_type?: string | null;
+  /** `matches.scouting`: a scouting match never feeds a season figure. */
+  scouting?: boolean | null;
 }
 
 /**
@@ -1238,7 +1246,7 @@ export function teamMatchRow(
     sets: scoreSetsFrom(score, { swap }),
     // A practice session is listed, never marked: it has no result to show.
     won:
-      side === null || isPracticeMatch(row.match_type)
+      side === null || !countsTowardRecord(row)
         ? null
         : matchOutcome(score, side === "player1"),
     startedAt: analysis.startedAt,
@@ -1327,6 +1335,73 @@ export function teamFirstReport(
 }
 
 /**
+ * The title row's and the setup checklist's figures over the season read:
+ * `matchCount`, `analyzedCount`, the "N new results since Friday" count and
+ * the first-report receipt.
+ *
+ * **A scouting match is in none of them.** It is staff film of two opponents,
+ * with no seat of ours, so it is not a match the program filed, a report the
+ * program got back, or the program's first report. A practice session still
+ * counts here: these say what came back, not what the record holds, and the
+ * strip (`teamSeasonKpis`) is where practice drops out.
+ *
+ * Lifted out of `getTeamHomeData` so `tests/scouting-excluded.spec.ts` can
+ * compare the figures with and without a scouting row, offline.
+ */
+export function teamSeasonCounts(
+  season: DbSeasonMatch[],
+  jobs: Map<string, MatchAnalysis>,
+  rosterIds: ReadonlySet<string>,
+  today: string,
+  timeZone: string,
+): {
+  matchCount: number;
+  analyzedCount: number;
+  newResultsCount: number;
+  firstReport: TeamFirstReport | null;
+} {
+  const own = season.filter((row) => !isScoutingMatch(row));
+
+  // "4 new results since Friday": reports whose job last moved on or after
+  // the most recent Friday midnight, program time. Both counts come off one
+  // walk of the season, and both ask when the REPORT landed rather than when
+  // the match was played: `updatedAt` on a ready job is when it finished,
+  // because the pipeline writes nothing to a finished row. An import never had
+  // a job and so has no arrival time; its match date stands in, which is the
+  // closest true thing about it — an imported file is filed for a match just
+  // played.
+  const friday = lastFriday(today);
+  let newResultsCount = 0;
+  // The title row's figure: every report the program has back, off the same
+  // `jobs` map `teamSeasonKpis` reads. Deliberately wider than the strip's own
+  // count — `kpiMatchCount` — which drops matches nothing attributes to the
+  // program and matches on no dual lineup; the title says what came back,
+  // the strip says what it averaged, and the page reads both.
+  let analyzedCount = 0;
+  for (const row of own) {
+    // `analysisOf`, not `jobs.get` — an import has no job row, and reading the
+    // map directly counted the product's primary ingest path as nothing at
+    // all: a program that only imports would watch "matches analyzed" climb
+    // every weekend while the "N new results" link never once appeared.
+    const analysis = analysisOf(row, jobs);
+    if (!isAnalysisReady(analysis.status)) continue;
+    analyzedCount += 1;
+    const day = reportLandedDay(analysis.updatedAt, row.date, timeZone);
+    if (day !== null && day >= friday) newResultsCount += 1;
+  }
+
+  return {
+    matchCount: own.length,
+    analyzedCount,
+    newResultsCount,
+    // Same inputs the strip is built from, and deliberately the same `jobs`
+    // map: the setup line saying a report is back while the strip counts no
+    // analyzed match would be two answers about one program, on one screen.
+    firstReport: teamFirstReport(own, jobs, rosterIds),
+  };
+}
+
+/**
  * The strip's tiles, through the season strip both Homes now draw.
  *
  * `seasonKpis()` is the personal Home's and a player profile's own builder
@@ -1383,7 +1458,7 @@ export function teamSeasonKpis(
     // Practice never feeds a season figure. A practice session is never on a
     // dual lineup today, so the dual test below would drop it too — asked
     // first and by name so that stays true if one is ever relabelled.
-    if (isPracticeMatch(row.match_type)) continue;
+    if (!countsTowardRecord(row)) continue;
     if (!isAnalysisReady(analysisOf(row, jobs).status)) continue;
     const side = programSide(row, rosterIds);
     if (side === null) continue;
@@ -1501,7 +1576,7 @@ export const getTeamHomePresence = cache(async function getTeamHomePresence(
 export function getTeamHomeResources(
   programId: string,
   billingMonth: string,
-  tier: Pick<Workspace, "orgType" | "pilotEligible">,
+  tier: Omit<AllowanceWorkspace, "kind">,
 ) {
   return {
     usage: getProgramUsage(programId, billingMonth, tier),
@@ -1516,7 +1591,7 @@ export function getTeamHomeResources(
 export async function getTeamHomeData(
   programId: string,
   billingMonth: string,
-  tier: Pick<Workspace, "orgType" | "pilotEligible">,
+  tier: Omit<AllowanceWorkspace, "kind">,
 ): Promise<TeamHomeData> {
   const resources = getTeamHomeResources(programId, billingMonth, tier);
   const [usage, roster, schedule, analytics] = await Promise.all([
@@ -1687,7 +1762,7 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
     supabase
       .from("matches")
       .select(
-        "id, player1_name, player2_name, player1_id, player2_id, event_entry_id, score, date, source_provider, match_type",
+        "id, player1_name, player2_name, player1_id, player2_id, event_entry_id, score, date, source_provider, match_type, scouting",
       )
       .eq("program_id", programId)
       .order("date", { ascending: false, nullsFirst: false }),
@@ -1711,7 +1786,11 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
   } = schedule;
 
   const season = (seasonRows ?? []) as DbSeasonMatch[];
-  const seasonIds = season.map((row) => row.id);
+  // Scouting film feeds no season figure (`teamSeasonCounts`,
+  // `teamSeasonKpis` both leave it out), so its jobs and stats are not read.
+  const seasonIds = season
+    .filter((row) => !isScoutingMatch(row))
+    .map((row) => row.id);
 
   const [jobs, stats] = await Promise.all([
     // `reap: true` is deliberately NOT passed. It is a write, and it belongs to
@@ -1745,45 +1824,8 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
   // off `rosterData`.
   const rosterIds = rosterMatchIds((rosterRows ?? []) as RosterIdRow[]);
 
-  // "4 new results since Friday": reports whose job last moved on or after
-  // the most recent Friday midnight, program time. A ready job's `updatedAt`
-  // is when it finished — the pipeline writes nothing to a finished row. An
-  // import has no job row and no timestamp to read, so it is not counted;
-  // that is a silence, not a zero.
-  const friday = lastFriday(today);
-  // Both counts come off one walk of the season, and both ask when the REPORT
-  // landed rather than when the match was played: `updatedAt` on a ready job is
-  // when it finished, because the pipeline writes nothing to a finished row. An
-  // import has no job row and no timestamp, so it is in neither count — a
-  // silence, not a zero. `localDay` runs last, after three cheap tests, so the
-  // per-row Intl cost is paid only for rows that could qualify.
-  let newResultsCount = 0;
-  // The title row's figure: every report the program has back, off the same
-  // `jobs` map `teamSeasonKpis` reads. Deliberately wider than the strip's own
-  // count — `kpiMatchCount` — which drops matches nothing attributes to the
-  // program and matches on no dual lineup; the title says what came back,
-  // the strip says what it averaged, and the page reads both.
-  let analyzedCount = 0;
-  for (const row of season) {
-    // `analysisOf`, not `jobs.get` — an import has no job row, and reading the
-    // map directly counted the product's primary ingest path as nothing at
-    // all: a program that only imports would watch "matches analyzed" climb
-    // every weekend while the "N new results" link never once appeared.
-    const analysis = analysisOf(row, jobs);
-    if (!isAnalysisReady(analysis.status)) continue;
-    analyzedCount += 1;
-    // When the report landed. A job's `updatedAt` is exactly that, because the
-    // pipeline writes nothing to a finished row. An import never had a job and
-    // so has no arrival time; its match date stands in, which is the closest
-    // true thing about it — an imported file is filed for a match just played.
-    const day = reportLandedDay(analysis.updatedAt, row.date, timeZone);
-    if (day !== null && day >= friday) newResultsCount += 1;
-  }
-
-  // Same three inputs the strip is built from, and deliberately the same
-  // `jobs` map: the setup line saying a report is back while the strip counts
-  // no analyzed match would be two answers about one program, on one screen.
-  const firstReport = teamFirstReport(season, jobs, rosterIds);
+  const { matchCount, analyzedCount, newResultsCount, firstReport } =
+    teamSeasonCounts(season, jobs, rosterIds, today, timeZone);
 
   // Which Saturday each match belongs to, for the strip's hover chart. One
   // walk of the schedule the page already holds; no read of its own.
@@ -1806,7 +1848,7 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
   });
 
   return {
-    matchCount: season.length,
+    matchCount,
     analyzedCount,
     kpiCards,
     kpiHasStats,

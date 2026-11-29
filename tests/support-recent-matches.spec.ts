@@ -78,3 +78,42 @@ test("rows still label from the viewer's seat", async () => {
   });
   expect(row.label).toBe("vs. Opponent");
 });
+
+test("scouting film is labelled by both players, with no side of the viewer's", async () => {
+  // Film the coach uploaded: no roster seat, and the coach is in neither.
+  // Without `scouting` on the read the uploader clause called seat one "you".
+  const { client, calls } = fakeClient([
+    {
+      id: "film-1",
+      date: "2026-11-14T12:00:00+00:00",
+      player1_id: null,
+      player2_id: null,
+      player1_name: "Lucia Ortega",
+      player2_name: "Elin Lindqvist",
+      created_by: VIEWER,
+      score: { player1: [6, 6], player2: [4, 3] },
+      scouting: true,
+    },
+    // The same row as an ordinary unassigned upload keeps the viewer's seat.
+    {
+      id: "m2",
+      date: "2026-11-13T12:00:00+00:00",
+      player1_id: null,
+      player2_id: null,
+      player1_name: "Chang Duan",
+      player2_name: "Opponent",
+      created_by: VIEWER,
+      score: { player1: [6, 6], player2: [4, 3] },
+      scouting: false,
+    },
+  ]);
+  const [film, own] = await getRecentMatchesForSupport(client, {
+    id: PROGRAM,
+    kind: "team",
+  });
+  expect(String(named(calls, "select")[0][0])).toMatch(/\bscouting\b/);
+  expect(film.label).toBe("Lucia Ortega vs. Elin Lindqvist");
+  // Stored order, seat one first, as the names read.
+  expect(film.scoreText).toBe("6-4, 6-3");
+  expect(own.label).toBe("vs. Opponent");
+});

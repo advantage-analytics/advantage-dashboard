@@ -19,9 +19,15 @@ import { TrimStepContent } from "./TrimStepContent";
 import { useAddSelfOffer } from "./useAddSelfOffer";
 import { useUploadWizard } from "./UploadWizardProvider";
 import { WizardNotice } from "./WizardNotice";
-import { XCircle } from "lucide-react";
+import { ArrowRight, Info, XCircle } from "lucide-react";
+import {
+  fileStepHoursNote,
+  type FileStepHoursNote,
+} from "@/lib/billing/checkout-view";
+import { formatHoursLong } from "@/lib/data/usage-format";
 import { advButton } from "@/lib/ui/adv-button";
-import { errorStripCls, noteIconCls } from "./styles";
+import { cn } from "@/lib/utils";
+import { errorStripCls, noteIconCls, noteStripCls } from "./styles";
 
 /**
  * The wizard's four step bodies and the notices that sit beside them. Each is
@@ -184,7 +190,22 @@ export function FileStep() {
     handleFileChange,
     handleRemoveFile,
     handleRemoveVideo,
+    plansActive,
+    quotaPlanId,
+    quotaPastDue,
+    remainingQuotaSeconds,
+    openAddHours,
   } = wizard;
+
+  // Hours are the news on this step in two cases only — see
+  // `fileStepHoursNote()`. Never on the import path: an export is free.
+  const hoursNote = fileStepHoursNote({
+    enabled: plansActive && isProcessingProvider,
+    plan: quotaPlanId,
+    remainingSeconds: remainingQuotaSeconds,
+    videoSeconds: uploadedFile ? videoProbe?.durationSeconds : null,
+    pastDue: quotaPastDue,
+  });
 
   const onDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
@@ -214,6 +235,18 @@ export function FileStep() {
     [onVideoPick],
   );
 
+  // Memoised on what it says, so memo(FileStepContent) still skips renders:
+  // `fileStepHoursNote()` hands back a fresh object every render.
+  const hoursLeft = hoursNote.kind === "too-long" ? hoursNote.leftSeconds : 0;
+  const hoursNoteNode = useMemo(
+    () =>
+      hoursNote.kind === "none" ? null : (
+        <FileHoursNote note={hoursNote} onSeePlans={openAddHours} />
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what the note says
+    [hoursNote.kind, hoursLeft, openAddHours],
+  );
+
   return (
     <div className="flex flex-col gap-9">
       <FileStepContent
@@ -238,6 +271,9 @@ export function FileStep() {
           isProcessingProvider ? onVideoFileChange : handleFileChange
         }
         onRemove={isProcessingProvider ? handleRemoveVideo : handleRemoveFile}
+        // One grey strip per place: the hours note takes the "Nothing is
+        // uploading yet" strip's slot under the drop zone / file row.
+        hoursNote={hoursNoteNode}
       />
       <OutOfHoursNotice />
       <IdentityQuestion />
@@ -247,9 +283,85 @@ export function FileStep() {
 }
 
 /**
+ * The file step's one-line hours note, once plans are on sale: grey, because
+ * nothing is wrong and nothing is refused here — paying happens at Send. One
+ * line, never wrapped; "See plans" opens the checkout dialog in place, so a
+ * video already picked stays picked.
+ */
+/** The note `fileStepHoursNote()` calls for, in the wizard's words. */
+export function FileHoursNote({
+  note,
+  onSeePlans,
+}: {
+  note: FileStepHoursNote;
+  onSeePlans: () => void;
+}) {
+  if (note.kind === "no-hours") {
+    return (
+      <HoursNote
+        lead="No video hours yet."
+        rest="You'll choose a plan or buy hours before it's analyzed."
+        onSeePlans={() => onSeePlans()}
+      />
+    );
+  }
+  if (note.kind === "past-due") {
+    return (
+      <HoursNote
+        lead="Your last payment failed."
+        rest="Update your card to get this month's hours."
+      />
+    );
+  }
+  if (note.kind === "too-long") {
+    return (
+      <HoursNote
+        lead={`This video is longer than your ${formatHoursLong(note.leftSeconds)} left.`}
+        rest="Trim it first; you can add hours before it's sent."
+      />
+    );
+  }
+  return null;
+}
+
+function HoursNote({
+  lead,
+  rest,
+  onSeePlans,
+}: {
+  lead: string;
+  rest: string;
+  onSeePlans?: () => void;
+}) {
+  return (
+    <div className={noteStripCls} role="status">
+      <Info
+        className={cn(noteIconCls, "text-[var(--ink-400)]")}
+        strokeWidth={1.5}
+        aria-hidden
+      />
+      <span className="min-w-0 flex-1 truncate">
+        <span className="font-medium text-[var(--ink-900)]">{lead}</span> {rest}
+      </span>
+      {onSeePlans && (
+        <button
+          type="button"
+          onClick={onSeePlans}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
+        >
+          See plans
+          <ArrowRight className="size-3" strokeWidth={1.75} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * B4 in the Credit Packs Mockups (docs/plans/2027-player-pricing.md): a personal player with no free hours and no
  * credits hears it on the file step, before anyone waits on an upload — with
- * the one way forward. Never on the import path (SwingVision is free), never
+ * the one way forward. Before plans are on sale only (`plansActive` hands the
+ * step to `FileHoursNote`). Never on the import path (SwingVision is free), never
  * for a team, and not while the reading is still loading.
  */
 function OutOfHoursNotice() {
@@ -260,10 +372,14 @@ function OutOfHoursNotice() {
       freeHoursReturnOn,
       openAddHours,
       canBuyCredits,
+      plansActive,
     },
   } = useUploadWizard();
 
   if (
+    // Once plans are on sale the file step says it with the grey hours note
+    // above the drop zone instead; this is the beta's credit-pack notice.
+    plansActive ||
     !canBuyCredits ||
     !isProcessingProvider ||
     remainingQuotaSeconds === undefined ||
@@ -306,7 +422,7 @@ function OutOfHoursNotice() {
  */
 function IdentityQuestion() {
   const {
-    wizard: { importIdentity, handleRemoveFile, handleBack },
+    wizard: { importIdentity, handleRemoveFile, handleBack, whoPlayed },
     view: { identityNoticeVisible },
     meta: { workspaceKind, preset },
   } = useUploadWizard();
@@ -331,6 +447,13 @@ function IdentityQuestion() {
         onChangePlayer={
           workspaceKind === "team" && !preset ? handleBack : undefined
         }
+        /* Scouting selected nobody, so the question is asked by the export's
+           own two names rather than against an athlete that does not exist. */
+        scouting={
+          whoPlayed.subject?.kind === "scouting"
+            ? { opponentName: importIdentity.parsedNames?.opponentName ?? "" }
+            : null
+        }
       />
     </AnimatedHeight>
   );
@@ -348,9 +471,25 @@ export function TrimStep() {
       handleTrimChange,
       topPlayerAnswerStale,
       handleInputChange,
+      whoPlayed,
     },
     view: { subjectFirstName, firstUpload },
   } = useUploadWizard();
+
+  // A scouting match has no "you": the court-end question names the two
+  // typed seats instead (guardrails §4). Memoised because the step is
+  // `memo()`-wrapped; null for every other match.
+  const scouting = whoPlayed.subject?.kind === "scouting";
+  const scoutingSeats = useMemo(
+    () =>
+      scouting
+        ? {
+            playerOne: formData.playerName,
+            playerTwo: formData.opponentName,
+          }
+        : null,
+    [scouting, formData.playerName, formData.opponentName],
+  );
 
   // The two camera answers. Booleans only — the fields start undefined and
   // nothing here may default them (`docs/ui-revamp-guardrails.md` §3.1).
@@ -370,6 +509,7 @@ export function TrimStep() {
       minTrimSeconds={minTrimSeconds}
       refusal={error}
       subjectFirstName={subjectFirstName}
+      scoutingSeats={scoutingSeats}
       fixedCamera={formData.fixedCamera}
       initialTopPlayerIsPlayer1={formData.initialTopPlayerIsPlayer1}
       topPlayerAnswerStale={topPlayerAnswerStale}
@@ -410,6 +550,7 @@ export function MatchStep() {
   } = useUploadWizard();
   const workspaces = useWorkspace();
   const adminOwner = admin?.context.owner ?? null;
+  const scouting = whoPlayed.subject?.kind === "scouting";
 
   // `DetailsStepContent` is `memo()`-wrapped — it's the largest step body — so
   // this has to be the same object across renders that don't actually change
@@ -429,10 +570,20 @@ export function MatchStep() {
         ? undefined
         : whoPlayed.roster?.find((row) => row.playerId === playerId);
     return {
-      name: formData.playerName || whoPlayed.uploaderName || "You",
+      // Scouting's seat one is somebody else's player, typed on this step:
+      // a blank name stays blank, never the uploader's and never "You".
+      name: scouting
+        ? formData.playerName
+        : formData.playerName || whoPlayed.uploaderName || "You",
       // The console's player upload is the player's own match, but not the
-      // signed-in person's: nothing on it says "you".
-      isSelf: !preset && whoPlayed.subject?.kind !== "roster" && !adminOwner,
+      // signed-in person's: nothing on it says "you". Nor does a scouting
+      // match — "self" there would draw the You pill beside a scouted player
+      // and offer to save their hand and backhand to the uploader's profile.
+      isSelf:
+        !preset &&
+        whoPlayed.subject?.kind !== "roster" &&
+        !scouting &&
+        !adminOwner,
       playerId,
       userId: workspaces.viewer.id,
       rosterStyle: rosterRow ?? null,
@@ -453,7 +604,36 @@ export function MatchStep() {
     workspaces.viewer.id,
     workspaces.active,
     adminOwner,
+    scouting,
   ]);
+
+  // The details step's scouting mode: two typed players and the grey note,
+  // which names the program whose staff can see the film. Stable for the
+  // same reason as `subject`.
+  const scoutingProgramName = workspaces.active.name;
+  const scoutingDetails = useMemo(
+    () => (scouting ? { programName: scoutingProgramName } : null),
+    [scouting, scoutingProgramName],
+  );
+
+  // The program this upload records for, for the score grid's seat-one
+  // crest: the console's chosen program, else the active team. Null in a
+  // personal workspace. Stable for the same reason as `subject`.
+  const teamWorkspace =
+    workspaceKind !== "team"
+      ? null
+      : (workspaces.available.find(
+          (w) => w.kind === "team" && w.id === whoPlayed.programId,
+        ) ?? (workspaces.active.kind === "team" ? workspaces.active : null));
+  const teamProgramName = teamWorkspace?.name ?? null;
+  const teamProgramCrest = teamWorkspace?.iconUrl ?? null;
+  const teamProgram = useMemo(
+    () =>
+      teamProgramName === null
+        ? null
+        : { name: teamProgramName, crestUrl: teamProgramCrest },
+    [teamProgramName, teamProgramCrest],
+  );
 
   // The opponent menu's Teammates section: the program's roster minus whoever
   // this match is for. A team workspace's only, and only with somebody in it.
@@ -584,6 +764,8 @@ export function MatchStep() {
       onUndoOneSet={undoOneSet}
       video={video}
       flaggedMissing={flaggedMissing}
+      scouting={scoutingDetails}
+      teamProgram={teamProgram}
     />
   );
 }

@@ -1,10 +1,17 @@
+import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 
-/** The one way out of an empty cut. */
-export interface TableEmptyAction {
-  label: string;
-  onClick: () => void;
-}
+/**
+ * The one way out of an empty cut: a button that changes the cut, or a link
+ * that leaves for the page where the missing rows are made (the Opponents
+ * Scouting empty state's "Upload scouting film").
+ */
+export type TableEmptyAction =
+  | { label: string; onClick: () => void; href?: never }
+  | { label: string; href: string; onClick?: never };
+
+const ACTION_CLASS =
+  "mt-1.5 cursor-pointer text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]";
 
 /**
  * The body of a list table whose pills or filters leave no rows.
@@ -23,6 +30,10 @@ export interface TableEmptyAction {
  * it reads as "this list", not a search miss), one blue link, no sentence and
  * no second action: the All pill is already one click away.
  *
+ * `description` is the one exception to "no sentence": a state that is not a
+ * cut but a feature not used yet (Opponents › Source › Scouting with no film,
+ * design frame 2c) says in one ink-500 line what would appear here.
+ *
  * `min-h` is three 52px rows, so the card keeps a table's proportion. This is
  * the small-region recipe — a list reached from a populated page — never day
  * zero, which is `*-day-zero.tsx`.
@@ -30,12 +41,15 @@ export interface TableEmptyAction {
 export function TableEmptyBody({
   icon: Icon,
   title,
+  description,
   action,
 }: {
   /** The page's nav icon (`Calendar`, `GalleryHorizontalEnd`). */
   icon: LucideIcon;
   /** The cut, named: "No upcoming duals at home". */
   title: string;
+  /** One ink-500 line on what would appear here — only for a feature not used yet. */
+  description?: string;
   action?: TableEmptyAction;
 }): React.JSX.Element {
   return (
@@ -55,12 +69,20 @@ export function TableEmptyBody({
       >
         {title}
       </p>
-      {action ? (
-        <button
-          type="button"
-          onClick={action.onClick}
-          className="mt-1.5 cursor-pointer text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+      {description ? (
+        <p
+          className="mt-1 max-w-[46ch] text-[12px] text-balance"
+          style={{ color: "var(--ink-500)" }}
         >
+          {description}
+        </p>
+      ) : null}
+      {action?.href !== undefined ? (
+        <Link href={action.href} prefetch={false} className={ACTION_CLASS}>
+          {action.label}
+        </Link>
+      ) : action ? (
+        <button type="button" onClick={action.onClick} className={ACTION_CLASS}>
           {action.label}
         </button>
       ) : null}

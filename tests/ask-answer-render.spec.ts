@@ -652,7 +652,14 @@ test.describe("ndjsonStreamResponse", () => {
           },
         ],
       },
-      { type: "done", conversationId: "c1", used: 3, cap: 20 },
+      {
+        type: "done",
+        conversationId: "c1",
+        used: 3,
+        cap: 20,
+        payer: "personal",
+        limitReached: false,
+      },
     ];
 
     const response = ndjsonStreamResponse(eventsOf(...sent));

@@ -23,6 +23,8 @@ import { readFormFields } from "@/lib/auth/form-fields";
 import posthog from "posthog-js";
 import { isPostHogConfigured } from "@/lib/posthog-client";
 import { loginFailureReason, type LoginMethod } from "@/lib/auth/login-failure";
+import { loginDestination } from "@/lib/auth/next-area";
+import { track } from "@/lib/analytics";
 
 /**
  * Google's brand mark. Hoisted out of the component because it is static and
@@ -107,14 +109,17 @@ export function LoginForm({
       if (signInError) throw signInError;
       if (user && isPostHogConfigured) {
         posthog.identify(user.id);
-        posthog.capture("login_completed", { method: "password" });
+        track("login_completed", {
+          method: "password",
+          ...loginDestination(destination),
+        });
       }
       // The requested destination if there was one — an invite link parks
       // `/join/<token>` here so the accept page is what opens after sign-in —
       // otherwise the home dashboard, even if the profile is incomplete.
       router.push(destination);
     } catch (err: unknown) {
-      captureLoginFailed("password", err);
+      captureLoginFailed("password", err, destination);
       setError(toAuthError(err));
     } finally {
       setIsLoading(false);
@@ -123,6 +128,8 @@ export function LoginForm({
 
   const handleGoogleOAuth = async () => {
     setError(null);
+    // Before any await: a tap that never reaches Google still leaves a record.
+    track("login_started", { method: "google" });
     // The destination never rides in `redirectTo`. Supabase puts that URL in
     // the authorize request it receives and logs, and an invitation's
     // destination carries the invite token — a credential meant to exist in
@@ -137,25 +144,30 @@ export function LoginForm({
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
     const carry = destination !== "/dashboard";
     document.cookie = `${AUTH_NEXT_COOKIE}=${carry ? encodeURIComponent(destination) : ""}; Path=/; Max-Age=${carry ? AUTH_NEXT_MAX_AGE_SECONDS : 0}; SameSite=Lax${secure}`;
-    const supabase = createClient();
-    const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/callback?next=/dashboard`,
-        // Drive the redirect ourselves (below) so supabase-js does not ALSO
-        // navigate the browser. Two navigations to the same authorize URL race
-        // and abort each other (ERR_ABORTED) — mobile Safari is strict about it,
-        // which left the Google button doing nothing on phones.
-        skipBrowserRedirect: true,
-      },
-    });
-    if (oauthError) {
-      captureLoginFailed("google", oauthError);
-      setError(toAuthError(oauthError));
-      return;
-    }
-    if (data?.url) {
+    try {
+      const supabase = createClient();
+      const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/callback?next=/dashboard`,
+          // Drive the redirect ourselves (below) so supabase-js does not ALSO
+          // navigate the browser. Two navigations to the same authorize URL
+          // race and abort each other (ERR_ABORTED) — mobile Safari is strict
+          // about it, which left the Google button doing nothing on phones.
+          skipBrowserRedirect: true,
+        },
+      });
+      if (oauthError) throw oauthError;
+      // Neither an error nor a URL used to end the tap in silence.
+      if (!data?.url) {
+        throw Object.assign(new Error("No redirect URL"), {
+          code: "no_redirect_url",
+        });
+      }
       window.location.href = data.url;
+    } catch (err: unknown) {
+      captureLoginFailed("google", err, destination);
+      setError(toAuthError(err));
     }
   };
 
@@ -254,12 +266,20 @@ export function LoginForm({
 }
 
 /**
- * `login_failed`: the method and a fixed reason slug, never the error itself
- * or anything typed — see `login-failure.ts`. The only record of a sign-in
+ * `login_failed`: the method, a fixed reason slug and where the sign-in was
+ * headed as an area — never the error itself, the path or anything typed
+ * (`login-failure.ts`, `next-area.ts`). The only record of a sign-in
  * that did not work; without it a person stuck on `/login` looks like a
  * person who never tried.
  */
-function captureLoginFailed(method: LoginMethod, err: unknown): void {
-  if (!isPostHogConfigured) return;
-  posthog.capture("login_failed", { method, reason: loginFailureReason(err) });
+function captureLoginFailed(
+  method: LoginMethod,
+  err: unknown,
+  destination: string,
+): void {
+  track("login_failed", {
+    method,
+    reason: loginFailureReason(err),
+    ...loginDestination(destination),
+  });
 }

@@ -134,6 +134,11 @@ function loadPage() {
         score: null,
       }),
     },
+    // Scouting film's own door; no match here is scouting.
+    "@/lib/data/scouting-refill-server": {
+      getScoutingRefillTarget: async () => null,
+      scoutingRefillProps: () => ({}),
+    },
     "@/lib/schedule/entry-state": { supportsVideo: () => true },
     "@/lib/schedule/format": {
       formatEventSpan: () => "",

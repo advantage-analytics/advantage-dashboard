@@ -54,9 +54,8 @@ import { PendingBar, PendingRegion } from "./pending";
  * The rail mirrors `profile-rail.tsx`'s spacing — the player block's 18/13/20
  * padding and line heights, the switcher's 40px rows, the Matches and
  * Opponents rows (labels drawn, counts pending),
- * New match's 36px button — so nothing moves when the page lands. Conditional
- * lines the skeleton cannot know about (hand and backhand, the state pill)
- * are not drawn; New match is, since most viewers can record one.
+ * New match's 36px button — so nothing moves when the page lands. The state
+ * pill, which the skeleton cannot know about, is not drawn; New match is, since most viewers can record one.
  */
 
 const VIEW_ICONS: Record<ProfileView, LucideIcon> = {
@@ -67,11 +66,11 @@ const VIEW_ICONS: Record<ProfileView, LucideIcon> = {
 /* ── Rail ──────────────────────────────────────────────────────────────── */
 
 /**
- * `ProfilePlayerBlock`'s geometry (`PlayerIdentity`): the 40px avatar
- * top-aligned beside the name (22px line, 1px down) and facts line (18px,
- * 3px under it), then the Record row (the form strip's 28px slot) under a
- * 16px gap, its value on the name's edge. Plays is conditional, so it is not
- * drawn.
+ * `PlayerIdentity`'s geometry (header D): the 44px avatar top-aligned beside
+ * the name (22px line, 1px down) and school line (18px, 3px under it), then
+ * the list under a 16px gap: Record (the form strip's 28px slot), Lineup and
+ * Plays (18px each, 6px apart), values on the name's edge. All three rows are
+ * always drawn and their names are known, so the names are real text.
  */
 function PlayerBlockPending() {
   return (
@@ -81,7 +80,7 @@ function PlayerBlockPending() {
         style={{ padding: "18px 13px 20px" }}
       >
         <div className="flex items-start gap-3">
-          <PendingBar className="size-10 shrink-0 rounded-full" />
+          <PendingBar className="size-11 shrink-0 rounded-full" />
           <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
             <div className="flex h-[22px] items-center">
               <PendingBar className="h-3 w-32" />
@@ -91,11 +90,19 @@ function PlayerBlockPending() {
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-[52px_minmax(0,1fr)] items-center">
-          <PendingBar className="h-2.5 w-10" />
+        <div className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-y-1.5 text-[12px] leading-[18px] text-[var(--ink-600)]">
+          <span>Record</span>
           <div className="flex h-7 items-center gap-2">
             <PendingBar className="h-2.5 w-8" />
             <PendingBar className="h-3 w-16" />
+          </div>
+          <span>Lineup</span>
+          <div className="flex h-[18px] items-center">
+            <PendingBar className="h-2.5 w-16" />
+          </div>
+          <span>Plays</span>
+          <div className="flex h-[18px] items-center">
+            <PendingBar className="h-2.5 w-28" />
           </div>
         </div>
       </div>
@@ -182,11 +189,36 @@ export function AnalyzedCountPending() {
 }
 
 /**
+ * The title row's "N of M matches" picker while the season loads
+ * (`profile-match-scope.tsx`): one bar in a 32px box the button's width, so
+ * Ask and ⋯ do not move when it lands. The page's own `<Suspense>` fallback,
+ * and drawn the same way in the route skeleton.
+ */
+export function MatchScopePickerPending() {
+  return (
+    <PendingRegion
+      label="match picker"
+      className="flex h-8 w-[118px] shrink-0 items-center px-2.5"
+      innerClassName="w-full"
+    >
+      <PendingBar className="h-2.5 w-full" />
+    </PendingRegion>
+  );
+}
+
+/**
  * The real `<h1>` — the view's name is in the URL before the player is
  * loaded — over the facts line ("N matches" a bar, then the analyzed clause),
- * with Ask, the one action every viewer has, as a 32px square.
+ * with Ask, the one action every viewer has, as a 32px square. A scouting
+ * profile has no match picker, and its one action is the ⋯.
  */
-function TitleRowPending({ view }: { view: ProfileView }) {
+function TitleRowPending({
+  view,
+  scouted,
+}: {
+  view: ProfileView;
+  scouted: boolean;
+}) {
   return (
     <MatchReportTitleRow>
       <div className="min-w-0">
@@ -207,6 +239,7 @@ function TitleRowPending({ view }: { view: ProfileView }) {
         </div>
       </div>
       <MatchReportTitleActions>
+        {scouted ? null : <MatchScopePickerPending />}
         <PendingBar className="size-8 rounded-[var(--radius-button)]" />
       </MatchReportTitleActions>
     </MatchReportTitleRow>
@@ -220,14 +253,19 @@ function TitleRowPending({ view }: { view: ProfileView }) {
  * Head to head and Differential beside the four charts, 1:1 from 720px of
  * pane, with Game profile where the report draws its tracker.
  */
-export function ProfileStatisticsPanePending() {
+export function ProfileStatisticsPanePending({
+  insight = true,
+}: {
+  /** False on the scouting profile, which has no insight card. */
+  insight?: boolean;
+} = {}) {
   return (
     <PendingRegion
       label="statistics"
       className="shrink-0"
       innerClassName="flex flex-col gap-4"
     >
-      <InsightPending toggle={false} />
+      {insight ? <InsightPending toggle={false} /> : null}
       <StatisticsRowPending profile />
     </PendingRegion>
   );
@@ -311,7 +349,13 @@ export function ProfileVisualizationsPanePending() {
  * shape the loaded page draws under the title row. Pure props — what the
  * offline spec renders; `PlayerProfileSkeleton` reads the URL.
  */
-export function PlayerProfilePending({ view }: { view: ProfileView }) {
+export function PlayerProfilePending({
+  view,
+  scouted = false,
+}: {
+  view: ProfileView;
+  scouted?: boolean;
+}) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
       <MatchReportFrame>
@@ -327,10 +371,10 @@ export function PlayerProfilePending({ view }: { view: ProfileView }) {
           </MatchReportRailFooter>
         </MatchReportRail>
         <MatchReportPane>
-          <TitleRowPending view={view} />
+          <TitleRowPending view={view} scouted={scouted} />
           <div className="flex flex-1 flex-col gap-4">
             {view === "statistics" ? (
-              <ProfileStatisticsPanePending />
+              <ProfileStatisticsPanePending insight={!scouted} />
             ) : (
               <ProfileVisualizationsPanePending />
             )}
@@ -346,6 +390,11 @@ export function PlayerProfilePending({ view }: { view: ProfileView }) {
  * the way the loaded switcher and title read it (`useProfileView`), so a
  * statistics table under a "Visualizations" title is never promised.
  */
-export function PlayerProfileSkeleton() {
-  return <PlayerProfilePending view={useProfileView()} />;
+export function PlayerProfileSkeleton({
+  scouted = false,
+}: {
+  /** The scouting profile: no insight card and no match picker. */
+  scouted?: boolean;
+} = {}) {
+  return <PlayerProfilePending view={useProfileView()} scouted={scouted} />;
 }

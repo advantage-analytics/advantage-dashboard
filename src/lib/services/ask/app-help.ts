@@ -49,9 +49,24 @@ const DETERMINERS =
   "(?:\\s+(?:a|an|my|our|the|new|another|this|one|more|full|tennis))*";
 const OBJECT =
   "\\s+(?:match(?:es)?|video(?:s)?|game(?:s)?|footage|recording(?:s)?|file(?:s)?|swingvision(?:\\s+(?:file|export|data))?)";
+// When or where a match was played, never who it is for: "record a match for
+// last month", "…for hard courts". Months, seasons and "clay" that are also
+// first names count only on their own ("for april", not "for April Chen").
+const NOT_A_PERSON =
+  "(?:last|today|yesterday|tomorrow|tonight|days?|weeks?|weekends?|months?|years?|seasons?" +
+  "|morning|afternoon|evening|night" +
+  "|(?:mon|tues|wednes|thurs|fri|satur|sun)days?" +
+  "|january|february|march|july|september|october|november|december" +
+  "|spring|winter|fall" +
+  "|hard|grass|carpet|indoors?|outdoors?|courts?|surfaces?" +
+  "|(?:april|may|june|august|summer|autumn|clay)(?=$|\\s+(?:here|now|please)\\b))\\b";
 const TAIL =
   "(?:\\s+(?:video|videos|file|files|footage|export|data))?" +
-  "(?:\\s+(?:here|now|please|for\\s+analysis|to\\s+(?:advantage|analyse|analyze|the\\s+app|ask)))*";
+  "(?:\\s+(?:here|now|please|for\\s+analysis|to\\s+(?:advantage|analyse|analyze|the\\s+app|ask)))*" +
+  // "…a match for Maya Chen", "…for my team": who it is for, up to three
+  // words. Longer reads as a question riding on the request, the planner's.
+  `(?:\\s+for(?:\\s+(?!${NOT_A_PERSON})[a-z]+){1,3})?` +
+  "(?:\\s+(?:here|now|please))*";
 
 /** A verb and what it uploads: "upload a match", "add my video", "send match footage". */
 const UPLOAD_WITH_OBJECT = new RegExp(

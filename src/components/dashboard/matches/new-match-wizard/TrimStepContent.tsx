@@ -101,6 +101,11 @@ import { isFormControl } from "./useWizardKeys";
 import { formatClipLength, formatClock, formatTimecode } from "./utils";
 import { FieldCaption } from "./FieldCaption";
 import {
+  courtEndHint,
+  courtEndQuestion,
+  type ScoutingSeatNames,
+} from "./court-end-question";
+import {
   EMPTY_TRIM_HISTORY,
   recordTrim,
   redoTrim,
@@ -134,6 +139,13 @@ export interface TrimStepContentProps {
   refusal?: string | null;
   /** "Marcus" when the match is a roster player's; null when it is the uploader's. */
   subjectFirstName: string | null;
+  /**
+   * A scouting match's two typed seats, and only for a scouting match. The
+   * court-end question then names both of them at each end and never says
+   * "You" — neither player is the uploader (`court-end-question.ts`). Absent
+   * or null for every other match.
+   */
+  scoutingSeats?: ScoutingSeatNames | null;
   fixedCamera: boolean | undefined;
   initialTopPlayerIsPlayer1: boolean | undefined;
   /**
@@ -425,6 +437,7 @@ function TrimStepContentImpl({
   minTrimSeconds,
   refusal = null,
   subjectFirstName,
+  scoutingSeats = null,
   fixedCamera,
   initialTopPlayerIsPlayer1,
   topPlayerAnswerStale = false,
@@ -1160,7 +1173,13 @@ function TrimStepContentImpl({
     });
   }, [aspect, railWidth, filmstrip.frames, duration]);
 
-  const who = subjectFirstName ?? "You";
+  // Who the court-end question is about, and what each answer says. For a
+  // scouting match that is both typed names and never "You"; its meaning —
+  // `true` is player 1 at the top of the first frame — is the same either way.
+  const courtEnd = courtEndQuestion({
+    subjectFirstName,
+    scouting: scoutingSeats,
+  });
 
   // A saved draft keeps the trim window and the answers but cannot keep the
   // File, so there is nothing to check against. The footer's Continue sleeps
@@ -1604,26 +1623,24 @@ function TrimStepContentImpl({
           onChange={(v) => onAnswer("fixedCamera", v)}
         />
         <Question
-          subject={who}
-          label="at the start"
+          subject={courtEnd.subject}
+          label={courtEnd.label}
           /* The answer is about one frame, so when that frame moves far enough
              the answer is dropped and the hint says so — an emptied question
              with its usual hint reads as a bug rather than a request.
              A window still starting at 0:00 has not been trimmed to the first
              point, so its first frame is likely the warm-up — where the
              players may not stand where they do for the first point. */
-          hint={
+          hint={courtEndHint(
             topPlayerAnswerStale
               ? "Your window start moved — answer again for its new first frame"
               : committedStart === 0
                 ? "Your window still starts at 0:00. Cut the warm-up first — then answer for the first frame you keep."
-                : "At the start of your selected window — ends change every odd game"
-          }
+                : "At the start of your selected window — ends change every odd game",
+            scoutingSeats,
+          )}
           value={initialTopPlayerIsPlayer1}
-          options={[
-            { value: true, label: "Top of frame" },
-            { value: false, label: "Bottom of frame" },
-          ]}
+          options={courtEnd.options}
           onChange={(v) => onAnswer("initialTopPlayerIsPlayer1", v)}
         />
         {/* First upload only: what "top of frame" means, in the guardrails'

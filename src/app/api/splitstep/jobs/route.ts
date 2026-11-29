@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
         // match this is, and whether it sits on a line (T16). The rest is the
         // vendor payload and the singles/doubles gate.
         .select(
-          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, format, fixed_camera, initial_top_player_is_player1",
+          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, scouting, format, fixed_camera, initial_top_player_is_player1",
         )
         .eq("id", matchId)
         .maybeSingle();

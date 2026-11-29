@@ -65,6 +65,7 @@ import {
 import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import { playedSets } from "@/lib/ui/score-format";
+import { matchLineResult } from "@/components/dashboard/matches/match-line";
 import { getMatchVideo } from "@/lib/data/match-video-server";
 import { getMatchFilmEntry } from "@/lib/data/match-film-entry-server";
 import { countFinishedMatchesFor } from "@/lib/data/finished-match-count-server";
@@ -365,9 +366,10 @@ export default async function MatchDetailPage({
     // result from the viewer's seat. `match.won` is what the scoreboard shows;
     // a score whose played sets are level decides nobody — a stopped or
     // unfinished match — and gets no result word, as the wizard's own line.
+    // Scouting film gets none either (`matchLineResult`): `sides` pins it to
+    // seat one, so the line reads "A vs B · 6-4, 6-3" in the stored order,
+    // names and games alike, and "Won" would be said of nobody's own match.
     const lineSets = playedSets(sides.sets);
-    const setsYou = lineSets.filter((s) => s.player1 > s.player2).length;
-    const setsOpp = lineSets.filter((s) => s.player2 > s.player1).length;
     // Cancel and resend belong to whoever submitted the job: their routes
     // answer everyone else "Job not found", so no one else is offered them.
     // A lost session (no workspace) or a job with no creator reads as false.
@@ -383,7 +385,11 @@ export default async function MatchDetailPage({
         match={{
           player: sides.you.name,
           opponent: sides.opp.name,
-          won: setsYou === setsOpp ? null : match.won,
+          won: matchLineResult({
+            sets: lineSets,
+            won: match.won,
+            scouting: match.isScouting === true,
+          }),
           sets: lineSets,
         }}
       />

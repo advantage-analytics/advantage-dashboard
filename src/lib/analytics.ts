@@ -3,6 +3,17 @@ import { isPostHogConfigured } from "@/lib/posthog-client";
 import type { VideoRejectionReason } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
+import type { StepViewedProps } from "@/app/onboarding/steps";
+import type { LoginDestination } from "@/lib/auth/next-area";
+import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
+import type { AuthErrorField } from "@/lib/auth/error-messages";
+import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
+import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
+import type { TrimSkipReason } from "@/lib/video/trim-plan";
+import type {
+  TrimDiscardedTrack,
+  TrimFailureCause,
+} from "@/lib/video/trim-diagnostics";
 import type {
   AcquisitionSource,
   RosterSizeBand,
@@ -20,8 +31,8 @@ import type {
  * Privacy (see instrumentation-client.ts): ids, enums, counts and durations
  * only. Never a name, email, URL, file name, note text or anything read out
  * of a video — the athletes include minors, and the content stays in
- * Supabase. Events captured before this file existed (`login_completed`,
- * `staff_invite_sent`, …) still call posthog-js directly; move one here when
+ * Supabase. Events captured before this file existed (`staff_invite_sent`,
+ * …) still call posthog-js directly; move one here when
  * you next touch it.
  */
 export type MatchViewSource = "list" | "share_link" | "dashboard";
@@ -107,6 +118,27 @@ export interface AnalyticsEvents {
     file_size_mb: number | null;
   } & VideoFacts;
   upload_completed: { file_size_mb: number; upload_duration_sec: number };
+  // The browser could not cut/convert the picked video, so the ORIGINAL is
+  // being uploaded whole — the one record of why, which otherwise reached only
+  // the uploader's console (see trim-telemetry.ts). A whole-clip window is the
+  // normal no-cut case and is never sent.
+  video_cut_skipped: {
+    /** Which upload path: the match wizard, or adding/replacing on a match. */
+    surface: "wizard" | "attachment";
+    reason: Exclude<TrimSkipReason, "whole-clip">;
+    /**
+     * What went wrong when something failed or threw, as a slug; null for a
+     * skip that was simply decided.
+     */
+    failure_cause: TrimFailureCause | null;
+    match_id: string | null;
+    job_id: string | null;
+    file_size_mb: number;
+    /** Tracks Mediabunny would have dropped; empty when that wasn't why. */
+    discarded_tracks: TrimDiscardedTrack[];
+    /** `type:codec:reason` (the codec, else the container's id for it) per discarded track, for a flat breakdown. */
+    discarded_summary: string | null;
+  };
   match_created: {
     match_id: string | null;
     time_since_upload_started_sec: number | null;
@@ -129,6 +161,16 @@ export interface AnalyticsEvents {
     weekly_film_band: WeeklyFilmBand | null;
     acquisition_source: AcquisitionSource | null;
   };
+  // The player's first run (`/onboarding`). One `onboarding_step_viewed` per
+  // page turn, forward or back, and step 1 on mount: the last one before a
+  // visit ends is where the person stopped. `step` is the `Step` id from
+  // `src/app/onboarding/steps.ts` (4 is the guardian step), `step_number` and
+  // `step_count` its position on the persona's path (`stepViewedProps`).
+  onboarding_step_viewed: StepViewedProps;
+  // A finishing action that answered with an error line instead of
+  // redirecting. Never the error text or any answer; the age gate's refusal
+  // is not sent at all (`isAgeRefusal`), since it would mark a minor.
+  onboarding_submit_failed: Pick<StepViewedProps, "step" | "persona">;
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
   // request reaches them), `unclaimed` one with nobody yet (it waits for the
@@ -139,6 +181,17 @@ export interface AnalyticsEvents {
     role: ClaimRoleValue | null;
   };
 
+  // Sign-in (`/login`). `next_area` / `has_next` say where the sign-in was
+  // headed, as a coarse area only (`next-area.ts`): the captured URL has its
+  // query stripped, so without them a lost `?next=` cannot be told from a
+  // bare visit. Never the path, its query, or anything typed. The Google
+  // `login_completed` is captured on the server: see analytics-server.ts.
+  login_completed: { method: "password" } & LoginDestination;
+  login_failed: {
+    method: LoginMethod;
+    reason: LoginFailureReason;
+  } & LoginDestination;
+
   // The connector sign-in (claude.ai, ChatGPT, … → /oauth/consent). Which app
   // is asking is read from its allowlisted callback (`connectorApp`), never
   // the self-registered client name, the authorization id or a token.
@@ -147,6 +200,10 @@ export interface AnalyticsEvents {
     decision: "approve" | "deny";
     connector: ConnectorApp | null;
   };
+
+  // The labeller's board (`/label`), once per page load: how many jobs it
+  // offered and how many the viewer could claim. Counts and flags only.
+  label_board_viewed: LabelBoardViewedProperties;
 
   // Ask (`/dashboard/ask`, `/dashboard/team/ask`). The server's `ask_run`
   // only sees a question that reached the run; these also catch one refused
@@ -169,6 +226,18 @@ export interface AnalyticsEvents {
     /** The route's refusal slug; `other` for any slug not listed; null when not refused. */
     refusal_code: AskRefusalCode | null;
     http_status: number | null;
+  };
+
+  // Sign-in and sign-up attempts that go nowhere. `login_started` is sent
+  // when the Google button is tapped, before any await, so a tap that never
+  // reaches Google (its `login_failed`, or nothing at all) is told from one
+  // never made. `sign_up_refused` is one per refused /sign-up submit: the
+  // field that owns the message and the rule's slug (`sign-up-refusal.ts`),
+  // never anything typed.
+  login_started: { method: "google" };
+  sign_up_refused: {
+    field: AuthErrorField;
+    reason: SignUpRefusalReason;
   };
 }
 

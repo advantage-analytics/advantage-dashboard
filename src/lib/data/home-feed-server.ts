@@ -16,12 +16,14 @@ import {
   transformDbMatch,
 } from "@/lib/data/matches-list-types";
 import { isAnalysisReady, isInFlight } from "@/lib/data/match-analysis";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord, isScoutingMatch } from "@/lib/matches/match-type";
 import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 
 /**
  * How many of the newest matches both Homes read. The page draws six rows and
- * counts "analyzing" and the last five results off the same rows — the Matches page stays the place that reads them all.
+ * counts "analyzing" and the last five results off the same rows, or off the
+ * newest 40 without scouting film when film takes part of a full window — the
+ * Matches page stays the place that reads them all.
  */
 const FEED_WINDOW = 40;
 /** The Latest matches table is a glance, not a list: the Matches page pages. */
@@ -33,7 +35,7 @@ export interface HomeFeed {
   analyzing: number;
   /** Matches with a finished report, inside the window. */
   analyzed: number;
-  /** Wins and losses over the five newest decided, non-practice matches. */
+  /** Wins and losses over the five newest decided matches that count toward the record. */
   lastFive: { wins: number; losses: number; played: number };
   matchCount: number;
   /**
@@ -89,7 +91,7 @@ export const getHomeFeed = cache(
     const supabase = await createClient();
 
     const COLUMNS =
-      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, court_type, verified, verified_at, duration, source_provider, player2_id, video_thumbnail_key";
+      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id, video_thumbnail_key";
     const newest = () =>
       supabase
         .from("matches")
@@ -114,14 +116,31 @@ export const getHomeFeed = cache(
       );
     };
 
-    const { data, error } = await (isTeam
-      ? newest().eq("program_id", active.id)
-      : newest().eq("created_by", viewer.id).is("program_id", null));
+    const scoped = () =>
+      isTeam
+        ? newest().eq("program_id", active.id)
+        : newest().eq("created_by", viewer.id).is("program_id", null);
+    const { data, error } = await scoped();
     if (error)
       throw new Error("Could not load the home feed", { cause: error });
 
     const rows = (data ?? []) as FeedRow[];
     const matches = await display(rows);
+
+    // The title counts no film. When film fills part of a full window, the
+    // matches it pushed out are read on their own.
+    let counted = matches;
+    if (rows.length === FEED_WINDOW && rows.some(isScoutingMatch)) {
+      const { data: ownRows, error: ownRowsError } = await scoped().eq(
+        "scouting",
+        false,
+      );
+      if (ownRowsError)
+        throw new Error("Could not load the home feed", {
+          cause: ownRowsError,
+        });
+      counted = await display((ownRows ?? []) as FeedRow[]);
+    }
 
     // Each row's still, signed here so the list renders a plain image and
     // never opens a video. Only for rows this read returned through the
@@ -172,7 +191,7 @@ export const getHomeFeed = cache(
       : [];
 
     return {
-      ...summarize(matches),
+      ...summarize(counted),
       latest: withStills(matches.slice(0, HOME_LATEST_ROWS)),
       player: myPlayerId
         ? {
@@ -190,23 +209,42 @@ export const getHomeFeed = cache(
   },
 );
 
-/** The title's figures over a list of matches, newest first. */
-function summarize(
+/**
+ * The title's figures over a list of matches, newest first. `lastFive` reads
+ * only matches that count toward the record (`countsTowardRecord`): no
+ * practice session, no scouting match. Exported for
+ * `tests/scouting-excluded.spec.ts`.
+ *
+ * Scouting film is in none of the four, as Team Home's season figures leave
+ * it out (`teamSeasonCounts`): "3 matches analyzed" is a count of the team's
+ * own matches, here and on the pilot card that prints the same number. A
+ * team whose only matches are film therefore reads `matchCount` 0 — the
+ * title's first-match line, which is true — while `latest` still lists the
+ * film, so the list never draws its empty band over rows that can be opened.
+ */
+export function summarize(
   matches: DisplayMatch[],
 ): Pick<HomeFeed, "analyzing" | "analyzed" | "lastFive" | "matchCount"> {
   // A level score is neither a win nor a loss, so it is not in the record.
   const decided = matches
-    .filter((match) => !isPracticeMatch(match.matchType) && !match.level)
+    .filter(
+      (match) =>
+        countsTowardRecord({
+          match_type: match.matchType,
+          scouting: match.scouting,
+        }) && !match.level,
+    )
     .slice(0, 5);
   const wins = decided.filter((m) => m.score.winner === "player1").length;
+  const own = matches.filter((match) => !isScoutingMatch(match));
   return {
-    analyzing: matches.filter(
+    analyzing: own.filter(
       (match) => match.analysis && isInFlight(match.analysis.status),
     ).length,
-    analyzed: matches.filter(
+    analyzed: own.filter(
       (match) => match.analysis && isAnalysisReady(match.analysis.status),
     ).length,
     lastFive: { wins, losses: decided.length - wins, played: decided.length },
-    matchCount: matches.length,
+    matchCount: own.length,
   };
 }

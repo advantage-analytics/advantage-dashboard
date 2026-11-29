@@ -33,9 +33,9 @@ export const metadata = { title: "Ask" };
  * and into the scope, which is how the page's requests name it. The route
  * re-checks membership on every question.
  *
- * What stays the asker's own: the question limit (`getAskQuota()` takes no
- * program — a team question spends the same monthly count a personal one
- * does) and the conversations, which are private to whoever asked.
+ * The question limit is the team's where its season plan shares a monthly
+ * pool, and the asker's own where it does not (`getAskQuota(programId)`; the
+ * database decides). The conversations stay private to whoever asked.
  *
  * `?c=`, the `key` and the `WidgetBoundary` are the personal route's, for the
  * same reasons (`dashboard/ask/page.tsx`): an id that names none of the
@@ -78,7 +78,7 @@ async function TeamAskContent({ searchParams }: TeamAskRouteProps) {
     await Promise.all([
       getAskTagOptions(programId),
       getAskStarterOptions(programId),
-      getAskQuota(),
+      getAskQuota(programId),
       getAskConversations(programId),
       conversationId ? getAskConversation(conversationId, programId) : null,
     ]);

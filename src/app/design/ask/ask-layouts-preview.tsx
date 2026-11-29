@@ -119,6 +119,8 @@ const TAGS: AskTag[] = [
 const QUOTA = {
   used: 8,
   cap: 20,
+  payer: "personal",
+  limitReached: false,
   resetsOn: "2026-11-01",
 } satisfies AskQuotaView;
 

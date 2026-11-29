@@ -10,6 +10,7 @@ import {
   withoutVideoCheck,
 } from "./types";
 import { opponentTeamColumns } from "./opponent-team";
+import { playerTeamColumns } from "./scouting-seats";
 import { lastEnteredSet, retiredWinner } from "./score-state";
 import type { StopReason } from "./score-state";
 
@@ -169,6 +170,30 @@ export interface MatchMetadata {
    * team" field is empty — see `opponentTeamColumns`.
    */
   lineOpponentProgramId?: string | null;
+  /**
+   * Set — to an object, even an empty-handed one — ONLY for a scouting
+   * subject: film of two players who are both somebody else's. Absent or
+   * null for every match one of ours played, whose row is then exactly what
+   * it always was.
+   *
+   * When set, `buildMatchData` writes `scouting: true`, forces `player1_id`
+   * and `player2_id` to NULL whatever `determineWinner` or a teammate pick
+   * carried (`matches_scouting_shape`), forces `opponent_player_id` to NULL
+   * whatever `opponentPlayerId` above says (the same check: that column is a
+   * played match's), and adds the scouting columns: `scouted_player1_id` and
+   * `scouted_player2_id` from here, `player1_program_id` / `player1_school`
+   * from the form (`playerTeamColumns`). Seat two's school keeps the columns
+   * every opponent uses. The caller owes the last NULL the shape check
+   * wants: `event_entry_id`.
+   *
+   * Each id is the team's own `scouted_players` row, as
+   * `record_scouted_player` answered it, or null for a name-only seat
+   * (`resolveScoutingSeats`).
+   */
+  scouting?: {
+    scoutedPlayer1Id: string | null;
+    scoutedPlayer2Id: string | null;
+  } | null;
 }
 
 /**
@@ -231,17 +256,35 @@ export function buildMatchData(
       ? metadata.teammateSeatId
       : null;
 
+  // Scouting: nobody of ours played, so neither seat carries an id — not the
+  // subject's, not a teammate's, not one `determineWinner` was handed.
+  const scouting = metadata.scouting ?? null;
+
   return {
     id: matchId,
     // player1 is always playerName (Host Team), player2 is always opponentName (Guest Team)
-    player1_id: player1Id,
+    player1_id: scouting ? null : player1Id,
     player1_name: formData.playerName,
-    player2_id: teammateSeatId ?? (playerWon ? loser.id : winner.id),
+    player2_id: scouting
+      ? null
+      : (teammateSeatId ?? (playerWon ? loser.id : winner.id)),
     player2_name: formData.opponentName,
-    opponent_player_id: metadata.opponentPlayerId ?? null,
+    // Never on a scouting row: its seats are `scouted_players` rows, below.
+    opponent_player_id: scouting ? null : (metadata.opponentPlayerId ?? null),
     // Always both keys, null included: an upload that named no team writes
     // null/null, so the row's shape never depends on the answer.
     ...opponentTeamColumns(formData, metadata.lineOpponentProgramId),
+    // Both seats' identities and seat one's school, on a scouting row only.
+    // Spread, not null-filled: a played match must not carry these keys at
+    // all.
+    ...(scouting
+      ? {
+          scouting: true as const,
+          scouted_player1_id: scouting.scoutedPlayer1Id ?? null,
+          scouted_player2_id: scouting.scoutedPlayer2Id ?? null,
+          ...playerTeamColumns(formData),
+        }
+      : {}),
     program_id: metadata.programId ?? null,
     tournament_name: formData.eventName || null,
     round: formData.round || null,
@@ -577,6 +620,13 @@ export const STORAGE_KEYS = {
    * `loadFormDataFromStorage`.
    */
   FORM_DATA_WORKSPACE: "uploadFormDataWorkspace",
+  /**
+   * "scouting" when `FORM_DATA` was answered for a scouting subject, absent
+   * otherwise. The subject itself is never stored, and the form cannot say:
+   * without this, two strangers and their score restore under whoever is
+   * chosen next — see `storedScoutingForm`.
+   */
+  FORM_DATA_SUBJECT: "uploadFormDataSubject",
   UPLOADED_FILE: "uploadedFile",
   SELECTED_PROVIDER: "selectedProvider",
   /**
@@ -604,6 +654,7 @@ export const STORAGE_KEYS = {
 export function clearStorageData(): void {
   localStorage.removeItem(STORAGE_KEYS.FORM_DATA);
   localStorage.removeItem(STORAGE_KEYS.FORM_DATA_WORKSPACE);
+  localStorage.removeItem(STORAGE_KEYS.FORM_DATA_SUBJECT);
   localStorage.removeItem(STORAGE_KEYS.UPLOADED_FILE);
   localStorage.removeItem(STORAGE_KEYS.SELECTED_PROVIDER);
   localStorage.removeItem(STORAGE_KEYS.FORMAT_ANSWERED);
@@ -698,6 +749,26 @@ export function loadFormDataFromStorage(workspaceKey: string): FormData | null {
   }
 }
 
+/**
+ * Was the stored form answered for a scouting subject, and in this workspace?
+ * A scouted pair belongs to the team that typed it, so a scouting form from
+ * another workspace (`"elsewhere"`) restores nowhere, Scouting included.
+ */
+export function storedScoutingForm(
+  workspaceKey: string,
+): "none" | "here" | "elsewhere" {
+  try {
+    if (localStorage.getItem(STORAGE_KEYS.FORM_DATA_SUBJECT) !== "scouting")
+      return "none";
+    return localStorage.getItem(STORAGE_KEYS.FORM_DATA_WORKSPACE) ===
+      workspaceKey
+      ? "here"
+      : "elsewhere";
+  } catch {
+    return "none";
+  }
+}
+
 /** Persisted file metadata — the actual `File` can't survive localStorage. */
 export type StoredUploadedFile = Pick<
   UploadedFile,
@@ -721,16 +792,23 @@ export function loadUploadedFileFromStorage(): StoredUploadedFile | null {
 
 /**
  * Save form data to localStorage, tagged with the workspace it was answered
- * in (see `loadFormDataFromStorage`). The video check is left out — see
+ * in (see `loadFormDataFromStorage`) and with whether it is a scouting form
+ * (see `storedScoutingForm`). The video check is left out — see
  * `VIDEO_CHECK_FIELDS`.
  */
 export function saveFormDataToStorage(
   formData: FormData,
   workspaceKey: string,
+  scouting: boolean,
 ): void {
+  // First: a write that fails part-way must leave a form tagged scouting that
+  // is not, never the reverse.
+  if (scouting)
+    localStorage.setItem(STORAGE_KEYS.FORM_DATA_SUBJECT, "scouting");
   localStorage.setItem(
     STORAGE_KEYS.FORM_DATA,
     JSON.stringify(withoutVideoCheck(formData)),
   );
   localStorage.setItem(STORAGE_KEYS.FORM_DATA_WORKSPACE, workspaceKey);
+  if (!scouting) localStorage.removeItem(STORAGE_KEYS.FORM_DATA_SUBJECT);
 }

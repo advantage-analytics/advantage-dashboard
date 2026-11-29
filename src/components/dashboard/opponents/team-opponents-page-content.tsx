@@ -2,10 +2,12 @@
 
 import { trackOpponentCutChange } from "./opponents-analytics";
 import { useMemo, useState } from "react";
-import { Brain } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Binoculars, Brain } from "lucide-react";
 import { useRowSelection } from "@/components/dashboard/schedule/use-row-selection";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import type { TeamOpponentsGrouping } from "@/lib/data/team-opponents";
+import { SCOUTING_UPLOAD_HREF } from "@/lib/matches/new-match-visit";
 import { cn } from "@/lib/utils";
 import { OpponentsFilterStrip } from "./opponents-filter-strip";
 import { opponentRowId } from "./opponents-table";
@@ -23,6 +25,7 @@ import {
   emptyOpponentCut,
   hasOpponentFilters,
   initialOpponentCut,
+  isScoutingFilmEmpty,
   NO_OPPONENT_FILTERS,
   opponentFacedByChoices,
   opponentProgramChoices,
@@ -30,6 +33,7 @@ import {
   teamOpponentsSubline,
   type OpponentCut,
 } from "./opponents-views";
+import { opponentRowHref } from "./scouted-profile-href";
 import { TeamOpponentDrawer } from "./team-opponent-drawer";
 import { TeamOpponentsTable } from "./team-opponents-table";
 
@@ -50,19 +54,30 @@ import { TeamOpponentsTable } from "./team-opponents-table";
  * opponent the loader sent, not from the rows a chip leaves, so a tick never
  * disappears from under the cursor when the view changes.
  *
+ * ── Scouting ────────────────────────────────────────────────────────────────
+ * For staff (`canScout`) the panel opens on a Source facet — Any · Faced ·
+ * Scouting — and the scouting-only rows draw last under their own divider
+ * (`TeamOpponentsTable`). Source set to Scouting while the program holds no
+ * scouting film at all is not an empty cut but a feature not used yet, so
+ * the body says what scouting is for and offers the upload (design frame 2c),
+ * instead of naming a cut. A player reads no scouting film, so they get
+ * neither the facet nor the offer.
+ *
  * ── The selection ───────────────────────────────────────────────────────────
  * The shared peek-drawer model, `useRowSelection`, mirrored into
  * `?opponent=<group key>`: a row click opens the drawer beside the column and
- * the table gives up Program and Plays; re-clicking the row, Esc or the X
- * closes it; ↑/↓ step through `visibleOpponents`. `selectedId` is the washed
+ * the table gives up Program and Plays; re-clicking the row, Esc or
+ * the X closes it; ↑/↓ step through `visibleOpponents`. `selectedId` is the washed
  * row and `drawerId` the record the drawer draws — they part for the 200ms of
- * the slide-out.
+ * the slide-out. A scouting-only player's row opens their scouting profile
+ * instead (`opponentRowHref`), so they are not in the drawer's sequence.
  */
 export function TeamOpponentsPageContent({
   opponents,
   totals,
   initialSelectedKey = null,
   initialFacedBy = null,
+  canScout = false,
 }: TeamOpponentsGrouping & {
   /** `?opponent=` from the URL, or null. Ignored unless it names a listed row. */
   initialSelectedKey?: string | null;
@@ -72,6 +87,11 @@ export function TeamOpponentsPageContent({
    * (`initialOpponentCut`).
    */
   initialFacedBy?: string | readonly string[] | null;
+  /**
+   * The viewer is program staff (`isProgramStaff`): the one audience that
+   * reads and uploads scouting film. Offers the Source facet.
+   */
+  canScout?: boolean;
 }) {
   const programChoices = useMemo(
     () => opponentProgramChoices(opponents),
@@ -99,10 +119,17 @@ export function TeamOpponentsPageContent({
   // Teach the page's loading skeleton how many rows to hold open next visit.
   useRememberOpponentsRows("team", opponents);
 
+  // The drawer's own sequence: a row that opens the scouting profile has no
+  // drawer, so ↑/↓ never lands on one.
   const visibleKeys = useMemo(
-    () => visibleOpponents.map((o) => o.key),
+    () => visibleOpponents.filter((o) => !opponentRowHref(o)).map((o) => o.key),
     [visibleOpponents],
   );
+  const router = useRouter();
+  const openRow = (href: string, newTab: boolean) => {
+    if (newTab) window.open(href, "_blank", "noopener");
+    else router.push(href);
+  };
 
   const {
     selectedId,
@@ -168,6 +195,7 @@ export function TeamOpponentsPageContent({
           totalCount={inView}
           programChoices={programChoices}
           facedByChoices={facedByChoices}
+          sourceFacet={canScout}
         />
 
         <OpponentsFilterStrip
@@ -190,18 +218,23 @@ export function TeamOpponentsPageContent({
           opponents={visibleOpponents}
           selectedKey={selectedId}
           onToggle={toggle}
+          onOpen={openRow}
           // Tracks follow the rail: collapsed while a row is selected, and
           // reopening as soon as the slide-out starts.
           compact={selectedId !== null}
           empty={
-            <TableEmptyBody
-              icon={Brain}
-              title={emptyCut.title}
-              action={{
-                label: emptyCut.action.label,
-                onClick: () => applyCut(emptyCut.action.undo),
-              }}
-            />
+            isScoutingFilmEmpty(opponents, cut.filters) ? (
+              <ScoutingEmptyBody />
+            ) : (
+              <TableEmptyBody
+                icon={Brain}
+                title={emptyCut.title}
+                action={{
+                  label: emptyCut.action.label,
+                  onClick: () => applyCut(emptyCut.action.undo),
+                }}
+              />
+            )
           }
         />
 
@@ -230,5 +263,23 @@ export function TeamOpponentsPageContent({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Source set to Scouting, and no scouting film yet (design frame 2c): the
+ * table's own `TableEmptyBody` under the column headers — the binoculars at
+ * 16px in ink-300, a 13px title, one ink-500 line on what scouting is for and
+ * the blue link that opens the wizard with For set to Scouting. The applied
+ * strip above still reads "Scouting only · 0 of N" and keeps Clear filter.
+ */
+export function ScoutingEmptyBody() {
+  return (
+    <TableEmptyBody
+      icon={Binoculars}
+      title="No scouting film yet"
+      description="Upload a match between two players you'll face, and both show up here with their stats."
+      action={{ label: "Upload scouting film", href: SCOUTING_UPLOAD_HREF }}
+    />
   );
 }

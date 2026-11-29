@@ -645,10 +645,12 @@ function RailIconButton({
 /**
  * The month's allowance, at the foot of the rail where it is always in reach
  * and never between the player and an answer: what is left as the sentence,
- * the count beside it, and one segment per question as the picture.
+ * the count beside it, and the picture under them. Free's 20 are one segment
+ * per question; a team's pool runs to hundreds, so it is one bar, and its
+ * last line says whose it is.
  *
  * The meter is one image to a screen reader — twenty segments read one by one
- * say nothing — and its label is the sentence the segments draw, so the count
+ * say nothing — and its label is the sentence the picture draws, so the count
  * beside it is hidden from one. A count past the cap is drawn as a full meter
  * and "0 questions left", never a negative.
  *
@@ -656,10 +658,18 @@ function RailIconButton({
  * calendar month.
  */
 function AskLimit({ quota }: { quota: AskQuotaView }) {
-  if (quota.cap === null) return <AskUnlimited used={quota.used} />;
+  if (quota.cap === null) {
+    return quota.limitReached ? (
+      <AskFairUse />
+    ) : (
+      <AskUnlimited used={quota.used} />
+    );
+  }
   const cap = quota.cap;
   const used = Math.min(Math.max(quota.used, 0), cap);
   const left = cap - used;
+  const team = quota.payer === "team";
+  const count = (n: number) => n.toLocaleString("en-US");
 
   return (
     <div
@@ -671,41 +681,76 @@ function AskLimit({ quota }: { quota: AskQuotaView }) {
           data-ask-left=""
           className="text-[12px] text-[var(--ink-900)] tabular-nums"
         >
-          {left} {left === 1 ? "question" : "questions"} left
+          {count(left)} {left === 1 ? "question" : "questions"} left
         </p>
         <p
           data-ask-count=""
           aria-hidden="true"
           className="font-mono text-[10px] text-[var(--ink-500)] tabular-nums"
         >
-          {used} / {cap}
+          {count(used)} / {count(cap)}
         </p>
       </div>
-      <span
-        role="img"
-        aria-label={`${used} of ${cap} questions used`}
-        className="flex gap-[3px]"
-      >
-        {Array.from({ length: cap }, (_, index) => (
+      {team ? (
+        <span
+          role="img"
+          aria-label={`${count(used)} of ${count(cap)} questions used by the team`}
+          data-ask-bar=""
+          className="flex h-1.5 overflow-hidden rounded-[3px] bg-[var(--blue-soft)]"
+        >
           <span
-            key={index}
-            data-ask-unit={index < used ? "used" : "left"}
-            className={cn(
-              "h-1 flex-1 rounded-[1px]",
-              index < used ? "bg-[var(--blue)]" : "bg-[var(--ink-100)]",
-            )}
+            className="h-full bg-[var(--blue)]"
+            style={{ width: `${(used / cap) * 100}%` }}
           />
-        ))}
-      </span>
+        </span>
+      ) : (
+        <span
+          role="img"
+          aria-label={`${used} of ${cap} questions used`}
+          className="flex gap-[3px]"
+        >
+          {Array.from({ length: cap }, (_, index) => (
+            <span
+              key={index}
+              data-ask-unit={index < used ? "used" : "left"}
+              className={cn(
+                "h-1 flex-1 rounded-[1px]",
+                index < used ? "bg-[var(--blue)]" : "bg-[var(--ink-100)]",
+              )}
+            />
+          ))}
+        </span>
+      )}
+      <p className="text-[11px] text-[var(--ink-500)]">
+        {team ? "Shared by the team · Resets on the 1st" : "Resets on the 1st"}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * A paid plan at its fair use. The figure is not shown, so there is nothing
+ * to count: the line says it is reached, and the notice over the composer
+ * says what to do.
+ */
+function AskFairUse() {
+  return (
+    <div
+      data-ask-rail="limit"
+      className="flex flex-col gap-1 border-t border-[var(--border-hairline)] px-5 pt-3.5 pb-4"
+    >
+      <p data-ask-left="" className="text-[12px] text-[var(--ink-900)]">
+        Fair-use limit reached
+      </p>
       <p className="text-[11px] text-[var(--ink-500)]">Resets on the 1st</p>
     </div>
   );
 }
 
 /**
- * A platform admin's allowance: no limit, so no meter and nothing left to
- * count down — only how many have been asked this month, which is still
- * counted (each one is a model call someone pays for).
+ * No limit shown — a platform admin, or a paid personal plan inside its fair
+ * use: no meter and nothing left to count down, only how many have been asked
+ * this month, which is still counted.
  */
 function AskUnlimited({ used }: { used: number }) {
   return (

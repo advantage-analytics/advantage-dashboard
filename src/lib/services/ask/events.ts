@@ -8,6 +8,8 @@
  * server-only (`next/server`, a node built-in, a Supabase client).
  */
 
+import type { AskAllowance } from "@/lib/services/ask/allowance";
+
 /**
  * The longest question `POST /api/ask` accepts, in characters (UTF-16 code
  * units, after trimming). Sized to the route's 4096-byte body cap: a
@@ -479,14 +481,15 @@ export interface AskSourcesEvent {
   matches: AskSourceMatch[];
 }
 
-/** The answer is saved; `used` of `cap` questions are spent this month (`cap` null: no limit). */
-export interface AskDoneEvent {
+/**
+ * The answer is saved; what is left of the month that paid for it
+ * (`allowance.ts`), or nothing about it when the count could not be read.
+ */
+export interface AskDoneEvent extends Partial<AskAllowance> {
   type: "done";
   conversationId: string;
   /** The saved answer's `ask_messages` id, for feedback on it. Absent if it could not be read. */
   answerId?: string;
-  used: number;
-  cap: number | null;
 }
 
 /** The answer failed. `error` is the sentence to show, `code` the slug to branch on. */

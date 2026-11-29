@@ -701,6 +701,7 @@ test.describe("createMcpUserReads", () => {
     );
     expect(report).toEqual({
       seat: "player2",
+      viewerIsYou: true,
       insights: { player2: { summary: "Deep returns." } },
       keyMoments: [{ moment: "4-4", description: "Held." }],
       shareToken: "tok",
@@ -738,6 +739,7 @@ test.describe("createMcpUserReads", () => {
       await createMcpUserReads(client, USER_ID).matchReport(MATCH_ID),
     ).toEqual({
       seat: "player1",
+      viewerIsYou: false,
       insights: null,
       keyMoments: null,
       shareToken: null,

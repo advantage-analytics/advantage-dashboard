@@ -22,6 +22,10 @@ import {
 } from "@/lib/schedule/line-choices";
 import { resolveUploadTarget } from "@/lib/schedule/upload-target";
 import { getTeamSingleMatch } from "@/lib/data/single-match-server";
+import {
+  getScoutingRefillTarget,
+  scoutingRefillProps,
+} from "@/lib/data/scouting-refill-server";
 import { supportsVideo } from "@/lib/schedule/entry-state";
 import { formatEventSpan, siteLabel } from "@/lib/schedule/format";
 import { UploadMatchFlow } from "@/components/dashboard/matches/new-match-wizard";
@@ -129,15 +133,30 @@ export default async function TeamUploadPage({
     const loadedDraft = await loadMatchDraft(draftId);
     if (loadedDraft) {
       if (draftBelongsToWorkspace(loadedDraft.programId, active)) {
+        // A draft of a scouting match's re-upload fills that match or opens
+        // nothing: as a new upload it would save a second one.
+        const refill = loadedDraft.scoutingMatchId
+          ? await getScoutingRefillTarget(
+              active,
+              workspace.viewer.id,
+              loadedDraft.scoutingMatchId,
+            )
+          : null;
+        if (loadedDraft.scoutingMatchId && !refill)
+          redirect("/dashboard/matches");
         // The draft's For answer, re-checked against this roster — see
-        // `resolveRosterSubject()`. A miss resumes on the picker.
-        const initialSubject = await rosterSubjectFor(active.id, {
-          draft: loadedDraft,
-        });
+        // `resolveRosterSubject()`. A miss resumes on the picker. A draft
+        // saved as scouting is re-checked against the viewer's role instead.
+        const initialSubject = await rosterSubjectFor(
+          active.id,
+          { draft: loadedDraft },
+          active,
+        );
         return (
           <UploadMatchFlow
             draft={loadedDraft}
             initialSubject={initialSubject}
+            {...scoutingRefillProps(refill)}
           />
         );
       }
@@ -164,6 +183,21 @@ export default async function TeamUploadPage({
   if (!entryId && matchId) {
     const single = await getTeamSingleMatch(active.id, matchId);
     if (!single) redirect("/dashboard/team/upload");
+
+    // Scouting film has no player of ours to preset: the scouting wizard,
+    // filled from the match, saving back onto it. Keyed on the match, which a
+    // refresh of this URL never changes.
+    if (single.scouting) {
+      const refill = await getScoutingRefillTarget(
+        active,
+        workspace.viewer.id,
+        single.id,
+      );
+      if (!refill) redirect("/dashboard/team/upload");
+      return (
+        <UploadMatchFlow key={single.id} {...scoutingRefillProps(refill)} />
+      );
+    }
 
     const preset = singleMatchPreset({
       id: single.id,

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -273,4 +274,33 @@ test("an admin's uncapped workspace says Unlimited, never a figure", () => {
     detail: "Admin accounts have no monthly cap. Click for Plan.",
   });
   expect(markup).not.toMatch(/596\d{3}/);
+});
+
+test("the hours are read again when the plan moves or hours are bought", () => {
+  const source = readFileSync(
+    "src/components/dashboard/beta-header-meter.tsx",
+    "utf8",
+  );
+  const deps = /return \(\) => controller\.abort\(\);\s*\}, \[([^\]]*)\]\);/
+    .exec(source)?.[1]
+    .split(",")
+    .map((dep) => dep.trim())
+    .filter(Boolean);
+  expect(deps).toEqual([
+    "active.id",
+    "active.plan",
+    "active.planPeriod",
+    "active.planPeriodStart",
+    "active.planPeriodEnd",
+    "active.planStatus",
+    "bought",
+    "pathname",
+  ]);
+  expect(source).toContain("onHoursBought(() => setBought((n) => n + 1))");
+  expect(
+    readFileSync(
+      "src/components/dashboard/billing/plan-checkout-dialog.tsx",
+      "utf8",
+    ),
+  ).toMatch(/body\.kind === "hours"\) \{\s*announceHoursBought\(\);/);
 });

@@ -7,6 +7,7 @@ import {
   type PreparedMode,
   type TrimSkipReason,
 } from "./trim-plan";
+import type { TrimDiscardedTrack, TrimFailureCause } from "./trim-diagnostics";
 import type { TrimWorkerRequest, TrimWorkerResponse } from "./trim-protocol";
 
 /**
@@ -46,7 +47,18 @@ export type PreparedVideo =
       /** OPFS name, for `discardPreparedVideo`. */
       storageName: string;
     }
-  | { trimmed: false; file: File; reason: TrimSkipReason };
+  | {
+      trimmed: false;
+      file: File;
+      reason: TrimSkipReason;
+      /**
+       * The video/audio tracks the conversion would have dropped, when that
+       * is why it was skipped. For `reportTrimSkip`; absent otherwise.
+       */
+      discarded?: TrimDiscardedTrack[];
+      /** What went wrong, when an error is why. For `reportTrimSkip`. */
+      cause?: TrimFailureCause;
+    };
 
 /**
  * The file to upload would be over `MAX_VIDEO_SIZE_BYTES`: it was picked that
@@ -88,7 +100,7 @@ export async function prepareVideoForUpload(
   // A cut that came out larger than a picked file which already fit: send
   // the original, as for any other cut that didn't work.
   if (!exceedsUploadLimit(file.size)) {
-    return { trimmed: false, file, reason: "failed" };
+    return { trimmed: false, file, reason: "failed", cause: "cut-over-limit" };
   }
   throw new OversizeVideoError(
     file.size,
@@ -153,7 +165,12 @@ async function prepareInBrowser(
     };
     worker.onerror = (event) => {
       signal?.removeEventListener("abort", onAbort);
-      resolve({ type: "skip", reason: "failed", detail: event.message });
+      resolve({
+        type: "skip",
+        reason: "failed",
+        cause: "worker-crash",
+        detail: event.message,
+      });
     };
 
     worker.postMessage({
@@ -181,7 +198,14 @@ async function prepareInBrowser(
         result.detail,
       );
     }
-    return { trimmed: false, file, reason };
+    const { discarded, cause } = result.type === "skip" ? result : {};
+    return {
+      trimmed: false,
+      file,
+      reason,
+      ...(discarded?.length ? { discarded } : {}),
+      ...(cause ? { cause } : {}),
+    };
   }
 
   try {
@@ -203,7 +227,7 @@ async function prepareInBrowser(
   } catch (error) {
     await discardPreparedVideo(storageName);
     console.warn("Uploading the original video — cut file unreadable:", error);
-    return { trimmed: false, file, reason: "failed" };
+    return { trimmed: false, file, reason: "failed", cause: "cut-unreadable" };
   }
 }
 

@@ -23,7 +23,12 @@ export function MatchesTitleRow({
   scope: "personal" | "team";
   /** Just enough per match to compute "N analyzed · M new" honestly. */
   canUpload?: boolean;
-  readyMatches?: { id: string; status?: AnalysisStatus; practice?: boolean }[];
+  readyMatches?: {
+    id: string;
+    status?: AnalysisStatus;
+    practice?: boolean;
+    scouting?: boolean;
+  }[];
 }) {
   const [dateText, setDateText] = useState("");
   useEffect(() => {
@@ -49,18 +54,24 @@ export function MatchesTitleRow({
       ? (readyMatches ?? [])
       : (readyMatches ?? []).filter((m) => analyzedIds.includes(m.id));
   const count = counted.length;
-  // Practice sessions are counted apart, so the line never passes them off as
-  // matches: "8 matches · 2 practice". With none, the line is unchanged.
-  const practice = counted.filter((m) => m.practice).length;
-  const played = count - practice;
+  // Practice sessions and scouting matches are counted apart, so the line
+  // never passes them off as matches: "8 matches · 2 practice · 1 scouting".
+  // A row that is both is counted once, as scouting. With neither, the line
+  // is unchanged.
+  const scouting = counted.filter((m) => m.scouting).length;
+  const practice = counted.filter((m) => m.practice && !m.scouting).length;
+  const played = count - practice - scouting;
   const newTail = unseen.size > 0 ? ` · ${unseen.size} new` : "";
+  const apart =
+    (practice > 0 ? ` · ${practice} practice` : "") +
+    (scouting > 0 ? ` · ${scouting} scouting` : "");
   const subline =
     count === 0
       ? scope === "team"
         ? "Nothing recorded yet."
         : "Nothing analyzed yet."
-      : practice > 0
-        ? `${played} ${played === 1 ? "match" : "matches"} · ${practice} practice${newTail}`
+      : apart
+        ? `${played} ${played === 1 ? "match" : "matches"}${apart}${newTail}`
         : `${count} ${scope === "team" ? "on the program" : "analyzed"}${newTail}`;
 
   return (

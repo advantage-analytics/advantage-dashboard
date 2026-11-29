@@ -7,7 +7,7 @@ import { totalErrors } from "@/lib/data/player-profile";
 import { viewerSide } from "./viewer-side";
 import { scoreWinner } from "./match-utils";
 import { matchDay, utcToday } from "./match-day";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 
 /** Did player1 take this match? The shared rule; level sets are not a win. */
 function player1Took(score: NonNullable<DbMatch["score"]>): boolean {
@@ -124,6 +124,7 @@ interface DbMatch {
   player2_name: string | null;
   /** Practice is read here only to be left out — see `buildOverallPerformance`. */
   match_type?: string | null;
+  scouting?: boolean | null;
   score: {
     player1: number[];
     player2: number[];
@@ -209,6 +210,15 @@ const DEFAULT_PERFORMANCE: OverallPerformanceData = {
 };
 
 /**
+ * The day before a window of `days` days ending today. A match's date is a
+ * day, so its window is read in days too: one played seven days ago is
+ * outside "last 7 days" whatever the hour now.
+ */
+function windowCutoff(days: number): string {
+  return utcToday(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
+}
+
+/**
  * Which side of a match the viewer played, or null when it is not theirs.
  *
  * `player1_id` used to be compared to a single user id, and everything else
@@ -231,15 +241,13 @@ function calculateWinLoss(
   viewerId: string,
   daysAgo?: number,
 ): { wins: number; losses: number } {
-  const cutoffDate = daysAgo
-    ? new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000)
-    : null;
+  const cutoff = daysAgo ? windowCutoff(daysAgo) : null;
 
   let wins = 0;
   let losses = 0;
 
   for (const match of matches) {
-    if (cutoffDate && new Date(match.date) < cutoffDate) continue;
+    if (cutoff && !((matchDay(match.date) ?? "") > cutoff)) continue;
     if (!match.score?.player1 || !match.score?.player2) continue;
 
     const side = viewerSide(match, playerIds, viewerId);
@@ -748,8 +756,9 @@ function calculateWinRateSparkline(
   const currentRate = sparkline[sparkline.length - 1];
 
   // Calculate change vs 30 days ago
-  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const recentMatches = matches.filter((m) => new Date(m.date) >= cutoff);
+  const cutoff = windowCutoff(30);
+  const inWindow = (m: DbMatch) => (matchDay(m.date) ?? "") > cutoff;
+  const recentMatches = matches.filter(inWindow);
   let recentWins = 0;
   let recentTotal = 0;
   for (const match of recentMatches) {
@@ -760,7 +769,7 @@ function calculateWinRateSparkline(
     const player1Won = player1Took(match.score);
     if (side === "player1" ? player1Won : !player1Won) recentWins++;
   }
-  const olderMatches = matches.filter((m) => new Date(m.date) < cutoff);
+  const olderMatches = matches.filter((m) => !inWindow(m));
   let olderWins = 0;
   let olderTotal = 0;
   for (const match of olderMatches) {
@@ -922,7 +931,7 @@ export function buildOverallPerformance(
   }
 
   // Competitive rows only from here on.
-  const typedMatches = allMatches.filter((m) => !isPracticeMatch(m.match_type));
+  const typedMatches = allMatches.filter((m) => countsTowardRecord(m));
   if (typedMatches.length === 0) {
     return {
       ...DEFAULT_PERFORMANCE,

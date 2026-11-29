@@ -6,7 +6,11 @@ import {
 } from "@/lib/data/team-home-server";
 import { getTopKpiMovers } from "@/lib/data/performance-server";
 import { currentBillingMonth } from "@/lib/services/splitstep/config";
-import { createLLMObservabilityContext, getLLMStream } from "@/lib/llm/adapter";
+import {
+  createLLMObservabilityContext,
+  getLLMStream,
+  INSIGHT_MODEL,
+} from "@/lib/llm/adapter";
 import { formatChange, textStreamResponse } from "@/lib/llm/stream-response";
 
 export const runtime = "nodejs";
@@ -124,7 +128,7 @@ export async function POST() {
       buildTeamInsightSystemPrompt(data, active.name),
       [{ role: "user", content: "Generate the program's insight." }],
       createLLMObservabilityContext(workspace.viewer.id),
-      { span: "team.insight" },
+      { span: "team.insight", model: INSIGHT_MODEL },
     );
   } catch (err) {
     console.error("LLM adapter error:", err);

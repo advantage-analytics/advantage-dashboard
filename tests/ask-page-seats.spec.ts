@@ -15,12 +15,35 @@ const VIEWER = "bbbbbbbb-0000-4000-8000-000000000001";
 
 function query(result: unknown) {
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "in", "eq", "order", "limit"]) {
+  for (const method of ["select", "in", "eq", "not", "order", "limit"]) {
     chain[method] = () => chain;
   }
   chain.maybeSingle = async () => result;
   chain.then = (done: (value: unknown) => unknown) =>
     Promise.resolve(result).then(done);
+  return chain;
+}
+
+/** `points` with `eq("point_number")` and `not("flags", "cs", …)` applied. */
+function pointsQuery(stored: { point_number: number; flags: string[] }[]) {
+  let rows = [...stored];
+  const chain: Record<string, unknown> = {};
+  for (const method of ["select", "in", "order", "limit"])
+    chain[method] = () => chain;
+  chain.eq = (column: string, value: unknown) => {
+    if (column === "point_number")
+      rows = rows.filter((row) => row.point_number === value);
+    return chain;
+  };
+  chain.not = (column: string, operator: string, value: string) => {
+    expect([column, operator]).toEqual(["flags", "cs"]);
+    const codes = JSON.parse(value) as string[];
+    rows = rows.filter((row) => !codes.every((c) => row.flags.includes(c)));
+    return chain;
+  };
+  chain.maybeSingle = async () => ({ data: rows[0] ?? null, error: null });
+  chain.then = (done: (value: unknown) => unknown) =>
+    Promise.resolve({ data: rows, error: null }).then(done);
   return chain;
 }
 
@@ -32,6 +55,8 @@ function load(
   options: {
     matches?: Record<string, unknown>[];
     roster?: { id: string; program_id: string }[];
+    /** Stored points, read through the filters the loader really sends. */
+    points?: { point_number: number; flags: string[] }[];
   } = {},
 ) {
   const reads: string[] = [];
@@ -54,6 +79,7 @@ function load(
       if (table === "program_players") {
         return query({ data: options.roster ?? [], error: null });
       }
+      if (options.points) return pointsQuery(options.points);
       // The batched first-point read: point 1 of every match at once.
       return query({
         data: [WITH_VIDEO, NO_VIDEO].map((match_id) => ({
@@ -144,4 +170,19 @@ test("the first points and the roster are read once for the batch, not once per 
   expect(reads.filter((table) => table === "program_players")).toHaveLength(1);
   expect(seats.get(WITH_VIDEO)).toMatchObject({ youIsPlayer1: true });
   expect(seats.get(NO_VIDEO)).toMatchObject({ youIsPlayer1: true });
+});
+
+test("a replayed let is no first point: the first counted one is read instead", async () => {
+  const points = [
+    { point_number: 1, server_is_player1: true, flags: ["let_replayed"] },
+    { point_number: 2, server_is_player1: false, flags: [] },
+  ].map((point) => ({ match_id: WITH_VIDEO, ...point }));
+  const { getAskPageSeats } = load(
+    { [WITH_VIDEO]: { url: "signed" } },
+    { points },
+  );
+  expect((await getAskPageSeats([WITH_VIDEO])).get(WITH_VIDEO)).toMatchObject({
+    pointNumber: 2,
+    serverIsPlayer1: false,
+  });
 });

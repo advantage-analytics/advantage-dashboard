@@ -45,6 +45,8 @@ function plan(
   fields: Partial<{
     problems: string[];
     points: number;
+    /** How many of `points` are replayed lets (`let_replayed`). */
+    lets: number;
     mismatch: boolean;
   }>,
 ): ReturnType<typeof planApply> {
@@ -52,9 +54,11 @@ function plan(
     built: {
       problems: fields.problems ?? [],
       warnings: [],
-      letsLeftOut: 0,
+      letsKept: 0,
+      droppedBeforeServe: 0,
       points: Array.from({ length: fields.points ?? 1 }, (_, i) => ({
         point_number: i + 1,
+        flags: i < (fields.lets ?? 0) ? ["hand_labelled", "let_replayed"] : [],
         shots: [],
       })),
     },
@@ -79,6 +83,11 @@ test("a score mismatch not accepted, or no points: refused, nothing touched", as
   });
 
   expect(await refuse(plan({ points: 0 }))).toEqual({
+    ok: false,
+    error: "Not published: there are no points to write.",
+  });
+  // Replayed lets alone are no points either.
+  expect(await refuse(plan({ points: 2, lets: 2 }))).toEqual({
     ok: false,
     error: "Not published: there are no points to write.",
   });
@@ -702,6 +711,27 @@ test("deferInsights: the publish writes everything and asks for nothing", async 
   expect(result).toMatchObject({ ok: true, insightsRequested: false });
   expect(fake.calls.filter((c) => c.op === "invoke")).toEqual([]);
   expect(at(fake.calls, "calculate_match_stats")).toBeGreaterThan(-1);
+});
+
+test("the points a publish reports leave replayed lets out", async () => {
+  const fake = fakeDatabase();
+  const context = sessionContext("forced");
+  const plan = planApply(context);
+  plan.built.points[0].flags.push("let_replayed");
+  plan.stats = expectedStats(plan.built.points);
+  const result = await publishPlanned({
+    db: fake.db,
+    context,
+    plan,
+    acceptScore: true,
+    deferInsights: true,
+  });
+  expect(result).toMatchObject({
+    ok: true,
+    points: plan.built.points.length - 1,
+  });
+  // The let is still written, to be shown.
+  expect(fake.state.points).toHaveLength(plan.built.points.length);
 });
 
 test("the script's publish is unchanged for the summary: asked after the stats, no verify — and it gets the marker", async () => {

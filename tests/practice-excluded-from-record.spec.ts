@@ -76,6 +76,17 @@ function match(
   };
 }
 
+/**
+ * A scouting match: film of two players who are both somebody else's. Today,
+ * a competitive-looking type, a win in the viewer's seat on paper, with stats
+ * far from every competitive figure. It is the same shape as a real row, so
+ * only `scouting` stops a reader counting it.
+ */
+const SCOUTING: DbPersonalMatch = {
+  ...match("s-1", daysAgo(0), WIN, "Tournament"),
+  scouting: true,
+};
+
 /** Both sides' stat rows for one match; `level` sets every figure. */
 function statRows(matchId: string, level: number): Record<string, unknown>[] {
   return [true, false].map((isPlayer1) => ({
@@ -127,6 +138,10 @@ const COMPETITIVE_STATS = [
 const PRACTICE = match("p-1", daysAgo(0), WIN, "  practice ");
 const PRACTICE_STATS = statRows("p-1", 95);
 
+const SCOUTING_STATS = statRows("s-1", 99);
+const WITH_SCOUTING = [SCOUTING, ...COMPETITIVE];
+const WITH_SCOUTING_STATS = [...SCOUTING_STATS, ...COMPETITIVE_STATS];
+
 const WITH_PRACTICE = [PRACTICE, ...COMPETITIVE];
 const WITH_PRACTICE_STATS = [...PRACTICE_STATS, ...COMPETITIVE_STATS];
 
@@ -163,7 +178,39 @@ test.describe("countViewerWins", () => {
   });
 });
 
+test.describe("countViewerWins and a scouting row", () => {
+  test("gives the same count with a scouting row added", () => {
+    const without = countViewerWins(
+      COMPETITIVE as unknown as DbRecentMatch[],
+      IDS,
+      VIEWER,
+    );
+    expect(
+      countViewerWins(WITH_SCOUTING as unknown as DbRecentMatch[], IDS, VIEWER),
+    ).toBe(without);
+  });
+});
+
 test.describe("the personal season strip", () => {
+  test("gives the same wins, losses and KPI values with a scouting row added", () => {
+    const without = buildPersonalSeasonKpis(
+      COMPETITIVE,
+      COMPETITIVE_STATS,
+      IDS,
+      VIEWER,
+    );
+    const withScouting = buildPersonalSeasonKpis(
+      WITH_SCOUTING,
+      WITH_SCOUTING_STATS,
+      IDS,
+      VIEWER,
+    );
+    expect(withScouting.wins).toBe(without.wins);
+    expect(withScouting.losses).toBe(without.losses);
+    expect(withScouting.matchesPlayed).toBe(without.matchesPlayed);
+    expect(withScouting.kpis).toEqual(without.kpis);
+  });
+
   test("gives the same wins, losses and KPI values with a practice row added", () => {
     const without = buildPersonalSeasonKpis(
       COMPETITIVE,
@@ -214,6 +261,30 @@ test.describe("getOverallPerformance (the figures /api/home-insight quotes)", ()
       VIEWER,
     );
 
+  test("a window is read in days: the hour stored beside the day changes nothing", () => {
+    const at = (n: number, time: string) =>
+      `${daysAgo(n).slice(0, 10)}T${time}+00:00`;
+    for (const time of ["00:00:00", "12:00:00", "23:59:59"]) {
+      const { views } = build(
+        [
+          match("today", at(0, time), WIN, "Tournament"),
+          match("six", at(6, time), WIN, "Tournament"),
+          match("seven", at(7, time), LOSS, "Tournament"),
+          match("thirty", at(30, time), LOSS, "Tournament"),
+        ],
+        [],
+      );
+      expect(
+        views.map(({ wins, losses }) => [wins, losses]),
+        time,
+      ).toEqual([
+        [2, 2],
+        [2, 1],
+        [2, 0],
+      ]);
+    }
+  });
+
   test("matchCount, the overall record and the last-30-days record skip practice", () => {
     const without = build(COMPETITIVE, COMPETITIVE_STATS);
     const withPractice = build(WITH_PRACTICE, WITH_PRACTICE_STATS);
@@ -237,6 +308,20 @@ test.describe("getOverallPerformance (the figures /api/home-insight quotes)", ()
     expect(withPractice.recentPerformance).toEqual(without.recentPerformance);
     expect(withPractice.performanceRatings).toEqual(without.performanceRatings);
     expect(withPractice.performanceProfile).toEqual(without.performanceProfile);
+  });
+
+  test("a scouting row moves none of the season figures", () => {
+    const without = build(COMPETITIVE, COMPETITIVE_STATS);
+    const withScouting = build(WITH_SCOUTING, WITH_SCOUTING_STATS);
+    expect(withScouting.matchCount).toBe(without.matchCount);
+    expect(withScouting.wonCount).toBe(without.wonCount);
+    expect(withScouting.views).toEqual(without.views);
+    expect(withScouting.winRate).toEqual(without.winRate);
+    expect(withScouting.form).toEqual(without.form);
+    expect(withScouting.kpiCards).toEqual(without.kpiCards);
+    expect(withScouting.recentPerformance).toEqual(without.recentPerformance);
+    expect(withScouting.performanceRatings).toEqual(without.performanceRatings);
+    expect(withScouting.performanceProfile).toEqual(without.performanceProfile);
   });
 
   test("a practice report still counts as an analysed report", () => {
@@ -266,6 +351,8 @@ test.describe("loadHomeServes", () => {
         limit: () => builder,
         order: () => builder,
         range: () => builder,
+        // The let-point filter (let-points.ts).
+        not: () => builder,
         in(column: string, values: unknown[]) {
           if (table === "points" && column === "match_id") asked.push(values);
           return builder;
@@ -292,6 +379,21 @@ test.describe("loadHomeServes", () => {
     const { client, asked } = fakeClient();
     const { matchCount } = await loadHomeServes(client, VIEWER, rows);
 
+    expect(matchCount).toBe(4);
+    expect(asked[0]).toEqual(["c-1", "c-2", "c-3", "c-4"]);
+  });
+
+  test("a scouting row is never plotted", async () => {
+    const rows = [
+      { id: "s-new", match_type: "Tournament", scouting: true },
+      { id: "c-1", match_type: "Tournament" },
+      { id: "c-2", match_type: null },
+      { id: "c-3", match_type: "Singles" },
+      { id: "c-4", match_type: "Dual Match" },
+      { id: "c-5", match_type: "Tournament" },
+    ];
+    const { client, asked } = fakeClient();
+    const { matchCount } = await loadHomeServes(client, VIEWER, rows);
     expect(matchCount).toBe(4);
     expect(asked[0]).toEqual(["c-1", "c-2", "c-3", "c-4"]);
   });
@@ -348,6 +450,17 @@ test.describe("match-page baseline (getPlayerAverageStats / getMatchKpiHistory)"
     ]);
   });
 
+  test("baselineMatches drops a scouting match", () => {
+    const withScouting: SeatMatch[] = [
+      ...MATCHES,
+      { ...seat("s-1", "2026-03-20", "Tournament"), scouting: true },
+    ];
+    expect(baselineMatches(withScouting).map((m) => m.id)).toEqual([
+      "c-1",
+      "c-2",
+    ]);
+  });
+
   test("a competitive match's baseline and line never use a practice match", () => {
     const rows = ownSeatRows(baselineMatches(MATCHES, "c-2"), STATS, IDS);
     const history = buildKpiHistory(rows, "c-2");
@@ -365,7 +478,7 @@ test.describe("match-page baseline (getPlayerAverageStats / getMatchKpiHistory)"
   });
 });
 
-test("every exclusion goes through isPracticeMatch, never a literal", () => {
+test("every exclusion goes through countsTowardRecord, never a literal", () => {
   const root = join(__dirname, "..", "src", "lib", "data");
   for (const file of [
     "home-recent-data.ts",
@@ -375,7 +488,7 @@ test("every exclusion goes through isPracticeMatch, never a literal", () => {
     "match-stats-server.ts",
   ]) {
     const source = readFileSync(join(root, file), "utf8");
-    expect(source, file).toContain("isPracticeMatch(");
+    expect(source, file).toContain("countsTowardRecord(");
     expect(source, file).not.toMatch(/===\s*["']practice["']/i);
   }
 });

@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { expect, test } from "@playwright/test";
 
 import {
@@ -15,6 +17,8 @@ import {
   MAX_ASK_FOLLOW_UPS,
   MAX_ASK_STARTERS,
 } from "@/lib/services/ask/starters";
+
+import { createLoader } from "./fixtures/vm-modules";
 
 /** Starter questions and follow-ups, from the composer's own tag options. Offline. */
 
@@ -294,6 +298,84 @@ test.describe("askStarters — over the analysed rows only", () => {
   });
 });
 
+/** The loader itself: scouting film is in the `@` menu and in no starter. */
+test("getAskStarterOptions leaves scouting film out; the @ menu keeps it", async () => {
+  const PROGRAM = "cccccccc-0000-4000-8000-000000000001";
+  const ANA = "dddddddd-0000-4000-8000-000000000001";
+  const stored = (id: string, date: string, over: object) => ({
+    id,
+    date,
+    player1_id: null,
+    player2_id: null,
+    player1_name: null,
+    player2_name: null,
+    score: null,
+    scouting: false,
+    event_entry_id: null,
+    ...over,
+  });
+  const rows = [
+    stored("film", "2026-11-20T00:00:00+00:00", {
+      scouting: true,
+      player1_name: "Dana Ortiz",
+      player2_name: "Eve Scouted",
+    }),
+    stored("played", "2026-11-01T00:00:00+00:00", {
+      player1_id: ANA,
+      player1_name: "Ana Ace",
+      player2_name: "Bea Lee",
+    }),
+  ];
+  const supabase = {
+    from: (table: string) => {
+      const data =
+        table === "matches" ? rows : rows.map((row) => ({ match_id: row.id }));
+      const chain: Record<string, unknown> = {};
+      for (const method of ["select", "eq", "in", "order"])
+        chain[method] = () => chain;
+      chain.then = (done: (value: unknown) => unknown) =>
+        Promise.resolve({ data, error: null }).then(done);
+      return chain;
+    },
+    rpc: async () => ({
+      data: [
+        {
+          player_id: ANA,
+          user_id: null,
+          display_name: "Ana Ace",
+          role: "player",
+        },
+      ],
+      error: null,
+    }),
+  };
+  const mod = createLoader({
+    stubs: {
+      react: { cache: (fn: unknown) => fn },
+      "@/lib/supabase/server": { createClient: async () => supabase },
+      "@/lib/supabase/auth-user-server": {
+        getAuthUser: async () => ({ id: "viewer" }),
+      },
+      "@/lib/data/match-video-server": {},
+      "@/lib/data/player-identity-server": {},
+      "@/lib/data/personal-matches-server": {},
+      "@/lib/data/match-detail-server": {},
+      "@/lib/workspace/active-workspace-server": {},
+    },
+  }).load(resolve("src/lib/data/ask-server.ts")) as {
+    getAskTagOptions: (programId: string) => Promise<AskTagOptions>;
+    getAskStarterOptions: (programId: string) => Promise<AskTagOptions>;
+  };
+
+  const menu = await mod.getAskTagOptions(PROGRAM);
+  expect(menu.matches.map((row) => row.matchId)).toEqual(["film", "played"]);
+  const starters = await mod.getAskStarterOptions(PROGRAM);
+  expect(starters.matches.map((row) => row.matchId)).toEqual(["played"]);
+  expect(askStarters(starters, TEAM).map((starter) => starter.text)).toContain(
+    "How did we do against Bea Lee?",
+  );
+});
+
 test.describe("askFollowUps", () => {
   test("follow the subject of the question, never more than the cap, never a repeat", () => {
     for (const [question, expected] of [
@@ -321,5 +403,10 @@ test.describe("askFollowUps", () => {
     const team = askFollowUps("How is the team serving?", TEAM);
     expect(team.map((f) => f.text)).toContain("And on second serves?");
     expect(JSON.stringify(team)).not.toMatch(/\bmy\b/);
+    const record = askFollowUps("What is the team's record?", TEAM);
+    expect(record.map((f) => f.text)).toContain(
+      "Is the team better on hard courts or clay?",
+    );
+    expect(JSON.stringify(record)).not.toMatch(/\bAm we\b/);
   });
 });

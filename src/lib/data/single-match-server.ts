@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import { createClient } from "@/lib/supabase/server";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
@@ -14,6 +15,12 @@ import type { AnalysisStatus } from "@/lib/data/match-analysis";
  */
 export interface TeamSingleMatch {
   id: string;
+  /**
+   * Film of two players who are both somebody else's. Its video is uploaded
+   * again through the scouting wizard (`getScoutingRefillTarget()`), never
+   * through a preset, which means a match our player played.
+   */
+  scouting: boolean;
   playerName: string;
   /** The account behind `playerName`, when the match is linked to one. */
   playerUserId: string | null;
@@ -44,6 +51,7 @@ export interface TeamSingleMatch {
 
 interface DbRow {
   id: string;
+  scouting: boolean | null;
   player1_id: string | null;
   player1_name: string;
   player2_name: string;
@@ -67,7 +75,7 @@ export const getTeamSingleMatch = cache(async function getTeamSingleMatch(
   const { data } = await supabase
     .from("matches")
     .select(
-      "id, player1_id, player1_name, player2_name, tournament_name, round, date, score, match_type, court_type, insights",
+      "id, scouting, player1_id, player1_name, player2_name, tournament_name, round, date, score, match_type, court_type, insights",
     )
     .eq("id", matchId)
     .eq("program_id", programId)
@@ -85,6 +93,7 @@ export const getTeamSingleMatch = cache(async function getTeamSingleMatch(
 
   return {
     id: row.id,
+    scouting: isScoutingMatch(row),
     playerName: row.player1_name,
     // Carried so a re-upload of this match keeps whoever it already belongs to,
     // rather than re-deriving the player from whoever happens to be uploading.

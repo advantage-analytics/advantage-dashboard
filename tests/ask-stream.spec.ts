@@ -72,7 +72,14 @@ const ANSWER: AskEvent[] = [
   { type: "text", delta: "Against Marcus you won more than half.\n\n" },
   { type: "text", delta: "That is above your average." },
   { type: "sources", matches: [SOURCE] },
-  { type: "done", conversationId: "conversation-1", used: 9, cap: 20 },
+  {
+    type: "done",
+    conversationId: "conversation-1",
+    used: 9,
+    cap: 20,
+    payer: "personal",
+    limitReached: false,
+  },
 ];
 
 /** The bytes the route would send for these events. */
@@ -202,7 +209,12 @@ test.describe("a streamed answer", () => {
     });
     expect(state.inFlight).toBe(false);
     expect(state.conversationId).toBe("conversation-1");
-    expect(state.usage).toEqual({ used: 9, cap: 20 });
+    expect(state.usage).toEqual({
+      used: 9,
+      cap: 20,
+      payer: "personal",
+      limitReached: false,
+    });
     expect(state.draft).toEqual({ text: "", tags: [] });
     expect(state.exchanges).toHaveLength(1);
     expect(state.exchanges[0].question).toEqual(QUESTION);
@@ -350,7 +362,14 @@ test.describe("a streamed answer", () => {
       { type: "text", delta: "Against Marcus you won more than half." },
       { type: "notice", notice: "no_advice" },
       { type: "sources", matches: [SOURCE] },
-      { type: "done", conversationId: "conversation-1", used: 9, cap: 20 },
+      {
+        type: "done",
+        conversationId: "conversation-1",
+        used: 9,
+        cap: 20,
+        payer: "personal",
+        limitReached: false,
+      },
     ]);
     // Cut small, so the block's one long line arrives in many pieces.
     const { state, outcome } = await askAgainst(
@@ -574,7 +593,13 @@ test.describe("a failed answer", () => {
         {
           error: "You have used all 20 questions for this month.",
           code: "ask_limit_reached",
-          detail: { used: 20, cap: 20, resets_on: "2026-11-01" },
+          detail: {
+            payer: "personal",
+            used: 20,
+            cap: 20,
+            resets_on: "2026-11-01",
+            limit_reached: true,
+          },
         },
         { status: 429 },
       ),
@@ -590,7 +615,12 @@ test.describe("a failed answer", () => {
       code: "ask_limit_reached",
       status: 429,
     });
-    expect(state.usage).toEqual({ used: 20, cap: 20 });
+    expect(state.usage).toEqual({
+      used: 20,
+      cap: 20,
+      payer: "personal",
+      limitReached: true,
+    });
     // Nothing was answered: the optimistic row is gone and the question is
     // back in the composer.
     expect(state.exchanges).toEqual([]);
@@ -700,12 +730,15 @@ test.describe("the thread", () => {
     const state = askThreadReducer(
       {
         ...emptyAskThread({ conversationId: "conversation-1" }),
-        usage: { used: 9, cap: 20 },
+        usage: { used: 9, cap: 20, payer: "personal", limitReached: false },
         draft: QUESTION,
       },
       { type: "reset" },
     );
-    expect(state).toEqual({ ...emptyAskThread(), usage: { used: 9, cap: 20 } });
+    expect(state).toEqual({
+      ...emptyAskThread(),
+      usage: { used: 9, cap: 20, payer: "personal", limitReached: false },
+    });
   });
 });
 

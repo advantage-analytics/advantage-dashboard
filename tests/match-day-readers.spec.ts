@@ -35,13 +35,7 @@ const SCANNED = [
  * Deliberate exceptions, each a line that must still exist — a stale entry
  * fails the spec, so this list cannot outlive the code it excuses.
  */
-const ALLOWED: { file: string; line: RegExp; why: string }[] = [
-  {
-    file: "src/lib/data/performance-server.ts",
-    line: /new Date\((?:match|m)\.date\) (?:<|>=) cutoff/,
-    why: 'the "last N days" win-rate windows compare instants against now − N days; parsing the stored ISO string is zone-independent, and a day rule would change which matches each KPI counts',
-  },
-];
+const ALLOWED: { file: string; line: RegExp; why: string }[] = [];
 
 const AS_INSTANT =
   /new Date\(\s*[A-Za-z_$][\w$]*(?:\??\.[\w$]+|!|\[[^\]]*\])*\??\.date\s*!?\s*\)/;

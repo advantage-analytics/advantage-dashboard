@@ -12,6 +12,7 @@
 
 import {
   createLLMObservabilityContext,
+  type LLMServed,
   getLLMStream,
   getLLMToolTurn,
   isLLMConfigured,
@@ -33,7 +34,9 @@ function requestedStageModels(): {
 /**
  * The model each stage runs on, for ask_runs and the `ask_run` event: the
  * adapter's own resolution, so a substituted provider default is recorded as
- * what ran. Null in mock mode. A provider failover is not reflected.
+ * what is configured to run. Null in mock mode. A provider failover is not
+ * known here: the run record takes the model that answered from
+ * `AskModel.servedModel()` once a stage has run, and this is its fallback.
  */
 export function askStageModels(): {
   plan: string | null;
@@ -46,6 +49,19 @@ export function askStageModels(): {
   };
 }
 
+/**
+ * A reply cut off by an abort, as an error. Both SDKs end an aborted stream
+ * quietly, so half an answer would read as a whole one and be saved and paid
+ * for.
+ */
+async function* failIfAborted(
+  chunks: AsyncIterable<string>,
+  signal: AbortSignal,
+): AsyncIterable<string> {
+  for await (const chunk of chunks) yield chunk;
+  if (signal.aborted) throw signal.reason;
+}
+
 export function askAdapterModel(input: {
   /** Whose question: the trace's distinct id. */
   userId: string;
@@ -53,18 +69,31 @@ export function askAdapterModel(input: {
 }): AskModel {
   const observability = createLLMObservabilityContext(input.userId);
   const stage = requestedStageModels();
+  // Who answered each stage. A failover sticks: one failed-over call in a
+  // stage is the thing ask_runs should show, even if a later call in it
+  // reached the configured provider again.
+  const served: { plan?: LLMServed; answer?: LLMServed } = {};
+  const record = (key: "plan" | "answer") => (answered: LLMServed) => {
+    if (!served[key]?.failover) served[key] = answered;
+  };
   return {
     configured: isLLMConfigured(),
-    stream: (systemPrompt, messages, call) =>
-      getLLMStream(systemPrompt, messages, observability, {
+    stream: async (systemPrompt, messages, call) => {
+      const chunks = await getLLMStream(systemPrompt, messages, observability, {
         span: call ? `ask.${call.stage}` : "ask",
         model: call?.stage === "answer" ? stage.answer : stage.plan,
         temperature: call?.temperature,
         maxTokens: call?.maxTokens,
+        // Claude only: the answer is prose over numbers already computed,
+        // every other stage writes or checks SQL.
+        effort: call?.stage === "answer" ? "low" : "medium",
         jsonSchema: call?.jsonSchema,
         staticPrefixLength: call?.staticPrefixLength,
         signal: input.signal,
-      }),
+        onServed: record(call?.stage === "answer" ? "answer" : "plan"),
+      });
+      return input.signal ? failIfAborted(chunks, input.signal) : chunks;
+    },
     // Agent mode's turns (`agent.ts`) run on the plan stage's model: they
     // write the plan. The loop's deadline aborts a turn beside the request.
     toolTurn: (systemPrompt, messages, tools, call) =>
@@ -78,6 +107,8 @@ export function askAdapterModel(input: {
           input.signal && call.signal
             ? AbortSignal.any([input.signal, call.signal])
             : (call.signal ?? input.signal),
+        onServed: record("plan"),
       }),
+    servedModel: (key) => served[key]?.model,
   };
 }

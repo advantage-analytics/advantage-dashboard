@@ -47,8 +47,12 @@ import {
   type SeasonMatch,
   type SeasonTallies,
 } from "@/lib/data/player-season";
-import type { SeasonVizMatch } from "@/lib/data/player-season-viz";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import {
+  scopeSeasonMatches,
+  type SeasonVizMatch,
+} from "@/lib/data/player-season-viz";
+import type { SeasonFilters } from "@/components/dashboard/matches/match-detail/shots/viz-url";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import {
   normalizePlayerHand,
   rowHandsBySeat,
@@ -203,7 +207,7 @@ const isDerived = (match: Pick<DbPlayerMatchRow, "source_provider">) =>
  * nobody here.
  *
  * Two more rows that page leaves out, and so does this: a practice session
- * (`isPracticeMatch` — an opponent met only in practice is not an opponent
+ * (`countsTowardRecord` — an opponent met only in practice is not an opponent
  * faced), and any match whose other side is on this program's roster
  * (`PlayerMatchSide.opponentOnRoster`) — a teammate is never an opponent,
  * whatever the match type.
@@ -212,7 +216,7 @@ export function seasonOpponentCount(sides: readonly PlayerMatchSide[]): number {
   const keys = new Set<string>();
   for (const { match, isPlayer1, opponentOnRoster } of sides) {
     if (!isPlayer1) continue;
-    if (opponentOnRoster || isPracticeMatch(match.match_type)) continue;
+    if (opponentOnRoster || !countsTowardRecord(match)) continue;
     const key = personalOpponentKey({
       isUserPlayer1: true,
       player1_name: match.player1_name,
@@ -346,8 +350,13 @@ export async function mapWithConcurrency<T, R>(
  * loaders share. `readLobs` is asked for each Advantage Intelligence match's
  * lob keys; `null` asks for no file at all and leaves every match's
  * `lobKeys` null (the courts loader — see "Two loaders, one read").
+ *
+ * Exported for the scouting profile (`scouted-player-server.ts`), which
+ * brings its own sides: a scouted player's seat comes from
+ * `scouted_player1_id` / `scouted_player2_id`, not from a roster, and
+ * `countedSides()` must never be what decides whether their film is read.
  */
-async function readAnalyzedMatches(
+export async function readAnalyzedMatches(
   supabase: SupabaseClient,
   sides: readonly PlayerMatchSide[],
   readLobs: ((matchId: string) => Promise<ReadonlySet<number> | null>) | null,
@@ -503,14 +512,47 @@ export async function loadPlayerSeason(
     caching,
   );
   return {
-    analyzed: perMatch.length,
-    verified: perMatch.filter((m) => m.verified).length,
+    ...foldSeason(perMatch),
     matchesPlayed: counted.length,
     opponentsCount: seasonOpponentCount(sides),
+  };
+}
+
+/** The figures a season is folded from its analyzed matches. */
+function foldSeason(
+  perMatch: PlayerSeason["perMatch"],
+): Pick<
+  PlayerSeason,
+  "analyzed" | "verified" | "groups" | "tallies" | "perMatch"
+> {
+  return {
+    analyzed: perMatch.length,
+    verified: perMatch.filter((m) => m.verified).length,
     groups: foldSeasonRows(perMatch),
     tallies: foldSeasonTallies(perMatch),
     perMatch,
   };
+}
+
+/**
+ * `season` under the player page's match scope (`parseSeasonMatchScope`):
+ * the Statistics body's figures — `analyzed`, `verified`, the Head to head
+ * rows, the cards — folded again over the matches the scope keeps, on the
+ * server, from the points the loader already read. Nothing is read again and
+ * no point is filtered in the browser.
+ *
+ * `matchesPlayed` and `opponentsCount` stay the whole season's: they are the
+ * rail's counts of what the program recorded, not of what is being looked
+ * at. No scope — or one that names nothing of this season — returns `season`
+ * itself, so an unscoped page is the page it was.
+ */
+export function scopePlayerSeason(
+  season: PlayerSeason,
+  scope: SeasonFilters | undefined,
+): PlayerSeason {
+  const perMatch = scopeSeasonMatches(season.perMatch, scope);
+  if (perMatch === season.perMatch) return season;
+  return { ...season, ...foldSeason([...perMatch]) };
 }
 
 /**
@@ -553,36 +595,43 @@ export async function loadPlayerSeasonCourts(
     // ("vs Lee · Nov 3"); a match's video is read as Advantage
     // Intelligence's (`SeasonVizMatch.hasPlayableVideo`), since signing each
     // match's playback here would be a storage probe per match per view.
-    perMatch: perMatch.map(
-      ({
-        matchId,
-        points,
-        isPlayer1,
-        isDerived,
-        errorSplitJudged,
-        date,
-        opponent,
-        opponentHand,
-        playerHand,
-        won,
-        score,
-        courtType,
-      }) => ({
-        matchId,
-        points,
-        isPlayer1,
-        isDerived,
-        errorSplitJudged,
-        date,
-        opponent,
-        opponentHand,
-        playerHand,
-        won,
-        score,
-        courtType,
-      }),
-    ),
+    perMatch: toCourtsMatches(perMatch),
   };
+}
+
+/** A season's matches as the Visualizations tab reads them: the points and what the opened card's readout needs. */
+export function toCourtsMatches(
+  perMatch: Awaited<ReturnType<typeof readAnalyzedMatches>>,
+): PlayerSeasonCourts["perMatch"] {
+  return perMatch.map(
+    ({
+      matchId,
+      points,
+      isPlayer1,
+      isDerived,
+      errorSplitJudged,
+      date,
+      opponent,
+      opponentHand,
+      playerHand,
+      won,
+      score,
+      courtType,
+    }) => ({
+      matchId,
+      points,
+      isPlayer1,
+      isDerived,
+      errorSplitJudged,
+      date,
+      opponent,
+      opponentHand,
+      playerHand,
+      won,
+      score,
+      courtType,
+    }),
+  );
 }
 
 /**
@@ -590,7 +639,7 @@ export async function loadPlayerSeasonCourts(
  * (`getAuthUser`, `cache()`d — the dashboard layout has already asked) and
  * the program. Nobody signed in caches nothing.
  */
-async function requestCaching(
+export async function requestCaching(
   programId: string,
 ): Promise<SeasonPointsCaching | null> {
   const user = await getAuthUser();

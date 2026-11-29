@@ -89,7 +89,12 @@ import {
 } from "@/lib/match-video/types";
 import { holdTabAwake } from "@/lib/services/upload/tab-keep-awake";
 import { saveMatchThumbnail } from "@/lib/video/capture-thumbnail";
-import { discardPreparedVideo, prepareVideoForUpload } from "@/lib/video/trim";
+import {
+  discardPreparedVideo,
+  OversizeVideoError,
+  prepareVideoForUpload,
+} from "@/lib/video/trim";
+import { reportTrimSkip, type TrimSkip } from "@/lib/video/trim-telemetry";
 
 import {
   transferAttachment,
@@ -316,6 +321,8 @@ export interface AttachmentFlowDeps {
   prepare: PrepareAttachmentVideo;
   /** Removes a cut from OPFS once its attempt has ended, however it ended. */
   discardPrepared: (storageName: string) => Promise<void>;
+  /** Records why the original went up uncut (`video_cut_skipped`). */
+  reportSkip: typeof reportTrimSkip;
   /** The kept window for a marked first point. Seam for a shorter pad. */
   trimWindow: typeof defaultAttachmentTrimWindow;
   transfer: typeof transferAttachment;
@@ -398,6 +405,7 @@ function resolveDeps(
   return {
     prepare: overrides?.prepare ?? prepareVideoForUpload,
     discardPrepared: overrides?.discardPrepared ?? discardPreparedVideo,
+    reportSkip: overrides?.reportSkip ?? reportTrimSkip,
     trimWindow: overrides?.trimWindow ?? defaultAttachmentTrimWindow,
     transfer: overrides?.transfer ?? transferAttachment,
     updateAlignment: overrides?.updateAlignment ?? updateAlignment,
@@ -751,6 +759,7 @@ export function useAttachmentFlow(
 
             let prepared: Awaited<ReturnType<typeof deps.prepare>> | null =
               null;
+            let thrown: TrimSkip = { reason: "failed", cause: "prepare-threw" };
             try {
               prepared = await deps.prepare(picked.file, {
                 startSeconds: keep.startSeconds,
@@ -762,7 +771,7 @@ export function useAttachmentFlow(
                   converting.current = mode === "transcode";
                 },
               });
-            } catch {
+            } catch (error) {
               // `prepareVideoForUpload` rejects on cancellation, and with
               // `OversizeVideoError` only for a picked file over the upload
               // limit, which this flow's own size check refuses at pick time.
@@ -772,6 +781,23 @@ export function useAttachmentFlow(
                 settle({ status: "idle" });
                 return;
               }
+              // `whole-clip` is the reason that sends nothing, and this
+              // original is going up because something threw.
+              if (
+                error instanceof OversizeVideoError &&
+                error.reason !== "whole-clip"
+              ) {
+                thrown = { ...thrown, reason: error.reason };
+              }
+            }
+
+            if (!prepared?.trimmed) {
+              // The original goes up whole: say why, durably.
+              deps.reportSkip(prepared ?? thrown, {
+                surface: "attachment",
+                matchId,
+                fileSizeBytes: picked.sizeBytes,
+              });
             }
 
             if (prepared?.trimmed) {

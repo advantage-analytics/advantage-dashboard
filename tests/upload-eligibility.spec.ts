@@ -12,6 +12,7 @@ import {
   uploadEligibility,
   type RosterIdentity,
   type UploadEligibility,
+  type UploadEligibilityInput,
   type UploadIneligibilityReason,
 } from "@/lib/workspace/upload-eligibility";
 import {
@@ -110,7 +111,7 @@ function passed(
 test.describe("a reasoned result", () => {
   const cases: {
     name: string;
-    input: Parameters<typeof uploadEligibility>[0];
+    input: UploadEligibilityInput;
     reason: UploadIneligibilityReason;
     retryable: boolean;
     message?: string | RegExp;

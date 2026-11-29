@@ -365,6 +365,53 @@ be. Doubles teams and existing users depend on it.
 > but this section's "no backfills" rule was not read or quoted to them until after
 > it was applied. Not a precedent for backfills.
 
+> **A user-approved exception, added 2026-11-26: `calculate_match_stats` does not
+> count a let serve.**
+>
+> A hand-labelled publish (`labels/apply.ts`) writes each let serve as a `shots`
+> row at `shot_number` 0 with `result = 'Let'` and no zone, so the report can show
+> it. Migration `20261126110611_let_serves_count_as_nothing` adds
+> `AND s.result IS DISTINCT FROM 'Let'` to the four serve counts that carry no
+> result filter (`first_serves` and `second_serves`, each player) and nothing
+> else: the `= 'In'` counts and the zone counts already leave a let out. The
+> same migration drops let rows from `ask.shots`'s `placed` CTE. Both are
+> patched from the live definitions, assert exactly how many places they change
+> (4 and 1), and were dry-run against production in a rolled-back transaction.
+> No row carried `result = 'Let'` when it was applied; no SwingVision or vendor
+> writer emits that value. **No backfill**: the function was not re-run, and
+> nothing changes until a labelled match is published again.
+>
+> **The approval.** The owner approved the plan in session ("yes build then
+> /pr-check"), which named the statistics function and the Ask view as the two
+> database changes. This section's "stop and ask" rule was quoted to them by
+> `/pr-check` on 2026-11-26, after the approval.
+
+> **A user-approved exception, added 2026-11-26: `calculate_match_stats` does not
+> count a replayed let point.**
+>
+> A hand-labelled publish (`labels/apply.ts`) writes each label point marked
+> `let_replayed` as a whole `points` row, strokes and all, flagged `let_replayed`
+> with `result_type = 'Let'`, no pressure flag, a null `rally_length` and the
+> server as a placeholder `won_by_player1` — so the Video tab can show it.
+> Migration `20261128032804_let_points_count_as_nothing` makes every read of
+> `public.points` in `calculate_match_stats` (96, plus 6 `public.points.<col>`
+> references) read `points` without that flag, and nothing else: shots are only
+> reached through a point, so a let point's strokes go with it. The same
+> migration filters the flag in `key_moments`, `backfill_returns_in_and_net_points`,
+> `rebuild_ask_point_facts`, `ask.points` and `ask.shots`, and seeds a let point
+> into a self-review session as a `let_replayed` label rather than a point. All
+> are patched from the live definitions and assert their hit counts. No row
+> carried the flag when it was applied; no SwingVision or vendor writer emits it.
+> **No backfill**: nothing changes until a labelled match is published again.
+>
+> **The approval.** The owner approved the change and a rolled-back production
+> dry run in session on 2026-11-26 ("Approve, dry-run first"), after this
+> section's "stop and ask" rule was quoted to them. The dry run, through the
+> claude.ai Supabase connector on 2026-11-27, flagged one point of match
+> 1e7f4043 as a let under the patched SQL and got the same `match_stats` and
+> `key_moments` fingerprints as today's functions with that point deleted;
+> both runs rolled back. Applied then, as version `20261128032804`.
+
 > **A one-off data repair, 2026-09-26: two `matches.result` captions.**
 >
 > Not a code path — a single hand-run `UPDATE`, approved by the owner in
@@ -1031,6 +1078,55 @@ to put a testable seam.
 > unless that administrator is a member of the program, a personal one bills
 > the administrator, uncapped. `tests/admin-resubmit.spec.ts` pins all of it.
 
+> **An exception recorded after the fact, 2026-11-28: the skipped-cut event,
+> from #852, extended by #867.** #852 merged without this entry; the owner asked
+> for it to be added in session on 2026-11-28. One frozen file changed, in #852:
+>
+> - `submit-match-video.ts` — where the cut is skipped, its `console.info` moved
+>   into `reportTrimSkip()` (`src/lib/video/trim-telemetry.ts`), which also sends
+>   PostHog `video_cut_skipped`: the reason, `failure_cause` (a closed list of
+>   slugs), match and job ids, file size, and each track Mediabunny would have
+>   dropped (kind, `codec`, `codec_id`, Mediabunny's reason). The attachment
+>   flow, which is not frozen, sends the same event when its cut is skipped or
+>   `prepare` throws.
+>
+> Never a file name or error text. Properties are copied field by field,
+> `trimFailureCause()` reads an error's type and name but not its message, and
+> `codec_id`, the one value that comes out of the file, passes `safeCodecId()`.
+>
+> Unchanged: the trim window written to the job row, what is uploaded, what is
+> sent to the vendor, and what is billed. A send that throws is swallowed.
+
+> **An exception recorded after the fact, 2026-11-29: the 2027 plan windows,
+> from `97ac024c`, `1aaeec12`, `15a7837f` and the pre-release fixes.** The
+> stage merged without this entry; the rules are the owner's decisions in
+> `docs/plans/2027-pricing.md`. From January 1, 2027 (and earlier for a player
+> already on a paid plan) the video hours a workspace draws are its plan's,
+> over a window, not a calendar month. Two frozen files changed:
+>
+> - `quota.ts` — the cap and the rows it counts both come from `allowanceFor()`
+>   (`allowance.ts`); `reserveQuota()` and `peekQuota()` call the month-keyed
+>   RPCs before the switch and the window-keyed ones after it
+>   (`reserve_plan_personal_quota`, `reserve_plan_program_quota`,
+>   `20261126070000_plans_2027_allowances.sql`). A failed renewal's window
+>   holds no plan hours.
+> - `resubmit-job.ts` — `resolveAutoRetryWorkspace()` re-reads what the window
+>   hangs off, so a retry draws what a fresh submission would: for a player
+>   `users.plan` and `readPlanWindow()` (the period, its two dates and
+>   `plan_status`); for a team `readProgramPlanRef()` and the pilot columns
+>   `pilot_ends_on` / `pilot_ended_at`. A read that fails is no plan and no
+>   pilot: fewer hours, never more.
+>
+> A monthly subscriber's window is the subscription's own period
+> (`plan_period_start` to `plan_period_end`); a yearly one's steps by month.
+> Every builder of a personal billing workspace must carry all four fields, or
+> its meter and the reservation count different rows.
+>
+> Unchanged: what is sent to the vendor, the five vendor fields, the trim
+> invariants, the failed-state, duplicate, blob and metadata checks, and
+> `reserveQuota()` as the only authority. `tests/video-allowance.spec.ts` and
+> `tests/plan-fields.spec.ts` pin the windows and the reads.
+
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
 
@@ -1247,6 +1343,37 @@ trim point several games in. A cut upload's frame zero IS the start of the
 selected window, so the answer must describe the window start — the trim step now
 asks it that way. An upload that could not be cut still goes up whole with the
 window as `StartTime`; the vendor's reading of that case remains unconfirmed.
+
+**Scouting uploads (November 2026) have no roster seat.** A scouting match
+(`matches.scouting`) is film of two opponent players, so neither seat is "you"
+and `matches_scouting_shape` keeps `player1_id`, `player2_id` and
+`event_entry_id` null, and `opponent_player_id` with them. Seat one is stored in
+`scouted_player1_id` / `player1_program_id` / `player1_school`, seat two in
+`scouted_player2_id` / `opponent_program_id` / `opponent_school`. Both ids are
+rows of `scouted_players`, which the scouting team owns and only its owner,
+coach and staff read (`20261129090000_scouted_players.sql`); the save records
+one per named seat through `record_scouted_player` (`resolveScoutingSeats`),
+and a refused or failed call saves that seat name-only, never fails the
+upload. Every figure on the scouting profile is read from the seat the id's
+column gives (`scoutedSeat`: `scouted_player1_id` is seat one,
+`scouted_player2_id` seat two) and the opponent drawer's film rows from the
+seat the loader recorded (`TeamOpponent.scoutingSeats`), so never derive a
+seat from a name. The court-end question (#1 above)
+therefore names the two typed names, never "you" or a roster player; its meaning
+is unchanged, so keep it camera-relative at the first frame. The trim step asks
+it (`court-end-question.ts`, `TrimStepContent.tsx`): each answer labels both
+ends with the typed names, or "Player 1" / "Player 2" before names exist, with
+a hint that Player 1 is the first player named on the next step. Renaming a
+seat that was named when answered, or changing the subject kind, clears the
+answer. A scouting SwingVision import has no trim step, so seat one must be the
+export's player 1. An answer given while unnamed, whose names are then
+typed into the opposite fields, cannot be detected; the details step reads it
+back instead, as a "Top of frame" / "Bottom of frame" pill after each settled
+name (`scoutingCourtEnds`), so never drop that pill or derive it from anything
+but `initialTopPlayerIsPlayer1`. Scouting does not count toward setup progress
+(confirmed 2026-11-28). The name-only seat when the opponent program manages
+its own roster is closed: a scouted player is the scouting team's own row, so
+that school's roster is never written and no longer refuses anything.
 
 ---
 

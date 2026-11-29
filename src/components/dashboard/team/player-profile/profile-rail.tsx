@@ -6,10 +6,14 @@ import {
   MatchReportSpacer,
 } from "@/components/dashboard/matches/match-detail/match-report";
 import { ProfileViewSwitcher } from "@/components/dashboard/team/player-profile/profile-frame";
-import { PlayerIdentity } from "@/components/dashboard/team/player-identity";
+import {
+  PlayerIdentity,
+  type PlayerIdentitySchool,
+} from "@/components/dashboard/team/player-identity";
 import { opponentPlaysLabel } from "@/components/dashboard/opponents/opponent-style";
 import { YouPill } from "@/components/ui/you-pill";
 import type { PlayerProfile } from "@/lib/data/player-profile-server";
+import type { ScoutedPlayer } from "@/lib/data/scouted-player-server";
 import { ROSTER_PLAYER_PARAM } from "@/lib/data/roster-player-cut";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
@@ -27,6 +31,7 @@ import { cn } from "@/lib/utils";
  */
 export function ProfileRail({
   profile,
+  school,
   isSelf,
   photoUrl,
   matchesCount,
@@ -34,6 +39,8 @@ export function ProfileRail({
   newMatchHref,
 }: {
   profile: PlayerProfile;
+  /** The program they play for: the header's crest badge and school line. */
+  school: PlayerIdentitySchool | null;
   isSelf: boolean;
   /** This player's photo, or null to draw initials. */
   photoUrl: string | null;
@@ -55,6 +62,7 @@ export function ProfileRail({
     <MatchReportRail label="Player summary">
       <ProfilePlayerBlock
         profile={profile}
+        school={school}
         isSelf={isSelf}
         photoUrl={photoUrl}
       />
@@ -116,17 +124,21 @@ function RailRow({
   linked = count > 0,
 }: {
   label: string;
-  href: string;
+  /**
+   * Where the row's rows are listed. Omitted when no list can be cut to them
+   * yet: the row is then a plain fact, with its real count.
+   */
+  href?: string;
   /** What the row counts; 0 draws it as plain text, not a link. */
   count: number;
   /** Whether the destination has rows; defaults to "the count is not 0". */
   linked?: boolean;
 }) {
-  if (!linked) {
+  if (!linked || !href) {
     return (
       <span className={cn(RAIL_ROW, "text-[var(--ink-500)]")}>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="tabular text-[12px]">0</span>
+        <span className="tabular text-[12px]">{href ? 0 : count}</span>
       </span>
     );
   }
@@ -150,50 +162,134 @@ function RailRow({
 }
 
 /**
- * Who the page is about, in the scoreboard's slot and geometry (no card, a
- * hairline that stops 12px short of each rail edge). The block itself is
- * `PlayerIdentity`, shared with the roster's player drawer so a player looks
- * the same in both: the name (wrapping, never truncated) with the
- * Coach-managed glyph on a teammate's unclaimed profile, the facts line with
- * `You` on the viewer's own page, then Record and Plays.
- *
- * Every line is drawn only when it has something. Facts are plain words,
- * never outline pills: a pill is a state the account is in, and these are
- * facts about the player.
+ * The header's slot: the scoreboard's, in its geometry (no card, a hairline
+ * that stops 12px short of each rail edge).
  */
-export function ProfilePlayerBlock({
-  profile,
-  isSelf,
-  photoUrl,
-}: {
-  profile: PlayerProfile;
-  isSelf: boolean;
-  photoUrl: string | null;
-}) {
+function PlayerBlock({ children }: { children: React.ReactNode }) {
   return (
     <div className="px-3">
       <div
         className="border-b border-[var(--border-hairline)]"
         style={{ padding: "18px 13px 20px" }}
       >
-        <PlayerIdentity
-          name={profile.name}
-          nameAs="p"
-          photoUrl={photoUrl}
-          facts={[
-            profile.classYear,
-            profile.lineupSpot !== null
-              ? `Singles ${profile.lineupSpot}`
-              : null,
-          ]}
-          pill={isSelf ? <YouPill /> : null}
-          coachManaged={profile.managedBy === "coach" && !isSelf}
-          wins={profile.wins}
-          losses={profile.losses}
-          form={profile.form}
-          plays={opponentPlaysLabel(profile.hand, profile.backhand)}
-        />
+        {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * Who the page is about. The block itself is `PlayerIdentity`, profile header
+ * D, which the scouting profile below draws too: the avatar with the
+ * program's crest as a badge, the name (wrapping, never truncated) with the
+ * Coach-managed glyph on a teammate's unclaimed profile and `You` on the
+ * viewer's own page, the school, then Record, Lineup and Plays. Lineup is the
+ * roster's own `lineup_spot`, so here it has no date.
+ *
+ * Facts are plain words, never outline pills: a pill is a state the account
+ * is in, and these are facts about the player.
+ */
+export function ProfilePlayerBlock({
+  profile,
+  school,
+  isSelf,
+  photoUrl,
+}: {
+  profile: PlayerProfile;
+  school: PlayerIdentitySchool | null;
+  isSelf: boolean;
+  photoUrl: string | null;
+}) {
+  return (
+    <PlayerBlock>
+      <PlayerIdentity
+        name={profile.name}
+        nameAs="p"
+        photoUrl={photoUrl}
+        school={school}
+        pill={isSelf ? <YouPill /> : null}
+        coachManaged={profile.managedBy === "coach" && !isSelf}
+        wins={profile.wins}
+        losses={profile.losses}
+        form={profile.form}
+        lineupSpot={profile.lineupSpot}
+        plays={opponentPlaysLabel(profile.hand, profile.backhand)}
+      />
+    </PlayerBlock>
+  );
+}
+
+/**
+ * The scouting profile's rail (`/dashboard/opponents/[playerId]`, design
+ * frame 2d): the same rail, about a player who is somebody else's. What
+ * differs is the data, never the parts:
+ *
+ *   - the header is the roster profile's own (`PlayerIdentity`, header D):
+ *     Record is always the dash (scouting film is never a result of ours) and
+ *     Lineup is the registry's `lineup_spot` with the date it was last true;
+ *   - Matches and Opponents are plain counts, not links: neither list can be
+ *     cut to a scouted player yet, and a link that lands on everybody's rows
+ *     is a door to the wrong room;
+ *   - the foot is "Upload scouting film", absent when the viewer cannot
+ *     upload it (`uploadHref` null), as New match is.
+ */
+export function ScoutedProfileRail({
+  player,
+  matchesCount,
+  opponentsCount,
+  uploadHref,
+}: {
+  /** `crestUrl` is the school's crest; without one the badge is its letter. */
+  player: ScoutedPlayer;
+  /** The program's scouting matches that seat this player. */
+  matchesCount: number;
+  /** Distinct players across the net in those matches. */
+  opponentsCount: number;
+  /** The wizard for scouting film, or null when the viewer cannot upload it. */
+  uploadHref: string | null;
+}) {
+  return (
+    <MatchReportRail label="Player summary">
+      <PlayerBlock>
+        <PlayerIdentity
+          name={player.name}
+          nameAs="p"
+          school={
+            player.schoolName
+              ? {
+                  name: player.schoolName,
+                  abbrev: player.schoolAbbrev,
+                  conference: player.conference,
+                  crestUrl: player.crestUrl,
+                }
+              : null
+          }
+          noRecordLabel="No record against your team"
+          lineupSpot={player.lineupSpot}
+          scouted
+          lineupAsOf={player.lineupAsOf}
+          plays={opponentPlaysLabel(player.hand, player.backhand)}
+        />
+      </PlayerBlock>
+      <ProfileViewSwitcher />
+
+      <div className="mx-6 mt-2.5 h-px bg-[var(--border-hairline)]" />
+      <div className="flex flex-col gap-0.5 px-3 pt-2.5">
+        <RailRow label="Matches" count={matchesCount} />
+        <RailRow label="Opponents" count={opponentsCount} />
+      </div>
+
+      <MatchReportSpacer />
+      {uploadHref && (
+        <MatchReportRailFooter>
+          <Link
+            href={uploadHref}
+            className={cn(advButton("primary", "md"), "w-full")}
+          >
+            Upload scouting film
+          </Link>
+        </MatchReportRailFooter>
+      )}
+    </MatchReportRail>
   );
 }

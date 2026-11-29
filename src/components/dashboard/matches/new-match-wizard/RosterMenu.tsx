@@ -15,6 +15,7 @@
  * fields; the list inside them is the same list.
  */
 
+import { Binoculars } from "lucide-react";
 import { ChosenCheck } from "@/components/ui/float-menu";
 import { CoachManagedGlyph } from "@/components/ui/coach-managed-mark";
 import { YouPill } from "@/components/ui/you-pill";
@@ -210,6 +211,70 @@ export function TeammatesMenuSection({
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * The For menu's "Scouting · Staff only" section — film of two players who
+ * are both somebody else's (`matches.scouting`). One row, in this picker's
+ * grammar, with Lucide's `Binoculars` in the avatar slot: the glyph the app
+ * uses for scouting and nothing else (`ui/scouting-badge.tsx`).
+ *
+ * Draws nothing unless `offered` — the hook's `whoPlayed.scoutingOffered`,
+ * true for a team's owner, coaches and staff only. A player never sees the
+ * section, so the menu never offers a choice `choose` would refuse.
+ */
+export function ScoutingMenuSection({
+  offered,
+  chosen,
+  onChoose,
+}: {
+  offered: boolean;
+  chosen: boolean;
+  onChoose: () => void;
+}) {
+  if (!offered) return null;
+  return (
+    <div data-menu-section="scouting" className="flex flex-col">
+      <span className="my-[5px] h-px bg-[var(--border-hairline)]" />
+      <span className="px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--ink-400)]">
+        Scouting · Staff only
+      </span>
+      <RosterRow
+        chosen={chosen}
+        onChoose={onChoose}
+        avatar={
+          <ScoutingAvatar className="size-[22px]" iconClassName="size-3" />
+        }
+        name="Scout two other players"
+        meta="Neither is on your roster · Film for opponent scouting"
+      />
+    </div>
+  );
+}
+
+/** The scouting subject's face: `Binoculars` in a grey circle, at any size. */
+export function ScoutingAvatar({
+  className,
+  iconClassName,
+}: {
+  className?: string;
+  iconClassName?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-scouting-avatar=""
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--surface-subtle)]",
+        className,
+      )}
+    >
+      <Binoculars
+        className={cn("text-[var(--ink-500)]", iconClassName)}
+        strokeWidth={1.5}
+      />
+    </span>
   );
 }
 

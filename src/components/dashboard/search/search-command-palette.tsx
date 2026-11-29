@@ -34,7 +34,7 @@ import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
 import { WorkspaceScopeChip } from "@/components/dashboard/shared/workspace-scope-chip";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
-import { scoreSetsFrom, type ScoreLineSet } from "@/lib/ui/score-format";
+import { type ScoreLineSet } from "@/lib/ui/score-format";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -46,7 +46,6 @@ import {
   navLabel,
   settingsSection,
 } from "@/lib/dashboard/nav";
-import { matchOutcome, setTally } from "@/lib/data/match-utils";
 import {
   rosterPlayerOptions,
   type RosterFullRow,
@@ -62,6 +61,10 @@ import { youSeat } from "@/lib/data/viewer-side";
 import { askEntryHref } from "@/lib/services/ask/entry";
 import { PERSONAL_ASK_SCOPE, type AskScope } from "@/lib/services/ask/scope";
 import { countEvents } from "@/components/dashboard/search/event-counts";
+import {
+  countOpponents,
+  paletteMatchSides,
+} from "@/components/dashboard/search/match-rows";
 import { cn } from "@/lib/utils";
 import {
   PendingBar,
@@ -188,13 +191,14 @@ interface MatchResult {
   score: ScoreLineSet[];
   date: string;
   /**
-   * `matchOutcome`'s answer — won, lost, or null for level — and `hasScore`
+   * `matchOutcome`'s answer — won, lost, or null for level — and `marksResult`
    * beside it, because null also means "no score yet". An upload still
    * analysing is undecided, not level, and draws no mark at all; it used to
-   * fall through to "lost".
+   * fall through to "lost". A scouting match never draws one: nobody in it is
+   * the viewer's side (`paletteMatchSides`).
    */
   outcome: boolean | null;
-  hasScore: boolean;
+  marksResult: boolean;
   /** Which workspace the match belongs to — the group label when scope is wide. */
   workspaceName: string;
 }
@@ -611,7 +615,7 @@ export function SearchCommandPalette({
       let scoped = supabase
         .from("matches")
         .select(
-          "id, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, program_id",
+          "id, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, program_id, scouting",
           { count: "exact" },
         )
         .or(needle)
@@ -702,7 +706,8 @@ export function SearchCommandPalette({
       const rows = data ?? [];
 
       // `youSeat` — the match page's own rule: the viewer's seat, else a seat
-      // held by a roster profile, else seat two. A coach sits in neither
+      // held by a roster profile, else seat two. A scouting match is pinned
+      // to seat one, which is why the select above carries `scouting`. A coach sits in neither
       // seat, so without the roster step their search drew the opponent as
       // "us". Same lookup as `resolveRosterSeatIds`, once for all the rows;
       // archived profiles count, since a removed player's matches keep the id.
@@ -743,28 +748,19 @@ export function SearchCommandPalette({
       const matches: MatchResult[] = rows
         .slice(0, allWorkspaces ? MAX_MATCHES : MAX_PER_CATEGORY)
         .map((m) => {
-          const isP1 = isP1Row(m);
           return {
             id: m.id,
-            playerName: isP1 ? m.player1_name : m.player2_name,
-            opponentName: isP1 ? m.player2_name : m.player1_name,
+            // Turned the viewer's way round — names, game counts and
+            // tiebreaks together — with no mark on a scouting match.
+            ...paletteMatchSides(m, isP1Row(m)),
             tournamentName: m.tournament_name,
-            // `swap` when the viewer is stored as player2, so the row reads
-            // from their side — game counts and tiebreaks flipped together.
-            score: scoreSetsFrom(m.score, { swap: !isP1 }),
             date: formatMatchDayShortYear(m.date),
-            outcome: matchOutcome(m.score, isP1),
-            hasScore: setTally(m.score) !== null,
             workspaceName: workspaceNames(m.program_id),
           };
         });
 
-      const oppCounts = new Map<string, number>();
+      const oppCounts = countOpponents(rows, isP1Row);
       const eventCounts = countEvents(rows);
-      for (const m of rows) {
-        const opp = isP1Row(m) ? m.player2_name : m.player1_name;
-        oppCounts.set(opp, (oppCounts.get(opp) ?? 0) + 1);
-      }
       const topCounts = (counts: Map<string, number>): GroupedResult[] =>
         Array.from(counts.entries())
           .sort((a, b) => b[1] - a[1])
@@ -1432,8 +1428,9 @@ export function ResultRow({ item }: { item: FlatItem }) {
                 {item.data.opponentName}
               </span>
               {/* The one outcome register — see `ResultMark`. Nothing for an
-                  unscored match: undecided is not a result. */}
-              {item.data.hasScore && (
+                  unscored match (undecided is not a result) or a scouting
+                  one (nobody in it is the viewer's side). */}
+              {item.data.marksResult && (
                 <ResultMark won={item.data.outcome} className="shrink-0" />
               )}
             </span>

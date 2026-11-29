@@ -50,7 +50,7 @@ export async function getAddVideoTarget(
   const { data } = await supabase
     .from("matches")
     .select(
-      "id, created_by, program_id, event_entry_id, player1_name, player2_name, tournament_name, round, date, score, court_type, source_provider",
+      "id, created_by, program_id, scouting, event_entry_id, player1_name, player2_name, tournament_name, round, date, score, court_type, source_provider",
     )
     .eq("id", matchId)
     .maybeSingle();
@@ -63,7 +63,7 @@ export async function getAddVideoTarget(
   // A team match is filled by the team upload page, which keeps its program
   // and athlete: a single match by its id, an event line's match from its
   // line (`?entry=`, which also carries the round). That page applies its own
-  // staff gate. Viewed from a personal workspace, it is not this page's to take.
+  // staff gate, and opens scouting film in the scouting wizard. Viewed from a personal workspace, it is not this page's to take.
   if (data.program_id) {
     if (activeKind !== "team") return backToMatch;
     return {
@@ -76,6 +76,9 @@ export async function getAddVideoTarget(
   if (activeKind !== "personal" || data.created_by !== viewerId) {
     return backToMatch;
   }
+  // Scouting film whose team is gone. There is no personal scouting, and a
+  // preset would file it as the viewer's own match.
+  if (data.scouting) return backToMatch;
 
   if (
     data.source_provider &&

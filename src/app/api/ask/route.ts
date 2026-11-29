@@ -63,7 +63,8 @@
  * viewer's team workspaces — and it is asked here even though the database
  * asks again (`ask.my_match_ids()` returns a non-member nothing): the route
  * says 403 rather than "no matches". Any member may ask, whatever their role.
- * It spends the asker's own monthly questions; there is no program quota.
+ * Whose monthly questions it spends — the team's pool or the asker's own — is
+ * `ask_reserve_question()`'s to say (`allowance.ts`).
  *
  * `no_matches` is decided from `getAskTagOptions()` — the scope's matches,
  * the rows `ask.matches` holds and the same emptiness the page reads as day
@@ -87,6 +88,10 @@ import {
   getAskTagOptions,
   type AskTagOptions,
 } from "@/lib/data/ask-server";
+import {
+  askLimitSentence,
+  type AskLimitDetail,
+} from "@/lib/services/ask/allowance";
 import {
   conversationTurnsFromMessages,
   previousPlanFromMessages,
@@ -153,6 +158,13 @@ export const dynamic = "force-dynamic";
  * to cut off rather than let run.
  */
 export const maxDuration = 60;
+
+/**
+ * When the provider calls are stopped, from the start of the request: early
+ * enough that a slow question still fails as an event and gives its
+ * reservation back before the platform kills the function at `maxDuration`.
+ */
+const ASK_DEADLINE_MS = 50_000;
 
 /* -------------------------------------------------------------------------
  * Refusals
@@ -281,33 +293,34 @@ function parseAskBody(value: unknown): HttpResult<AskBody> {
 
 /**
  * The 429. Reached only from `ask_reserve_question()`'s refusal. `detail` is
- * the count the page's meter shows, so it goes out as `clientDetail` and
- * survives production; when the function's message did not carry it, the
- * meter's own read (`ask_quota()`) supplies it, and failing that the refusal
- * goes without.
+ * what the page's meter shows, so it goes out as `clientDetail` and survives
+ * production; when the function's message did not carry it, the meter's own
+ * read (`ask_quota()`) supplies it, and failing that the refusal goes without.
+ * A paid plan's fair use has no figure in it, here or in the sentence.
  */
-async function limitReached(
-  detail: { used: number; cap: number; resets_on: string } | null,
-) {
-  let figures = detail;
-  if (!figures) {
-    const quota = await getAskQuota().catch(() => null);
-    // A 429 is only ever a capped account's; one with no cap has no figures.
-    figures =
-      quota && quota.cap !== null
-        ? { used: quota.used, cap: quota.cap, resets_on: quota.resetsOn }
-        : null;
+async function limitReached(detail: AskLimitDetail | null, scope: AskScope) {
+  let limit = detail;
+  if (!limit) {
+    const quota = await getAskQuota(
+      scope.kind === "team" ? scope.programId : undefined,
+    ).catch(() => null);
+    // A 429 is only ever a limited account's; one with none left to reach
+    // has nothing to say.
+    limit = quota?.limitReached
+      ? { payer: quota.payer, cap: quota.cap, resetsOn: quota.resetsOn }
+      : null;
   }
   return errorResponse(
-    refusal(
-      "ask_limit_reached",
-      429,
-      figures
-        ? `You have used all ${figures.cap} questions for this month.`
-        : "You have used all of this month's questions.",
-      "month_spent",
-    ),
-    figures ?? undefined,
+    refusal("ask_limit_reached", 429, askLimitSentence(limit), "month_spent"),
+    limit
+      ? {
+          payer: limit.payer,
+          used: limit.cap,
+          cap: limit.cap,
+          resets_on: limit.resetsOn,
+          limit_reached: true,
+        }
+      : undefined,
   );
 }
 
@@ -339,6 +352,11 @@ async function abandon(events: AsyncGenerator<AskEvent, void, undefined>) {
 
 export async function POST(request: Request): Promise<Response> {
   const started = Date.now();
+  // The browser closing the tab, or the deadline: either stops the provider.
+  const signal = AbortSignal.any([
+    request.signal,
+    AbortSignal.timeout(ASK_DEADLINE_MS),
+  ]);
   const origin = checkSameOrigin(request, [siteUrl()]);
   if (origin) return errorResponse(origin);
 
@@ -439,13 +457,13 @@ export async function POST(request: Request): Promise<Response> {
   // The question's embedding, for the nearest rated examples (`examples.ts`).
   // Started here, beside the reads, since it needs nothing but the question;
   // null at once when no provider is configured, and null on any failure.
-  // Its own controller beside the request's, so a cache hit below can stop it:
+  // Its own controller beside the request's signal, so a cache hit below can stop it:
   // a replayed answer has no use for the vector.
   const embeddingAbort = new AbortController();
   const embedding: Promise<number[] | null> =
     isLLMConfigured() && !appHelp
       ? embedText(body.question, {
-          signal: AbortSignal.any([request.signal, embeddingAbort.signal]),
+          signal: AbortSignal.any([signal, embeddingAbort.signal]),
         }).catch(() => null)
       : Promise.resolve(null);
 
@@ -549,10 +567,10 @@ export async function POST(request: Request): Promise<Response> {
     viewerId: user.id,
   });
   // One trace per question, a model per stage, and the browser closing the
-  // tab aborting the provider request too (`model.ts`).
+  // tab or the deadline aborting the provider request too (`model.ts`).
   const model: AskModel = askAdapterModel({
     userId: user.id,
-    signal: request.signal,
+    signal,
   });
   const stageModels = askStageModels();
   // Every question leaves a row in ask_runs (as the asker) and one `ask_run`
@@ -640,10 +658,10 @@ export async function POST(request: Request): Promise<Response> {
     // An app-help answer spends nothing, so it reserves nothing.
     const reserved = appHelp
       ? ({ ok: true, reservation: null } as const)
-      : await reserveAskQuestion(db, model);
+      : await reserveAskQuestion(db, model, scope);
     if (!reserved.ok) {
       if (reserved.code === "ask_limit_reached") {
-        return limitReached(reserved.detail);
+        return limitReached(reserved.detail, scope);
       }
       console.error("[ask] could not reserve a question", {
         error: reserved.message,

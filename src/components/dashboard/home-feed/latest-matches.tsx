@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
+import { EmptyMark } from "@/components/ui/empty-mark";
 import { cn } from "@/lib/utils";
 import {
   EmptyBand,
@@ -26,7 +27,9 @@ import { MatchStatus } from "./match-status";
 /** The verb between the two names, the same in both workspaces. */
 function resultVerb(match: DisplayMatch): string {
   // A level score decided nothing, so the row says who played, not who won.
-  if (isPracticeMatch(match.matchType) || match.level) return "vs";
+  // Scouting film has no side of ours to win or lose (`match-card-list.tsx`).
+  if (isScoutingMatch(match) || isPracticeMatch(match.matchType) || match.level)
+    return "vs";
   return match.score.winner === "player1" ? "def." : "lost to";
 }
 
@@ -83,7 +86,10 @@ export function LatestMatches({
         ) : (
           matches.map((match) => {
             const practice = isPracticeMatch(match.matchType);
-            const names = `${match.player1.name} vs ${match.player2.name}`;
+            // Film of two players who are both somebody else's: both names,
+            // in either scope, neither of them the row's own and neither
+            // marked as the winner.
+            const scouting = isScoutingMatch(match);
             return (
               <Link
                 key={match.id}
@@ -96,7 +102,9 @@ export function LatestMatches({
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className={ROW_TITLE}>
-                    {scope === "team" ? (
+                    {scouting ? (
+                      <span>{match.player1.name} </span>
+                    ) : scope === "team" ? (
                       <b className="font-medium">{match.player1.name} </b>
                     ) : null}
                     <span className="text-[var(--ink-500)]">
@@ -104,9 +112,11 @@ export function LatestMatches({
                     </span>
                     <span
                       className={
-                        scope === "team"
-                          ? "text-[var(--ink-700)]"
-                          : "font-medium"
+                        scouting
+                          ? undefined
+                          : scope === "team"
+                            ? "text-[var(--ink-700)]"
+                            : "font-medium"
                       }
                     >
                       {match.player2.name}
@@ -132,10 +142,20 @@ export function LatestMatches({
                   {/* A score that names no winner gets the no-result mark,
                       never a loss: its `score.winner` is only the transform's
                       default. */}
-                  <ResultMark
-                    won={match.score.winner === "player1"}
-                    noResult={match.level === true}
-                  />
+                  {scouting ? (
+                    // The Matches table's own answer for film: the dash,
+                    // never a win or a loss. In the result mark's 14px box,
+                    // so the score keeps the x every other row gives it.
+                    <EmptyMark
+                      label="Scouting, no result"
+                      className="inline-block w-3.5 text-center"
+                    />
+                  ) : (
+                    <ResultMark
+                      won={match.score.winner === "player1"}
+                      noResult={match.level === true}
+                    />
+                  )}
                   <ScoreLine
                     sets={match.score.sets}
                     className="tabular text-[13px] whitespace-nowrap text-[var(--ink-900)]"

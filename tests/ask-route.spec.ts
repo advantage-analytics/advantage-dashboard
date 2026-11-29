@@ -142,10 +142,18 @@ interface World {
     | Error;
   /** What `getAskConversation()` answers for any id. */
   conversation: unknown;
-  quota: { used: number; cap: number; resetsOn: string } | null;
+  quota: {
+    used: number;
+    cap: number | null;
+    payer: "personal" | "team";
+    limitReached: boolean;
+    resetsOn: string;
+  } | null;
   rpc: Record<string, () => RpcResult>;
   /** What `getLLMStream()` does; the default is a provider that is down. */
-  llm: () => Promise<AsyncIterable<string>>;
+  llm: (signal?: AbortSignal) => Promise<AsyncIterable<string>>;
+  /** What `AbortSignal.timeout()` answers; the real one by default. */
+  deadline?: (ms: number) => AbortSignal;
   /** What `embedText()` answers; the default is none, as on the Anthropic path. */
   embedding?: number[] | null;
   /** Replaces `ndjsonStreamResponse()` when set. */
@@ -307,10 +315,15 @@ function loadRoute(state: World) {
       isLLMConfigured: () => state.configured,
       resolvedLLMModel: () => null,
       createLLMObservabilityContext: () => ({}),
-      getLLMStream: async (system: string) => {
+      getLLMStream: async (
+        system: string,
+        _messages: unknown,
+        _context: unknown,
+        options?: { signal?: AbortSignal },
+      ) => {
         calls.llm += 1;
         calls.prompts.push(system);
-        return state.llm();
+        return state.llm(options?.signal);
       },
     },
     "@/lib/llm/embeddings": {
@@ -336,8 +349,10 @@ function loadRoute(state: World) {
         if (state.conversation instanceof Error) throw state.conversation;
         return state.conversation;
       },
-      getAskQuota: async () => {
-        calls.loaders.push("getAskQuota");
+      getAskQuota: async (programId?: string) => {
+        calls.loaders.push(
+          programId ? `getAskQuota:${programId}` : "getAskQuota",
+        );
         return state.quota;
       },
     },
@@ -373,7 +388,12 @@ function loadRoute(state: World) {
       TextEncoder,
       TextDecoder,
       AbortController,
-      AbortSignal,
+      AbortSignal: state.deadline
+        ? {
+            any: (signals: AbortSignal[]) => AbortSignal.any(signals),
+            timeout: state.deadline,
+          }
+        : AbortSignal,
     },
   }).load(ROUTE) as {
     POST: (request: Request) => Promise<Response>;
@@ -903,7 +923,13 @@ test.describe("POST /api/ask · the question limit", () => {
     expect(await refused(response)).toEqual({
       error: "You have used all 20 questions for this month.",
       code: "ask_limit_reached",
-      detail: { used: 20, cap: 20, resets_on: "2026-11-01" },
+      detail: {
+        payer: "personal",
+        used: 20,
+        cap: 20,
+        resets_on: "2026-11-01",
+        limit_reached: true,
+      },
     });
     // The function refused; nothing else was asked, counted or released.
     expect(rpcNames(calls)).toEqual([
@@ -958,9 +984,11 @@ test.describe("POST /api/ask · the question limit", () => {
       const response = await limited.route.POST(post(QUESTION));
       expect(response.status).toBe(429);
       expect((await refused(response)).detail).toEqual({
+        payer: "personal",
         used: 20,
         cap: 20,
         resets_on: "2026-11-01",
+        limit_reached: true,
       });
 
       const anonymous = loadRoute(world({ signedIn: false }));
@@ -972,10 +1000,142 @@ test.describe("POST /api/ask · the question limit", () => {
     });
   });
 
+  /** A refusal with the given message, and the 429 it became. */
+  async function refusedWith(message: string, body: object = QUESTION) {
+    const state = world({ configured: true });
+    state.rpc.ask_reserve_question = () => ({
+      data: null,
+      error: { code: "54000", message },
+    });
+    const { route, calls } = loadRoute(state);
+    const response = await route.POST(post(body));
+    expect(response.status).toBe(429);
+    return { body: await refused(response), calls };
+  }
+
+  test("a personal question sends no program to the reservation", async () => {
+    const { calls } = await refusedWith(LIMIT_ERROR.message);
+    expect(
+      calls.rpc.find((call) => call.fn === "ask_reserve_question"),
+    ).toEqual({ fn: "ask_reserve_question", args: undefined, via: "user" });
+  });
+
+  test("a team's spent pool is the team's, with its count", async () => {
+    const { body } = await refusedWith(
+      "ask_limit_reached: team, 1000 questions this month, resets on 2026-12-01",
+      { ...QUESTION, programId: PROGRAM_ID },
+    );
+    expect(body).toEqual({
+      error:
+        "Your team has used all 1,000 questions for this month. Contact us if you need more.",
+      code: "ask_limit_reached",
+      detail: {
+        payer: "team",
+        used: 1000,
+        cap: 1000,
+        resets_on: "2026-12-01",
+        limit_reached: true,
+      },
+    });
+  });
+
+  test("a paid plan's fair use is refused with no figure anywhere", async () => {
+    const { body } = await refusedWith(
+      "ask_limit_reached: fair use, resets on 2026-12-01",
+    );
+    expect(body).toEqual({
+      error:
+        "You've reached this month's fair-use limit. Contact us if you need more.",
+      code: "ask_limit_reached",
+      detail: {
+        payer: "personal",
+        used: null,
+        cap: null,
+        resets_on: "2026-12-01",
+        limit_reached: true,
+      },
+    });
+    expect(JSON.stringify(body)).not.toMatch(/150|300/);
+  });
+
+  test("the meter's own fair-use read carries its `used` into no 429", async () => {
+    const state = world({
+      configured: true,
+      quota: {
+        used: 300,
+        cap: null,
+        payer: "personal",
+        limitReached: true,
+        resetsOn: "2026-12-01",
+      },
+    });
+    state.rpc.ask_reserve_question = () => ({
+      data: null,
+      error: { code: "54000", message: "ask_limit_reached" },
+    });
+    const body = await refused(
+      await loadRoute(state).route.POST(post(QUESTION)),
+    );
+    expect(body.error).toContain("fair-use limit");
+    expect(body.detail).toMatchObject({ used: null, cap: null });
+    expect(JSON.stringify(body)).not.toMatch(/150|300/);
+  });
+
+  test("a team refusal that names no count reads that team's meter", async () => {
+    const state = world({
+      configured: true,
+      quota: {
+        used: 500,
+        cap: 500,
+        payer: "team",
+        limitReached: true,
+        resetsOn: "2026-12-01",
+      },
+    });
+    state.rpc.ask_reserve_question = () => ({
+      data: null,
+      error: { code: "54000", message: "ask_limit_reached" },
+    });
+    const { route, calls } = loadRoute(state);
+    const body = await refused(
+      await route.POST(post({ ...QUESTION, programId: PROGRAM_ID })),
+    );
+    expect(calls.loaders).toContain(`getAskQuota:${PROGRAM_ID}`);
+    expect(body.detail).toMatchObject({ payer: "team", cap: 500 });
+  });
+
+  test("a meter that says there is more left puts no detail on the refusal", async () => {
+    const state = world({
+      configured: true,
+      quota: {
+        used: 3,
+        cap: 20,
+        payer: "personal",
+        limitReached: false,
+        resetsOn: "2026-12-01",
+      },
+    });
+    state.rpc.ask_reserve_question = () => ({
+      data: null,
+      error: { code: "54000", message: "ask_limit_reached" },
+    });
+    const body = await refused(
+      await loadRoute(state).route.POST(post(QUESTION)),
+    );
+    expect(body.error).toBe("You have used all of this month's questions.");
+    expect(body.detail).toBe("month_spent");
+  });
+
   test("a refusal that names no count reads the meter for it", async () => {
     const state = world({
       configured: true,
-      quota: { used: 20, cap: 20, resetsOn: "2026-12-01" },
+      quota: {
+        used: 20,
+        cap: 20,
+        payer: "personal",
+        limitReached: true,
+        resetsOn: "2026-12-01",
+      },
     });
     state.rpc.ask_reserve_question = () => ({
       data: null,
@@ -985,9 +1145,11 @@ test.describe("POST /api/ask · the question limit", () => {
     const response = await route.POST(post(QUESTION));
     expect(response.status).toBe(429);
     expect((await refused(response)).detail).toEqual({
+      payer: "personal",
       used: 20,
       cap: 20,
       resets_on: "2026-12-01",
+      limit_reached: true,
     });
     expect(calls.loaders).toContain("getAskQuota");
 
@@ -1006,7 +1168,13 @@ test.describe("POST /api/ask · the question limit", () => {
     const { route, calls } = loadRoute(
       world({
         configured: true,
-        quota: { used: 20, cap: 20, resetsOn: "2026-11-01" },
+        quota: {
+          used: 20,
+          cap: 20,
+          payer: "personal",
+          limitReached: true,
+          resetsOn: "2026-11-01",
+        },
       }),
     );
     const response = await route.POST(post(QUESTION));
@@ -1065,6 +1233,8 @@ test.describe("POST /api/ask · the answer", () => {
       answerId: ANSWER_ID,
       used: 0,
       cap: 20,
+      payer: "personal",
+      limitReached: false,
     });
 
     // A sample answer is not a question: no reservation, no provider.
@@ -1128,6 +1298,60 @@ test.describe("POST /api/ask · the answer", () => {
       p_user_id: USER_ID,
     });
   });
+
+  for (const stage of ["plan", "answer"] as const) {
+    test(`a ${stage} cut off by the server's deadline fails as an error and gives its question back`, async () => {
+      const controller = new AbortController();
+      const asked: number[] = [];
+      let replies = 0;
+      const { route, calls } = loadRoute(
+        world({
+          configured: true,
+          deadline: (ms) => {
+            asked.push(ms);
+            return controller.signal;
+          },
+          llm: async (signal) => {
+            replies += 1;
+            const plan = JSON.stringify({
+              scope_sql: "select match_id from ask.matches",
+              sql: "select count(*) as matches from scope",
+              asks_for_advice: false,
+            });
+            const cut = stage === "plan" || replies > 1;
+            return (async function* chunks() {
+              if (!cut) {
+                yield plan;
+                return;
+              }
+              yield "You played {{r1.matches}} matches.";
+              // As the SDKs do: an aborted stream ends without an error.
+              controller.abort(new DOMException("timed out", "TimeoutError"));
+              expect(signal?.aborted).toBe(true);
+            })();
+          },
+        }),
+      );
+      const response = await route.POST(post(QUESTION));
+      const stream = await events(response);
+      // Well inside `maxDuration`, so the release still runs.
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toBeLessThanOrEqual(52_000);
+      expect(stream.at(-1)).toMatchObject({
+        type: "error",
+        code: "llm_unavailable",
+      });
+      expect(rpcNames(calls)).not.toContain("ask_save_exchange_ids");
+      expect(rpcNames(calls)).not.toContain("ask_cache_put");
+      expect(
+        rpcNames(calls).filter((fn) => fn === "ask_release_question"),
+      ).toHaveLength(1);
+      expect(calls.rpc.at(-1)).toMatchObject({
+        fn: "ask_record_run",
+        args: { p_run: { outcome: "llm_unavailable" } },
+      });
+    });
+  }
 
   test("a stream that never opens gives its question back too", async () => {
     const { route, calls } = loadRoute(
@@ -1273,6 +1497,8 @@ test.describe("POST /api/ask · a team question (programId)", () => {
       "ask_record_run",
     ]);
     expect(calls.rpc[0].args).toMatchObject({ p_program_id: PROGRAM_ID });
+    // The count the stream ends with is read for the program too.
+    expect(calls.rpc[2].args).toEqual({ p_program_id: PROGRAM_ID });
     expect(calls.rpc[1].args).toMatchObject({
       p_program_id: PROGRAM_ID,
       p_question: {
@@ -1338,7 +1564,7 @@ test.describe("POST /api/ask · a team question (programId)", () => {
     expect(calls.rpc).toEqual([]);
   });
 
-  test("a team question spends the asker's own month: the same reservation, the same 429", async () => {
+  test("a team question sends its program to the reservation; whose month it was is the refusal's to say", async () => {
     const spent = loadRoute(
       world({
         configured: true,
@@ -1350,8 +1576,12 @@ test.describe("POST /api/ask · a team question (programId)", () => {
     );
     const response = await spent.route.POST(post(TEAM_QUESTION));
     expect(response.status).toBe(429);
-    expect((await refused(response)).code).toBe("ask_limit_reached");
-    // No argument: the count is per user, whatever the workspace.
+    // This team shares no pool: the refusal is the asker's own month's.
+    expect(await refused(response)).toMatchObject({
+      error: "You have used all 20 questions for this month.",
+      code: "ask_limit_reached",
+      detail: { payer: "personal", cap: 20 },
+    });
     expect(spent.calls.rpc).toEqual([
       {
         fn: "ask_data_version",
@@ -1359,7 +1589,11 @@ test.describe("POST /api/ask · a team question (programId)", () => {
         via: "user",
       },
       expect.objectContaining({ fn: "ask_cache_get", via: "user" }),
-      { fn: "ask_reserve_question", args: undefined, via: "user" },
+      {
+        fn: "ask_reserve_question",
+        args: { p_program_id: PROGRAM_ID },
+        via: "user",
+      },
     ]);
   });
 });

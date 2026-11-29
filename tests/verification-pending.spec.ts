@@ -236,6 +236,7 @@ const listRow = (
   score: { player1: [6, 6], player2: [3, 4] },
   result: null,
   match_type: null,
+  scouting: false,
   court_type: null,
   verified,
   verified_at: verified ? "2026-11-05T00:00:00Z" : null,

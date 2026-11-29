@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { Binoculars, ChevronRight } from "lucide-react";
 import {
   LIST_ROW_FRAME,
   ROW_TRAIL_PAD,
@@ -10,8 +10,9 @@ import {
 } from "./match-list-layout";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { ResultMark } from "@/components/dashboard/result-mark";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { EmptyMark } from "@/components/ui/empty-mark";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ScoreLine } from "@/components/dashboard/score-line";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { PlayerMark } from "@/components/ui/player-mark";
@@ -119,12 +120,15 @@ export function MatchCardList({
   // A practice session records no result: its Result cell is the em dash, its
   // empty Event cell reads "Practice".
   const isPractice = isPracticeMatch(match.matchType);
+  // A scouting match has no "our" seat, so it records no result either.
+  const isScouting = isScoutingMatch(match);
   // Both seats resolve to this roster (`withRosterProfiles`, team scope only):
   // the opponent is a teammate, not a rival. A folded draft's "Draft" pill wins:
   // StatePill allows one pill per row.
   const isTeammate =
     isTeam &&
     !hasDraft &&
+    !isScouting &&
     Boolean(match.player1.profileId) &&
     Boolean(match.player2.profileId);
   const { viewer, active } = useWorkspace();
@@ -133,11 +137,25 @@ export function MatchCardList({
     playerId !== null &&
     (playerId === viewer.id || playerId === active.myPlayerId);
   // Beside the row's primary name — the player on a team table, the opponent
-  // on a personal one — and never truncated (tables.md rule 4).
-  const draftPill = hasDraft ? (
+  // on a personal one — and never truncated (tables.md rule 4). A scouting
+  // match takes the same slot with the binoculars, as on Opponents: a word
+  // there cut the player's name. While it is still a draft, Draft wins: one
+  // mark per row.
+  const rowMark = hasDraft ? (
     <StatePill outline className="shrink-0">
       Draft
     </StatePill>
+  ) : isScouting ? (
+    <ChromeTooltip label="Scouting">
+      <span data-scouting-mark className="inline-flex shrink-0">
+        <Binoculars
+          aria-hidden="true"
+          strokeWidth={1.5}
+          className="size-[13px] text-[var(--ink-400)]"
+        />
+        <span className="sr-only">Scouting</span>
+      </span>
+    </ChromeTooltip>
   ) : null;
 
   return (
@@ -186,7 +204,7 @@ export function MatchCardList({
           <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ink-900)]">
             {match.player1.name}
           </span>
-          {draftPill}
+          {rowMark}
         </span>
       )}
 
@@ -221,13 +239,16 @@ export function MatchCardList({
             <span className="sr-only">Unread</span>
           </>
         )}
-        {!isTeam && draftPill}
+        {!isTeam && rowMark}
       </span>
 
       {/* Result — the outcome glyph, flush left under its heading, ahead of
-          the score it belongs to. A practice session decides nothing, so it
-          draws the draft row's dash instead. */}
-      {isPractice ? (
+          the score it belongs to. A practice session decides nothing, and a
+          scouting match has no side of ours to win or lose, so each draws the
+          draft row's dash instead. */}
+      {isScouting ? (
+        <EmptyMark label="Scouting, no result" />
+      ) : isPractice ? (
         <EmptyMark label="Practice, no result" />
       ) : (
         <ResultMark won={isWin} className="justify-self-start" />

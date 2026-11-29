@@ -3,7 +3,7 @@ import { matchOutcome, shortName } from "@/lib/data/match-utils";
 import { getPersonalMatchData } from "@/lib/data/personal-matches-server";
 import { statKey } from "@/lib/data/aggregate";
 import { getMyPlayerIds, playerSide } from "@/lib/data/player-identity-server";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import type { DbPersonalMatch } from "@/lib/data/personal-matches-server";
 import {
   seasonStrip,
@@ -63,7 +63,7 @@ export function buildPersonalSeasonKpis(
   userId: string,
 ): PersonalSeasonKpis {
   const own = matches.flatMap((match) => {
-    if (isPracticeMatch(match.match_type)) return [];
+    if (!countsTowardRecord(match)) return [];
     const side = playerSide(match, myPlayerIds, userId);
     return side === null ? [] : [{ match, isPlayer1: side === "player1" }];
   });

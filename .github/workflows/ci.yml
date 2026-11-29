@@ -94,6 +94,18 @@ jobs:
         if: always() && steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
+      # `node:test` files Playwright does not run; PGlite in memory, no secrets.
+      - name: Database contract tests
+        if: always()
+        timeout-minutes: 5
+        run: npm run test:database
+
+      # The heap cap is the backstop for playwright.config.ts's slices: four
+      # workers that outgrow the 16 GB runner freeze it, the step never reports
+      # and GitHub keeps no log (seven runs, 2026-11-23 to 28).
+      # With the cap the worker crashes instead and Playwright names its test.
       - name: Test
         if: always()
+        env:
+          NODE_OPTIONS: --max-old-space-size=2560
         run: npm test
