@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { getRosterRows } from "@/lib/data/roster-rows-server";
 import type { UploadPolicy } from "@/lib/workspace/types";
 import { formatMatchDayShort } from "@/lib/data/match-day";
 import {
@@ -468,6 +469,108 @@ function fallbackName(email: string | null): string {
   return email.split("@")[0] || email;
 }
 
+// Staff first, then players by lineup, each group alphabetical where nothing
+// else separates them. Ordering by `joined_at` would put the owner first only
+// by accident of being the first to join, and a roster is read to find a
+// person, not to see who arrived when. An unranked player sorts after a
+// ranked one: a null is "we have not decided", not "line zero".
+const ROLE_RANK: Record<string, number> = {
+  owner: 0,
+  coach: 1,
+  staff: 2,
+  player: 3,
+};
+
+function byRosterOrder(
+  a: Pick<RosterMember, "role" | "lineupSpot" | "name">,
+  b: Pick<RosterMember, "role" | "lineupSpot" | "name">,
+): number {
+  if (ROLE_RANK[a.role] !== ROLE_RANK[b.role])
+    return ROLE_RANK[a.role] - ROLE_RANK[b.role];
+  if (a.lineupSpot !== b.lineupSpot) {
+    if (a.lineupSpot === null) return 1;
+    if (b.lineupSpot === null) return -1;
+    return a.lineupSpot - b.lineupSpot;
+  }
+  return a.name.localeCompare(b.name);
+}
+
+/** Staff who also play: the login's staff role, keyed by the login. */
+function staffRoles(
+  rows: readonly Pick<DbRosterRow, "role" | "user_id">[],
+): Map<string, Exclude<MemberRole, "player">> {
+  const staffRoleByUser = new Map<string, Exclude<MemberRole, "player">>();
+  for (const row of rows) {
+    if (row.role !== "player" && row.user_id) {
+      staffRoleByUser.set(
+        row.user_id,
+        row.role as Exclude<MemberRole, "player">,
+      );
+    }
+  }
+  return staffRoleByUser;
+}
+
+/**
+ * Who is on the roster, and nothing they have played: what a player profile
+ * needs of the squad (the header's walk, the photo, Edit player).
+ */
+export type RosterSquadMember = Pick<
+  RosterMember,
+  | "playerId"
+  | "profileId"
+  | "userId"
+  | "name"
+  | "avatarUrl"
+  | "role"
+  | "staffRole"
+  | "lineupSpot"
+>;
+
+/**
+ * The squad in `getRosterData`'s order, from the roster RPC and the photos
+ * alone. `getRosterData` also reads every match of the program, their
+ * statistics, invitations and seats, and catches up with the vendor first;
+ * a player profile draws none of that, and waited for all of it on every
+ * request before it could draw its frame.
+ */
+export const getRosterSquad = cache(async function getRosterSquad(
+  programId: string,
+): Promise<RosterSquadMember[]> {
+  const supabase = await createClient();
+  const [{ data, error }, avatars] = await Promise.all([
+    getRosterRows(programId),
+    getMemberAvatarUrls(supabase, programId),
+  ]);
+  if (error) throw new Error("Could not load roster", { cause: error });
+  const rows = (data ?? []) as DbRosterRow[];
+  const staffRoleByUser = staffRoles(rows);
+  return rows
+    .map((row) => rosterIdentity(row, staffRoleByUser, avatars))
+    .sort(byRosterOrder);
+});
+
+/** The part of a `RosterMember` that is who they are. */
+function rosterIdentity(
+  row: DbRosterRow,
+  staffRoleByUser: ReadonlyMap<string, Exclude<MemberRole, "player">>,
+  avatars: ReadonlyMap<string, string>,
+): RosterSquadMember {
+  return {
+    playerId: row.player_id,
+    profileId: row.profile_id,
+    userId: row.user_id,
+    name: row.display_name?.trim() || fallbackName(row.email),
+    avatarUrl: row.user_id ? (avatars.get(row.user_id) ?? null) : null,
+    role: row.role as MemberRole,
+    staffRole:
+      row.role === "player" && row.user_id
+        ? (staffRoleByUser.get(row.user_id) ?? null)
+        : null,
+    lineupSpot: row.lineup_spot,
+  };
+}
+
 export const getRosterData = cache(async function getRosterData(
   programId: string,
 ): Promise<RosterData> {
@@ -615,16 +718,7 @@ export const getRosterData = cache(async function getRosterData(
   await reconcileBeforePageRead(latestMatchIds, "roster");
   const analysisByMatch = await loadMatchAnalysis(supabase, latestMatchIds);
 
-  // Staff who also play: the login's staff role, keyed by the login.
-  const staffRoleByUser = new Map<string, Exclude<MemberRole, "player">>();
-  for (const row of rows) {
-    if (row.role !== "player" && row.user_id) {
-      staffRoleByUser.set(
-        row.user_id,
-        row.role as Exclude<MemberRole, "player">,
-      );
-    }
-  }
+  const staffRoleByUser = staffRoles(rows);
 
   const members: RosterMember[] = rows.map((row) => {
     const results = resultsByMember.get(row.player_id) ?? [];
@@ -656,22 +750,12 @@ export const getRosterData = cache(async function getRosterData(
     const latestJob = latest ? analysisByMatch.get(latest.match.id) : undefined;
 
     return {
-      playerId: row.player_id,
-      profileId: row.profile_id,
-      userId: row.user_id,
-      name: row.display_name?.trim() || fallbackName(row.email),
+      ...rosterIdentity(row, staffRoleByUser, avatars),
       email: row.email,
-      avatarUrl: row.user_id ? (avatars.get(row.user_id) ?? null) : null,
-      role: row.role as MemberRole,
-      staffRole:
-        row.role === "player" && row.user_id
-          ? (staffRoleByUser.get(row.user_id) ?? null)
-          : null,
       managedBy:
         row.managed_by === "coach" ? ("coach" as const) : ("self" as const),
       uploadEnabled: row.upload_enabled,
       classYear: row.class_year,
-      lineupSpot: row.lineup_spot,
       hand: row.hand ?? null,
       backhand: row.backhand ?? null,
       addedOn: shortDate(row.joined_at),
@@ -747,26 +831,7 @@ export const getRosterData = cache(async function getRosterData(
     }
   }
 
-  // Staff first, then players by lineup, each group alphabetical where nothing
-  // else separates them. Ordering by `joined_at` would put the owner first only
-  // by accident of being the first to join, and a roster is read to find a
-  // person, not to see who arrived when. An unranked player sorts after a
-  // ranked one: a null is "we have not decided", not "line zero".
-  const rank: Record<string, number> = {
-    owner: 0,
-    coach: 1,
-    staff: 2,
-    player: 3,
-  };
-  members.sort((a, b) => {
-    if (rank[a.role] !== rank[b.role]) return rank[a.role] - rank[b.role];
-    if (a.lineupSpot !== b.lineupSpot) {
-      if (a.lineupSpot === null) return 1;
-      if (b.lineupSpot === null) return -1;
-      return a.lineupSpot - b.lineupSpot;
-    }
-    return a.name.localeCompare(b.name);
-  });
+  members.sort(byRosterOrder);
 
   return {
     members,

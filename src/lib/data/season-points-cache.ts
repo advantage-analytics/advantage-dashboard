@@ -291,6 +291,45 @@ export interface SeasonPointsCaching {
   scope: SeasonPointsScope;
   /** The versions read's memory; the process's own when absent. */
   versionsState?: VersionsReadState;
+  /** Each match's lob keys, by the same key (`seasonLobsCache`); absent
+   *  caches none. */
+  lobs?: BoundedLru<ReadonlySet<number>>;
+}
+
+/**
+ * Each match's lob keys, under the points' own key: viewer, program, match
+ * and points version. The file itself has no version: a re-run overwrites it
+ * in place a moment AFTER publishing the points, and a backfill can replace
+ * it with the points untouched, so a season read in between keeps the old
+ * file's keys until the entry ages out, a minute later. Only a file that was
+ * read is kept: "unknown" (no file, a failed download) is asked again.
+ */
+export const seasonLobsCache = new BoundedLru<ReadonlySet<number>>({
+  maxWeight: 50_000,
+  ttlMs: 60 * 1000,
+  weigh: (keys) => keys.size,
+});
+
+/**
+ * The matches of `matchIds` a request will have to read: the ones this viewer
+ * holds no points for at their current version. What the season asks for in
+ * one read instead of match by match.
+ */
+export function uncachedMatches(
+  caching: SeasonPointsCaching | null,
+  versions: ReadonlyMap<string, string> | null,
+  matchIds: readonly string[],
+): string[] {
+  return matchIds.filter((matchId) => {
+    const version = versions?.get(matchId);
+    return (
+      caching === null ||
+      version === undefined ||
+      caching.cache.get(
+        seasonPointsCacheKey({ ...caching.scope, matchId, version }),
+      ) === undefined
+    );
+  });
 }
 
 /** Reads in flight, per cache and key: a second miss for a key already

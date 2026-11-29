@@ -1,8 +1,11 @@
 "use client";
 
 import {
+  startTransition,
   useCallback,
+  useDeferredValue,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -21,13 +24,23 @@ import {
 } from "@/components/dashboard/matches/match-detail/shots/viz-model";
 import { otherPlayer } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
 import { VizStateProvider } from "@/components/dashboard/matches/match-detail/shots/viz-state-context";
-import type { VizState } from "@/components/dashboard/matches/match-detail/shots/viz-url";
+import type {
+  SeasonFilters,
+  VizState,
+} from "@/components/dashboard/matches/match-detail/shots/viz-url";
 import type { WallCollection } from "@/components/dashboard/matches/match-detail/shots/viz-wall";
 import { WallCard } from "@/components/dashboard/matches/match-detail/shots/wall-card";
-import type {
-  SeasonCard,
-  SeasonLightboxData,
+import {
+  buildSeasonCards,
+  buildSeasonLightbox,
+  canonicalSeasonState,
+  urlNamesState,
+  type SeasonCard,
+  type SeasonLightboxData,
+  type SeasonVizBands,
+  type SeasonVizMatch,
 } from "@/lib/data/player-season-viz";
+import { decodeSeason } from "@/lib/data/season-viz-wire";
 import { cn } from "@/lib/utils";
 import { ManageableSavedViewTile } from "@/components/dashboard/matches/match-detail/shots/manageable-saved-view-tile";
 import { SavedViewsStatusLine } from "@/components/dashboard/matches/match-detail/shots/saved-views-status-line";
@@ -45,10 +58,15 @@ import {
  * The player profile's Visualizations tab (design Q): the match report's
  * wall (`viz-wall.tsx`, canvas W5 + card D3) over a season — the same strip
  * (`Default | Saved` · `You | Opponent` · the legend), the same 2×2 grid of
- * `WallCard`s — with every figure computed on the server by
- * `buildSeasonCards` (`lib/data/player-season-viz.ts`). Nothing here counts
- * anything, and no point reaches this module: `cards` carry marks and a
- * footer, `lightbox` the opened card's court and statistics.
+ * `WallCard`s — with every figure computed by `buildSeasonCards` and
+ * `buildSeasonLightbox` (`lib/data/player-season-viz.ts`): on the server for
+ * the page's own answer, and in the browser for every change after it.
+ *
+ * The season's points follow the page (`seasonPoints`, streamed, packed by
+ * `season-viz-wire.ts`). Once they are here, opening a card, a filter, the
+ * chart menu, the matches filter and You | Opponent are folded from them by
+ * the same functions and written to the URL in place: no request, no wait.
+ * Until then, or if they never arrive, a change is a round trip, as below.
  *
  * Attribution (guardrails §4): each match's seat was read once, on the
  * server, by the season loader; this view never sees player1/player2.
@@ -56,9 +74,9 @@ import {
  * The URL is the state, as on the report (`viz-url.ts`): `?player=` is the
  * wall's side, `?cut=` and its filters the opened card. `VizStateProvider`
  * is mounted ONCE here, around the cards and the lightbox, so a card's
- * click, the switch and the lightbox's edits all write the same store — and
- * every write is a `router.replace`, which re-renders the page on the
- * server with the new state. `side` is the side the server computed the
+ * click, the switch and the lightbox's edits all write the same store. A
+ * write with no points here yet is a `router.replace`, which re-renders the
+ * page on the server with the new state. `side` is the side the server computed the
  * cards for; the pressed chip follows the store so a switch reads at once,
  * and until the server's cards are the chip's the wall reads busy
  * (`SeasonWall`). `errorSplitJudged` is the season's own Error-type rule
@@ -92,7 +110,9 @@ export function ProfileVisualizationsView({
   lightbox,
   errorSplitJudged,
   saveView,
-  otherSideCards,
+  seasonPoints,
+  bands,
+  matchScope,
   scopeEmpty = false,
 }: {
   /** The player's full name — the cards' subject for "you". */
@@ -115,56 +135,81 @@ export function ProfileVisualizationsView({
   errorSplitJudged: boolean;
   /** What the opened card's "Save as view" needs; absent leaves it out. */
   saveView?: SeasonSaveView;
-  /** The wall's cards for the OTHER side, streamed after the page: once they
-   *  land, the wall's You | Opponent swaps sides in the browser. */
-  otherSideCards?: Promise<SeasonCard[]>;
+  /** The season's points (`encodeSeason`), streamed after the page: once they
+   *  land, every change is folded in the browser. */
+  seasonPoints?: Promise<string>;
+  /** The bands and unit the page folded with. */
+  bands: SeasonVizBands;
+  /** The page's match scope `cards` were folded under. */
+  matchScope?: SeasonFilters;
   /** The page's match scope keeps no match: the wall draws its day-zero
    *  state (the page passes `analyzed` 0), its sentence saying so. */
   scopeEmpty?: boolean;
 }) {
-  // Both sides' wall cards as they arrive: the server's for `side` with the
-  // page, the other side's from `otherSideCards` a moment later. A new
-  // server answer starts over from its own pair. Render-phase reset, as
-  // `SeasonVizBody` keeps its own wall state.
-  const [cache, setCache] = useState(() => ({
-    base: cards,
-    bySide: { [side]: cards } as Partial<Record<PlayerFilter, SeasonCard[]>>,
-  }));
-  if (cache.base !== cards)
-    setCache({ base: cards, bySide: { [side]: cards } });
+  // The season as it arrives, kept with the promise it came from: a new
+  // server answer brings its own, and the last answer's points are not
+  // folded under the new answer's scope or bands.
+  const [arrived, setArrived] = useState<{
+    from: Promise<string>;
+    perMatch: SeasonVizMatch[];
+  } | null>(null);
   useEffect(() => {
-    if (!otherSideCards) return;
+    if (!seasonPoints) return;
     let live = true;
-    otherSideCards.then(
-      (other) => {
+    // One `then` with both handlers: a promise prop off the stream is React's
+    // own thenable, whose `then` returns nothing to chain on. A stream that
+    // failed, or text that does not decode, just leaves every change on its
+    // round trip.
+    seasonPoints.then(
+      (text) => {
         if (!live) return;
-        setCache((c) =>
-          c.base === cards
-            ? { ...c, bySide: { ...c.bySide, [otherPlayer(side)]: other } }
-            : c,
-        );
+        let perMatch: SeasonVizMatch[];
+        try {
+          perMatch = decodeSeason(text);
+        } catch {
+          return;
+        }
+        startTransition(() => setArrived({ from: seasonPoints, perMatch }));
       },
-      // A failed stream just leaves the switch on its round trip.
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [otherSideCards, cards, side]);
+  }, [seasonPoints]);
+  const season =
+    arrived !== null && arrived.from === seasonPoints ? arrived.perMatch : null;
 
-  // A wall-only You | Opponent switch whose side is already here writes the
-  // URL in place: the server would only answer with the cards we hold.
-  const ready = useRef(cache.bySide);
+  // Both sides' wall cards: the server's for `side`, and the other side's
+  // folded here once the points are.
+  const otherCards = useMemo(
+    () =>
+      season === null
+        ? undefined
+        : buildSeasonCards(season, otherPlayer(side), bands, matchScope),
+    [season, side, bands, matchScope],
+  );
+  const cardsBySide = useMemo(
+    (): Partial<Record<PlayerFilter, SeasonCard[]>> => ({
+      [side]: cards,
+      ...(otherCards ? { [otherPlayer(side)]: otherCards } : {}),
+    }),
+    [side, cards, otherCards],
+  );
+
+  // With the points here the server would only answer what is about to be
+  // folded, so the URL is written in place. Not while an earlier change is
+  // still on its round trip (the URL is not yet the state it asked for): its
+  // answer would land after this and put the older URL back.
+  const ready = useRef(false);
   useEffect(() => {
-    ready.current = cache.bySide;
-  }, [cache.bySide]);
+    ready.current = season !== null;
+  }, [season]);
   const writesInPlace = useCallback(
-    (prev: VizState, next: VizState) =>
-      prev.cut === null &&
-      next.cut === null &&
-      ready.current[next.filters.player] !== undefined &&
-      wallKey(prev) === wallKey(next),
-    [],
+    (prev: VizState) =>
+      ready.current &&
+      urlNamesState(window.location.search, prev, errorSplitJudged),
+    [errorSplitJudged],
   );
 
   return (
@@ -175,7 +220,9 @@ export function ProfileVisualizationsView({
     >
       <SeasonVizBody
         chipLabels={chipLabels}
-        cardsBySide={cache.bySide}
+        cardsBySide={cardsBySide}
+        season={season}
+        bands={bands}
         playerName={playerName}
         firstName={firstName}
         analyzed={analyzed}
@@ -210,7 +257,12 @@ function SeasonVizBody({
   saveView,
   cardsBySide,
   chipLabels,
+  season,
+  bands,
 }: {
+  /** The season's points, once they are in the browser. */
+  season: SeasonVizMatch[] | null;
+  bands: SeasonVizBands;
   /** The player switch's two words, on the wall and in an opened card. */
   chipLabels: PlayerChipLabels;
   /** Each side's wall cards that are in the browser (`side`'s always). */
@@ -230,6 +282,35 @@ function SeasonVizBody({
   const { state } = useVizState();
   // One set of saved-view actions for the wall's cards and the open view.
   const manage = useSeasonSavedViews();
+
+  // The opened card, folded here once the points are: the page's own call
+  // over the URL's own reading of the state (a checklist in option order, as
+  // the server would have parsed it). Deferred, so a pill reads pressed
+  // before the court it asks for is folded.
+  const asked = useDeferredValue(state);
+  const savedViews = saveView?.savedViews;
+  const folded = useMemo(
+    () =>
+      season === null
+        ? null
+        : buildSeasonLightbox(
+            season,
+            canonicalSeasonState(asked, errorSplitJudged),
+            bands,
+            { you: playerName, opponent: "Opponents" },
+            savedViews ?? [],
+            chipLabels,
+          ),
+    [
+      season,
+      asked,
+      errorSplitJudged,
+      bands,
+      playerName,
+      savedViews,
+      chipLabels,
+    ],
+  );
 
   // The wall's own player, as `shots-tab.tsx` keeps it. On the wall it is
   // the store's (so the chip reads pressed the instant it is clicked); while
@@ -280,7 +361,7 @@ function SeasonVizBody({
       />
       <SeasonVizLightbox
         playerLabels={chipLabels}
-        data={lightbox}
+        data={season === null ? lightbox : folded}
         wallPlayer={player}
         analyzed={analyzed}
         errorSplitJudged={errorSplitJudged}
@@ -677,13 +758,4 @@ function EmptyWall({ children }: { children: ReactNode }) {
       </p>
     </div>
   );
-}
-
-/** A state without its player — two wall states that differ only in the
- *  side share it. */
-function wallKey(state: VizState): string {
-  return JSON.stringify({
-    ...state,
-    filters: { ...state.filters, player: null },
-  });
 }

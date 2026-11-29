@@ -12,11 +12,18 @@ import { statKey } from "@/lib/data/aggregate";
 import { errorSplitJudged } from "@/lib/data/error-split";
 import { matchDay } from "@/lib/data/match-day";
 import { buildScoreString, matchOutcome } from "@/lib/data/match-utils";
-import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
+import {
+  getMatchPointsFromSupabase,
+  getSeasonPointsFromSupabase,
+  type MatchPoint,
+} from "@/lib/data/match-points-server";
 import {
   cachedPointsReader,
   readPointsVersions,
+  seasonLobsCache,
   seasonPointsCache,
+  seasonPointsCacheKey,
+  uncachedMatches,
   type SeasonPointsCaching,
 } from "@/lib/data/season-points-cache";
 import {
@@ -133,9 +140,11 @@ import { lobShotKeys } from "@/components/dashboard/matches/match-detail/match-f
  * Each match's points come through `season-points-cache.ts`: a per-viewer,
  * per-program, in-process LRU keyed by the match's points version, so the
  * Visualizations tab's every click does not re-read the season. Only the
- * points are cached — the matches, seats, job state and stats rows that pick
- * which matches are folded are read on every request, and the service-role
- * lob files never enter the cache. A failed version read reads uncached.
+ * points and the lob keys read from a match's file are cached, under the same
+ * key — the matches, seats, job state and stats rows that pick which matches
+ * are folded are read on every request. A failed version read reads uncached.
+ * The matches a request does have to read come in one read
+ * (`season_points`), where the database has it.
  *
  * ── Failing closed ──────────────────────────────────────────────────────────
  * A points read that answers `null` (a page of shots failed) or a stats read
@@ -345,6 +354,47 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/** How many matches one batched points read names. A season is usually one. */
+const SEASON_POINTS_BATCH = 10;
+
+/**
+ * One match's points, for a season that is about to read `matchIds`: the
+ * first match asked for sends the batched reads of the whole season together
+ * (`season_points`, `SEASON_POINTS_BATCH` matches each), and every other match
+ * waits on its own. Where the function is missing, or for a match outside
+ * `matchIds`, each match is read on its own. A failed batch answers `null` for
+ * its matches, which the loader throws on.
+ */
+function seasonPointsLoader(
+  supabase: SupabaseClient,
+  matchIds: readonly string[],
+): (matchId: string) => Promise<MatchPoint[] | null> {
+  const alone = (matchId: string) =>
+    getMatchPointsFromSupabase(matchId, supabase, { includeBookmarks: false });
+  let batches: Map<
+    string,
+    ReturnType<typeof getSeasonPointsFromSupabase>
+  > | null = null;
+  const startBatches = () => {
+    const started: NonNullable<typeof batches> = new Map();
+    for (let i = 0; i < matchIds.length; i += SEASON_POINTS_BATCH) {
+      const ids = matchIds.slice(i, i + SEASON_POINTS_BATCH);
+      const batch = getSeasonPointsFromSupabase(supabase, ids);
+      for (const id of ids) started.set(id, batch);
+    }
+    return started;
+  };
+  return async (matchId) => {
+    batches ??= startBatches();
+    const batch = batches.get(matchId);
+    if (batch === undefined) return alone(matchId);
+    const answer = await batch;
+    if (answer === "failed") return null;
+    if (answer === "unavailable") return alone(matchId);
+    return answer.get(matchId) ?? [];
+  };
+}
+
 /**
  * The analyzed matches over `sides`, read through `supabase` — the read both
  * loaders share. `readLobs` is asked for each Advantage Intelligence match's
@@ -359,7 +409,13 @@ export async function mapWithConcurrency<T, R>(
 export async function readAnalyzedMatches(
   supabase: SupabaseClient,
   sides: readonly PlayerMatchSide[],
-  readLobs: ((matchId: string) => Promise<ReadonlySet<number> | null>) | null,
+  readLobs:
+    | ((
+        matchId: string,
+        /** The match's points version, when one was read. */
+        version: string | undefined,
+      ) => Promise<ReadonlySet<number> | null>)
+    | null,
   caching: SeasonPointsCaching | null,
 ): Promise<SeasonMatch[]> {
   // Two waves. First the cheap reads that cover the whole season in one
@@ -379,12 +435,6 @@ export async function readAnalyzedMatches(
       ? Promise.resolve(null)
       : readPointsVersions(supabase, matchIds, caching.versionsState),
   ]);
-  const readPoints = cachedPointsReader(caching, versions, (matchId) =>
-    getMatchPointsFromSupabase(matchId, supabase, {
-      includeBookmarks: false,
-    }),
-  );
-
   // Then the heavy per-match reads, only for those: a match the report shows
   // as Analysis steps is not folded, so its points are not read; nor are a
   // job-less match's (hand-scored, or an import) that published nothing for
@@ -409,6 +459,19 @@ export async function readAnalyzedMatches(
     );
   });
 
+  const readPoints = cachedPointsReader(
+    caching,
+    versions,
+    seasonPointsLoader(
+      supabase,
+      uncachedMatches(
+        caching,
+        versions,
+        candidates.map((s) => s.match.id),
+      ),
+    ),
+  );
+
   // Each match's points and — for the Advantage Intelligence matches, the
   // only ones with a file, when a reader was handed in — its lob keys, a few
   // matches at a time (`SEASON_READ_CONCURRENCY`). Bookmarks are left off
@@ -421,7 +484,7 @@ export async function readAnalyzedMatches(
       const [points, lobKeys] = await Promise.all([
         readPoints(s.match.id),
         readLobs !== null && isDerived(s.match)
-          ? readLobs(s.match.id)
+          ? readLobs(s.match.id, versions?.get(s.match.id))
           : Promise.resolve(null),
       ]);
       // `null` is a failed read, never an empty match (`fetchAllPages`).
@@ -508,7 +571,17 @@ export async function loadPlayerSeason(
   const perMatch = await readAnalyzedMatches(
     supabase,
     counted,
-    (matchId) => readLobKeys(deps, matchId),
+    async (matchId, version) => {
+      const key =
+        caching?.lobs && version !== undefined
+          ? seasonPointsCacheKey({ ...caching.scope, matchId, version })
+          : null;
+      const hit = key === null ? undefined : caching?.lobs?.get(key);
+      if (hit !== undefined) return hit;
+      const keys = await readLobKeys(deps, matchId);
+      if (key !== null && keys !== null) caching?.lobs?.set(key, keys);
+      return keys;
+    },
     caching,
   );
   return {
@@ -646,6 +719,7 @@ export async function requestCaching(
   if (!user) return null;
   return {
     cache: seasonPointsCache,
+    lobs: seasonLobsCache,
     scope: { viewerId: user.id, programId },
   };
 }
