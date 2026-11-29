@@ -58,7 +58,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadEnvLocal } from "../lib/env.ts";
-import { fillSessionId, parsePathSpec } from "./path-spec.mjs";
+import { ACTS_ON_DATA, fillSessionId, parsePathSpec } from "./path-spec.mjs";
 
 /** The checkout this script lives in — .env.local and `next dev` both
  * belong to it, whatever directory the caller happened to be in. */
@@ -103,8 +103,6 @@ for (let i = 0; i < argv.length; i++) {
 // action on real data is refused before a browser starts. It cannot catch
 // every such control (a dialog's own "Add player" shares the opener's name),
 // so the rule in the header still stands for whoever writes the path.
-const ACTS_ON_DATA =
-  /\b(send|save|delete|remove|revoke|confirm|submit|turn off|reset|sign out|leave|archive|approve|decline|accept|transfer|upgrade|pay)\b/i;
 for (const spec of paths) {
   const refused = parsePathSpec(spec).clicks.find((c) => ACTS_ON_DATA.test(c));
   if (refused) {

@@ -22,7 +22,7 @@
 #   gate                 run lint, typecheck, test; handle the stale
 #                        .next/types false-failure; print PASS or FAIL
 #   surfaces [<range>]   print which reviewers a change is due — the two
-#                        guardrail agents and /pr-check's ui-verifier — for
+#                        guardrail agents, /pr-check's ui-verifier and speed — for
 #                        a git range if given, else the working tree
 #   clean                fail if the working tree is not clean
 #
@@ -189,7 +189,7 @@ gate() {
 # is staged — so anything staged-but-uncommitted falls through BOTH halves,
 # and the caller reports a skip it believes is legitimate.
 surfaces() {
-  local range=${1:-} touched dashboard=0 supabase=0 ui=0
+  local range=${1:-} touched dashboard=0 supabase=0 ui=0 speed=0
   if [ -n "$range" ]; then
     touched=$(git diff "$range" --name-only 2>/dev/null | sort -u)
   else
@@ -229,12 +229,22 @@ surfaces() {
       ui=1
       ;;
     esac
+    # Anything that decides how long a signed-in page takes: what it renders,
+    # what it reads, and the database it reads from. Not specs, styles or the
+    # /design harnesses.
+    case "$f" in
+    src/app/design/*) ;;
+    src/app/dashboard/* | src/components/dashboard/* | src/lib/data/* | src/lib/workspace/* | src/lib/supabase/* | src/proxy.ts | supabase/migrations/*)
+      speed=1
+      ;;
+    esac
   done <<<"$touched"
 
   [ "$dashboard" -eq 1 ] && printf 'pipeline-guardrails-reviewer: needed (dashboard/wizard surface touched)\n'
   [ "$supabase" -eq 1 ] && printf 'rls-boundary-reviewer: needed (supabase/data-layer surface touched)\n'
   [ "$ui" -eq 1 ] && printf 'ui-verifier: needed (UI surface touched)\n'
-  if [ "$dashboard" -eq 0 ] && [ "$supabase" -eq 0 ] && [ "$ui" -eq 0 ]; then
+  [ "$speed" -eq 1 ] && printf 'speed: needed (a page, its data or the database touched)\n'
+  if [ "$dashboard" -eq 0 ] && [ "$supabase" -eq 0 ] && [ "$ui" -eq 0 ] && [ "$speed" -eq 0 ]; then
     printf 'no guardrail surface touched\n'
   fi
 }
