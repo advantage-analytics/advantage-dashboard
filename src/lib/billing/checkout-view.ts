@@ -615,6 +615,13 @@ function changeAside(quote: UpgradePreviewView, extraSeconds: number): string {
   return `${card}${bill}${extra}`;
 }
 
+/** "4h 12m", or "1h extra" once the plan's own hours are gone. */
+function changeLeftLabel(account: CheckoutAccount): string {
+  return account.planLeftSeconds <= 0 && account.extraSeconds > 0
+    ? `${formatHoursLong(account.extraSeconds)} extra`
+    : totalLeftLabel(account.planLeftSeconds, account.extraSeconds);
+}
+
 /** Nothing left of the old period's hours, so nothing comes back for it. */
 function noHoursToCredit(preview: PreviewState): boolean {
   return (
@@ -975,7 +982,7 @@ export function buildCheckoutView(input: {
       body: noHoursToCredit(preview)
         ? `You've used this ${yearly ? "year" : "month"}'s hours, so there's no credit. Starts today with ${fresh}.`
         : `Starts today with ${fresh}. What's left of ${player.name} comes off the price.`,
-      offer: `You're on ${player.name} · ${totalLeftLabel(account.planLeftSeconds, account.extraSeconds)} left`,
+      offer: `You're on ${player.name} · ${changeLeftLabel(account)} left`,
       offerDetail: "",
     },
     periodPills: false,
@@ -1076,7 +1083,7 @@ function payYearlyView(input: {
       body: noHoursToCredit(preview)
         ? `You've used this month's hours, so there's no credit. Starts today with ${hours} fresh hours, then ${hours} more each month.`
         : `12 months for the price of ${Math.round(current.yearly / current.monthly)}. Starts today with ${hours} fresh hours, then ${hours} more each month.`,
-      offer: `You're on ${current.name}, monthly · ${totalLeftLabel(account.planLeftSeconds, account.extraSeconds)} left`,
+      offer: `You're on ${current.name}, monthly · ${changeLeftLabel(account)} left`,
       offerDetail: "",
     },
     periodPills: false,

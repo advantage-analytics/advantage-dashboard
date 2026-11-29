@@ -844,6 +844,13 @@ test.describe("small words", () => {
       "You're on Player · 4h 12m left",
       "You're on Player, monthly · 4h 12m left",
     ]);
+    expect(
+      view(
+        { kind: "upgrade" },
+        { ...PLAYER, planLeftSeconds: 0 },
+        { preview: preview(0) },
+      ).band.offer,
+    ).toBe("You're on Player · 1h extra left");
     const offers = [
       view({ kind: "hours" }, PLAYER),
       view({ kind: "paywall", neededSeconds: 6 * H }, PLAYER),

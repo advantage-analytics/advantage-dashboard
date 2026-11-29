@@ -516,6 +516,10 @@ function PlanCheckoutContent({
     ((view.action.kind === "plan" || view.action.kind === "hours") &&
       !CHECKOUT_CONFIGURED);
 
+  // A plan change, whose one press pays. By the scene, not the receipt: a
+  // change that cannot be priced keeps its shape.
+  const planChange = view.scene === "upgrade" || view.scene === "pay-yearly";
+
   // The payment step keeps its wide shape until the purchase is recorded.
   const payAction =
     phase.kind === "checkout" || phase.kind === "recording"
@@ -557,7 +561,7 @@ function PlanCheckoutContent({
         // its closed height would clip them.
         summary
           ? "top-[clamp(16px,6dvh,72px)] grid max-h-[calc(100dvh-clamp(16px,6dvh,72px)-24px)] w-[680px] grid-cols-[minmax(0,1fr)] overflow-y-auto min-[60rem]:min-h-[min(720px,calc(100dvh-clamp(16px,6dvh,72px)-24px))] min-[60rem]:w-[min(1120px,calc(100vw-64px))] min-[60rem]:grid-cols-[clamp(290px,33vw,400px)_minmax(0,1fr)] min-[60rem]:grid-rows-[minmax(0,1fr)] min-[60rem]:overflow-hidden"
-          : view.receipt
+          : planChange
             ? // A receipt makes it tall: less air around it, more inside.
               "top-6 max-h-[calc(100dvh-48px)] w-[540px] overflow-y-auto"
             : "top-10 max-h-[calc(100dvh-80px)] w-[540px] overflow-y-auto",
@@ -610,7 +614,7 @@ function PlanCheckoutContent({
             band={view.band}
             // Not while money is moving: the purchase is being made or recorded.
             closeHidden={phase.kind === "working"}
-            compact={view.receipt !== undefined}
+            compact={planChange}
           />
 
           {phase.kind === "choose" ? (
@@ -716,7 +720,7 @@ function PlanCheckoutContent({
                 className={cn(
                   "flex items-center gap-2.5",
                   // Pay stays in view when a short screen scrolls the receipt.
-                  view.receipt &&
+                  planChange &&
                     "sticky bottom-0 -mx-7 -mt-2 -mb-7 bg-[var(--surface-card)] px-7 pt-3 pb-6",
                 )}
               >
@@ -748,7 +752,7 @@ function PlanCheckoutContent({
                   {view.primary}
                   {/* No arrow on a plan change: pressing it pays, there is
                       no next step. */}
-                  {view.receipt === undefined && (
+                  {!planChange && (
                     <ArrowRight
                       className="size-3.5"
                       strokeWidth={1.5}
