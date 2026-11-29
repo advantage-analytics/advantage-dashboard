@@ -1,6 +1,8 @@
 // What the auto-release workflow does next, as a pure rule a spec can drive.
 // `auto-release.mjs` reads the facts from GitHub and carries the answer out.
 
+import { createHash } from "node:crypto";
+
 /** The label that stops a release: on the release PR, or on any PR in it. */
 export const HOLD_LABEL = "hold";
 
@@ -84,5 +86,17 @@ export function decide({
   return { action: "release", why: "verify passed on the tip" };
 }
 
-/** The line a hold comment carries, so a clear can be tied to its reasons. */
-export const holdMarker = (sha) => `<!-- auto-release hold ${sha} -->`;
+/**
+ * The line a hold comment carries: the commit and the reasons it gave, so a
+ * clear answers those and no others.
+ *
+ * @param {string} sha
+ * @param {string[]} reasons
+ */
+export const holdMarker = (sha, reasons) => {
+  const said = createHash("sha256")
+    .update([...reasons].sort().join("\n"))
+    .digest("hex")
+    .slice(0, 16);
+  return `<!-- auto-release hold ${sha} ${said} -->`;
+};

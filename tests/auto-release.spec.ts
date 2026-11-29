@@ -90,6 +90,9 @@ test("a held PR, or anything that could not be read, holds the release", () => {
   ).toHaveLength(2);
 });
 
-test("a hold comment names the commit it asked about", () => {
-  expect(holdMarker("abc")).not.toBe(holdMarker("abd"));
+test("a hold comment is tied to its commit and its reasons", () => {
+  const marker = holdMarker("abc", ["one", "two"]);
+  expect(holdMarker("abc", ["two", "one"])).toBe(marker);
+  expect(holdMarker("abd", ["one", "two"])).not.toBe(marker);
+  expect(holdMarker("abc", ["one", "two", "three"])).not.toBe(marker);
 });
