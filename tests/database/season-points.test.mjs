@@ -4,12 +4,12 @@ import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
 /**
- * `season_points` (20261129190000): several matches' points and shots in one
+ * `season_points` (20261129181001): several matches' points and shots in one
  * read. It runs as the caller, so it can hand back only rows their own select
  * policies return; and it answers in the per-match reads' own order.
  */
 
-const MIGRATION = "20261129190000_season_points_batch.sql";
+const MIGRATION = "20261129181001_season_points_batch.sql";
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const HIDDEN = "00000000-0000-4000-8000-00000000000c";
