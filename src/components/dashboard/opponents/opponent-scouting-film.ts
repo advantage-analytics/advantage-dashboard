@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { normalizedPersonName } from "@/lib/data/person-name";
 import { createClient } from "@/lib/supabase/client";
 import {
   scoreSetsFrom,
@@ -21,7 +20,7 @@ import {
 
 /** The `matches` columns one film row needs. */
 export const SCOUTING_FILM_COLUMNS =
-  "id, date, player1_name, player2_name, scouted_player1_id, opponent_player_id, tournament_name, score";
+  "id, date, player1_name, player2_name, tournament_name, score";
 
 /** A `matches` row as `SCOUTING_FILM_COLUMNS` selects it. */
 export interface ScoutingFilmDbRow {
@@ -29,8 +28,6 @@ export interface ScoutingFilmDbRow {
   date: string | null;
   player1_name: string | null;
   player2_name: string | null;
-  scouted_player1_id: string | null;
-  opponent_player_id: string | null;
   tournament_name: string | null;
   score: RawMatchScore | null;
 }
@@ -48,58 +45,26 @@ export interface ScoutingFilmRow {
 }
 
 /**
- * Which seat of a film is this opponent: 1, 2, or null when neither matches.
- * The grouping key's own rule (`scoutedSeats` in `team-opponents.ts`) —
- * `id:<registry id>` against each seat's registry id, else
- * `name:<normalised name>` against each seat's name — so the seat found here
- * is the one that put the film on this opponent.
- */
-export function scoutedSeatOf(
-  row: Pick<
-    ScoutingFilmDbRow,
-    | "scouted_player1_id"
-    | "opponent_player_id"
-    | "player1_name"
-    | "player2_name"
-  >,
-  opponentKey: string,
-): 1 | 2 | null {
-  if (opponentKey.startsWith("id:")) {
-    const id = opponentKey.slice(3);
-    if (row.scouted_player1_id === id) return 1;
-    if (row.opponent_player_id === id) return 2;
-    return null;
-  }
-  if (opponentKey.startsWith("name:")) {
-    const name = opponentKey.slice(5);
-    if (
-      !row.scouted_player1_id &&
-      normalizedPersonName(row.player1_name) === name
-    )
-      return 1;
-    if (
-      !row.opponent_player_id &&
-      normalizedPersonName(row.player2_name) === name
-    )
-      return 2;
-  }
-  return null;
-}
-
-/**
  * The rows, in the order the loader gave the ids (newest first). An id RLS
  * did not return is left out — it is not this viewer's to see.
+ *
+ * `seats` is `TeamOpponent.scoutingSeats`: which seat of each film is this
+ * opponent, decided once by the loader that put the film on their row. It is
+ * not re-derived here from a name or an id, so a player who is both faced and
+ * scouted (whose row key is the meeting's, not the film's) still reads from
+ * their own side. A film with no seat listed keeps the stored order and
+ * names nobody across the net.
  */
 export function scoutingFilmRows(
   rows: readonly ScoutingFilmDbRow[],
   orderedIds: readonly string[],
-  opponentKey: string,
+  seats: Readonly<Record<string, 1 | 2>>,
 ): ScoutingFilmRow[] {
   const byId = new Map(rows.map((row) => [row.id, row]));
   return orderedIds.flatMap((id): ScoutingFilmRow[] => {
     const row = byId.get(id);
     if (!row) return [];
-    const seat = scoutedSeatOf(row, opponentKey);
+    const seat = seats[id] ?? null;
     const other =
       seat === 1 ? row.player2_name : seat === 2 ? row.player1_name : null;
     return [
@@ -137,8 +102,13 @@ const filmCache = new Map<string, ScoutingFilmRow[]>();
 export function useScoutingFilm(
   opponentKey: string,
   matchIds: readonly string[],
+  seats: Readonly<Record<string, 1 | 2>>,
 ): ScoutingFilmState {
-  const cacheKey = `${opponentKey}|${matchIds.join(",")}`;
+  // The seat travels in the key: the same films read from the other side of
+  // the net are different rows.
+  const cacheKey = `${opponentKey}|${matchIds
+    .map((id) => `${id}:${seats[id] ?? 0}`)
+    .join(",")}`;
   const [loaded, setLoaded] = useState<{
     key: string;
     state: Exclude<ScoutingFilmState, undefined>;
@@ -167,7 +137,7 @@ export function useScoutingFilm(
                 rows: scoutingFilmRows(
                   (data ?? []) as unknown as ScoutingFilmDbRow[],
                   ids,
-                  opponentKey,
+                  seats,
                 ),
                 error: null,
               },

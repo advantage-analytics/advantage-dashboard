@@ -29,12 +29,16 @@ import {
   MatchReportFrame,
   MatchReportPane,
 } from "@/components/dashboard/matches/match-detail/match-report";
-import { MatchReportTitleRow } from "@/components/dashboard/matches/match-detail/report-title-row";
+import {
+  MatchReportTitleActions,
+  MatchReportTitleRow,
+} from "@/components/dashboard/matches/match-detail/report-title-row";
 import { otherPlayer } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
 import { seasonPlayerChipLabels } from "@/components/dashboard/matches/match-detail/shots/player-chip-labels";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { ProfileHeaderSlot } from "@/components/dashboard/team/player-profile/profile-header-slot";
 import { ScoutedProfileRail } from "@/components/dashboard/team/player-profile/profile-rail";
+import { ScoutedProfileActions } from "@/components/dashboard/team/player-profile/scouted-profile-actions";
 import {
   ProfileTitle,
   ProfileViewWhen,
@@ -70,10 +74,9 @@ const NO_PLAYERS: never[] = [];
  * else's, folded from scouting film alone.
  *
  * ── Who may open it ─────────────────────────────────────────────────────────
- * The registry row is read only through `scouted_player()`
- * (`scouted-player-server.ts`), which answers a caller who can read a
- * scouting match seating the player: owner, coach or staff of the program
- * that holds the film. No row is `notFound()`. That is what a player on the
+ * The team's own `scouted_players` row is read only through
+ * `scouted_player()` (`scouted-player-server.ts`), which answers owner, coach
+ * or staff of the program that scouted the player. No row is `notFound()`. That is what a player on the
  * same program gets, and an id that names nobody, and a stranger; the page
  * does not say which. The matches behind the figures are then read as the
  * viewer under RLS, for the active program.
@@ -83,7 +86,8 @@ const NO_PLAYERS: never[] = [];
  * name` with no switcher, the title carries `ScoutingBadge`, the rail's facts
  * are the school, a dash for Record and a dated Lineup, and its foot is
  * "Upload scouting film". There is no Ask, Edit player or insight card: each
- * resolves a roster id, which a scouted player does not have.
+ * resolves a roster id, which a scouted player does not have. The title row's
+ * ⋯ holds one row instead, Edit lineup (`ScoutedProfileActions`).
  *
  * One body per request, as on the roster profile (its `page.tsx` has the
  * whole argument): the Statistics body on the default URL, the Visualizations
@@ -184,6 +188,16 @@ export default async function ScoutedPlayerPage({
                 </Suspense>
               </p>
             </div>
+            {/* ⋯ → Edit lineup, for staff. The component draws nothing when
+                `canSetLineup` is false, and the slot then closes up. */}
+            <MatchReportTitleActions>
+              <ScoutedProfileActions
+                playerId={player.playerId}
+                playerName={player.name}
+                lineupSpot={player.lineupSpot}
+                canSetLineup={player.canSetLineup}
+              />
+            </MatchReportTitleActions>
           </MatchReportTitleRow>
 
           <WidgetBoundary label="Statistics">

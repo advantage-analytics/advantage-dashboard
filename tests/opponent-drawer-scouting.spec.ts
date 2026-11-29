@@ -3,8 +3,8 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  SCOUTING_FILM_COLUMNS,
   SCOUTING_FILM_ERROR,
-  scoutedSeatOf,
   scoutingFilmRows,
   type ScoutingFilmDbRow,
   type ScoutingFilmState,
@@ -175,6 +175,8 @@ function opponent(scoutingMatchIds: string[]): TeamOpponent {
     ],
     scoutingOnly: false,
     scoutingMatchIds,
+    scoutingSeats: Object.fromEntries(scoutingMatchIds.map((id) => [id, 1])),
+    scoutedPlayerId: null,
   } as unknown as TeamOpponent;
 }
 
@@ -306,27 +308,26 @@ test.describe("reading a film from the opponent's side", () => {
     date: "2026-11-21T00:00:00Z",
     player1_name: "Jake Sterling",
     player2_name: "Lena Ortiz",
-    scouted_player1_id: null,
-    opponent_player_id: null,
     tournament_name: "  ITA Kickoff ",
     score: { player1: [6, 4], player2: [3, 6] },
     ...over,
   });
 
-  test("finds the seat by registry id, else by name", () => {
-    expect(scoutedSeatOf(row({ scouted_player1_id: "a" }), "id:a")).toBe(1);
-    expect(scoutedSeatOf(row({ opponent_player_id: "a" }), "id:a")).toBe(2);
-    expect(scoutedSeatOf(row({}), "name:jake sterling")).toBe(1);
-    expect(scoutedSeatOf(row({}), "name:lena ortiz")).toBe(2);
-    expect(scoutedSeatOf(row({}), "name:somebody else")).toBeNull();
+  test("the seat is the loader's answer, and the read asks for no id column", () => {
+    // `TeamOpponent.scoutingSeats` says which side of each film is this
+    // opponent. A faced-and-scouted player's row key is the meeting's, so
+    // nothing here could find the seat from the key.
+    const [one] = scoutingFilmRows([row({})], ["film-1"], { "film-1": 1 });
+    expect(one.against).toBe("Lena Ortiz");
+    expect(one.sets.map((s) => [s.player1, s.player2])).toEqual([
+      [6, 3],
+      [4, 6],
+    ]);
+    expect(SCOUTING_FILM_COLUMNS).not.toMatch(/scouted_player|opponent_player/);
   });
 
   test("seat two's film is turned to their side and names seat one", () => {
-    const [film] = scoutingFilmRows(
-      [row({ opponent_player_id: "lena" })],
-      ["film-1"],
-      "id:lena",
-    );
+    const [film] = scoutingFilmRows([row({})], ["film-1"], { "film-1": 2 });
     expect(film.against).toBe("Jake Sterling");
     expect(film.event).toBe("ITA Kickoff");
     expect(film.sets.map((s) => [s.player1, s.player2])).toEqual([
@@ -335,11 +336,20 @@ test.describe("reading a film from the opponent's side", () => {
     ]);
   });
 
+  test("a film with no seat listed keeps the stored order and names nobody", () => {
+    const [film] = scoutingFilmRows([row({})], ["film-1"], {});
+    expect(film.against).toBeNull();
+    expect(film.sets.map((s) => [s.player1, s.player2])).toEqual([
+      [6, 3],
+      [4, 6],
+    ]);
+  });
+
   test("keeps the loader's order and drops an id the read did not return", () => {
     const rows = scoutingFilmRows(
       [row({ id: "old" }), row({ id: "new" })],
       ["new", "hidden", "old"],
-      "name:jake sterling",
+      { new: 1, old: 1 },
     );
     expect(rows.map((r) => r.id)).toEqual(["new", "old"]);
     expect(rows[0].against).toBe("Lena Ortiz");

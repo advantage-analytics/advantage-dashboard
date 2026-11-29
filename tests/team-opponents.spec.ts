@@ -389,7 +389,7 @@ test.describe("a scouting match", () => {
     const scouting = film({
       id: "film-1",
       date: "2026-09-20",
-      scouted_player1_id: "reg-zoe",
+      scouted_player1_id: "sp-zoe",
       player1_program: STATE,
       player1_hand: "left",
     });
@@ -415,10 +415,15 @@ test.describe("a scouting match", () => {
 
     const zoe = withFilm.opponents.find((o) => o.name === "Zoe Quinn")!;
     expect(zoe).toMatchObject({
-      key: "id:reg-zoe",
-      opponentPlayerId: "reg-zoe",
+      // Keyed by the team's own `scouted_players` row, which is also the id
+      // the scouting profile opens on. `opponentPlayerId` is a
+      // `program_players` id, and film never carries one.
+      key: "scouted:sp-zoe",
+      opponentPlayerId: null,
+      scoutedPlayerId: "sp-zoe",
       scoutingOnly: true,
       scoutingMatchIds: ["film-1"],
+      scoutingSeats: { "film-1": 1 },
       played: 0,
       analyzed: 0,
       wins: 0,
@@ -451,24 +456,193 @@ test.describe("a scouting match", () => {
     expect(ana.scoutingOnly).toBe(false);
     expect(ana.played).toBe(1);
     expect(ana.scoutingMatchIds).toEqual(["film-b", "film-a"]);
+    // Ana sat in seat two of both films.
+    expect(ana.scoutingSeats).toEqual({ "film-a": 2, "film-b": 2 });
     expect(ana.matchIds).toHaveLength(1);
   });
 
-  test("a registry id on film merges with the same id faced as seat two", () => {
-    const { opponents } = groupTeamOpponents(
+  // A meeting's opponent is a `program_players` row and a film seat a
+  // `scouted_players` row: no id joins them, so school plus name does.
+  const TECH: TeamOpponentProgram = {
+    ...STATE,
+    id: "prog-tech",
+    schoolName: "Tech Institute",
+    shortCode: "TEC",
+  };
+
+  test("a player faced and scouted is ONE row, joined by school and name", () => {
+    const { opponents, totals } = groupTeamOpponents(
       [
-        match({ opponent_player_id: "reg-zoe", player2_name: "Zoe Q." }),
-        film({ scouted_player1_id: "reg-zoe", player2_name: "Ana Castillo" }),
+        match({
+          id: "met",
+          opponent_player_id: "pp-zoe",
+          player2_name: "Zoe  QUINN",
+          opponent_program: STATE,
+        }),
+        film({
+          id: "film-z",
+          scouted_player1_id: "sp-zoe",
+          player1_program: STATE,
+          player2_name: "Ana Castillo",
+        }),
       ],
       ROSTER,
       SEASON,
     );
-    const zoe = opponents.find((o) => o.key === "id:reg-zoe")!;
-    expect(zoe.scoutingOnly).toBe(false);
-    expect(zoe.played).toBe(1);
+    const zoes = opponents.filter(
+      (o) => o.name.toLowerCase().replace(/\s+/g, " ") === "zoe quinn",
+    );
+    expect(zoes).toHaveLength(1);
+    expect(zoes[0]).toMatchObject({
+      // The meeting's key and id are kept: the record is the meeting's.
+      key: "id:pp-zoe",
+      opponentPlayerId: "pp-zoe",
+      // And the profile link has the film's own id to open.
+      scoutedPlayerId: "sp-zoe",
+      scoutingOnly: false,
+      played: 1,
+      matchIds: ["met"],
+      scoutingMatchIds: ["film-z"],
+      scoutingSeats: { "film-z": 1 },
+    });
+    expect(totals.opponents).toBe(2);
     expect(opponents.find((o) => o.name === "Ana Castillo")!.scoutingOnly).toBe(
       true,
     );
+  });
+
+  test("a typed school joins the directory school of the same name", () => {
+    const { opponents } = groupTeamOpponents(
+      [
+        match({
+          player2_name: "Zoe Quinn",
+          opponent_school: " state  UNIVERSITY",
+        }),
+        film({ scouted_player1_id: "sp-zoe", player1_program: STATE }),
+      ],
+      ROSTER,
+      SEASON,
+    );
+    const zoe = opponents.filter((o) => o.name === "Zoe Quinn");
+    expect(zoe).toHaveLength(1);
+    expect(zoe[0].scoutingOnly).toBe(false);
+    expect(zoe[0].scoutedPlayerId).toBe("sp-zoe");
+  });
+
+  test("two people who share a name at different known schools do NOT merge", () => {
+    const { opponents } = groupTeamOpponents(
+      [
+        match({
+          id: "met",
+          opponent_player_id: "pp-zoe",
+          player2_name: "Zoe Quinn",
+          opponent_program: STATE,
+        }),
+        film({
+          id: "film-z",
+          scouted_player1_id: "sp-zoe",
+          player1_program: TECH,
+        }),
+        // A name-only seat at a third, typed school: a third person.
+        film({
+          id: "film-y",
+          player1_name: "zoe quinn",
+          scouted_player1_id: null,
+          player1_school: "Harbor College",
+          player2_name: "Cara Ellis",
+        }),
+      ],
+      ROSTER,
+      SEASON,
+    );
+    const zoes = opponents.filter((o) => o.name.toLowerCase() === "zoe quinn");
+    expect(
+      zoes.map((o) => [o.key, o.scoutingOnly, o.program?.id ?? o.school]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["id:pp-zoe", false, "prog-state"],
+        ["scouted:sp-zoe", true, "prog-tech"],
+        ["film:zoe quinn", true, "Harbor College"],
+      ]),
+    );
+    expect(zoes).toHaveLength(3);
+    // No two rows share a key, so the table and the drawer can tell them apart.
+    expect(new Set(opponents.map((o) => o.key)).size).toBe(opponents.length);
+    const faced = zoes.find((o) => !o.scoutingOnly)!;
+    expect(faced.scoutingMatchIds).toEqual([]);
+    expect(faced.scoutedPlayerId).toBeNull();
+  });
+
+  test("where one side names no school, the name joins them only when it points at one row", () => {
+    // One candidate: the film names no school, the meeting does.
+    const one = groupTeamOpponents(
+      [
+        match({ player2_name: "Zoe Quinn", opponent_program: STATE }),
+        film({ scouted_player1_id: "sp-zoe" }),
+      ],
+      ROSTER,
+      SEASON,
+    ).opponents.filter((o) => o.name === "Zoe Quinn");
+    expect(one).toHaveLength(1);
+    expect(one[0].scoutedPlayerId).toBe("sp-zoe");
+
+    // And the other way round: the meeting names no school.
+    const other = groupTeamOpponents(
+      [
+        match({ player2_name: "Zoe Quinn" }),
+        film({ scouted_player1_id: "sp-zoe", player1_program: TECH }),
+      ],
+      ROSTER,
+      SEASON,
+    ).opponents.filter((o) => o.name === "Zoe Quinn");
+    expect(other).toHaveLength(1);
+    expect(other[0].scoutingMatchIds).toHaveLength(1);
+
+    // Two candidates and no school on the film: nobody is guessed at.
+    const two = groupTeamOpponents(
+      [
+        match({
+          opponent_player_id: "pp-zoe-state",
+          player2_name: "Zoe Quinn",
+          opponent_program: STATE,
+        }),
+        match({
+          opponent_player_id: "pp-zoe-tech",
+          player2_name: "Zoe Quinn",
+          opponent_program: TECH,
+        }),
+        film({ scouted_player1_id: "sp-zoe" }),
+      ],
+      ROSTER,
+      SEASON,
+    ).opponents.filter((o) => o.name === "Zoe Quinn");
+    expect(two.map((o) => o.scoutingOnly).sort()).toEqual([false, false, true]);
+    expect(
+      two
+        .filter((o) => !o.scoutingOnly)
+        .every((o) => o.scoutedPlayerId === null),
+    ).toBe(true);
+  });
+
+  test("the same scouted id on several films is one person, whatever is typed", () => {
+    const { opponents } = groupTeamOpponents(
+      [
+        film({ id: "f1", date: "2026-09-20", scouted_player1_id: "sp-zoe" }),
+        film({
+          id: "f2",
+          date: "2026-09-25",
+          player1_name: "Bea Dorn",
+          player2_name: "Z. Quinn",
+          scouted_player2_id: "sp-zoe",
+        }),
+      ],
+      ROSTER,
+      SEASON,
+    );
+    const zoe = opponents.find((o) => o.key === "scouted:sp-zoe")!;
+    expect(zoe.scoutingMatchIds).toEqual(["f2", "f1"]);
+    expect(zoe.scoutingSeats).toEqual({ f1: 1, f2: 2 });
+    expect(zoe.name).toBe("Z. Quinn");
   });
 
   test("a name-only seat still appears, keyed by name with no player id", () => {
@@ -483,8 +657,11 @@ test.describe("a scouting match", () => {
       ROSTER,
       SEASON,
     );
-    const zoe = opponents.find((o) => o.key === "name:zoe quinn")!;
+    // `film:`, never `name:` — a faced row's key, which another Zoe Quinn at
+    // another school may hold on the same page.
+    const zoe = opponents.find((o) => o.key === "film:zoe quinn")!;
     expect(zoe.opponentPlayerId).toBeNull();
+    expect(zoe.scoutedPlayerId).toBeNull();
     expect(zoe.name).toBe("zoe QUINN");
     expect(zoe.school).toBe("Harbor College");
     expect(zoe.scoutingOnly).toBe(true);
@@ -506,13 +683,26 @@ test.describe("a scouting match", () => {
     });
   });
 
-  test("a roster player in a scouting seat is never an opponent", () => {
+  test("seat two is read from scouted_player2_id, never from opponent_player_id", () => {
+    // `opponent_player_id` is a played match's column and null on every
+    // scouting row (`matches_scouting_shape`); one that arrives anyway is a
+    // `program_players` id and keys nothing here.
     const { opponents } = groupTeamOpponents(
-      [film({ opponent_player_id: "u-ada", player2_name: "Ada Okafor" })],
+      [
+        film({
+          opponent_player_id: "pp-stale",
+          scouted_player2_id: "sp-ana",
+        }),
+      ],
       ROSTER,
       SEASON,
     );
-    expect(opponents.map((o) => o.name)).toEqual(["Zoe Quinn"]);
+    const ana = opponents.find((o) => o.name === "Ana Castillo")!;
+    expect(ana).toMatchObject({
+      key: "scouted:sp-ana",
+      opponentPlayerId: null,
+      scoutedPlayerId: "sp-ana",
+    });
   });
 
   test("scouting-only rows sort among the rest by last match", () => {

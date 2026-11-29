@@ -127,6 +127,7 @@ import {
   courtEndAnsweredFor,
   courtEndAnsweredForOnLeave,
   resolveScoutingSeats,
+  type ScoutingSeatIds,
   scoutingImportSeatFields,
   scoutingImportSeatsRefusal,
   type CourtEndAnsweredFor,
@@ -4318,33 +4319,37 @@ export function useUploadMatchWizard({
           }
         }
 
-        // Scouting: an identity for each typed player whose school is in the
-        // directory — one `contribute_opponent_player` call per such seat,
-        // seat one into `scouted_player1_id` and seat two into
-        // `opponent_player_id`. Best-effort like the opponent's above: when
-        // that school manages its own roster the function refuses, and the
-        // seat is saved name-only (its name and school, a null id). The
-        // upload never fails for it.
-        let scoutedPlayer1Id: string | null = null;
+        // Scouting: an identity for each named seat — one
+        // `record_scouted_player` call per seat, seat one into
+        // `scouted_player1_id` and seat two into `scouted_player2_id`. The
+        // rows are this team's own (`scouted_players`), so a typed school or
+        // none is recorded too. Best-effort like the opponent's above: a
+        // refusal or a failed call saves that seat name-only (its name and
+        // school, a null id). The upload never fails for it.
+        let scoutedSeats: ScoutingSeatIds = {
+          scoutedPlayer1Id: null,
+          scoutedPlayer2Id: null,
+        };
         if (scouting) {
-          const seats = await resolveScoutingSeats({
+          scoutedSeats = await resolveScoutingSeats({
             form: formData,
             programId: activeWorkspace.id,
-            contribute: async ({ programId, firstName, lastName }) => {
-              const { data: contributed } = await supabase.rpc(
-                "contribute_opponent_player",
+            record: async (player) => {
+              const { data: recorded } = await supabase.rpc(
+                "record_scouted_player",
                 {
                   p_program_id: activeWorkspace.id,
-                  p_opponent_program_id: programId,
-                  p_first_name: firstName,
-                  p_last_name: lastName,
+                  p_first_name: player.firstName,
+                  p_last_name: player.lastName,
+                  p_school_program_id: player.schoolProgramId,
+                  p_school: player.school,
+                  p_hand: player.hand,
+                  p_backhand: player.backhand,
                 },
               );
-              return (contributed as string | null) ?? null;
+              return (recorded as string | null) ?? null;
             },
           });
-          scoutedPlayer1Id = seats.scoutedPlayer1Id;
-          opponentPlayerId = seats.opponentPlayerId;
         }
 
         const metadata: MatchMetadata = {
@@ -4363,7 +4368,7 @@ export function useUploadMatchWizard({
           opponentPlayerId,
           teammateSeatId: teammate?.seatId ?? null,
           lineOpponentProgramId,
-          ...(scouting ? { scouting: { scoutedPlayer1Id } } : {}),
+          ...(scouting ? { scouting: scoutedSeats } : {}),
         };
 
         const stopped = undecided && isStoppedResult(formData.result);

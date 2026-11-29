@@ -373,15 +373,21 @@ const TEAM_STATS = TEAM_ROWS.map((m) =>
 // shape CHECK), each a win dated after every meeting with statistics far from
 // every competitive figure, so a leak would move a record or a measure.
 const TEAM_SCOUTING: Row[] = [
+  // Fay is the team's own `scouted_players` row on both films; seat two is
+  // name-only on the first and a scouted row on the second.
   teamMatch("ts1", "2026-11-03", "Ana Castillo", WON, "Dual Match", {
     scouting: true,
     player1_id: null,
     player1_name: "Fay Film",
+    scouted_player1_id: "sp-fay",
+    scouted_player2_id: null,
   }),
   teamMatch("ts2", "2026-11-04", "Scout-Only Sam", WON, "Tournament", {
     scouting: true,
     player1_id: null,
     player1_name: "Fay Film",
+    scouted_player1_id: "sp-fay",
+    scouted_player2_id: "sp-sam",
   }),
 ];
 
@@ -430,8 +436,37 @@ test.describe("loadTeamOpponents", () => {
     const faced = (data: typeof without) =>
       data.opponents
         .filter((o) => !o.scoutingOnly)
-        .map((o) => ({ ...o, scoutingMatchIds: [] }));
+        .map((o) => ({
+          ...o,
+          scoutingMatchIds: [],
+          scoutingSeats: {},
+          scoutedPlayerId: null,
+        }));
     expect(faced(withScouting)).toEqual(faced(without));
+
+    // Each seat is keyed by the team's own scouted row, with the seat it sat
+    // in on each film; Ana, faced and filmed, keeps her meeting's key.
+    const row = (name: string) =>
+      withScouting.opponents.find((o) => o.name === name)!;
+    expect(row("Fay Film")).toMatchObject({
+      key: "scouted:sp-fay",
+      opponentPlayerId: null,
+      scoutedPlayerId: "sp-fay",
+      scoutingMatchIds: ["ts2", "ts1"],
+      scoutingSeats: { ts1: 1, ts2: 1 },
+    });
+    expect(row("Scout-Only Sam")).toMatchObject({
+      key: "scouted:sp-sam",
+      scoutedPlayerId: "sp-sam",
+      scoutingSeats: { ts2: 2 },
+    });
+    expect(row("Ana Castillo")).toMatchObject({
+      key: "name:ana castillo",
+      scoutedPlayerId: null,
+      scoutingSeats: { ts1: 2 },
+    });
+    expect(fake.selected[0]).toContain("scouted_player1_id");
+    expect(fake.selected[0]).toContain("scouted_player2_id");
     expect(withScouting.totals).toEqual({ ...without.totals, opponents: 4 });
     expect(withScouting.totals.unattributed).toBe(0);
 

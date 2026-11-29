@@ -353,7 +353,7 @@ export async function mapWithConcurrency<T, R>(
  *
  * Exported for the scouting profile (`scouted-player-server.ts`), which
  * brings its own sides: a scouted player's seat comes from
- * `scouted_player1_id` / `opponent_player_id`, not from a roster, and
+ * `scouted_player1_id` / `scouted_player2_id`, not from a roster, and
  * `countedSides()` must never be what decides whether their film is read.
  */
 export async function readAnalyzedMatches(

@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import {
   playerTeamColumns,
   resolveScoutingSeats,
-  type ContributeScoutedPlayer,
+  type RecordScoutedPlayer,
 } from "@/components/dashboard/matches/new-match-wizard/scouting-seats";
 import {
   draftResumeStep,
@@ -247,8 +247,10 @@ test.describe("the scouting row shape", () => {
         opponentTeamProgram: program("prog-y", "Yale"),
       }),
       metadata({
-        opponentPlayerId: "reg-2",
-        scouting: { scoutedPlayer1Id: "reg-1" },
+        // A remembered `program_players` id is a played match's: a scouting
+        // row never writes it (`matches_scouting_shape`).
+        opponentPlayerId: "roster-row",
+        scouting: { scoutedPlayer1Id: "sp-1", scoutedPlayer2Id: "sp-2" },
       }),
     );
     expect(row).toMatchObject({
@@ -257,10 +259,11 @@ test.describe("the scouting row shape", () => {
       player2_id: null,
       player1_name: "Avery Stone",
       player2_name: "Blake Rivers",
-      scouted_player1_id: "reg-1",
+      scouted_player1_id: "sp-1",
+      scouted_player2_id: "sp-2",
       player1_program_id: "prog-x",
       player1_school: null,
-      opponent_player_id: "reg-2",
+      opponent_player_id: null,
       opponent_program_id: "prog-y",
       opponent_school: null,
       program_id: "team-a",
@@ -273,11 +276,14 @@ test.describe("the scouting row shape", () => {
   test("a typed school fills player1_school and leaves the program null", () => {
     const row = rowFor(
       form({ playerTeamSchool: "  Riverside Academy " }),
-      metadata({ scouting: { scoutedPlayer1Id: null } }),
+      metadata({
+        scouting: { scoutedPlayer1Id: null, scoutedPlayer2Id: null },
+      }),
     );
     expect(row).toMatchObject({
       scouting: true,
       scouted_player1_id: null,
+      scouted_player2_id: null,
       player1_program_id: null,
       player1_school: "Riverside Academy",
     });
@@ -295,7 +301,7 @@ test.describe("the scouting row shape", () => {
       form(),
       metadata({
         teammateSeatId: "teammate-seat",
-        scouting: { scoutedPlayer1Id: null },
+        scouting: { scoutedPlayer1Id: null, scoutedPlayer2Id: null },
       }),
       "someone-of-ours",
     );
@@ -307,7 +313,9 @@ test.describe("the scouting row shape", () => {
     const data = form({ playerTeamProgram: program("prog-x", "Xavier") });
     const scouting = rowFor(
       data,
-      metadata({ scouting: { scoutedPlayer1Id: null } }),
+      metadata({
+        scouting: { scoutedPlayer1Id: null, scoutedPlayer2Id: null },
+      }),
     );
     const played = rowFor(data, metadata(), "p1");
     expect(scouting.score).toEqual(played.score);
@@ -327,6 +335,7 @@ test.describe("the scouting row shape", () => {
     for (const key of [
       "scouting",
       "scouted_player1_id",
+      "scouted_player2_id",
       "player1_program_id",
       "player1_school",
     ]) {
@@ -337,112 +346,149 @@ test.describe("the scouting row shape", () => {
   });
 });
 
-// ─── The two contributions ─────────────────────────────────────────────────
+// ─── The two scouted players ───────────────────────────────────────────────
 
-/** A recording `contribute`, answering from a map of last names. */
-function contributor(answers: Record<string, string | null | Error>) {
-  const calls: Parameters<ContributeScoutedPlayer>[0][] = [];
-  const contribute: ContributeScoutedPlayer = async (player) => {
+/** A recording `record`, answering from a map of last names. */
+function recorder(answers: Record<string, string | null | Error>) {
+  const calls: Parameters<RecordScoutedPlayer>[0][] = [];
+  const record: RecordScoutedPlayer = async (player) => {
     calls.push(player);
     const answer = answers[player.lastName] ?? null;
     if (answer instanceof Error) throw answer;
     return answer;
   };
-  return { calls, contribute };
+  return { calls, record };
 }
 
-test.describe("contribute_opponent_player, once per seat with a directory school", () => {
-  test("both seats in the directory: two calls, each under that seat's own program", async () => {
-    const { calls, contribute } = contributor({
-      Stone: "reg-1",
-      Rivers: "reg-2",
-    });
+test.describe("record_scouted_player, once per named seat", () => {
+  test("both seats in the directory: two calls, each with that seat's school and style", async () => {
+    const { calls, record } = recorder({ Stone: "sp-1", Rivers: "sp-2" });
     const seats = await resolveScoutingSeats({
       form: form({
         playerTeamProgram: program("prog-x", "Xavier"),
         opponentTeamProgram: program("prog-y", "Yale"),
+        playerHand: "right",
+        playerBackhand: "two-handed",
+        opponentHand: "left",
       }),
       programId: "team-a",
-      contribute,
+      record,
     });
     expect(calls).toEqual([
-      { programId: "prog-x", firstName: "Avery", lastName: "Stone" },
-      { programId: "prog-y", firstName: "Blake", lastName: "Rivers" },
+      {
+        schoolProgramId: "prog-x",
+        school: null,
+        firstName: "Avery",
+        lastName: "Stone",
+        hand: "right",
+        backhand: "two-handed",
+      },
+      {
+        schoolProgramId: "prog-y",
+        school: null,
+        firstName: "Blake",
+        lastName: "Rivers",
+        hand: "left",
+        backhand: null,
+      },
     ]);
     expect(seats).toEqual({
-      scoutedPlayer1Id: "reg-1",
-      opponentPlayerId: "reg-2",
+      scoutedPlayer1Id: "sp-1",
+      scoutedPlayer2Id: "sp-2",
     });
   });
 
-  test("a seat with a typed school, or none, makes no call and is name-only", async () => {
-    const { calls, contribute } = contributor({ Rivers: "reg-2" });
+  test("a typed school, or none, is recorded too: the row is the team's own", async () => {
+    const { calls, record } = recorder({ Stone: "sp-1", Rivers: "sp-2" });
     const seats = await resolveScoutingSeats({
       form: form({
-        playerTeamSchool: "Riverside Academy",
+        playerTeamSchool: "  Riverside Academy ",
+        // A typed school under a picked program: the program wins, as on
+        // the match row.
         opponentTeamProgram: program("prog-y", "Yale"),
+        opponentTeamSchool: "Yale U",
       }),
       programId: "team-a",
-      contribute,
+      record,
     });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].programId).toBe("prog-y");
+    expect(calls.map((c) => [c.lastName, c.schoolProgramId, c.school])).toEqual(
+      [
+        ["Stone", null, "Riverside Academy"],
+        ["Rivers", "prog-y", null],
+      ],
+    );
     expect(seats).toEqual({
-      scoutedPlayer1Id: null,
-      opponentPlayerId: "reg-2",
+      scoutedPlayer1Id: "sp-1",
+      scoutedPlayer2Id: "sp-2",
     });
 
-    const none = contributor({});
+    const none = recorder({ Stone: "sp-1", Rivers: "sp-2" });
     expect(
       await resolveScoutingSeats({
         form: form(),
         programId: "team-a",
-        contribute: none.contribute,
+        record: none.record,
       }),
-    ).toEqual({ scoutedPlayer1Id: null, opponentPlayerId: null });
-    expect(none.calls).toHaveLength(0);
+    ).toEqual({ scoutedPlayer1Id: "sp-1", scoutedPlayer2Id: "sp-2" });
+    expect(none.calls.map((c) => [c.schoolProgramId, c.school])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
   });
 
   test("a refusal leaves that seat name-only and still resolves the other", async () => {
-    // "that program manages its own roster": the RPC's answer for a claimed
-    // program, as a null result and as a thrown error.
-    for (const refused of [
-      null,
-      new Error("that program manages its own roster"),
-    ]) {
-      const { calls, contribute } = contributor({
-        Stone: refused,
-        Rivers: "reg-2",
-      });
+    // The function's answer as a null result and as a thrown error.
+    for (const refused of [null, new Error("not authorized")]) {
+      const { calls, record } = recorder({ Stone: refused, Rivers: "sp-2" });
       const seats = await resolveScoutingSeats({
         form: form({
           playerTeamProgram: program("prog-x", "Xavier"),
           opponentTeamProgram: program("prog-y", "Yale"),
         }),
         programId: "team-a",
-        contribute,
+        record,
       });
       expect(calls).toHaveLength(2);
       expect(seats).toEqual({
         scoutedPlayer1Id: null,
-        opponentPlayerId: "reg-2",
+        scoutedPlayer2Id: "sp-2",
       });
     }
   });
 
-  test("a single-token name and the recording program itself make no call", async () => {
-    const { calls, contribute } = contributor({ Kim: "reg-1", Rivers: "x" });
+  test("a single-token name is recorded as a last name; our own school and a blank seat make no call", async () => {
+    const { calls, record } = recorder({ Kim: "sp-1", Rivers: "x" });
     const seats = await resolveScoutingSeats({
       form: form({
-        playerName: "Kim",
+        playerName: " Kim ",
         playerTeamProgram: program("prog-x", "Xavier"),
+        // Our own school: a roster row, never a scouted one.
         opponentTeamProgram: program("team-a", "Team A"),
       }),
       programId: "team-a",
-      contribute,
+      record,
     });
-    expect(calls).toHaveLength(0);
-    expect(seats).toEqual({ scoutedPlayer1Id: null, opponentPlayerId: null });
+    expect(calls).toEqual([
+      {
+        schoolProgramId: "prog-x",
+        school: null,
+        firstName: null,
+        lastName: "Kim",
+        hand: null,
+        backhand: null,
+      },
+    ]);
+    expect(seats).toEqual({ scoutedPlayer1Id: "sp-1", scoutedPlayer2Id: null });
+
+    const blank = recorder({});
+    expect(
+      await resolveScoutingSeats({
+        form: form({ playerName: "   ", opponentName: "" }),
+        programId: "team-a",
+        record: blank.record,
+      }),
+    ).toEqual({ scoutedPlayer1Id: null, scoutedPlayer2Id: null });
+    expect(blank.calls).toHaveLength(0);
   });
 
   test("an id the form remembers from the opponent menu is never read", () => {
@@ -451,17 +497,32 @@ test.describe("contribute_opponent_player, once per seat with a directory school
     expect(body).not.toContain("opponentPlayerId:");
     expect(body).not.toContain("form.opponentPlayerId");
   });
+
+  test("the save records scouted players and never contributes one to the shared registry", () => {
+    const hook = source(`${WIZARD}/useUploadMatchWizard.ts`);
+    const save = hook.slice(
+      hook.indexOf("scoutedSeats = await resolveScoutingSeats("),
+      hook.indexOf("const metadata: MatchMetadata = {"),
+    );
+    expect(save).toContain('"record_scouted_player"');
+    expect(save).not.toContain("contribute_opponent_player");
+  });
 });
 
 // ─── The save, through the real hook ───────────────────────────────────────
 
 /** Drive the hook from a fresh team wizard to a saved scouting match. */
 async function saveScouting(
-  contributeOpponentPlayer: NonNullable<
+  recordScoutedPlayer: NonNullable<
     Parameters<typeof uploadWizardHarness>[0]
-  >["contributeOpponentPlayer"],
+  >["recordScoutedPlayer"],
 ) {
-  const h = uploadWizardHarness({ team: true, contributeOpponentPlayer });
+  const h = uploadWizardHarness({
+    team: true,
+    recordScoutedPlayer,
+    // A scouting save must never reach the shared registry.
+    contributeOpponentPlayer: () => ({ data: "never", error: null }),
+  });
   await h.flush();
   h.current.whoPlayed.choose({ kind: "scouting" });
   h.render();
@@ -488,26 +549,34 @@ async function saveScouting(
 }
 
 test.describe("saving a scouting match", () => {
-  test("inserts one scouting row with both registry ids and no line", async () => {
+  test("inserts one scouting row with both scouted ids, no opponent_player_id and no line", async () => {
     const h = await saveScouting((args) => ({
-      data: args.p_opponent_program_id === "prog-x" ? "reg-1" : "reg-2",
+      data: args.p_school_program_id === "prog-x" ? "sp-1" : "sp-2",
       error: null,
     }));
     expect(h.current.error).toBeNull();
-    expect(h.contributions).toEqual([
+    // One call per seat, for this team, with the seat's school and style.
+    expect(h.scoutedRecords).toEqual([
       {
         p_program_id: "team-a",
-        p_opponent_program_id: "prog-x",
         p_first_name: "Avery",
         p_last_name: "Stone",
+        p_school_program_id: "prog-x",
+        p_school: null,
+        p_hand: "right",
+        p_backhand: "two-handed",
       },
       {
         p_program_id: "team-a",
-        p_opponent_program_id: "prog-y",
         p_first_name: "Blake",
         p_last_name: "Rivers",
+        p_school_program_id: "prog-y",
+        p_school: null,
+        p_hand: "left",
+        p_backhand: "one-handed",
       },
     ]);
+    expect(h.contributions).toHaveLength(0);
     expect(h.writes).toHaveLength(1);
     expect(h.queryCalls.some((c) => c.method === "insert")).toBe(true);
     expect(h.queryCalls.some((c) => c.method === "update")).toBe(false);
@@ -518,10 +587,11 @@ test.describe("saving a scouting match", () => {
       event_entry_id: null,
       player1_name: "Avery Stone",
       player2_name: "Blake Rivers",
-      scouted_player1_id: "reg-1",
+      scouted_player1_id: "sp-1",
+      scouted_player2_id: "sp-2",
       player1_program_id: "prog-x",
       player1_school: null,
-      opponent_player_id: "reg-2",
+      opponent_player_id: null,
       opponent_program_id: "prog-y",
       program_id: "team-a",
       // The uploader is `created_by` and nothing else.
@@ -531,17 +601,14 @@ test.describe("saving a scouting match", () => {
     expect(h.winnerCalls[0]?.[3]).toBeNull();
   });
 
-  test("a refused contribution still saves, with that seat name-only", async () => {
+  test("a refused record still saves, with that seat name-only", async () => {
     const h = await saveScouting((args) =>
-      args.p_opponent_program_id === "prog-x"
-        ? {
-            data: null,
-            error: { message: "that program manages its own roster" },
-          }
-        : { data: "reg-2", error: null },
+      args.p_school_program_id === "prog-x"
+        ? { data: null, error: { message: "not authorized" } }
+        : { data: "sp-2", error: null },
     );
     expect(h.current.error).toBeNull();
-    expect(h.contributions).toHaveLength(2);
+    expect(h.scoutedRecords).toHaveLength(2);
     expect(h.writes).toHaveLength(1);
     expect(h.writes[0]).toMatchObject({
       scouting: true,
@@ -549,20 +616,22 @@ test.describe("saving a scouting match", () => {
       // The name and the school stay; only the identity is missing.
       scouted_player1_id: null,
       player1_program_id: "prog-x",
-      opponent_player_id: "reg-2",
+      scouted_player2_id: "sp-2",
+      opponent_player_id: null,
     });
   });
 
   test("both refused: the match is still the record", async () => {
     const h = await saveScouting(() => ({
       data: null,
-      error: { message: "that program manages its own roster" },
+      error: { message: "not authorized" },
     }));
     expect(h.current.error).toBeNull();
     expect(h.writes).toHaveLength(1);
     expect(h.writes[0]).toMatchObject({
       scouting: true,
       scouted_player1_id: null,
+      scouted_player2_id: null,
       opponent_player_id: null,
     });
   });
@@ -571,6 +640,7 @@ test.describe("saving a scouting match", () => {
     const h = uploadWizardHarness({
       team: true,
       contributeOpponentPlayer: () => ({ data: "never", error: null }),
+      recordScoutedPlayer: () => ({ data: "never", error: null }),
     });
     await h.flush();
     h.current.whoPlayed.choose({
@@ -596,9 +666,11 @@ test.describe("saving a scouting match", () => {
     expect(h.writes).toHaveLength(1);
     expect(h.winnerCalls[0]?.[3]).toBe("athlete");
     expect(h.contributions).toHaveLength(0);
+    expect(h.scoutedRecords).toHaveLength(0);
     for (const key of [
       "scouting",
       "scouted_player1_id",
+      "scouted_player2_id",
       "player1_program_id",
       "player1_school",
     ]) {

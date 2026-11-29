@@ -248,8 +248,9 @@ interface DbTeamOpponentMatch extends DbOpponentMatch {
   opponent_school: string | null;
   opponent_unattached: boolean | null;
   opponent_program?: OpponentProgramEmbed | OpponentProgramEmbed[] | null;
-  /** Seat one on a scouting match — null on every other row (`matches_scouting_shape`). */
+  /** The two seats' `scouted_players` rows on a scouting match — null on every other row (`matches_scouting_shape`). */
   scouted_player1_id: string | null;
+  scouted_player2_id: string | null;
   player1_school: string | null;
   player_hand: string | null;
   player_backhand: string | null;
@@ -260,11 +261,12 @@ const PROGRAM_EMBED_COLUMNS =
   "id, school_name, school_abbrev, crest_path, conference, division, team";
 
 // The personal columns, plus the opponent's team and, for a scouting match,
-// seat one's registry row, school and style. Each embed names its FK:
+// both seats' `scouted_players` ids and seat one's school and style. Each
+// embed names its FK:
 // `matches` points at `programs` three times (`program_id`,
 // `opponent_program_id`, `player1_program_id`), and PostgREST refuses an
 // ambiguous one.
-const TEAM_MATCH_COLUMNS = `${PERSONAL_MATCH_COLUMNS}, opponent_program_id, opponent_school, opponent_unattached, scouted_player1_id, player1_school, player_hand, player_backhand, opponent_program:programs!matches_opponent_program_id_fkey(${PROGRAM_EMBED_COLUMNS}), player1_program:programs!matches_player1_program_id_fkey(${PROGRAM_EMBED_COLUMNS})`;
+const TEAM_MATCH_COLUMNS = `${PERSONAL_MATCH_COLUMNS}, opponent_program_id, opponent_school, opponent_unattached, scouted_player1_id, scouted_player2_id, player1_school, player_hand, player_backhand, opponent_program:programs!matches_opponent_program_id_fkey(${PROGRAM_EMBED_COLUMNS}), player1_program:programs!matches_player1_program_id_fkey(${PROGRAM_EMBED_COLUMNS})`;
 
 /**
  * The rows the team page reads: every match that counts (`competitiveOnly`)
@@ -416,6 +418,7 @@ export async function loadTeamOpponents(
       ...(scouting
         ? {
             scouted_player1_id: match.scouted_player1_id,
+            scouted_player2_id: match.scouted_player2_id,
             player1_program: toProgram(match.player1_program),
             player1_school: match.player1_school,
             player1_hand: match.player_hand,

@@ -726,6 +726,7 @@ export function TeamOpponentDrawer({
           <ScoutingFilmSection
             opponentKey={opponent.key}
             matchIds={opponent.scoutingMatchIds}
+            seats={opponent.scoutingSeats}
           />
         )}
       </div>

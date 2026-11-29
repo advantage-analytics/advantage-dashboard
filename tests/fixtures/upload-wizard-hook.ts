@@ -136,6 +136,16 @@ export function uploadWizardHarness(
       data: string | null;
       error: { message: string } | null;
     };
+    /**
+     * What `record_scouted_player` answers, given the call's arguments: the
+     * team's `scouted_players` row id as `data`, or an `error` for a
+     * refusal. Unset, the RPC stays unstubbed and throws. Every call is
+     * recorded in `scoutedRecords`.
+     */
+    recordScoutedPlayer?: (args: Record<string, unknown>) => {
+      data: string | null;
+      error: { message: string } | null;
+    };
   } = {},
 ) {
   const slots: any[] = [];
@@ -175,6 +185,8 @@ export function uploadWizardHarness(
   const draftSaves: { id: string }[] = [];
   /** Every `contribute_opponent_player` call's arguments, in order. */
   const contributions: Record<string, unknown>[] = [];
+  /** Every `record_scouted_player` call's arguments, in order. */
+  const scoutedRecords: Record<string, unknown>[] = [];
   const draftDeletes: string[] = [];
   /** Every matchId the hook asked `deleteMatchDraftsForMatch` to sweep. */
   const draftDeletesForMatch: string[] = [];
@@ -331,6 +343,10 @@ export function uploadWizardHarness(
       ) {
         contributions.push(args ?? {});
         return options.contributeOpponentPlayer(args ?? {});
+      }
+      if (fn === "record_scouted_player" && options.recordScoutedPlayer) {
+        scoutedRecords.push(args ?? {});
+        return options.recordScoutedPlayer(args ?? {});
       }
       if (fn !== "program_roster_full")
         throw new Error(`upload-wizard-hook: unstubbed rpc "${fn}"`);
@@ -625,6 +641,7 @@ export function uploadWizardHarness(
     winnerCalls,
     draftSaves,
     contributions,
+    scoutedRecords,
     draftDeletes,
     draftDeletesForMatch,
     checks,

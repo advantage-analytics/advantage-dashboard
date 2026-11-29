@@ -19,10 +19,10 @@ import { countedSides } from "@/lib/data/player-profile-server";
  *
  * What it pins:
  *   - the SEAT: a scouted player is seat one through `scouted_player1_id`
- *     and seat two through `opponent_player_id`, and the season is folded
+ *     and seat two through `scouted_player2_id`, and the season is folded
  *     from that seat's statistics row and side of the points;
- *   - the BOUNDARY: the registry row is read through `scouted_player()` and
- *     no table, and no row is null, which the page turns into `notFound()`.
+ *   - the BOUNDARY: the team's `scouted_players` row is read through
+ *     `scouted_player()` and no table, and no row is null, which the page turns into `notFound()`.
  *
  * Sterling is the scouted player. The film:
  *
@@ -133,6 +133,17 @@ function fakeClient(
       }
       return Promise.resolve({ data: answer ?? null, error: null });
     },
+    // The public crest bucket: the URL is a function of the key.
+    storage: {
+      from(bucket: string) {
+        return {
+          getPublicUrl(key: string) {
+            log.push(`storage:${bucket}/${key}`);
+            return { data: { publicUrl: `https://cdn.test/${bucket}/${key}` } };
+          },
+        };
+      },
+    },
   } as unknown as SupabaseClient;
   return { client, log };
 }
@@ -151,8 +162,13 @@ const REGISTRY_ROW = {
   hand: "right",
   backhand: "two-handed",
   lineup_spot: 1,
-  updated_at: "2026-11-21T15:00:00Z",
-  program_id: "prog-osu",
+  // The lineup's own date, and the row's: a hand recorded later moved
+  // `updated_at` and not the lineup.
+  lineup_as_of: "2026-11-21T15:00:00Z",
+  updated_at: "2026-11-27T09:00:00Z",
+  // The scouting team that owns the row, then the player's school.
+  program_id: PROGRAM,
+  school_program_id: "prog-osu",
   school_name: "Ohio State University",
   school_abbrev: "OSU",
   conference: "Big Ten",
@@ -186,6 +202,7 @@ function matchRow(overrides: Partial<DbScoutedMatchRow> & { id: string }): Row {
     opponent_hand: null,
     scouting: true,
     scouted_player1_id: null,
+    scouted_player2_id: null,
     ...overrides,
   };
 }
@@ -194,14 +211,14 @@ const MATCHES = [
   matchRow({
     id: "s-1",
     scouted_player1_id: STERLING,
-    opponent_player_id: OKORO,
+    scouted_player2_id: OKORO,
   }),
   matchRow({
     id: "s-2",
     player1_name: "Mate Varga",
     player2_name: "Jake Sterling",
     scouted_player1_id: VARGA,
-    opponent_player_id: STERLING,
+    scouted_player2_id: STERLING,
     date: "2026-11-21T00:00:00+00:00",
   }),
   matchRow({
@@ -209,7 +226,7 @@ const MATCHES = [
     player1_name: "Tobe Okoro",
     player2_name: "Mate Varga",
     scouted_player1_id: OKORO,
-    opponent_player_id: VARGA,
+    scouted_player2_id: VARGA,
   }),
   // Our own player against Sterling: names him, but is not scouting film.
   matchRow({
@@ -308,19 +325,24 @@ const TABLES = {
 
 /* ── The seat ────────────────────────────────────────────────────────────── */
 
-test("the seat is the registry id's column, and only on a scouting match", () => {
+test("the seat is the scouted id's column, and only on a scouting match", () => {
   const row = (over: Partial<DbScoutedMatchRow>) => ({
     scouting: true,
     scouted_player1_id: null,
+    scouted_player2_id: null,
     opponent_player_id: null,
     ...over,
   });
   expect(scoutedSeat(row({ scouted_player1_id: STERLING }), STERLING)).toBe(
     true,
   );
-  expect(scoutedSeat(row({ opponent_player_id: STERLING }), STERLING)).toBe(
+  expect(scoutedSeat(row({ scouted_player2_id: STERLING }), STERLING)).toBe(
     false,
   );
+  // `opponent_player_id` is a played match's column: it seats nobody on film.
+  expect(
+    scoutedSeat(row({ opponent_player_id: STERLING }), STERLING),
+  ).toBeNull();
   expect(scoutedSeat(row({ scouted_player1_id: OKORO }), STERLING)).toBeNull();
   // An ordinary match that names the player as its opponent seats nobody here.
   expect(
@@ -340,7 +362,7 @@ test("the matches read keeps this player's scouting film and sides each row", as
     ["s-2", false],
   ]);
   expect(log.find((entry) => entry.startsWith("matches.or("))).toBe(
-    `matches.or(scouted_player1_id.eq.${STERLING},opponent_player_id.eq.${STERLING})`,
+    `matches.or(scouted_player1_id.eq.${STERLING},scouted_player2_id.eq.${STERLING})`,
   );
   // Okoro in s-1, Varga in s-2.
   expect(scoutedOpponentCount(sides)).toBe(2);
@@ -411,6 +433,8 @@ test("the player is read through scouted_player() and no table", async () => {
   const player = await readScoutedPlayer(client, STERLING);
 
   expect(log).toEqual([`rpc:scouted_player({"p_player_id":"${STERLING}"})`]);
+  // The row is the team's own; the school is not what owns it.
+  expect(player?.playerId).toBe(STERLING);
   expect(player).toEqual({
     playerId: STERLING,
     name: "Jake Sterling",
@@ -418,17 +442,62 @@ test("the player is read through scouted_player() and no table", async () => {
     hand: "right",
     backhand: "two-handed",
     lineupSpot: 1,
+    // `lineup_as_of`, the date the Lineup last changed — not `updated_at`.
     lineupAsOf: "2026-11-21T15:00:00Z",
     schoolName: "Ohio State University",
     schoolAbbrev: "OSU",
     conference: "Big Ten",
+    crestUrl: null,
     canSetLineup: true,
   });
 });
 
+test("the school's crest is a public URL from the program-crests bucket", async () => {
+  const { client, log } = fakeClient(TABLES, {
+    scouted_player: [{ ...REGISTRY_ROW, crest_path: "crests/osu.png" }],
+  });
+  const player = await readScoutedPlayer(client, STERLING);
+  expect(player?.crestUrl).toBe(
+    "https://cdn.test/program-crests/crests/osu.png",
+  );
+  expect(log).toContain("storage:program-crests/crests/osu.png");
+
+  // No crest, no URL and no call: a typed school, or a custom organisation
+  // whose fields the function withheld.
+  const none = fakeClient(TABLES, { scouted_player: [REGISTRY_ROW] });
+  expect((await readScoutedPlayer(none.client, STERLING))?.crestUrl).toBeNull();
+  expect(none.log.some((entry) => entry.startsWith("storage:"))).toBe(false);
+});
+
+test("a lineup that was never set has no date, and a single-token name reads whole", async () => {
+  const { client } = fakeClient(TABLES, {
+    scouted_player: [
+      {
+        ...REGISTRY_ROW,
+        first_name: null,
+        last_name: "Kim",
+        lineup_spot: null,
+        lineup_as_of: null,
+        school_program_id: null,
+        school_name: "Somewhere State",
+        school_abbrev: null,
+        conference: null,
+      },
+    ],
+  });
+  expect(await readScoutedPlayer(client, STERLING)).toMatchObject({
+    name: "Kim",
+    firstName: "Kim",
+    lineupSpot: null,
+    lineupAsOf: null,
+    schoolName: "Somewhere State",
+    schoolAbbrev: null,
+  });
+});
+
 test("no row from scouted_player() is null: what a player on the same program gets", async () => {
-  // The function returns no row to a caller who cannot read a scouting match
-  // seating the player; the loader has nothing else to fall back on.
+  // The function returns no row to anyone but owner, coach and staff of the
+  // team that scouted the player; the loader has nothing else to fall back on.
   const { client, log } = fakeClient(TABLES, { scouted_player: [] });
   expect(await readScoutedPlayer(client, STERLING)).toBeNull();
   expect(log.filter((entry) => entry.startsWith("from:"))).toEqual([]);
@@ -482,8 +551,11 @@ test("neither the page nor the loader reaches for the service role", () => {
   for (const source of [PAGE, LOADER]) {
     expect(source).not.toMatch(/supabase\/admin|lazyAdminClient|service_role/);
   }
-  // The registry table is never read directly.
+  // Neither the shared registry nor the team's own table is read directly:
+  // the function is what adds the school and applies the custom-organisation
+  // rule.
   expect(LOADER).not.toMatch(/from\("program_players"\)/);
+  expect(LOADER).not.toMatch(/from\("scouted_players"\)/);
 });
 
 test("MAP.md lists the route", () => {

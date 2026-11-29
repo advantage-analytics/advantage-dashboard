@@ -40,10 +40,20 @@ import { isScoutingMatch } from "@/lib/matches/match-type";
  * split off before attribution and never reaches `groupPersonalOpponents`:
  * it adds nothing to a Record, a head-to-head, form, measures, the totals'
  * matches or the "no roster player" count. What it does add is people — both
- * of its seats, keyed by the same rule as a meeting's opponent (registry id,
- * else normalised name), so a player the roster has also met is the one row
- * they already had, with the film's id beside it, and a player seen only on
- * film is a row of their own with `scoutingOnly` set and an empty record.
+ * of its seats. A seat is one person by its `scouted_players` id (the team's
+ * own row for them, `20261129090000_scouted_players.sql`), else by its
+ * normalised name. A player the roster has also met is the one row they
+ * already had, with the film's id beside it, and a player seen only on film
+ * is a row of their own with `scoutingOnly` set and an empty record.
+ *
+ * ── Faced and scouted: one row ──────────────────────────────────────────────
+ * The two ids are different tables' — a meeting's `opponent_player_id` is a
+ * `program_players` row, a film seat's a `scouted_players` row — so no id
+ * joins them. `facedRowFor()` does, within this team, by school plus
+ * normalised name: the same name at the same school is the same person, the
+ * same name at two different KNOWN schools is two people, and where one side
+ * names no school the name alone joins them only when it points at exactly
+ * one row. A guess between two candidates is never made.
  *
  * Not to be confused with `opponents-server.ts` — the program directory and
  * pooled public-record loaders, live elsewhere and keyed by program.
@@ -104,10 +114,12 @@ export interface TeamOpponentMatchInput extends Omit<
    */
   scouting?: boolean | null;
   /**
-   * Seat one's registry row (`matches.scouted_player1_id`) on a scouting
-   * match; null for a name-only seat. Seat two's is `opponent_player_id`.
+   * Seat one's `scouted_players` row (`matches.scouted_player1_id`) on a
+   * scouting match; null for a name-only seat.
    */
   scouted_player1_id?: string | null;
+  /** Seat two's (`matches.scouted_player2_id`), likewise. */
+  scouted_player2_id?: string | null;
   /** Seat one's directory program on a scouting match (`player1_program_id`). */
   player1_program?: TeamOpponentProgram | null;
   /** Seat one's school as typed on a scouting match (`player1_school`). */
@@ -186,6 +198,19 @@ export interface TeamOpponent extends Omit<PersonalOpponent, "recent"> {
   scoutingOnly: boolean;
   /** Every scouting match that seats them, newest first; in no figure above. */
   scoutingMatchIds: string[];
+  /**
+   * Which seat of each of those films is this opponent, keyed by match id:
+   * 1 for `player1_name`'s side, 2 for `player2_name`'s. What the drawer's
+   * "Scouting film" group turns each score by.
+   */
+  scoutingSeats: Record<string, 1 | 2>;
+  /**
+   * The team's own `scouted_players` row for them — the id the scouting
+   * profile (`/dashboard/opponents/[playerId]`) opens on. Null when no film
+   * seat of theirs carries one. Never `opponentPlayerId`, which is a
+   * `program_players` id and null on a scouting-only row.
+   */
+  scoutedPlayerId: string | null;
 }
 
 /** The page's headline counts, over exactly the rows the table lists. */
@@ -231,7 +256,10 @@ interface Attributed {
 interface ScoutedSeat {
   matchId: string;
   date: string | null;
+  /** 1 for seat one (`player1_name`), 2 for seat two (`player2_name`). */
+  seat: 1 | 2;
   key: string;
+  /** The seat's `scouted_players` id; null for a name-only seat. */
   playerId: string | null;
   /** As typed, whitespace collapsed; "" when the seat carries no name. */
   name: string;
@@ -248,14 +276,18 @@ function tidy(raw: string | null | undefined): string {
 }
 
 /**
- * Both seats of a scouting match, each keyed by `personalOpponentKey`'s rule
- * (registry id, else normalised name). A seat naming nobody is left out, as a
- * meeting naming nobody is. Seat one's columns are the scouting-only ones;
- * seat two's are the opponent columns every match has.
+ * Both seats of a scouting match, each keyed by its `scouted_players` id
+ * (`scouted:<id>`), else its normalised name (`film:<name>` — never
+ * `name:<name>`, a faced row's key, which a same-named player at another
+ * school may already hold on this page). A seat naming
+ * nobody is left out, as a meeting naming nobody is. Seat one's columns are
+ * the scouting-only ones; seat two's school and style are the opponent
+ * columns every match has.
  */
 function scoutedSeats(source: TeamOpponentMatchInput): ScoutedSeat[] {
   const seats = [
     {
+      seat: 1 as const,
       playerId: source.scouted_player1_id ?? null,
       name: source.player1_name,
       hand: source.player1_hand ?? null,
@@ -265,7 +297,8 @@ function scoutedSeats(source: TeamOpponentMatchInput): ScoutedSeat[] {
       unattached: false,
     },
     {
-      playerId: source.opponent_player_id,
+      seat: 2 as const,
+      playerId: source.scouted_player2_id ?? null,
       name: source.player2_name,
       hand: source.opponent_hand,
       backhand: source.opponent_backhand,
@@ -277,15 +310,16 @@ function scoutedSeats(source: TeamOpponentMatchInput): ScoutedSeat[] {
   return seats.flatMap((seat): ScoutedSeat[] => {
     const normalized = normalizedPersonName(seat.name);
     const key = seat.playerId
-      ? `id:${seat.playerId}`
+      ? `scouted:${seat.playerId}`
       : normalized
-        ? `name:${normalized}`
+        ? `film:${normalized}`
         : null;
     if (key === null) return [];
     return [
       {
         matchId: source.id,
         date: source.date,
+        seat: seat.seat,
         key,
         playerId: seat.playerId,
         name: tidy(seat.name),
@@ -301,6 +335,88 @@ function scoutedSeats(source: TeamOpponentMatchInput): ScoutedSeat[] {
 
 const MEASURE_LABELS = new Map(PLAYER_MEASURES.map((m) => [m.key, m.label]));
 
+/** Where somebody plays, as far as anybody said: a program, a typed school, or neither. */
+interface SchoolSaid {
+  program: TeamOpponentProgram | null;
+  school: string | null;
+}
+
+/** Newest seat first; the program on the newest that has one, else the typed school. */
+function schoolOfSeats(sorted: readonly ScoutedSeat[]): SchoolSaid {
+  const program = sorted.find((s) => s.program)?.program ?? null;
+  return {
+    program,
+    school: program
+      ? null
+      : (sorted.map((s) => s.school).find((typed) => typed) ?? null),
+  };
+}
+
+/** True when nobody said where they play. */
+function schoolUnknown(said: SchoolSaid): boolean {
+  return !said.program && !said.school;
+}
+
+/**
+ * The same school: the same directory program, or the same name once case
+ * and spacing are out. A typed school is compared with a program by the
+ * program's own name, so "Rival College" typed on one match and picked from
+ * the directory on another is one school.
+ */
+function sameSchool(a: SchoolSaid, b: SchoolSaid): boolean {
+  if (a.program && b.program) return a.program.id === b.program.id;
+  const nameOf = (said: SchoolSaid) =>
+    normalizedPersonName(said.program?.schoolName ?? said.school);
+  const one = nameOf(a);
+  return one !== "" && one === nameOf(b);
+}
+
+/**
+ * The faced row a group of film seats belongs on, or null for "a row of
+ * their own" — see "Faced and scouted: one row" above.
+ *
+ * Only rows with the same normalised name are candidates. Among them:
+ * - one whose school is the film's school is the person, whatever else is
+ *   listed;
+ * - failing that, a row is possible only where one side names no school,
+ *   and it is taken only when it is the single such row. Two different known
+ *   schools are two people and never join.
+ */
+function facedRowFor(
+  name: string,
+  said: SchoolSaid,
+  faced: readonly TeamOpponent[],
+): TeamOpponent | null {
+  const normalized = normalizedPersonName(name);
+  if (!normalized) return null;
+  const sameName = faced.filter(
+    (opponent) => normalizedPersonName(opponent.name) === normalized,
+  );
+  const exact = sameName.find((opponent) => sameSchool(said, opponent));
+  if (exact) return exact;
+  const possible = sameName.filter(
+    (opponent) => schoolUnknown(said) || schoolUnknown(opponent),
+  );
+  return possible.length === 1 ? possible[0] : null;
+}
+
+/** What a set of film seats adds to a row: the films, the seat in each, and the profile id. */
+function filmOf(
+  unsorted: readonly ScoutedSeat[],
+): Pick<
+  TeamOpponent,
+  "scoutingMatchIds" | "scoutingSeats" | "scoutedPlayerId"
+> {
+  const seats = [...unsorted].sort((a, b) => byDateDescending(a.date, b.date));
+  const scoutingSeats: Record<string, 1 | 2> = {};
+  for (const seat of seats) scoutingSeats[seat.matchId] ??= seat.seat;
+  return {
+    scoutingMatchIds: Object.keys(scoutingSeats),
+    scoutingSeats,
+    scoutedPlayerId: seats.find((s) => s.playerId)?.playerId ?? null,
+  };
+}
+
 /**
  * The row for somebody seen only on film: their name, style and school from
  * the newest seat that says each, and an empty record — nothing here was
@@ -312,13 +428,12 @@ function scoutingOnlyOpponent(
 ): TeamOpponent {
   const seats = [...unsorted].sort((a, b) => byDateDescending(a.date, b.date));
   const latest = seats[0];
-  const program = seats.find((s) => s.program)?.program ?? null;
-  const school = program
-    ? null
-    : (seats.map((s) => s.school).find((typed) => typed) ?? null);
+  const { program, school } = schoolOfSeats(seats);
   return {
     key,
-    opponentPlayerId: seats.find((s) => s.playerId)?.playerId ?? null,
+    // A `program_players` id, which film never carries: the profile id is
+    // `scoutedPlayerId`, from `filmOf` below.
+    opponentPlayerId: null,
     name:
       seats.map((s) => s.name).find((n) => n !== "") ?? UNKNOWN_OPPONENT_NAME,
     hand: seats.find((s) => s.hand)?.hand ?? null,
@@ -346,7 +461,7 @@ function scoutingOnlyOpponent(
     editableMatchIds: [],
     facedBy: [],
     scoutingOnly: true,
-    scoutingMatchIds: [...new Set(seats.map((s) => s.matchId))],
+    ...filmOf(seats),
   };
 }
 
@@ -398,13 +513,11 @@ export function groupTeamOpponents(
   let unattributed = 0;
   for (const source of inputs) {
     // Film, not a meeting: its seats are people to list, never a record, and
-    // it has no roster seat to be "unattributed" from. A seat that is
-    // somebody on this roster is still never an opponent.
+    // it has no roster seat to be "unattributed" from. A seat's id is a
+    // `scouted_players` row, never a roster one, so there is no teammate to
+    // rule out here: the wizard saves a seat at our own school name-only.
     if (isScoutingMatch(source)) {
-      for (const seat of scoutedSeats(source)) {
-        if (seat.playerId && canonical.has(seat.playerId)) continue;
-        scouted.push(seat);
-      }
+      scouted.push(...scoutedSeats(source));
       continue;
     }
     if (
@@ -503,13 +616,6 @@ export function groupTeamOpponents(
     if (group) group.push(seat);
     else scoutedByKey.set(seat.key, [seat]);
   }
-  const scoutingIdsOf = (key: string): string[] => [
-    ...new Set(
-      [...(scoutedByKey.get(key) ?? [])]
-        .sort((a, b) => byDateDescending(a.date, b.date))
-        .map((s) => s.matchId),
-    ),
-  ];
 
   // The whole set through it gives the team rows, already sorted by last
   // match.
@@ -544,16 +650,32 @@ export function groupTeamOpponents(
         (a, b) => b.played - a.played || a.name.localeCompare(b.name),
       ),
       scoutingOnly: false,
-      scoutingMatchIds: scoutingIdsOf(opponent.key),
+      ...filmOf([]),
     };
   });
 
-  // Somebody seen only on film joins the list as a row of their own, and the
-  // whole list keeps `groupPersonalOpponents`' order: last match, then name.
-  const facedKeys = new Set(faced.map((opponent) => opponent.key));
-  const scoutingOnly = [...scoutedByKey]
-    .filter(([key]) => !facedKeys.has(key))
-    .map(([key, seats]) => scoutingOnlyOpponent(key, seats));
+  // Each person on film goes onto the faced row that is them (`facedRowFor`:
+  // school plus name, within this team) or, failing one, becomes a row of
+  // their own. The whole list keeps `groupPersonalOpponents`' order: last
+  // match, then name.
+  const filmByFacedKey = new Map<string, ScoutedSeat[]>();
+  const scoutingOnly: TeamOpponent[] = [];
+  for (const [key, seats] of scoutedByKey) {
+    const sorted = [...seats].sort((a, b) => byDateDescending(a.date, b.date));
+    const name = sorted.map((s) => s.name).find((n) => n !== "") ?? "";
+    const row = facedRowFor(name, schoolOfSeats(sorted), faced);
+    if (!row) {
+      scoutingOnly.push(scoutingOnlyOpponent(key, seats));
+      continue;
+    }
+    const film = filmByFacedKey.get(row.key);
+    if (film) film.push(...seats);
+    else filmByFacedKey.set(row.key, [...seats]);
+  }
+  for (const row of faced) {
+    const film = filmByFacedKey.get(row.key);
+    if (film) Object.assign(row, filmOf(film));
+  }
   const opponents =
     scoutingOnly.length === 0
       ? faced

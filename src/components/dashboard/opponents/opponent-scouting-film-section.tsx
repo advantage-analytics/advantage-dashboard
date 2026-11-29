@@ -43,12 +43,15 @@ const ROW_CLS =
 export function ScoutingFilmSection({
   opponentKey,
   matchIds,
+  seats,
 }: {
   opponentKey: string;
   /** `TeamOpponent.scoutingMatchIds`, newest first. */
   matchIds: readonly string[];
+  /** `TeamOpponent.scoutingSeats`: the opponent's seat in each film. */
+  seats: Readonly<Record<string, 1 | 2>>;
 }) {
-  const state = useScoutingFilm(opponentKey, matchIds);
+  const state = useScoutingFilm(opponentKey, matchIds, seats);
   return <ScoutingFilmList state={state} expected={matchIds.length} />;
 }
 

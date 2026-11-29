@@ -8,20 +8,27 @@
  * name plus, optionally, a school:
  *
  *   seat one  `player1_name` · `scouted_player1_id` · `player1_program_id` / `player1_school`
- *   seat two  `player2_name` · `opponent_player_id` · `opponent_program_id` / `opponent_school`
+ *   seat two  `player2_name` · `scouted_player2_id` · `opponent_program_id` / `opponent_school`
  *
  * Seat two's school is the existing "their team" field
  * (`opponentTeamColumns`, `opponent-team.ts`); seat one's is its mirror here.
+ * Both ids are rows of `scouted_players`, which the scouting team owns
+ * (`20261129090000_scouted_players.sql`); `opponent_player_id` is a played
+ * match's column and stays null on a scouting row.
  *
- * No JSX, no client and no Supabase: the registry write is handed in
- * (`ContributeScoutedPlayer`), so `tests/upload-scouting-subject.spec.ts`
+ * No JSX, no client and no Supabase: the write is handed in
+ * (`RecordScoutedPlayer`), so `tests/upload-scouting-subject.spec.ts`
  * drives every branch without a database.
  */
 
 import { normalizedPersonName } from "@/lib/data/person-name";
 
 import type { ScoutingSeatNames } from "./court-end-question";
-import { EMPTY_OPPONENT_TEAM, type OpponentTeamFields } from "./opponent-team";
+import {
+  EMPTY_OPPONENT_TEAM,
+  opponentTeamColumns,
+  type OpponentTeamFields,
+} from "./opponent-team";
 import type { FormData } from "./types";
 
 /** The form keys seat one's school lives in. */
@@ -178,60 +185,77 @@ export function scoutingImportSeatsRefusal(
 }
 
 /**
- * The registry write, as the save hands it in: `contribute_opponent_player`
- * for one name under one directory program, answering the row's id — or null
+ * The write, as the save hands it in: `record_scouted_player` for one name
+ * at one school, answering the team's own `scouted_players` row id — or null
  * when the function refused or the call failed. It must not throw for a
  * refusal; `resolveScoutingSeats()` survives one that does anyway.
  */
-export type ContributeScoutedPlayer = (player: {
-  /** The seat's own school — the roster the row is recorded under. */
-  programId: string;
-  firstName: string;
+export type RecordScoutedPlayer = (player: {
+  /** The seat's school when the directory holds it; either/or with `school`. */
+  schoolProgramId: string | null;
+  /** The seat's school as typed, when the directory does not hold it. */
+  school: string | null;
+  /** Everything before the last word; null for a single-token name. */
+  firstName: string | null;
   lastName: string;
+  hand: "right" | "left" | null;
+  backhand: "one-handed" | "two-handed" | null;
 }) => Promise<string | null>;
 
-/** The registry ids a scouting row carries. Null is a name-only seat. */
+/** The `scouted_players` ids a scouting row carries. Null is a name-only seat. */
 export interface ScoutingSeatIds {
   /** Seat one → `matches.scouted_player1_id`. */
   scoutedPlayer1Id: string | null;
-  /** Seat two → `matches.opponent_player_id`. */
-  opponentPlayerId: string | null;
+  /** Seat two → `matches.scouted_player2_id`. */
+  scoutedPlayer2Id: string | null;
+}
+
+/** One seat as the form holds it, with its school already as it will save. */
+interface ScoutingSeat {
+  name: string;
+  schoolProgramId: string | null;
+  school: string | null;
+  hand: "right" | "left" | undefined;
+  backhand: "one-handed" | "two-handed" | undefined;
 }
 
 /**
- * One seat's identity: a single registry call when the seat has a directory
- * school, none when it does not.
+ * One seat's identity: a single `record_scouted_player` call for a seat that
+ * names somebody.
+ *
+ * The row is the scouting team's own, so the seat needs no directory school:
+ * a typed school, or none, is recorded too, and so is a single-token name
+ * ("Kim" is the last name, with no first). The function converges within the
+ * team on school plus name, so the same player on a second film is the same
+ * row. It no longer matters whether the player's school runs its own roster:
+ * nothing is written there.
  *
  * Name-only (null), with no call made, when:
- * - the seat has no directory program — a typed school is not a roster;
- * - the name is a single token. `contribute_opponent_player` requires a first
- *   and a last name and would refuse; "Kim" is not an identity anyone else
- *   would converge on (the same rule the played-match save follows);
- * - the school is the recording program itself, which the function refuses
- *   ("a program does not play itself") — our own players are roster rows,
- *   never contributed ones.
+ * - the seat names nobody;
+ * - the school is the recording program itself. Our own players are roster
+ *   rows, never scouted ones, and the function refuses it too.
  *
- * Name-only, after the call, when the function refuses or fails. The refusal
- * that matters is "that program manages its own roster": an outsider does
- * not write to a claimed program's roster, so that seat keeps its name and
- * its school and gets no profile. The match is the record; an identity is an
- * enrichment and never a precondition, so nothing here throws.
+ * Name-only, after the call, when the function refuses or fails. The match is
+ * the record; an identity is an enrichment and never a precondition, so
+ * nothing here throws.
  */
 async function seatIdentity(
-  name: string,
-  seatProgramId: string | null | undefined,
+  seat: ScoutingSeat,
   recordingProgramId: string,
-  contribute: ContributeScoutedPlayer,
+  record: RecordScoutedPlayer,
 ): Promise<string | null> {
-  if (!seatProgramId || seatProgramId === recordingProgramId) return null;
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length < 2) return null;
+  if (seat.schoolProgramId === recordingProgramId) return null;
+  const parts = seat.name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return null;
   try {
     return (
-      (await contribute({
-        programId: seatProgramId,
-        firstName: parts.slice(0, -1).join(" "),
+      (await record({
+        schoolProgramId: seat.schoolProgramId,
+        school: seat.schoolProgramId ? null : seat.school,
+        firstName: parts.slice(0, -1).join(" ") || null,
         lastName: parts[parts.length - 1],
+        hand: seat.hand ?? null,
+        backhand: seat.backhand ?? null,
       })) ?? null
     );
   } catch {
@@ -240,43 +264,68 @@ async function seatIdentity(
 }
 
 /**
- * Both seats' registry ids for a scouting save — at most one
- * `contribute_opponent_player` call per seat, and only for a seat whose
- * school is a directory program.
+ * Both seats' `scouted_players` ids for a scouting save — exactly one
+ * `record_scouted_player` call per named seat.
  *
- * Seat one first, then seat two, never at once: the function converges on an
- * existing row by name, and two concurrent calls for one name under one
- * program could each miss the other's insert.
+ * Seat one first, then seat two, never at once: one after the other is the
+ * order the rows are created in, and a failure in one must not cost the other.
  *
- * Only the typed names and the two directory programs are read. An id the
- * form remembers from the opponent menu (`opponentPlayerId`, or a teammate
- * pick) is deliberately not: scouting's seats are typed, a teammate is one
- * of ours and cannot be scouted, and an id that is not the function's own
- * answer for THIS name under THIS school is not written.
+ * Each seat's school is read through the same function that writes it to the
+ * match (`playerTeamColumns`, `opponentTeamColumns`), so the scouted row and
+ * the film agree about where the player plays. Its hand and backhand go with
+ * it; the function keeps a style the team already recorded.
+ *
+ * Only the typed names, the two schools and the two styles are read. An id
+ * the form remembers from the opponent menu (`opponentPlayerId`, or a teammate
+ * pick) is deliberately not: scouting's seats are typed, a teammate is one of
+ * ours and cannot be scouted, and that id is a `program_players` row, which a
+ * scouting seat never points at.
  */
 export async function resolveScoutingSeats(input: {
   form: Pick<
     FormData,
-    "playerName" | "opponentName" | "playerTeamProgram" | "opponentTeamProgram"
+    | "playerName"
+    | "opponentName"
+    | "playerTeamProgram"
+    | "playerTeamSchool"
+    | "opponentTeamProgram"
+    | "opponentTeamSchool"
+    | "opponentTeamSource"
+    | "playerHand"
+    | "playerBackhand"
+    | "opponentHand"
+    | "opponentBackhand"
   >;
   /** The program recording the film — the active team workspace. */
   programId: string;
-  contribute: ContributeScoutedPlayer;
+  record: RecordScoutedPlayer;
 }): Promise<ScoutingSeatIds> {
-  const { form, programId, contribute } = input;
+  const { form, programId, record } = input;
+  const one = playerTeamColumns(form);
+  const two = opponentTeamColumns(form);
   const scoutedPlayer1Id = await seatIdentity(
-    form.playerName,
-    form.playerTeamProgram?.id,
+    {
+      name: form.playerName,
+      schoolProgramId: one.player1_program_id,
+      school: one.player1_school,
+      hand: form.playerHand,
+      backhand: form.playerBackhand,
+    },
     programId,
-    contribute,
+    record,
   );
-  const opponentPlayerId = await seatIdentity(
-    form.opponentName,
-    form.opponentTeamProgram?.id,
+  const scoutedPlayer2Id = await seatIdentity(
+    {
+      name: form.opponentName,
+      schoolProgramId: two.opponent_program_id,
+      school: two.opponent_school,
+      hand: form.opponentHand,
+      backhand: form.opponentBackhand,
+    },
     programId,
-    contribute,
+    record,
   );
-  return { scoutedPlayer1Id, opponentPlayerId };
+  return { scoutedPlayer1Id, scoutedPlayer2Id };
 }
 
 /**

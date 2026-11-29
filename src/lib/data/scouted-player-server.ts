@@ -24,12 +24,13 @@ import type { SeasonPointsCaching } from "@/lib/data/season-points-cache";
  * F2): who they are, and their season folded from scouting film.
  *
  * ── The one way in ──────────────────────────────────────────────────────────
- * A scouted player is a `program_players` row under the player's OWN program,
- * which this viewer is not a member of, so no table read returns it. The row
- * is read through `scouted_player()` and nothing else: a SECURITY DEFINER
- * function that answers only a caller who can read at least one scouting
- * match seating the player (`20261125210000_scouted_player_read.sql`). No row
- * is "nobody you may see" — an unknown id, a player on the same program, a
+ * A scouted player is a `scouted_players` row owned by the team that scouted
+ * them (`20261129090000_scouted_players.sql`): one row per scouting team per
+ * player, read by that team's owner, coach and staff and by nobody else —
+ * not its players, not another team scouting the same person, not the
+ * player's own school. The row is read through `scouted_player()`, which
+ * applies that rule and adds the school's directory fields. No row is
+ * "nobody you may see" — an unknown id, a player on the same program, a
  * stranger — and the page 404s on it. There is no service-role client in this
  * file and there must never be: the function is the boundary.
  *
@@ -37,10 +38,10 @@ import type { SeasonPointsCaching } from "@/lib/data/season-points-cache";
  * The active program's scouting matches that seat the player, read as the
  * viewer under RLS (`can_read_match`: owner, coach or staff of the program).
  * A scouting row has no roster seat (`player1_id` and `player2_id` are null
- * by constraint), so the seat is the registry id's column and nothing else:
+ * by constraint), so the seat is the scouted id's column and nothing else:
  *
  *   `scouted_player1_id` = the player  → seat one  (`isPlayer1: true`)
- *   `opponent_player_id` = the player  → seat two  (`isPlayer1: false`)
+ *   `scouted_player2_id` = the player  → seat two  (`isPlayer1: false`)
  *
  * `scoutedSeat()` is that rule, and every figure on the page is read from the
  * seat it returns (guardrails §4): a player in seat two gets seat two's
@@ -64,8 +65,14 @@ export interface DbScoutedPlayerRow {
   hand: string | null;
   backhand: string | null;
   lineup_spot: number | null;
+  /** When `lineup_spot` last changed; null when it was never set. */
+  lineup_as_of: string | null;
   updated_at: string | null;
+  /** The scouting team that owns the row — not the player's school. */
   program_id: string | null;
+  /** The player's school when the directory holds it. */
+  school_program_id: string | null;
+  /** The directory school's name, or the school as typed. */
   school_name: string | null;
   school_abbrev: string | null;
   conference: string | null;
@@ -82,11 +89,13 @@ export interface ScoutedPlayer {
   hand: string | null;
   backhand: string | null;
   lineupSpot: number | null;
-  /** When the registry row last changed — the date printed beside Lineup. */
+  /** The date the Lineup last changed — printed beside it. Null when never set. */
   lineupAsOf: string | null;
   schoolName: string | null;
   schoolAbbrev: string | null;
   conference: string | null;
+  /** Public URL of the school's crest; null when it has none. */
+  crestUrl: string | null;
   /** `set_scouted_lineup`'s rule for this viewer (plan step F3). */
   canSetLineup: boolean;
 }
@@ -95,6 +104,7 @@ export interface ScoutedPlayer {
 export interface DbScoutedMatchRow extends DbPlayerMatchRow {
   scouting: boolean | null;
   scouted_player1_id: string | null;
+  scouted_player2_id: string | null;
 }
 
 /** One scouting match and the seat the scouted player sat in. */
@@ -104,29 +114,32 @@ export interface ScoutedMatchSide extends PlayerMatchSide {
 
 /** `DbPlayerMatchRow`'s columns (`readPlayerMatchSides`) and the seat ids. */
 const SCOUTED_MATCH_COLUMNS =
-  "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand, scouting, scouted_player1_id";
+  "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand, scouting, scouted_player1_id, scouted_player2_id";
+
+/** The public crest bucket — `CRESTS_BUCKET` in `programs-server.ts`, as `opponents-load.ts` restates it. */
+const CRESTS_BUCKET = "program-crests";
 
 /**
  * The seat a scouting match gives this player: `true` for seat one
- * (`scouted_player1_id`), `false` for seat two (`opponent_player_id`), `null`
+ * (`scouted_player1_id`), `false` for seat two (`scouted_player2_id`), `null`
  * when the match seats them in neither or is not scouting at all.
  */
 export function scoutedSeat(
   match: Pick<
     DbScoutedMatchRow,
-    "scouting" | "scouted_player1_id" | "opponent_player_id"
+    "scouting" | "scouted_player1_id" | "scouted_player2_id"
   >,
   playerId: string,
 ): boolean | null {
   if (!isScoutingMatch(match)) return null;
   if (match.scouted_player1_id === playerId) return true;
-  if (match.opponent_player_id === playerId) return false;
+  if (match.scouted_player2_id === playerId) return false;
   return null;
 }
 
 /**
- * The registry row, through `scouted_player()` — the only read of it there
- * is. `null` when the function returns no row. An id that is not a uuid never
+ * The team's row, through `scouted_player()` — the one read of it this page
+ * makes. `null` when the function returns no row. An id that is not a uuid never
  * reaches the database (it arrives from a URL), and reads the same way.
  * Thrown on a failed call: an error is not "no such player".
  */
@@ -153,10 +166,18 @@ export async function readScoutedPlayer(
     hand: row.hand,
     backhand: row.backhand,
     lineupSpot: row.lineup_spot,
-    lineupAsOf: row.updated_at,
+    // The lineup's own date, not the row's: recording a hand must not make an
+    // old lineup read as fresh.
+    lineupAsOf: row.lineup_as_of,
     schoolName: row.school_name,
     schoolAbbrev: row.school_abbrev,
     conference: row.conference,
+    // The bucket is public and the URL a function of the key, built on the
+    // client in hand as `loadTeamOpponents` does.
+    crestUrl: row.crest_path
+      ? supabase.storage.from(CRESTS_BUCKET).getPublicUrl(row.crest_path).data
+          .publicUrl
+      : null,
     canSetLineup: row.can_set_lineup === true,
   };
 }
@@ -177,7 +198,7 @@ export async function readScoutedMatchSides(
     .select(SCOUTED_MATCH_COLUMNS)
     .eq("program_id", programId)
     .eq("scouting", true)
-    .or(`scouted_player1_id.eq.${playerId},opponent_player_id.eq.${playerId}`)
+    .or(`scouted_player1_id.eq.${playerId},scouted_player2_id.eq.${playerId}`)
     .order("date", { ascending: false, nullsFirst: false });
   if (error) {
     throw new Error(
@@ -194,7 +215,7 @@ export async function readScoutedMatchSides(
 
 /**
  * Distinct players across the net in those matches, told apart by the other
- * seat's registry id, else its normalised typed name. A seat naming nobody
+ * seat's `scouted_players` id, else its normalised typed name. A seat naming nobody
  * counts nobody.
  */
 export function scoutedOpponentCount(
@@ -202,7 +223,7 @@ export function scoutedOpponentCount(
 ): number {
   const keys = new Set<string>();
   for (const { match, isPlayer1 } of sides) {
-    const id = isPlayer1 ? match.opponent_player_id : match.scouted_player1_id;
+    const id = isPlayer1 ? match.scouted_player2_id : match.scouted_player1_id;
     const name = normalizedPersonName(
       isPlayer1 ? match.player2_name : match.player1_name,
     );

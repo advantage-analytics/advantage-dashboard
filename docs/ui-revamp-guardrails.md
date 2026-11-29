@@ -1298,8 +1298,18 @@ window as `StartTime`; the vendor's reading of that case remains unconfirmed.
 **Scouting uploads (November 2026) have no roster seat.** A scouting match
 (`matches.scouting`) is film of two opponent players, so neither seat is "you"
 and `matches_scouting_shape` keeps `player1_id`, `player2_id` and
-`event_entry_id` null. Seat one is stored in `scouted_player1_id` /
-`player1_program_id` / `player1_school`, seat two in the `opponent_*` columns. The court-end question (#1 above)
+`event_entry_id` null, and `opponent_player_id` with them. Seat one is stored in
+`scouted_player1_id` / `player1_program_id` / `player1_school`, seat two in
+`scouted_player2_id` / `opponent_program_id` / `opponent_school`. Both ids are
+rows of `scouted_players`, which the scouting team owns and only its owner,
+coach and staff read (`20261129090000_scouted_players.sql`); the save records
+one per named seat through `record_scouted_player` (`resolveScoutingSeats`),
+and a refused or failed call saves that seat name-only, never fails the
+upload. Every figure on the scouting profile is read from the seat the id's
+column gives (`scoutedSeat`: `scouted_player1_id` is seat one,
+`scouted_player2_id` seat two) and the opponent drawer's film rows from the
+seat the loader recorded (`TeamOpponent.scoutingSeats`), so never derive a
+seat from a name. The court-end question (#1 above)
 therefore names the two typed names, never "you" or a roster player; its meaning
 is unchanged, so keep it camera-relative at the first frame. The trim step asks
 it (`court-end-question.ts`, `TrimStepContent.tsx`): each answer labels both
@@ -1312,8 +1322,9 @@ typed into the opposite fields, cannot be detected; the details step reads it
 back instead, as a "Top of frame" / "Bottom of frame" pill after each settled
 name (`scoutingCourtEnds`), so never drop that pill or derive it from anything
 but `initialTopPlayerIsPlayer1`. Scouting does not count toward setup progress
-(confirmed 2026-11-28). One item stays open: the name-only seat when the
-opponent program manages its own roster.
+(confirmed 2026-11-28). The name-only seat when the opponent program manages
+its own roster is closed: a scouted player is the scouting team's own row, so
+that school's roster is never written and no longer refuses anything.
 
 ---
 

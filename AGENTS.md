@@ -114,8 +114,21 @@ are for real moments (`created_at`, a job's `updated_at`).
 
 **A scouting match (`matches.scouting`) seats no roster player.** Staff upload film
 of two opponent players, so `player1_id`, `player2_id` and `event_entry_id` are null
-(`matches_scouting_shape`). Seat one lives in `scouted_player1_id` /
-`player1_program_id` / `player1_school`, seat two in the existing `opponent_*` columns.
+(`matches_scouting_shape`), and so is `opponent_player_id`, which stays a played
+match's column. Seat one lives in `scouted_player1_id` / `player1_program_id` /
+`player1_school`, seat two in `scouted_player2_id` and the `opponent_program_id` /
+`opponent_school` pair. **Each team owns the players it scouts**: both ids point at
+`scouted_players` (`20261129090000_scouted_players.sql`), one row per scouting team
+per player, read by that team's owner, coach and staff and by nobody else: not its
+players, not another team scouting the same person, not the player's own school. A
+match seats only rows of its own `program_id` (a composite foreign key plus a
+trigger, for every caller). Writes go through `record_scouted_player()` (the wizard,
+one call per named seat, converging on school plus name) and `set_scouted_lineup()`;
+`scouted_player()` is the profile's read. Never route a scouting seat through
+`contribute_opponent_player()` or `program_players`. A meeting's opponent and a film
+seat therefore share no id: the team Opponents page joins them by school plus
+normalised name (`facedRowFor`, `src/lib/data/team-opponents.ts`), and never joins
+the same name at two different known schools.
 `can_read_match()` states the access rule: scouting rows are readable only by the
 program's owner, coach and staff (a personal scouting row by its creator alone). The
 `matches` SELECT policy and `visible_match_ids()` write the same rule inline, because a
@@ -125,8 +138,7 @@ per-row function call made every matches read ~35× slower
 `tests/database/scouting.test.mjs` checks they agree. It is counted nowhere a record is counted: gate on `countsTowardRecord()` / `isScoutingMatch()`
 (`src/lib/matches/match-type.ts`). The profile is `/dashboard/opponents/[playerId]`.
 Scouting does not count toward
-setup progress. Still open: the name-only seat when the opponent program manages its
-own roster.
+setup progress.
 
 Edge functions in `supabase/functions/`: `process-match` (parses uploaded .xlsx
 asynchronously — upload returns immediately) and `generate-insights`.

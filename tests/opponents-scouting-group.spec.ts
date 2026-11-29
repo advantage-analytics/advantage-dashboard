@@ -111,6 +111,8 @@ function opponent(
       : [{ playerId: "p1", name: "Avery Zane", avatarUrl: null }],
     scoutingOnly,
     scoutingMatchIds: scoutingOnly ? [`m-${name}`] : [],
+    scoutingSeats: scoutingOnly ? { [`m-${name}`]: 1 } : {},
+    scoutedPlayerId: null,
   } as unknown as TeamOpponent;
 }
 

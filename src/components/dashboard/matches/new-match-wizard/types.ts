@@ -292,16 +292,19 @@ export interface MatchData {
   opponent_program_id: string | null;
   opponent_school: string | null;
   /**
-   * The four scouting columns, present ONLY on a scouting row
+   * The five scouting columns, present ONLY on a scouting row
    * (`MatchMetadata.scouting`). A match one of ours played does not carry
    * the keys at all, so its insert is byte-for-byte what it was before
    * scouting existed. On a scouting row `player1_id` and `player2_id` above
-   * are both null (`matches_scouting_shape`), seat one's identity and school
-   * are these, and seat two's are the `opponent_*` columns.
+   * and `opponent_player_id` are all null (`matches_scouting_shape`), both
+   * seats' identities and seat one's school are these, and seat two's school
+   * is the `opponent_*` pair.
    */
   scouting?: true;
-  /** Seat one's registry row; null when the seat is name-only. */
+  /** Seat one's `scouted_players` row; null when the seat is name-only. */
   scouted_player1_id?: string | null;
+  /** Seat two's `scouted_players` row; null when the seat is name-only. */
+  scouted_player2_id?: string | null;
   /** Seat one's school: a directory program, or the text — never both. */
   player1_program_id?: string | null;
   player1_school?: string | null;
