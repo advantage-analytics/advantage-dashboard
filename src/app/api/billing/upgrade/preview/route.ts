@@ -6,7 +6,8 @@
  * Answers `{ payTodayCents, creditCents, creditBasis: "days" | "hours",
  * daysLeft, hoursLeftSeconds, newPeriodPriceCents, nextBillingDay, … }` — the
  * numbers the checkout dialog shows and `/api/billing/upgrade` then charges,
- * from the same function (`quoteUpgrade()`). Before tax.
+ * from the same function (`quoteUpgrade()`), before tax. `taxCents` and
+ * `totalCents` are Stripe's own, null when it could not say.
  */
 
 import { stripe } from "@/lib/stripe/client";

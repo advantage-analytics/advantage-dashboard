@@ -40,6 +40,8 @@ export type BillingRefusalCode =
   | "not_an_upgrade"
   /** The last payment failed: the card is fixed before any plan change. */
   | "past_due"
+  /** A change is already scheduled for renewal, so no other can be made. */
+  | "has_schedule"
   /** The card on file was declined; nothing was changed. */
   | "payment_failed"
   /** The same upgrade is already being made, or was just tried. */

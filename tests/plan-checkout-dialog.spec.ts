@@ -116,19 +116,22 @@ const PLAYER_SPENT: CheckoutAccount = {
 };
 
 function preview(planLeftSeconds: number): PreviewState {
+  const quote = quoteUpgrade({
+    from: "player",
+    to: "player-pro",
+    period: "monthly",
+    periodStart: new Date("2027-04-14T00:00:00Z"),
+    periodEnd: new Date("2027-05-14T00:00:00Z"),
+    now: new Date("2027-04-29T00:00:00Z"),
+    usedSeconds: planHoursSeconds("player") - planLeftSeconds,
+  });
   return {
     status: "ready",
     preview: {
-      ...quoteUpgrade({
-        from: "player",
-        to: "player-pro",
-        period: "monthly",
-        periodStart: new Date("2027-04-14T00:00:00Z"),
-        periodEnd: new Date("2027-05-14T00:00:00Z"),
-        now: new Date("2027-04-29T00:00:00Z"),
-        usedSeconds: planHoursSeconds("player") - planLeftSeconds,
-      }),
+      ...quote,
       period: "monthly",
+      taxCents: 0,
+      totalCents: quote.payTodayCents,
     },
   };
 }
@@ -332,6 +335,8 @@ test("Pay yearly: the year chosen with its credit, the month beside it with the 
         }),
         period: "yearly",
         fromPeriod: "monthly",
+        taxCents: 0,
+        totalCents: 157500,
       },
     },
   });

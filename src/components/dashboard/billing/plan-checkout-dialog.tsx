@@ -28,6 +28,7 @@ import {
   type CheckoutRowView,
   type CheckoutSelection,
   type PreviewState,
+  pendingSentence,
   type ReceiptView,
   type UpgradePreviewView,
 } from "@/lib/billing/checkout-view";
@@ -145,6 +146,8 @@ export function PlanCheckoutDialog({
 }) {
   const needed = mode.kind === "paywall" ? mode.neededSeconds : "none";
   const picked = mode.kind === "choose" ? `${mode.plan}:${mode.period}` : "";
+  // Here, not in the body: the body is remounted when the payment is pending.
+  const [unsure, setUnsure] = useState(false);
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -161,7 +164,11 @@ export function PlanCheckoutDialog({
             onShortenTrim={onShortenTrim}
             sendsAfterPay={sendsAfterPay}
             startPending={paymentPending}
-            onPaymentPending={onPaymentPending}
+            startUnsure={unsure}
+            onPaymentPending={(next) => {
+              setUnsure(next);
+              onPaymentPending?.();
+            }}
             previewOverride={preview}
             initialProblem={refusal}
           />
@@ -215,7 +222,7 @@ type Phase =
   | { kind: "working" }
   | { kind: "recording"; action: PaidAction }
   /** Paid, but it has not shown up yet. Never offers Pay again. */
-  | { kind: "pending" };
+  | { kind: "pending"; unsure: boolean };
 
 function PlanCheckoutContent({
   mode,
@@ -225,6 +232,7 @@ function PlanCheckoutContent({
   onShortenTrim,
   sendsAfterPay,
   startPending,
+  startUnsure,
   onPaymentPending,
   previewOverride,
   initialProblem,
@@ -236,7 +244,9 @@ function PlanCheckoutContent({
   onShortenTrim?: () => void;
   sendsAfterPay: boolean;
   startPending: boolean;
-  onPaymentPending?: () => void;
+  /** That payment's answer from Stripe was lost: it may not be made. */
+  startUnsure: boolean;
+  onPaymentPending: (unsure: boolean) => void;
   previewOverride?: PreviewState;
   initialProblem?: string;
 }) {
@@ -245,7 +255,9 @@ function PlanCheckoutContent({
     initialSelection(mode, account),
   );
   const [phase, setPhase] = useState<Phase>(
-    startPending ? { kind: "pending" } : { kind: "choose" },
+    startPending
+      ? { kind: "pending", unsure: startUnsure }
+      : { kind: "choose" },
   );
   const [problem, setProblem] = useState<string | null>(initialProblem ?? null);
   /** The portal's address when no tab could be opened for it. */
@@ -365,70 +377,76 @@ function PlanCheckoutContent({
 
   const checkoutAction = phase.kind === "checkout" ? phase.action : null;
 
-  const onComplete = useCallback(async () => {
-    if (!checkoutAction) return;
-    setPhase({ kind: "recording", action: checkoutAction });
-    const sessionId = sessionIdRef.current;
-    // Up to a few tries: the payment can settle a moment after Checkout says
-    // it is complete, and the webhook may also land first (a no-op here).
-    for (let attempt = 0; attempt < 6 && sessionId; attempt++) {
-      const answer = await postJson("/api/billing/confirm", {
-        sessionId,
-      }).catch(() => null);
-      if (answer?.ok && answer.body) {
-        const body = answer.body as {
-          kind?: string;
-          hours?: number;
-          seconds?: number;
-          expiresAt?: string;
-          plan?: string | null;
-          period?: string | null;
-        };
-        if (body.kind === "hours") {
-          announceHoursBought();
-          onDone({
-            kind: "hours",
-            hours: body.hours ?? 0,
-            seconds: body.seconds ?? 0,
-            expiresAt: body.expiresAt ?? "",
-          });
+  const onComplete = useCallback(
+    async (unsure: boolean) => {
+      if (!checkoutAction) return;
+      setPhase({ kind: "recording", action: checkoutAction });
+      const sessionId = sessionIdRef.current;
+      // Up to a few tries: the payment can settle a moment after Checkout says
+      // it is complete, and the webhook may also land first (a no-op here).
+      for (let attempt = 0; attempt < 6 && sessionId; attempt++) {
+        const answer = await postJson("/api/billing/confirm", {
+          sessionId,
+        }).catch(() => null);
+        if (answer?.ok && answer.body) {
+          const body = answer.body as {
+            kind?: string;
+            hours?: number;
+            seconds?: number;
+            expiresAt?: string;
+            plan?: string | null;
+            period?: string | null;
+          };
+          if (body.kind === "hours") {
+            announceHoursBought();
+            onDone({
+              kind: "hours",
+              hours: body.hours ?? 0,
+              seconds: body.seconds ?? 0,
+              expiresAt: body.expiresAt ?? "",
+            });
+            return;
+          }
+          if (
+            body.kind === "plan" &&
+            (body.plan === "player" || body.plan === "player-pro")
+          ) {
+            onDone({
+              kind: "plan",
+              plan: body.plan,
+              period: body.period === "yearly" ? "yearly" : "monthly",
+            });
+            return;
+          }
+          break;
+        }
+        const refusal = answer?.body as Refusal;
+        const next = afterConfirmRefusal(
+          answer && { status: answer.status, code: refusal?.code },
+        );
+        if (next === "refused") {
+          setProblem(refusal?.error ?? "You already have a plan.");
+          setPhase({ kind: "choose" });
           return;
         }
-        if (
-          body.kind === "plan" &&
-          (body.plan === "player" || body.plan === "player-pro")
-        ) {
-          onDone({
-            kind: "plan",
-            plan: body.plan,
-            period: body.period === "yearly" ? "yearly" : "monthly",
-          });
-          return;
-        }
-        break;
+        if (next === "pending") break;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
       }
-      const refusal = answer?.body as Refusal;
-      const next = afterConfirmRefusal(
-        answer && { status: answer.status, code: refusal?.code },
-      );
-      if (next === "refused") {
-        setProblem(refusal?.error ?? "You already have a plan.");
-        setPhase({ kind: "choose" });
-        return;
-      }
-      if (next === "pending") break;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
-    setPhase({ kind: "pending" });
-    onPaymentPending?.();
-  }, [checkoutAction, onDone, onPaymentPending]);
+      setPhase({ kind: "pending", unsure });
+      onPaymentPending(unsure);
+    },
+    [checkoutAction, onDone, onPaymentPending],
+  );
 
   const runUpgrade = useCallback(
-    async (payTodayCents: number, toYearly: boolean) => {
+    async (
+      amounts: { payTodayCents: number; totalCents?: number },
+      toYearly: boolean,
+    ) => {
       setProblem(null);
       setPhase({ kind: "working" });
       const answer = await postJson("/api/billing/upgrade", {
-        payTodayCents,
+        ...amounts,
         ...(toYearly ? { period: "yearly" } : {}),
       }).catch(() => null);
       if (answer?.ok && answer.body) {
@@ -490,7 +508,8 @@ function PlanCheckoutContent({
     if (!action) return;
     setProblem(null);
     if (action.kind === "upgrade") {
-      void runUpgrade(action.payTodayCents, action.period === "yearly");
+      const { payTodayCents, totalCents, period } = action;
+      void runUpgrade({ payTodayCents, totalCents }, period === "yearly");
       return;
     }
     if (action.kind === "schedule") {
@@ -778,8 +797,7 @@ function PlanCheckoutContent({
                     role="status"
                     className="pt-2 text-[13px] leading-[1.6] text-[var(--ink-700)]"
                   >
-                    Your payment went through. It will show on your account
-                    within a minute, and a receipt is on its way to your email.
+                    {pendingSentence(phase.kind === "pending" && phase.unsure)}
                   </p>
                   <div className="flex justify-end">
                     <DialogPrimitive.Close
