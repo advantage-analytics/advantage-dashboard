@@ -1,7 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { plansHaveBegun } from "@/lib/billing/plans";
 import { getMonthlyCapSeconds } from "@/lib/services/splitstep/config";
-import { withMonthFallback } from "@/lib/supabase/missing-function";
+import {
+  isMissingFunction,
+  withMonthFallback,
+} from "@/lib/supabase/missing-function";
 import {
   allowanceFor,
   allowanceResetsOn,
@@ -117,6 +120,12 @@ export interface ProgramUsage extends UsagePeriod {
    * the database decides that, not this file.
    */
   lines: ProgramUsageLine[];
+  /**
+   * How much of `usedSeconds` was scouting film, over the same period. Set
+   * only by `getProgramUsageWithScouting()`, only for staff of the program,
+   * and only when there is some.
+   */
+  scoutingSeconds?: number;
 }
 
 /**
@@ -222,6 +231,90 @@ export async function getProgramUsage(
   tier: Omit<AllowanceWorkspace, "kind">,
   now: Date = new Date(),
 ): Promise<ProgramUsage> {
+  return (await readProgramUsage(programId, billingMonth, tier, now)).usage;
+}
+
+/**
+ * `getProgramUsage()` plus the scouting share of its total, for Settings ›
+ * Usage's program card and nothing else: the share is one more database read
+ * that the other callers must not pay for.
+ *
+ * The share covers the period the total covers. It is left out when that
+ * cannot be said: the total was not read, it fell back from the window to the
+ * month, or the share came back larger than it (a row landed between the two
+ * reads). A failed or missing read leaves it out too; the card is unchanged.
+ */
+export async function getProgramUsageWithScouting(
+  programId: string,
+  billingMonth: string,
+  tier: Omit<AllowanceWorkspace, "kind">,
+  now: Date = new Date(),
+): Promise<ProgramUsage> {
+  const { scope } = periodFor(
+    allowanceFor({ ...tier, kind: "team" }, now),
+    billingMonth,
+  );
+  const [{ usage, totalCovers }, scoutingSeconds] = await Promise.all([
+    readProgramUsage(programId, billingMonth, tier, now),
+    readProgramScoutingSeconds(programId, scope),
+  ]);
+  return totalCovers === scopeKey(scope) &&
+    scoutingSeconds > 0 &&
+    scoutingSeconds <= usage.usedSeconds
+    ? { ...usage, scoutingSeconds }
+    : usage;
+}
+
+/** Which kind of period a figure covers. */
+type PeriodKey = "month" | "window";
+
+const scopeKey = (scope: Pick<AllowanceScope, "windowed">): PeriodKey =>
+  scope.windowed ? "window" : "month";
+
+/**
+ * The scouting seconds inside `scope`, read as the viewer. The functions
+ * answer 0 to anyone who is not staff. 0 on any failure, so the caller draws
+ * nothing, and quietly when the database does not have them yet. No month
+ * fallback: a month's share beside a window's total would be a wrong number.
+ */
+async function readProgramScoutingSeconds(
+  programId: string,
+  scope: AllowanceScope,
+): Promise<number> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await (scope.windowed
+      ? supabase.rpc("program_scouting_usage_between", {
+          p_program_id: programId,
+          ...windowArgs(scope),
+        })
+      : supabase.rpc("program_scouting_usage", {
+          p_program_id: programId,
+          p_billing_month: scope.billingMonth,
+        }));
+    if (error) {
+      if (!isMissingFunction(error)) {
+        console.error("[usage] could not read scouting usage", {
+          error: error.message,
+        });
+      }
+      return 0;
+    }
+    return Number(data) || 0;
+  } catch (error) {
+    console.error("[usage] could not read scouting usage", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return 0;
+  }
+}
+
+async function readProgramUsage(
+  programId: string,
+  billingMonth: string,
+  tier: Omit<AllowanceWorkspace, "kind">,
+  now: Date,
+): Promise<{ usage: ProgramUsage; totalCovers: PeriodKey | null }> {
   const supabase = await createClient();
   const allowance = allowanceFor({ ...tier, kind: "team" }, now);
   const capSeconds = allowance.capSeconds;
@@ -252,7 +345,10 @@ export async function getProgramUsage(
       total: totalResult.error?.message,
       lines: linesResult.error?.message,
     });
-    return { usedSeconds: 0, capSeconds, billingMonth, lines: [], ...period };
+    return {
+      usage: { usedSeconds: 0, capSeconds, billingMonth, lines: [], ...period },
+      totalCovers: null,
+    };
   }
 
   const lines = (
@@ -272,11 +368,14 @@ export async function getProgramUsage(
   }));
 
   return {
-    usedSeconds: totalResult.usedSeconds,
-    capSeconds,
-    billingMonth,
-    lines,
-    ...period,
+    usage: {
+      usedSeconds: totalResult.usedSeconds,
+      capSeconds,
+      billingMonth,
+      lines,
+      ...period,
+    },
+    totalCovers: totalResult.byMonth ? "month" : "window",
   };
 }
 

@@ -72,6 +72,9 @@ export function ProgramUsageCard({
   const atCurrentMonth = usage.billingMonth >= currentMonth;
   const fraction = usageFraction(usage.usedSeconds, usage.capSeconds);
   const squad = teamLabel(program.team);
+  // Under a minute would print as "0:00", so it draws as none.
+  const scoutingSeconds = usage.scoutingSeconds ?? 0;
+  const showScouting = Math.round(scoutingSeconds) >= 60;
 
   return (
     <SettingsCard className="gap-3">
@@ -140,6 +143,15 @@ export function ProgramUsageCard({
           {formatAnalysisTime(usage.capSeconds)}
         </span>
       </div>
+
+      {/* Part of the total above, never added to it. 6px under the meter,
+          inside the card's 12px gap. */}
+      {showScouting && (
+        <p className="tabular -mt-1.5 text-right text-[11px] text-[var(--ink-500)]">
+          Scouting film · {formatAnalysisTime(scoutingSeconds)} of{" "}
+          {formatAnalysisTime(usage.usedSeconds)}
+        </p>
+      )}
 
       <div className="mt-0.5 flex flex-col">
         {usage.lines.length === 0 ? (

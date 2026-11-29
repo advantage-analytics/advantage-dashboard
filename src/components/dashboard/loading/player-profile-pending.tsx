@@ -54,9 +54,8 @@ import { PendingBar, PendingRegion } from "./pending";
  * The rail mirrors `profile-rail.tsx`'s spacing — the player block's 18/13/20
  * padding and line heights, the switcher's 40px rows, the Matches and
  * Opponents rows (labels drawn, counts pending),
- * New match's 36px button — so nothing moves when the page lands. Conditional
- * lines the skeleton cannot know about (hand and backhand, the state pill)
- * are not drawn; New match is, since most viewers can record one.
+ * New match's 36px button — so nothing moves when the page lands. The state
+ * pill, which the skeleton cannot know about, is not drawn; New match is, since most viewers can record one.
  */
 
 const VIEW_ICONS: Record<ProfileView, LucideIcon> = {
@@ -67,11 +66,11 @@ const VIEW_ICONS: Record<ProfileView, LucideIcon> = {
 /* ── Rail ──────────────────────────────────────────────────────────────── */
 
 /**
- * `ProfilePlayerBlock`'s geometry (`PlayerIdentity`): the 40px avatar
- * top-aligned beside the name (22px line, 1px down) and facts line (18px,
- * 3px under it), then the Record row (the form strip's 28px slot) under a
- * 16px gap, its value on the name's edge. Plays is conditional, so it is not
- * drawn.
+ * `PlayerIdentity`'s geometry (header D): the 44px avatar top-aligned beside
+ * the name (22px line, 1px down) and school line (18px, 3px under it), then
+ * the list under a 16px gap: Record (the form strip's 28px slot), Lineup and
+ * Plays (18px each, 6px apart), values on the name's edge. All three rows are
+ * always drawn and their names are known, so the names are real text.
  */
 function PlayerBlockPending() {
   return (
@@ -81,7 +80,7 @@ function PlayerBlockPending() {
         style={{ padding: "18px 13px 20px" }}
       >
         <div className="flex items-start gap-3">
-          <PendingBar className="size-10 shrink-0 rounded-full" />
+          <PendingBar className="size-11 shrink-0 rounded-full" />
           <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
             <div className="flex h-[22px] items-center">
               <PendingBar className="h-3 w-32" />
@@ -91,11 +90,19 @@ function PlayerBlockPending() {
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-[52px_minmax(0,1fr)] items-center">
-          <PendingBar className="h-2.5 w-10" />
+        <div className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-y-1.5 text-[12px] leading-[18px] text-[var(--ink-600)]">
+          <span>Record</span>
           <div className="flex h-7 items-center gap-2">
             <PendingBar className="h-2.5 w-8" />
             <PendingBar className="h-3 w-16" />
+          </div>
+          <span>Lineup</span>
+          <div className="flex h-[18px] items-center">
+            <PendingBar className="h-2.5 w-16" />
+          </div>
+          <span>Plays</span>
+          <div className="flex h-[18px] items-center">
+            <PendingBar className="h-2.5 w-28" />
           </div>
         </div>
       </div>

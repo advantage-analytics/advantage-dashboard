@@ -7,6 +7,9 @@ import { HarnessBoundary } from "./admin-team-harness-boundary";
  * swapped for `admin-team-actions-browser-mock.ts`.
  * `tests/program-usage-card.spec.ts` bundles this and drives it.
  */
+// `?scouting=<seconds>`: the period's scouting film, when it has some.
+const scouting = new URLSearchParams(location.search).get("scouting");
+
 createRoot(document.getElementById("root")!).render(
   <HarnessBoundary>
     <div style={{ width: 640 }}>
@@ -24,6 +27,7 @@ createRoot(document.getElementById("root")!).render(
           capSeconds: 270000,
           billingMonth: "2026-11-01",
           lines: [],
+          ...(scouting === null ? {} : { scoutingSeconds: Number(scouting) }),
         }}
         currentMonth="2026-11-01"
       />

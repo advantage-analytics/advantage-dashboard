@@ -2,7 +2,7 @@
 
 import {
   emptyProgramUsage,
-  getProgramUsage,
+  getProgramUsageWithScouting,
   type ProgramUsage,
 } from "@/lib/data/usage-server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
@@ -29,5 +29,5 @@ export async function loadProgramUsage(
     (candidate) => candidate.kind === "team" && candidate.id === programId,
   );
   if (!program) return emptyProgramUsage(billingMonth);
-  return getProgramUsage(program.id, billingMonth, program);
+  return getProgramUsageWithScouting(program.id, billingMonth, program);
 }

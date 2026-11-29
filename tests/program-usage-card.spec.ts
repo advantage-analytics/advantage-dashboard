@@ -91,3 +91,45 @@ test("a deploy that retired the action says to reload, not to try again", async 
   // Every open tab meets a deploy; it is not a failure to report.
   expect(await capturedExceptions(page)).toEqual([]);
 });
+
+const scoutingLine = /^Scouting film ·/;
+
+test("scouting film is one right-aligned ink-500 line under the total", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  await openHarness(page, harness.origin, errors, "/?scouting=2400");
+  const line = page.getByText(scoutingLine);
+  await expect(line).toHaveText("Scouting film · 0:40 of 1:00");
+  await expect(line).toHaveClass(/text-right/);
+  await expect(line).toHaveClass(/text-\[var\(--ink-500\)\]/);
+  // Nothing else on the card changed: the total, and no scouting anywhere else.
+  await expect(page.getByText("1:00 / 75:00")).toBeVisible();
+  await expect(page.getByText(/scouting/i)).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("no scouting film, no line", async ({ page }) => {
+  const errors: string[] = [];
+  for (const query of ["/", "/?scouting=0", "/?scouting=29"]) {
+    await openHarness(page, harness.origin, errors, query);
+    await expect(page.getByText("1:00 / 75:00")).toBeVisible();
+    await expect(page.getByText(/scouting/i)).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("the line follows the month stepper", async ({ page }) => {
+  const errors: string[] = [];
+  await openHarness(page, harness.origin, errors, "/?scouting=2400");
+  const previous = page.getByRole("button", { name: "Previous month" });
+  await previous.click();
+  await expect(page.getByText("Oct 2026")).toBeVisible();
+  await expect(page.getByText(scoutingLine)).toHaveCount(0);
+  await previous.click();
+  await expect(page.getByText("Sep 2026")).toBeVisible();
+  await expect(page.getByText(scoutingLine)).toHaveText(
+    "Scouting film · 0:10 of 0:30",
+  );
+  expect(errors).toEqual([]);
+});

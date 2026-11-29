@@ -456,3 +456,41 @@ export const getPlayerProfile = cache(async function getPlayerProfile(
 
   return buildPlayerProfile(row, own, entries, events);
 });
+
+/**
+ * The two facts about the program that a profile's header prints and the
+ * workspace does not carry: the school's abbreviation and its conference.
+ *
+ * Read as the viewer, who is a member of the program. A failed read is null
+ * and the header falls back to the school's name, which the workspace has.
+ */
+export interface ProfileSchool {
+  /** `programs.school_abbrev` ("UGA"), or null where there is none. */
+  abbrev: string | null;
+  conference: string | null;
+}
+
+export const getProfileSchool = cache(async function getProfileSchool(
+  programId: string,
+): Promise<ProfileSchool | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("programs")
+    .select("school_abbrev, conference")
+    .eq("id", programId)
+    .maybeSingle();
+  if (error) {
+    console.error("[player profile] could not read the school", {
+      error: error.message,
+    });
+  }
+  if (!data) return null;
+  const row = data as {
+    school_abbrev: string | null;
+    conference: string | null;
+  };
+  return {
+    abbrev: row.school_abbrev?.trim() || null,
+    conference: row.conference?.trim() || null,
+  };
+});

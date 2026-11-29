@@ -123,7 +123,14 @@ export async function loadProgramUsage(
   billingMonth: string,
 ) {
   await answer();
-  return { usedSeconds: 1800, capSeconds: 270000, billingMonth, lines: [] };
+  return {
+    usedSeconds: 1800,
+    capSeconds: 270000,
+    billingMonth,
+    lines: [],
+    // September alone has scouting film.
+    ...(billingMonth === "2026-09-01" ? { scoutingSeconds: 600 } : {}),
+  };
 }
 
 // The labeller board's Claim on /label, for `tests/label-board-claim.spec.ts`.

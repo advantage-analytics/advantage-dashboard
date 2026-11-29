@@ -2,7 +2,7 @@ import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import {
   getPersonalUsage,
   getPersonalUsageMatches,
-  getProgramUsage,
+  getProgramUsageWithScouting,
 } from "@/lib/data/usage-server";
 import {
   planStandingFor,
@@ -92,7 +92,9 @@ export default async function UsagePage() {
     getPersonalUsage(personalWorkspace, billingMonth),
     // The plan card's "This month"; the beta's card has no such list.
     plans ? getPersonalUsageMatches(personalWorkspace) : [],
-    ...teams.map((team) => getProgramUsage(team.id, billingMonth, team)),
+    ...teams.map((team) =>
+      getProgramUsageWithScouting(team.id, billingMonth, team),
+    ),
   ]);
 
   // Needs the uploader ids the usage read returned, so it follows it.
