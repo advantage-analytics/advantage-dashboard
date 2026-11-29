@@ -1,5 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
-import { createLLMObservabilityContext, getLLMStream } from "@/lib/llm/adapter";
+import {
+  createLLMObservabilityContext,
+  getLLMStream,
+  INSIGHT_MODEL,
+} from "@/lib/llm/adapter";
 import { formatChange, textStreamResponse } from "@/lib/llm/stream-response";
 import {
   getOverallPerformance,
@@ -117,7 +121,7 @@ export async function POST() {
       systemPrompt,
       [{ role: "user", content: "Generate my performance insight." }],
       createLLMObservabilityContext(user.id),
-      { span: "home.insight" },
+      { span: "home.insight", model: INSIGHT_MODEL },
     );
   } catch (err) {
     console.error("LLM adapter error:", err);
