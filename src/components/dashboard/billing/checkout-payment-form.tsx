@@ -43,8 +43,7 @@ const GENERIC = "The payment couldn't be made. Try again in a moment.";
 /** The page's own tokens: Stripe's frames cannot read our custom properties. */
 function appearance(): Appearance {
   const css = getComputedStyle(document.documentElement);
-  const token = (name: string, fallback: string) =>
-    css.getPropertyValue(name).trim() || fallback;
+  const token = (name: string) => css.getPropertyValue(name).trim();
   // 16px under a finger: iOS zooms the page into any smaller field.
   const touch = window.matchMedia("(pointer: coarse)").matches;
   return {
@@ -52,19 +51,19 @@ function appearance(): Appearance {
     variables: {
       fontFamily: "Inter, sans-serif",
       fontSizeBase: touch ? "16px" : "14px",
-      colorPrimary: token("--blue", "#3B82F6"),
-      colorText: token("--ink-900", "#0D0D0D"),
-      colorDanger: token("--error", "#DC2626"),
+      colorPrimary: token("--blue"),
+      colorText: token("--ink-900"),
+      colorDanger: token("--error"),
       borderRadius: "8px",
       spacingUnit: "4px",
     },
     rules: {
       ".Input": {
         boxShadow: "none",
-        border: `1px solid ${token("--border-field", "#E5E5E5")}`,
+        border: `1px solid ${token("--border-field")}`,
         padding: touch ? "12px" : "11px 12px",
       },
-      ".Label": { fontSize: "12px", color: token("--ink-600", "#666666") },
+      ".Label": { fontSize: "12px", color: token("--ink-600") },
     },
   };
 }

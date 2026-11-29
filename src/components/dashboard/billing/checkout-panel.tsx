@@ -35,7 +35,7 @@ export function CheckoutPanel({
           <DialogPrimitive.Title className="text-[13px] font-normal text-white/90">
             {summary.name}
           </DialogPrimitive.Title>
-          <p className="mt-1 text-[44px] leading-[52px] font-light tracking-[-1px] tabular-nums">
+          <p className="mt-1 text-[40px] leading-[48px] font-light tracking-[-1px] tabular-nums">
             {summary.amount}
           </p>
           <DialogPrimitive.Description className="text-[13px] text-white/90">
