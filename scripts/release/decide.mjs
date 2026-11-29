@@ -6,32 +6,50 @@ export const HOLD_LABEL = "hold";
 
 /**
  * Paths a person confirms before they reach production, whatever the tests
- * say: money, the database, and code that runs from what is deployed rather
- * than from git (Edge Functions).
+ * say: money, the database, code that runs from what is deployed rather than
+ * from git (Edge Functions), how the site is served, and this release itself.
  */
 export const CONFIRM_PATHS = [
-  /^supabase\/migrations\//,
-  /^supabase\/functions\//,
-  /^src\/app\/api\/(billing|credits|create-checkout-session|webhooks\/stripe)\//,
-  /^src\/lib\/(services\/)?billing\//,
+  /^supabase\/(migrations|functions)\//,
+  /^src\/app\/api\/(billing|credits|create-checkout-session|cron|webhooks)\//,
+  /^src\/app\/dashboard\/settings\/(plan|subscription)\//,
+  /^src\/lib\/(services\/)?(billing|credits)\//,
   /^src\/lib\/stripe\//,
-  /^src\/components\/dashboard\/billing\//,
+  /^src\/lib\/data\/credits-server\.ts$/,
+  /^src\/components\/dashboard\/(billing|credits)\//,
+  /^src\/proxy\.ts$/,
+  /^(vercel\.json|next\.config\.ts)$/,
+  /^scripts\/release\//,
 ];
 
-/** Why this range waits for a person, as sentences; empty when it does not. */
-export function holdReasons({ files, heldPrs }) {
-  const reasons = heldPrs.map(
-    (n) => `#${n} carries the \`${HOLD_LABEL}\` label.`,
-  );
+/** GITHUB_TOKEN may not merge a change to a workflow file. */
+const BY_HAND = /^\.github\/workflows\//;
+
+const listed = (files) => {
+  const shown = files.slice(0, 5).map((f) => `\`${f}\``);
+  const more = files.length - shown.length;
+  return `${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+};
+
+/**
+ * Why this range waits for a person, as sentences; empty when it does not.
+ * `byHand`: the bot cannot merge it at all, confirmed or not.
+ *
+ * @param {{ files: string[], heldPrs: number[], unknown?: string[] }} range
+ */
+export function holdReasons({ files, heldPrs, unknown = [] }) {
+  const reasons = [...unknown];
+  for (const n of heldPrs)
+    reasons.push(`#${n} carries the \`${HOLD_LABEL}\` label.`);
   const confirm = files.filter((f) => CONFIRM_PATHS.some((p) => p.test(f)));
-  if (confirm.length > 0) {
-    const shown = confirm.slice(0, 5).map((f) => `\`${f}\``);
-    const more = confirm.length - shown.length;
+  if (confirm.length > 0)
+    reasons.push(`It changes ${listed(confirm)}, which a person confirms.`);
+  const workflows = files.filter((f) => BY_HAND.test(f));
+  if (workflows.length > 0)
     reasons.push(
-      `It changes ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}: billing, the database or an Edge Function.`,
+      `It changes ${listed(workflows)}, which GitHub does not let this workflow merge: merge it by hand.`,
     );
-  }
-  return reasons;
+  return { reasons, byHand: workflows.length > 0 };
 }
 
 /**
@@ -40,11 +58,19 @@ export function holdReasons({ files, heldPrs }) {
  *   hold     open the release PR if there is none, and label it
  *   release  open it if there is none, and merge it at exactly `tip`
  *
- * `cleared` is that this run was started by a person taking the hold label off
- * the release PR: they confirm the tip as it stands. A later push is another
- * run, which holds again.
+ * `cleared` is that a person took the hold label off the release PR at this
+ * tip, after the reasons for THIS tip had been posted on it. A later push is
+ * another run, which holds again.
  */
-export function decide({ enabled, ahead, verify, cleared, released, reasons }) {
+export function decide({
+  enabled,
+  ahead,
+  released,
+  verify,
+  cleared,
+  byHand,
+  reasons,
+}) {
   if (!enabled) return { action: "skip", why: "auto-release is off" };
   if (released || ahead === 0)
     return { action: "skip", why: "main already has this code" };
@@ -53,7 +79,10 @@ export function decide({ enabled, ahead, verify, cleared, released, reasons }) {
       action: "skip",
       why: `verify is ${verify ?? "missing"} on the tip`,
     };
-  if (reasons.length > 0 && !cleared)
+  if (reasons.length > 0 && (byHand || !cleared))
     return { action: "hold", why: reasons.join(" ") };
   return { action: "release", why: "verify passed on the tip" };
 }
+
+/** The line a hold comment carries, so a clear can be tied to its reasons. */
+export const holdMarker = (sha) => `<!-- auto-release hold ${sha} -->`;

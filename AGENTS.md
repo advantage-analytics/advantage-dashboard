@@ -308,9 +308,10 @@ this branch's queue, then stop.`
 - **Merging to `splitstep-integration` ships it.** `.github/workflows/auto-release.yml`
   carries the branch to `main` once `verify` passes on its tip (while the repository
   variable `AUTO_RELEASE_ENABLED` is `true`), so finish `/pr-check` and apply any migration
-  **before** merging. A release that changes billing, `supabase/migrations/` or
-  `supabase/functions/`, or holds a PR labelled `hold`, waits: the release PR gets `hold`,
-  and only the user takes it off, which releases that commit. Rule:
+  **before** merging. A release that changes billing, the database, Edge Functions or
+  how the site is served, or that contains a PR labelled `hold`, waits: the release PR gets
+  `hold`, and only the user takes it off, which releases that commit. A workflow change is
+  merged by hand. Rule:
   `scripts/release/decide.mjs`.
 - `MAP.md` is generated — run `npm run map` after adding a route, or `npm test` fails.
 - **Vercel previews are opt-in**: only `main` and `splitstep-integration` build on

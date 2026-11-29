@@ -2,149 +2,160 @@
 // Carries splitstep-integration to main once it is green. Run by
 // .github/workflows/auto-release.yml; the rule is decide.mjs.
 //
-//   GITHUB_REPOSITORY=owner/name AUTO_RELEASE_ENABLED=true \
+//   GITHUB_REPOSITORY=owner/name AUTO_RELEASE_ENABLED=true \\
 //     node scripts/release/auto-release.mjs --dry-run   # says what it would do
 //
 // Everything is read from GitHub at the tip of splitstep-integration, never
 // from the event that started the run, so a late or repeated run is harmless:
-// the merge is pinned to the commit whose `verify` was read.
+// the merge is pinned to the commit whose `verify` was read. The repository is
+// public: a PR or a check is trusted only when it is known to be ours.
 
 import { execFileSync } from "node:child_process";
 
-import { HOLD_LABEL, decide, holdReasons } from "./decide.mjs";
+import { HOLD_LABEL, decide, holdMarker, holdReasons } from "./decide.mjs";
 
 const REPO = process.env.GITHUB_REPOSITORY;
+const OWNER = REPO.split("/")[0];
 const HEAD = "splitstep-integration";
 const BASE = "main";
-/** The app whose checks count: GitHub Actions, as in the rulesets. */
-const ACTIONS_APP = 15368;
+const BOT = "github-actions[bot]";
 
-const gh = (...args) =>
-  execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 << 20 }).trim();
-const api = (path) => JSON.parse(gh("api", `repos/${REPO}/${path}`));
+const gh = (args, input) =>
+  execFileSync("gh", args, {
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+    ...(input === undefined ? {} : { input: JSON.stringify(input) }),
+  }).trim();
+const api = (path) => JSON.parse(gh(["api", `repos/${REPO}/${path}`]));
+const post = (path, body) =>
+  JSON.parse(
+    gh(["api", "-X", "POST", `repos/${REPO}/${path}`, "--input", "-"], body),
+  );
 
 const tip = api(`commits/${HEAD}`);
 const main = api(`commits/${BASE}`);
-const compare = api(`compare/${BASE}...${HEAD}`);
+// By SHA, not by name: a push between two reads must not change the list.
+const compare = api(`compare/${main.sha}...${tip.sha}`);
 
-// `compare` lists 300 files and 250 commits at most. A range past either is
-// not one to release unseen.
-const truncated =
-  compare.files.length >= 300 || compare.total_commits > compare.commits.length;
+// The push run of CI on this commit and nothing else: any PR whose head is
+// this commit, a fork's included, puts a `verify` on it too.
+const run = api(
+  `actions/workflows/ci.yml/runs?head_sha=${tip.sha}&event=push&branch=${HEAD}&per_page=100`,
+).workflow_runs.sort((a, b) => b.id - a.id)[0];
 
-const verify = api(
-  `commits/${tip.sha}/check-runs?check_name=verify&per_page=100`,
+const unknown = [];
+// `compare` lists 300 files and 250 commits at most.
+if (
+  compare.files.length >= 300 ||
+  compare.total_commits > compare.commits.length
 )
-  .check_runs.filter((run) => run.app.id === ACTIONS_APP)
-  .sort((a, b) => b.id - a.id)[0];
+  unknown.push("It is too large for GitHub to list in full.");
+if (compare.merge_base_commit.commit.tree.sha !== main.commit.tree.sha)
+  unknown.push(
+    "`main` has changes of its own, so this combination was never tested.",
+  );
 
-const merged = compare.commits.flatMap((commit) => {
-  const pr = /^Merge pull request #(\d+) /.exec(commit.commit.message);
-  return pr ? [Number(pr[1])] : [];
+// Every PR a commit came from, however it was merged.
+const prs = new Map();
+for (const commit of compare.commits) {
+  try {
+    for (const pr of api(`commits/${commit.sha}/pulls`))
+      if (pr.merged_at && pr.base.ref === HEAD) prs.set(pr.number, pr);
+  } catch {
+    unknown.push(`The PR behind ${commit.sha.slice(0, 9)} could not be read.`);
+  }
+}
+const { reasons, byHand } = holdReasons({
+  files: compare.files.flatMap((file) =>
+    file.previous_filename
+      ? [file.filename, file.previous_filename]
+      : [file.filename],
+  ),
+  heldPrs: [...prs.values()]
+    .filter((pr) => pr.labels.some((label) => label.name === HOLD_LABEL))
+    .map((pr) => pr.number),
+  unknown,
 });
-const prs = merged.map((n) => api(`pulls/${n}`));
-const heldPrs = prs
-  .filter((pr) => pr.labels.some((label) => label.name === HOLD_LABEL))
-  .map((pr) => pr.number);
 
-const reasons = holdReasons({
-  files: compare.files.map((file) => file.filename),
-  heldPrs,
-});
-if (truncated) reasons.push("It is too large for GitHub to list in full.");
+/** Our own open release PR. A fork's branch may carry the same name. */
+const releasePr = () =>
+  api(`pulls?state=open&base=${BASE}&head=${OWNER}:${HEAD}`).find(
+    (pr) => pr.head.repo?.full_name === REPO && pr.head.ref === HEAD,
+  ) ?? null;
+const isHeld = (pr) => pr.labels.some((label) => label.name === HOLD_LABEL);
+
+let pr = releasePr();
+/** Whether the reasons for this very tip were already put to a person. */
+const asked =
+  pr !== null &&
+  JSON.parse(
+    gh([
+      "api",
+      "--paginate",
+      "--slurp",
+      `repos/${REPO}/issues/${pr.number}/comments?per_page=100`,
+    ]),
+  )
+    .flat()
+    .some(
+      (comment) =>
+        comment.user.login === BOT &&
+        comment.body.includes(holdMarker(tip.sha)),
+    );
 
 const { action, why } = decide({
   enabled: process.env.AUTO_RELEASE_ENABLED === "true",
   ahead: compare.ahead_by,
   released: tip.commit.tree.sha === main.commit.tree.sha,
-  verify: verify?.conclusion ?? verify?.status ?? null,
-  cleared: process.env.HOLD_CLEARED === tip.sha,
+  verify: run ? (run.conclusion ?? run.status) : null,
+  cleared: process.env.HOLD_CLEARED === tip.sha && asked,
+  byHand,
   reasons,
 });
 console.log(`${action}: ${why} (${tip.sha.slice(0, 9)})`);
 if (action === "skip" || process.argv.includes("--dry-run")) process.exit(0);
 
-const body = [
-  `Promotes \`${HEAD}\` to production.`,
-  "",
-  ...prs.map((pr) => `- ${pr.title} (#${pr.number})`),
-  "",
-  `Opened by \`.github/workflows/auto-release.yml\`. It merges by itself once \`verify\` passes, unless it carries \`${HOLD_LABEL}\`. Taking that label off releases the commit it is on.`,
-].join("\n");
-
-const open = JSON.parse(
-  gh(
-    "pr",
-    "list",
-    "--repo",
-    REPO,
-    "--state",
-    "open",
-    "--base",
-    BASE,
-    "--head",
-    HEAD,
-    "--json",
-    "number,labels",
-  ),
-)[0];
-const number = open
-  ? String(open.number)
-  : gh(
-      "pr",
-      "create",
-      "--repo",
-      REPO,
-      "--base",
-      BASE,
-      "--head",
-      HEAD,
-      "--title",
-      "Production updates",
-      "--body",
-      body,
-    )
-      .split("/")
-      .pop();
+if (pr === null)
+  pr = post("pulls", {
+    base: BASE,
+    head: HEAD,
+    title: "Production updates",
+    body: [
+      `Promotes \`${HEAD}\` to production.`,
+      "",
+      ...[...prs.values()].map((p) => `- ${p.title} (#${p.number})`),
+      "",
+      `Opened by \`.github/workflows/auto-release.yml\`. It merges by itself once \`verify\` has passed on it, unless it is a draft or carries \`${HOLD_LABEL}\`. Taking that label off a green commit releases that commit.`,
+    ].join("\n"),
+  });
 
 if (action === "hold") {
-  const held = open?.labels.some((label) => label.name === HOLD_LABEL);
-  if (!held) {
-    gh("pr", "edit", number, "--repo", REPO, "--add-label", HOLD_LABEL);
-    gh(
-      "pr",
-      "comment",
-      number,
-      "--repo",
-      REPO,
-      "--body",
-      `Held for a person. ${why}\n\nTake the \`${HOLD_LABEL}\` label off to release.`,
-    );
-  }
+  if (!asked)
+    post(`issues/${pr.number}/comments`, {
+      body: `Held for a person at ${tip.sha.slice(0, 9)}. ${why}\n\n${byHand ? "Merge this PR by hand to release." : `Take the \`${HOLD_LABEL}\` label off to release this commit.`}\n${holdMarker(tip.sha)}`,
+    });
+  // Creates the label when the repository has none.
+  if (!isHeld(pr)) post(`issues/${pr.number}/labels`, { labels: [HOLD_LABEL] });
   process.exit(0);
 }
 
-// A label somebody put on the release PR by hand, with nothing in it to hold.
-const manual = open?.labels.some((label) => label.name === HOLD_LABEL);
-if (manual) {
-  console.log(`#${number} carries ${HOLD_LABEL}: not merged`);
+// Read again, last: a label, a draft or a push since is a person's answer.
+pr = releasePr();
+if (pr === null || pr.draft || isHeld(pr) || pr.head.sha !== tip.sha) {
+  console.log("the release PR is held, a draft or has moved: not merged");
   process.exit(0);
 }
-const draft = JSON.parse(
-  gh("pr", "view", number, "--repo", REPO, "--json", "isDraft"),
-).isDraft;
-if (draft) {
-  console.log(`#${number} is a draft: not merged`);
-  process.exit(0);
-}
-gh(
-  "pr",
-  "merge",
-  number,
-  "--repo",
-  REPO,
-  "--merge",
-  "--match-head-commit",
-  tip.sha,
-);
-console.log(`merged #${number} at ${tip.sha.slice(0, 9)}`);
+// GitHub works out whether a new PR merges a moment after it is opened.
+for (let i = 0; i < 10 && api(`pulls/${pr.number}`).mergeable === null; i++)
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+gh([
+  "api",
+  "-X",
+  "PUT",
+  `repos/${REPO}/pulls/${pr.number}/merge`,
+  "-f",
+  "merge_method=merge",
+  "-f",
+  `sha=${tip.sha}`,
+]);
+console.log(`merged #${pr.number} at ${tip.sha.slice(0, 9)}`);

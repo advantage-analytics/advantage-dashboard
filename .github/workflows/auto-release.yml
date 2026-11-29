@@ -24,16 +24,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# In order, never two at once: a second run reads what the first left.
-concurrency:
-  group: auto-release
-  cancel-in-progress: false
-
 permissions:
   contents: write
   pull-requests: write
   issues: write
-  checks: read
+  actions: read
 
 jobs:
   release:
@@ -48,8 +43,13 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.event.pull_request.head.ref == 'splitstep-integration')
       )
+    # On the job, so a run that skips never displaces one that is waiting. In
+    # order, never two at once: a second run reads what the first left.
+    concurrency:
+      group: auto-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

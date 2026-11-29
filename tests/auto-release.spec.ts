@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { decide, holdReasons } from "../scripts/release/decide.mjs";
+import { decide, holdMarker, holdReasons } from "../scripts/release/decide.mjs";
 
 const GREEN = {
   enabled: true,
@@ -8,6 +8,7 @@ const GREEN = {
   released: false,
   verify: "success",
   cleared: false,
+  byHand: false,
   reasons: [] as string[],
 };
 const action = (over: Partial<typeof GREEN> & { verify?: string | null }) =>
@@ -38,19 +39,27 @@ test("a reason to hold waits until a person clears it", () => {
   expect(action({ reasons, cleared: true, enabled: false })).toBe("skip");
 });
 
-test("money, the database and Edge Functions are confirmed by a person", () => {
+test("money, the database, serving and the release itself are confirmed by a person", () => {
   for (const file of [
     "supabase/migrations/20261129181001_season_points_batch.sql",
     "supabase/functions/generate-insights/index.ts",
     "src/app/api/billing/cancel/route.ts",
     "src/app/api/webhooks/stripe/route.ts",
-    "src/app/api/credits/checkout/route.ts",
+    "src/app/api/credits/confirm/route.ts",
+    "src/app/dashboard/settings/plan/page.tsx",
     "src/lib/services/billing/upgrade.ts",
+    "src/lib/services/credits/packs.ts",
     "src/lib/billing/checkout-view.ts",
     "src/lib/stripe/client.ts",
     "src/components/dashboard/billing/plan-checkout-dialog.tsx",
+    "src/proxy.ts",
+    "vercel.json",
+    "scripts/release/decide.mjs",
   ])
-    expect(holdReasons({ files: [file], heldPrs: [] }), file).toHaveLength(1);
+    expect(holdReasons({ files: [file], heldPrs: [] }), file).toMatchObject({
+      reasons: [expect.stringContaining(file)],
+      byHand: false,
+    });
   expect(
     holdReasons({
       files: [
@@ -60,12 +69,27 @@ test("money, the database and Edge Functions are confirmed by a person", () => {
       ],
       heldPrs: [],
     }),
-  ).toEqual([]);
+  ).toEqual({ reasons: [], byHand: false });
 });
 
-test("a held PR in the range holds the release, by number", () => {
-  expect(holdReasons({ files: [], heldPrs: [880] })[0]).toContain("#880");
+test("a workflow change is merged by hand, confirmed or not", () => {
+  const { reasons, byHand } = holdReasons({
+    files: [".github/workflows/ci.yml"],
+    heldPrs: [],
+  });
+  expect(byHand).toBe(true);
+  expect(action({ reasons, byHand, cleared: true })).toBe("hold");
+});
+
+test("a held PR, or anything that could not be read, holds the release", () => {
+  expect(holdReasons({ files: [], heldPrs: [880] }).reasons[0]).toContain(
+    "#880",
+  );
   expect(
-    holdReasons({ files: ["src/lib/stripe/client.ts"], heldPrs: [1] }),
+    holdReasons({ files: [], heldPrs: [1], unknown: ["Too large."] }).reasons,
   ).toHaveLength(2);
+});
+
+test("a hold comment names the commit it asked about", () => {
+  expect(holdMarker("abc")).not.toBe(holdMarker("abd"));
 });
