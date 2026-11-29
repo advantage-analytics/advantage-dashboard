@@ -426,6 +426,15 @@ test.describe("Plan rows", () => {
         renewal: { kind: "ends", on: "2028-01-14T08:00:00Z" },
       }).hours.line,
     ).toBe("3h 12m of Player this month + 1h extra · Resets Feb 14");
+    // Until its last one, whose reset day is the day it ends.
+    expect(
+      buildPlanPage({
+        ...ending,
+        billing: { ...ACTIVE, period: "yearly" },
+        renewal: { kind: "ends", on: "2028-01-14T08:00:00Z" },
+        resetsOn: "Jan 14",
+      }).hours.line,
+    ).toBe("3h 12m of Player this month + 1h extra · Ends Jan 14");
 
     expect(endingNote(ending)).toEqual({
       lead: "Player ends Feb 14.",

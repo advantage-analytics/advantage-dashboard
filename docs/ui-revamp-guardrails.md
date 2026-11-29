@@ -1045,7 +1045,7 @@ to put a testable seam.
 > "out of hours" on the file step instead), and the trim step's Continue — and
 > the re-check in `handleCreateMatch` — open the Add video hours dialog rather
 > than setting `error`, with the same `billableSeconds()` figure. Checkout is
-> Stripe Embedded Checkout inside the dialog, never a redirect: the picked
+> Stripe's own fields inside the dialog, never a redirect: the picked
 > `File` and the trim survive it. Teams and the admin console are unchanged.
 > Unchanged: what is sent to the vendor, the five vendor fields, the trim
 > invariants, and `reserveQuota()` as the only authority.

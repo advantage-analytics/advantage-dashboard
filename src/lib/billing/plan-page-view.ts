@@ -133,10 +133,13 @@ export interface PlanPageView {
 }
 
 /** When the plan ends if it is cancelled now, or is ending already. */
-function endDay(input: PlanPageInput): string | null {
+function endDay(
+  input: PlanPageInput,
+  withYear = input.billing.period === "yearly",
+): string | null {
   const ends = input.renewal?.kind === "ends" ? input.renewal.on : null;
   const on = ends ?? input.billing.periodEnd;
-  return on ? utcDayLabel(on, input.billing.period === "yearly") : null;
+  return on ? utcDayLabel(on, withYear) : null;
 }
 
 /** "**Player ends May 14.** You won't be charged again." Null when it renews. */
@@ -188,7 +191,8 @@ function hoursCard(input: PlanPageInput): PlanPageView["hours"] {
   const figure = totalLeftLabel(left, extra);
   const plusExtra = extra > 0 ? ` + ${formatHoursLong(extra)} extra` : "";
   // A plan ending with this window has no reset to promise.
-  const ending = input.renewal?.kind === "ends" && endDay(input) === resetsOn;
+  const ending =
+    input.renewal?.kind === "ends" && endDay(input, false) === resetsOn;
   const resets = resetsOn ? ` · ${ending ? "Ends" : "Resets"} ${resetsOn}` : "";
 
   // A failed renewal: the line is that, where the reset day would be.

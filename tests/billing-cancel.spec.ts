@@ -187,12 +187,21 @@ test.describe("the browser's call", () => {
 
   test("sends which way, and shows the server's own sentence", async () => {
     const sent = answering(() => Response.json({ ends: true, on: END }));
-    expect(await requestPlanEnding(false)).toEqual({ ok: true });
-    expect(await requestPlanEnding(true)).toEqual({ ok: true });
+    expect(await requestPlanEnding(false)).toEqual({
+      ok: true,
+      renewal: { kind: "ends", on: END },
+    });
+    expect(await requestPlanEnding(true)).toMatchObject({ ok: true });
     expect(sent).toEqual([
       ["/api/billing/cancel", {}],
       ["/api/billing/cancel", { keep: true }],
     ]);
+
+    answering(() => Response.json({ ends: false, on: null }));
+    expect(await requestPlanEnding(true)).toEqual({
+      ok: true,
+      renewal: { kind: "renews" },
+    });
 
     answering(() => Response.json({ error: "Said so." }, { status: 409 }));
     expect(await requestPlanEnding(false)).toEqual({

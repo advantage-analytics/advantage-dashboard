@@ -331,9 +331,10 @@ function PlanCheckoutContent({
       firstMonthDiscount?: boolean;
       error?: string;
     } | null;
-    const opened = answer?.ok && body?.clientSecret && body.sessionId;
+    const clientSecret = answer?.ok ? body?.clientSecret : undefined;
+    const sessionId = body?.sessionId;
     if (request !== requestRef.current) throw new Error("superseded");
-    if (!opened) {
+    if (!clientSecret || !sessionId) {
       const message = answer
         ? (body?.error ?? "Checkout couldn't open. Try again in a moment.")
         : OFFLINE;
@@ -341,9 +342,9 @@ function PlanCheckoutContent({
       setPhase({ kind: "choose" });
       throw new Error(message);
     }
-    sessionIdRef.current = body.sessionId ?? null;
-    setDiscounted(body.firstMonthDiscount === true);
-    return body.clientSecret as string;
+    sessionIdRef.current = sessionId;
+    setDiscounted(body?.firstMonthDiscount === true);
+    return clientSecret;
   };
 
   /** Back to the rows: whatever the open checkout answers no longer counts. */

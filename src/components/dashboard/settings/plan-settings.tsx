@@ -28,6 +28,7 @@ import {
   endingNote,
   type PlanPageAction,
   type PlanPageInput,
+  type PlanRenewal,
 } from "@/lib/billing/plan-page-view";
 import { PLAN_SETTINGS_PATH } from "@/lib/billing/plan-intent";
 import { requestPlanEnding } from "@/lib/billing/cancel-client";
@@ -65,7 +66,7 @@ export function PlanSettings({
   cleanUrl = false,
   preview,
   yearlyPreview,
-  ...input
+  ...page
 }: PlanPageInput & {
   /** The dialog to open on arrival. */
   initialDialog?: CheckoutMode | null;
@@ -90,6 +91,13 @@ export function PlanSettings({
   // The page's own figures are stale between a purchase and the re-read:
   // hold the buttons until it lands, so nobody buys the same plan twice.
   const [refreshing, startRefresh] = useTransition();
+
+  /** What Stripe last answered here, for a re-read that could not ask it. */
+  const [answered, setAnswered] = useState<PlanRenewal | null>(null);
+  const input: PlanPageInput =
+    answered && page.renewal?.kind === "unknown"
+      ? { ...page, renewal: answered }
+      : page;
 
   // Paid, but `/api/billing/confirm` never said so. Over once the page's own
   // figures move, which is the payment arriving; until then nothing is sold.
@@ -152,6 +160,7 @@ export function PlanSettings({
       return;
     }
     setDone(null);
+    setAnswered(answer.renewal);
     setJustCanceled(!keep);
     setCancel({ state: "idle" });
     startRefresh(() => router.refresh());
