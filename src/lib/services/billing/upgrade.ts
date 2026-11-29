@@ -493,7 +493,85 @@ export type UpgradePreview = UpgradeQuote & {
   period: PlanPeriod;
   /** How it is billed now: the same, except for a switch to yearly. */
   fromPeriod: PlanPeriod;
+  /** The day the new period starts, a UTC day `YYYY-MM-DD`. */
+  startsOn: string;
+  /** Tax on the new period, in cents. Null when Stripe did not say. */
+  taxCents: number | null;
+  /** The card that is charged. Null when Stripe did not say. */
+  card: { brand: string; last4: string } | null;
 };
+
+/** A preview never holds the dialog up for a detail. */
+const DETAIL = { timeout: 4000, maxNetworkRetries: 0 } as const;
+
+/**
+ * The tax Stripe would put on the new period's invoice: the same change
+ * `executeUpgrade()` makes, asked as a preview, which writes nothing. The
+ * credit is a customer balance, taken off after tax, so it is not part of
+ * this. Null when it cannot be read: the dialog then names no figure.
+ */
+async function previewTaxCents(
+  stripe: Stripe,
+  prepared: Prepared,
+): Promise<number | null> {
+  const { subscription, customerId, targetPriceId, userId } = prepared;
+  try {
+    const invoice = await stripe.invoices.createPreview(
+      {
+        customer: customerId,
+        subscription: subscription.id,
+        subscription_details: {
+          items: [{ id: subscription.items.data[0].id, price: targetPriceId }],
+          proration_behavior: "none",
+          billing_cycle_anchor: "now",
+        },
+      },
+      DETAIL,
+    );
+    const tax =
+      typeof invoice.total_excluding_tax === "number"
+        ? invoice.total - invoice.total_excluding_tax
+        : (invoice.tax ?? 0);
+    return Number.isFinite(tax) && tax >= 0 ? tax : null;
+  } catch (error) {
+    console.error("[billing] could not read the change's tax", {
+      userId,
+      error: errorMessage(error),
+    });
+    return null;
+  }
+}
+
+/** The subscription's own card, else the customer's default. */
+async function cardOnFile(
+  stripe: Stripe,
+  prepared: Prepared,
+): Promise<UpgradePreview["card"]> {
+  const { subscription, customerId, userId } = prepared;
+  try {
+    let method = expandableId(
+      subscription.default_payment_method as string | { id: string } | null,
+    );
+    if (!method) {
+      const customer = await stripe.customers.retrieve(customerId, {}, DETAIL);
+      method = customer.deleted
+        ? null
+        : expandableId(
+            customer.invoice_settings?.default_payment_method as
+              string | { id: string } | null,
+          );
+    }
+    if (!method) return null;
+    const { card } = await stripe.paymentMethods.retrieve(method, {}, DETAIL);
+    return card ? { brand: card.brand, last4: card.last4 } : null;
+  } catch (error) {
+    console.error("[billing] could not read the card on file", {
+      userId,
+      error: errorMessage(error),
+    });
+    return null;
+  }
+}
 
 export async function previewUpgrade(params: {
   stripe: Stripe;
@@ -503,11 +581,13 @@ export async function previewUpgrade(params: {
   target?: UpgradeRequest;
   now?: Date;
 }): Promise<BillingResult<UpgradePreview>> {
-  const prepared = await prepareUpgrade({
-    ...params,
-    now: params.now ?? new Date(),
-  });
+  const now = params.now ?? new Date();
+  const prepared = await prepareUpgrade({ ...params, now });
   if (!prepared.ok) return prepared;
+  const [taxCents, card] = await Promise.all([
+    previewTaxCents(params.stripe, prepared.value),
+    cardOnFile(params.stripe, prepared.value),
+  ]);
   return {
     ok: true,
     value: {
@@ -517,6 +597,9 @@ export async function previewUpgrade(params: {
       to: prepared.value.target.plan,
       period: prepared.value.target.period,
       fromPeriod: prepared.value.from.period,
+      startsOn: now.toISOString().slice(0, 10),
+      taxCents,
+      card,
     },
   };
 }

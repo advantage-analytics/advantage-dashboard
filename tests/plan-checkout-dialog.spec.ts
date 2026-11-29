@@ -248,19 +248,21 @@ test("Upgrade: Player Pro chosen, the current plan beneath it and not selectable
     preview: preview(3 * H + 12 * M),
   });
   expect(texts(html, /<h2[^>]*>(.*?)<\/h2>/g)).toEqual([
-    "Move up to Player Pro.",
+    "Upgrade to Player Pro.",
   ]);
   // One radio: the plan being bought. The plan held is a row, not a choice.
   expect(radios(html)).toEqual([
-    "Player Pro10 fresh hours today · $75 credit for your 15 days left$225then $300 a month",
+    "Player ProAbout 6 verified matches a month · 10 hours$300a month",
   ]);
   expect(html).toContain('aria-checked="true"');
   expect(html).toMatch(/Player<span[^>]*>Your plan<\/span>/);
-  expect(html).toContain(
-    "15\u00A0days ($75) or 3h\u00A012m of plan hours ($96). From today you're billed $300 on the 29th of each month, and your 1h of extra hours stays.",
+  // The receipt: the full price, the credit, the tax, what is due.
+  expect(html).toMatch(
+    /Player Pro<\/span><span[^>]*>\$300\.00.*Player credit.*15 of 30 days left, of your \$150 month.*−\$75\.00.*Tax.*Due today<\/span><span>\$225\.00/,
   );
+  expect(html).toContain("Next bill: $300 on May 29, then monthly.");
   expect(html).not.toContain("Yearly");
-  expect(primary(html)).toEqual(["Continue to pay $225"]);
+  expect(primary(html)).toEqual(["Pay $225 and upgrade"]);
 });
 
 test("Upgrade: bars while the price loads, and the refusal sentence when it cannot be priced", () => {
@@ -269,8 +271,8 @@ test("Upgrade: bars while the price loads, and the refusal sentence when it cann
   });
   expect(loading).toContain('role="status"');
   expect(loading).toContain("animate-pulse");
-  expect(radios(loading)).toEqual([]);
-  expect(loading).toMatch(/<button[^>]*disabled=""[^>]*>Continue to pay</);
+  expect(loading).not.toContain("Due today");
+  expect(loading).toMatch(/<button[^>]*disabled=""[^>]*>Pay and upgrade</);
 
   const refused = draw({ kind: "upgrade" }, PLAYER, {
     preview: {
@@ -281,7 +283,7 @@ test("Upgrade: bars while the price loads, and the refusal sentence when it cann
   expect(refused).toMatch(
     /<p role="alert"[^>]*>Update your card before upgrading\.<\/p>/,
   );
-  expect(refused).toMatch(/<button[^>]*disabled=""[^>]*>Continue to pay</);
+  expect(refused).toMatch(/<button[^>]*disabled=""[^>]*>Pay and upgrade</);
 });
 
 test("Upgrade: a refused charge keeps the quote, the amount and the button, and adds the sentence", () => {
@@ -290,9 +292,9 @@ test("Upgrade: a refused charge keeps the quote, the amount and the button, and 
     refusal: "Update your card before upgrading.",
   });
   expect(radios(html).join(" ")).toContain("Player Pro");
-  expect(primary(html)).toEqual(["Continue to pay $225"]);
-  expect(html).toContain("$225");
-  expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Continue to pay/);
+  expect(primary(html)).toEqual(["Pay $225 and upgrade"]);
+  expect(html).toContain("$225.00");
+  expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Pay \$225/);
   expect(html).toMatch(
     /<p role="alert"[^>]*>Update your card before upgrading\.<\/p>/,
   );
@@ -333,16 +335,17 @@ test("Pay yearly: the year chosen with its credit, the month beside it with the 
       },
     },
   });
-  expect(texts(html, /<h2[^>]*>(.*?)<\/h2>/g)).toEqual(["Pay yearly."]);
+  expect(texts(html, /<h2[^>]*>(.*?)<\/h2>/g)).toEqual(["Switch to yearly."]);
   // One selectable row; the current plan is not a choice.
   expect(radios(html)).toEqual([
-    "Player, yearly$75 credit for your 15 days left$1,575then $1,650 a year",
+    "Player, yearlyAbout 3 verified matches a month · 5 hours$1,650a year",
   ]);
   expect(html).toContain("Player, monthly");
   expect(html).toContain("Your plan");
-  expect(html).toContain("Then $1,650 a year, next on Apr 29, 2028");
-  expect(primary(html)).toEqual(["Continue to pay $1,575"]);
-  expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Continue to pay/);
+  expect(html).toContain("Next bill: $1,650 on Apr 29, 2028.");
+  expect(html).toContain("−$75.00");
+  expect(primary(html)).toEqual(["Pay $1,575 and switch"]);
+  expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Pay \$1,575/);
   // The card on file is charged: Stripe's frame is never drawn.
   expect(html).not.toContain("data-stripe");
   // No monthly / yearly pills: there is one thing to do here.
@@ -354,8 +357,8 @@ test("Pay yearly: bars while the price loads, and nothing to press", () => {
     preview: { status: "loading" },
   });
   expect(html).toContain('role="status"');
-  expect(radios(html)).toEqual([]);
-  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Continue to pay</);
+  expect(html).not.toContain("Due today");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Pay and switch</);
 });
 
 test("Upload paywall, a failed payment: extra hours only, and Update card in the aside", () => {

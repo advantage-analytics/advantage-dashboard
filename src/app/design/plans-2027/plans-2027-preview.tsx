@@ -155,6 +155,13 @@ const PAGE_PLAYER_PRO_SPENT: PlanPageInput = {
   extraSeconds: ACCOUNT_PLAYER_PRO_SPENT.extraSeconds,
 };
 
+/** What `/api/billing/upgrade/preview` adds to the quote. */
+const PREVIEW_DETAIL = {
+  startsOn: "2027-04-29",
+  taxCents: 0,
+  card: { brand: "visa", last4: "4242" },
+};
+
 /** The real quote, on fixed dates: 15 days left, so the credit is by days. */
 const PREVIEW_DAYS: PreviewState = {
   status: "ready",
@@ -168,6 +175,7 @@ const PREVIEW_DAYS: PreviewState = {
       now: new Date("2027-04-29T00:00:00Z"),
       usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
     }),
+    ...PREVIEW_DETAIL,
     period: "monthly",
   },
 };
@@ -185,6 +193,7 @@ const PREVIEW_HOURS: PreviewState = {
       now: new Date("2027-04-29T00:00:00Z"),
       usedSeconds: planHoursSeconds("player") - 23 * M,
     }),
+    ...PREVIEW_DETAIL,
     period: "monthly",
   },
 };
@@ -203,6 +212,27 @@ const PREVIEW_YEARLY: PreviewState = {
       now: new Date("2027-04-29T00:00:00Z"),
       usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
     }),
+    ...PREVIEW_DETAIL,
+    period: "yearly",
+    fromPeriod: "monthly",
+  },
+};
+
+/** Every plan hour used: no credit, and the year in full. */
+const PREVIEW_YEARLY_SPENT: PreviewState = {
+  status: "ready",
+  preview: {
+    ...quoteUpgrade({
+      from: "player",
+      to: "player",
+      period: "monthly",
+      toPeriod: "yearly",
+      periodStart: PERIOD_START,
+      periodEnd: PERIOD_END,
+      now: new Date("2027-04-29T00:00:00Z"),
+      usedSeconds: planHoursSeconds("player"),
+    }),
+    ...PREVIEW_DETAIL,
     period: "yearly",
     fromPeriod: "monthly",
   },
@@ -527,6 +557,14 @@ const STATES: Record<string, State> = {
     mode: { kind: "yearly" },
     account: ACCOUNT_PLAYER,
     preview: PREVIEW_YEARLY,
+  },
+  "pay-yearly-spent": {
+    kind: "dialog",
+    label: "Dialog — Pay yearly, every plan hour used (no credit)",
+    page: PAGE_PLAYER,
+    mode: { kind: "yearly" },
+    account: { ...ACCOUNT_PLAYER, planLeftSeconds: 0 },
+    preview: PREVIEW_YEARLY_SPENT,
   },
   "paywall-past-due": {
     kind: "dialog",

@@ -8,7 +8,11 @@
  * shows a total the card is not charged.
  */
 
-import { planPricing, type CheckoutAction } from "./checkout-view";
+import {
+  planPricing,
+  receiptAmount,
+  type CheckoutAction,
+} from "./checkout-view";
 import {
   EXTRA_HOUR_VALIDITY_MONTHS,
   FIRST_MONTH_DISCOUNT_PERCENT,
@@ -47,15 +51,6 @@ export interface PaymentSummary {
   note: string;
   /** The way back to the rows. */
   back: string;
-}
-
-/** `$105.00`: a receipt figure, which always carries its cents. */
-function receiptAmount(cents: number): string {
-  const dollars = (Math.round(cents) / 100).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `$${dollars}`;
 }
 
 /** "Player, monthly" / "2 extra hours": what is being paid for. */
@@ -110,7 +105,7 @@ export function buildPaymentSummary(input: {
         ? [
             {
               label: `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`,
-              amount: `−${receiptAmount(discountCents)}`,
+              amount: receiptAmount(-discountCents),
             },
           ]
         : []),

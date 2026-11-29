@@ -7,7 +7,10 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowRight, Check, X } from "lucide-react";
 import { CheckoutFormPending } from "@/components/dashboard/billing/checkout-form-pending";
 import { CheckoutPanel } from "@/components/dashboard/billing/checkout-panel";
-import { PendingBar } from "@/components/dashboard/loading/pending";
+import {
+  PendingBar,
+  PendingRegion,
+} from "@/components/dashboard/loading/pending";
 import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
 import { StatePill } from "@/components/ui/state-pill";
@@ -25,6 +28,7 @@ import {
   type CheckoutRowView,
   type CheckoutSelection,
   type PreviewState,
+  type ReceiptView,
   type UpgradePreviewView,
 } from "@/lib/billing/checkout-view";
 import {
@@ -531,7 +535,8 @@ function PlanCheckoutContent({
     <DialogPrimitive.Content
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        primaryRef.current?.focus();
+        // Not scrolled to: a tall dialog on a short screen opens at its title.
+        primaryRef.current?.focus({ preventScroll: true });
       }}
       // z-[51]: Radix portals the content and the overlay separately, and
       // the content can land first in the DOM — at an equal z-index the
@@ -552,7 +557,10 @@ function PlanCheckoutContent({
         // its closed height would clip them.
         summary
           ? "top-[clamp(16px,6dvh,72px)] grid max-h-[calc(100dvh-clamp(16px,6dvh,72px)-24px)] w-[680px] grid-cols-[minmax(0,1fr)] overflow-y-auto min-[60rem]:min-h-[min(720px,calc(100dvh-clamp(16px,6dvh,72px)-24px))] min-[60rem]:w-[min(1120px,calc(100vw-64px))] min-[60rem]:grid-cols-[clamp(290px,33vw,400px)_minmax(0,1fr)] min-[60rem]:grid-rows-[minmax(0,1fr)] min-[60rem]:overflow-hidden"
-          : "top-10 max-h-[calc(100dvh-80px)] w-[540px] overflow-y-auto",
+          : view.receipt
+            ? // A receipt makes it tall: less air around it, more inside.
+              "top-6 max-h-[calc(100dvh-48px)] w-[540px] overflow-y-auto"
+            : "top-10 max-h-[calc(100dvh-80px)] w-[540px] overflow-y-auto",
       )}
       style={{ boxShadow: "var(--shadow-floating)" }}
     >
@@ -602,6 +610,7 @@ function PlanCheckoutContent({
             band={view.band}
             // Not while money is moving: the purchase is being made or recorded.
             closeHidden={phase.kind === "working"}
+            compact={view.receipt !== undefined}
           />
 
           {phase.kind === "choose" ? (
@@ -658,11 +667,17 @@ function PlanCheckoutContent({
                 ))}
               </div>
 
+              {view.receipt && <Receipt receipt={view.receipt} />}
+
               {(problem ?? view.problem) ? (
                 <CheckoutProblemLine
                   message={problem ?? view.problem ?? ""}
                   portalUrl={problem === PORTAL_TAB_BLOCKED ? portalUrl : null}
                 />
+              ) : view.receipt === "pending" ? (
+                <span aria-hidden className="flex h-[19px] items-center">
+                  <PendingBar className="h-2.5 w-4/5" />
+                </span>
               ) : (
                 view.aside && (
                   <ConfirmAside>
@@ -697,7 +712,14 @@ function PlanCheckoutContent({
                 )
               )}
 
-              <div className="flex items-center gap-2.5">
+              <div
+                className={cn(
+                  "flex items-center gap-2.5",
+                  // Pay stays in view when a short screen scrolls the receipt.
+                  view.receipt &&
+                    "sticky bottom-0 -mx-7 -mt-2 -mb-7 bg-[var(--surface-card)] px-7 pt-3 pb-6",
+                )}
+              >
                 {view.secondary === "Shorten the trim instead" &&
                 onShortenTrim ? (
                   <button
@@ -724,11 +746,15 @@ function PlanCheckoutContent({
                   className={advButton("primary", "md")}
                 >
                   {view.primary}
-                  <ArrowRight
-                    className="size-3.5"
-                    strokeWidth={1.5}
-                    aria-hidden
-                  />
+                  {/* No arrow on a plan change: pressing it pays, there is
+                      no next step. */}
+                  {view.receipt === undefined && (
+                    <ArrowRight
+                      className="size-3.5"
+                      strokeWidth={1.5}
+                      aria-hidden
+                    />
+                  )}
                 </button>
               </div>
             </div>
@@ -740,7 +766,7 @@ function PlanCheckoutContent({
                   className="py-6 text-[13px] text-[var(--ink-600)]"
                 >
                   {view.working ??
-                    `Moving you up to ${personalPlan("player-pro").name}…`}
+                    `Upgrading you to ${personalPlan("player-pro").name}…`}
                 </p>
               ) : (
                 <>
@@ -776,6 +802,7 @@ function PlanCheckoutContent({
 function Band({
   band,
   closeHidden,
+  compact,
 }: {
   band: {
     lead: string;
@@ -786,9 +813,16 @@ function Band({
     offerDetail: string;
   };
   closeHidden: boolean;
+  /** Less air, for the dialogs that carry a receipt. */
+  compact: boolean;
 }) {
   return (
-    <div className="brand-mesh-gradient relative overflow-hidden px-7 pt-6 pb-6 text-white">
+    <div
+      className={cn(
+        "brand-mesh-gradient relative overflow-hidden px-7 text-white",
+        compact ? "pt-5 pb-4" : "pt-6 pb-6",
+      )}
+    >
       <LiveDots />
       <div className="relative flex items-center gap-2.5">
         <Image
@@ -807,7 +841,12 @@ function Band({
           <X className="size-3.5" strokeWidth={1.5} aria-hidden />
         </DialogPrimitive.Close>
       </div>
-      <DialogPrimitive.Title className="relative mt-8 text-[30px] leading-[36px] font-light tracking-[-0.6px] text-balance text-white/80">
+      <DialogPrimitive.Title
+        className={cn(
+          compact ? "mt-5" : "mt-8",
+          "relative text-[30px] leading-[36px] font-light tracking-[-0.6px] text-balance text-white/80",
+        )}
+      >
         {band.lead}{" "}
         <span className="whitespace-nowrap text-white tabular-nums">
           {band.figure}
@@ -817,12 +856,74 @@ function Band({
       <DialogPrimitive.Description className="relative mt-3 max-w-[42ch] text-[13px] leading-[21px] tracking-[0.1px] text-pretty text-white/90">
         {band.body}
       </DialogPrimitive.Description>
-      <div className="relative mt-6 flex items-baseline gap-3 border-t border-white/25 pt-4">
+      <div
+        className={cn(
+          "relative flex items-baseline gap-3 border-t border-white/25",
+          compact ? "mt-4 pt-3" : "mt-6 pt-4",
+        )}
+      >
         <span className="text-[13px] font-medium text-white">{band.offer}</span>
         <span className="flex-1" />
         <span className="text-[12px] text-white/85 tabular-nums">
           {band.offerDetail}
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** What a plan change comes to; bars at the lines' own heights while priced. */
+function Receipt({ receipt }: { receipt: ReceiptView | "pending" }) {
+  if (receipt === "pending") {
+    const line = (detail: boolean) => (
+      <div className="flex justify-between gap-6">
+        <span className="flex flex-col">
+          <span className="flex h-5 items-center">
+            <PendingBar className="h-2.5 w-28" />
+          </span>
+          {detail && (
+            <span className="flex h-[18px] items-center">
+              <PendingBar className="h-2.5 w-40" />
+            </span>
+          )}
+        </span>
+        <span className="flex h-5 items-center">
+          <PendingBar className="h-2.5 w-14" />
+        </span>
+      </div>
+    );
+    return (
+      <PendingRegion
+        label="today's price"
+        innerClassName="flex flex-col gap-2.5 px-0.5"
+      >
+        {line(true)}
+        {line(true)}
+        {line(false)}
+        <div className="border-t border-[var(--border-hairline)] pt-3">
+          {line(false)}
+        </div>
+      </PendingRegion>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2.5 px-0.5 text-[13px] leading-5 text-[var(--ink-900)] tabular-nums">
+      {receipt.lines.map((line) => (
+        <div key={line.label} className="flex justify-between gap-6">
+          <span className="min-w-0">
+            {line.label}
+            {line.detail && (
+              <span className="block text-[12px] leading-[18px] text-[var(--ink-500)]">
+                {line.detail}
+              </span>
+            )}
+          </span>
+          <span className="shrink-0">{line.amount}</span>
+        </div>
+      ))}
+      <div className="flex justify-between gap-6 border-t border-[var(--border-hairline)] pt-3 text-[14px] font-medium">
+        <span>Due today</span>
+        <span>{receipt.due}</span>
       </div>
     </div>
   );

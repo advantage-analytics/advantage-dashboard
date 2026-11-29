@@ -735,7 +735,21 @@ export function fakeStripe(seed: {
           return refund;
         }),
     },
+    paymentMethods: {
+      retrieve: (id: string) =>
+        call("paymentMethods.retrieve", [id], () => ({
+          id,
+          card: { brand: "visa", last4: "4242" },
+        })),
+    },
     invoices: {
+      /** The change `executeUpgrade()` makes, priced with no tax. */
+      createPreview: (params: unknown, options?: unknown) =>
+        call("invoices.createPreview", [params, options], () => ({
+          total: 30000,
+          total_excluding_tax: 30000,
+          tax: 0,
+        })),
       retrieve: (id: string, params?: { expand?: string[] }) =>
         call("invoices.retrieve", [id, params], () => {
           const invoice = invoices.get(id);
