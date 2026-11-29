@@ -60,3 +60,11 @@ export function fillSessionId(path, sessionId) {
   if (!sessionId || !path.includes(SESSION_ID_SEGMENT)) return path;
   return path.split(SESSION_ID_SEGMENT).join(sessionId);
 }
+
+/**
+ * A click whose name reads as an action on real data. The harnesses may only
+ * open, switch or filter, so a name that matches is refused before a browser
+ * starts.
+ */
+export const ACTS_ON_DATA =
+  /\b(send|save|delete|remove|revoke|confirm|submit|turn off|reset|sign out|leave|archive|approve|decline|accept|transfer|upgrade|pay)\b/i;

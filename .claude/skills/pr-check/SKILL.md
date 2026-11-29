@@ -90,6 +90,7 @@ nobody should have to read three agent definitions to find it:
 | 3 — `rls-boundary-reviewer`                     | `sonnet`          | its own frontmatter      |
 | 3 — `supabase:supabase-postgres-best-practices` | the session model | only when triggered      |
 | 3b — `ui-verifier`                              | `opus`            | its own frontmatter      |
+| 3c — speed                                      | nothing — bash    | —                        |
 
 The two `only when triggered` rows are skills, not agents: they load into whatever session invokes
 them, so they cost session-model tokens on the runs where their triggers fire
@@ -358,6 +359,71 @@ The harness leaves `.next/dev` alone — it may belong to the user's own dev
 server. If Next reports an existing server for this checkout, the harness
 attaches to it rather than starting a second; that is expected, not a finding.
 
+## Stage 3c — speed
+
+A page can pass every stage above and still be slow, because each piece looks
+reasonable alone. The player profile did: the React and Postgres skills had
+nothing to say, and every filter pill was a whole server render with 27
+database requests behind it. Only measuring shows that, so this stage measures.
+
+**Runs when `check.sh surfaces` printed `speed: needed`.** No judgment call:
+"the change is small" is how the profile got there.
+
+Do it after 3b: it needs the CPU to itself, and the storage state 3b's capture
+wrote. Pick the pages the range changes (the routes 3b used; skip `/label`),
+and for each the clicks a reader makes most: open a card, a filter, a tab, a
+sort. Always include a filter or tab on a page that has one.
+
+```bash
+W=$PWD
+S=<scratch dir>; P=("/dashboard/…" "/dashboard/team/…?tab=visualizations::All serves*::Filters::T")
+npm run build > "$S/head-build.log" 2>&1 || { echo "head build FAILED"; tail -20 "$S/head-build.log"; }
+node --no-warnings scripts/speed/measure.mjs --state <3b's out>/storage-state.json --out "$S/head.json" "${P[@]}"
+
+# The base, built in its own checkout so .next is never shared.
+base=$(git merge-base HEAD splitstep-integration) || { echo "no merge base — stop"; exit 1; }
+git worktree add -q --detach "$S/base" "$base" && cp -Rc node_modules "$S/base/node_modules"
+( cd "$S/base" && node "$W/scripts/link-env-local.mjs" && npm run build > "$S/base-build.log" 2>&1 )
+node --no-warnings scripts/speed/measure.mjs --dir "$S/base" --state <3b's out>/storage-state.json --out "$S/base.json" "${P[@]}"
+
+node --no-warnings scripts/speed/measure.mjs --compare "$S/head.json" "$S/base.json"
+git worktree remove --force "$S/base"; rm -f <3b's out>/storage-state.json
+```
+
+- **Use `scripts/link-env-local.mjs`, never `cp`, for the base's `.env.local`.**
+  `guard-secrets.sh` denies the copy on purpose.
+- The storage state is a signed-in session. Delete it when the stage ends.
+- Run the script from THIS checkout for both measurements (`--dir` names the
+  build to serve), so a base without `scripts/speed/` still measures.
+- A page the base does not have is measured alone; only the absolute rule
+  applies to it. Drop `base.json` from `--compare` if the base has none of them.
+- Do not run it beside the test suite, a build or another worktree's gate.
+
+**What fails**, because it is counted and not timed: a click that makes the
+server render the page it is already on (unless it did before), a click that
+adds two or more database requests, a load that grows by a fifth and at least
+three. **What only warns**, because it moves with the network: time and
+document size. `scripts/speed/compare.mjs` holds the numbers.
+
+A fail is fixed, or the user accepts it by name; it is never averaged away by
+re-running until it passes. A warn goes in the report. Once, if a failed count
+looks like another request landing in the window, measure both again and say
+you did.
+
+**A new or changed query gets an `EXPLAIN (ANALYZE, BUFFERS)`**: in the range,
+any migration that adds a function, view, policy or index, and any loader that
+gains a read. Run it through the Supabase MCP as an ordinary signed-in reader,
+inside `begin … rollback`, on the biggest program or match there is, and report
+the time. `select set_config('request.jwt.claims', …)` then
+`set local role authenticated`: as the owner it skips RLS, and RLS is usually
+where the time goes. Only `select`s are run this way; a migration not yet
+applied is created inside the same rolled-back transaction, and only with the
+user's go-ahead, since a lock on a live table is real even when rolled back.
+
+No storage state (exit 2, so 3b had no credentials) or a build that will not
+run is an explicit skip, named in stage 4 and 5, and a skipped stage makes the
+branch `not-ready`.
+
 ## Stage 4 — report
 
 Give the user:
@@ -373,7 +439,11 @@ Give the user:
    `[error]`, `[not covered]`), the screenshot filenames sent, and any
    `## Not covered` intent — or the skip and its reason: `no UI surface
 touched` (legitimate) or `EYES_ON credentials unset` (a `not-ready`).
-5. A plain verdict: ready to merge, or the specific list of what is not.
+5. The speed verdict (`pass`, `warn` or `fail`) with the head and base numbers
+   for each page and click, and each `EXPLAIN`'s time, or the skip and its
+   reason: `speed: no page or data surface touched` (legitimate) or anything
+   else (a `not-ready`).
+6. A plain verdict: ready to merge, or the specific list of what is not.
 
 Do not soften a failure into "mostly passing". If it is not ready, say what
 blocks it.
@@ -385,7 +455,7 @@ Run this once, last, **whatever the verdict was**:
 ```bash
 .claude/hooks/pr-check-receipt.sh record --verdict ready \
   --reviewed branch-range --note "<one line>" \
-  --ran lint,tsc,test,simplify,code-review,eyes-on \
+  --ran lint,tsc,test,simplify,code-review,eyes-on,speed \
   --skipped "rls-boundary-reviewer: no data surface touched"
 ```
 
@@ -393,6 +463,8 @@ Run this once, last, **whatever the verdict was**:
 name it in `--skipped` with the reason (`ui-verifier: no UI surface touched`,
 or `ui-verifier: EYES_ON credentials unset`). A receipt that lists neither
 says the stage was forgotten, which is the state this stage was added to end.
+`speed` follows the same rule: in `--ran` when the comparison printed a
+verdict, else in `--skipped` with its reason.
 
 `--reviewed` must match the target you picked in "What to review" above. A
 `working-tree` receipt does not attest that the commit was gated, and the
