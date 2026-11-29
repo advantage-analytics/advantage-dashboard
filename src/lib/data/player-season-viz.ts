@@ -71,10 +71,10 @@ import {
 /**
  * A player's season on the Visualizations tab (team player profile, design
  * Q): the match report's wall cards (`wall-card.tsx`) and its lightbox
- * (`viz-lightbox-shell.tsx`) over every analyzed match at once, computed on
- * the server from `PlayerSeason.perMatch` — a season's points are megabytes
- * and never reach the browser; what leaves here is what the cards and the
- * shell draw.
+ * (`viz-lightbox-shell.tsx`) over every analyzed match at once, computed from
+ * `PlayerSeason.perMatch`: on the server for a page's own answer, and in the
+ * browser for every change after it, over the same points packed
+ * (`season-viz-wire.ts`).
  *
  * NOTHING HERE DERIVES A STATISTIC. Each match is run through the report's
  * own calculators — `computeViz`, `computeVizStats`, `wallSummaryFor`,
@@ -1641,4 +1641,36 @@ export function courtSignature(
     season: true,
   });
   return vizStateQuery(EMPTY_PARAMS, { ...canonical, viewId: null });
+}
+
+/** `state` as a page load of its URL would read it: checklists in option
+ *  order, the Error type by the season's rule. */
+export function canonicalSeasonState(
+  state: VizState,
+  errorSplitJudged: boolean,
+): VizState {
+  return parseVizState(
+    new URLSearchParams(vizStateQuery(EMPTY_PARAMS, state)),
+    { errorSplitJudged, season: true },
+  );
+}
+
+/** Whether the URL's query is the one `state` asked for: false while the
+ *  navigation that writes it is still on its way. */
+export function urlNamesState(
+  search: string,
+  state: VizState,
+  errorSplitJudged: boolean,
+): boolean {
+  const asUrl = (s: VizState) =>
+    vizStateQuery(EMPTY_PARAMS, canonicalSeasonState(s, errorSplitJudged));
+  return (
+    asUrl(state) ===
+    asUrl(
+      parseVizState(new URLSearchParams(search), {
+        errorSplitJudged,
+        season: true,
+      }),
+    )
+  );
 }

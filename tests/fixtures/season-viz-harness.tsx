@@ -18,6 +18,7 @@ import {
   MatchScopeShowAll,
   ProfileMatchScope,
 } from "@/components/dashboard/team/player-profile/profile-match-scope";
+import { encodeSeason } from "@/lib/data/season-viz-wire";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import type { SavedView } from "@/lib/data/saved-views-logic";
@@ -44,7 +45,10 @@ import { ASYMMETRIC_SERVES } from "./viz-serve-points";
  * the season three matches, each the same points under its own ids, whose
  * opponents play right (Jordan Lee, Nov 3), left (Sam Ortiz, Oct 20) and
  * unknown (Riley Park, Oct 6) — the profile's "Opponent plays" and
- * "Matches" filters. `?picker=1` draws the title row's "N of M matches"
+ * "Matches" filters. `?points=1` streams the
+ * season's points as `page.tsx` does (a number is the delay in ms), so every
+ * change is folded in the browser; without it every change is a round trip.
+ * `?picker=1` draws the title row's "N of M matches"
  * picker and its facts line above the view, as `page.tsx` renders them for
  * the URL "the server" last answered. `?landing=some` makes the season one match of net
  * points (`approach-points.ts`) with the landing taken off two of the
@@ -190,6 +194,28 @@ const SEASON: SeasonVizMatch[] = LOAD_PARAMS.has("empty")
             },
           ];
 const BANDS = { bands: DEFAULT_BANDS, unit: "ft" as const };
+/** `?points=1`: the season's points, streamed a moment after the page, as
+ *  React hands a promise prop over: a thenable whose `then` returns nothing. */
+const POINTS_TEXT = new Promise<string>((resolve, reject) =>
+  window.setTimeout(
+    () => {
+      // `?points=fail`: the stream breaks; `?points=bad`: it does not decode.
+      if (LOAD_PARAMS.get("points") === "fail") reject(new Error("stream"));
+      else if (LOAD_PARAMS.get("points") === "bad") resolve("<html>");
+      else resolve(encodeSeason(SEASON));
+    },
+    Number(LOAD_PARAMS.get("points")) || 50,
+  ),
+);
+// Unused without `?points`; a rejection nobody reads is not this page's error.
+POINTS_TEXT.catch(() => {});
+const SEASON_POINTS = LOAD_PARAMS.has("points")
+  ? ({
+      then(ok: (text: string) => void, fail: (error: unknown) => void) {
+        POINTS_TEXT.then(ok, fail);
+      },
+    } as unknown as Promise<string>)
+  : undefined;
 const NAMES = { you: "Avery Kim", opponent: "Opponents" };
 const DELAY_MS = Number(LOAD_PARAMS.get("delay") ?? 400);
 const SAVED_VIEWS: SavedView[] = LOAD_PARAMS.has("nosaved")
@@ -237,29 +263,8 @@ function serverRender(query: string) {
     savedCards: buildSeasonViewCards(SEASON, SAVED_VIEWS, BANDS, matchScope),
     lightbox: buildSeasonLightbox(SEASON, state, BANDS, NAMES, SAVED_VIEWS),
     scopeSummary: matchScopeSummary(SEASON, matchScope),
+    matchScope,
     errorSplitJudged,
-    // `?otherside=1`: the page's streamed other-side wall, landing a moment
-    // after the answer, as `page.tsx` sends it.
-    // On the wall only, as `page.tsx` streams it.
-    ...(LOAD_PARAMS.has("otherside") && state.cut === null
-      ? {
-          otherSideCards: new Promise<ReturnType<typeof buildSeasonCards>>(
-            (resolve) =>
-              window.setTimeout(
-                () =>
-                  resolve(
-                    buildSeasonCards(
-                      SEASON,
-                      side === "you" ? "opponent" : "you",
-                      BANDS,
-                      matchScope,
-                    ),
-                  ),
-                50,
-              ),
-          ),
-        }
-      : {}),
   };
 }
 
@@ -325,6 +330,8 @@ function Harness() {
           firstName="Avery"
           chipLabels={{ you: "Kim", opponent: "Opponents" }}
           analyzed={SEASON.length}
+          bands={BANDS}
+          seasonPoints={SEASON_POINTS}
           {...viewProps}
         />
       </WidgetBoundary>

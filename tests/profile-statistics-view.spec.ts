@@ -438,8 +438,12 @@ test.describe("profile page wiring", () => {
       source.indexOf("export default async function PlayerProfilePage"),
     );
     const pageBody = page.slice(0, page.indexOf("\n}\n"));
-    // The page itself never awaits the season — the rail renders from the profile.
-    expect(pageBody).not.toContain("getPlayerSeason(");
+    // The page itself never awaits the season — the rail renders from the
+    // profile. It starts the read early, unawaited.
+    expect(pageBody).not.toMatch(/await getPlayerSeason/);
+    expect(pageBody).toMatch(
+      /: \[getPlayerSeason\(active\.id, playerId\)\]\)\s*early\.catch\(\(\) => \{\}\);/,
+    );
     expect(pageBody).toContain("<Suspense");
     expect(pageBody).toContain("<ProfileStatisticsBody");
     expect(pageBody).toContain('<ProfileViewWhen view="statistics">');
