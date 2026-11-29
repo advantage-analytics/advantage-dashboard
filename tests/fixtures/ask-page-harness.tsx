@@ -141,7 +141,13 @@ createRoot(document.getElementById("root")!).render(
       { text: "What is my record against left-handers?", tags: [] },
       { text: "How is my serve holding up this season?", tags: [] },
     ]}
-    quota={{ used: 8, cap: 20, resetsOn: "2026-11-01" }}
+    quota={{
+      used: 8,
+      cap: 20,
+      payer: "personal",
+      limitReached: false,
+      resetsOn: "2026-11-01",
+    }}
     conversations={[
       {
         id: CONVERSATION.id,

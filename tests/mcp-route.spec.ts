@@ -2296,6 +2296,66 @@ test.describe("POST /api/mcp · ask", () => {
     );
   });
 
+  /** The refusal text for a reservation refused with `message`. */
+  async function refusedWith(message: string, args: object = {}) {
+    const { route, calls } = loadRoute(
+      world({
+        configured: true,
+        rpc: {
+          ...world().rpc,
+          ask_reserve_question: () => ({
+            data: null,
+            error: { code: "54000", message },
+          }),
+        },
+      }),
+    );
+    const result = await callTool(route, "ask", {
+      question: "How is the serve?",
+      ...args,
+    });
+    expect(result.isError).toBe(true);
+    return {
+      text: textOf(result),
+      whole: JSON.stringify(result),
+      reserve: calls.rpc.find((call) => call.fn === "ask_reserve_question"),
+    };
+  }
+
+  test("the refusal is worded by whose month ran out, and fair use names no figure", async () => {
+    const free = await refusedWith(LIMIT_ERROR.message);
+    expect(free.text).toBe(
+      "ask_limit_reached: You have used all 20 questions for this month. Ask resets on 2026-11-01.",
+    );
+    expect(free.reserve?.args).toBeUndefined();
+
+    const fairUse = await refusedWith(
+      "ask_limit_reached: fair use, resets on 2026-12-01",
+    );
+    expect(fairUse.text).toBe(
+      "ask_limit_reached: You've reached this month's fair-use limit. Contact us if you need more. Ask resets on 2026-12-01.",
+    );
+    expect(fairUse.whole).not.toMatch(/150|300/);
+
+    const team = await refusedWith(
+      "ask_limit_reached: team, 1000 questions this month, resets on 2026-12-01",
+      { program_id: PROGRAM_ID },
+    );
+    expect(team.text).toBe(
+      "ask_limit_reached: Your team has used all 1,000 questions for this month. Contact us if you need more. Ask resets on 2026-12-01.",
+    );
+    expect(team.reserve).toEqual({
+      fn: "ask_reserve_question",
+      args: { p_program_id: PROGRAM_ID },
+      via: "user",
+    });
+
+    const bare = await refusedWith("ask_limit_reached");
+    expect(bare.text).toBe(
+      "ask_limit_reached: You have used all of this month's questions.",
+    );
+  });
+
   test("a standalone question reads the answer cache; a follow-up never touches it", async () => {
     const spent = {
       configured: true,

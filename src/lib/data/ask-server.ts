@@ -2,13 +2,13 @@
  * Everything an Ask page loads before it renders: what can be tagged, how
  * many questions are left, the saved conversations and the one that is open.
  *
- * Each loader but the quota takes `programId`: null for the personal page,
+ * Each loader takes `programId`: null for the personal page,
  * a program's id for the team one. It is a primitive so `cache()` can key on
  * it. A program id is a selector, not a permission — RLS returns a
  * non-member nothing from `matches`, `program_roster_full` answers them
  * with no rows, and conversations are owner-only whichever workspace they
  * were asked in — and the caller (the team layout, `POST /api/ask`) has
- * already checked membership. The quota is the asker's own in both.
+ * already checked membership. The quota is the team's where its plan shares a pool.
  *
  * Every read goes through the cookie-authenticated server client, never
  * `admin.ts`. `ask_conversations` and `ask_messages` are owner-only under RLS
@@ -22,6 +22,10 @@
 
 import { cache } from "react";
 import { ilikeLiteral } from "@/lib/data/ilike";
+import {
+  readAskAllowance,
+  type AskAllowance,
+} from "@/lib/services/ask/allowance";
 import { isUuid } from "@/lib/admin/validation";
 import {
   buildAskTagOptions,
@@ -196,51 +200,45 @@ export async function getAskStarterOptions(
   );
 }
 
-export interface AskQuota {
-  /** Questions spent this UTC month. */
-  used: number;
-  /** Null for a platform admin: no monthly limit, though every question is still counted. */
-  cap: number | null;
+export interface AskQuota extends AskAllowance {
   /** `YYYY-MM-DD`, the first day of next month. */
   resetsOn: string;
 }
 
 /**
- * The viewer's question count for the current month, from `ask_quota()`.
+ * What is left of this month's questions, from `ask_quota()`: the viewer's
+ * own, or with `programId` the team's where its plan shares a pool and the
+ * viewer's own where it does not. The function decides which.
  *
  * Null when it cannot be read — never a made-up `0 / 20`. This is display
  * only: whether a question may be asked is decided by
  * `ask_reserve_question()` when it is sent, not by this number.
  */
-export const getAskQuota = cache(
-  async function getAskQuota(): Promise<AskQuota | null> {
-    const supabase = await createClient();
-    const { data, error } = await supabase.rpc("ask_quota");
+export const getAskQuota = cache(async function getAskQuota(
+  programId?: string,
+): Promise<AskQuota | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(
+    "ask_quota",
+    programId ? { p_program_id: programId } : undefined,
+  );
 
-    if (error) {
-      console.error("[ask] could not read the question quota", {
-        sqlstate: error.code,
-        error: error.message,
-      });
-      return null;
-    }
+  if (error) {
+    console.error("[ask] could not read the question quota", {
+      sqlstate: error.code,
+      error: error.message,
+    });
+    return null;
+  }
 
-    const row = data as {
-      used?: unknown;
-      cap?: unknown;
-      resets_on?: unknown;
-    } | null;
-    if (
-      typeof row?.used !== "number" ||
-      (typeof row.cap !== "number" && row.cap !== null) ||
-      typeof row.resets_on !== "string"
-    ) {
-      console.error("[ask] ask_quota() answered an unexpected shape");
-      return null;
-    }
-    return { used: row.used, cap: row.cap, resetsOn: row.resets_on };
-  },
-);
+  const allowance = readAskAllowance(data);
+  const resetsOn = (data as { resets_on?: unknown } | null)?.resets_on;
+  if (!allowance || typeof resetsOn !== "string") {
+    console.error("[ask] ask_quota() answered an unexpected shape");
+    return null;
+  }
+  return { ...allowance, resetsOn };
+});
 
 export interface AskConversationSummary {
   id: string;

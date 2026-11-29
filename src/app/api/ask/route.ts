@@ -63,7 +63,8 @@
  * viewer's team workspaces — and it is asked here even though the database
  * asks again (`ask.my_match_ids()` returns a non-member nothing): the route
  * says 403 rather than "no matches". Any member may ask, whatever their role.
- * It spends the asker's own monthly questions; there is no program quota.
+ * Whose monthly questions it spends — the team's pool or the asker's own — is
+ * `ask_reserve_question()`'s to say (`allowance.ts`).
  *
  * `no_matches` is decided from `getAskTagOptions()` — the scope's matches,
  * the rows `ask.matches` holds and the same emptiness the page reads as day
@@ -87,6 +88,10 @@ import {
   getAskTagOptions,
   type AskTagOptions,
 } from "@/lib/data/ask-server";
+import {
+  askLimitSentence,
+  type AskLimitDetail,
+} from "@/lib/services/ask/allowance";
 import {
   conversationTurnsFromMessages,
   previousPlanFromMessages,
@@ -281,33 +286,34 @@ function parseAskBody(value: unknown): HttpResult<AskBody> {
 
 /**
  * The 429. Reached only from `ask_reserve_question()`'s refusal. `detail` is
- * the count the page's meter shows, so it goes out as `clientDetail` and
- * survives production; when the function's message did not carry it, the
- * meter's own read (`ask_quota()`) supplies it, and failing that the refusal
- * goes without.
+ * what the page's meter shows, so it goes out as `clientDetail` and survives
+ * production; when the function's message did not carry it, the meter's own
+ * read (`ask_quota()`) supplies it, and failing that the refusal goes without.
+ * A paid plan's fair use has no figure in it, here or in the sentence.
  */
-async function limitReached(
-  detail: { used: number; cap: number; resets_on: string } | null,
-) {
-  let figures = detail;
-  if (!figures) {
-    const quota = await getAskQuota().catch(() => null);
-    // A 429 is only ever a capped account's; one with no cap has no figures.
-    figures =
-      quota && quota.cap !== null
-        ? { used: quota.used, cap: quota.cap, resets_on: quota.resetsOn }
-        : null;
+async function limitReached(detail: AskLimitDetail | null, scope: AskScope) {
+  let limit = detail;
+  if (!limit) {
+    const quota = await getAskQuota(
+      scope.kind === "team" ? scope.programId : undefined,
+    ).catch(() => null);
+    // A 429 is only ever a limited account's; one with none left to reach
+    // has nothing to say.
+    limit = quota?.limitReached
+      ? { payer: quota.payer, cap: quota.cap, resetsOn: quota.resetsOn }
+      : null;
   }
   return errorResponse(
-    refusal(
-      "ask_limit_reached",
-      429,
-      figures
-        ? `You have used all ${figures.cap} questions for this month.`
-        : "You have used all of this month's questions.",
-      "month_spent",
-    ),
-    figures ?? undefined,
+    refusal("ask_limit_reached", 429, askLimitSentence(limit), "month_spent"),
+    limit
+      ? {
+          payer: limit.payer,
+          used: limit.cap,
+          cap: limit.cap,
+          resets_on: limit.resetsOn,
+          limit_reached: true,
+        }
+      : undefined,
   );
 }
 
@@ -640,10 +646,10 @@ export async function POST(request: Request): Promise<Response> {
     // An app-help answer spends nothing, so it reserves nothing.
     const reserved = appHelp
       ? ({ ok: true, reservation: null } as const)
-      : await reserveAskQuestion(db, model);
+      : await reserveAskQuestion(db, model, scope);
     if (!reserved.ok) {
       if (reserved.code === "ask_limit_reached") {
-        return limitReached(reserved.detail);
+        return limitReached(reserved.detail, scope);
       }
       console.error("[ask] could not reserve a question", {
         error: reserved.message,

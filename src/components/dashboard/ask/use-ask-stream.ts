@@ -31,6 +31,11 @@
  */
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
+import {
+  askAllowanceOf,
+  readAskAllowance,
+  type AskAllowance,
+} from "@/lib/services/ask/allowance";
 import type { AskFeedback } from "@/lib/services/ask/feedback";
 import {
   ASK_STATUS_STAGES,
@@ -167,9 +172,9 @@ export interface AskThreadState {
   refusal: AskRefusal | null;
   /**
    * The count from the last `done` (or a 429's detail); null until one arrives.
-   * `cap` null: a platform admin, with no limit.
+   * `cap` null: no limit is shown (`AskAllowance`).
    */
-  usage: { used: number; cap: number | null } | null;
+  usage: AskAllowance | null;
 }
 
 export type AskThreadAction =
@@ -330,7 +335,7 @@ export function askThreadReducer(
           exchanges,
           inFlight: false,
           conversationId: event.conversationId,
-          usage: { used: event.used, cap: event.cap },
+          usage: askAllowanceOf(event) ?? state.usage,
         };
       }
       if (event.type === "error") {
@@ -504,17 +509,14 @@ export function parseAskEvent(line: string): AskEvent | null {
       return matches ? { type: "sources", matches } : null;
     }
     case "done":
-      return typeof value.conversationId === "string" &&
-        typeof value.used === "number" &&
-        (typeof value.cap === "number" || value.cap === null)
+      return typeof value.conversationId === "string"
         ? {
             type: "done",
             conversationId: value.conversationId,
             ...(typeof value.answerId === "string"
               ? { answerId: value.answerId }
               : {}),
-            used: value.used,
-            cap: value.cap,
+            ...askAllowanceOf(value),
           }
         : null;
     case "error":
@@ -619,10 +621,15 @@ export async function readAskRefusal(response: Response): Promise<{
       status: response.status,
     },
     usage:
-      detail &&
-      typeof detail.used === "number" &&
-      typeof detail.cap === "number"
-        ? { used: detail.used, cap: detail.cap }
+      // Fair use carries no figures: the month is spent, and nothing says of
+      // how many.
+      detail && detail.limit_reached === true
+        ? readAskAllowance({
+            used: typeof detail.used === "number" ? detail.used : 0,
+            cap: typeof detail.cap === "number" ? detail.cap : null,
+            scope: detail.payer,
+            limit_reached: true,
+          })
         : null,
   };
 }

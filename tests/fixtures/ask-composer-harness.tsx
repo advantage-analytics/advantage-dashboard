@@ -96,12 +96,18 @@ const TEAM_TAG_OPTIONS: AskTagOptions = {
 
 const TAG_OPTIONS = TEAM ? TEAM_TAG_OPTIONS : PERSONAL_TAG_OPTIONS;
 
+const allowance = (used: number, kind: string | null) => ({
+  cap: kind === "unlimited" || kind === "fair-use" ? null : 20,
+  payer: "personal" as const,
+  limitReached: kind === "fair-use" || (kind === null && used >= 20),
+});
+
 const QUOTA: AskQuotaView | null =
   params.get("quota") === "none"
     ? null
     : {
         used: Number(params.get("used") ?? 12),
-        cap: params.get("quota") === "unlimited" ? null : 20,
+        ...allowance(Number(params.get("used") ?? 12), params.get("quota")),
         resetsOn: "2026-11-01",
       };
 

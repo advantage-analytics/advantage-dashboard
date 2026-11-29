@@ -526,6 +526,19 @@ test.describe("sending", () => {
     await expect(count(page)).toHaveCount(0);
   });
 
+  test("a paid plan at its fair use cannot send, and sees no count", async ({
+    page,
+  }) => {
+    await openFixture(
+      page,
+      "?quota=fair-use&used=0&text=How+is+my+second+serve%3F",
+    );
+    await expect(send(page)).toBeDisabled();
+    await expect(count(page)).toHaveCount(0);
+    await question(page).press("Enter");
+    expect(await sent(page)).toEqual([]);
+  });
+
   test("one question short of the limit can still be sent", async ({
     page,
   }) => {
