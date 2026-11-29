@@ -1469,6 +1469,21 @@ test.describe("a serve landing nobody placed stays flagged", () => {
     }
   });
 
+  test("is placed or dismissed, never confirmed as it is", () => {
+    const answers = (p: LabelPoint) =>
+      reviewStep(p, marksOf({}), [p], { p1: "A", p2: "B" }, true)?.answers.map(
+        (answer) => answer.id,
+      );
+    expect(answers(at([served()]))).toEqual(["dismiss"]);
+    expect(answers(at([served()], { checkedAt: CHECKED_AT }))).toEqual([
+      "dismiss",
+    ]);
+    // One placed outside the box by hand can be right.
+    expect(
+      answers(at([served({}, { landing_x: -2, landing_y: 20 })])),
+    ).toContain("looks-right");
+  });
+
   test("a landing placed outside the box is an ordinary hint: a check closes it", () => {
     const p = at([served({}, { landing_x: -2, landing_y: 20 })]);
     expect(landing(p)?.state).toBe("open");

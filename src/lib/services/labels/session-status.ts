@@ -3,7 +3,7 @@
  * lists them and completes anyway on a yes (the labeller's call, not a gate).
  * Read off the same pure rules the rail draws from: the points left to check
  * (`labelProgress`), the marks still open (`markSummary`), every in serve
- * whose landing nobody placed is outside the box, every game the
+ * with a landing outside the box that nobody placed, every game the
  * rows leave unfinished or run past its end (`labelSetScores`, which takes in
  * the session's last game too), and the entered score the labelled sets
  * disagree with (`scoreMismatch`) — not once the labeller has said the video
