@@ -44,6 +44,7 @@ import {
 import { AskAnswer } from "./ask-answer";
 import { askCopy, askDayZeroCopy } from "./ask-copy";
 import { AskComposer, type AskQuotaView } from "./ask-composer";
+import { AskLimitNotice, showsAskLimitNotice } from "./ask-limit-notice";
 import {
   ASK_COLUMN,
   ASK_GUTTER,
@@ -472,14 +473,20 @@ function AskThread({
 
   const composer = (
     <div ref={composerBox} className="flex flex-col gap-2">
-      {state.refusal && (
-        <p
-          role="alert"
-          className="rounded-[var(--radius-button)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12px] text-[var(--danger-text)]"
-        >
-          {state.refusal.message}
-        </p>
-      )}
+      {/* A spent month's refusal is the notice's own news. */}
+      {showsAskLimitNotice(quotaView) && <AskLimitNotice quota={quotaView} />}
+      {state.refusal &&
+        !(
+          state.refusal.code === "ask_limit_reached" &&
+          showsAskLimitNotice(quotaView)
+        ) && (
+          <p
+            role="alert"
+            className="rounded-[var(--radius-button)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12px] text-[var(--danger-text)]"
+          >
+            {state.refusal.message}
+          </p>
+        )}
       <AskComposer
         value={state.draft}
         onChange={setDraft}

@@ -99,6 +99,7 @@ markers is hand-written — edit it as things move.
 | `/dashboard/team/settings` | [`src/app/dashboard/team/settings/page.tsx`](src/app/dashboard/team/settings/page.tsx) |
 | `/dashboard/team/statistics` | [`src/app/dashboard/team/statistics/page.tsx`](src/app/dashboard/team/statistics/page.tsx) |
 | `/dashboard/team/upload` | [`src/app/dashboard/team/upload/page.tsx`](src/app/dashboard/team/upload/page.tsx) |
+| `/design/ask-limits` | [`src/app/design/ask-limits/page.tsx`](src/app/design/ask-limits/page.tsx) |
 | `/design/ask/answers` | [`src/app/design/ask/answers/page.tsx`](src/app/design/ask/answers/page.tsx) |
 | `/design/ask` | [`src/app/design/ask/page.tsx`](src/app/design/ask/page.tsx) |
 | `/design/ask/polish` | [`src/app/design/ask/polish/page.tsx`](src/app/design/ask/polish/page.tsx) |

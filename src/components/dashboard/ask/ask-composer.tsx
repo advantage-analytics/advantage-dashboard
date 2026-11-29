@@ -20,6 +20,7 @@ import {
   flatAskTagRows,
   type AskTagRow,
 } from "./ask-tag-menu";
+import type { AskAllowance } from "@/lib/services/ask/allowance";
 import { AskEngineMark } from "./ask-engine-mark";
 import type { AskQuestion, AskTag } from "./use-ask-stream";
 
@@ -28,10 +29,7 @@ import type { AskQuestion, AskTag } from "./use-ask-stream";
  * `resetsOn` (`YYYY-MM-DD`) is null when only a stream's `done` has reported
  * the count and the page's own read of the quota failed.
  */
-export interface AskQuotaView {
-  used: number;
-  /** Null for a platform admin: no limit, so no count against one. */
-  cap: number | null;
+export interface AskQuotaView extends AskAllowance {
   resetsOn: string | null;
 }
 
@@ -80,7 +78,7 @@ function resetDateLabel(resetsOn: string | null): string | null {
  * With the menu closed, Enter sends and Shift+Enter breaks the line.
  *
  * ── The limit ───────────────────────────────────────────────────────────────
- * At `used >= cap` Send is disabled and the count says when it comes back.
+ * With the month spent (`limitReached`) Send is disabled and the count says when it comes back.
  * The textarea stays editable: a question refused at the limit returns to the
  * draft, and a draft the player cannot select or copy is a draft they have
  * lost. `quota` null means the count could not be read — the composer works
@@ -129,12 +127,11 @@ export function AskComposer({
     token !== null && !(flat.length === 0 && /\s/.test(token.query));
   const open = tagging && showable;
 
-  const atLimit =
-    quota !== null && quota.cap !== null && quota.used >= quota.cap;
+  const atLimit = quota?.limitReached ?? false;
   // A question needs a word in it. A lone `@` — what the tag button types —
   // is the start of a tag, not something to send.
   const canSend = /[^\s@]/.test(value.text) && !pending && !atLimit;
-  const resets = atLimit ? resetDateLabel(quota.resetsOn) : null;
+  const resets = atLimit ? resetDateLabel(quota?.resetsOn ?? null) : null;
 
   const chosen = new Set(value.tags.map(askTagKey));
 
@@ -422,7 +419,8 @@ export function AskComposer({
               className="font-mono text-[11px] text-[var(--ink-600)] tabular-nums"
             >
               <span className="sr-only">Questions asked this month: </span>
-              {quota.used} / {quota.cap}
+              {quota.used.toLocaleString("en-US")} /{" "}
+              {quota.cap.toLocaleString("en-US")}
               {resets && quota.resetsOn && (
                 <>
                   {" · Resets "}

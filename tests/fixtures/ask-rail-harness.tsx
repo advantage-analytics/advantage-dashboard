@@ -51,12 +51,18 @@ const TEAM: AskScope | undefined =
     ? { kind: "team", programId: "program-1", programName: "Westbrook" }
     : undefined;
 
+const allowance = (used: number, kind: string | null) => ({
+  cap: kind === "unlimited" ? null : 20,
+  payer: "personal" as const,
+  limitReached: kind !== "unlimited" && used >= 20,
+});
+
 const QUOTA: AskQuotaView | null =
   params.get("quota") === "none"
     ? null
     : {
         used: Number(params.get("used") ?? 8),
-        cap: params.get("quota") === "unlimited" ? null : 20,
+        ...allowance(Number(params.get("used") ?? 8), params.get("quota")),
         resetsOn: "2026-11-01",
       };
 

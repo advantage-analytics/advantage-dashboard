@@ -177,7 +177,11 @@ test.describe("ask_usage: the question limit (live)", () => {
   test("a fresh month reads 0 of 20 and resets on the 1st of next month", async () => {
     const read = await quota(a);
     expect(read.error).toBeNull();
-    expect(read.data).toEqual({ used: 0, cap: CAP, resets_on: resetsOn() });
+    expect(read.data).toMatchObject({
+      used: 0,
+      cap: CAP,
+      resets_on: resetsOn(),
+    });
   });
 
   test("a reservation counts up and hands back its id", async () => {
@@ -191,7 +195,11 @@ test.describe("ask_usage: the question limit (live)", () => {
     expect(first.data?.usage_id).toMatch(/^[0-9a-f-]{36}$/);
 
     const read = await quota(a);
-    expect(read.data).toEqual({ used: 1, cap: CAP, resets_on: resetsOn() });
+    expect(read.data).toMatchObject({
+      used: 1,
+      cap: CAP,
+      resets_on: resetsOn(),
+    });
     expect(await countFor(a.userId)).toBe(1);
   });
 
@@ -207,7 +215,11 @@ test.describe("ask_usage: the question limit (live)", () => {
 
     expect(await countFor(a.userId)).toBe(CAP);
     const read = await quota(a);
-    expect(read.data).toEqual({ used: CAP, cap: CAP, resets_on: resetsOn() });
+    expect(read.data).toMatchObject({
+      used: CAP,
+      cap: CAP,
+      resets_on: resetsOn(),
+    });
   });
 
   // ── 3. Release ────────────────────────────────────────────────────────────

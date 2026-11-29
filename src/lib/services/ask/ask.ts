@@ -1,5 +1,12 @@
 import { isUuid, UUID_RE } from "@/lib/admin/validation";
 import type { ChatMessage } from "@/lib/llm/adapter";
+import {
+  askProgramArgs,
+  readAskAllowance,
+  readAskLimitMessage,
+  type AskAllowance,
+  type AskLimitDetail,
+} from "@/lib/services/ask/allowance";
 import type { AskAppHelp } from "@/lib/services/ask/app-help";
 import {
   ASK_AGENT_BOUNDS,
@@ -287,11 +294,8 @@ export interface AskModel {
 }
 
 /** One spent question, as `ask_reserve_question()` returned it. */
-export interface AskReservation {
+export interface AskReservation extends AskAllowance {
   usageId: string;
-  used: number;
-  /** Null for a platform admin: no limit. */
-  cap: number | null;
   /** `YYYY-MM-DD`. */
   resetsOn: string;
 }
@@ -303,7 +307,7 @@ export type AskReserveResult =
   | {
       ok: false;
       code: "ask_limit_reached";
-      detail: { used: number; cap: number; resets_on: string } | null;
+      detail: AskLimitDetail | null;
     }
   /** The function failed or answered an unexpected shape. */
   | { ok: false; code: "reserve_failed"; message: string };
@@ -427,30 +431,38 @@ const LIMIT_MESSAGE = /^ask_limit_reached/;
  * Spend one question for the caller, before the stream opens. In mock mode
  * (`model.configured` false) nothing is spent and nothing is called: a
  * sample answer is not a question.
+ *
+ * `scope` only says where it was asked. Whether that team pays is the
+ * function's to decide, from the plan and the caller's own membership.
  */
 export async function reserveAskQuestion(
   db: AskDatabase,
   model: Pick<AskModel, "configured">,
+  scope: AskScope,
 ): Promise<AskReserveResult> {
   if (!model.configured) return { ok: true, reservation: null };
 
-  const { data, error } = await rpc(db, "ask_reserve_question");
+  const { data, error } = await rpc(
+    db,
+    "ask_reserve_question",
+    askProgramArgs(scope),
+  );
   if (error) {
     if (error.code === "54000" && LIMIT_MESSAGE.test(error.message)) {
       return {
         ok: false,
         code: "ask_limit_reached",
-        detail: readLimitDetail(error.message),
+        detail: readAskLimitMessage(error.message),
       };
     }
     return { ok: false, code: "reserve_failed", message: error.message };
   }
 
   const row = asRecord(data);
+  const allowance = readAskAllowance(row);
   if (
+    !allowance ||
     typeof row?.usage_id !== "string" ||
-    typeof row.used !== "number" ||
-    (typeof row.cap !== "number" && row.cap !== null) ||
     typeof row.resets_on !== "string"
   ) {
     return {
@@ -462,21 +474,11 @@ export async function reserveAskQuestion(
   return {
     ok: true,
     reservation: {
+      ...allowance,
       usageId: row.usage_id,
-      used: row.used,
-      cap: row.cap,
       resetsOn: row.resets_on,
     },
   };
-}
-
-/** `ask_limit_reached: 20 questions this month, resets on 2026-11-01` → the 429's detail. */
-function readLimitDetail(message: string) {
-  const match =
-    /(\d+) questions this month, resets on (\d{4}-\d{2}-\d{2})/.exec(message);
-  if (!match) return null;
-  const cap = Number(match[1]);
-  return { used: cap, cap, resets_on: match[2] };
 }
 
 // ── The question ─────────────────────────────────────────────────────────────
@@ -2412,7 +2414,7 @@ export async function* askQuestion(
       type: "done",
       conversationId: ids.conversationId,
       ...(ids.answerId !== null ? { answerId: ids.answerId } : {}),
-      ...(await spentCount(db, input.reservation)),
+      ...(await spentCount(db, input.reservation, scope)),
     };
   } finally {
     // A consumer that stopped reading before `done` — a closed tab — did not
@@ -3200,14 +3202,14 @@ function savedAnswer(
 async function spentCount(
   db: AskDatabase,
   reservation: AskReservation | null,
-): Promise<{ used: number; cap: number | null }> {
-  if (reservation) return { used: reservation.used, cap: reservation.cap };
-  const { data } = await rpc(db, "ask_quota");
-  const row = asRecord(data);
-  return typeof row?.used === "number" &&
-    (typeof row.cap === "number" || row.cap === null)
-    ? { used: row.used, cap: row.cap }
-    : { used: 0, cap: 0 };
+  scope: AskScope,
+): Promise<Partial<AskAllowance>> {
+  if (reservation) {
+    const { used, cap, payer, limitReached } = reservation;
+    return { used, cap, payer, limitReached };
+  }
+  const { data } = await rpc(db, "ask_quota", askProgramArgs(scope));
+  return readAskAllowance(asRecord(data)) ?? {};
 }
 
 // ── Conversation turns ───────────────────────────────────────────────────────

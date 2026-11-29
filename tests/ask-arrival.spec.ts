@@ -267,6 +267,8 @@ function answered(seen: { input?: AskQuestionInput } = {}): Ask {
       answerId: ANSWER,
       used: 0,
       cap: 0,
+      payer: "personal",
+      limitReached: false,
     };
     await options.onRun(run({ question: input.question }));
   };

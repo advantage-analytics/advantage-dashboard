@@ -72,6 +72,7 @@ import { z } from "zod";
 
 import { isUuid } from "@/lib/admin/validation";
 import type { AskMatchOption, AskTagOptions } from "@/lib/data/ask-tags";
+import { askLimitSentence } from "@/lib/services/ask/allowance";
 import {
   ASK_ALL_MATCHES_SCOPE,
   conversationTurnsFromMessages,
@@ -201,7 +202,7 @@ const MAX_SQL_LENGTH = 20_000;
 /** How many of the scope's matches a query result lists back. */
 const MAX_LISTED_SOURCES = 100;
 
-const INSTRUCTIONS = `Advantage Ask: the signed-in player's own tennis match data (or one program's, with program_id). When a team or program is mentioned, call list_workspaces first: it is where a program_id comes from. Call list_matches to see what is in scope, get_match before summarising one match (its statistics, the AI summary and key moments, and links to open or share it), opponent_scouting for a record against an opponent, describe_views once to learn the six ask views and the query rules, run_query for a read-only SELECT over the views, open_visualization for a link to one court chart of a match (or of a team player's season) with filters applied, find_points for a link that plays chosen points of a match in its Video tab (by situation, serve, how the point ended, or how long the rally was), and ask to have Advantage answer a whole question (it saves the exchange to the player's Ask history and spends one of their monthly questions). Two more tools write: update_match fixes a match's details (never its score), and prepare_video_upload saves a draft and returns the link where the player picks the video and finishes — confirm what the player wants before calling either. Before setting an opponent's school, call search_programs and pass the program's id to update_match as opponent_program_id; send opponent_school text only for a school the directory does not hold. Practice and scouting never count: a match whose match_type is practice (any case or padding) and a scouting match (scouting: true, a program staff's film of two players from other teams) are left out of every record, win–loss count, head-to-head and season statistic. Practice comes back only when the player asks about practice; scouting film is read on its own (opponent_scouting's scouting block, get_match, ask.scouting_stats), never inside a record. opponent_scouting's record already leaves both out, and a record you count from list_matches or run_query must too. Every number you report must come from a tool result; the views hold nobody else's data, except the matches of teams the player belongs to and those teams' scouting film.`;
+const INSTRUCTIONS = `Advantage Ask: the signed-in player's own tennis match data (or one program's, with program_id). When a team or program is mentioned, call list_workspaces first: it is where a program_id comes from. Call list_matches to see what is in scope, get_match before summarising one match (its statistics, the AI summary and key moments, and links to open or share it), opponent_scouting for a record against an opponent, describe_views once to learn the six ask views and the query rules, run_query for a read-only SELECT over the views, open_visualization for a link to one court chart of a match (or of a team player's season) with filters applied, find_points for a link that plays chosen points of a match in its Video tab (by situation, serve, how the point ended, or how long the rally was), and ask to have Advantage answer a whole question (it saves the exchange to the player's Ask history and spends one of their monthly questions, or one of their team's when the team shares a monthly pool). Two more tools write: update_match fixes a match's details (never its score), and prepare_video_upload saves a draft and returns the link where the player picks the video and finishes — confirm what the player wants before calling either. Before setting an opponent's school, call search_programs and pass the program's id to update_match as opponent_program_id; send opponent_school text only for a school the directory does not hold. Practice and scouting never count: a match whose match_type is practice (any case or padding) and a scouting match (scouting: true, a program staff's film of two players from other teams) are left out of every record, win–loss count, head-to-head and season statistic. Practice comes back only when the player asks about practice; scouting film is read on its own (opponent_scouting's scouting block, get_match, ask.scouting_stats), never inside a record. opponent_scouting's record already leaves both out, and a record you count from list_matches or run_query must too. Every number you report must come from a tool result; the views hold nobody else's data, except the matches of teams the player belongs to and those teams' scouting film.`;
 
 const PROGRAM_NOT_FOUND =
   "That program isn't in the directory. Find its id with search_programs.";
@@ -1973,7 +1974,7 @@ export function createAskMcpServer(context: AskMcpContext): McpServer {
     "ask",
     {
       title: "Ask a question",
-      description: `Ask Advantage a whole question about the player's matches (or a program's, with program_id) and get its answer: a headline, the figures it rests on, the explanation, an optional visual block and the matches it was computed from. Spends one of the player's monthly questions, as asking on the Ask page does; a question the Ask page already answered over unchanged data is replayed from its cache and spends nothing (never a follow-up). Pass conversation_id to ask a follow-up in a saved conversation, and match_ids to pin the question to particular matches.`,
+      description: `Ask Advantage a whole question about the player's matches (or a program's, with program_id) and get its answer: a headline, the figures it rests on, the explanation, an optional visual block and the matches it was computed from. Spends one of the player's monthly questions, or one of the team's when the program shares a monthly pool, as asking on the Ask page does; a question the Ask page already answered over unchanged data is replayed from its cache and spends nothing (never a follow-up). Pass conversation_id to ask a follow-up in a saved conversation, and match_ids to pin the question to particular matches.`,
       inputSchema: {
         question: z
           .string()
@@ -2106,14 +2107,14 @@ export function createAskMcpServer(context: AskMcpContext): McpServer {
             onRun,
           });
         } else {
-          const reserved = await reserveAskQuestion(db, context.model);
+          const reserved = await reserveAskQuestion(db, context.model, scope);
           if (!reserved.ok) {
             if (reserved.code === "ask_limit_reached") {
               throw refusal(
                 "ask_limit_reached",
                 reserved.detail
-                  ? `You have used all ${reserved.detail.cap} questions for this month. They reset on ${reserved.detail.resets_on}.`
-                  : "You have used all of this month's questions.",
+                  ? `${askLimitSentence(reserved.detail)} Ask resets on ${reserved.detail.resetsOn}.`
+                  : askLimitSentence(null),
               );
             }
             console.error("[mcp] could not reserve a question", {
@@ -2170,7 +2171,7 @@ async function drainAnswer(
   let done: {
     conversationId: string;
     answerId: string | null;
-    used: number;
+    used: number | null;
     cap: number | null;
   } | null = null;
   for await (const event of events) {
@@ -2198,8 +2199,8 @@ async function drainAnswer(
         done = {
           conversationId: event.conversationId,
           answerId: event.answerId ?? null,
-          used: event.used,
-          cap: event.cap,
+          used: event.used ?? null,
+          cap: event.cap ?? null,
         };
         break;
       case "error":

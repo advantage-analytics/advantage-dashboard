@@ -99,6 +99,8 @@ const RESERVATION: AskReservation = {
   usageId: USAGE_ID,
   used: 4,
   cap: 20,
+  payer: "personal",
+  limitReached: false,
   resetsOn: "2026-11-01",
 };
 
@@ -354,6 +356,8 @@ test.describe("a completed answer", () => {
       answerId: ANSWER_ID,
       used: 4,
       cap: 20,
+      payer: "personal",
+      limitReached: false,
     });
 
     // The database: one query, one save, no release — the generator does not
@@ -1278,7 +1282,11 @@ test.describe("mock mode (no provider configured)", () => {
   test("reserves nothing", async () => {
     const { db, calls } = fakeDb();
 
-    const result = await reserveAskQuestion(db, { configured: false });
+    const result = await reserveAskQuestion(
+      db,
+      { configured: false },
+      PERSONAL_ASK_SCOPE,
+    );
 
     expect(result).toEqual({ ok: true, reservation: null });
     expect(calls).toHaveLength(0);
@@ -1336,6 +1344,8 @@ test.describe("mock mode (no provider configured)", () => {
       answerId: ANSWER_ID,
       used: 3,
       cap: 20,
+      payer: "personal",
+      limitReached: false,
     });
     expect(releases()).toHaveLength(0);
     expect((saves()[0].args?.p_answer as AskSavedAnswer).mock).toBe(true);
@@ -1371,7 +1381,11 @@ test.describe("reserveAskQuestion", () => {
   test("spends one question and returns the reservation", async () => {
     const { db, calls } = fakeDb();
 
-    const result = await reserveAskQuestion(db, { configured: true });
+    const result = await reserveAskQuestion(
+      db,
+      { configured: true },
+      PERSONAL_ASK_SCOPE,
+    );
 
     expect(result).toEqual({ ok: true, reservation: RESERVATION });
     expect(calls).toEqual([{ fn: "ask_reserve_question", args: undefined }]);
@@ -1389,12 +1403,60 @@ test.describe("reserveAskQuestion", () => {
       },
     });
 
-    const result = await reserveAskQuestion(db, { configured: true });
+    const result = await reserveAskQuestion(
+      db,
+      { configured: true },
+      PERSONAL_ASK_SCOPE,
+    );
 
     expect(result).toEqual({
       ok: false,
       code: "ask_limit_reached",
-      detail: { used: 20, cap: 20, resets_on: "2026-11-01" },
+      detail: { payer: "personal", cap: 20, resetsOn: "2026-11-01" },
+    });
+  });
+
+  test("a team question names its program; what the database says of the payer comes back", async () => {
+    const { db, calls } = fakeDb({
+      reserve: {
+        data: {
+          usage_id: USAGE_ID,
+          used: 1000,
+          cap: 1000,
+          resets_on: "2026-11-01",
+          scope: "team",
+          limit_reached: true,
+        },
+        error: null,
+      },
+    });
+
+    const result = await reserveAskQuestion(
+      db,
+      { configured: true },
+      {
+        kind: "team",
+        programId: "pppppppp-0000-4000-8000-000000000001",
+        programName: "Westbrook College",
+      },
+    );
+
+    expect(calls).toEqual([
+      {
+        fn: "ask_reserve_question",
+        args: { p_program_id: "pppppppp-0000-4000-8000-000000000001" },
+      },
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      reservation: {
+        usageId: USAGE_ID,
+        used: 1000,
+        cap: 1000,
+        payer: "team",
+        limitReached: true,
+        resetsOn: "2026-11-01",
+      },
     });
   });
 
@@ -1406,7 +1468,9 @@ test.describe("reserveAskQuestion", () => {
       },
     });
 
-    expect(await reserveAskQuestion(db, { configured: true })).toEqual({
+    expect(
+      await reserveAskQuestion(db, { configured: true }, PERSONAL_ASK_SCOPE),
+    ).toEqual({
       ok: false,
       code: "reserve_failed",
       message: "not authenticated",
@@ -1415,7 +1479,9 @@ test.describe("reserveAskQuestion", () => {
     const { db: odd } = fakeDb({
       reserve: { data: { usage_id: 7 }, error: null },
     });
-    expect(await reserveAskQuestion(odd, { configured: true })).toMatchObject({
+    expect(
+      await reserveAskQuestion(odd, { configured: true }, PERSONAL_ASK_SCOPE),
+    ).toMatchObject({
       ok: false,
       code: "reserve_failed",
     });
