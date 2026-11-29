@@ -13,7 +13,7 @@ import { createLoader, marker } from "./fixtures/vm-modules";
  * T11 (plan C2) — scouting rows on the Matches list. The real `MatchCardList`
  * and `MatchesTitleRow` render offline through `fixtures/vm-modules`.
  *
- * A scouting row carries the outlined "Scouting" pill in the Draft slot (Draft
+ * A scouting row carries the binoculars in the Draft pill's slot (Draft
  * wins while it is a draft), its Result cell is the em dash with no outcome
  * glyph, and the title line counts scouting apart: "· N scouting".
  */
@@ -58,6 +58,24 @@ const loader = createLoader({
         viewer: { id: "viewer" },
         active: { myPlayerId: null },
       }),
+    },
+    // Radix: the trigger alone, with the label it would open.
+    "@/components/dashboard/shared/chrome-tooltip": {
+      ChromeTooltip: ({
+        label,
+        children,
+      }: {
+        label: string;
+        children: React.ReactNode;
+      }) =>
+        React.createElement(
+          React.Fragment,
+          null,
+          React.cloneElement(
+            children as React.ReactElement<Record<string, unknown>>,
+            { "data-tooltip": label },
+          ),
+        ),
     },
     "@/components/dashboard/team/roster-table": {
       profileHref: () => "/dashboard/team/roster",
@@ -112,34 +130,34 @@ test.describe("transform", () => {
   });
 });
 
-test.describe("Scouting pill", () => {
-  test("personal: one outlined Scouting pill after the opponent's name", () => {
+/** The scouting mark: the binoculars, named for a reader, with no pill. */
+const MARK =
+  /<span[^>]*data-scouting-mark[^>]*data-tooltip="Scouting"[^>]*><span data-component="Binoculars"[^>]*><\/span><span class="sr-only">Scouting<\/span><\/span>/;
+
+test.describe("Scouting mark", () => {
+  test("personal: the binoculars follow the opponent's name, with no pill", () => {
     const html = render(match());
-    expect(html).toMatch(pill("Scouting"));
-    expect(html).toMatch(
-      /Mia Torres<\/span><span class="[^"]*" style="[^"]*">Scouting</,
-    );
-    expect(html.match(OUTLINE)).toHaveLength(1);
+    expect(html).toMatch(MARK);
+    expect(html).toMatch(/Mia Torres<\/span><span[^>]*data-scouting-mark/);
+    expect(html.match(OUTLINE)).toBeNull();
   });
 
-  test("team: the pill sits in the Draft slot, after the player's name", () => {
+  test("team: the binoculars sit in the Draft slot, after the player's name", () => {
     const html = render(match(), "team");
-    expect(html).toMatch(
-      /Ava Lind<\/span><span class="[^"]*" style="[^"]*">Scouting</,
-    );
-    expect(html.match(OUTLINE)).toHaveLength(1);
+    expect(html).toMatch(/Ava Lind<\/span><span[^>]*data-scouting-mark/);
+    expect(html.match(OUTLINE)).toBeNull();
   });
 
   test("a scouting row that is still a draft reads Draft, not Scouting", () => {
     for (const scope of ["personal", "team"] as const) {
       const html = render(match(), scope, true);
       expect(html).toMatch(pill("Draft"));
-      expect(html).not.toContain(">Scouting<");
+      expect(html).not.toMatch(MARK);
       expect(html.match(OUTLINE)).toHaveLength(1);
     }
   });
 
-  test("a scouting team row whose seats both hold roster profiles still draws one pill", () => {
+  test("a scouting team row whose seats both hold roster profiles draws one mark", () => {
     const m = match();
     const html = render(
       {
@@ -149,12 +167,12 @@ test.describe("Scouting pill", () => {
       },
       "team",
     );
-    expect(html).toContain(">Scouting<");
+    expect(html).toMatch(MARK);
     expect(html).not.toContain("Teammate");
-    expect(html.match(OUTLINE)).toHaveLength(1);
+    expect(html.match(OUTLINE)).toBeNull();
   });
 
-  test("a row that is not scouting draws no pill", () => {
+  test("a row that is not scouting draws no mark", () => {
     const html = render(match({ scouting: false }));
     expect(html).not.toContain("Scouting");
     expect(html.match(OUTLINE)).toBeNull();

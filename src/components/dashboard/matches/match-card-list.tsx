@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { Binoculars, ChevronRight } from "lucide-react";
 import {
   LIST_ROW_FRAME,
   ROW_TRAIL_PAD,
@@ -10,6 +10,7 @@ import {
 } from "./match-list-layout";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { ResultMark } from "@/components/dashboard/result-mark";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { EmptyMark } from "@/components/ui/empty-mark";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ScoreLine } from "@/components/dashboard/score-line";
@@ -137,16 +138,24 @@ export function MatchCardList({
     (playerId === viewer.id || playerId === active.myPlayerId);
   // Beside the row's primary name — the player on a team table, the opponent
   // on a personal one — and never truncated (tables.md rule 4). A scouting
-  // match takes the same slot; while it is still a draft, Draft wins: one pill
-  // per row.
-  const draftPill = hasDraft ? (
+  // match takes the same slot with the binoculars, as on Opponents: a word
+  // there cut the player's name. While it is still a draft, Draft wins: one
+  // mark per row.
+  const rowMark = hasDraft ? (
     <StatePill outline className="shrink-0">
       Draft
     </StatePill>
   ) : isScouting ? (
-    <StatePill outline className="shrink-0">
-      Scouting
-    </StatePill>
+    <ChromeTooltip label="Scouting">
+      <span data-scouting-mark className="inline-flex shrink-0">
+        <Binoculars
+          aria-hidden="true"
+          strokeWidth={1.5}
+          className="size-[13px] text-[var(--ink-400)]"
+        />
+        <span className="sr-only">Scouting</span>
+      </span>
+    </ChromeTooltip>
   ) : null;
 
   return (
@@ -195,7 +204,7 @@ export function MatchCardList({
           <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ink-900)]">
             {match.player1.name}
           </span>
-          {draftPill}
+          {rowMark}
         </span>
       )}
 
@@ -230,7 +239,7 @@ export function MatchCardList({
             <span className="sr-only">Unread</span>
           </>
         )}
-        {!isTeam && draftPill}
+        {!isTeam && rowMark}
       </span>
 
       {/* Result — the outcome glyph, flush left under its heading, ahead of
