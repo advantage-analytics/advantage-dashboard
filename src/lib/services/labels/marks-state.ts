@@ -619,8 +619,8 @@ export function serveByReceiver(
  * coordinates read out or net (`deriveShotResult`). The seed stores a first
  * serve as in when a rally follows it with no second serve — it must have
  * been — but keeps the vendor's bounce, which is often the wrong one; the
- * publish writes such a serve as in with the landing as placed (apply.ts),
- * so place the bounce in the box if that is where it went. Measured 2026-10-11 over the checked points of six
+ * publish writes such a serve as in, with no landing until one is placed by
+ * hand (apply.ts). Measured 2026-10-11 over the checked points of six
  * hand-labelled sessions: 60 such serves, the landing re-placed on 5. A
  * quiet hint, never counted: the score is right either way. The first such
  * serve in video order; a let is replayed and not read.
