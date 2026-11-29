@@ -177,6 +177,8 @@ test("a codec id that isn't codec-shaped is dropped", () => {
   expect(safeCodecId("apac")).toBe("apac");
   expect(safeCodecId("A_AAC/MPEG4/LC")).toBe("A_AAC/MPEG4/LC");
   expect(safeCodecId(85)).toBe("85");
+  expect(safeCodecId("raw ")).toBe("raw");
+  expect(safeCodecId("    ")).toBeNull();
   expect(safeCodecId("My match.mov")).toBeNull();
   expect(safeCodecId("a".repeat(25))).toBeNull();
   expect(safeCodecId(new Uint8Array([1]))).toBeNull();
@@ -192,6 +194,7 @@ test("a failure's cause comes from the error's type, never its message", () => {
   );
   expect(trimFailureCause(named("NotReadableError"))).toBe("storage-access");
   expect(trimFailureCause(named("EncodingError"))).toBe("codec-error");
+  expect(trimFailureCause(named("InvalidStateError"))).toBe("other");
   expect(trimFailureCause(named("secret-file.mov"))).toBe("other");
   expect(trimFailureCause("secret-file.mov")).toBe("other");
 });
@@ -210,4 +213,15 @@ test("the cause travels with a failed skip, and nothing off the allowlist does",
   );
   expect(properties?.failure_cause).toBe("short-write");
   expect(JSON.stringify(properties)).not.toContain("secret-file");
+});
+
+test("the worker sends a cause when the picked file can't be read", () => {
+  // The worker runs only in a browser; this keeps the cause wired to the skip.
+  const worker = readFileSync(
+    resolve(__dirname, "../src/lib/video/trim.worker.ts"),
+    "utf8",
+  );
+  expect(worker).toMatch(
+    /computeDuration\(\);\s*\} catch \(error\) \{[^}]*reason: "unsupported",\s*cause: trimFailureCause\(error\)/,
+  );
 });

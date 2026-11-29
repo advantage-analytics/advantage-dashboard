@@ -53,6 +53,7 @@ import type {
  *                   an iPhone's unreadable spatial-audio track as discarded
  *   throw           rejects with an ordinary error
  *   oversize        rejects with `OversizeVideoError`, reason "no-encoder"
+ *   oversize-whole  the same, reason "whole-clip"
  *   cut             resolves a cut: the first half of the picked file's bytes
  *   hold            reports 50%, then waits for `releasePrepare()` to cut
  *
@@ -184,6 +185,10 @@ function fakeDeps(params: URLSearchParams): Partial<AttachmentFlowDeps> {
     if (kind === "throw") throw new Error("secret-file.mov");
     if (kind === "oversize") {
       throw new OversizeVideoError(file.size, "no-encoder");
+    }
+
+    if (kind === "oversize-whole") {
+      throw new OversizeVideoError(file.size, "whole-clip");
     }
 
     if (kind === "hold") {

@@ -1079,13 +1079,20 @@ to put a testable seam.
 > the administrator, uncapped. `tests/admin-resubmit.spec.ts` pins all of it.
 
 > **An exception recorded after the fact, 2026-11-28: the skipped-cut event,
-> from #852.** It merged without this entry; the owner asked for it to be added
-> in session on 2026-11-28. One frozen file changed:
+> from #852, extended by #867.** #852 merged without this entry; the owner asked
+> for it to be added in session on 2026-11-28. One frozen file changed, in #852:
 >
-> - `submit-match-video.ts` — where the cut is skipped, `reportTrimSkip()`
->   (`src/lib/video/trim-telemetry.ts`) replaces the `console.info` and also
->   sends PostHog `video_cut_skipped`: the reason, ids, file size and the
->   tracks Mediabunny would have dropped. Never a file name or error text.
+> - `submit-match-video.ts` — where the cut is skipped, its `console.info` moved
+>   into `reportTrimSkip()` (`src/lib/video/trim-telemetry.ts`), which also sends
+>   PostHog `video_cut_skipped`: the reason, `failure_cause` (a closed list of
+>   slugs), match and job ids, file size, and each track Mediabunny would have
+>   dropped (kind, `codec`, `codec_id`, Mediabunny's reason). The attachment
+>   flow, which is not frozen, sends the same event when its cut is skipped or
+>   `prepare` throws.
+>
+> Never a file name or error text. Properties are copied field by field,
+> `trimFailureCause()` reads an error's type and name but not its message, and
+> `codec_id`, the one value that comes out of the file, passes `safeCodecId()`.
 >
 > Unchanged: the trim window written to the job row, what is uploaded, what is
 > sent to the vendor, and what is billed. A send that throws is swallowed.
