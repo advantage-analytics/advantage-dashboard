@@ -355,7 +355,7 @@ export function pointHints(
     serveAfterServeIn(point, ghosts),
     hitBeforeServe(point, ghosts),
     servesFromBothSides(point, ghosts),
-    serveLandingHint(point, ghosts),
+    serveLandingHint(point, ghosts, marks.contactSlips),
     placementMissing(point, ghosts),
     groundstrokeAtNet(point, ghosts),
   ];

@@ -53,10 +53,10 @@ export type SuggestionState = "open" | "dismissed" | "done";
  * draws as a question, by its code (`hintDismissKey`): "Was the last ball
  * in?", "Second serve?", "Different ending?". "Shot placement" and "Volley?"
  * are by their stroke (`placementKey`, `volleyKey`): a point can have several
- * to answer.
+ * to answer. So is a serve landing nobody placed (`serveLandingKey`).
  */
 export const SUGGESTION_KEY_RE =
-  /^(missing_shot:\d+|missing_point|(?:point_ended|placement|volley):(?!pending-)[0-9A-Za-z-]+|hint:[a-z_]+)$/;
+  /^(missing_shot:\d+|missing_point|(?:point_ended|placement|volley|serve_landing):(?!pending-)[0-9A-Za-z-]+|hint:[a-z_]+)$/;
 
 /** A hint the labeller answered "no" to, as `dismissed` stores it. */
 export function hintDismissKey(code: string): string {
@@ -76,6 +76,16 @@ export function placementKey(shotId: string): string {
 /** "Volley?" on the stroke `shotId`, as `dismissed` stores it. */
 export function volleyKey(shotId: string): string {
   return `volley:${shotId}`;
+}
+
+/**
+ * "Serve in, landing outside the box" on the serve `shotId` still landing
+ * where the seed put it. By its stroke rather than its code, so a dismissal
+ * stored as `hint:serve_in_landing_out` — before 2026-11-29, when the landing
+ * was left to the publish — never closes it.
+ */
+export function serveLandingKey(shotId: string): string {
+  return `serve_landing:${shotId}`;
 }
 
 export function isSuggestionKey(value: unknown): value is string {
@@ -282,6 +292,7 @@ export function strokeDismissals(
       keys.add(pointEndedKey(shot.id));
       keys.add(placementKey(shot.id));
       keys.add(volleyKey(shot.id));
+      keys.add(serveLandingKey(shot.id));
     }
   }
   return dismissed.filter((key) => keys.has(key));

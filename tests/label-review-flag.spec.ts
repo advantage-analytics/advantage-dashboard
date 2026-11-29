@@ -1406,3 +1406,161 @@ test.describe("acceptAsIs: a check takes the rows as true", () => {
     expect(acceptAsIs(p, marksOf({}))).toEqual({ patch: null, dismiss: [] });
   });
 });
+
+test.describe("a serve landing nobody placed stays flagged", () => {
+  const LONG = { landingX: -1, landingY: 23 };
+  /** A first serve by p1 in, its seed what it holds unless `seedAt` says. */
+  const served = (
+    over: Partial<LabelShot> = {},
+    seedAt: { landing_x: number; landing_y: number } | null = null,
+  ): LabelShot => {
+    const shot = forehand({
+      stroke: "first_serve",
+      contactX: 1,
+      contactY: 0,
+      ...LONG,
+      ...over,
+    });
+    return seedAt ? { ...shot, seed: { ...shot.seed!, ...seedAt } } : shot;
+  };
+  const at = (shots: LabelShot[], over: Partial<LabelPoint> = {}) =>
+    point({ winner: "p1", ending: "winner", endedBy: "p1", shots, ...over });
+  const landing = (p: LabelPoint) =>
+    flagOf([], p)
+      ?.items.flatMap((item) => item.members)
+      .find((member) => member.mark.code === "serve_in_landing_out");
+  const listed = (p: LabelPoint) =>
+    openFlags([p], marksOf({})).some((flag) =>
+      flag.items.some((item) => item.id === 3),
+    );
+
+  test("through a check and a dismissal of the old kind", () => {
+    for (const over of [
+      {},
+      { checkedAt: CHECKED_AT },
+      { dismissed: [hintDismissKey("serve_in_landing_out")] },
+      {
+        checkedAt: CHECKED_AT,
+        dismissed: [hintDismissKey("serve_in_landing_out")],
+      },
+    ]) {
+      const p = at([served()], over);
+      expect(landing(p)?.state).toBe("open");
+      expect(landing(p)?.dismissKey).toBe("serve_landing:s1");
+      expect(listed(p)).toBe(true);
+    }
+    // Grey: it moves no score.
+    expect(flagOf([], at([served()], { checkedAt: CHECKED_AT }))?.tone).toBe(
+      "data",
+    );
+  });
+
+  test("closed by placing it, by the contact, or by its own Dismiss", () => {
+    const seed = { landing_x: -1, landing_y: 23 };
+    const closed = [
+      at([served({ landingY: 16 }, seed)]),
+      // Wrong box as seeded, until the server is put on the other side.
+      at([{ ...served({ landingX: 1, landingY: 16 }), contactX: -1 }]),
+      at([served()], { dismissed: ["serve_landing:s1"] }),
+      at([served({ landingX: null, landingY: null }, seed)]),
+    ];
+    for (const p of closed) {
+      expect(listed({ ...p, checkedAt: CHECKED_AT })).toBe(false);
+    }
+  });
+
+  test("a landing placed outside the box is an ordinary hint: a check closes it", () => {
+    const p = at([served({}, { landing_x: -2, landing_y: 20 })]);
+    expect(landing(p)?.state).toBe("open");
+    expect(landing({ ...p, checkedAt: CHECKED_AT })?.state).toBe(
+      "checked-as-is",
+    );
+    expect(
+      landing({ ...p, dismissed: [hintDismissKey("serve_in_landing_out")] }),
+    ).toBeUndefined();
+  });
+
+  test("not on a serve hit again, nor on a point that counts for nothing", () => {
+    const again = at(
+      [
+        served(),
+        served({
+          id: "s2",
+          stroke: "second_serve",
+          landingY: 16,
+          videoTime: 20,
+        }),
+      ],
+      { checkedAt: CHECKED_AT },
+    );
+    expect(landing(again)?.state).toBe("checked-as-is");
+    for (const ending of ["let_replayed", "not_a_point"] as const) {
+      const p = at([served()], { ending, checkedAt: CHECKED_AT });
+      expect(landing(p)?.state).toBe("checked-as-is");
+    }
+  });
+});
+
+test.describe("a point moved to another game", () => {
+  const seed = {
+    set_number: 1,
+    game_number: 2,
+    server: "p1",
+    serve_side: "deuce",
+    winner: "p1",
+    ending: "winner",
+    ended_by: "p1",
+  } as const;
+  const inGame = (over: Partial<LabelPoint> = {}) =>
+    wonOnForehand({
+      status: "edited",
+      setNumber: 1,
+      gameNumber: 3,
+      server: "p1",
+      serveSide: "deuce",
+      seed,
+      ...over,
+    });
+  const stateOf = (code: LabelMarkCode, p: LabelPoint) =>
+    flagOf([sample(code)], p)
+      ?.items.flatMap((item) => item.members)
+      .find((member) => member.mark.code === code)?.state;
+  const ABOUT_POINT = [
+    "result_type_unknown",
+    "second_serve_called_out",
+    "pick_winner",
+    "reserve_after_in",
+  ] as const;
+  const ABOUT_GAME = [
+    "score_side_mismatch",
+    "tiebreak_score_off_six_all",
+    "segment_proposal_differs",
+  ] as const;
+
+  test("keeps what it asks about the point open, and settles what asks about the game", () => {
+    for (const p of [inGame(), inGame({ setNumber: 2, gameNumber: 2 })]) {
+      for (const code of ABOUT_POINT) expect(stateOf(code, p)).toBe("open");
+      for (const code of ABOUT_GAME) expect(stateOf(code, p)).toBe("settled");
+    }
+    expect(
+      stateOf("result_type_unknown", inGame({ checkedAt: CHECKED_AT })),
+    ).toBe("checked-as-is");
+  });
+
+  test("any other change settles it as before, moved or not", () => {
+    const others: Partial<LabelPoint>[] = [
+      { winner: "p2" },
+      { ending: "error" },
+      { endedBy: "p2" },
+      { server: "p2" },
+      { serveSide: "ad" },
+      { gameNumber: 2, winner: "p2" },
+      { shots: [forehand({ status: "edited" })] },
+      { status: "added", seed: null },
+      { seed: null },
+    ];
+    for (const over of others) {
+      expect(stateOf("result_type_unknown", inGame(over))).toBe("settled");
+    }
+  });
+});

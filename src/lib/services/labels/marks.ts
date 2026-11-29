@@ -375,8 +375,17 @@ export interface LabelMarkParams {
   last_landing_missing: NoParams;
   last_shot_unresolved: NoParams;
   first_serve_fault_alone: NoParams;
-  /** The serve, and what its landing reads as. */
-  serve_in_landing_out: { shotId: string; landing: "out" | "net" };
+  /**
+   * The serve, and what its landing reads as. `untouched` while that landing
+   * is still the seed's and the serve publishes as in: it goes out with no
+   * landing, so the flag stays open until one is placed or the serve's own
+   * Dismiss says the video does not show it.
+   */
+  serve_in_landing_out: {
+    shotId: string;
+    landing: "out" | "net";
+    untouched?: true;
+  };
   /** The serve that follows a serve in play — where "Split here" cuts. */
   serve_after_serve_in: { shotId: string };
   /**
@@ -489,6 +498,12 @@ export interface LabelMarks {
   suggestions: LabelSuggestion[];
   /** Label point id → the side its opening serve was hit from, when known. */
   serveSides: Record<string, LabelServeSide>;
+  /**
+   * Serves whose landing reads wrong only for their contact, by shot id
+   * (serve-contact-slip.ts): read off the labelled score on every render
+   * (`withLiveScoreMarks`), so absent on marks nobody has scored.
+   */
+  contactSlips?: Readonly<Record<string, true>>;
   /**
    * The vendor's score stream hardly moved over the match (frozen.ts
    * `stalledScoreStream`): its games, servers and winners were read from the

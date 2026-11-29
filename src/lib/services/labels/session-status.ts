@@ -2,7 +2,8 @@
  * What "Mark complete" warns is still open, as plain sentences — the confirm
  * lists them and completes anyway on a yes (the labeller's call, not a gate).
  * Read off the same pure rules the rail draws from: the points left to check
- * (`labelProgress`), the marks still open (`markSummary`), every game the
+ * (`labelProgress`), the marks still open (`markSummary`), every in serve
+ * whose landing nobody placed is outside the box, every game the
  * rows leave unfinished or run past its end (`labelSetScores`, which takes in
  * the session's last game too), and the entered score the labelled sets
  * disagree with (`scoreMismatch`) — not once the labeller has said the video
@@ -25,7 +26,7 @@ import {
   ownedEndingPhrase,
   type MarkNames,
 } from "./marks-copy";
-import { markSummary } from "./marks-state";
+import { markSummary, openHintMarks } from "./marks-state";
 import { labelScores, type LabelGameBand } from "./score";
 import { enteredScore, labelSetScores, scoreMismatch } from "./set-scores";
 import type { MatchScore } from "@/lib/services/splitstep/derivation";
@@ -120,6 +121,22 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
     if (open > 0) {
       warnings.push(
         `${plural(open, "mark")} still open on ${plural(openPoints, "point")}`,
+      );
+    }
+  }
+
+  if (marks) {
+    const unplaced = points.filter(
+      (point) =>
+        point.status !== "deleted" &&
+        openHintMarks(point, marks).some(
+          (mark) =>
+            mark.code === "serve_in_landing_out" && mark.params.untouched,
+        ),
+    ).length;
+    if (unplaced > 0) {
+      warnings.push(
+        `${plural(unplaced, "serve")} in with ${unplaced === 1 ? "its" : "their"} landing outside the box, published without it`,
       );
     }
   }
