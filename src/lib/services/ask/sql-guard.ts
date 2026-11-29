@@ -28,7 +28,7 @@ export type AskSqlCheck = { ok: true } | { ok: false; reason: string };
 
 /**
  * The `ask` views (design "Database"; `point_plays` since migration
- * 20261015090038, `scouting_stats` since 20261126090000), the only relations
+ * 20261015090038, `scouting_stats` since 20261125220000), the only relations
  * `scope_sql` may read.
  */
 export const ASK_VIEWS = [

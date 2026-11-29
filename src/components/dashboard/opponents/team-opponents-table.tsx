@@ -4,6 +4,7 @@ import { LIST_TRACK_TRANSITION } from "@/components/dashboard/matches/match-list
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { EmptyMark } from "@/components/ui/empty-mark";
+import { opponentRowHref } from "./scouted-profile-href";
 import type { TeamOpponent } from "@/lib/data/team-opponents";
 import { cn } from "@/lib/utils";
 import { FacedByStack } from "./faced-by-stack";
@@ -22,6 +23,7 @@ import {
   OPPONENTS_ROW_BOX,
   OPPONENTS_ROW_FRAME,
   opponentRowControl,
+  opponentRowLink,
   opponentRowWash,
   TEAM_OPPONENTS_MIN_WIDTH,
   TEAM_OPPONENTS_MIN_WIDTH_COMPACT,
@@ -58,6 +60,7 @@ export function TeamOpponentsTable({
   opponents,
   selectedKey,
   onToggle,
+  onOpen,
   empty,
   compact = false,
 }: {
@@ -70,6 +73,11 @@ export function TeamOpponentsTable({
    * one. `viaKeyboard` is true for Enter/Space on the row.
    */
   onToggle: (key: string, viaKeyboard: boolean) => void;
+  /**
+   * A row that opens a page (`opponentRowHref`) was pressed, with ⌘ or Ctrl
+   * asking for a new tab.
+   */
+  onOpen: (href: string, newTab: boolean) => void;
   /**
    * What the body shows when a chip or filter leaves no rows — a
    * `TableEmptyBody`, drawn under the column headers so an empty cut never
@@ -99,6 +107,7 @@ export function TeamOpponentsTable({
             opponents={opponents}
             selectedKey={selectedKey}
             onToggle={onToggle}
+            onOpen={onOpen}
             compact={compact}
           />
         )}
@@ -117,11 +126,13 @@ function TeamOpponentRows({
   opponents,
   selectedKey,
   onToggle,
+  onOpen,
   compact,
 }: {
   opponents: readonly TeamOpponent[];
   selectedKey: string | null;
   onToggle: (key: string, viaKeyboard: boolean) => void;
+  onOpen: (href: string, newTab: boolean) => void;
   compact: boolean;
 }) {
   const faced = opponents.filter((o) => !o.scoutingOnly);
@@ -132,6 +143,7 @@ function TeamOpponentRows({
       opponent={opponent}
       selected={opponent.key === selectedKey}
       onToggle={onToggle}
+      onOpen={onOpen}
       compact={compact}
     />
   );
@@ -170,19 +182,24 @@ function TeamOpponentRow({
   opponent,
   selected,
   onToggle,
+  onOpen,
   compact,
 }: {
   opponent: TeamOpponent;
   selected: boolean;
   compact: boolean;
   onToggle: (key: string, viaKeyboard: boolean) => void;
+  onOpen: (href: string, newTab: boolean) => void;
 }) {
   const grid = teamOpponentsGrid(compact);
+  const href = opponentRowHref(opponent);
 
   return (
     <div
       id={opponentRowId(opponent.key)}
-      {...opponentRowControl(opponent.key, selected, onToggle)}
+      {...(href
+        ? opponentRowLink(href, onOpen)
+        : opponentRowControl(opponent.key, selected, onToggle))}
       className={cn(
         OPPONENTS_ROW_FRAME,
         OPPONENTS_ROW_BOX,
@@ -193,7 +210,11 @@ function TeamOpponentRow({
       )}
       style={grid.style}
     >
-      <OpponentNameCell name={opponent.name} scouted={opponent.scoutingOnly} />
+      <OpponentNameCell
+        name={opponent.name}
+        scouted={opponent.scoutingOnly}
+        profileHref={href}
+      />
 
       <ProgramCell
         program={opponent.program}

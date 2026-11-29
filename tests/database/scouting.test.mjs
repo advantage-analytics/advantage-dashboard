@@ -3019,9 +3019,9 @@ test("the first run clears seat-one ids that pointed at program_players, and onl
   }
 });
 
-// ── Ask views (20261126090000_ask_scouting_views) ──────────────────────────
+// ── Ask views (20261125220000_ask_scouting_views) ──────────────────────────
 
-const ASK_VIEWS_MIGRATION = "20261126090000_ask_scouting_views.sql";
+const ASK_VIEWS_MIGRATION = "20261125220000_ask_scouting_views.sql";
 
 // `match_stats_with_percentages` minus its bookkeeping (id, is_player1, the
 // two timestamps), in `ask.match_stats`'s order, with the live types.
@@ -3554,4 +3554,472 @@ test("the ask views migration runs twice without error", () =>
       ...ASK_MATCHES_BEFORE,
       "scouting",
     ]);
+  }));
+
+// ── Leaving and account deletion (20261129110000_scouting_leave_and_release) ─
+
+const LEAVE_MIGRATION = "20261129110000_scouting_leave_and_release.sql";
+
+const migrationText = (file) =>
+  readFile(
+    new URL(`../../supabase/migrations/${file}`, import.meta.url),
+    "utf8",
+  );
+
+// One function's `create or replace … $$;` out of the migration that last
+// defined it, so the "before" below is the shipped body and not a paraphrase.
+const functionFrom = async (file, name) => {
+  const sql = await migrationText(file);
+  const start = sql.indexOf(`create or replace function public.${name}(`);
+  assert.notEqual(start, -1, `${name} not found in ${file}`);
+  return sql.slice(start, sql.indexOf("\n$$;\n", start) + 5);
+};
+
+// A coach who also holds a roster profile: the one person both functions
+// re-point matches for AND who may upload scouting film.
+const coachPlayer = "00000000-0000-4000-8000-0000000000f1";
+const coachProfile = "00000000-0000-4000-8000-0000000000f2";
+const leaveRows = {
+  // Scouting film they uploaded: both seats empty by the shape check.
+  film: "00000000-0000-4000-8000-0000000000f3",
+  // A self-upload with no player id at all: theirs, by the functions' rule.
+  selfUpload: "00000000-0000-4000-8000-0000000000f4",
+  // Seated under their login.
+  seated: "00000000-0000-4000-8000-0000000000f5",
+};
+
+// What the two functions read and write beyond the base fixture, as the live
+// catalog shapes each: the claim pair on `program_players`, a surrogate id on
+// `program_members`, the three uploader tables and the audit log. Then both
+// functions as their own migrations define them, with their grants. `fixed`
+// runs this section's migration on top.
+async function leaveFixture({ fixed }) {
+  const db = await scoutedFixture();
+  await db.exec(`
+    alter table program_players add column claimed_at timestamptz, add column class_year text;
+    alter table program_members add column id uuid not null default gen_random_uuid();
+    alter table users add column class text;
+    create table processing_jobs(id uuid primary key default gen_random_uuid(), match_id uuid references matches(id) on delete cascade, created_by uuid);
+    create table match_files(id uuid primary key default gen_random_uuid(), match_id uuid references matches(id) on delete cascade, uploaded_by uuid);
+    create table processing_usage(id uuid primary key default gen_random_uuid(), account_type text, account_id uuid, created_by uuid);
+    create table program_audit_log(id uuid primary key default gen_random_uuid(), program_id uuid, actor_user_id uuid, action text, subject_id uuid, details jsonb);
+  `);
+  await db.exec(
+    await functionFrom("20260913203845_leave_program.sql", "leave_program"),
+  );
+  await db.exec(
+    await functionFrom(
+      "20260901225216_account_deletion_retains_program_data.sql",
+      "release_my_account_from_programs",
+    ),
+  );
+  await db.exec(`
+    revoke execute on function public.leave_program(uuid) from public, anon;
+    grant execute on function public.leave_program(uuid) to authenticated;
+    revoke execute on function public.release_my_account_from_programs() from public, anon;
+    grant execute on function public.release_my_account_from_programs() to authenticated;
+
+    insert into users(id, class) values ('${coachPlayer}', 'Senior');
+    insert into program_members(program_id, user_id, role) values ('${program}', '${coachPlayer}', 'coach');
+    insert into program_players(id, program_id, first_name, last_name, claimed_by_user_id, claimed_at)
+      values ('${coachProfile}', '${program}', 'Coach', 'Player', '${coachPlayer}', now());
+
+    insert into matches(id, player1_name, player2_name, date, scouting, program_id, created_by, scouted_player1_id, scouted_player2_id) values
+      ('${leaveRows.film}', 'film', 'x', '2026-11-22', true, '${program}', '${coachPlayer}', '${scouted.sam}', '${scouted.tess}');
+    insert into matches(id, player1_name, player2_name, date, program_id, created_by, player1_id) values
+      ('${leaveRows.selfUpload}', 'selfUpload', 'x', '2026-11-22', '${program}', '${coachPlayer}', null),
+      ('${leaveRows.seated}', 'seated', 'x', '2026-11-22', '${program}', '${coachPlayer}', '${coachPlayer}');
+    insert into processing_jobs(match_id, created_by) values ('${leaveRows.film}', '${coachPlayer}');
+    insert into match_files(match_id, uploaded_by) values ('${leaveRows.film}', '${coachPlayer}');
+    insert into processing_usage(account_type, account_id, created_by) values ('program', '${program}', '${coachPlayer}');
+  `);
+  if (fixed) await db.exec(await migrationText(LEAVE_MIGRATION));
+  return db;
+}
+
+async function withLeaveDb(options, run) {
+  const db = await leaveFixture(options);
+  try {
+    await run(db);
+  } finally {
+    await db.close();
+  }
+}
+
+const leave = (db, uid) =>
+  as(
+    db,
+    uid,
+    async () =>
+      (await db.query("select * from public.leave_program($1)", [program]))
+        .rows,
+  );
+
+const release = (db, uid) =>
+  as(
+    db,
+    uid,
+    async () =>
+      (
+        await db.query(
+          "select * from public.release_my_account_from_programs()",
+        )
+      ).rows,
+  );
+
+const leaveState = async (db) => {
+  const { rows } = await db.query(
+    `select player1_name as name, scouting, player1_id, player2_id, created_by, scouted_player1_id, scouted_player2_id
+       from matches where id = any($1) order by player1_name`,
+    [Object.values(leaveRows)],
+  );
+  const { rows: member } = await db.query(
+    "select 1 from program_members where program_id = $1 and user_id = $2",
+    [program, coachPlayer],
+  );
+  const { rows: claim } = await db.query(
+    "select claimed_by_user_id, claimed_at from program_players where id = $1",
+    [coachProfile],
+  );
+  return { rows, member: member.length === 1, claim: claim[0] };
+};
+
+// Untouched by a refused call, and what a fixed call starts from.
+const LEAVE_BEFORE = [
+  {
+    name: "film",
+    scouting: true,
+    player1_id: null,
+    player2_id: null,
+    created_by: coachPlayer,
+    scouted_player1_id: scouted.sam,
+    scouted_player2_id: scouted.tess,
+  },
+  {
+    name: "seated",
+    scouting: false,
+    player1_id: coachPlayer,
+    player2_id: null,
+    created_by: coachPlayer,
+    scouted_player1_id: null,
+    scouted_player2_id: null,
+  },
+  {
+    name: "selfUpload",
+    scouting: false,
+    player1_id: null,
+    player2_id: null,
+    created_by: coachPlayer,
+    scouted_player1_id: null,
+    scouted_player2_id: null,
+  },
+];
+
+// The film keeps its two scouted seats and gains no roster seat; the
+// uploader goes, as on every other row. The two real self-uploads move to
+// the profile.
+const LEAVE_AFTER = [
+  { ...LEAVE_BEFORE[0], created_by: null },
+  { ...LEAVE_BEFORE[1], player1_id: coachProfile, created_by: null },
+  { ...LEAVE_BEFORE[2], player1_id: coachProfile, created_by: null },
+];
+
+test("before the fix: one scouting upload stops its uploader leaving the program or deleting their account", () =>
+  withLeaveDb({ fixed: false }, async (db) => {
+    await assert.rejects(leave(db, coachPlayer), /matches_scouting_shape/);
+    await assert.rejects(release(db, coachPlayer), /matches_scouting_shape/);
+    // Nothing moved: each call failed whole.
+    const state = await leaveState(db);
+    assert.deepEqual(state.rows, LEAVE_BEFORE);
+    assert.equal(state.member, true);
+    assert.equal(state.claim.claimed_by_user_id, coachPlayer);
+
+    // It is the film and nothing else: without it both calls go through.
+    await db.query("delete from matches where id = $1", [leaveRows.film]);
+    assert.equal((await leave(db, coachPlayer))[0].left_program, true);
+  }));
+
+test("leave_program leaves scouting film out of the re-point and still clears its uploader", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    assert.deepEqual(await leave(db, coachPlayer), [
+      { left_program: true, profile_id: coachProfile, matches_repointed: 2 },
+    ]);
+    const state = await leaveState(db);
+    assert.deepEqual(state.rows, LEAVE_AFTER);
+    assert.equal(state.member, false);
+    assert.deepEqual(state.claim, {
+      claimed_by_user_id: null,
+      claimed_at: null,
+    });
+    // The film's job and file lose their uploader with it; usage keeps its.
+    const { rows } = await db.query(
+      `select (select created_by from processing_jobs) as job,
+              (select uploaded_by from match_files) as file,
+              (select created_by from processing_usage) as usage`,
+    );
+    assert.deepEqual(rows[0], { job: null, file: null, usage: coachPlayer });
+    const { rows: audit } = await db.query(
+      "select action, subject_id, details from program_audit_log",
+    );
+    assert.deepEqual(audit, [
+      {
+        action: "member.left",
+        subject_id: coachProfile,
+        details: { role: "coach", matches_repointed: 2 },
+      },
+    ]);
+    // Staff still read the film; the leaver, a stranger to it now, does not.
+    assert.ok((await readable(db, owner)).includes("film"));
+    assert.ok(!(await readable(db, coachPlayer)).includes("film"));
+  }));
+
+test("release_my_account_from_programs leaves scouting film out of the re-point too", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    assert.deepEqual(await release(db, coachPlayer), [
+      // Three rows kept for the program, the film among them; two re-pointed.
+      {
+        program_id: program,
+        profile_id: coachProfile,
+        retained: 3,
+        repointed: 2,
+      },
+    ]);
+    const state = await leaveState(db);
+    assert.deepEqual(state.rows, LEAVE_AFTER);
+    assert.equal(state.member, false);
+    assert.equal(state.claim.claimed_by_user_id, null);
+    const { rows } = await db.query(
+      `select (select created_by from processing_jobs) as job,
+              (select uploaded_by from match_files) as file,
+              (select created_by from processing_usage) as usage,
+              (select class_year from program_players where id = $1) as class_year`,
+      [coachProfile],
+    );
+    assert.deepEqual(rows[0], {
+      job: null,
+      file: null,
+      usage: null,
+      class_year: "Senior",
+    });
+    const { rows: audit } = await db.query(
+      "select action, details from program_audit_log",
+    );
+    assert.deepEqual(audit, [
+      {
+        action: "member.account_deleted",
+        details: {
+          former_user_id: coachPlayer,
+          role: "coach",
+          matches_retained: 3,
+          matches_repointed: 2,
+        },
+      },
+    ]);
+    // Idempotent, as it was: a second call finds nothing left to release.
+    assert.deepEqual(await release(db, coachPlayer), []);
+  }));
+
+test("a member with no scouting film leaves exactly as before the fix", async () => {
+  const outcome = async (fixed) => {
+    const db = await leaveFixture({ fixed });
+    try {
+      await db.query("delete from matches where id = $1", [leaveRows.film]);
+      const result = await leave(db, coachPlayer);
+      return { result, state: await leaveState(db) };
+    } finally {
+      await db.close();
+    }
+  };
+  assert.deepEqual(await outcome(true), await outcome(false));
+});
+
+test("staff with no roster profile leave with their scouting film in place, and owners are still refused", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    // `coach` uploaded 'homeFilm' and claims no profile.
+    assert.deepEqual(await leave(db, coach), [
+      { left_program: true, profile_id: null, matches_repointed: 0 },
+    ]);
+    const { rows } = await db.query(
+      "select created_by, player1_id, scouted_player1_id from matches where player1_name = 'homeFilm'",
+    );
+    assert.deepEqual(rows, [
+      { created_by: null, player1_id: null, scouted_player1_id: scouted.sam },
+    ]);
+    await assert.rejects(leave(db, owner), /transfer ownership/);
+    await assert.rejects(release(db, owner), /transfer ownership/);
+  }));
+
+test("both functions keep their signatures, definer settings, comments and grants", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    const { rows } = await db.query(
+      `select p.proname::text as name, p.prosecdef, p.proconfig,
+              pg_get_function_result(p.oid) as result,
+              obj_description(p.oid) as comment,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
+              p.proacl::text as acl
+         from pg_proc p
+        where p.proname in ('leave_program', 'release_my_account_from_programs')
+        order by 1`,
+    );
+    assert.deepEqual(
+      rows.map((row) =>
+        Object.fromEntries(
+          Object.entries(row).filter(
+            ([key]) => key !== "comment" && key !== "acl",
+          ),
+        ),
+      ),
+      [
+        {
+          name: "leave_program",
+          prosecdef: true,
+          proconfig: ['search_path=""'],
+          result:
+            "TABLE(left_program boolean, profile_id uuid, matches_repointed integer)",
+          anon: false,
+          authenticated: true,
+        },
+        {
+          name: "release_my_account_from_programs",
+          prosecdef: true,
+          proconfig: ['search_path=""'],
+          result:
+            "TABLE(program_id uuid, profile_id uuid, retained integer, repointed integer)",
+          anon: false,
+          authenticated: true,
+        },
+      ],
+    );
+    for (const row of rows) {
+      assert.doesNotMatch(row.acl, /(^\{|,)=X/, row.name);
+      assert.match(row.comment, /Refuses owners \(42501\)/, row.name);
+      assert.match(row.comment, /Scouting film is never re-pointed/, row.name);
+    }
+  }));
+
+test("the leave and release migration runs twice without error", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    await db.exec(await migrationText(LEAVE_MIGRATION));
+    assert.equal((await leave(db, coachPlayer))[0].matches_repointed, 2);
+  }));
+
+// ── record_scouted_player: active programs only ────────────────────────────
+
+const NOT_ACTIVE = "scouted players can only be recorded for an active program";
+
+test("before the fix, a program that is not active could still record a scouted player", () =>
+  withScoutedDb(async (db) => {
+    await db.query("update programs set status = 'suspended' where id = $1", [
+      program,
+    ]);
+    assert.ok(await record(db, coach, { first: "Any", last: "Body" }));
+  }));
+
+test("record_scouted_player refuses unless the program is active, by scouting_upload_refusal's status rule", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    const count = async () =>
+      (
+        await db.query(
+          "select count(*)::int as n from scouted_players where program_id = $1",
+          [program],
+        )
+      ).rows[0].n;
+    const before = await count();
+    for (const status of ["claim_pending", "suspended", "unclaimed"]) {
+      await db.query("update programs set status = $1 where id = $2", [
+        status,
+        program,
+      ]);
+      // The upload rule refuses the same program, for the same reason.
+      assert.notEqual(await refusal(db, program, coach), null, status);
+      for (const uid of [owner, coach, staff])
+        await refusedLineup(
+          record(db, uid, { first: "New", last: "Player" }),
+          NOT_ACTIVE,
+        );
+      // An existing row is not handed back either: no id leaves the function.
+      await refusedLineup(
+        record(db, coach, {
+          first: "Sam",
+          last: "Seatone",
+          schoolProgram: unclaimed,
+        }),
+        NOT_ACTIVE,
+      );
+    }
+    assert.equal(await count(), before);
+
+    // Who is asking is still decided first: a player is told "not yours",
+    // whatever the status.
+    await refusedLineup(
+      record(db, player, { first: "New", last: "Player" }),
+      NOT_YOUR_PROGRAM,
+    );
+
+    await db.query("update programs set status = 'active' where id = $1", [
+      program,
+    ]);
+    assert.equal(await refusal(db, program, coach), null);
+    assert.equal(
+      await record(db, coach, {
+        first: "Sam",
+        last: "Seatone",
+        schoolProgram: unclaimed,
+      }),
+      scouted.sam,
+    );
+    assert.ok(await record(db, coach, { first: "New", last: "Player" }));
+    assert.equal(await count(), before + 1);
+
+    // Still open to authenticated alone.
+    const { rows } = await db.query(
+      `select r, has_function_privilege(r, 'public.record_scouted_player(uuid, text, text, uuid, text, text, text)', 'execute') as allowed
+         from unnest(array['anon', 'authenticated', 'service_role']) r order by 1`,
+    );
+    assert.deepEqual(rows, [
+      { r: "anon", allowed: false },
+      { r: "authenticated", allowed: true },
+      { r: "service_role", allowed: false },
+    ]);
+  }));
+
+// ── A renamed seat lets go of its scouted player ───────────────────────────
+
+test("renaming a scouting seat clears that seat's id, for every writer, and a respelling keeps it", () =>
+  withLeaveDb({ fixed: true }, async (db) => {
+    const film = (
+      await db.query(
+        "select id, player1_name as one, player2_name as two, scouted_player1_id as s1, scouted_player2_id as s2 from matches where scouting and scouted_player1_id is not null and scouted_player2_id is not null limit 1",
+      )
+    ).rows[0];
+    const seats = async () =>
+      (
+        await db.query(
+          "select scouted_player1_id as s1, scouted_player2_id as s2 from matches where id = $1",
+          [film.id],
+        )
+      ).rows[0];
+    const set = (sql, ...args) =>
+      db.query(`update matches set ${sql} where id = $1`, [film.id, ...args]);
+
+    await set("player1_name = $2", `  ${film.one.toUpperCase()} `);
+    await set("player1_name = $2", `\u00a0${film.one}\t`);
+    assert.deepEqual(await seats(), { s1: film.s1, s2: film.s2 });
+    // Seat two only.
+    await set("player2_name = $2", "Somebody Else");
+    assert.deepEqual(await seats(), { s1: film.s1, s2: null });
+    // The id in the same write is believed.
+    await set("player2_name = $2, scouted_player2_id = $3", film.two, film.s2);
+    assert.deepEqual(await seats(), { s1: film.s1, s2: film.s2 });
+    await set("player1_name = $2", "Another Name");
+    assert.deepEqual(await seats(), { s1: null, s2: film.s2 });
+    // A column that is not a name leaves both alone.
+    await set("date = '2026-11-22'");
+    assert.deepEqual(await seats(), { s1: null, s2: film.s2 });
+
+    const { rows } = await db.query(
+      "select has_function_privilege(r, 'public.matches_release_renamed_scouted_seat()', 'execute') as ok from unnest(array['anon','authenticated']) r",
+    );
+    assert.deepEqual(rows, [{ ok: false }, { ok: false }]);
   }));

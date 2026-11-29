@@ -855,6 +855,59 @@ test.describe("a draft that resumes as a scouting subject", () => {
     expect(h.current.step).toBe("provider");
   });
 
+  test("a scouting draft whose answer did not survive starts its form over", async () => {
+    // The film's two typed players, their schools and their score were
+    // answers about film. Kept, the next subject picked would be saved with
+    // that score as their own match.
+    const draft = draftOf({
+      formData: form({
+        playerTeamProgram: program("prog-x", "Xavier"),
+        opponentTeamSchool: "Riverside Academy",
+        playerScores: [6, 6, null],
+        opponentScores: [3, 4, null],
+        numberOfSets: 2,
+      }),
+    });
+    const h = uploadWizardHarness({
+      team: true,
+      props: { draft, initialSubject: null },
+    });
+    await h.flush();
+    const cleared = h.current.formData;
+    expect(cleared.playerName).not.toBe("Avery Stone");
+    expect(cleared.opponentName).toBe("");
+    expect(cleared.playerTeamProgram).toBeUndefined();
+    expect(cleared.opponentTeamSchool).toBeUndefined();
+    expect(cleared.playerScores).toEqual(DEFAULT_FORM_DATA.playerScores);
+    expect(cleared.opponentScores).toEqual(DEFAULT_FORM_DATA.opponentScores);
+
+    // And the next subject picked gets none of it.
+    h.current.whoPlayed.choose({
+      kind: "roster",
+      playerId: "athlete",
+      name: "Player athlete",
+    });
+    h.render();
+    expect(h.current.whoPlayed.subject?.kind).toBe("roster");
+    expect(h.current.formData.playerName).toBe("Player athlete");
+    expect(h.current.formData.opponentName).toBe("");
+    expect(h.current.formData.playerScores).toEqual(
+      DEFAULT_FORM_DATA.playerScores,
+    );
+
+    // The same draft, its scouting answer still good: every answer stands.
+    const kept = uploadWizardHarness({
+      team: true,
+      props: { draft, initialSubject: { kind: "scouting" } },
+    });
+    await kept.flush();
+    expect(kept.current.formData.playerName).toBe("Avery Stone");
+    expect(kept.current.formData.opponentName).toBe("Blake Rivers");
+    expect(kept.current.formData.playerScores).toEqual([6, 6, null]);
+    expect(kept.current.formData.opponentScores).toEqual([3, 4, null]);
+    expect(kept.current.formData.playerTeamProgram?.id).toBe("prog-x");
+  });
+
   test("a ?player= link over a scouting draft is another player: the typed seats go", async () => {
     const h = uploadWizardHarness({
       team: true,

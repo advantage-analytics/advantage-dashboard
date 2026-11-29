@@ -21,7 +21,7 @@ import type { ASK_VIEWS } from "@/lib/services/ask/sql-guard";
  * on 2026-10-15, checked the same way. The court positions (`ask.shots`
  * contact/landing columns, `ask.matches.has_coords`,
  * `20261027032924_ask_shot_positions.sql`) followed on 2026-10-27, and
- * `ask.matches.scouting` with `20261126090000_ask_scouting_views.sql`. That
+ * `ask.matches.scouting` with `20261125220000_ask_scouting_views.sql`. That
  * migration also creates the sixth view, `ask.scouting_stats`
  * (`ASK_SCOUTING_STATS_SCHEMA`, last in this list): the one view with no
  * me/opponent side, and the only `teamOnly` view.
@@ -1317,7 +1317,7 @@ const MATCH_STAT_COLUMNS: readonly AskColumn[] = (
 ).filter((column) => column.name !== "match_id" && column.name !== "side");
 
 /**
- * `ask.scouting_stats` (`20261126090000_ask_scouting_views.sql`): the
+ * `ask.scouting_stats` (`20261125220000_ask_scouting_views.sql`): the
  * statistics of scouting matches, one row per scouted player, keyed by name
  * because neither player is the viewer and there is no me/opponent side.
  *

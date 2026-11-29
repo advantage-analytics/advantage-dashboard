@@ -239,11 +239,8 @@ export function ScoutedProfileRail({
   opponentsCount,
   uploadHref,
 }: {
-  /**
-   * `crestUrl` is the school's crest; until the loader hands one over the
-   * badge is the school's letter.
-   */
-  player: ScoutedPlayer & { crestUrl?: string | null };
+  /** `crestUrl` is the school's crest; without one the badge is its letter. */
+  player: ScoutedPlayer;
   /** The program's scouting matches that seat this player. */
   matchesCount: number;
   /** Distinct players across the net in those matches. */
@@ -263,7 +260,7 @@ export function ScoutedProfileRail({
                   name: player.schoolName,
                   abbrev: player.schoolAbbrev,
                   conference: player.conference,
-                  crestUrl: player.crestUrl ?? null,
+                  crestUrl: player.crestUrl,
                 }
               : null
           }

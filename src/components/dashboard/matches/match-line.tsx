@@ -19,6 +19,33 @@ export interface MatchLineProps {
 }
 
 /**
+ * The result word a match line carries, from the first-named side's seat, or
+ * null for none: `sets` are that side's games first, `won` what the
+ * scoreboard says about it.
+ *
+ * No word when the played sets are level — a stopped or unfinished match
+ * decides nobody — and never one on scouting film: the first name there is
+ * seat one, somebody else's player, and "Won" would read as the team's own
+ * result. The score still prints, in the order the two names do.
+ */
+export function matchLineResult({
+  sets,
+  won,
+  scouting,
+}: {
+  /** Played sets only, oriented to the first-named side. */
+  sets: readonly ScoreLineSet[];
+  won: boolean;
+  /** `matches.scouting` (`isScoutingMatch`). */
+  scouting: boolean;
+}): boolean | null {
+  if (scouting) return null;
+  const first = sets.filter((s) => s.player1 > s.player2).length;
+  const second = sets.filter((s) => s.player2 > s.player1).length;
+  return first === second ? null : won;
+}
+
+/**
  * The one line under a task screen's title that says which match it is about:
  * "{player} vs {opponent} · Won 6-4, 6-3". Drawn by the upload wizard's final
  * screen and the match page's analysis column, so the two read the same.

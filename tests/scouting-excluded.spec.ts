@@ -83,6 +83,37 @@ test("Home's lastFive is unchanged by a scouting row", () => {
   expect(withScouting).toEqual(without);
 });
 
+test("Home's analyzing, analyzed and match counts leave scouting film out", () => {
+  const analysis = (status: string) =>
+    ({ analysis: { status } }) as unknown as Partial<DisplayMatch>;
+  const own = [
+    displayMatch("m1", "player1", analysis("completed")),
+    displayMatch("m2", "player2", analysis("processing")),
+    displayMatch("m3", "player1"),
+  ];
+  const scouting = [
+    displayMatch("s1", "player1", { scouting: true, ...analysis("completed") }),
+    displayMatch("s2", "player1", {
+      scouting: true,
+      ...analysis("processing"),
+    }),
+    displayMatch("s3", "player1", { scouting: true }),
+  ];
+
+  const without = summarize(own);
+  expect(without).toMatchObject({ analyzing: 1, analyzed: 1, matchCount: 3 });
+  expect(summarize([...scouting, ...own])).toEqual(without);
+
+  // A team whose only matches are film has no match of its own: the title
+  // reads its first-match line (`matchCount` 0) and prints no figure.
+  expect(summarize(scouting)).toEqual({
+    analyzing: 0,
+    analyzed: 0,
+    matchCount: 0,
+    lastFive: { wins: 0, losses: 0, played: 0 },
+  });
+});
+
 // ── Team Home: analysed, new results, matchCount, first report ───────────────
 
 const ANA = "profile-ana";

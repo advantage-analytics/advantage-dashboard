@@ -68,6 +68,8 @@ export function teamWriteMode(
  * newest match that carries one, so a player rewriting only some matches
  * could change nothing anyone sees. So a change is staff's, or a player's who
  * recorded every match against the opponent.
+ *
+ * Nothing at all when there is no match (`total` 0): a scouting-only row.
  */
 export function teamAction(
   mode: TeamWriteMode | null,
@@ -75,7 +77,10 @@ export function teamAction(
   editable: number,
   total: number,
 ): "add" | "change" | null {
-  if (!mode) return null;
+  // No match against them is nothing to write on: somebody seen only on
+  // scouting film has a school from the film's own seat, and both writes
+  // (`applyOpponentTeam`) reach meetings alone.
+  if (!mode || total === 0) return null;
   if (!hasTeam) return "add";
   return mode === "staff" || (editable > 0 && editable === total)
     ? "change"

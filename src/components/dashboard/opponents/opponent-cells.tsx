@@ -41,7 +41,10 @@ export const OPPONENT_FORM_SLOTS = 5;
 /**
  * Opponent — the name a reader scans for, ink at rest and blue on hover, the
  * way the name reads on Matches and Roster. It opens Matches searched for this
- * opponent, where the drawer's "View matches" goes: there is no opponent page.
+ * opponent, where the drawer's "View matches" goes. An opponent the roster
+ * has met has no page of their own; a scouted player does — the scouting
+ * profile — so on a row that opens it (`opponentRowHref`) the name is the
+ * same link, `profileHref`.
  * A group nobody named has nothing to search for, so it stays plain text.
  *
  * `scouted` is the team table's scouting-only row (design frame 2a‴): the
@@ -53,18 +56,20 @@ export const OPPONENT_FORM_SLOTS = 5;
 export function OpponentNameCell({
   name,
   scouted = false,
+  profileHref = null,
 }: {
   name: string;
   scouted?: boolean;
+  profileHref?: string | null;
 }) {
   const label =
-    name === UNKNOWN_OPPONENT_NAME ? (
+    name === UNKNOWN_OPPONENT_NAME && !profileHref ? (
       <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ink-900)]">
         {name}
       </span>
     ) : (
       <Link
-        href={opponentMatchesHref(name)}
+        href={profileHref ?? opponentMatchesHref(name)}
         prefetch={false}
         onClick={(event) => event.stopPropagation()}
         className="w-fit max-w-full min-w-0 truncate rounded-[var(--radius-cell)] text-[13px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"

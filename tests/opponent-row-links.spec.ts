@@ -380,8 +380,13 @@ test.describe("the row stays the drawer's control", () => {
         `src/components/dashboard/opponents/${file}`,
         "utf8",
       );
-      expect(source).toContain(
-        "{...opponentRowControl(opponent.key, selected, onToggle)}",
+      // The team table's one exception: a player seen only on film opens
+      // their scouting profile (`opponentRowHref`); every other row is the
+      // drawer's, in both tables.
+      expect(source.replace(/\s+/g, " ")).toContain(
+        file === "team-opponents-table.tsx"
+          ? "{...(href ? opponentRowLink(href, onOpen) : opponentRowControl(opponent.key, selected, onToggle))}"
+          : "{...opponentRowControl(opponent.key, selected, onToggle)}",
       );
       expect(source).not.toContain("<button");
     });

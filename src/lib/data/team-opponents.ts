@@ -53,7 +53,11 @@ import { isScoutingMatch } from "@/lib/matches/match-type";
  * normalised name: the same name at the same school is the same person, the
  * same name at two different KNOWN schools is two people, and where one side
  * names no school the name alone joins them only when it points at exactly
- * one row. A guess between two candidates is never made.
+ * one row. A guess between two candidates is never made — in either
+ * direction: where two different scouted players (two `scouted_players` ids,
+ * or groups naming two different known schools) would land on one faced row,
+ * which can only be one that names no school, none of them does and each
+ * keeps a row of their own (`filmClaimsConflict`).
  *
  * Not to be confused with `opponents-server.ts` — the program directory and
  * pooled public-record loaders, live elsewhere and keyed by program.
@@ -400,6 +404,34 @@ function facedRowFor(
   return possible.length === 1 ? possible[0] : null;
 }
 
+/** One scouted person's seats, newest first, and where they were said to play. */
+interface FilmClaim {
+  key: string;
+  seats: ScoutedSeat[];
+  said: SchoolSaid;
+}
+
+/**
+ * True when the groups claiming one faced row cannot all be that one person:
+ * they carry more than one `scouted_players` id (the team keeps one row per
+ * player, so two ids are two people), or two of them name different known
+ * schools. `facedRowFor` judges each group alone, so a faced row with no
+ * school is "the single such row" for every same-named group at once; this
+ * is the check across them.
+ */
+function filmClaimsConflict(claims: readonly FilmClaim[]): boolean {
+  if (claims.length < 2) return false;
+  const ids = new Set<string>();
+  for (const claim of claims) {
+    for (const seat of claim.seats) if (seat.playerId) ids.add(seat.playerId);
+  }
+  if (ids.size > 1) return true;
+  const known = claims
+    .map((c) => c.said)
+    .filter((said) => !schoolUnknown(said));
+  return known.some((said) => !sameSchool(said, known[0]));
+}
+
 /** What a set of film seats adds to a row: the films, the seat in each, and the profile id. */
 function filmOf(
   unsorted: readonly ScoutedSeat[],
@@ -658,23 +690,34 @@ export function groupTeamOpponents(
   // school plus name, within this team) or, failing one, becomes a row of
   // their own. The whole list keeps `groupPersonalOpponents`' order: last
   // match, then name.
-  const filmByFacedKey = new Map<string, ScoutedSeat[]>();
+  const claimsByFacedKey = new Map<string, FilmClaim[]>();
   const scoutingOnly: TeamOpponent[] = [];
   for (const [key, seats] of scoutedByKey) {
     const sorted = [...seats].sort((a, b) => byDateDescending(a.date, b.date));
     const name = sorted.map((s) => s.name).find((n) => n !== "") ?? "";
-    const row = facedRowFor(name, schoolOfSeats(sorted), faced);
+    const said = schoolOfSeats(sorted);
+    const row = facedRowFor(name, said, faced);
     if (!row) {
       scoutingOnly.push(scoutingOnlyOpponent(key, seats));
       continue;
     }
-    const film = filmByFacedKey.get(row.key);
-    if (film) film.push(...seats);
-    else filmByFacedKey.set(row.key, [...seats]);
+    const claim: FilmClaim = { key, seats, said };
+    const claims = claimsByFacedKey.get(row.key);
+    if (claims) claims.push(claim);
+    else claimsByFacedKey.set(row.key, [claim]);
   }
   for (const row of faced) {
-    const film = filmByFacedKey.get(row.key);
-    if (film) Object.assign(row, filmOf(film));
+    const claims = claimsByFacedKey.get(row.key);
+    if (!claims) continue;
+    // Two different people on film cannot both be the one person met: nobody
+    // is picked, and each keeps their own row and their own profile.
+    if (filmClaimsConflict(claims)) {
+      for (const claim of claims) {
+        scoutingOnly.push(scoutingOnlyOpponent(claim.key, claim.seats));
+      }
+      continue;
+    }
+    Object.assign(row, filmOf(claims.flatMap((claim) => claim.seats)));
   }
   const opponents =
     scoutingOnly.length === 0

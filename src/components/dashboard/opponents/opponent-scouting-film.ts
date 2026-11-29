@@ -88,38 +88,58 @@ export type ScoutingFilmState =
 export const SCOUTING_FILM_ERROR = "Couldn’t load scouting film.";
 
 /**
- * Read once per opponent and kept for the page's life, so stepping ↑↓ back to
- * an opponent is a state change, not a round trip. An error is not kept:
- * opening the drawer again tries again.
+ * Read once per opponent per loader answer, so stepping ↑↓ back to an
+ * opponent is a state change, not a round trip.
+ *
+ * Keyed on the `scoutingMatchIds` array itself, not on what it holds. The
+ * drawer is handed the loader's own objects, so the array is the same one for
+ * as long as the page shows that answer, and a route refresh (an edited
+ * score, a pick in "Plays for") delivers new ones: the old entries are then
+ * unreachable and the film is read again. A key built from the ids could not
+ * tell the two apart, and kept an edited score on screen until a reload. An
+ * error is not kept: opening the drawer again tries again.
  */
-const filmCache = new Map<string, ScoutingFilmRow[]>();
+const filmCache = new WeakMap<readonly string[], ScoutingFilmRow[]>();
+
+/** The rows already read for this loader answer, if any. */
+export function cachedScoutingFilm(
+  matchIds: readonly string[],
+): ScoutingFilmRow[] | undefined {
+  return filmCache.get(matchIds);
+}
+
+/** Keep the rows for as long as the page holds this loader answer. */
+export function rememberScoutingFilm(
+  matchIds: readonly string[],
+  rows: ScoutingFilmRow[],
+): void {
+  filmCache.set(matchIds, rows);
+}
 
 /**
  * The opponent's scouting film rows. Settles on every path: rows on success,
  * the one-line error on a refusal or a thrown request. Pass no ids and it
  * reads nothing — the drawer draws no group then.
+ *
+ * `matchIds` and `seats` are `TeamOpponent.scoutingMatchIds` and
+ * `.scoutingSeats` as the loader handed them over, never a copy: the array's
+ * identity is what says which answer the rows belong to.
  */
 export function useScoutingFilm(
-  opponentKey: string,
   matchIds: readonly string[],
   seats: Readonly<Record<string, 1 | 2>>,
 ): ScoutingFilmState {
-  // The seat travels in the key: the same films read from the other side of
-  // the net are different rows.
-  const cacheKey = `${opponentKey}|${matchIds
-    .map((id) => `${id}:${seats[id] ?? 0}`)
-    .join(",")}`;
   const [loaded, setLoaded] = useState<{
-    key: string;
+    key: readonly string[];
     state: Exclude<ScoutingFilmState, undefined>;
   } | null>(null);
 
   useEffect(() => {
-    if (matchIds.length === 0 || filmCache.has(cacheKey)) return;
+    if (matchIds.length === 0 || cachedScoutingFilm(matchIds)) return;
     let cancelled = false;
     const settle = (state: Exclude<ScoutingFilmState, undefined>) => {
-      if (state.rows) filmCache.set(cacheKey, state.rows);
-      if (!cancelled) setLoaded({ key: cacheKey, state });
+      if (state.rows) rememberScoutingFilm(matchIds, state.rows);
+      if (!cancelled) setLoaded({ key: matchIds, state });
     };
     const ids = [...matchIds];
     Promise.resolve()
@@ -147,12 +167,12 @@ export function useScoutingFilm(
     return () => {
       cancelled = true;
     };
-    // `cacheKey` carries both the opponent and its ids.
+    // `seats` arrives with `matchIds`, in the same loader answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cacheKey]);
+  }, [matchIds]);
 
   if (matchIds.length === 0) return { rows: [], error: null };
-  const cached = filmCache.get(cacheKey);
+  const cached = cachedScoutingFilm(matchIds);
   if (cached) return { rows: cached, error: null };
-  return loaded?.key === cacheKey ? loaded.state : undefined;
+  return loaded?.key === matchIds ? loaded.state : undefined;
 }

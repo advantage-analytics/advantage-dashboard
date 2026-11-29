@@ -1708,12 +1708,12 @@ function DetailsStepContentImpl({
   // ---- Context
 
   const contextMicro = line
-    ? "from the lineup · Change any of them here"
+    ? "From the lineup · Change any of them here"
     : isProcessingProvider
       ? workspaceKind === "team"
-        ? "type what the schedule can't fill"
-        : "the day, the surface, how the match was played"
-      : "what the export measured, the event it belongs to, then how the match was played";
+        ? "Type what the schedule can't fill"
+        : "The day, the surface, how the match was played"
+      : "What the export measured, the event it belongs to, then how the match was played";
 
   const dateTag =
     formData.dateSource === "file"
@@ -1885,7 +1885,7 @@ function DetailsStepContentImpl({
         <SectionHead
           label="Players"
           required
-          micro="who played, and which way — the opponent is named here and nowhere else"
+          micro="Who played, and which way — the opponent is named here and nowhere else"
         />
 
         {/* The workspace's own player — settled on step 1, read back here.
@@ -2428,7 +2428,7 @@ function DetailsStepContentImpl({
           className="flex flex-col gap-[18px] border-t border-[var(--border-hairline)] pt-6"
           data-testid="details-video-section"
         >
-          <SectionHead label="Video" micro="what uploads when you save" />
+          <SectionHead label="Video" micro="What uploads when you save" />
           <CheckedFileRow
             lead={
               <VideoFileLead

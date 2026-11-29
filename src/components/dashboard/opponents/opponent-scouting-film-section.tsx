@@ -41,25 +41,37 @@ const ROW_CLS =
  * (`scoutingMatchIds.length > 0`).
  */
 export function ScoutingFilmSection({
-  opponentKey,
   matchIds,
   seats,
+  profileHref = null,
 }: {
-  opponentKey: string;
-  /** `TeamOpponent.scoutingMatchIds`, newest first. */
+  /** The player's scouting profile (`scoutedProfileHref`); null draws no link. */
+  profileHref?: string | null;
+  /**
+   * `TeamOpponent.scoutingMatchIds`, newest first: the loader's own array,
+   * never a copy (`useScoutingFilm` keys its cache on it).
+   */
   matchIds: readonly string[];
   /** `TeamOpponent.scoutingSeats`: the opponent's seat in each film. */
   seats: Readonly<Record<string, 1 | 2>>;
 }) {
-  const state = useScoutingFilm(opponentKey, matchIds, seats);
-  return <ScoutingFilmList state={state} expected={matchIds.length} />;
+  const state = useScoutingFilm(matchIds, seats);
+  return (
+    <ScoutingFilmList
+      state={state}
+      expected={matchIds.length}
+      profileHref={profileHref}
+    />
+  );
 }
 
 /** The group for one state of the read — split out so a spec can draw each. */
 export function ScoutingFilmList({
   state,
   expected,
+  profileHref = null,
 }: {
+  profileHref?: string | null;
   state: ScoutingFilmState;
   /** How many films the loader counted: the skeleton's row count. */
   expected: number;
@@ -72,6 +84,14 @@ export function ScoutingFilmList({
     >
       <div className="flex items-center pb-2">
         <span className="eyebrow-sm flex-1">{SCOUTING_FILM_LABEL}</span>
+        {profileHref && (
+          <Link
+            href={profileHref}
+            className="rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+          >
+            Scouting profile
+          </Link>
+        )}
       </div>
       {state === undefined ? (
         <PendingRegion

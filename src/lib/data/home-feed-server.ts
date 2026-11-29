@@ -16,7 +16,7 @@ import {
   transformDbMatch,
 } from "@/lib/data/matches-list-types";
 import { isAnalysisReady, isInFlight } from "@/lib/data/match-analysis";
-import { countsTowardRecord } from "@/lib/matches/match-type";
+import { countsTowardRecord, isScoutingMatch } from "@/lib/matches/match-type";
 import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 
 /**
@@ -195,6 +195,13 @@ export const getHomeFeed = cache(
  * only matches that count toward the record (`countsTowardRecord`): no
  * practice session, no scouting match. Exported for
  * `tests/scouting-excluded.spec.ts`.
+ *
+ * Scouting film is in none of the four, as Team Home's season figures leave
+ * it out (`teamSeasonCounts`): "3 matches analyzed" is a count of the team's
+ * own matches, here and on the pilot card that prints the same number. A
+ * team whose only matches are film therefore reads `matchCount` 0 — the
+ * title's first-match line, which is true — while `latest` still lists the
+ * film, so the list never draws its empty band over rows that can be opened.
  */
 export function summarize(
   matches: DisplayMatch[],
@@ -210,14 +217,15 @@ export function summarize(
     )
     .slice(0, 5);
   const wins = decided.filter((m) => m.score.winner === "player1").length;
+  const own = matches.filter((match) => !isScoutingMatch(match));
   return {
-    analyzing: matches.filter(
+    analyzing: own.filter(
       (match) => match.analysis && isInFlight(match.analysis.status),
     ).length,
-    analyzed: matches.filter(
+    analyzed: own.filter(
       (match) => match.analysis && isAnalysisReady(match.analysis.status),
     ).length,
     lastFive: { wins, losses: decided.length - wins, played: decided.length },
-    matchCount: matches.length,
+    matchCount: own.length,
   };
 }

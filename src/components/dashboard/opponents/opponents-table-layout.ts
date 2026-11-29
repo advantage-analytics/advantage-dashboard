@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent } from "react";
+import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
 /**
  * The Opponents tables' tracks and page frame — the personal table first, the
@@ -193,6 +193,31 @@ export function opponentRowControl(
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         onToggle(key, true);
+      }
+    },
+  };
+}
+
+/**
+ * A row that opens a page instead of the drawer: the roster row's contract.
+ * A click goes there, ⌘/Ctrl-click opens a new tab, Enter or Space with the
+ * row itself focused goes there too; a link inside travels on its own.
+ */
+export function opponentRowLink(
+  href: string,
+  onOpen: (href: string, newTab: boolean) => void,
+) {
+  return {
+    role: "row",
+    tabIndex: 0,
+    "data-row-href": href,
+    onClick: (event: MouseEvent<HTMLElement>) =>
+      onOpen(href, event.metaKey || event.ctrlKey),
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpen(href, event.metaKey || event.ctrlKey);
       }
     },
   };

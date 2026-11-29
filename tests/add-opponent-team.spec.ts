@@ -171,6 +171,10 @@ test.describe("teamAction — what Plays for offers", () => {
   });
 
   test("nobody who cannot write is offered anything", () => {
+    // No match against them at all — a scouting-only row — is nothing to
+    // write on, for staff too.
+    expect(teamAction("staff", false, 0, 0)).toBeNull();
+    expect(teamAction("staff", true, 0, 0)).toBeNull();
     expect(teamAction(null, false, 0, 5)).toBeNull();
     expect(teamAction(null, true, 0, 5)).toBeNull();
   });

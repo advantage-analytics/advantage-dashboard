@@ -166,7 +166,10 @@ export async function getSupportUnread(
 
 export interface SupportMatchOption {
   id: string;
-  /** "vs. Opponent", from the viewer's seat; both names when it has none. */
+  /**
+   * "vs. Opponent", from the viewer's seat; both names when it has none —
+   * which is every scouting match ("A vs. B", in the stored order).
+   */
   label: string;
   /** "Sep 28", or "Sep 28, 2025" from another year. "" when undated. */
   dayLabel: string;
@@ -183,6 +186,12 @@ interface DbRecentMatch {
   player2_name: string | null;
   created_by: string | null;
   score: MatchScore | null;
+  /**
+   * `matches.scouting`. Selected so `viewerSide` can answer "no side" for
+   * film: without it the coach who uploaded the film read as seat one, and
+   * the option said "vs. <seat two>" about a match they never played.
+   */
+  scouting: boolean | null;
 }
 
 const RECENT_MATCH_LIMIT = 5;
@@ -212,7 +221,7 @@ export async function getRecentMatchesForSupport(
   const mine = supabase
     .from("matches")
     .select(
-      "id, date, player1_id, player2_id, player1_name, player2_name, created_by, score",
+      "id, date, player1_id, player2_id, player1_name, player2_name, created_by, score, scouting",
     )
     .or(
       `created_by.eq.${user.id},player1_id.in.(${idList}),player2_id.in.(${idList})`,

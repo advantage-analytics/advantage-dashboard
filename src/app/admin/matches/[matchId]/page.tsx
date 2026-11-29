@@ -40,6 +40,7 @@ import { isStatsUnavailable, matchPageKind } from "@/lib/data/match-analysis";
 import { getSharedMatchVideo } from "@/lib/data/match-video-server";
 import { getPreferences } from "@/lib/data/preferences-server";
 import { playedSets } from "@/lib/ui/score-format";
+import { matchLineResult } from "@/components/dashboard/matches/match-line";
 
 /**
  * Admin › Matches › one match: the player's report inside the admin chrome,
@@ -111,10 +112,13 @@ export default async function AdminMatchReportPage({
   // The single attribution point (guardrails §4), as on the dashboard page.
   const sides = getMatchSides(match, statsResult);
   const lineSets = playedSets(sides.sets);
-  const setsYou = lineSets.filter((s) => s.player1 > s.player2).length;
-  const setsOpp = lineSets.filter((s) => s.player2 > s.player1).length;
-  // A score whose played sets are level decides nobody: no result mark.
-  const lineWon = setsYou === setsOpp ? null : match.won;
+  // A score whose played sets are level decides nobody: no result mark. Nor
+  // does scouting film, whose two players are both somebody else's.
+  const lineWon = matchLineResult({
+    sets: lineSets,
+    won: match.won,
+    scouting: match.isScouting === true,
+  });
 
   const isAwaitingAnalysis = matchPageKind(analysis) === "steps";
   if (detail.points === null && !isAwaitingAnalysis) {

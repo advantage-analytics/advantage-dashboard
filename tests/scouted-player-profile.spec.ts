@@ -8,6 +8,7 @@ import {
   readScoutedMatchSides,
   readScoutedPlayer,
   scoutedOpponentCount,
+  scoutedPlayerIn,
   scoutedSeat,
   type DbScoutedMatchRow,
 } from "@/lib/data/scouted-player-server";
@@ -437,6 +438,7 @@ test("the player is read through scouted_player() and no table", async () => {
   expect(player?.playerId).toBe(STERLING);
   expect(player).toEqual({
     playerId: STERLING,
+    programId: PROGRAM,
     name: "Jake Sterling",
     firstName: "Jake",
     hand: "right",
@@ -532,6 +534,30 @@ const LOADER = readFileSync("src/lib/data/scouted-player-server.ts", "utf8");
 test("the page 404s when scouted_player() returned no row", () => {
   expect(PAGE).toMatch(/if \(!player\) notFound\(\);/);
   expect(PAGE).toContain('from "next/navigation"');
+});
+
+test("a player another of the viewer's teams owns is nobody in this workspace", async () => {
+  // Staff at two teams: `scouted_player()` answers for the OWNING program,
+  // whichever workspace is open.
+  const { client } = fakeClient(TABLES, { scouted_player: [REGISTRY_ROW] });
+  const player = await readScoutedPlayer(client, STERLING);
+  expect(player?.programId).toBe(PROGRAM);
+
+  expect(scoutedPlayerIn(player, PROGRAM)).toBe(player);
+  expect(scoutedPlayerIn(player, "prog-2")).toBeNull();
+  expect(scoutedPlayerIn(null, PROGRAM)).toBeNull();
+  // A row that names no owner is nobody's, never everybody's.
+  expect(scoutedPlayerIn({ ...player!, programId: null }, PROGRAM)).toBeNull();
+});
+
+test("the page and its metadata both read the player for the active program", () => {
+  expect(LOADER).toMatch(
+    /scoutedPlayerIn\(\s*await readScoutedPlayer\(supabase, playerId\),\s*programId,?\s*\)/,
+  );
+  // Every call names the workspace; none reads by id alone.
+  expect(PAGE).not.toMatch(/getScoutedPlayer\(playerId\)/);
+  expect(PAGE).toMatch(/getScoutedPlayer\(workspace\.active\.id, playerId\)/);
+  expect(PAGE).toMatch(/getScoutedPlayer\(active\.id, playerId\)/);
 });
 
 test("the page is the roster profile's frame with the scouting chrome", () => {

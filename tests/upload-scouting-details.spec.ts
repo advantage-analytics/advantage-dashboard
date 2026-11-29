@@ -402,7 +402,7 @@ test.describe("the scouting note", () => {
       expect(html).not.toContain("data-scouting-seat");
       // The played match's own rows are still what is drawn.
       expect(html).toContain(
-        "who played, and which way — the opponent is named here and nowhere else",
+        "Who played, and which way — the opponent is named here and nowhere else",
       );
       expect(html).toContain('aria-label="Player hand"');
       expect(html).toContain('aria-label="Opponent hand"');

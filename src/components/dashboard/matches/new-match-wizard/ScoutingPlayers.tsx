@@ -321,7 +321,8 @@ export function ScoutingPlayers({
           <Required />
         </span>
         <span className="text-micro">
-          two players off your roster — each named here with their school
+          Two players who aren&rsquo;t on your roster — each named here with
+          their school
         </span>
       </div>
 

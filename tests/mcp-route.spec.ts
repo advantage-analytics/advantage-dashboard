@@ -1269,6 +1269,59 @@ test.describe("POST /api/mcp · get_match", () => {
     ).toEqual({ ok: true });
   });
 
+  test("a scouting match's insights are the two players by name in the observer voice, never me/opponent or 'you'", async () => {
+    const report: McpMatchReport = {
+      // What `matchReport()` answers for film: pinned to seat one, nobody's.
+      seat: "player1",
+      viewerIsYou: false,
+      insights: {
+        player1: {
+          summary: "You won 64% of first-serve points.",
+          observer_summary:
+            "[PLAYER] won 64% of first-serve points against [OPPONENT].",
+          strengths: ["First serve"],
+        },
+        // Summarised before the observer voice existed: no observer text.
+        player2: { summary: "You returned deep.", weaknesses: [] },
+      },
+      keyMoments: null,
+      shareToken: null,
+    };
+    const { route } = loadRoute(world({ report }));
+    const result = await callTool(route, "get_match", {
+      match_id: SCOUTED_MATCH,
+      program_id: PROGRAM_ID,
+    });
+    expect(result.isError).toBeUndefined();
+    const structured = result.structuredContent as Record<string, unknown>;
+    expect(structured.insights).toEqual({
+      players: [
+        {
+          player_name: "Zoe Park",
+          summary: "Park won 64% of first-serve points against Ortiz.",
+          strengths: ["First serve"],
+        },
+        // No observer wording to give: null, not the text that says "you".
+        { player_name: "Bea Ortiz", summary: null, weaknesses: [] },
+      ],
+    });
+    const said = JSON.stringify(structured.insights);
+    expect(said).not.toMatch(/\bYou\b|\[PLAYER\]|\[OPPONENT\]|observer_/);
+    expect(structured.insights).not.toHaveProperty("me");
+    expect(structured.insights).not.toHaveProperty("opponent");
+
+    // An ordinary match is what it was: `me` / `opponent`, the stored summary.
+    const own = await callTool(loadRoute(world()).route, "get_match", {
+      match_id: MATCH_A,
+    });
+    expect((own.structuredContent as Record<string, unknown>).insights).toEqual(
+      {
+        me: { summary: "You returned deep.", strengths: [] },
+        opponent: { summary: "Anna served big." },
+      },
+    );
+  });
+
   test("no share link and no insights read as null, never as an empty link", async () => {
     const { route } = loadRoute(world({ report: null }));
     const result = await callTool(route, "get_match", { match_id: MATCH_A });

@@ -82,6 +82,11 @@ export interface DbScoutedPlayerRow {
 
 export interface ScoutedPlayer {
   playerId: string;
+  /**
+   * The scouting team that owns the row, never the player's school. Null only
+   * when the function sent none, which `scoutedPlayerIn()` reads as nobody's.
+   */
+  programId: string | null;
   name: string;
   /** Just the given name, for a sentence about them. */
   firstName: string;
@@ -161,6 +166,7 @@ export async function readScoutedPlayer(
   const name = [firstName, lastName].filter(Boolean).join(" ") || "Unnamed";
   return {
     playerId: row.id,
+    programId: row.program_id,
     name,
     firstName: firstName || name,
     hand: row.hand,
@@ -180,6 +186,23 @@ export async function readScoutedPlayer(
       : null,
     canSetLineup: row.can_set_lineup === true,
   };
+}
+
+/**
+ * The player, when the team that owns the row is `programId`; otherwise null.
+ *
+ * `scouted_player()` answers staff of the OWNING program, whichever workspace
+ * the viewer has open. Someone on staff at two teams would otherwise open team
+ * A's player while team B is active: A's identity over B's (empty) film, and
+ * an Edit lineup that writes to A. Null is the page's 404, the same answer a
+ * stranger gets, and a row that names no owner is nobody's.
+ */
+export function scoutedPlayerIn(
+  player: ScoutedPlayer | null,
+  programId: string,
+): ScoutedPlayer | null {
+  if (!player || !player.programId) return null;
+  return player.programId === programId ? player : null;
 }
 
 /**
@@ -272,12 +295,19 @@ export async function loadScoutedSeasonCourts(
 
 /* ── Request-time wrappers ───────────────────────────────────────────────── */
 
-/** The registry row for the request; `null` is the page's 404. */
+/**
+ * The registry row for the request, for the active program alone
+ * (`scoutedPlayerIn`); `null` is the page's 404.
+ */
 export const getScoutedPlayer = cache(async function getScoutedPlayer(
+  programId: string,
   playerId: string,
 ): Promise<ScoutedPlayer | null> {
   const supabase = await createClient();
-  return readScoutedPlayer(supabase, playerId);
+  return scoutedPlayerIn(
+    await readScoutedPlayer(supabase, playerId),
+    programId,
+  );
 });
 
 /** The request's scouting sides, shared by the rail and both season loaders. */

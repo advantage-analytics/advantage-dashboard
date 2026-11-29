@@ -78,7 +78,8 @@ const NO_PLAYERS: never[] = [];
  * `scouted_player()` (`scouted-player-server.ts`), which answers owner, coach
  * or staff of the program that scouted the player. No row is `notFound()`. That is what a player on the
  * same program gets, and an id that names nobody, and a stranger; the page
- * does not say which. The matches behind the figures are then read as the
+ * does not say which. A row owned by another team the viewer is on staff at
+ * is `notFound()` too (`scoutedPlayerIn`): the page is the active workspace's. The matches behind the figures are then read as the
  * viewer under RLS, for the active program.
  *
  * ── What differs from the roster profile ────────────────────────────────────
@@ -103,7 +104,11 @@ export async function generateMetadata({
   const workspace = await getWorkspaceContext();
   if (!workspace || workspace.active.kind !== "team")
     return { title: "Opponent" };
-  const player = await getScoutedPlayer(playerId).catch(() => null);
+  // The active program's player or nobody's, as the page decides it: a name
+  // in the tab title is the same disclosure as the page.
+  const player = await getScoutedPlayer(workspace.active.id, playerId).catch(
+    () => null,
+  );
   return { title: player?.name ?? "Opponent" };
 }
 
@@ -125,11 +130,12 @@ export default async function ScoutedPlayerPage({
   if (active.kind !== "team") redirect("/dashboard");
 
   const [player, sides] = await Promise.all([
-    getScoutedPlayer(playerId),
+    getScoutedPlayer(active.id, playerId),
     getScoutedMatchSides(active.id, playerId),
   ]);
 
-  // No row from `scouted_player()`: nobody this viewer may see. The id comes
+  // No row from `scouted_player()`, or a row another of the viewer's teams
+  // owns (`scoutedPlayerIn`): nobody this workspace may see. The id comes
   // from a URL, so it is untrusted, and a 404 is the honest answer.
   if (!player) notFound();
 

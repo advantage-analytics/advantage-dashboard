@@ -37,6 +37,7 @@ import {
   playsMatchTiebreak,
   setWinner,
 } from "@/components/dashboard/matches/new-match-wizard/score-state";
+import { normalizedPersonName } from "@/lib/data/person-name";
 import { normalizeRound, roundFits, roundKindFor } from "./round-options";
 
 export const HANDS = ["right", "left"] as const;
@@ -131,6 +132,46 @@ export interface StoredMatchForPatch {
   /** As stored, for judging a round against its match type. */
   matchType?: string | null;
   round?: string | null;
+  /**
+   * `matches.scouting`: film of two players from outside the team. It seats
+   * no roster player, so every id that would is refused, and a renamed seat
+   * drops its `scouted_players` id. Absent reads as not scouting.
+   */
+  scouting?: boolean | null;
+  /** The two names as stored, for telling a rename from a re-send. */
+  player1Name?: string | null;
+  player2Name?: string | null;
+}
+
+/**
+ * The ids a scouting match keeps null (`matches_scouting_shape`, and
+ * `opponent_player_id`, a played match's column). A body carrying any of
+ * them is refused by name rather than left to the constraint, which answers
+ * as a 500.
+ */
+const SCOUTING_SEAT_IDS = [
+  "player1_id",
+  "player2_id",
+  "event_entry_id",
+  "opponent_player_id",
+] as const;
+
+/** A scouting seat's `scouted_players` id, by the name column that fills it. */
+const SCOUTED_ID_BY_NAME = {
+  player1_name: ["player1Name", "scouted_player1_id"],
+  player2_name: ["player2Name", "scouted_player2_id"],
+} as const;
+
+/**
+ * Whether Edit match picks this match's player from the roster: a team match,
+ * and never scouting film, whose seat one is somebody else's player and is
+ * typed like a personal match's.
+ */
+export function picksPlayerFromRoster(match: {
+  program_id: string | null;
+  scouting?: boolean | null;
+}): boolean {
+  return match.program_id !== null && match.scouting !== true;
 }
 
 export type PatchResult =
@@ -293,6 +334,21 @@ export function normalizeMatchPatch(
   stored: StoredMatchForPatch,
 ): PatchResult {
   const update: Record<string, unknown> = {};
+
+  // Film seats nobody of ours. Refused before anything else is read, so the
+  // answer is the same whatever else the body carries.
+  if (stored.scouting === true) {
+    const seat = SCOUTING_SEAT_IDS.find((key) => key in body);
+    if (seat) {
+      return {
+        ok: false,
+        error:
+          "This is scouting film of two players from outside the team, so it can't be given a roster player, a lineup spot or a roster opponent.",
+        field: seat,
+        code: "scouting_no_roster_seat",
+      };
+    }
+  }
 
   if (stored.linked) {
     const locked = EVENT_OWNED_FIELDS.find((key) => key in body);
@@ -521,6 +577,26 @@ export function normalizeMatchPatch(
     if (typeof parsed === "string")
       return { ok: false, error: parsed, field: "score" };
     update.score = parsed;
+  }
+
+  // A renamed scouting seat is somebody else: the `scouted_players` row the
+  // seat pointed at is the OLD person's, and their profile would go on
+  // listing this film under the new name. The id is cleared in the same
+  // update — a name-only seat is valid (`matches_scouting_shape` asks for
+  // nothing there). The same name re-sent, or respelled only in case and
+  // spacing (the rule `record_scouted_player` converges on), keeps it.
+  if (stored.scouting === true) {
+    for (const [nameKey, [storedKey, idKey]] of Object.entries(
+      SCOUTED_ID_BY_NAME,
+    )) {
+      if (typeof update[nameKey] !== "string") continue;
+      if (
+        normalizedPersonName(update[nameKey] as string) !==
+        normalizedPersonName(stored[storedKey])
+      ) {
+        update[idKey] = null;
+      }
+    }
   }
 
   if (Object.keys(update).length === 0) {

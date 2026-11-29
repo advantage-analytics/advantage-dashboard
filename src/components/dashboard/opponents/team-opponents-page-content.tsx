@@ -2,6 +2,7 @@
 
 import { trackOpponentCutChange } from "./opponents-analytics";
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Binoculars, Brain } from "lucide-react";
 import { useRowSelection } from "@/components/dashboard/schedule/use-row-selection";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
@@ -32,6 +33,7 @@ import {
   teamOpponentsSubline,
   type OpponentCut,
 } from "./opponents-views";
+import { opponentRowHref } from "./scouted-profile-href";
 import { TeamOpponentDrawer } from "./team-opponent-drawer";
 import { TeamOpponentsTable } from "./team-opponents-table";
 
@@ -67,7 +69,8 @@ import { TeamOpponentsTable } from "./team-opponents-table";
  * the table gives up Program and Plays; re-clicking the row, Esc or
  * the X closes it; ↑/↓ step through `visibleOpponents`. `selectedId` is the washed
  * row and `drawerId` the record the drawer draws — they part for the 200ms of
- * the slide-out.
+ * the slide-out. A scouting-only player's row opens their scouting profile
+ * instead (`opponentRowHref`), so they are not in the drawer's sequence.
  */
 export function TeamOpponentsPageContent({
   opponents,
@@ -116,10 +119,17 @@ export function TeamOpponentsPageContent({
   // Teach the page's loading skeleton how many rows to hold open next visit.
   useRememberOpponentsRows("team", opponents);
 
+  // The drawer's own sequence: a row that opens the scouting profile has no
+  // drawer, so ↑/↓ never lands on one.
   const visibleKeys = useMemo(
-    () => visibleOpponents.map((o) => o.key),
+    () => visibleOpponents.filter((o) => !opponentRowHref(o)).map((o) => o.key),
     [visibleOpponents],
   );
+  const router = useRouter();
+  const openRow = (href: string, newTab: boolean) => {
+    if (newTab) window.open(href, "_blank", "noopener");
+    else router.push(href);
+  };
 
   const {
     selectedId,
@@ -208,6 +218,7 @@ export function TeamOpponentsPageContent({
           opponents={visibleOpponents}
           selectedKey={selectedId}
           onToggle={toggle}
+          onOpen={openRow}
           // Tracks follow the rail: collapsed while a row is selected, and
           // reopening as soon as the slide-out starts.
           compact={selectedId !== null}

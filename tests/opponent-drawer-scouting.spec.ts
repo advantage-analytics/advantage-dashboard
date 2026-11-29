@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import * as film from "@/components/dashboard/opponents/opponent-scouting-film";
 import {
   SCOUTING_FILM_COLUMNS,
   SCOUTING_FILM_ERROR,
@@ -82,6 +84,7 @@ const { ScoutingFilmList, SCOUTING_FILM_LABEL } = loader.load(
   ScoutingFilmList: React.ComponentType<{
     state: ScoutingFilmState;
     expected: number;
+    profileHref?: string | null;
   }>;
   SCOUTING_FILM_LABEL: string;
 };
@@ -241,11 +244,118 @@ test.describe("the drawer's Scouting film group", () => {
   });
 });
 
+/** Somebody seen only on film: the loader's empty record (`scoutingOnlyOpponent`). */
+function scoutingOnlyOpponent(): TeamOpponent {
+  return {
+    ...opponent(["film-2", "film-1"]),
+    key: "scouted:sp-1",
+    opponentPlayerId: null,
+    played: 0,
+    analyzed: 0,
+    wins: 0,
+    losses: 0,
+    playedThisSeason: 0,
+    form: [],
+    lastMatch: { id: "film-2", date: "2026-11-02", won: null, sets: [] },
+    measures: MEASURES.map((m) => ({ ...m, value: null, trend: null })),
+    school: "Ohio State University",
+    recent: [],
+    matchIds: [],
+    editableMatchIds: [],
+    facedBy: [],
+    scoutingOnly: true,
+    scoutedPlayerId: "sp-1",
+  } as unknown as TeamOpponent;
+}
+
+test.describe("an opponent seen only on film", () => {
+  test("draws identity, Plays for and Scouting film, and no record of meetings", () => {
+    const html = renderDrawer(scoutingOnlyOpponent());
+
+    // Kept: who they are, where they play, the film.
+    expect(html).toContain("Jake Sterling");
+    expect(html).toContain("Right-handed");
+    expect(html).toContain(">Plays for<");
+    expect(html).toContain("Ohio State University");
+    expect(html).toMatch(GROUP_RE);
+
+    // Gone: a record nobody played, and the groups that list it.
+    expect(html).not.toContain(">Faced by<");
+    expect(html).not.toContain("analyzed");
+    expect(html).not.toContain("0-0");
+    expect(html).not.toContain(">All<");
+    expect(html).not.toContain("Recent matches");
+    // The stand-in for missing numbers promises figures a meeting would
+    // bring; film brings none.
+    expect(html).not.toMatch(/once|will appear|show up|after/i);
+    // Only the three groups' eyebrows are left.
+    expect(html.match(/eyebrow-sm/g)).toHaveLength(2);
+  });
+
+  test("offers no Plays for action: there is no meeting to write it on", () => {
+    // The stubbed workspace is a coach, who sets a faced opponent's team.
+    const facedNoTeam = renderDrawer(opponent([]));
+    expect(facedNoTeam).toMatch(/aria-label="Add Jake’s team"/);
+
+    const noSchool = {
+      ...scoutingOnlyOpponent(),
+      school: null,
+    } as TeamOpponent;
+    for (const o of [scoutingOnlyOpponent(), noSchool]) {
+      const html = renderDrawer(o);
+      expect(html).not.toMatch(/aria-label="(Add|Change) Jake’s team/);
+      // And nothing that says an answer can be given here.
+      expect(html).not.toContain("A school, a club, or unattached");
+    }
+    expect(renderDrawer(noSchool)).toContain("Not set");
+  });
+});
+
+test.describe("the film cache", () => {
+  test("is the loader's answer: the same array hits, a refreshed one reads again", () => {
+    const ids = ["film-2", "film-1"];
+    const rows = scoutingFilmRows([], ids, {});
+    expect(film.cachedScoutingFilm(ids)).toBeUndefined();
+    film.rememberScoutingFilm(ids, rows);
+    // Stepping ↑↓ back to the opponent: the same object, no round trip.
+    expect(film.cachedScoutingFilm(ids)).toBe(rows);
+    // A route refresh delivers a new array holding the same ids — an edited
+    // score is behind it, so it must not find the old rows.
+    expect(film.cachedScoutingFilm([...ids])).toBeUndefined();
+  });
+
+  test("is not keyed by a string built from the ids", () => {
+    const source = readFileSync(
+      "src/components/dashboard/opponents/opponent-scouting-film.ts",
+      "utf8",
+    );
+    expect(source).toContain(
+      "new WeakMap<readonly string[], ScoutingFilmRow[]>",
+    );
+    expect(source).not.toMatch(/new Map<string, ScoutingFilmRow\[\]>/);
+    expect(source).toMatch(/\}, \[matchIds\]\);/);
+  });
+});
+
 test.describe("the group's states", () => {
   const draw = (state: ScoutingFilmState, expected = 2) =>
     renderToStaticMarkup(
       React.createElement(ScoutingFilmList, { state, expected }),
     );
+
+  test("the header links to the scouting profile only when there is one", () => {
+    const state = { rows: [], error: null } as ScoutingFilmState;
+    const html = renderToStaticMarkup(
+      React.createElement(ScoutingFilmList, {
+        state,
+        expected: 1,
+        profileHref: "/dashboard/opponents/sp2",
+      }),
+    );
+    expect(html).toContain('href="/dashboard/opponents/sp2"');
+    expect(html).toContain(">Scouting profile</a>");
+    expect(draw(state)).not.toContain("Scouting profile");
+  });
 
   test("loading is a skeleton under the real eyebrow", () => {
     const html = draw(undefined, 3);

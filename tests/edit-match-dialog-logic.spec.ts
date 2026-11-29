@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 import {
   decidedWinner,
   normalizeMatchPatch,
+  picksPlayerFromRoster,
   type StoredMatchForPatch,
   scoreForSave,
 } from "@/lib/matches/patch-match";
@@ -693,5 +695,58 @@ test.describe("score winner after an edit", () => {
         stored,
       ),
     ).toMatchObject({ ok: true, update: { score: { winner: "player2" } } });
+  });
+});
+
+test.describe("scouting film in Edit match", () => {
+  test("the player is typed, never picked from the roster", () => {
+    expect(picksPlayerFromRoster({ program_id: "p", scouting: true })).toBe(
+      false,
+    );
+    // A played team match still picks; a personal match never did.
+    expect(picksPlayerFromRoster({ program_id: "p", scouting: false })).toBe(
+      true,
+    );
+    expect(picksPlayerFromRoster({ program_id: "p" })).toBe(true);
+    expect(picksPlayerFromRoster({ program_id: null, scouting: null })).toBe(
+      false,
+    );
+  });
+
+  test("the dialog builds its roster, and its line offer, from that one rule", () => {
+    const dialog = readFileSync(
+      "src/components/dashboard/matches/match-actions/edit-match-dialog.tsx",
+      "utf8",
+    );
+    expect(dialog).toMatch(
+      /setRoster\(\s*picksPlayerFromRoster\(m\) \? \(suggestions\?\.roster \?\? \[\]\) : null,?\s*\);/,
+    );
+    expect(dialog).not.toMatch(/setRoster\(m\.program_id \?/);
+    expect(dialog).toMatch(
+      /teamMatch=\{SCHEDULE_ENABLED && picksPlayerFromRoster\(match\)\}/,
+    );
+    // With no roster the save sends the typed name and never an id.
+    expect(dialog).toMatch(
+      /if \(roster === null\) body\.player1_name = player\.name;/,
+    );
+  });
+
+  test("a roster id is refused before any other rule, a played match as before", () => {
+    const film: StoredMatchForPatch = {
+      ...oneOff,
+      teamMatch: true,
+      scouting: true,
+    };
+    const refused = normalizeMatchPatch({ player1_id: "roster-1" }, film);
+    expect(refused).toMatchObject({
+      ok: false,
+      field: "player1_id",
+      code: "scouting_no_roster_seat",
+    });
+    const played = normalizeMatchPatch(
+      { player1_id: "roster-1" },
+      { ...film, scouting: false },
+    );
+    expect(played).toEqual({ ok: true, update: { player1_id: "roster-1" } });
   });
 });

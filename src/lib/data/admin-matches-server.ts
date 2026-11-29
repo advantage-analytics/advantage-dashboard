@@ -38,10 +38,12 @@ import {
   type JobVideoSpan,
 } from "@/lib/services/labels/video-seconds";
 import {
+  adminRowWon,
   labelJobIdFor,
   type AdminLabelState,
   type LabelJobCandidate,
 } from "@/lib/data/admin-match-progress";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import {
   ADMIN_TEAM_LATEST_MATCHES,
   adminTeamLatestMatches,
@@ -165,10 +167,12 @@ interface DbListMatch {
   source_provider: string | null;
   verified: boolean | null;
   verified_at: string | null;
+  /** `matches.scouting`: film, which has no result (`adminRowWon`). */
+  scouting: boolean | null;
 }
 
 const LIST_COLUMNS =
-  "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at";
+  "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at, scouting";
 
 /** The seen-store key for one match row. */
 export function matchSeenKey(matchId: string): string {
@@ -591,7 +595,7 @@ export async function listAdminMatches(
       id: m.id,
       player,
       opponent,
-      won: winner === null ? null : winner === seat,
+      won: adminRowWon(winner, seat, isScoutingMatch(m)),
       sets,
       workspace:
         (m.program_id && programMap.get(m.program_id)) ||

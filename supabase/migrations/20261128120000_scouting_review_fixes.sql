@@ -1,6 +1,6 @@
 -- Scouting: three review fixes, in one file.
 --
--- None of the scouting migrations (20261125180000 … 20261126090000) had been
+-- None of the scouting migrations (20261125180000 … 20261125220000) had been
 -- applied anywhere when this was written, so each function below is the
 -- branch's own body with the one change its section names. Nothing is
 -- dropped: every statement is `create or replace`, so owners and grants carry

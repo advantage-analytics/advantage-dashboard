@@ -50,6 +50,7 @@ import {
   opponentMatchesHref,
   rowDate,
 } from "./opponent-drawer-shared";
+import { scoutedProfileHref } from "./scouted-profile-href";
 import { ScoutingFilmSection } from "./opponent-scouting-film-section";
 import { opponentBackhandLabel, opponentHandLabel } from "./opponent-style";
 import {
@@ -96,6 +97,11 @@ const TEXT_ACTION_CLS =
  * pick shows at once, the loader's answer replaces it after
  * `router.refresh()`, and a refusal puts the line back with the reason under
  * it.
+ *
+ * An opponent seen only on film (`scoutingOnly`) is identity → **Plays for**
+ * → **Scouting film** and nothing between: no Faced by, no stat block and no
+ * Recent matches, because the roster never met them, and no Plays for action,
+ * because that writes the meetings and there are none (`teamAction`).
  *
  * Body, top to bottom: identity (the name, how they play) → **Plays for** →
  * **Faced by** (the team's record is its "All" chip; how many are analyzed
@@ -558,44 +564,48 @@ export function TeamOpponentDrawer({
 
         {/* Faced by — who of ours has met them, and the drawer's one control.
             The team's record is the "All" chip; how much of it is analyzed
-            sits beside the eyebrow. */}
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center pb-2">
-            <span className="eyebrow-sm flex-1">Faced by</span>
-            <span className="tabular text-[11px] text-[var(--ink-600)]">
-              {opponent.analyzed} of {opponent.played} analyzed
-            </span>
-          </div>
-          {facedByControl(opponent.facedBy.length) === "menu" ? (
-            <FacedByMenu
-              opponent={opponent}
-              chosenId={scope.playerId}
-              chosenFirstName={scope.firstName}
-              onChoose={choose}
-            />
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              <Chip
-                label="All"
-                detail={recordLabel(opponent)}
-                // The record line this chip replaced said it in words.
-                ariaLabel={`All: the team won ${opponent.wins} and lost ${opponent.losses}`}
-                active={scope.playerId === null}
-                onClick={() => choose(null)}
-              />
-              {opponent.facedBy.map((player) => (
-                <Chip
-                  key={player.playerId}
-                  leading={<RosterFace player={player} />}
-                  label={player.firstName}
-                  detail={recordLabel(player)}
-                  active={scope.playerId === player.playerId}
-                  onClick={() => choose(player.playerId)}
-                />
-              ))}
+            sits beside the eyebrow. Not for somebody seen only on film:
+            nobody of ours met them, and "All 0-0 · 0 of 0 analyzed" would
+            print a record where the table prints a dash. */}
+        {!opponent.scoutingOnly && (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center pb-2">
+              <span className="eyebrow-sm flex-1">Faced by</span>
+              <span className="tabular text-[11px] text-[var(--ink-600)]">
+                {opponent.analyzed} of {opponent.played} analyzed
+              </span>
             </div>
-          )}
-        </div>
+            {facedByControl(opponent.facedBy.length) === "menu" ? (
+              <FacedByMenu
+                opponent={opponent}
+                chosenId={scope.playerId}
+                chosenFirstName={scope.firstName}
+                onChoose={choose}
+              />
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                <Chip
+                  label="All"
+                  detail={recordLabel(opponent)}
+                  // The record line this chip replaced said it in words.
+                  ariaLabel={`All: the team won ${opponent.wins} and lost ${opponent.losses}`}
+                  active={scope.playerId === null}
+                  onClick={() => choose(null)}
+                />
+                {opponent.facedBy.map((player) => (
+                  <Chip
+                    key={player.playerId}
+                    leading={<RosterFace player={player} />}
+                    label={player.firstName}
+                    detail={recordLabel(player)}
+                    active={scope.playerId === player.playerId}
+                    onClick={() => choose(player.playerId)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* The trend, as one group — the roster drawer's: the four measures as
             one selector ABOVE the chart they switch, each with its figure,
@@ -632,101 +642,108 @@ export function TeamOpponentDrawer({
         )}
 
         {/* Three recent matches — record rows, chevron, open the match page —
-            each led by the result and then by whoever of ours played it. */}
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center pb-2">
-            <span className="eyebrow-sm flex-1">{scopeRecentLabel(scope)}</span>
-            {/* "All 0" is a link to nothing. */}
-            {scope.played > 0 && (
-              <Link
-                href={allMatchesHref}
-                className="rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-              >
-                All {scope.played}
-              </Link>
+            each led by the result and then by whoever of ours played it. Not
+            for somebody seen only on film: there is no meeting to list, and
+            the line that stands in for missing numbers promises figures a
+            meeting would bring, which film never does. */}
+        {!opponent.scoutingOnly && (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center pb-2">
+              <span className="eyebrow-sm flex-1">
+                {scopeRecentLabel(scope)}
+              </span>
+              {/* "All 0" is a link to nothing. */}
+              {scope.played > 0 && (
+                <Link
+                  href={allMatchesHref}
+                  className="rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                >
+                  All {scope.played}
+                </Link>
+              )}
+            </div>
+            {scope.recent.slice(0, RECENT_ROWS).map((match) => {
+              const sets = playedSets(match.sets);
+              const player = rosterById.get(match.rosterPlayerId);
+              return (
+                <Link
+                  key={match.id}
+                  href={`/dashboard/matches/${match.id}`}
+                  className={cn(
+                    "-mx-2 grid h-9 items-center gap-2.5 rounded-[var(--radius-element)] px-2 transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-muted)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+                    RECENT_MATCH_GRID_WITH_FACE,
+                  )}
+                >
+                  {match.won === null ? (
+                    <span className="inline-flex">
+                      <EmptyMark label="No result yet" />
+                    </span>
+                  ) : (
+                    <ResultMark won={match.won} />
+                  )}
+                  {/* The face is the only place the row says who played, so it
+                    carries the name for a reader who cannot see it. */}
+                  {player ? (
+                    <span
+                      role="img"
+                      aria-label={player.name}
+                      className="inline-flex"
+                    >
+                      <RosterFace player={player} />
+                    </span>
+                  ) : (
+                    <span aria-hidden />
+                  )}
+                  {/* The event, or — when the match was filed with none — who of
+                    ours played it, the one fact a bare "Match" left out. */}
+                  <span className="truncate text-[12px] text-[var(--ink-900)]">
+                    {match.event ?? player?.name ?? (
+                      <span style={{ color: "var(--ink-400)" }}>No event</span>
+                    )}
+                  </span>
+                  {sets.length > 0 ? (
+                    <ScoreLine
+                      sets={sets}
+                      className="text-right text-[11px] whitespace-nowrap text-[var(--ink-600)]"
+                    />
+                  ) : (
+                    <span className="text-right">
+                      <EmptyMark label="No score" />
+                    </span>
+                  )}
+                  <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-400)]">
+                    {match.date ? (
+                      rowDate(match.date)
+                    ) : (
+                      <EmptyMark label="No date" />
+                    )}
+                  </span>
+                  <ChevronRight
+                    className="size-3 text-[var(--ink-300)]"
+                    strokeWidth={1.5}
+                    aria-hidden
+                  />
+                </Link>
+              );
+            })}
+            {/* The labels the pills would have carried, in a sentence naming
+              whose numbers are missing, since the pills are gone. */}
+            {!hasStats && (
+              <p className="pt-2 text-[12px] leading-[1.6] text-[var(--ink-500)]">
+                {scopePlaceholder(scope, firstName)}
+              </p>
             )}
           </div>
-          {scope.recent.slice(0, RECENT_ROWS).map((match) => {
-            const sets = playedSets(match.sets);
-            const player = rosterById.get(match.rosterPlayerId);
-            return (
-              <Link
-                key={match.id}
-                href={`/dashboard/matches/${match.id}`}
-                className={cn(
-                  "-mx-2 grid h-9 items-center gap-2.5 rounded-[var(--radius-element)] px-2 transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-muted)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-                  RECENT_MATCH_GRID_WITH_FACE,
-                )}
-              >
-                {match.won === null ? (
-                  <span className="inline-flex">
-                    <EmptyMark label="No result yet" />
-                  </span>
-                ) : (
-                  <ResultMark won={match.won} />
-                )}
-                {/* The face is the only place the row says who played, so it
-                    carries the name for a reader who cannot see it. */}
-                {player ? (
-                  <span
-                    role="img"
-                    aria-label={player.name}
-                    className="inline-flex"
-                  >
-                    <RosterFace player={player} />
-                  </span>
-                ) : (
-                  <span aria-hidden />
-                )}
-                {/* The event, or — when the match was filed with none — who of
-                    ours played it, the one fact a bare "Match" left out. */}
-                <span className="truncate text-[12px] text-[var(--ink-900)]">
-                  {match.event ?? player?.name ?? (
-                    <span style={{ color: "var(--ink-400)" }}>No event</span>
-                  )}
-                </span>
-                {sets.length > 0 ? (
-                  <ScoreLine
-                    sets={sets}
-                    className="text-right text-[11px] whitespace-nowrap text-[var(--ink-600)]"
-                  />
-                ) : (
-                  <span className="text-right">
-                    <EmptyMark label="No score" />
-                  </span>
-                )}
-                <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-400)]">
-                  {match.date ? (
-                    rowDate(match.date)
-                  ) : (
-                    <EmptyMark label="No date" />
-                  )}
-                </span>
-                <ChevronRight
-                  className="size-3 text-[var(--ink-300)]"
-                  strokeWidth={1.5}
-                  aria-hidden
-                />
-              </Link>
-            );
-          })}
-          {/* The labels the pills would have carried, in a sentence naming
-              whose numbers are missing, since the pills are gone. */}
-          {!hasStats && (
-            <p className="pt-2 text-[12px] leading-[1.6] text-[var(--ink-500)]">
-              {scopePlaceholder(scope, firstName)}
-            </p>
-          )}
-        </div>
+        )}
 
         {/* Scouting film — directly under the head-to-head, and in none of
             its figures: everything above reads `scope`, which the loader
             built from meetings alone. Only for an opponent with film. */}
         {opponent.scoutingMatchIds.length > 0 && (
           <ScoutingFilmSection
-            opponentKey={opponent.key}
             matchIds={opponent.scoutingMatchIds}
             seats={opponent.scoutingSeats}
+            profileHref={scoutedProfileHref(opponent)}
           />
         )}
       </div>

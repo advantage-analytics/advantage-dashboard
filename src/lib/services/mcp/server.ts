@@ -114,6 +114,10 @@ import {
   MCP_DAILY_CALL_CAP,
   type RateLimiter,
 } from "@/lib/services/mcp/rate-limit";
+import {
+  insightSummaryFor,
+  type InsightSummaryFields,
+} from "@/lib/data/insight-voice";
 import { matchPageUrl, matchShareUrl } from "@/lib/data/match-share-url";
 import {
   POINT_LAST_SHOTS,
@@ -463,6 +467,45 @@ function orientInsights(
 }
 
 /**
+ * A scouting match's insights: one entry per scouted player, seat one first,
+ * each under that player's name. There is no `me` and no `opponent` here —
+ * nobody reading film is either player — so the summary is the observer
+ * wording, filled with the two names by `insight-voice.ts`'s own rule
+ * (`insightSummaryFor`, observer voice). A seat summarised before the
+ * observer voice existed gets `summary: null`, never the text that says
+ * "you" (`observerFallback: "none"`, as on a share link). Null when neither
+ * seat has insights.
+ */
+function scoutedInsights(
+  insights: unknown,
+  names: { player1: string | null; player2: string | null },
+): { players: Row[] } | null {
+  const record = asRecord(insights);
+  if (!record) return null;
+  const seats = [
+    { seat: "player1", name: names.player1, other: names.player2 },
+    { seat: "player2", name: names.player2, other: names.player1 },
+  ] as const;
+  const players = seats.flatMap(({ seat, name, other }): Row[] => {
+    const side = asRecord(record[seat]);
+    if (!side) return [];
+    return [
+      {
+        player_name: name,
+        ...(withoutObserverText(side) as Row),
+        summary: insightSummaryFor(
+          side as InsightSummaryFields,
+          "observer",
+          { you: name ?? "", opp: other ?? "" },
+          "none",
+        ),
+      },
+    ];
+  });
+  return players.length > 0 ? { players } : null;
+}
+
+/**
  * One side's insights without the observer wording (`insight-voice.ts`). It
  * is the summary again with `[PLAYER]` / `[OPPONENT]` tokens for the report
  * to fill; a caller reading the match already has the summary itself.
@@ -569,7 +612,7 @@ const READ_TOOL_DESCRIPTIONS = {
   list_matches:
     "The matches in scope — the signed-in player's own, or one program's with program_id — newest first, with each match's id, date (played_on, UTC), opponent, the opponent's school (opponent_school: the linked program's name or the text typed), opponent_program_id and opponent_conference, score from the player's seat, result (i_won), source (video, swingvision, or null when entered by hand), tournament, match type, whether statistics exist for it, and scouting (true for a program staff's film of two players from other teams: player and opponent are the two scouted players and there is no result). These are exactly the rows a query can read. Practice sessions (match_type practice, any case or padding) are listed too: leave them out when counting a record or a win–loss from this list, unless the question is about practice. Leave scouting rows out of every count, always.",
   get_match:
-    "One match in full, with no SQL: its ask.matches row (date, opponent and their school, score from the player's seat, result, source, tournament), both sides of ask.match_stats (me and opponent — every count, percentage and rating the views carry), the AI summary with strengths and weaknesses for each side and the key moments where analysis produced them, the match page's URL, and its public share link when one has been created in the app. A scouting match (scouting: true) has no me and opponent: its stats are the two scouted players' rows from ask.scouting_stats, under players. Call it before summarising a match.",
+    "One match in full, with no SQL: its ask.matches row (date, opponent and their school, score from the player's seat, result, source, tournament), both sides of ask.match_stats (me and opponent — every count, percentage and rating the views carry), the AI summary with strengths and weaknesses for each side and the key moments where analysis produced them, the match page's URL, and its public share link when one has been created in the app. A scouting match (scouting: true) has no me and opponent: its stats are the two scouted players' rows from ask.scouting_stats, under players, and its insights are under players too, one entry per scouted player named by player_name, each summary written about that player and never to the reader. Call it before summarising a match.",
   opponent_scouting:
     "The Opponents page's record, one entry per opponent the player (or the program, with program_id) has faced: hand and backhand, matches played, wins and losses, the last five results as form, the most recent meeting, up to six recent meetings with the player's side of four measures (total points won, first-serve points won, first-return points won, break points converted), and each measure's recent average with its trend against earlier meetings. In a program scope each entry also says which roster players faced them. Practice sessions and teammates faced in practice are left out of it: practice never counts toward a record, and neither does scouting film. In a program scope the staff's scouting film comes back on its own, in scouting: each scouting match with both scouted players, never part of the record. Pass opponent to filter both by name. Tendencies beyond these four measures — serve zones, rally lengths, return depth against one opponent — are a run_query away.",
   describe_views:
@@ -758,7 +801,16 @@ export function askReadHandlers(deps: AskReadDeps) {
           : scouting
             ? { players: scoutedPlayers() }
             : { me: side("me"), opponent: side("opponent") },
-      insights: report ? orientInsights(report.insights, report.seat) : null,
+      // Film has no reader's side: both players by name, in the observer
+      // wording. Every other match keeps `me` / `opponent`.
+      insights: !report
+        ? null
+        : scouting
+          ? scoutedInsights(report.insights, {
+              player1: stringOrNull(row.player_name),
+              player2: stringOrNull(row.opponent_name),
+            })
+          : orientInsights(report.insights, report.seat),
       key_moments: report?.keyMoments ?? null,
       match_url: matchPageUrl(match_id),
       share_url: report?.shareToken ? matchShareUrl(report.shareToken) : null,

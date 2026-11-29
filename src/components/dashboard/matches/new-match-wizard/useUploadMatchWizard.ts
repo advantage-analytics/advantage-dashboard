@@ -2048,19 +2048,29 @@ export function useUploadMatchWizard({
           ? !seedIsDraftsOwnSubject(seeded, draft.subject)
           : typeof draft.formData?.playerName !== "string" ||
             draft.formData.playerName.trim() !== seeded.name);
+      // A scouting draft resumed where Scouting is no longer its answer — the
+      // author may not scout here any more, so the page seeded nothing — is
+      // the same case with no seed to compare: its two typed players, their
+      // schools and their score were given for film, and the next subject
+      // picked would be saved with that score as their own match. A draft
+      // whose scouting answer survived (`seeded.kind === "scouting"`) keeps
+      // every answer.
+      const scoutingLapsed =
+        draft.subject?.kind === "scouting" && seeded?.kind !== "scouting";
+      const startOver = otherPlayer || scoutingLapsed;
       setFormData({
         ...getDefaultFormData(formatDefaults),
         // A row saved before the video check stopped being stored still
         // carries it — see `VIDEO_CHECK_FIELDS`.
         ...withoutVideoCheck(draft.formData),
-        ...(otherPlayer ? startOverDefaults() : {}),
+        ...(startOver ? startOverDefaults() : {}),
         // A seeded For answer names the player, never the draft's saved text:
         // the roster may have renamed them, or a `?player=` link may name
         // someone else. A name that disagrees with the bound id is the
         // mismatch §3.1 exists to prevent (see the localStorage branch below).
         ...(seededPlayerName ? { playerName: seededPlayerName } : {}),
       });
-      if (draft.attachedLine && !otherPlayer) {
+      if (draft.attachedLine && !startOver) {
         attachedLineRef.current = draft.attachedLine;
         setAttachedLine(draft.attachedLine);
       }
