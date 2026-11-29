@@ -891,7 +891,7 @@ export const ASK_OWN_MATCHES_SCOPE = `${ASK_ALL_MATCHES_SCOPE} where not scoutin
 
 /** Forms of `scouting` in a scope that leave film out. */
 const SCOUTING_EXCLUDED =
-  /\bnot\s*\(?\s*(?:coalesce\s*\(\s*)?(?:\w+\.)?scouting\b(?!\s+is\s+not\b|\s*(?:=|is)\s*false\b)|\b(?:\w+\.)?scouting\s*(?:=\s*false|is\s+false|is\s+not\s+true|<>\s*true|!=\s*true)\b/gi;
+  /\bnot\s*\(?\s*(?:coalesce\s*\(\s*)?(?:\w+\.)?scouting\b(?!\s+is\s+not\b|\s*(?:=|is)\s*false\b)|\bcoalesce\s*\(\s*(?:\w+\.)?scouting\s*,\s*false\s*\)\s*(?:=\s*false|is\s+false)\b|\b(?:\w+\.)?scouting\s*(?:=\s*false|is\s+false|is\s+not\s+true|<>\s*true|!=\s*true)\b/gi;
 
 /**
  * Whether a plan is about scouting film: it reads `ask.scouting_stats`, or

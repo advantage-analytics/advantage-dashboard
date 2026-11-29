@@ -62,6 +62,7 @@ import {
 import {
   isMissingResource,
   readBillingUser,
+  refundLatestInvoice,
   subscriptionOccupies,
   syncSubscription,
   type BillingUser,
@@ -266,6 +267,11 @@ async function customerHistory(params: {
  * Cancel the first payments that never went through. False when one could
  * not be cancelled, for any reason but being gone already: it may still be
  * paid, so a second plan must not be sold beside it.
+ *
+ * One of them can be paid in another tab between the list and the cancel. It
+ * is read again first, and left alone unless still `incomplete`; and a cancel
+ * that ended a PAID one after all (Stripe answers `canceled`, where an unpaid
+ * one answers `incomplete_expired`) gives that payment back. Both refuse.
  */
 async function cancelUnpaid(
   stripe: Stripe,
@@ -274,7 +280,24 @@ async function cancelUnpaid(
 ): Promise<boolean> {
   for (const subscriptionId of subscriptionIds) {
     try {
-      await stripe.subscriptions.cancel(subscriptionId);
+      const now = await stripe.subscriptions.retrieve(subscriptionId);
+      if (now.status === "incomplete_expired") continue;
+      if (now.status !== "incomplete") return false;
+      const ended = await stripe.subscriptions.cancel(subscriptionId);
+      if (ended.status === "canceled") {
+        const refund = await refundLatestInvoice(stripe, ended, null);
+        if (refund !== "nothing_paid") {
+          console.error(
+            "[billing] a first payment settled as it was cancelled",
+            {
+              userId,
+              subscriptionId,
+              refund,
+            },
+          );
+          return false;
+        }
+      }
     } catch (error) {
       if (isMissingResource(error)) continue;
       console.error("[billing] could not cancel an unpaid first payment", {

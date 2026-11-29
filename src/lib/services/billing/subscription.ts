@@ -282,7 +282,7 @@ async function isLiveInStripe(stripe: Stripe, id: string): Promise<boolean> {
  * alone, the refund carries an idempotency key on the invoice, and Stripe's
  * own `charge_already_refunded` reads as done. Throws on any other failure.
  */
-async function refundLatestInvoice(
+export async function refundLatestInvoice(
   stripe: Stripe,
   subscription: Stripe.Subscription,
   keptSubscriptionId: string | null,

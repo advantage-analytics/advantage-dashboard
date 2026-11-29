@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { planDraftProblem, setProgramPlanArgs } from "@/lib/billing/plan-draft";
 import type { CollegePlanId, PlanTerm } from "@/lib/billing/plans";
 import { isMissingFunction } from "@/lib/supabase/missing-function";
-import { utcToday } from "@/lib/data/match-day";
+import { formatMatchDayMedium, utcToday } from "@/lib/data/match-day";
 import { isMissingTable } from "@/lib/data/season-points-cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -47,16 +47,6 @@ function refusal(error: RpcError, fallback: string): string {
   return fallback;
 }
 
-/** `YYYY-MM-DD` as "May 31, 2027". */
-function dayWithYear(day: string): string {
-  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 /**
  * Why a plan starting on `startsOn` would cut a running season short, or
  * null. A team has ONE `program_plans` row, so saving next season's plan
@@ -78,7 +68,7 @@ async function runningSeasonProblem(
   if (error) return isMissingTable(error) ? null : "Couldn't save the plan.";
   const saved = data as { starts_on: string; ends_on: string } | null;
   if (!saved || saved.starts_on > today || saved.ends_on < today) return null;
-  return `This team's season runs until ${dayWithYear(saved.ends_on)}, and a plan that starts later would replace it now. Save it once that season ends.`;
+  return `This team's season runs until ${formatMatchDayMedium(saved.ends_on)}, and a plan that starts later would replace it now. Save it once that season ends.`;
 }
 
 /**

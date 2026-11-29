@@ -1477,6 +1477,7 @@ test.describe("a question about scouting film", () => {
       "scouting = false",
       "scouting is not true",
       "not coalesce(scouting, false)",
+      "coalesce(scouting, false) = false",
       "tournament ilike '%scouting%'",
       ASK_RECORD_FILTER,
     ])

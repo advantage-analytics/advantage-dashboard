@@ -69,16 +69,18 @@ async function expireOpenCheckouts(
       status: "open",
       limit: PAGE,
     });
-    for (const session of data) {
-      try {
-        await stripe.checkout.sessions.expire(session.id);
-      } catch (error) {
-        console.error("[account delete] could not expire a checkout:", {
-          sessionId: session.id,
-          error: errorMessage(error),
-        });
-      }
-    }
+    await Promise.all(
+      data.map(async (session) => {
+        try {
+          await stripe.checkout.sessions.expire(session.id);
+        } catch (error) {
+          console.error("[account delete] could not expire a checkout:", {
+            sessionId: session.id,
+            error: errorMessage(error),
+          });
+        }
+      }),
+    );
   } catch (error) {
     if (isMissingResource(error)) return;
     console.error("[account delete] could not list open checkouts:", {

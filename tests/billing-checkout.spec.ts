@@ -30,6 +30,7 @@ import {
   YEAR,
   fakeAdmin,
   fakeStripe,
+  fakeInvoice,
   fakeSubscription,
   fakeUser,
   withEnv,
@@ -328,6 +329,7 @@ test.describe("a plan checkout", () => {
       "customers.retrieve",
       "subscriptions.list",
       "invoices.list",
+      "subscriptions.retrieve",
       "subscriptions.cancel",
       "checkout.sessions.create",
     ]);
@@ -335,6 +337,64 @@ test.describe("a plan checkout", () => {
     expect(api.subscriptions.get("sub_declined")?.status).toBe(
       "incomplete_expired",
     );
+  });
+
+  test("one paid in another tab meanwhile is never cancelled unrefunded", async () => {
+    // Paid between the list and the read: left alone.
+    const db = fakeAdmin({ users: [returning()] });
+    const api = fakeStripe({
+      subscriptions: [fakeSubscription({ id: "sub_a", status: "incomplete" })],
+    });
+    const list = api.stripe.subscriptions.list.bind(api.stripe.subscriptions);
+    api.stripe.subscriptions.list = ((...args: Parameters<typeof list>) => {
+      const answer = list(...args);
+      return Promise.resolve(answer).then((page) => {
+        api.subscriptions.set(
+          "sub_a",
+          fakeSubscription({ id: "sub_a", status: "active" }),
+        );
+        return page;
+      });
+    }) as unknown as typeof list;
+    const result = await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: MONTHLY,
+      now: JANUARY,
+    });
+    expect(result.ok ? null : result.error.code).toBe("already_subscribed");
+    expect(api.names()).not.toContain("subscriptions.cancel");
+    expect(api.names()).not.toContain("checkout.sessions.create");
+  });
+
+  test("one that settles inside the cancel is refunded, and nothing is sold", async () => {
+    const db = fakeAdmin({ users: [returning()] });
+    const api = fakeStripe({
+      subscriptions: [fakeSubscription({ id: "sub_a", status: "incomplete" })],
+      invoices: [fakeInvoice({ id: "in_a", subscription: "sub_a" })],
+    });
+    api.fail["subscriptions.cancel"] = () => {
+      api.subscriptions.set(
+        "sub_a",
+        fakeSubscription({
+          id: "sub_a",
+          status: "active",
+          latest_invoice: "in_a",
+        }),
+      );
+      return null;
+    };
+    const result = await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: MONTHLY,
+      now: JANUARY,
+    });
+    expect(result.ok ? null : result.error.code).toBe("already_subscribed");
+    expect(api.names()).toContain("refunds.create");
+    expect(api.names()).not.toContain("checkout.sessions.create");
   });
 
   test("one that cannot be cancelled refuses; one already gone does not", async () => {
