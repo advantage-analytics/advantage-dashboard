@@ -138,6 +138,23 @@ test("refusals, none of which changes anything", async () => {
       await ask(true, { status: "canceled" }),
       ["no_subscription", 409, "status_canceled"],
     ],
+    // A schedule owns how it ends, whichever way it is asked.
+    [
+      await ask(false, { schedule: "sub_sched_1" }),
+      ["has_schedule", 409, "has_schedule"],
+    ],
+    [
+      await ask(true, { schedule: "sub_sched_1" }),
+      ["has_schedule", 409, "has_schedule"],
+    ],
+    [
+      await ask(false, {
+        schedule: "sub_sched_1",
+        cancel_at_period_end: true,
+        cancel_at: END,
+      }),
+      ["has_schedule", 409, "has_schedule"],
+    ],
     // Stripe is still retrying the charge: ending later would not stop it.
     [await ask(false, { status: "past_due" }), ["past_due", 409, "past_due"]],
   ];
@@ -222,4 +239,15 @@ test.describe("the browser's call", () => {
         "The plan couldn't be canceled. Check your connection and try again.",
     });
   });
+});
+
+test("a scheduled change: a sentence for each direction", async () => {
+  const cancel = await ask(false, { schedule: "sub_sched_1" });
+  expect(cancel.message).toBe(
+    "A change to your plan is already scheduled. Contact us to cancel it.",
+  );
+  const keep = await ask(true, { schedule: "sub_sched_1" });
+  expect(keep.message).toBe(
+    "A change to your plan is already scheduled. Contact us to keep your plan.",
+  );
 });

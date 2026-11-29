@@ -105,6 +105,19 @@ export async function setPlanEnding(params: {
       return noSubscription(`status_${subscription.status}`);
     }
 
+    // A schedule set in the Dashboard owns how the subscription ends; Stripe
+    // refuses both directions under one, and our flags do not say its end.
+    if (subscription.schedule) {
+      return refuse(
+        "has_schedule",
+        409,
+        keep
+          ? "A change to your plan is already scheduled. Contact us to keep your plan."
+          : "A change to your plan is already scheduled. Contact us to cancel it.",
+        "has_schedule",
+      );
+    }
+
     const before = endingOf(subscription);
     if (before.ends === !keep) return { ok: true, value: before };
 

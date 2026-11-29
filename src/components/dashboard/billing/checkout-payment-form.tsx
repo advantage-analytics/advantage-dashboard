@@ -15,6 +15,7 @@ import {
 } from "@stripe/react-stripe-js/checkout";
 import { Loader2 } from "lucide-react";
 import { CheckoutFormPending } from "@/components/dashboard/billing/checkout-form-pending";
+import { afterStripeConfirm } from "@/lib/billing/checkout-view";
 import type { CheckoutTotals } from "@/lib/billing/payment-summary";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
@@ -26,8 +27,9 @@ import { cn } from "@/lib/utils";
  * bindings reach the browser only once someone presses Continue.
  *
  * It never redirects: cards only, and a bank's verification opens over the
- * page. `onPaid` is called once Stripe says the checkout is complete; a
- * declined card stays here, with Stripe's sentence above the button.
+ * page. `onPaid` is called once Stripe says the checkout is complete, or
+ * when its answer was lost and it may be; a declined card stays here, with
+ * Stripe's sentence above the button.
  */
 
 let stripePromise: Promise<Stripe | null> | null = null;
@@ -37,8 +39,6 @@ function getStripe(): Promise<Stripe | null> {
   );
   return stripePromise;
 }
-
-const GENERIC = "The payment couldn't be made. Try again in a moment.";
 
 /** The page's own tokens: Stripe's frames cannot read our custom properties. */
 function appearance(): Appearance {
@@ -88,7 +88,8 @@ type FormProps = {
   onTotals: (totals: CheckoutTotals) => void;
   /** The payment is being made: no way out until it answers. */
   onPaying: (paying: boolean) => void;
-  onPaid: () => void;
+  /** `unsure`: Stripe's answer was lost, so the charge may not be made. */
+  onPaid: (unsure: boolean) => void;
   /** The form could not open at all. */
   onFailed: () => void;
 };
@@ -160,23 +161,24 @@ function PaymentForm({
     setProblem(null);
     setPaying(true);
     onPaying(true);
-    let refused: string | null = null;
+    let outcome: Parameters<typeof afterStripeConfirm>[0];
     try {
       const result = await checkout.confirm({
         redirect: "if_required",
         returnUrl: window.location.href,
         ...(checkout.email ? {} : { email: email.trim() }),
       });
-      if (result.type === "error") refused = result.error.message || GENERIC;
-    } catch {
-      refused = GENERIC;
+      outcome = { result };
+    } catch (thrown) {
+      outcome = { thrown };
     }
     onPaying(false);
-    if (refused === null) {
-      onPaid();
+    const next = afterStripeConfirm(outcome);
+    if (next.kind !== "refused") {
+      onPaid(next.kind === "unsure");
       return;
     }
-    setProblem(refused);
+    setProblem(next.message);
     setPaying(false);
   };
 

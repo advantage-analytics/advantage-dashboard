@@ -96,6 +96,14 @@ export const TEST_PRICES: readonly FakePrice[] = [
   },
 ];
 
+/** What each subscription Price charges, in cents, before tax. */
+const TEST_AMOUNTS: Record<string, number> = {
+  price_player_m: 15000,
+  price_player_y: 165000,
+  price_pro_m: 30000,
+  price_pro_y: 330000,
+};
+
 /** The product a Price the test account does not hold is on: no plan's. */
 export const UNKNOWN_PRODUCT = "prod_not_ours";
 
@@ -349,6 +357,8 @@ export function fakeSubscription(over: {
   end?: string;
   metadata?: Record<string, string>;
   cancel_at_period_end?: boolean;
+  /** Whether Stripe Tax is on; off when left out. */
+  automaticTax?: boolean;
   /** When it is set to end, an ISO instant; null when it is not. */
   cancel_at?: string | null;
   schedule?: string | null;
@@ -384,6 +394,7 @@ export function fakeSubscription(over: {
     schedule: over.schedule ?? null,
     latest_invoice: over.latest_invoice ?? null,
     cancellation_details: null,
+    automatic_tax: { enabled: over.automaticTax ?? false },
     metadata: over.metadata ?? {},
     items: {
       data: [
@@ -569,6 +580,14 @@ export function fakeStripe(seed: {
     ((...args: unknown[]) => Error | null) | undefined
   > = {};
 
+  /** What `invoices.createPreview` adds to the target's price. */
+  const preview: {
+    tax?: number;
+    otherCents?: number;
+    taxStatus?: string;
+    over?: Record<string, unknown>;
+  } = {};
+
   const call = async <T>(name: string, args: unknown[], run: () => T) => {
     calls.push({ name, args });
     await Promise.resolve();
@@ -743,13 +762,42 @@ export function fakeStripe(seed: {
         })),
     },
     invoices: {
-      /** The change `executeUpgrade()` makes, priced with no tax. */
-      createPreview: (params: unknown, options?: unknown) =>
-        call("invoices.createPreview", [params, options], () => ({
-          total: 30000,
-          total_excluding_tax: 30000,
-          tax: 0,
-        })),
+      /**
+       * The change `executeUpgrade()` makes: the target Price in full, no tax
+       * unless `preview` adds some, and the customer's balance as it stands.
+       */
+      createPreview: (
+        params: {
+          customer: string;
+          subscription_details: { items: Array<{ price: string }> };
+        },
+        options?: unknown,
+      ) =>
+        call("invoices.createPreview", [params, options], () => {
+          const price = params.subscription_details.items[0].price;
+          const tax = preview.tax ?? 0;
+          // Discounts and pending items: before tax, inside the total.
+          const net = (TEST_AMOUNTS[price] ?? 0) + (preview.otherCents ?? 0);
+          const total = net + tax;
+          const starting = balance.reduce((sum, t) => sum + t.amount, 0);
+          const taxed = [...subscriptions.values()].some(
+            (sub) =>
+              sub.customer === params.customer && sub.automatic_tax?.enabled,
+          );
+          return {
+            total,
+            total_excluding_tax: net,
+            tax,
+            starting_balance: starting,
+            amount_due: Math.max(0, total + starting),
+            // A preview inherits the subscription's own setting.
+            automatic_tax: {
+              enabled: taxed,
+              status: taxed ? (preview.taxStatus ?? "complete") : null,
+            },
+            ...preview.over,
+          };
+        }),
       retrieve: (id: string, params?: { expand?: string[] }) =>
         call("invoices.retrieve", [id, params], () => {
           const invoice = invoices.get(id);
@@ -921,6 +969,7 @@ export function fakeStripe(seed: {
     calls,
     fail,
     balance,
+    preview,
     subscriptions,
     sessions,
     invoices,

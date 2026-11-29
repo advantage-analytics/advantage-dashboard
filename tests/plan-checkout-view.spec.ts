@@ -4,6 +4,8 @@ import {
   EXTRA_HOURS_MAX,
   EXTRA_HOURS_MIN,
   afterConfirmRefusal,
+  afterStripeConfirm,
+  pendingSentence,
   afterUpgradeRefusal,
   buildCheckoutView,
   checkoutScene,
@@ -329,7 +331,7 @@ test.describe("Upload paywall, a Free player", () => {
 test.describe("Upload paywall, a subscriber out of hours", () => {
   test("offers extra hours first, then the upgrade at the server's price", () => {
     const v = view(PAYWALL, PLAYER_SPENT, {
-      preview: preview(23 * M),
+      preview: priced(preview(23 * M)),
       sendsAfterPay: true,
       canShortenTrim: true,
     });
@@ -370,12 +372,16 @@ test.describe("Upload paywall, a subscriber out of hours", () => {
     };
     const v = view(PAYWALL, PLAYER_SPENT, {
       selection,
-      preview: preview(23 * M),
+      preview: priced(preview(23 * M)),
       sendsAfterPay: true,
     });
     expect(v.rows.map((r) => r.selected)).toEqual([false, true]);
     expect(v.primary).toBe("Pay $288.50 and send");
-    expect(v.action).toEqual({ kind: "upgrade", payTodayCents: 28850 });
+    expect(v.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 28850,
+      totalCents: 28850,
+    });
   });
 
   test("while the price loads the upgrade cannot be chosen, and a refusal drops the row", () => {
@@ -422,12 +428,14 @@ function priced(
   over: Partial<UpgradePreviewView> = {},
 ): PreviewState {
   if (state.status !== "ready") throw new Error("preview not ready");
+  const taxCents = over.taxCents ?? 0;
   return {
     status: "ready",
     preview: {
       ...state.preview,
       startsOn: "2027-04-29",
-      taxCents: 0,
+      taxCents,
+      totalCents: state.preview.payTodayCents + taxCents,
       card: { brand: "visa", last4: "4242" },
       ...over,
     },
@@ -498,7 +506,11 @@ test.describe("Upgrade", () => {
     );
     expect(v.secondary).toBe("Not now");
     expect(v.primary).toBe("Pay $225 and upgrade");
-    expect(v.action).toEqual({ kind: "upgrade", payTodayCents: 22500 });
+    expect(v.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 22500,
+      totalCents: 22500,
+    });
   });
 
   test("when the hours are the smaller share, the credit is for the hours", () => {
@@ -554,14 +566,29 @@ test.describe("Upgrade", () => {
     expect(receiptOf(taxed).due).toBe("$249.75");
     expect(taxed.primary).toBe("Pay $249.75 and upgrade");
     expect(taxed.aside).toContain("Next bill: $300 plus tax on May 29");
-    // What is sent back is the quote the server checks, before tax.
-    expect(taxed.action).toEqual({ kind: "upgrade", payTodayCents: 22500 });
+    // Both figures go back: the server checks the quote and Stripe's total.
+    expect(taxed.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 22500,
+      totalCents: 24975,
+    });
 
     const unknown = view({ kind: "upgrade" }, PLAYER, { preview: ready });
     expect(receiptOf(unknown).lines[2]).toEqual({
       label: "Tax",
       amount: "Added where it applies",
     });
+    // No exact total is stated, and none is sent back to be held to.
+    expect(receiptOf(unknown).due).toBe("$225.00 plus tax");
+    expect(unknown.primary).toBe("Pay $225 plus tax and upgrade");
+    expect(unknown.aside).toContain("Next bill: $300 plus tax on May 29");
+    expect(unknown.action).toEqual({ kind: "upgrade", payTodayCents: 22500 });
+    // Tax read and the total not: still no figure that looks final.
+    const half = view({ kind: "upgrade" }, PLAYER, {
+      preview: priced(ready, { taxCents: 2475, totalCents: null }),
+    });
+    expect(receiptOf(half).due).toBe("$225.00 plus tax");
+    expect(receiptOf(half).lines[2].amount).toBe("Added where it applies");
     // Nor a period or a card Stripe did not give.
     expect(receiptOf(unknown).lines[0]).not.toHaveProperty("detail");
     expect(unknown.aside).toContain("Charged to the card on file.");
@@ -570,6 +597,25 @@ test.describe("Upgrade", () => {
         preview: priced(ready, { card: { brand: "unknown", last4: "0005" } }),
       }).aside,
     ).toContain("Charged to the card ending 0005.");
+  });
+
+  test("other amounts on the account: the total is Stripe's, and why it is not the lines", () => {
+    const at = (totalCents: number) =>
+      view({ kind: "upgrade" }, PLAYER, {
+        preview: priced(preview(3 * H + 12 * M), {
+          taxCents: 120,
+          totalCents,
+        }),
+      });
+    const less = at(18970);
+    expect(receiptOf(less).due).toBe("$189.70");
+    expect(less.primary).toBe("Pay $189.70 and upgrade");
+    // A discount may carry on: the next bill's date, not an amount.
+    expect(less.aside).toBe(
+      "Charged to Visa ending 4242. Due today is $36.50 less for other amounts on your account. Next bill on May 29, then monthly. Your 1h of extra hours stays.",
+    );
+    expect(at(25120).aside).toContain("Due today is $25 more for other");
+    expect(at(22620).aside).not.toContain("other amounts");
   });
 
   test("no hours left: no credit, said on the line and up front", () => {
@@ -610,6 +656,8 @@ test.describe("Upgrade", () => {
             period: "yearly",
             fromPeriod: "yearly",
             startsOn: "2027-04-29",
+            taxCents: 0,
+            totalCents: quote.payTodayCents,
           },
         },
       },
@@ -666,7 +714,7 @@ test.describe("Upgrade", () => {
     const v = view(
       { kind: "upgrade" },
       { ...PLAYER, planLeftSeconds: 5 * H },
-      { preview: fresh },
+      { preview: priced(fresh) },
     );
     expect(receiptOf(v).lines[1]).toEqual({
       label: "Player credit",
@@ -675,7 +723,11 @@ test.describe("Upgrade", () => {
     });
     expect(receiptOf(v).due).toBe("$195.00");
     expect(v.primary).toBe("Pay $195 and upgrade");
-    expect(v.action).toEqual({ kind: "upgrade", payTodayCents: 19500 });
+    expect(v.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 19500,
+      totalCents: 19500,
+    });
   });
 
   test("the paywall's upgrade shows and charges the same total, tax included", () => {
@@ -685,7 +737,29 @@ test.describe("Upgrade", () => {
     });
     expect(v.rows.find((r) => r.id === "upgrade")?.price).toBe("$313.25");
     expect(v.primary).toContain("$313.25");
+    expect(v.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 28850,
+      totalCents: 31325,
+    });
+  });
+
+  test("the paywall's upgrade with the tax unknown says so on the row and the button", () => {
+    const at = (sendsAfterPay: boolean) =>
+      view(PAYWALL, PLAYER_SPENT, {
+        preview: preview(23 * M),
+        selection: { choice: "upgrade", period: "monthly", hours: 2 },
+        sendsAfterPay,
+      });
+    const v = at(true);
+    expect(v.rows.find((r) => r.id === "upgrade")).toMatchObject({
+      line: "10 fresh hours today · $11.50 credit",
+      price: "$288.50",
+      then: "plus tax, then $300 a month",
+    });
+    expect(v.primary).toBe("Pay $288.50 plus tax and send");
     expect(v.action).toEqual({ kind: "upgrade", payTodayCents: 28850 });
+    expect(at(false).primary).toBe("Continue to pay $288.50 plus tax");
   });
 });
 
@@ -703,6 +777,8 @@ test.describe("A refused upgrade", () => {
         usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
       }),
       period: "monthly" as const,
+      taxCents: 0,
+      totalCents: 22500,
     },
   };
 
@@ -714,7 +790,11 @@ test.describe("A refused upgrade", () => {
     expect(after).toEqual(before);
     expect(after.rows.map((r) => r.id)).toEqual(["upgrade", "current"]);
     expect(after.primary).toBe("Pay $225 and upgrade");
-    expect(after.action).toEqual({ kind: "upgrade", payTodayCents: 22500 });
+    expect(after.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 22500,
+      totalCents: 22500,
+    });
   });
 
   test("quote_changed asks for the price again, and the new numbers replace the old", () => {
@@ -726,11 +806,15 @@ test.describe("A refused upgrade", () => {
 
     const moved: PreviewState = {
       status: "ready",
-      preview: { ...ready.preview, payTodayCents: 25000 },
+      preview: { ...ready.preview, payTodayCents: 25000, totalCents: 25000 },
     };
     const v = view({ kind: "upgrade" }, PLAYER, { preview: moved });
     expect(v.primary).toBe("Pay $250 and upgrade");
-    expect(v.action).toEqual({ kind: "upgrade", payTodayCents: 25000 });
+    expect(v.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 25000,
+      totalCents: 25000,
+    });
   });
 });
 
@@ -1094,6 +1178,7 @@ test.describe("Pay yearly", () => {
     expect(v.action).toEqual({
       kind: "upgrade",
       payTodayCents: 157500,
+      totalCents: 157500,
       period: "yearly",
     });
     expect(v.working).toBe("Switching you to yearly…");
@@ -1101,7 +1186,9 @@ test.describe("Pay yearly", () => {
   });
 
   test("the hours set the credit when they are the smaller share", () => {
-    const v = view(YEARLY, PLAYER_SPENT, { preview: yearlyPreview(23 * M) });
+    const v = view(YEARLY, PLAYER_SPENT, {
+      preview: priced(yearlyPreview(23 * M)),
+    });
     expect(receiptOf(v).lines[1]).toMatchObject({
       detail: "23m of 5h left, of your $150 month",
       amount: "−$11.50",
@@ -1112,7 +1199,9 @@ test.describe("Pay yearly", () => {
 
   test("a discounted first month says what was paid", () => {
     const v = view(YEARLY, PLAYER, {
-      preview: yearlyPreview(3 * H + 12 * M, { paidForPeriodCents: 10500 }),
+      preview: priced(
+        yearlyPreview(3 * H + 12 * M, { paidForPeriodCents: 10500 }),
+      ),
     });
     expect(receiptOf(v).lines[1]).toMatchObject({
       detail: "15 of 30 days left, of the $105 you paid",
@@ -1126,7 +1215,7 @@ test.describe("Pay yearly", () => {
       YEARLY,
       { ...PLAYER_SPENT, planLeftSeconds: 0 },
       {
-        preview: yearlyPreview(0),
+        preview: priced(yearlyPreview(0)),
       },
     );
     expect(v.band.body).toBe(
@@ -1143,11 +1232,13 @@ test.describe("Pay yearly", () => {
   test("Player Pro switches to its own year", () => {
     const pro: CheckoutAccount = { ...PLAYER, plan: "player-pro" };
     const v = view(YEARLY, pro, {
-      preview: yearlyPreview(0, {
-        from: "player-pro",
-        to: "player-pro",
-        usedSeconds: 0,
-      }),
+      preview: priced(
+        yearlyPreview(0, {
+          from: "player-pro",
+          to: "player-pro",
+          usedSeconds: 0,
+        }),
+      ),
     });
     expect(v.rows.map((row) => [row.name, row.price, row.then])).toEqual([
       ["Player Pro, yearly", "$3,300", "a year"],
@@ -1334,5 +1425,45 @@ test.describe("an answer from confirm that recorded nothing", () => {
     ]) {
       expect(afterConfirmRefusal(answer)).toBe("pending");
     }
+  });
+});
+
+test.describe("what Stripe's own confirm came to", () => {
+  test("an answer is taken at its word", () => {
+    expect(afterStripeConfirm({ result: { type: "success" } })).toEqual({
+      kind: "paid",
+    });
+    expect(
+      afterStripeConfirm({
+        result: {
+          type: "error",
+          error: { message: "Your card was declined." },
+        },
+      }),
+    ).toEqual({ kind: "refused", message: "Your card was declined." });
+    expect(afterStripeConfirm({ result: { type: "error" } })).toEqual({
+      kind: "refused",
+      message: "The payment couldn't be made. Try again in a moment.",
+    });
+  });
+
+  test("a throw may have charged: the confirm poll decides, never a failure", () => {
+    for (const thrown of [new Error("socket hang up"), undefined, "lost"]) {
+      expect(afterStripeConfirm({ thrown })).toEqual({ kind: "unsure" });
+    }
+    // Stripe.js refuses a wrong call before it sends anything.
+    expect(
+      afterStripeConfirm({
+        thrown: Object.assign(new Error("bad call"), {
+          name: "IntegrationError",
+        }),
+      }).kind,
+    ).toBe("refused");
+  });
+
+  test("the poll ends without an answer: only a known payment is called one", () => {
+    expect(pendingSentence(false)).toContain("Your payment went through.");
+    expect(pendingSentence(true)).not.toContain("Your payment went through");
+    expect(pendingSentence(true)).toContain("If it went through");
   });
 });

@@ -42,7 +42,7 @@ import {
 import type { PlanBilling } from "@/lib/billing/plan-fields";
 import type { PlanPageInput } from "@/lib/billing/plan-page-view";
 import { planHoursSeconds, seasonAllowance } from "@/lib/billing/plans";
-import { quoteUpgrade } from "@/lib/billing/upgrade";
+import { quoteUpgrade, type UpgradeQuote } from "@/lib/billing/upgrade";
 
 const noop = () => {};
 const H = 3600;
@@ -155,88 +155,82 @@ const PAGE_PLAYER_PRO_SPENT: PlanPageInput = {
   extraSeconds: ACCOUNT_PLAYER_PRO_SPENT.extraSeconds,
 };
 
-/** What `/api/billing/upgrade/preview` adds to the quote. */
-const PREVIEW_DETAIL = {
-  startsOn: "2027-04-29",
-  taxCents: 0,
-  card: { brand: "visa", last4: "4242" },
-};
+/** A preview's answer: the quote, and what the endpoint adds to it. */
+function pricedPreview(
+  quote: UpgradeQuote,
+  period: "monthly" | "yearly",
+): PreviewState {
+  return {
+    status: "ready",
+    preview: {
+      ...quote,
+      startsOn: "2027-04-29",
+      taxCents: 0,
+      totalCents: quote.payTodayCents,
+      card: { brand: "visa", last4: "4242" },
+      period,
+      fromPeriod: "monthly",
+    },
+  };
+}
 
 /** The real quote, on fixed dates: 15 days left, so the credit is by days. */
-const PREVIEW_DAYS: PreviewState = {
-  status: "ready",
-  preview: {
-    ...quoteUpgrade({
-      from: "player",
-      to: "player-pro",
-      period: "monthly",
-      periodStart: PERIOD_START,
-      periodEnd: PERIOD_END,
-      now: new Date("2027-04-29T00:00:00Z"),
-      usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
-    }),
-    ...PREVIEW_DETAIL,
+const PREVIEW_DAYS: PreviewState = pricedPreview(
+  quoteUpgrade({
+    from: "player",
+    to: "player-pro",
     period: "monthly",
-  },
-};
+    periodStart: PERIOD_START,
+    periodEnd: PERIOD_END,
+    now: new Date("2027-04-29T00:00:00Z"),
+    usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
+  }),
+  "monthly",
+);
 
 /** Same day, 23 minutes of hours left: the smaller share is the hours. */
-const PREVIEW_HOURS: PreviewState = {
-  status: "ready",
-  preview: {
-    ...quoteUpgrade({
-      from: "player",
-      to: "player-pro",
-      period: "monthly",
-      periodStart: PERIOD_START,
-      periodEnd: PERIOD_END,
-      now: new Date("2027-04-29T00:00:00Z"),
-      usedSeconds: planHoursSeconds("player") - 23 * M,
-    }),
-    ...PREVIEW_DETAIL,
+const PREVIEW_HOURS: PreviewState = pricedPreview(
+  quoteUpgrade({
+    from: "player",
+    to: "player-pro",
     period: "monthly",
-  },
-};
+    periodStart: PERIOD_START,
+    periodEnd: PERIOD_END,
+    now: new Date("2027-04-29T00:00:00Z"),
+    usedSeconds: planHoursSeconds("player") - 23 * M,
+  }),
+  "monthly",
+);
 
 /** Player, monthly → yearly on the same day: the same $75 credit for 15 days. */
-const PREVIEW_YEARLY: PreviewState = {
-  status: "ready",
-  preview: {
-    ...quoteUpgrade({
-      from: "player",
-      to: "player",
-      period: "monthly",
-      toPeriod: "yearly",
-      periodStart: PERIOD_START,
-      periodEnd: PERIOD_END,
-      now: new Date("2027-04-29T00:00:00Z"),
-      usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
-    }),
-    ...PREVIEW_DETAIL,
-    period: "yearly",
-    fromPeriod: "monthly",
-  },
-};
+const PREVIEW_YEARLY: PreviewState = pricedPreview(
+  quoteUpgrade({
+    from: "player",
+    to: "player",
+    period: "monthly",
+    toPeriod: "yearly",
+    periodStart: PERIOD_START,
+    periodEnd: PERIOD_END,
+    now: new Date("2027-04-29T00:00:00Z"),
+    usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
+  }),
+  "yearly",
+);
 
 /** Every plan hour used: no credit, and the year in full. */
-const PREVIEW_YEARLY_SPENT: PreviewState = {
-  status: "ready",
-  preview: {
-    ...quoteUpgrade({
-      from: "player",
-      to: "player",
-      period: "monthly",
-      toPeriod: "yearly",
-      periodStart: PERIOD_START,
-      periodEnd: PERIOD_END,
-      now: new Date("2027-04-29T00:00:00Z"),
-      usedSeconds: planHoursSeconds("player"),
-    }),
-    ...PREVIEW_DETAIL,
-    period: "yearly",
-    fromPeriod: "monthly",
-  },
-};
+const PREVIEW_YEARLY_SPENT: PreviewState = pricedPreview(
+  quoteUpgrade({
+    from: "player",
+    to: "player",
+    period: "monthly",
+    toPeriod: "yearly",
+    periodStart: PERIOD_START,
+    periodEnd: PERIOD_END,
+    now: new Date("2027-04-29T00:00:00Z"),
+    usedSeconds: planHoursSeconds("player"),
+  }),
+  "yearly",
+);
 
 const NEEDED = 1 * H + 52 * M;
 

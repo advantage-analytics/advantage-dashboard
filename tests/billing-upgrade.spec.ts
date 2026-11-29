@@ -530,7 +530,11 @@ function setup(
     now: () => now,
   });
   const run = (
-    extra: { expectedPayTodayCents?: number; target?: UpgradeRequest } = {},
+    extra: {
+      expectedPayTodayCents?: number;
+      expectedTotalCents?: number;
+      target?: UpgradeRequest;
+    } = {},
   ) =>
     executeUpgrade({
       stripe: api.stripe,
@@ -553,8 +557,11 @@ function setup(
 const PREVIEW_READS = [
   "subscriptions.retrieve",
   "invoices.createPreview",
+  "customers.listBalanceTransactions",
   "customers.retrieve",
 ];
+/** What the charge is checked against before anything is written. */
+const CHARGE_READS = PREVIEW_READS.slice(1, 3);
 
 test.describe("what a preview adds to the quote", () => {
   test("the tax of the same change, and the card on the subscription", async () => {
@@ -562,22 +569,7 @@ test.describe("what a preview adds to the quote", () => {
     Object.assign(api.subscriptions.get("sub_1")!, {
       default_payment_method: "pm_1",
     });
-    (
-      api.stripe.invoices as unknown as {
-        createPreview: (params: unknown) => Promise<unknown>;
-      }
-    ).createPreview = async (params) => {
-      expect(params).toEqual({
-        customer: "cus_1",
-        subscription: "sub_1",
-        subscription_details: {
-          items: [{ id: "si_1", price: "price_pro_m" }],
-          proration_behavior: "none",
-          billing_cycle_anchor: "now",
-        },
-      });
-      return { total: 32475, total_excluding_tax: 30000 };
-    };
+    api.preview.tax = 2475;
     const preview = await previewUpgrade({
       stripe: api.stripe,
       admin: db.admin,
@@ -586,10 +578,25 @@ test.describe("what a preview adds to the quote", () => {
     });
     expect(preview.ok && preview.value).toMatchObject({
       taxCents: 2475,
+      // The quote and its tax, with nothing else on the account.
+      totalCents: 24975,
       card: { brand: "visa", last4: "4242" },
       // The quote itself is untouched: it is what the charge is checked by.
       payTodayCents: 22500,
     });
+    expect(api.argsOf("invoices.createPreview")).toEqual([
+      {
+        customer: "cus_1",
+        subscription: "sub_1",
+        subscription_details: {
+          items: [{ id: "si_1", price: "price_pro_m" }],
+          proration_behavior: "none",
+          billing_cycle_anchor: "now",
+        },
+      },
+      // Tried once more: without it there is no exact total to state.
+      { timeout: 4000, maxNetworkRetries: 1 },
+    ]);
   });
 
   test("neither is worth refusing the preview over", async () => {
@@ -608,8 +615,277 @@ test.describe("what a preview adds to the quote", () => {
     expect(preview.ok && preview.value).toMatchObject({
       payTodayCents: 22500,
       taxCents: null,
+      totalCents: null,
       card: null,
     });
+  });
+
+  const read = async (
+    world: ReturnType<typeof setup>,
+    change: (api: ReturnType<typeof setup>["api"]) => void,
+  ) => {
+    change(world.api);
+    const shown = await previewUpgrade({
+      stripe: world.api.stripe,
+      admin: world.db.admin,
+      user: USER,
+      now: NOW,
+    });
+    if (!shown.ok) throw new Error(shown.error.detail);
+    const { taxCents, totalCents, card, payTodayCents } = shown.value;
+    return { taxCents, totalCents, card, payTodayCents };
+  };
+
+  test("what is already on the account moves the total, never the quote", async () => {
+    // A balance in their favour, and one they owe.
+    expect(
+      await read(setup(), (api) => {
+        api.balance.push(balanceRow(-2000));
+      }),
+    ).toMatchObject({ payTodayCents: 22500, totalCents: 20500 });
+    expect(
+      await read(setup(), (api) => {
+        api.balance.push(balanceRow(2500));
+      }),
+    ).toMatchObject({ payTodayCents: 22500, totalCents: 25000 });
+    // More than the change costs: nothing is charged, and never less.
+    expect(
+      await read(setup(), (api) => {
+        api.balance.push(balanceRow(-90000));
+      }),
+    ).toMatchObject({ totalCents: 0 });
+    // The figures of the test-mode upgrade this was checked against: 10% off,
+    // a $15 pending item, $1.20 of tax, a $20 balance.
+    expect(
+      await read(setup(), (api) => {
+        api.balance.push(balanceRow(-2000));
+        api.preview.otherCents = 1500 - 3150;
+        api.preview.tax = 120;
+      }),
+    ).toMatchObject({
+      payTodayCents: 22500,
+      taxCents: 120,
+      totalCents: 18970,
+    });
+  });
+
+  test("a credit an earlier attempt orphaned is left out: the sweep takes it back", async () => {
+    const credit = (over: Record<string, string> = {}) => ({
+      kind: UPGRADE_CREDIT_KIND,
+      attempt: "upg_old",
+      subscription: "sub_1",
+      ...over,
+    });
+    const total = async (
+      rows: ReturnType<typeof balanceRow>[],
+      sub: Parameters<typeof setup>[0] = {},
+    ) =>
+      (await read(setup(sub), (api) => void api.balance.push(...rows)))
+        .totalCents;
+
+    expect(await total([balanceRow(-7500, credit())])).toBe(22500);
+    // Already taken back: nothing is left to leave out.
+    expect(
+      await total([
+        balanceRow(-7500, credit()),
+        balanceRow(7500, {
+          kind: UPGRADE_REVERSAL_KIND,
+          attempt: "upg_old",
+          subscription: "sub_1",
+        }),
+      ]),
+    ).toBe(22500);
+    // Used by an upgrade, so what is left of it is the customer's.
+    expect(await total([balanceRow(-7500, credit({ applied: "1" }))])).toBe(
+      15000,
+    );
+    expect(
+      await total([balanceRow(-7500, credit())], {
+        sub: { metadata: { upgrade_attempt: "upg_old" } },
+      }),
+    ).toBe(15000);
+    // Another subscription's is not the sweep's to take back.
+    expect(
+      await total([balanceRow(-7500, credit({ subscription: "sub_9" }))]),
+    ).toBe(15000);
+  });
+
+  test("tax Stripe could not work out is no total", async () => {
+    const taxed = () => setup({ sub: { automaticTax: true } });
+    expect(
+      await read(taxed(), (api) => {
+        api.preview.tax = 2475;
+      }),
+    ).toMatchObject({ taxCents: 2475, totalCents: 24975 });
+    for (const status of ["requires_location_inputs", "failed"]) {
+      expect(
+        await read(taxed(), (api) => {
+          api.preview.taxStatus = status;
+        }),
+        status,
+      ).toMatchObject({ taxCents: null, totalCents: null });
+    }
+    // Asked for on the subscription and missing from the preview.
+    expect(
+      await read(taxed(), (api) => {
+        api.preview.over = { automatic_tax: { enabled: false, status: null } };
+      }),
+    ).toMatchObject({ taxCents: null, totalCents: null });
+  });
+
+  test("a preview that does not add up is no total", async () => {
+    for (const over of [
+      { amount_due: 0 },
+      { starting_balance: undefined },
+      { total: 29000, amount_due: 29000 },
+    ]) {
+      expect(
+        await read(setup(), (api) => {
+          api.preview.over = over;
+        }),
+      ).toMatchObject({ taxCents: null, totalCents: null });
+    }
+    // Nor without the rows that tell an orphaned credit from a balance.
+    expect(
+      await read(setup(), (api) => {
+        api.fail["customers.listBalanceTransactions"] = () => connectionLost();
+      }),
+    ).toMatchObject({ taxCents: null, totalCents: null });
+  });
+
+  test("a source on the subscription outranks the customer's card, so no card is named", async () => {
+    const card = async (fields: Record<string, string>) => {
+      const world = setup();
+      (
+        world.api.stripe.customers as unknown as {
+          retrieve: () => Promise<unknown>;
+        }
+      ).retrieve = async () => ({
+        id: "cus_1",
+        invoice_settings: { default_payment_method: "pm_default" },
+      });
+      return (
+        await read(world, (api) => {
+          Object.assign(api.subscriptions.get("sub_1")!, fields);
+        })
+      ).card;
+    };
+    const visa = { brand: "visa", last4: "4242" };
+    expect(await card({})).toEqual(visa);
+    expect(await card({ default_source: "card_1" })).toBeNull();
+    // The subscription's own payment method outranks its source.
+    expect(
+      await card({ default_source: "card_1", default_payment_method: "pm_1" }),
+    ).toEqual(visa);
+  });
+});
+
+/** A row of the customer's balance; older than any attempt still running. */
+function balanceRow(amount: number, metadata: Record<string, string> = {}) {
+  return {
+    id: `cbtxn_seed_${amount}`,
+    amount,
+    created: Math.floor(Date.parse("2027-04-02T00:00:00Z") / 1000),
+    metadata,
+  };
+}
+
+test.describe("the total is checked before anything is written", () => {
+  const refusal = (result: Awaited<ReturnType<typeof executeUpgrade>>) =>
+    result.ok ? null : [result.error.code, result.error.detail];
+  const untouched = (world: ReturnType<typeof setup>, before: number) => {
+    expect(world.api.balance).toHaveLength(before);
+    expect(world.api.names()).not.toContain("subscriptions.update");
+    expect(world.db.writes).toEqual([]);
+  };
+  const shown = { expectedPayTodayCents: 22500, expectedTotalCents: 24975 };
+
+  test("the same total: charged", async () => {
+    const world = setup();
+    world.api.preview.tax = 2475;
+    expect((await world.run(shown)).ok).toBe(true);
+  });
+
+  test("the tax moved", async () => {
+    const world = setup();
+    world.api.preview.tax = 2600;
+    expect(refusal(await world.run(shown))).toEqual([
+      "quote_changed",
+      "stale_total",
+    ]);
+    untouched(world, 0);
+  });
+
+  test("a balance, a discount or a pending item appeared", async () => {
+    const balance = setup();
+    balance.api.preview.tax = 2475;
+    balance.api.balance.push(balanceRow(2500));
+    expect(refusal(await balance.run(shown))).toEqual([
+      "quote_changed",
+      "stale_total",
+    ]);
+    untouched(balance, 1);
+
+    const pending = setup();
+    Object.assign(pending.api.preview, { tax: 2475, otherCents: 1500 });
+    expect(refusal(await pending.run(shown))?.[0]).toBe("quote_changed");
+    untouched(pending, 0);
+  });
+
+  test("an exact total that cannot be checked is not charged", async () => {
+    const world = setup();
+    world.api.fail["invoices.createPreview"] = () => connectionLost();
+    expect(refusal(await world.run(shown))).toEqual([
+      "checkout_unavailable",
+      "total_unverified",
+    ]);
+    untouched(world, 0);
+  });
+
+  test("shown as plus tax: tax may be added, anything more is asked again", async () => {
+    const taxed = setup();
+    taxed.api.preview.tax = 2475;
+    expect((await taxed.run({ expectedPayTodayCents: 22500 })).ok).toBe(true);
+
+    const owed = setup();
+    owed.api.balance.push(balanceRow(2500));
+    expect(refusal(await owed.run({ expectedPayTodayCents: 22500 }))).toEqual([
+      "quote_changed",
+      "more_than_quote",
+    ]);
+    untouched(owed, 1);
+
+    const unknown = setup();
+    unknown.api.fail["invoices.createPreview"] = () => connectionLost();
+    expect((await unknown.run({ expectedPayTodayCents: 22500 })).ok).toBe(true);
+  });
+
+  test("an orphaned credit on the balance: the quote's total, and the sweep", async () => {
+    const world = setup();
+    world.api.preview.tax = 2475;
+    world.api.balance.push(
+      balanceRow(-7500, {
+        kind: UPGRADE_CREDIT_KIND,
+        attempt: "upg_old",
+        subscription: "sub_1",
+      }),
+    );
+    expect((await world.run(shown)).ok).toBe(true);
+    // The orphan and its reversal, then this upgrade's own credit.
+    expect(world.api.balance.map((t) => t.amount)).toEqual([
+      -7500, 7500, -7500,
+    ]);
+  });
+
+  test("the second of two clicks is not read as a changed total", async () => {
+    const world = setup();
+    world.api.preview.tax = 2475;
+    const [first, second] = await Promise.all([
+      world.run(shown),
+      world.run(shown),
+    ]);
+    expect([first.ok, second.ok]).toEqual([true, true]);
+    expect(world.api.netBalance()).toBe(-7500);
   });
 });
 
@@ -682,6 +958,7 @@ test.describe("making the upgrade", () => {
     });
     expect(api.names()).toEqual([
       "subscriptions.retrieve",
+      ...CHARGE_READS,
       "customers.listBalanceTransactions",
       "customers.createBalanceTransaction",
       "subscriptions.update",
@@ -1161,6 +1438,7 @@ test.describe("pay yearly: making the switch", () => {
     });
     expect(api.names()).toEqual([
       "subscriptions.retrieve",
+      ...CHARGE_READS,
       "customers.listBalanceTransactions",
       "customers.createBalanceTransaction",
       "subscriptions.update",
