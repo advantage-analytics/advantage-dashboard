@@ -302,5 +302,5 @@ test("the hours are read again when the plan moves or hours are bought", () => {
       "src/components/dashboard/billing/plan-checkout-dialog.tsx",
       "utf8",
     ),
-  ).toMatch(/body\.kind === "hours"\) \{\s*announceHoursBought\(\);/);
+  ).toMatch(/result\.kind === "hours"\) announceHoursBought\(\);\s*onDone\(/);
 });
