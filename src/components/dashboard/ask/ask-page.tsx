@@ -70,8 +70,8 @@ import { useAskStream, type AskExchange, type AskTag } from "./use-ask-stream";
  * scope decides four things and nothing else: which page the URLs point at
  * (`askBasePath`), whether the request names a program, what can be tagged
  * (a team has players), and the sentences that would otherwise say "your
- * matches" (`ask-copy.ts`). The question limit and the list of earlier
- * questions are the asker's own in both.
+ * matches" (`ask-copy.ts`). The list of earlier questions is the asker's own
+ * in both; the question limit is the team's where its plan shares a pool.
  *
  * Three states, decided here and nowhere else:
  *

@@ -722,7 +722,7 @@ function AskLimit({ quota }: { quota: AskQuotaView }) {
         </span>
       )}
       <p className="text-[11px] text-[var(--ink-500)]">
-        {team ? "Shared by the team · resets on the 1st" : "Resets on the 1st"}
+        {team ? "Shared by the team · Resets on the 1st" : "Resets on the 1st"}
       </p>
     </div>
   );

@@ -496,7 +496,7 @@ test.describe("the rail's limit", () => {
     expect(html).toContain("data-ask-bar");
     expect(Number(/width:([\d.]+)%/.exec(html)?.[1])).toBeCloseTo(41.2);
     expect(html).not.toContain("data-ask-unit");
-    expect(textOf(html)).toContain("Shared by the team · resets on the 1st");
+    expect(textOf(html)).toContain("Shared by the team · Resets on the 1st");
   });
 
   test("a spent pool is a full bar, and one past its cap is no fuller", () => {
