@@ -5,6 +5,7 @@ import type { PlanBilling } from "@/lib/billing/plan-fields";
 import {
   buildPlanPage,
   endingNote,
+  hoursResetDay,
   type PlanPageInput,
 } from "@/lib/billing/plan-page-view";
 import { planHoursSeconds } from "@/lib/billing/plans";
@@ -435,6 +436,11 @@ test.describe("Plan rows", () => {
         resetsOn: "Jan 14",
       }).hours.line,
     ).toBe("3h 12m of Player this month + 1h extra · Ends Jan 14");
+
+    // Nor in the dialog the page opens.
+    expect(hoursResetDay(ending)).toBeNull();
+    expect(hoursResetDay(PLAYER)).toBe("Feb 14");
+    expect(hoursResetDay({ ...PLAYER, resetsOn: null })).toBeNull();
 
     expect(endingNote(ending)).toEqual({
       lead: "Player ends Feb 14.",

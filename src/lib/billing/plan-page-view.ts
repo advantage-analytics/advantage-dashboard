@@ -142,6 +142,16 @@ function endDay(
   return on ? utcDayLabel(on, withYear) : null;
 }
 
+/**
+ * The day the hours reset, or null when the plan ends that day instead: a
+ * canceled plan has no reset to promise, here or in the dialog it opens.
+ */
+export function hoursResetDay(input: PlanPageInput): string | null {
+  const ends =
+    input.renewal?.kind === "ends" && endDay(input, false) === input.resetsOn;
+  return ends ? null : input.resetsOn;
+}
+
 /** "**Player ends May 14.** You won't be charged again." Null when it renews. */
 export function endingNote(
   input: PlanPageInput,
@@ -190,10 +200,9 @@ function hoursCard(input: PlanPageInput): PlanPageView["hours"] {
   }
   const figure = totalLeftLabel(left, extra);
   const plusExtra = extra > 0 ? ` + ${formatHoursLong(extra)} extra` : "";
-  // A plan ending with this window has no reset to promise.
-  const ending =
-    input.renewal?.kind === "ends" && endDay(input, false) === resetsOn;
-  const resets = resetsOn ? ` · ${ending ? "Ends" : "Resets"} ${resetsOn}` : "";
+  const resets = resetsOn
+    ? ` · ${hoursResetDay(input) ? "Resets" : "Ends"} ${resetsOn}`
+    : "";
 
   // A failed renewal: the line is that, where the reset day would be.
   if (isPastDue(input)) {

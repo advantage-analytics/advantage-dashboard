@@ -26,6 +26,7 @@ import {
 import {
   buildPlanPage,
   endingNote,
+  hoursResetDay,
   type PlanPageAction,
   type PlanPageInput,
   type PlanRenewal,
@@ -131,7 +132,7 @@ export function PlanSettings({
     period: input.billing.period,
     planLeftSeconds: input.planLeftSeconds,
     extraSeconds: input.extraSeconds,
-    resetsOn: input.allowanceKind === "plan" ? input.resetsOn : null,
+    resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
     firstMonthEligible: !input.billing.everSubscribed,
     pastDue: input.plan !== "free" && input.billing.status === "past_due",
   };
