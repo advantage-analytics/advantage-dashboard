@@ -3,6 +3,9 @@ import { isPostHogConfigured } from "@/lib/posthog-client";
 import type { VideoRejectionReason } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
+import type { StepViewedProps } from "@/app/onboarding/steps";
+import type { LoginDestination } from "@/lib/auth/next-area";
+import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
 import type { AuthErrorField } from "@/lib/auth/error-messages";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
@@ -25,8 +28,8 @@ import type {
  * Privacy (see instrumentation-client.ts): ids, enums, counts and durations
  * only. Never a name, email, URL, file name, note text or anything read out
  * of a video — the athletes include minors, and the content stays in
- * Supabase. Events captured before this file existed (`login_completed`,
- * `staff_invite_sent`, …) still call posthog-js directly; move one here when
+ * Supabase. Events captured before this file existed (`staff_invite_sent`,
+ * …) still call posthog-js directly; move one here when
  * you next touch it.
  */
 export type MatchViewSource = "list" | "share_link" | "dashboard";
@@ -155,19 +158,11 @@ export interface AnalyticsEvents {
   // visit ends is where the person stopped. `step` is the `Step` id from
   // `src/app/onboarding/steps.ts` (4 is the guardian step), `step_number` and
   // `step_count` its position on the persona's path (`stepViewedProps`).
-  onboarding_step_viewed: {
-    step: number;
-    step_number: number | null;
-    step_count: number | null;
-    persona: "play" | "junior" | "coach" | null;
-  };
+  onboarding_step_viewed: StepViewedProps;
   // A finishing action that answered with an error line instead of
   // redirecting. Never the error text or any answer; the age gate's refusal
   // is not sent at all (`isAgeRefusal`), since it would mark a minor.
-  onboarding_submit_failed: {
-    step: number;
-    persona: "play" | "junior" | "coach" | null;
-  };
+  onboarding_submit_failed: Pick<StepViewedProps, "step" | "persona">;
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
   // request reaches them), `unclaimed` one with nobody yet (it waits for the
@@ -177,6 +172,17 @@ export interface AnalyticsEvents {
     program_status: "claimed" | "unclaimed";
     role: ClaimRoleValue | null;
   };
+
+  // Sign-in (`/login`). `next_area` / `has_next` say where the sign-in was
+  // headed, as a coarse area only (`next-area.ts`): the captured URL has its
+  // query stripped, so without them a lost `?next=` cannot be told from a
+  // bare visit. Never the path, its query, or anything typed. The Google
+  // `login_completed` is captured on the server: see analytics-server.ts.
+  login_completed: { method: "password" } & LoginDestination;
+  login_failed: {
+    method: LoginMethod;
+    reason: LoginFailureReason;
+  } & LoginDestination;
 
   // The connector sign-in (claude.ai, ChatGPT, … → /oauth/consent). Which app
   // is asking is read from its allowlisted callback (`connectorApp`), never
