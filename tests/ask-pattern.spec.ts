@@ -331,7 +331,7 @@ test.describe("the Video link", () => {
     expect(query.get("f")).toBe(filters ? serializeMatchFilters(filters) : "");
   });
 
-  test("a direction the Video filter cannot select gets no link", () => {
+  test("a shot through the middle links to Direction › Middle", () => {
     const middle: AskPattern = {
       serve: null,
       returnShot: null,
@@ -340,7 +340,9 @@ test.describe("the Video link", () => {
         { player: "mine", strokes: [], directions: ["Middle"], within: null },
       ],
     };
-    expect(patternVideoHref("m1", middle)).toBeNull();
+    expect(patternVideoHref("m1", middle)).toBe(
+      "/dashboard/matches/m1?tab=film&f=cp.y_cd.m",
+    );
   });
 });
 
