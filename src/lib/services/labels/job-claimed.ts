@@ -8,6 +8,8 @@
  * No server imports: the board reads this in the browser.
  */
 
+import { DROPPED_CONNECTION, STALE_PAGE } from "@/lib/ui/action-rejected";
+
 /**
  * Why a claim was refused, as `claimLabelMatch` answers it
  * (`claim-session.ts`):
@@ -54,23 +56,21 @@ export type LabelClaimOutcome =
   | { ok: false; error: string };
 
 /**
- * `outcome` as the event's properties. A rejection's sentence is one of
- * `actionRejected`'s three, passed in so this module stays free of its
- * imports.
+ * `outcome` as the event's properties. A rejection carries no code, only
+ * one of `actionRejected`'s three sentences, so it is read off that.
  */
 export function labelJobClaimedProperties(
   jobId: string,
   outcome: LabelClaimOutcome,
-  rejected: { dropped: string; stale: string },
 ): LabelJobClaimedProperties {
   if ("sessionId" in outcome) return { job_id: jobId, ok: true, code: null };
   if ("code" in outcome) {
     return { job_id: jobId, ok: false, code: outcome.code };
   }
   const code: LabelClaimTransportCode =
-    outcome.error === rejected.dropped
+    outcome.error === DROPPED_CONNECTION
       ? "network"
-      : outcome.error === rejected.stale
+      : outcome.error === STALE_PAGE
         ? "stale_page"
         : "server_error";
   return { job_id: jobId, ok: false, code };
