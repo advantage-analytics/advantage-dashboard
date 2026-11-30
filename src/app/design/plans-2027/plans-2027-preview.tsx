@@ -1170,6 +1170,12 @@ function UsageStates({ label }: { label: string }) {
 }
 
 function TeamHoursStates({ label }: { label: string }) {
+  const NO_PLAN_USAGE = {
+    ...TEAM_USAGE,
+    usedSeconds: 0,
+    capSeconds: 0,
+    lines: [],
+  };
   const cases = [
     {
       name: "Program, spring",
@@ -1193,7 +1199,14 @@ function TeamHoursStates({ label }: { label: string }) {
     {
       name: "No plan",
       workspace: WS_NO_PLAN,
-      usage: { ...TEAM_USAGE, usedSeconds: 0, capSeconds: 0, lines: [] },
+      usage: NO_PLAN_USAGE,
+      canManage: true,
+    },
+    {
+      name: "No plan, a player",
+      workspace: WS_NO_PLAN,
+      usage: NO_PLAN_USAGE,
+      canManage: false,
     },
   ];
   return (
@@ -1211,6 +1224,7 @@ function TeamHoursStates({ label }: { label: string }) {
               pendingSeconds={0}
               roles={TEAM_ROLES}
               viewerId="u1"
+              canManage={entry.canManage ?? true}
             />
           </Case>
         ))}

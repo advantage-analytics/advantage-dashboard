@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { OutArrow } from "@/components/ui/out-arrow";
 import { useParams } from "next/navigation";
 import {
   SETTINGS_FACT_FIGURE,
@@ -521,7 +522,12 @@ export function SettingsPlanPending() {
       <Column label="plan">
         <SettingsCard className="gap-2">
           <SettingsCardTitle
-            trailing={<Text className="text-[12px]">See usage ↗</Text>}
+            trailing={
+              <Text className="text-[12px]">
+                See usage
+                <OutArrow />
+              </Text>
+            }
           >
             Video hours
           </SettingsCardTitle>
@@ -558,7 +564,19 @@ export function SettingsPlanPending() {
             <CardRow
               label="Billing"
               description="Renews Feb 14 at $150"
-              control={<Button>Manage billing ↗</Button>}
+              control={
+                <Button>
+                  Manage billing
+                  <ArrowUpRight className="size-3.5" strokeWidth={1.5} />
+                </Button>
+              }
+            />
+          )}
+          {paid && (
+            <CardRow
+              label="Cancel plan"
+              description="You keep Player until Feb 14."
+              control={<Button>Cancel plan</Button>}
             />
           )}
         </SettingsCard>
@@ -979,34 +997,41 @@ export function SettingsTeamDetailPending() {
           >
             Plan &amp; hours
           </SettingsCardTitle>
-          <div className="flex flex-wrap items-baseline gap-2">
-            <Text className="text-title-lg">
-              {planHours.kind === "none" ? planHours.figure : SAMPLE.hours}
-            </Text>
-            <Text className="text-[12px]">
-              {planHours.kind === "none"
-                ? planHours.sub
-                : `left of ${SAMPLE.hours} this month`}
-            </Text>
-          </div>
           {planHours.kind === "none" ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button>{planHours.action}</Button>
-              <Text className="text-[11px]">{planHours.offer}</Text>
-            </div>
+            <>
+              <div className="flex flex-col gap-1">
+                <Text className="text-title">{planHours.title}</Text>
+                <Text className="max-w-[46ch] text-[12px] leading-[1.6]">
+                  {isStaff ? planHours.staffLine : planHours.playerLine}
+                </Text>
+              </div>
+              {isStaff && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button>See plans</Button>
+                  <Text className="text-[12px]">
+                    or book a call
+                    <OutArrow />
+                  </Text>
+                </div>
+              )}
+            </>
           ) : (
             <>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <Text className="text-title-lg">{SAMPLE.hours}</Text>
+                <Text className="text-[12px]">
+                  left of {SAMPLE.hours} this month
+                </Text>
+              </div>
               <Box className="h-1.5 w-full rounded-[3px]" />
               <Text className="self-start text-[12px]">
                 Breakdown by person ›
               </Text>
+              <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
+                {`${planHours.footnoteLead}${SUPPORT_EMAIL}.`}
+              </Text>
             </>
           )}
-          <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
-            {planHours.kind === "none"
-              ? planHours.footnote
-              : `${planHours.footnoteLead}${SUPPORT_EMAIL}.`}
-          </Text>
         </SettingsCard>
       ) : (
         <SettingsCard className="gap-3.5">
