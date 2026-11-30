@@ -13,6 +13,7 @@ import {
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
+import { useRecalledMembersShape } from "@/components/dashboard/settings/teams/members-shape-memory";
 import { SUPPORT_EMAIL } from "@/lib/constants";
 import { plansHaveBegun, plansOnSale } from "@/lib/billing/plans";
 import {
@@ -891,6 +892,50 @@ export function SettingsTeamsPending() {
 }
 
 /**
+ * The Staff and Players cards' rows: 42px, name left, role right, as many as
+ * the program's page last drew.
+ */
+function MemberRows({
+  count,
+  first,
+  rest,
+  viewerRole,
+}: {
+  count: number;
+  /** The row the viewer leads, where this card is theirs. */
+  first: { you: boolean; role: string };
+  /** Every other row's role. */
+  rest: string;
+  viewerRole: string;
+}) {
+  return Array.from({ length: count }, (_, i) => {
+    const member = i === 0 ? first : { you: false, role: rest };
+    return (
+      <div
+        key={i}
+        className="flex min-h-[42px] items-center gap-2.5 border-t border-[var(--border-hairline)] py-1.5"
+      >
+        <Box className="size-[22px] rounded-full" />
+        <Text className="truncate text-[12px] font-medium">
+          {i % 2 === 0 ? SAMPLE.personName : SAMPLE.shortName}
+        </Text>
+        {member.you && <Pill>You</Pill>}
+        <span className="flex-1" />
+        {/* The owner edits every other row's role, a coach the players'; those
+          rows carry a word. Everything else is a pill. */}
+        {!member.you &&
+        (viewerRole === "owner" ||
+          (viewerRole === "coach" && member.role === "player")) ? (
+          <Text className="text-[12px]">{capitalize(member.role)}</Text>
+        ) : (
+          <Pill>{capitalize(member.role)}</Pill>
+        )}
+      </div>
+    );
+  });
+}
+
+/**
  * A program's own page. The role on this program is already in the
  * workspace list, so the skeleton draws the cards that role gets: staff see
  * the editable identity form and Policies, the owner also Delete, a player
@@ -905,6 +950,7 @@ export function SettingsTeamDetailPending() {
   const role = program?.role ?? "coach";
   const isOwner = role === "owner";
   const isStaff = role !== "player";
+  const shape = useRecalledMembersShape(programId ?? "");
   const name = program?.name ?? "Program name";
   const squadName = teamLabel(program?.team ?? null);
   const squad = squadName ? `${squadName} tennis` : "Not set";
@@ -1067,67 +1113,63 @@ export function SettingsTeamDetailPending() {
         </SettingsCard>
       )}
 
-      {/* Members */}
-      <SettingsCard>
-        <div className="flex items-center gap-2.5">
-          <CardTitle>Members</CardTitle>
+      {/* Staff */}
+      <SettingsCard className="pb-2.5">
+        <div className="flex min-h-8 items-center gap-2.5 pb-2.5">
+          <CardTitle>Staff</CardTitle>
+          <span className="flex-1" />
           {isStaff && (
-            <div className="flex flex-1 items-center justify-end gap-2.5">
-              <Button>
-                <span className="size-3" />
-                Invite link
-              </Button>
-              <Button>
-                <span className="size-3" />
-                Invite staff
-              </Button>
+            <Button>
+              <span className="size-3" />
+              Invite staff
+            </Button>
+          )}
+        </div>
+        <MemberRows
+          count={shape.staff}
+          first={{ you: isStaff, role: isStaff ? role : "owner" }}
+          rest="coach"
+          viewerRole={role}
+        />
+        {(role === "coach" || role === "staff") && (
+          <Text className="border-t border-[var(--border-hairline)] pt-3 pb-2 text-[11px] leading-[1.5]">
+            {role === "coach"
+              ? "Only the owner can change a coach's role."
+              : "Only the owner and coaches can change roles."}
+          </Text>
+        )}
+      </SettingsCard>
+
+      {/* Players */}
+      <SettingsCard>
+        <div className="flex min-h-8 flex-wrap items-center gap-2">
+          <CardTitle>Players</CardTitle>
+          <span className="flex-1" />
+          {isStaff && (
+            <div className="flex max-w-full items-center gap-2">
+              <Text className="text-[12px]">Anyone can join</Text>
+              <Box className="h-8 w-[118px] rounded-[6px]" />
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3 pt-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2.5 pb-3.5">
           <div className="flex flex-wrap gap-1">
             {Array.from({ length: 8 }, (_, i) => (
               <Box key={i} className="size-2 rounded-[2px]" />
             ))}
           </div>
-          <Text className="text-[11px]">4 of 8 player seats</Text>
+          <Text className="text-[11px]">21 of 25 seats left</Text>
         </div>
-        <div className="pt-2">
-          {[
-            { name: SAMPLE.personName, you: true, role },
-            { name: SAMPLE.shortName, role: "coach" },
-            { name: SAMPLE.personName, role: "player" },
-            { name: SAMPLE.shortName, role: "player" },
-          ].map((member, i) => (
-            <div
-              key={i}
-              className="flex items-center gap-2.5 border-t border-[var(--border-hairline)] py-[9px]"
-            >
-              <Box className="size-[22px] rounded-full" />
-              <Text className="truncate text-[12px] font-medium">
-                {member.name}
-              </Text>
-              {member.you && <Pill>You</Pill>}
-              <span className="flex-1" />
-              {/* The owner edits every other row's role from a 28px menu;
-                  other staff edit the players'. Everything else is a pill. */}
-              {!member.you &&
-              (isOwner || (isStaff && member.role === "player")) ? (
-                <Box className="h-7 w-[92px] rounded-[6px]" />
-              ) : (
-                <Pill>{capitalize(member.role)}</Pill>
-              )}
-            </div>
-          ))}
-        </div>
-        <Text className="mt-3.5 text-[11px] leading-[1.5]">
-          {isOwner
-            ? "A role change takes effect at once. Players are invited and removed on the Roster. Ownership moves by transfer from a member's row."
-            : role === "coach"
-              ? "You can move people between staff and player; coaches and the owner are the owner's to change. Players are invited and removed on the Roster."
-              : isStaff
-                ? "Role changes are for the owner and coaches. Players are invited and removed on the Roster."
-                : "Only the coaching staff can invite people or change roles on this team."}
+        <MemberRows
+          count={shape.players}
+          first={{ you: !isStaff, role: "player" }}
+          rest="player"
+          viewerRole={role}
+        />
+        <Text className="border-t border-[var(--border-hairline)] pt-3 text-[11px] leading-[1.5]">
+          {isStaff
+            ? "Add or remove players on the Roster"
+            : "Only the coaching staff can invite people or change roles."}
         </Text>
       </SettingsCard>
 
@@ -1186,7 +1228,7 @@ export function SettingsTeamDetailPending() {
           <Text className="text-[12px]">Leave team</Text>
           <Text className="mt-0.5 text-[11px] leading-[1.5]">
             You own {name}, so you can&apos;t leave it yet. Use Make owner on a
-            coach or staff member under Members, then leave as a coach.
+            coach or staff member under Staff, then leave as a coach.
           </Text>
         </SettingsCard>
       ) : (

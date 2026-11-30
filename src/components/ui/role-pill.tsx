@@ -3,7 +3,7 @@ import { PROGRAM_ROLE_LABEL, type ProgramRole } from "@/lib/workspace/types";
 
 /**
  * A member's standing in a program, as a pill — `Owner`, `Coach`, `Staff`,
- * `Player`. The flat half of the Members card's role column: a row the viewer
+ * `Player`. The flat half of the Staff and Players cards' role column: a row the viewer
  * may change carries the `MenuSelect` role trigger instead, and this is what
  * every other row, list and receipt draws.
  *

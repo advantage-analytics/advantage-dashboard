@@ -127,7 +127,7 @@ export function OwnerLeaveNote({ programName }: { programName: string }) {
       <div className="text-[12px] text-[var(--ink-900)]">Leave team</div>
       <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-500)]">
         You own {programName}, so you can&apos;t leave it yet. Use Make owner on
-        a coach or staff member under Members, then leave as a coach.
+        a coach or staff member under Staff, then leave as a coach.
       </div>
     </SettingsCard>
   );
