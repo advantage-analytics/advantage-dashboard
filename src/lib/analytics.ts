@@ -9,6 +9,7 @@ import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
 import type { AuthErrorField } from "@/lib/auth/error-messages";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
+import type { LabelJobClaimedProperties } from "@/lib/services/labels/job-claimed";
 import type { TrimSkipReason } from "@/lib/video/trim-plan";
 import type {
   TrimDiscardedTrack,
@@ -204,6 +205,9 @@ export interface AnalyticsEvents {
   // The labeller's board (`/label`), once per page load: how many jobs it
   // offered and how many the viewer could claim. Counts and flags only.
   label_board_viewed: LabelBoardViewedProperties;
+  // Each press of Claim on that board, landed or refused: the job id, `ok`
+  // and a fixed code (`job-claimed.ts`). Never the refusal's sentence.
+  label_job_claimed: LabelJobClaimedProperties;
 
   // Ask (`/dashboard/ask`, `/dashboard/team/ask`). The server's `ask_run`
   // only sees a question that reached the run; these also catch one refused

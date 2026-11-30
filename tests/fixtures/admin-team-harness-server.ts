@@ -141,3 +141,6 @@ export const boundaryErrors = (page: Page) =>
 
 export const capturedExceptions = (page: Page) =>
   page.evaluate(() => window.capturedExceptions ?? []);
+
+export const capturedEvents = (page: Page) =>
+  page.evaluate(() => window.capturedEvents ?? []);

@@ -31,6 +31,7 @@ import {
 } from "@/lib/data/label-queue-server";
 import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import type { LabelClaimRefusalCode } from "./job-claimed";
 import { claimableJobIds, type QueueSession } from "./queue";
 import { forLabeller } from "./strip-ids";
 import {
@@ -53,7 +54,7 @@ export const CLAIM_FAILED =
  * A failure as the labeller reads it: always `CLAIM_FAILED`. The claim's
  * deliberate refusals are returned as they are and never come through here.
  */
-function failed(detail: string, jobId: string): { error: string } {
+function failed(detail: string, jobId: string): ClaimRefusal {
   return {
     error: forLabeller(detail, {
       isBusiness: () => false,
@@ -61,10 +62,20 @@ function failed(detail: string, jobId: string): { error: string } {
       log: LOG,
       context: { jobId },
     }),
+    code: "failed",
   };
 }
 
-export type ClaimLabelMatchResult = { sessionId: string } | { error: string };
+/**
+ * A refusal: the sentence the labeller reads, and a fixed code the board
+ * sends to analytics (`label_job_claimed`) in its place.
+ */
+export interface ClaimRefusal {
+  error: string;
+  code: LabelClaimRefusalCode;
+}
+
+export type ClaimLabelMatchResult = { sessionId: string } | ClaimRefusal;
 
 /** What a claim reads off a queue entry: the job id and its session. */
 export interface ClaimQueueEntry {
@@ -131,8 +142,10 @@ export async function claimLabelMatch(
   deps: ClaimDependencies = defaults,
 ): Promise<ClaimLabelMatchResult> {
   const viewer = await deps.requireLabeller();
-  if (!viewer) return { error: CLAIM_LABELLER_REQUIRED };
-  if (!isUuid(jobId)) return { error: "Invalid job id." };
+  if (!viewer) {
+    return { error: CLAIM_LABELLER_REQUIRED, code: "labeller_required" };
+  }
+  if (!isUuid(jobId)) return { error: "Invalid job id.", code: "invalid_job" };
   const id = jobId.toLowerCase();
 
   try {
@@ -146,9 +159,9 @@ export async function claimLabelMatch(
     // A viewer who holds a session is refused, even on that same match: the
     // board shows no Claim button while they hold one, and their own match
     // opens from its "Continue labelling" card instead.
-    if (holding) return { error: CLAIM_HOLDING };
+    if (holding) return { error: CLAIM_HOLDING, code: "holding" };
     if (!entry || !claimableJobIds(entries).includes(id)) {
-      return { error: CLAIM_NOT_NEXT };
+      return { error: CLAIM_NOT_NEXT, code: "not_next" };
     }
 
     let sessionId = entry.session?.id ?? null;
@@ -169,9 +182,11 @@ export async function claimLabelMatch(
     if (error) return failed(`Could not claim the match: ${error.message}`, id);
 
     if (answer === "claimed") return { sessionId };
-    if (answer === "holding") return { error: CLAIM_HOLDING };
-    if (answer === "taken") return { error: CLAIM_TAKEN };
-    if (answer === "not_labeller") return { error: CLAIM_NOT_LABELLER };
+    if (answer === "holding") return { error: CLAIM_HOLDING, code: "holding" };
+    if (answer === "taken") return { error: CLAIM_TAKEN, code: "taken" };
+    if (answer === "not_labeller") {
+      return { error: CLAIM_NOT_LABELLER, code: "not_labeller" };
+    }
     return failed(`Unexpected claim answer: ${String(answer)}`, id);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
