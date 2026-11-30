@@ -82,6 +82,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({ viewer: null });
     expect(await claimLabelMatch(job(1), h.deps)).toEqual({
       error: CLAIM_LABELLER_REQUIRED,
+      code: "labeller_required",
     });
     expect(h.holdingAsked).toEqual([]);
     expect(h.seeds).toEqual([]);
@@ -92,6 +93,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({});
     expect(await claimLabelMatch("nope", h.deps)).toEqual({
       error: "Invalid job id.",
+      code: "invalid_job",
     });
     expect(h.seeds).toEqual([]);
     expect(h.rpcs).toEqual([]);
@@ -101,6 +103,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({ holding: true });
     expect(await claimLabelMatch(job(1), h.deps)).toEqual({
       error: CLAIM_HOLDING,
+      code: "holding",
     });
     expect(h.holdingAsked).toEqual([VIEWER_ID]);
     expect(h.seeds).toEqual([]);
@@ -111,6 +114,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({});
     expect(await claimLabelMatch(job(4), h.deps)).toEqual({
       error: CLAIM_NOT_NEXT,
+      code: "not_next",
     });
     expect(h.seeds).toEqual([]);
     expect(h.rpcs).toEqual([]);
@@ -120,6 +124,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({});
     expect(await claimLabelMatch(job(7), h.deps)).toEqual({
       error: CLAIM_NOT_NEXT,
+      code: "not_next",
     });
     expect(h.seeds).toEqual([]);
     expect(h.rpcs).toEqual([]);
@@ -135,6 +140,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({ entries });
     expect(await claimLabelMatch(job(1), h.deps)).toEqual({
       error: CLAIM_NOT_NEXT,
+      code: "not_next",
     });
     expect(h.seeds).toEqual([]);
     expect(h.rpcs).toEqual([]);
@@ -161,7 +167,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({ seeded: { error: detail } });
     const logged = captureErrors();
     const answer = await claimLabelMatch(job(2), h.deps).finally(logged.stop);
-    expect(answer).toEqual({ error: CLAIM_FAILED });
+    expect(answer).toEqual({ error: CLAIM_FAILED, code: "failed" });
     expect(JSON.stringify(answer)).not.toMatch(
       /label_sessions|constraint|match_id/,
     );
@@ -194,7 +200,7 @@ test.describe("claimLabelMatch", () => {
   test("a 'taken' answer yields its sentence and no sessionId", async () => {
     const h = harness({ rpc: { data: "taken", error: null } });
     const result = await claimLabelMatch(job(1), h.deps);
-    expect(result).toEqual({ error: CLAIM_TAKEN });
+    expect(result).toEqual({ error: CLAIM_TAKEN, code: "taken" });
     expect("sessionId" in result).toBe(false);
     expect(h.rpcs).toHaveLength(1);
   });
@@ -203,10 +209,12 @@ test.describe("claimLabelMatch", () => {
     const holding = harness({ rpc: { data: "holding", error: null } });
     expect(await claimLabelMatch(job(1), holding.deps)).toEqual({
       error: CLAIM_HOLDING,
+      code: "holding",
     });
     const demoted = harness({ rpc: { data: "not_labeller", error: null } });
     expect(await claimLabelMatch(job(1), demoted.deps)).toEqual({
       error: CLAIM_NOT_LABELLER,
+      code: "not_labeller",
     });
     expect(
       new Set([CLAIM_HOLDING, CLAIM_TAKEN, CLAIM_NOT_LABELLER, CLAIM_NOT_NEXT])
@@ -221,6 +229,7 @@ test.describe("claimLabelMatch", () => {
     const logged = captureErrors();
     expect(await claimLabelMatch(job(1), h.deps).finally(logged.stop)).toEqual({
       error: CLAIM_FAILED,
+      code: "failed",
     });
     expect(h.rpcs).toEqual([]);
   });
@@ -235,10 +244,12 @@ test.describe("claimLabelMatch", () => {
     });
     expect(await claimLabelMatch(job(1), failed.deps)).toEqual({
       error: CLAIM_FAILED,
+      code: "failed",
     });
     const odd = harness({ rpc: { data: "something", error: null } });
     expect(await claimLabelMatch(job(1), odd.deps)).toEqual({
       error: CLAIM_FAILED,
+      code: "failed",
     });
     logged.stop();
     expect(JSON.stringify(logged.calls)).toContain("assigned_at");
@@ -255,6 +266,7 @@ test.describe("claimLabelMatch", () => {
     const h = harness({ entries, holding: true });
     expect(await claimLabelMatch(job(1), h.deps)).toEqual({
       error: CLAIM_HOLDING,
+      code: "holding",
     });
     expect(h.seeds).toEqual([]);
     expect(h.rpcs).toEqual([]);
@@ -268,6 +280,7 @@ test.describe("claimLabelMatch", () => {
     const logged = captureErrors();
     expect(await claimLabelMatch(job(1), h.deps).finally(logged.stop)).toEqual({
       error: CLAIM_FAILED,
+      code: "failed",
     });
     expect(JSON.stringify(logged.calls)).toContain("Could not read matches");
     expect(h.seeds).toEqual([]);
