@@ -116,8 +116,7 @@ export function MatchDataProvider({
   // - `MatchReportWhen` unmounting the Video view on a tab switch. The
   //   provider stays mounted and the prop is the same array, so nothing here
   //   changes and the toggled flags survive the trip (T13).
-  // - `router.refresh()` — the attachment wizard after a video lands, the
-  //   analysis retry, the edit dialog. The layout re-renders with a fresh
+  // - `router.refresh()` — the analysis retry, the edit dialog. The layout re-renders with a fresh
   //   array (new video times, points that did not exist before), and every
   //   consumer of `points` must see it. Seeding once and ignoring the prop
   //   left all of them on the page's original render until a hard reload.

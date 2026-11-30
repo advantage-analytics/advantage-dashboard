@@ -13,7 +13,7 @@
 
 import { NextResponse } from "next/server";
 
-import { authorizeCronRequest } from "@/lib/services/match-video/cleanup-schedule";
+import { authorizeCronRequest } from "@/lib/services/cron-auth";
 import { sweepFirstUploadNudges } from "@/lib/services/notifications/first-upload-mail";
 import { createAdminClient } from "@/lib/supabase/admin";
 

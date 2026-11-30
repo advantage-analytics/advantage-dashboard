@@ -4,12 +4,10 @@
  *   GET /api/sample-match/video
  *
  * `/dashboard/matches/sample` renders an anonymised report from a committed
- * fixture whose placeholder ids name no row, so the match's own
- * `GET /api/matches/[matchId]/video` cannot serve it: there is no
- * `match_video_attachments` row to read and no visibility question to ask.
- * This route answers in that route's exact envelope — `PlaybackMetadataResult`
- * with the attachment populated — so the Film view's credential-refresh hook
- * reads the sample from here with nothing changed but the URL it polls.
+ * fixture whose placeholder ids name no row: there is no job to read and no
+ * visibility question to ask. This route answers `PlaybackMetadataResult`
+ * with the attachment populated, the envelope the Film view's
+ * credential-refresh hook reads.
  *
  * ONE BLOB, NAMED HERE AND NOWHERE ELSE. {@link SAMPLE_VIDEO_BLOB} is a module
  * constant and the handler takes NO request: not the URL, not the query, not a

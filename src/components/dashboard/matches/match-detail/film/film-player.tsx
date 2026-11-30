@@ -203,7 +203,7 @@ interface FilmPlayerProps {
   onPlayRejected: () => void;
   /**
    * The first `play` event of each loaded source (`generation`) on this
-   * surface — what counts as a view of the video (SwingVision Add video T8).
+   * surface — what counts as a play of the video.
    * Never on render, never on a credential mint: only a `play` the element
    * actually fired. Suppressed while `background`. `positionSec` is where the
    * play began, for analytics (`video_played`).

@@ -28,8 +28,8 @@ export function opponentRowId(key: string): string {
 
 /**
  * The personal Opponents table: one card, four tracks, a 52px row per
- * opponent (`reference/tables.md` law 9 — a hairline under the header only,
- * none between rows, and the hover wash as the row's boundary).
+ * opponent (`reference/tables.md` law 9 — no hairline under the header
+ * or between rows, and the hover wash as the row's boundary).
  *
  * Opponent · Plays · Record · Last match
  *

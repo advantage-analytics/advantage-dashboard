@@ -1,3 +1,4 @@
+import { TABLE_HEADER_PAD } from "@/components/dashboard/shared/table-header";
 import { LIST_TRACK_TRANSITION } from "@/components/dashboard/matches/match-list-layout";
 import { cn } from "@/lib/utils";
 import {
@@ -34,7 +35,7 @@ export function OpponentsTableHeader(props: {
     <div
       className={cn(
         OPPONENTS_ROW_FRAME,
-        "border-b border-[var(--border-hairline)] pt-3.5 pb-2.5",
+        TABLE_HEADER_PAD,
         grid && [grid.className, LIST_TRACK_TRANSITION],
       )}
       style={grid ? grid.style : resting}

@@ -1,8 +1,8 @@
 /**
  * The no-film refusals' words, in one place (spec section C).
  *
- * JSX-free on purpose so `film-unavailable-state.tsx`, `film-player.tsx` and
- * the fullscreen room read the same strings. `unknown` is the one row the
+ * JSX-free on purpose so `film-player.tsx` and the fullscreen room read the
+ * same strings. `unknown` is the one row the
  * spec's table does not carry: the saved state could not be read at all, so the
  * page cannot say the recording is attached (a guess) or that it is not (the
  * guess that ends in a duplicate upload).

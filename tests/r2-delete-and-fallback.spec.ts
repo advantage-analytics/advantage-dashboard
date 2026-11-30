@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { choosePlaybackFile } from "@/lib/data/match-video-choice";
-import type { AttachmentPurgeDeps } from "@/lib/services/match-video/purge";
 import { purgeMatchStorage } from "@/lib/services/matches/purge-match-storage";
 import {
   MAX_DELETE_ATTEMPTS,
@@ -367,13 +366,6 @@ function fakeCaller(jobs: Record<string, unknown>[]) {
   };
   return client as unknown as SupabaseClient;
 }
-const attachments = {
-  async listAttachments() {
-    return [];
-  },
-  cleanup: {},
-  async schedule() {},
-} as unknown as AttachmentPurgeDeps;
 const claimPurge = async () => ({ data: true, error: null });
 
 async function purgeWith(jobs: Record<string, unknown>[]) {
@@ -386,7 +378,6 @@ async function purgeWith(jobs: Record<string, unknown>[]) {
     const caller = fakeCaller(jobs);
     await withEnv({ AZURE_STORAGE_ACCOUNT: undefined }, () =>
       purgeMatchStorage(caller, [MATCH], "account delete", {
-        attachments,
         claimPurge,
         sharedKeyReader: caller,
         queueR2Deletes: async (keys, by) => {
@@ -446,7 +437,6 @@ test("no 'remain in R2' alarm for a copy that was never in R2", async () => {
     const caller = fakeCaller([purgeJob({ playback_store: null })]);
     await withEnv({ AZURE_STORAGE_ACCOUNT: undefined }, () =>
       purgeMatchStorage(caller, [MATCH], "match delete", {
-        attachments,
         claimPurge,
         sharedKeyReader: caller,
         queueR2Deletes: async () => ({ queued: 0, error: "table missing" }),
@@ -470,7 +460,6 @@ test("a deployment without R2 queues nothing for a copy never marked R2", async 
       { AZURE_STORAGE_ACCOUNT: undefined, R2_READ_ACCESS_KEY_ID: undefined },
       () =>
         purgeMatchStorage(caller, [MATCH], "match delete", {
-          attachments,
           claimPurge,
           sharedKeyReader: caller,
           queueR2Deletes: async (keys) => {

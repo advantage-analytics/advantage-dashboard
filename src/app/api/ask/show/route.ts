@@ -24,9 +24,7 @@
  * where RLS decides. Nothing here adds to `database.ts`'s list.
  */
 
-import { getMatchFilmEntry } from "@/lib/data/match-film-entry-server";
 import { getMatchVideo } from "@/lib/data/match-video-server";
-import { filmEntryView, NO_FILM_ENTRY } from "@/lib/match-video/film-entry";
 import {
   createAskDatabase,
   type AskRpcClient,
@@ -215,9 +213,8 @@ export async function POST(request: Request): Promise<Response> {
         ];
       });
     },
-    // The film as the Video tab would find it: a playable video (either
-    // lineage), else whether the last one expired. Both loaders ask the
-    // match's visibility themselves.
+    // The film as the Video tab would find it. The loader asks the match's
+    // visibility itself.
     async readFilm(matchId): Promise<AskShowFilm> {
       const video = await getMatchVideo(matchId).catch((cause: unknown) => {
         console.error("[ask-show] could not resolve the video", {
@@ -229,19 +226,15 @@ export async function POST(request: Request): Promise<Response> {
       if (video) {
         return {
           state: "ready",
-          source: video.source === "attachment" ? "attachment" : "job",
           playback: {
             url: video.url,
             expiresAt: video.expiresAt,
             offsetSeconds: video.startTimeSeconds,
-            durationSeconds: video.attachment?.durationSeconds ?? null,
+            durationSeconds: null,
           },
         };
       }
-      const entry = await getMatchFilmEntry(matchId).catch(() => NO_FILM_ENTRY);
-      return filmEntryView(entry) === "expired"
-        ? { state: "expired", expiredAt: entry.expiredAt }
-        : { state: "none" };
+      return { state: "none" };
     },
   };
 

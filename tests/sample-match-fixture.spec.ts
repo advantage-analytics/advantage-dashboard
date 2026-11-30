@@ -298,7 +298,6 @@ test.describe("sampleMatchData", () => {
     // Already expired, so the Film view's first scheduled renewal fires at
     // once and asks `/api/sample-match/video` for the real credential.
     expect(Date.parse(video.expiresAt)).toBeLessThan(Date.now());
-    expect(video.attachment?.expiryWarning).toBe(false);
   });
 
   test("a credential minted on render makes the first link playable", () => {
