@@ -8,16 +8,13 @@ import { expect, test } from "@playwright/test";
  * Grey (`noteStripCls`) is a wait or a fact, yellow (`warningStripCls`) a
  * caution or a question, red (`errorStripCls`) a refusal or a failure. The
  * retired register was a red `XCircle` on a GREY strip, where a refusal read
- * no louder than "nothing is uploading yet". This reads the source of the two
- * upload flows and fails if a grey strip holds an error or warning glyph, so
+ * no louder than "nothing is uploading yet". This reads the source of the
+ * upload flow and fails if a grey strip holds an error or warning glyph, so
  * the rule cannot drift back one strip at a time.
  * (`.skills/advantage-analytics-design/reference/primitives.md` › Notice strips.)
  */
 
-const FLOWS = [
-  "src/components/dashboard/matches/new-match-wizard",
-  "src/components/dashboard/matches/match-video-attachment",
-];
+const FLOWS = ["src/components/dashboard/matches/new-match-wizard"];
 
 /** Each strip's opening tag plus the element that follows it. */
 function strips(source: string): { cls: string; head: string }[] {

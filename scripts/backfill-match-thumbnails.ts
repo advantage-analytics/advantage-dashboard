@@ -98,15 +98,9 @@ type Db = ReturnType<typeof admin>["db"];
 interface Source {
   matchId: string;
   /** For the report: which copy the frame comes from. */
-  kind:
-    "playback (R2)" | "playback" | "vendor copy" | "original" | "attachment";
+  kind: "playback (R2)" | "playback" | "vendor copy" | "original";
   store: "r2" | "azure";
   key: string;
-  /**
-   * Added to a point's `video_time` to get its second in THIS file. Only an
-   * attachment has one: its points keep the spreadsheet's clock.
-   */
-  offsetSeconds?: number;
 }
 
 interface JobRow {
@@ -164,26 +158,6 @@ async function pending(db: Db): Promise<Source[]> {
       }
     }
     if (rows.length < PAGE) break;
-  }
-
-  const attachments = await db
-    .from("match_video_attachments")
-    .select("match_id, final_blob_key, offset_seconds")
-    .eq("state", "active")
-    .not("match_id", "is", null)
-    .not("final_blob_key", "is", null);
-  if (attachments.error) {
-    throw new Error(`Could not read attachments: ${attachments.error.message}`);
-  }
-  for (const row of attachments.data ?? []) {
-    // An active attachment is the video the match plays.
-    sources.set(row.match_id as string, {
-      matchId: row.match_id as string,
-      kind: "attachment",
-      store: "azure",
-      key: row.final_blob_key as string,
-      offsetSeconds: Number(row.offset_seconds) || 0,
-    });
   }
 
   const ids = [...sources.keys()];
@@ -261,7 +235,7 @@ async function firstPointSeconds(
   const raw = data?.[0]?.video_time;
   const value = raw === null || raw === undefined ? NaN : Number(raw);
   if (!Number.isFinite(value)) return null;
-  return Math.max(0, value + (source.offsetSeconds ?? 0));
+  return Math.max(0, value);
 }
 
 async function grabFrame(url: string, atSeconds: number, out: string) {

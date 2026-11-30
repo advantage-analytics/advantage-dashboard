@@ -19,18 +19,8 @@ import {
   POINT_SET_PARAM,
 } from "@/lib/match-video/point-set";
 
-import {
-  filmEntryView,
-  NO_FILM_ENTRY,
-  type MatchFilmEntry,
-} from "@/lib/match-video/film-entry";
-
 import { FilmEmptyState } from "./film-empty-state";
-import { FilmEntryActions } from "./film-entry-actions";
 import { FilmSkipDeadHint } from "./film-skip-dead-hint";
-import { FilmExpiredState } from "./film-expired-state";
-import { FilmExpiryNotice } from "./film-expiry-notice";
-import { FilmUnavailableState } from "./film-unavailable-state";
 import { FilmPlayer, type FilmPlayerHandle } from "./film-player";
 import { PointList } from "./point-list";
 import { roomParam } from "./film-room-prefs";
@@ -71,12 +61,8 @@ import {
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import type { LandedFilmCut } from "@/components/dashboard/matches/match-detail/film-cut-context";
 import { FilmFilterStrip } from "./film-filter-strip";
-import {
-  fetchPlaybackSource,
-  useAttachmentPlayback,
-} from "./use-attachment-playback";
+import { useAttachmentPlayback } from "./use-attachment-playback";
 import { FilmReadOnlyContext, useFilmReadOnly } from "./film-read-only";
-import { recordMatchVideoView } from "./record-video-view";
 import { useFilmFilterContext } from "./use-film-filter-context";
 import {
   filmDraftCount,
@@ -115,31 +101,18 @@ const FOLLOW: PointFocus = { mode: "follow" };
  * are converted from the recording's clock once, in `filmStops`.
  */
 
-/**
- * `entry` is the server's answer to two questions this component must not
- * answer itself: is there a video at all, and may this viewer change it. It
- * decides which of the three no-video states is the truthful one —
- * `filmEntryView` holds that rule — so a storage failure can never arrive here
- * wearing the empty state's "Add video" button.
- *
- * It defaults to {@link NO_FILM_ENTRY}, which offers nothing: a caller that
- * forgot the prop gets a page with no controls, never one with the wrong ones.
- */
 export function FilmTab({
   video,
-  entry = NO_FILM_ENTRY,
   unit,
   readOnly: readOnlyProp = false,
   playbackEndpoint: playbackEndpointProp,
 }: {
   video: MatchVideo | null;
-  entry?: MatchFilmEntry;
   /**
    * The public share page (`/m/[token]`): a reader with a link and no
    * account. The room plays, steps and filters as it does on the dashboard
    * and loses everything that writes or needs a session — bookmarks, the
-   * view report, the ball-path fetch (`film-read-only.ts`). The page passes
-   * no `entry`, so there is nothing to add, replace or adjust either.
+   * ball-path fetch (`film-read-only.ts`).
    *
    * This prop is also what marks the room a SHARED LINK (plays are counted
    * for analytics, a refused renewal blames the link). A read-only mount that
@@ -148,8 +121,8 @@ export function FilmTab({
    */
   readOnly?: boolean;
   /**
-   * Where the player renews its playback URL, when not the match's own
-   * route: the share page's `/api/share/<token>/video`.
+   * Where the player renews its playback URL. Only the sample match has
+   * one (`/api/sample-match/video`); a real match's URL is not renewed.
    */
   playbackEndpoint?: string;
   /**
@@ -166,8 +139,8 @@ export function FilmTab({
   // non-throwing variant and handed down as props, the same way `unit` is:
   // the harness mounts this tab with no report provider, where both take a
   // real match's defaults. `readOnly` (the share page, the sample match)
-  // turns every write off — the view count, the bookmark, the ball-paths
-  // fetch, the maintenance links; `playbackEndpoint` is where the sample's
+  // turns every write off — the bookmark and the ball-paths fetch;
+  // `playbackEndpoint` is where the sample's
   // credential is renewed, since its placeholder id names no `/api/matches`
   // row.
   // The share page says so by prop (it mounts no report provider of its
@@ -185,7 +158,6 @@ export function FilmTab({
         <FilterRailProvider>
           <FilmRoom
             video={video}
-            entry={entry}
             unit={unit}
             playbackEndpoint={playbackEndpoint}
             sharedLink={readOnlyProp}
@@ -194,48 +166,18 @@ export function FilmTab({
       </FilmReadOnlyContext>
     );
   }
-  // The no-video states honour `readOnly` the same way the room does: each
-  // keeps its sentence and drops its offer — Add video, the Replace/Align
-  // row — since none of them is the viewer's to take on a report that is
-  // not theirs.
-  const view = filmEntryView(entry);
-  if (view === "empty")
-    return <FilmEmptyState entry={entry} readOnly={readOnly} />;
-  if (view === "expired")
-    return <FilmExpiredState entry={entry} readOnly={readOnly} />;
-  return <UnavailableFilm entry={entry} state={view} readOnly={readOnly} />;
-}
-
-/** Split out only so the match id can come from the provider, as it does below. */
-function UnavailableFilm({
-  entry,
-  state,
-  readOnly,
-}: {
-  entry: MatchFilmEntry;
-  state: "unavailable" | "stale";
-  readOnly: boolean;
-}) {
-  const { match } = useMatchData();
-  return (
-    <FilmUnavailableState
-      matchId={match.id}
-      entry={entry}
-      state={state}
-      readOnly={readOnly}
-    />
-  );
+  // The empty state honours `readOnly` the same way the room does: it keeps
+  // its sentence and drops its offer.
+  return <FilmEmptyState readOnly={readOnly} />;
 }
 
 function FilmRoom({
   video,
-  entry,
   unit,
   playbackEndpoint,
   sharedLink,
 }: {
   video: MatchVideo;
-  entry: MatchFilmEntry;
   unit: DistanceUnit;
   /**
    * The public share page (`FilmTab`'s own `readOnly` prop), as opposed to
@@ -246,8 +188,7 @@ function FilmRoom({
   sharedLink: boolean;
   /**
    * Where the player renews its playback URL, resolved by `FilmTab`: the
-   * share page's `/api/share/<token>/video`, the sample's
-   * `/api/sample-match/video`, or `null` for the match's own route.
+   * sample's `/api/sample-match/video`, or `null` for a real match.
    */
   playbackEndpoint: string | null;
 }) {
@@ -475,22 +416,7 @@ function FilmRoom({
     points,
     endpoint: playbackEndpoint,
   });
-  // On a shared link a refused renewal means the link stopped carrying the
-  // video — turned off, the video taken off it, or its sharer no longer
-  // allowed. The token route answers all three with one 404, which the hook
-  // reads as "removed" ("no longer attached to the match") — false here, the
-  // file is still attached — and "Sign in again" (`denied`) is no help to a
-  // reader who never signed in. Both say what actually happened instead.
-  const problem =
-    sharedLink &&
-    (playback.problem?.reason === "removed" ||
-      playback.problem?.reason === "denied")
-      ? {
-          ...playback.problem,
-          message:
-            "This link no longer includes the video. Ask whoever shared it for a new one.",
-        }
-      : playback.problem;
+  const problem = playback.problem;
   const clock = playback.clock;
   const stops = playback.stops;
   const {
@@ -522,34 +448,11 @@ function FilmRoom({
   }, [reportPlayRejected]);
 
   /**
-   * The expiry notice (T10) — the server's answer, read off the attachment
-   * as rendered. Only an attachment has a retention clock; the Advantage
-   * Intelligence lineage never warns.
+   * The first `play` of each loaded source, from whichever surface fired it.
+   * Both players report their own first play per generation; this ref makes
+   * it once per generation across the two, so opening the room on a film that
+   * is already playing does not count it twice.
    */
-  const attachment = video.attachment;
-  const expiry =
-    attachment?.expiryWarning &&
-    attachment.expiresAt !== null &&
-    attachment.monthsUnwatched !== null
-      ? {
-          attachmentId: attachment.id,
-          expiresAt: attachment.expiresAt,
-          monthsUnwatched: attachment.monthsUnwatched,
-        }
-      : null;
-
-  /**
-   * A view (SwingVision Add video T8): the first `play` of each loaded
-   * source, from whichever surface fired it. Both players report their own
-   * first play per generation; this ref makes it once per generation across
-   * the two, so opening the room on a film that is already playing does not
-   * count it twice. The Advantage Intelligence lineage has no attachment to
-   * stamp. Rendering and credential refreshes send nothing — only a `play`.
-   * A read-only report has no retention clock of the viewer's to restart, and
-   * the sample's id names no row to stamp: nothing is sent.
-   */
-  const viewedGenerationRef = useRef<number | null>(null);
-  const passthrough = playback.passthrough;
   const analyticsGenerationRef = useRef<number | null>(null);
   const recordFirstPlay = useCallback(
     (played: number, positionSec: number) => {
@@ -565,15 +468,8 @@ function FilmRoom({
           position_sec: Math.round(positionSec),
         });
       }
-      // A reader on a shared link reports nothing: the route would refuse
-      // them, and watching through a link does not restart the retention
-      // clock.
-      if (readOnly) return;
-      if (passthrough || viewedGenerationRef.current === played) return;
-      viewedGenerationRef.current = played;
-      recordMatchVideoView(match.id);
     },
-    [passthrough, match.id, readOnly, sharedLink],
+    [match.id, readOnly, sharedLink],
   );
 
   /**
@@ -1196,19 +1092,6 @@ function FilmRoom({
     // the window is too short for their content, which keeps the pane's
     // bottom padding under the last card at every width.
     <div className="flex flex-1 flex-col gap-4">
-      {/* SwingVision Add video T10 (canvas frame ExpiryNotice): full width,
-          above the player and the point list, in the last 30 days before an
-          unwatched attachment expires. Keyed on the attachment so a
-          replacement never inherits a notice the previous file had
-          dismissed. */}
-      {expiry && (
-        <FilmExpiryNotice
-          key={expiry.attachmentId}
-          matchId={match.id}
-          monthsUnwatched={expiry.monthsUnwatched}
-          expiresAt={expiry.expiresAt}
-        />
-      )}
       {/* The cut in words, above the video and the list (never inside the
           list's card), while anything is applied — the Matches page's
           strip, v3's Data Table rule 6. */}
@@ -1230,14 +1113,6 @@ function FilmRoom({
         className="flex flex-1 flex-col gap-4 @min-[720px]:flex-row"
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 @max-[720px]:flex-none">
-          {/* Above the player and right-aligned: maintenance for the person who
-            owns the file, out of the way of the person watching. Renders
-            nothing at all for everyone else — and is not mounted on a
-            read-only report, whose links would lead into a wizard the
-            reader has no match in. Ask is the title row's chat glyph
-            (`report-title-row.tsx`), a link into Ask with this match tagged. */}
-          {!readOnly && <FilmEntryActions matchId={match.id} entry={entry} />}
-
           <FilmPlayer
             ref={playerRef}
             clockTargetRef={clockRef}

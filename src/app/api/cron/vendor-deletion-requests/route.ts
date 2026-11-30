@@ -9,7 +9,7 @@
 
 import { NextResponse } from "next/server";
 
-import { authorizeCronRequest } from "@/lib/services/match-video/cleanup-schedule";
+import { authorizeCronRequest } from "@/lib/services/cron-auth";
 import { sweepVendorDeletionRequests } from "@/lib/services/splitstep/vendor-deletion";
 import { createAdminClient } from "@/lib/supabase/admin";
 
