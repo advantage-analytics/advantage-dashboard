@@ -951,34 +951,41 @@ export function SettingsTeamDetailPending() {
           >
             Plan &amp; hours
           </SettingsCardTitle>
-          <div className="flex flex-wrap items-baseline gap-2">
-            <Text className="text-title-lg">
-              {planHours.kind === "none" ? planHours.figure : SAMPLE.hours}
-            </Text>
-            <Text className="text-[12px]">
-              {planHours.kind === "none"
-                ? planHours.sub
-                : `left of ${SAMPLE.hours} this month`}
-            </Text>
-          </div>
           {planHours.kind === "none" ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button>{planHours.action}</Button>
-              <Text className="text-[11px]">{planHours.offer}</Text>
-            </div>
+            <>
+              <div className="flex flex-col gap-1">
+                <Text className="text-title">{planHours.title}</Text>
+                <Text className="max-w-[46ch] text-[12px] leading-[1.6]">
+                  {isStaff ? planHours.staffLine : planHours.playerLine}
+                </Text>
+              </div>
+              {isStaff && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button>See plans</Button>
+                  <Text className="text-[12px]">
+                    or book a call
+                    <OutArrow />
+                  </Text>
+                </div>
+              )}
+            </>
           ) : (
             <>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <Text className="text-title-lg">{SAMPLE.hours}</Text>
+                <Text className="text-[12px]">
+                  left of {SAMPLE.hours} this month
+                </Text>
+              </div>
               <Box className="h-1.5 w-full rounded-[3px]" />
               <Text className="self-start text-[12px]">
                 Breakdown by person ›
               </Text>
+              <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
+                {`${planHours.footnoteLead}${SUPPORT_EMAIL}.`}
+              </Text>
             </>
           )}
-          <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
-            {planHours.kind === "none"
-              ? planHours.footnote
-              : `${planHours.footnoteLead}${SUPPORT_EMAIL}.`}
-          </Text>
         </SettingsCard>
       ) : (
         <SettingsCard className="gap-3.5">

@@ -140,6 +140,7 @@ export function TeamDetail({
           pendingSeconds={pendingSeconds}
           roles={roles}
           viewerId={viewerId}
+          canManage={isStaff}
         />
       ) : (
         <ProgramHoursSummary

@@ -1195,6 +1195,11 @@ function TeamHoursStates({ label }: { label: string }) {
       workspace: WS_NO_PLAN,
       usage: { ...TEAM_USAGE, usedSeconds: 0, capSeconds: 0, lines: [] },
     },
+    {
+      name: "No plan, a player",
+      workspace: WS_NO_PLAN,
+      usage: { ...TEAM_USAGE, usedSeconds: 0, capSeconds: 0, lines: [] },
+    },
   ];
   return (
     <Frame label={label}>
@@ -1211,6 +1216,7 @@ function TeamHoursStates({ label }: { label: string }) {
               pendingSeconds={0}
               roles={TEAM_ROLES}
               viewerId="u1"
+              canManage={entry.name !== "No plan, a player"}
             />
           </Case>
         ))}

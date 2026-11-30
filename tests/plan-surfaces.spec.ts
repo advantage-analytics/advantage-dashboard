@@ -405,9 +405,18 @@ const USAGE = {
   ],
 };
 
-function renderPlanHours(workspace: AllowanceWorkspace, usage = USAGE): string {
+function renderPlanHours(
+  workspace: AllowanceWorkspace,
+  usage = USAGE,
+  canManage = true,
+): string {
   const loader = createLoader({
-    stubs: { "@/components/ui/you-pill": { YouPill: marker("YouPill") } },
+    stubs: {
+      "@/components/ui/you-pill": { YouPill: marker("YouPill") },
+      "@/components/dashboard/billing/college-plans-dialog": {
+        CollegePlansDialog: () => null,
+      },
+    },
   });
   const { PlanHoursCard } = loader.load(
     "src/components/dashboard/settings/teams/plan-hours-card.tsx",
@@ -425,6 +434,7 @@ function renderPlanHours(workspace: AllowanceWorkspace, usage = USAGE): string {
       pendingSeconds: 0,
       roles: new Map([["u1", "coach"]]),
       viewerId: "u1",
+      canManage,
     }),
   );
 }
@@ -462,22 +472,25 @@ test.describe("a team page's Plan & hours card", () => {
     );
   });
 
-  test("no plan: 0h, the one action, and no meter", () => {
-    const html = renderPlanHours(NO_PLAN, {
-      ...USAGE,
-      usedSeconds: 0,
-      capSeconds: 0,
-      lines: [],
-    });
+  test("no plan: what is paused and what stays, the plans and a call, and no meter", () => {
+    const none = { ...USAGE, usedSeconds: 0, capSeconds: 0, lines: [] };
+    const html = renderPlanHours(NO_PLAN, none);
     expect(text(html)).toBe(
-      "Plan & hours No plan this season 0h for team uploads Set up a plan Starter, Program or Elite, from $3,000 for the spring Your roster, matches and reports stay. Plans are set up on a short call.",
+      "Plan & hours No plan this season Team video is paused Your roster, matches and reports stay. A season plan turns uploads back on, from $3,000 for the spring. See plans or book a call",
     );
     expect(html).toContain(
-      'href="mailto:team@advantage-analytics.com?subject=College%20plan"',
+      'href="https://cal.com/advantage-analytics/pilot-walkthrough?metadata%5Bplacement%5D=dashboard-team"',
     );
     expect(html).not.toContain('role="meter"');
     expect(html).not.toContain("Breakdown by person");
-    expect(html).not.toMatch(/pilot/i);
+    expect(html).not.toMatch(/pilot(?!-walkthrough)/i);
+
+    // A player cannot buy for the team: no price, no button, no call.
+    const player = renderPlanHours(NO_PLAN, none, false);
+    expect(text(player)).toBe(
+      "Plan & hours No plan this season Team video is paused Your roster, matches and reports stay. Your coach sets up the team's plan.",
+    );
+    expect(player).not.toMatch(/<button|<a /);
   });
 
   test("no state repeats seats or Verified by Advantage", () => {
