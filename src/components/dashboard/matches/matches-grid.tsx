@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  TABLE_CARD_PADDING,
+  TABLE_HEADER_PAD,
+} from "@/components/dashboard/shared/table-header";
 import { useMemo } from "react";
 
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
@@ -83,7 +87,7 @@ export function MatchesGrid({
     return folded ? draftHref(folded.id, scope) : null;
   };
   const cardStyle = {
-    padding: "2px 24px 6px",
+    padding: TABLE_CARD_PADDING,
     "--date-col": needsYear ? DATE_COL_WITH_YEAR : DATE_COL,
   } as React.CSSProperties;
 
@@ -108,9 +112,9 @@ export function MatchesGrid({
 
       <div className="hidden lg:block">
         {/* The whole table lives in one card (Platform Audit Pb2): surface-card,
-            the Roster's 2px 24px 6px chrome — the 52px row is the vertical
-            rhythm and the card should not add a second one — a hairline under
-            the header only, and rows that carry a rounded inset hover instead
+            the Roster's 2px 24px 8px chrome — the 52px row is the vertical
+            rhythm and the card should not add a second one — no hairline
+            under the header, and rows that carry a rounded inset hover instead
             of dividers (SKILL 8a). */}
         <div className="surface-card overflow-x-auto" style={cardStyle}>
           <div
@@ -118,12 +122,9 @@ export function MatchesGrid({
               scope === "personal" ? LIST_MIN_WIDTH : TEAM_LIST_MIN_WIDTH
             }
           >
-            {/* Column headers — flush at the card inset, hairline underneath. */}
+            {/* Column headers — flush at the card inset, no hairline underneath. */}
             <div
-              className={cn(
-                LIST_ROW_FRAME,
-                "border-b border-[var(--border-hairline)] pt-3.5 pb-2.5",
-              )}
+              className={cn(LIST_ROW_FRAME, TABLE_HEADER_PAD)}
               style={listGridCols(scope)}
               role="row"
             >

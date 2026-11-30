@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  TABLE_CARD_PAD,
+  TABLE_HEADER_PAD,
+} from "@/components/dashboard/shared/table-header";
 import { CoachManagedMark } from "@/components/ui/coach-managed-mark";
 import { useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -756,15 +760,10 @@ export function RosterTable({
         lineup ? "overflow-visible" : "overflow-x-auto",
       )}
     >
-      <div className={cn(ROSTER_MIN_WIDTH, "px-6 pt-0.5 pb-1.5")}>
+      <div className={cn(ROSTER_MIN_WIDTH, TABLE_CARD_PAD)}>
         {/* Set lineup rides this row rather than a card header of its own —
             the eyebrow row already spans the table. */}
-        <div
-          className={cn(
-            ROW,
-            "border-b border-[var(--border-hairline)] pt-3.5 pb-2.5",
-          )}
-        >
+        <div className={cn(ROW, TABLE_HEADER_PAD)}>
           {ROSTER_COLUMNS.map((column) => (
             <span
               key={column.label}
@@ -914,7 +913,7 @@ export function RosterTable({
               emailed on Monday is on the roster as far as the coach is
               concerned. They hold no line, so a lineup ignores them. */}
           {invites.length > 0 && (
-            <li className="flex items-center gap-2.5 border-t border-[var(--border-hairline)] pt-3.5 pb-1.5">
+            <li className="flex items-center gap-2.5 pt-[15px] pb-1.5">
               <span className="eyebrow-sm">Invited</span>
               {lineup && (
                 <span className="text-[11px] text-[var(--ink-400)]">

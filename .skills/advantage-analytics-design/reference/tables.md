@@ -270,9 +270,15 @@ master-detail split is retired; its detail is the peek drawer below.
    progress) · "Estimate · Review data" for low confidence (grey fact + blue
    action, never yellow, never red).
 
-9. **8a is the default row treatment** — 52px fixed rows, hairline under the
-   header only, none between rows; hover = surface-muted wash on a rounded
-   radius-element row inset 8px. Eyebrow headers over 8a rows is the
+9. **8a is the default row treatment** — 52px fixed rows, no hairline under the
+   header and none between rows; hover = surface-muted wash on a rounded
+   radius-element row inset 8px. A line at the text inset stopped 16px short
+   of that wash on each side, so the header's own space does the separating
+   (2026-11-29); header padding and card inset come from
+   `shared/table-header.ts`, and a group label inside the table (Roster's
+   Invited, Opponents' Scouted) carries no line either. _Shipped:_ Matches,
+   Roster and Opponents; Schedule, the event tables, the label console and
+   admin still draw the header line. Eyebrow headers over 8a rows is the
    sanctioned combination. _(Erratum: an earlier v3 DataTable spec called for
    hairlines between every row — 8a's site-wide lock above supersedes that for
    every dense result list.)_

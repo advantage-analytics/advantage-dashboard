@@ -5,8 +5,8 @@
  * VISIBILITY FIRST, SERVICE ROLE SECOND. The handler asks
  * {@link authorizeMatchVisibility} — sign-in, then the match through the
  * CALLER's RLS client — before anything else, and hands its refusal back
- * unchanged, so no-session and invisible-or-absent answer exactly as
- * `GET /api/matches/[matchId]/video` does. Only after that does the loader
+ * unchanged, so no-session and invisible-or-absent answer exactly as every
+ * other match-video route does. Only after that does the loader
  * run, and the loader is the only thing here that touches the service-role
  * client. The route builds that client lazily, so a refused caller never
  * constructs one. The service role answers "which file", never "may you".

@@ -9,10 +9,6 @@
  * and prints the ones `normaliseReason()` flags: not H.264, or above 1080p.
  * Those raise a media error for a viewer whose browser has no decoder for them.
  *
- * Mediabunny directly rather than `inspectMedia()`: that inspector also
- * enforces the attachment feature's zero-based-clock rule, which refuses most
- * trimmed uploads and says nothing about whether a browser can decode them.
- *
  * Requires in .env.local: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
  * AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_KEY.
  */
@@ -21,7 +17,7 @@ import { readAllPages } from "@/lib/data/admin-range-read";
 import { ALL_FORMATS, CustomSource, Input } from "mediabunny";
 
 import { normaliseReason } from "@/lib/match-video/playback-format";
-import { azureBlobReader } from "@/lib/services/match-video/probe";
+import { azureBlobReader } from "@/lib/services/match-video/blob-reader";
 import { resolveAzureStorageConfig } from "@/lib/services/splitstep/video-url";
 import { loadEnvLocal } from "./lib/env";
 

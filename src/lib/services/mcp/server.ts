@@ -1734,7 +1734,7 @@ export function createAskMcpServer(context: AskMcpContext): McpServer {
     "find_points",
     {
       title: "Find points to watch",
-      description: `A link that plays chosen points of one match in its Video tab. Two ways to choose, which combine: filters the tab applies itself (the set, the situation, who served and where, how the return and the point ended), and a point list — pass rally_min and/or rally_max to pick points by how many shots the rally had (the serve counts as one), or point_numbers from a run_query over ask.points for anything the filters do not cover. The answer has the url to give the person, and for a point list the numbers and how many there are; with filters alone the tab does the choosing, so count them with run_query if a number is needed. At most ${MAX_POINT_SET} points fit in one link. has_video says whether there is one to play: likely for an analysed match (its video is kept until the retention period ends), unknown for a SwingVision import (it has video only when one was attached in the app), and no — with no url — for a match entered by hand.`,
+      description: `A link that plays chosen points of one match in its Video tab. Two ways to choose, which combine: filters the tab applies itself (the set, the situation, who served and where, how the return and the point ended), and a point list — pass rally_min and/or rally_max to pick points by how many shots the rally had (the serve counts as one), or point_numbers from a run_query over ask.points for anything the filters do not cover. The answer has the url to give the person, and for a point list the numbers and how many there are; with filters alone the tab does the choosing, so count them with run_query if a number is needed. At most ${MAX_POINT_SET} points fit in one link. has_video says whether there is one to play: likely for an analysed match (its video is kept until the retention period ends), and no — with no url — for a SwingVision import or a match entered by hand.`,
       inputSchema: {
         match_id: UUID().describe("A match id from list_matches."),
         program_id: PROGRAM_ID,
@@ -1871,15 +1871,15 @@ export function createAskMcpServer(context: AskMcpContext): McpServer {
           });
         }
         // What the views can say about a video: an analysed match has the
-        // one it was analysed from; a SwingVision import has one only when
-        // it was attached in the app; a match entered by hand has none.
+        // one it was analysed from; a SwingVision import and a match entered
+        // by hand have none.
         const source = row.source ?? null;
         const shown = numbers ? numbers.slice(0, MAX_POINT_SET) : null;
         const link = videoLink(match_id, filters, numbers);
         const filtered = link.filters !== "";
         // A list sent with filters is not a count: the filters narrow it.
         const pointCount = shown && !filtered ? shown.length : null;
-        if (source === null) {
+        if (source !== "video") {
           return json({
             scope: scope.kind,
             program_id: team ? scope.programId : null,
@@ -1889,17 +1889,14 @@ export function createAskMcpServer(context: AskMcpContext): McpServer {
             has_video: "no",
             point_count: pointCount,
             point_numbers: shown,
-            note: "This match was entered by hand and has no video to watch.",
+            note:
+              source === null
+                ? "This match was entered by hand and has no video to watch."
+                : "This match was imported from SwingVision and has no video to watch.",
           });
         }
         const notes = [
-          ...(source === "video"
-            ? [
-                "An analysed match keeps its video only until its retention period ends; an old match may have none left to play.",
-              ]
-            : [
-                "A SwingVision match has video only when one was attached in the app; without it the link has nothing to play.",
-              ]),
+          "An analysed match keeps its video only until its retention period ends; an old match may have none left to play.",
           ...(numbers !== null && filtered
             ? [
                 "The tab also applies the filters to this list, so fewer points may play than point_numbers holds: do not report its length as a count.",
@@ -1912,12 +1909,12 @@ export function createAskMcpServer(context: AskMcpContext): McpServer {
           match_id,
           source,
           url: link.url,
-          has_video: source === "video" ? "likely" : "unknown",
+          has_video: "likely",
           point_count: pointCount,
           point_numbers: shown,
           truncated: link.truncated,
           filters_applied_by_the_tab: filtered,
-          ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
+          note: notes.join(" "),
         });
       },
     ),
