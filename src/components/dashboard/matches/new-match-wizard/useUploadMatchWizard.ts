@@ -2956,8 +2956,15 @@ export function useUploadMatchWizard({
    */
   const chooseListedSubject = useCallback(
     (subject: MatchSubject) => {
-      // The kind of subject only: never the roster player's id or name.
-      if (!admin)
+      // The kind of subject only: never the roster player's id or name. A
+      // re-pick of the answer already standing is not a change.
+      const previous = matchSubjectRef.current;
+      const unchanged =
+        previous?.kind === subject.kind &&
+        (subject.kind !== "roster" ||
+          (previous.kind === "roster" &&
+            previous.playerId === subject.playerId));
+      if (!admin && !unchanged)
         trackUploadChoiceChanged(
           { field: "for", value: subject.kind },
           selectedProvider,

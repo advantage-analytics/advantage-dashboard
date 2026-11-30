@@ -79,3 +79,26 @@ test("a workspace switch on step 1 sends its kind once, never its id or name", a
   expect(sent).not.toContain("team-b");
   expect(sent).not.toContain("Team B");
 });
+
+test("re-picking the For answer already standing sends nothing more", () => {
+  const h = uploadWizardHarness({ team: true });
+  const athlete = {
+    kind: "roster" as const,
+    playerId: "athlete",
+    name: "Player athlete",
+  };
+  h.current.whoPlayed.choose(athlete);
+  h.render();
+  h.current.whoPlayed.choose(athlete);
+  h.render();
+  h.current.whoPlayed.choose({
+    kind: "roster",
+    playerId: "first",
+    name: "Player first",
+  });
+  h.render();
+  expect(h.choiceEvents).toEqual([
+    { field: "for", value: "roster", provider: "swing-vision" },
+    { field: "for", value: "roster", provider: "swing-vision" },
+  ]);
+});
