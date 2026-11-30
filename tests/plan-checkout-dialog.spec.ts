@@ -379,7 +379,7 @@ test("Upload paywall, a failed payment: extra hours only, and Update card in the
     "Your last payment failed. Update your card to get this month's hours.",
   );
   expect(html).toMatch(
-    /<button[^>]*type="button"[^>]*>Update card ↗<\/button>/,
+    /<button[^>]*type="button"[^>]*>Update card<svg[^>]*>.*?<\/svg><\/button>/,
   );
   expect(html).toContain("Payment failed");
   expect(html).toContain("Pay $70 and send");
@@ -515,7 +515,7 @@ test.describe("Update card when the browser will not open a tab", () => {
     expect(html).toMatch(/^<p role="alert"[^>]*>.*<\/p>$/);
     expect(html).toContain("Billing couldn't open in a new tab.");
     const link = html.match(/<a [^>]*>(.*?)<\/a>/)!;
-    expect(link[1]).toBe("Open billing ↗");
+    expect(link[1]).toMatch(/^Open billing<svg/);
     expect(link[0]).toContain(`href="${URL}"`);
     expect(link[0]).toContain('target="_blank"');
     expect(link[0]).toContain('rel="noopener noreferrer"');

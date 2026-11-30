@@ -505,6 +505,11 @@ export type UpgradePreview = UpgradeQuote & {
    * say, with `taxCents`.
    */
   totalCents: number | null;
+  /**
+   * `totalCents` without its tax. Also there when only the tax is unknown;
+   * null when Stripe's preview could not be read at all.
+   */
+  beforeTaxCents: number | null;
   /** The card that is charged. Null when Stripe did not say. */
   card: { brand: string; last4: string } | null;
 };
@@ -515,10 +520,14 @@ const DETAIL = { timeout: 4000, maxNetworkRetries: 0 } as const;
 /** The same, tried once more: without it no exact total can be stated. */
 const CHARGE_DETAIL = { timeout: 4000, maxNetworkRetries: 1 } as const;
 
-/** What the card would be charged, and the tax inside it. */
+/**
+ * What the card would be charged, the tax inside it, and the charge without
+ * it. The first two are null when only the tax is not worked out.
+ */
 interface ChargeToday {
-  taxCents: number;
-  totalCents: number;
+  taxCents: number | null;
+  totalCents: number | null;
+  beforeTaxCents: number;
 }
 
 /**
@@ -533,9 +542,10 @@ interface ChargeToday {
  * A credit an earlier attempt orphaned is on that balance but the sweep takes
  * it back before anything is charged, so it is left out.
  *
- * Null when it cannot be established: Stripe did not answer, Stripe Tax could
- * not work the tax out (`automatic_tax.status`), or the preview does not add
- * up. The dialog then states a price "plus tax", never a total.
+ * Null when it cannot be established: Stripe did not answer, or the preview
+ * does not add up. When only Stripe Tax could not work the tax out
+ * (`automatic_tax.status`), the charge before tax is still known. Either way
+ * the dialog states a price "plus tax", never a total.
  */
 async function readChargeToday(
   stripe: Stripe,
@@ -566,16 +576,6 @@ async function readChargeToday(
       ),
     ]);
 
-    const taxed =
-      subscription.automatic_tax?.enabled || invoice.automatic_tax?.enabled;
-    if (taxed && invoice.automatic_tax?.status !== "complete") {
-      console.error("[billing] the change's tax is not worked out", {
-        userId,
-        status: invoice.automatic_tax?.status ?? null,
-      });
-      return null;
-    }
-
     const { total, starting_balance: balance, amount_due: due } = invoice;
     const taxCents =
       typeof invoice.total_excluding_tax === "number"
@@ -600,13 +600,19 @@ async function readChargeToday(
     const orphanedCents = unsettledCredits(transactions.data, subscription.id)
       .filter((t) => subscription.metadata?.upgrade_attempt !== t.attempt)
       .reduce((sum, t) => sum - t.credit.amount, 0);
-    return {
-      taxCents,
-      totalCents: Math.max(
-        0,
-        total + balance + orphanedCents - quote.creditCents,
-      ),
-    };
+    const dueCents = total + balance + orphanedCents - quote.creditCents;
+    const beforeTaxCents = Math.max(0, dueCents - taxCents);
+
+    const taxed =
+      subscription.automatic_tax?.enabled || invoice.automatic_tax?.enabled;
+    if (taxed && invoice.automatic_tax?.status !== "complete") {
+      console.error("[billing] the change's tax is not worked out", {
+        userId,
+        status: invoice.automatic_tax?.status ?? null,
+      });
+      return { taxCents: null, totalCents: null, beforeTaxCents };
+    }
+    return { taxCents, totalCents: Math.max(0, dueCents), beforeTaxCents };
   } catch (error) {
     console.error("[billing] could not read what the change charges", {
       userId,
@@ -680,6 +686,7 @@ export async function previewUpgrade(params: {
       startsOn: now.toISOString().slice(0, 10),
       taxCents: charge?.taxCents ?? null,
       totalCents: charge?.totalCents ?? null,
+      beforeTaxCents: charge?.beforeTaxCents ?? null,
       card,
     },
   };
@@ -859,9 +866,11 @@ export async function executeUpgrade(params: {
   expectedPayTodayCents?: number;
   /**
    * The `totalCents` the dialog showed. Left out when it could state none
-   * ("plus tax"): the charge is then held to the quote plus Stripe's tax.
+   * ("plus tax"): the charge before tax is then held to
+   * `expectedBeforeTaxCents`, or to the quote when Stripe gave neither.
    */
   expectedTotalCents?: number;
+  expectedBeforeTaxCents?: number;
   /** Left out: Player Pro on the same period. `{ period: "yearly" }`: pay yearly. */
   target?: UpgradeRequest;
   now?: Date;
@@ -889,7 +898,8 @@ export async function executeUpgrade(params: {
       "The amount has changed. Check the new total and confirm again.",
       detail,
     );
-  const { expectedPayTodayCents, expectedTotalCents } = params;
+  const { expectedPayTodayCents, expectedTotalCents, expectedBeforeTaxCents } =
+    params;
   if (
     expectedPayTodayCents !== undefined &&
     expectedPayTodayCents !== quote.payTodayCents
@@ -898,17 +908,26 @@ export async function executeUpgrade(params: {
   }
   // The quote is ours and before tax; the charge is Stripe's. Nothing is
   // written until what Stripe would charge is what the dialog showed.
-  if (expectedPayTodayCents !== undefined || expectedTotalCents !== undefined) {
+  if (
+    expectedPayTodayCents !== undefined ||
+    expectedTotalCents !== undefined ||
+    expectedBeforeTaxCents !== undefined
+  ) {
     const charge = await readChargeToday(stripe, prepared.value);
+    // Nothing to hold the charge to: refused, whatever the dialog showed.
+    if (!charge) return UNAVAILABLE("total_unverified", kind);
     if (expectedTotalCents !== undefined) {
-      if (!charge) return UNAVAILABLE("total_unverified", kind);
+      if (charge.totalCents === null) {
+        return UNAVAILABLE("total_unverified", kind);
+      }
       if (charge.totalCents !== expectedTotalCents) {
         return quoteChanged("stale_total");
       }
-    } else if (
-      charge &&
-      charge.totalCents > quote.payTodayCents + charge.taxCents
-    ) {
+    } else if (expectedBeforeTaxCents !== undefined) {
+      if (charge.beforeTaxCents !== expectedBeforeTaxCents) {
+        return quoteChanged("stale_before_tax");
+      }
+    } else if (charge.beforeTaxCents > quote.payTodayCents) {
       return quoteChanged("more_than_quote");
     }
   }

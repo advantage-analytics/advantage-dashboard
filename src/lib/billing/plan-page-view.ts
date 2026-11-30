@@ -95,7 +95,13 @@ export type PlanPageAction =
       tone: "primary" | "outline";
       mode: CheckoutMode;
     }
-  | { kind: "portal"; label: string; tone: "primary" | "outline" }
+  | {
+      kind: "portal";
+      label: string;
+      tone: "primary" | "outline";
+      /** Drawn with the arrow of a control that leaves the page. */
+      arrow?: true;
+    }
   /** Asks first (`cancelCopy()`), then ends the plan at the period's end. */
   | { kind: "cancel"; label: string; copy: CancelCopy }
   /** Takes a cancellation back. */
@@ -390,7 +396,12 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
       id: "billing",
       label: "Billing",
       description: billingLine,
-      action: { kind: "portal", label: "Manage billing ↗", tone: "outline" },
+      action: {
+        kind: "portal",
+        label: "Manage billing",
+        tone: "outline",
+        arrow: true,
+      },
     });
     // Not after a failed payment, which Stripe is still retrying: Manage
     // billing settles that. Not when it is ending already: the plan row has

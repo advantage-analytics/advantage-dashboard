@@ -583,6 +583,22 @@ test.describe("Upgrade", () => {
     expect(unknown.primary).toBe("Pay $225 plus tax and upgrade");
     expect(unknown.aside).toContain("Next bill: $300 plus tax on May 29");
     expect(unknown.action).toEqual({ kind: "upgrade", payTodayCents: 22500 });
+    // Stripe's charge before tax is what "plus tax" is said of, and checked.
+    const before = view({ kind: "upgrade" }, PLAYER, {
+      preview: priced(ready, {
+        taxCents: null,
+        totalCents: null,
+        beforeTaxCents: 25000,
+      }),
+    });
+    expect(receiptOf(before).due).toBe("$250.00 plus tax");
+    expect(before.primary).toBe("Pay $250 plus tax and upgrade");
+    expect(before.aside).toContain("Due today is $25 more for other amounts");
+    expect(before.action).toEqual({
+      kind: "upgrade",
+      payTodayCents: 22500,
+      beforeTaxCents: 25000,
+    });
     // Tax read and the total not: still no figure that looks final.
     const half = view({ kind: "upgrade" }, PLAYER, {
       preview: priced(ready, { taxCents: 2475, totalCents: null }),

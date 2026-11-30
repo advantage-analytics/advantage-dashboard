@@ -6,32 +6,20 @@ import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
 import { setProgramMemberRole } from "@/components/dashboard/settings/team-actions";
 import { actionRejected } from "@/lib/ui/action-rejected";
 import type { MemberRole } from "@/lib/data/team-settings-server";
-import { capitalize } from "@/lib/utils";
+import { roleNote, type RolePolicies } from "@/lib/workspace/role-note";
+import { PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
 
 export type AssignableRole = Exclude<MemberRole, "owner">;
 
-/** What each standing lets you do, in one line — the menu says it so the pill needn't. */
-const ROLE_NOTE: Record<AssignableRole, string> = {
-  coach: "Runs the roster and the schedule",
-  staff: "Uploads and reads; no roster changes",
-  player: "Their own matches, plus what the team shares",
-};
-
-/** Every option, built once; a row picks its slice by value. */
-const ROLE_OPTIONS: Record<AssignableRole, MenuOption<AssignableRole>> = {
-  coach: { value: "coach", label: "Coach", description: ROLE_NOTE.coach },
-  staff: { value: "staff", label: "Staff", description: ROLE_NOTE.staff },
-  player: { value: "player", label: "Player", description: ROLE_NOTE.player },
-};
-
-const NOTE = "Ownership moves by transfer, not from this menu.";
+const ROLES: readonly AssignableRole[] = ["coach", "staff", "player"];
 
 /**
  * The role, as a menu, on a member row the viewer may change.
  *
- * `MenuSelect` in its pill form, narrowed to the row: options come
- * from the caller (an owner sees three, a coach two), owner is never among
- * them, and the menu ends on where ownership moves instead. Picking commits
+ * `MenuSelect`, narrowed to the row: options come from the caller (an owner
+ * sees three, a coach two) and owner is never among them, so the menu tells
+ * whoever can move ownership where it moves instead. Each option says what the
+ * role can do under the program's saved policies (`roleNote`). Picking commits
  * at once; the row behind it re-renders from the server.
  *
  * `action` exists so the admin console can reuse this row without a second
@@ -47,6 +35,10 @@ export function RoleMenu({
   userId,
   role,
   options,
+  policies,
+  uploadEnabled,
+  note,
+  variant = "pill",
   onError,
   action = setProgramMemberRole,
 }: {
@@ -54,24 +46,42 @@ export function RoleMenu({
   userId: string;
   role: MemberRole;
   options: readonly AssignableRole[];
+  /** The program's saved policies, which decide what each role can do. */
+  policies: RolePolicies;
+  /** The member's own "Can send video" switch, for the Player line. */
+  uploadEnabled: boolean;
+  /** Where ownership moves instead, for a viewer who can move it: the control
+   *  that does it is the surface's own, so the sentence is too. */
+  note?: string;
+  /** A word in the Staff and Players rows; the admin list keeps the box. */
+  variant?: "text" | "pill";
   onError: (message: string | null) => void;
   action?: typeof setProgramMemberRole;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const menuOptions = options.map((option) => ROLE_OPTIONS[option]);
+  const menuOptions = ROLES.filter((option) => options.includes(option)).map(
+    (option): MenuOption<AssignableRole> => ({
+      value: option,
+      label: PROGRAM_ROLE_LABEL[option],
+      description: roleNote(option, policies, uploadEnabled),
+    }),
+  );
 
   return (
     <MenuSelect
-      label={`Change role, currently ${capitalize(role)}`}
+      label={`Change role, currently ${PROGRAM_ROLE_LABEL[role]}`}
       // The owner's role is never assignable, so it is never `value` here —
       // rows that hold it draw as a pill, not this menu.
       value={role as AssignableRole}
       options={menuOptions}
-      note={NOTE}
+      variant={variant}
+      align="end"
+      className={variant === "pill" ? "h-7 w-[92px] px-2.5" : undefined}
+      width={288}
+      note={note}
       disabled={isPending}
-      className="h-7 w-[92px] px-2.5"
       onChange={(next) => {
         onError(null);
         startTransition(async () => {

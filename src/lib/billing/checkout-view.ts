@@ -47,6 +47,9 @@ import {
 } from "./plans";
 import type { UpgradeQuote } from "./upgrade";
 
+export const PAYMENT_NOT_MADE =
+  "The payment couldn't be made. Try again in a moment.";
+
 /** A plan that is sold: every `PersonalPlanId` but Free. */
 export type PaidPlan = Exclude<PersonalPlanId, "free">;
 
@@ -135,6 +138,8 @@ export type UpgradePreviewView = UpgradeQuote & {
    * not say: no exact total is stated then, only the quote "plus tax".
    */
   totalCents?: number | null;
+  /** `totalCents` without its tax; null when Stripe's preview was not read. */
+  beforeTaxCents?: number | null;
   /** The card that is charged; null or left out when Stripe did not say. */
   card?: { brand: string; last4: string } | null;
 };
@@ -182,6 +187,8 @@ export type CheckoutAction =
       payTodayCents: number;
       /** The total on screen; left out when none could be stated. */
       totalCents?: number;
+      /** The figure shown "plus tax", when there is no total. */
+      beforeTaxCents?: number;
       period?: "yearly";
     }
   /** MOCK ONLY: a change at renewal. The dialog closes; nothing is called. */
@@ -532,7 +539,7 @@ function upgradeRow(
         : `${pro.hours ?? 0} fresh hours today`,
     // "plus tax" goes under the figure, which has no room beside it; the line
     // gives up the credit's reason to it (measured).
-    price: formatUsdCents(total ?? quote.payTodayCents),
+    price: formatUsdCents(total ?? plusTaxCents(quote)),
     then: exact ? then : `plus tax, ${then}`,
     selectable: true,
     selected,
@@ -559,7 +566,7 @@ function changeDue(
   const total = exactTotalCents(quote);
   return total !== null
     ? format(total)
-    : `${format(quote.payTodayCents)} plus tax`;
+    : `${format(plusTaxCents(quote))} plus tax`;
 }
 
 /** Stripe's total for the change, or null when it did not say. */
@@ -567,20 +574,30 @@ function exactTotalCents(quote: UpgradePreviewView): number | null {
   return typeof quote.totalCents === "number" ? quote.totalCents : null;
 }
 
+/** The figure stated "plus tax": Stripe's charge before it, or the quote. */
+function plusTaxCents(quote: UpgradePreviewView): number {
+  return quote.beforeTaxCents ?? quote.payTodayCents;
+}
+
 /** The amounts on screen, which the server checks before it charges. */
 function quotedAmounts(quote: UpgradePreviewView): {
   payTodayCents: number;
   totalCents?: number;
+  beforeTaxCents?: number;
 } {
   const totalCents = exactTotalCents(quote);
   return {
     payTodayCents: quote.payTodayCents,
-    ...(totalCents !== null ? { totalCents } : {}),
+    ...(totalCents !== null
+      ? { totalCents }
+      : typeof quote.beforeTaxCents === "number"
+        ? { beforeTaxCents: quote.beforeTaxCents }
+        : {}),
   };
 }
 
 /**
- * How far Stripe's total is from the receipt's own lines: a balance, a
+ * How far Stripe's charge is from the receipt's own lines: a balance, a
  * discount or pending items on the account. 0 when there are none, or when
  * Stripe did not say.
  */
@@ -588,7 +605,7 @@ function otherAmountsCents(quote: UpgradePreviewView): number {
   const total = exactTotalCents(quote);
   return total !== null
     ? total - quote.payTodayCents - (quote.taxCents ?? 0)
-    : 0;
+    : plusTaxCents(quote) - quote.payTodayCents;
 }
 
 /**
@@ -723,8 +740,6 @@ export function afterStripeConfirm(
       }
     : { kind: "paid" };
 }
-
-const PAYMENT_NOT_MADE = "The payment couldn't be made. Try again in a moment.";
 
 /** What the dialog closes on when the purchase is not on the account yet. */
 export function pendingSentence(unsure: boolean): string {

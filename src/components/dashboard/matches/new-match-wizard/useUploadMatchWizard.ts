@@ -749,6 +749,8 @@ export interface UseUploadMatchWizardReturn {
   /** Paid, but the hours have not been confirmed yet. */
   paymentPending: boolean;
   handlePaymentPending: () => void;
+  /** It turned out not to be paid: the paywall may sell again. */
+  handlePaymentReleased: () => void;
   /**
    * Step 1's refusal sentence when this month's allowance is entirely spent,
    * for the provider step to render next to Advantage Intelligence. Null for
@@ -1798,6 +1800,10 @@ export function useUploadMatchWizard({
     setPaymentPending(true);
     setQuotaReadNonce((n) => n + 1);
   }, [setPaymentPending, setQuotaReadNonce]);
+  const handlePaymentReleased = useCallback(
+    () => setPaymentPending(false),
+    [setPaymentPending],
+  );
 
   // Cached on modal open so handleCreateMatch doesn't pay an auth round-trip
   // at click time. Why: getUser() can take 100–300ms over the network and the
@@ -5111,6 +5117,7 @@ export function useUploadMatchWizard({
     syncPlan,
     paymentPending,
     handlePaymentPending,
+    handlePaymentReleased,
     providerQuotaRefusal,
     // Every strategy has one — the file picker on step 2 serves both kinds.
     acceptString: selectedProvider

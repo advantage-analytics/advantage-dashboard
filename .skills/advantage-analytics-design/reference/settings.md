@@ -69,12 +69,24 @@ One shape for every person a card lists — members, invitees, usage lines:
 - **Meta is not a biography.** Role is the pill; a position and a joining date
   beneath the name are a second, softer answer to the question the pill already
   answered. Slot the row's one useful variable there instead — a date on an
-  invitation, an action on a member.
+  invitation, an action on a member, and on a member's row the **email**
+  (11px `--ink-500`, beside the name, staff viewers only, hidden below `sm`):
+  a role is given to a login, and a display name can be one word (2026-11-29).
 - **The role is a menu on the rows the viewer may change**, in the pill's
-  column: a 28px bordered trigger (`Coach ▾`), a 212px float menu with one
-  line per option saying what it lets you do, the current one carrying the
-  blue check, and a closing note — _Ownership moves by transfer, not from
-  this menu._ Owner is never an option. What the viewer may set mirrors
+  column: `MenuSelect`'s `text` trigger (`Coach ▾`, no border, a wash on hover
+  and while open), a 288px float menu with one line per option saying what it
+  lets you do, the current one carrying the blue check and, for the owner
+  only, a closing note — _To hand over the team, use Make owner on a coach or
+  staff member._ **The option lines follow the program's saved policies**
+  (`roleNote`, `lib/workspace/role-note.ts`): never a fixed sentence, because
+  _uploads for any player_ is false the day uploads are the owner's. The
+  invite dialogs' Staff and Coach tiles read the same function. The admin
+  team list keeps the 28px bordered trigger. Owner is never an option.
+  _Supersedes (2026-11-29): "a 28px bordered trigger (`Coach ▾`), a 212px
+  float menu with one line per option saying what it lets you do, the current
+  one carrying the blue check, and a closing note — Ownership moves by
+  transfer, not from this menu."_
+  What the viewer may set mirrors
   `set_program_member_role`: an owner sees coach / staff / player on every
   row but their own; a coach sees staff / player on staff and player rows
   only. A row that is not theirs keeps the flat pill — with a lock glyph
@@ -168,13 +180,20 @@ A settings card must not grow its own copy of an action another page owns.
 Inviting a **player** belongs to the Roster: its dialog can bind an invitation
 to a player already listed — so their matches and video stay put — and a
 second, thinner control produces orphan logins beside existing rows. Staff and
-coaches are never roster rows and hold no seat, so the Members card may invite
+coaches are never roster rows and hold no seat, so the Staff card may invite
 them (`StaffInviteDialog`, 2026-09-24, design owner's call): the same
 `RosterDialog` shell and `RoleChoice` tiles, Staff and — for the owner only —
-Coach, with no player option. The card's header carries that one button; the
-way to the Roster is an inline `Roster ↗` link in the card's note ("Players
-are invited and removed on the Roster ↗"), and an invitation row's meta names
-its role (`Staff · sent Sep 19`), since its pill says only `Invited`.
+Coach, with no player option. The card's header carries that one button, and
+an invitation row's meta names its role (`Staff · Sent Sep 19`), since its pill
+says only `Invited`.
+
+**People are two cards, Staff and Players** (2026-11-29, design owner's call,
+replacing one Members card): each way in sits with the people it admits. The
+Players header carries the join link as its state (`Anyone can join ▾` /
+`Approval needed ▾`, opening the link popover) beside `Copy join link`; off,
+one `Turn on join link` button. Seats sit on Players, in fives, led by what is
+left. The Players note counts roster players with no login — they hold seats
+and have no row — and ends on the inline `Roster ↗` link.
 Removing people stays on the Roster; what a
 person **is** — their role, and ownership — is decided on their row here,
 because that is where the person is.

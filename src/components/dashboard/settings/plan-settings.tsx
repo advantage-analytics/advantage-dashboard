@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
+import { ArrowUpRight, CheckCircle2 } from "lucide-react";
 import {
   SettingsCard,
   SettingsCardRow,
@@ -15,6 +15,7 @@ import {
 } from "@/components/dashboard/matches/new-match-wizard/styles";
 import { CancelPlanDialog } from "@/components/dashboard/settings/cancel-plan-dialog";
 import { PlanCheckoutDialog } from "@/components/dashboard/billing/plan-checkout-dialog";
+import { OutArrow } from "@/components/ui/out-arrow";
 import { StatePill } from "@/components/ui/state-pill";
 import {
   purchaseNote,
@@ -178,6 +179,9 @@ export function PlanSettings({
           className={advButton(action.tone, "sm")}
         >
           {portal.state === "opening" ? "Opening…" : action.label}
+          {action.arrow && portal.state !== "opening" && (
+            <ArrowUpRight className="size-3.5" strokeWidth={1.5} aria-hidden />
+          )}
         </button>
       );
     }
@@ -221,7 +225,9 @@ export function PlanSettings({
     return (
       <button
         type="button"
-        disabled={refreshing || paymentPending}
+        // Open while a payment is pending: the dialog then sells nothing and
+        // is where it can be checked again.
+        disabled={refreshing}
         onClick={() => setDialog(action.mode)}
         className={advButton(action.tone, "sm")}
       >
@@ -264,7 +270,8 @@ export function PlanSettings({
               href={USAGE_HREF}
               className="text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
             >
-              See usage ↗
+              See usage
+              <OutArrow />
             </Link>
           }
         >
@@ -348,9 +355,11 @@ export function PlanSettings({
           setPendingAt(figures);
           startRefresh(() => router.refresh());
         }}
+        onPaymentReleased={() => setPendingAt(null)}
         preview={dialog?.kind === "yearly" ? yearlyPreview : preview}
         onDone={(result) => {
           setDialog(null);
+          setPendingAt(null);
           setDone(result);
           startRefresh(() => router.refresh());
         }}

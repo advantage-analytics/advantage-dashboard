@@ -7,7 +7,8 @@
  * daysLeft, hoursLeftSeconds, newPeriodPriceCents, nextBillingDay, … }` — the
  * numbers the checkout dialog shows and `/api/billing/upgrade` then charges,
  * from the same function (`quoteUpgrade()`), before tax. `taxCents` and
- * `totalCents` are Stripe's own, null when it could not say.
+ * `totalCents` are Stripe's own, null when it could not say;
+ * `beforeTaxCents` is the charge without the tax.
  */
 
 import { stripe } from "@/lib/stripe/client";

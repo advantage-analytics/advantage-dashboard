@@ -35,8 +35,6 @@
  *     them.
  *   - No row is `pending` or `uploading`, so `reap_stalled_uploads()` never
  *     touches them (it deliberately leaves `uploaded` alone).
- *   - The daily `/api/cron/cleanup-match-videos` sweep works only on
- *     `match_video_attachments`; nothing here creates one.
  *   - Failure email is sent on the webhook/reconcile transition, never by a
  *     database trigger, so inserting a failed row mails nobody.
  * The storage keys point at blobs that do not exist. `resubmitJob()` HEADs the

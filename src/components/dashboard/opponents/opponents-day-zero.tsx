@@ -166,7 +166,7 @@ export function OpponentsDayZero({
             <OpponentsToolbarStatic />
 
             {/* The populated table's own card, holding nothing: the same
-                inset, a hairline under the header only, none between rows. */}
+                inset, no hairline under the header or between rows. */}
             <div
               className="surface-card overflow-x-auto"
               style={{ padding: OPPONENTS_CARD_PADDING }}

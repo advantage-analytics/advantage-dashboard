@@ -526,6 +526,113 @@ test.describe("a plan checkout", () => {
   });
 });
 
+test.describe("a checkout that takes another's place", () => {
+  const OLD = "cs_test_replaced0000";
+  const old = (over: Partial<Stripe.Checkout.Session> = {}) =>
+    ({
+      id: OLD,
+      status: "open",
+      payment_status: "unpaid",
+      metadata: { kind: "hours", hours: "1", user_id: "u1" },
+      client_reference_id: "u1",
+      ...over,
+    }) as Stripe.Checkout.Session;
+  const HOURS = { kind: "hours", hours: 1, replaces: OLD };
+
+  test("open: closed first, then the new one is made", async () => {
+    for (const body of [HOURS, { ...MONTHLY, replaces: OLD }]) {
+      const { result, api } = await checkout(body, {
+        stripe: { sessions: [old()] },
+      });
+      expect(result.ok).toBe(true);
+      expect(api.sessions.get(OLD)?.status).toBe("expired");
+      const names = api.names();
+      expect(names.indexOf("checkout.sessions.expire")).toBeLessThan(
+        names.indexOf("checkout.sessions.create"),
+      );
+    }
+  });
+
+  test("already expired, another account's, or one Stripe does not have: nothing to close", async () => {
+    for (const sessions of [
+      [old({ status: "expired" })],
+      [old({ metadata: { user_id: "u2" }, client_reference_id: "u2" })],
+      [],
+    ]) {
+      const { result, api } = await checkout(HOURS, { stripe: { sessions } });
+      expect(result.ok).toBe(true);
+      expect(api.names()).not.toContain("checkout.sessions.expire");
+    }
+  });
+
+  test("paid, or being paid: refused, and nothing is sold", async () => {
+    for (const payment_status of ["paid", "unpaid"] as const) {
+      const { refusal, session } = await checkout(HOURS, {
+        stripe: { sessions: [old({ status: "complete", payment_status })] },
+      });
+      expect(refusal).toEqual([
+        "payment_found",
+        409,
+        "replaced_session_complete",
+      ]);
+      expect(session).toBeUndefined();
+    }
+  });
+
+  async function racing(after: Partial<Stripe.Checkout.Session> | null) {
+    const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
+    const api = fakeStripe({ sessions: [old()] });
+    api.fail["checkout.sessions.expire"] = () => {
+      if (after) api.sessions.set(OLD, old(after));
+      return new Error("not expirable");
+    };
+    const result = await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: HOURS,
+      now: JANUARY,
+    });
+    return { api, code: result.ok ? "sold" : result.error.code };
+  }
+
+  test("it completes as it is being closed: the payment is found", async () => {
+    const { api, code } = await racing({
+      status: "complete",
+      payment_status: "paid",
+    });
+    expect(code).toBe("payment_found");
+    expect(api.names()).not.toContain("checkout.sessions.create");
+  });
+
+  test("it cannot be closed, or Stripe cannot say: nothing is sold", async () => {
+    const stuck = await racing(null);
+    expect(stuck.code).toBe("checkout_unavailable");
+    expect(stuck.api.names()).not.toContain("checkout.sessions.create");
+
+    const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
+    const api = fakeStripe({ sessions: [old()] });
+    api.fail["checkout.sessions.retrieve"] = () => new Error("down");
+    const result = await startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: USER,
+      body: HOURS,
+      now: JANUARY,
+    });
+    expect(result.ok ? null : result.error.detail).toBe("replace_failed");
+    expect(api.names()).not.toContain("checkout.sessions.create");
+  });
+
+  test("not a session id is refused", async () => {
+    for (const replaces of ["nope", 42, null]) {
+      const { refusal, session } = await checkout({ ...HOURS, replaces });
+      expect(refusal).toEqual(["invalid_request", 400, "bad_replaces"]);
+      expect(session).toBeUndefined();
+    }
+  });
+});
+
 test("the portal on a customer Stripe does not have: nothing to manage, nothing made", async () => {
   const open = async (fail?: Error) => {
     const db = fakeAdmin({ users: [returning()] });

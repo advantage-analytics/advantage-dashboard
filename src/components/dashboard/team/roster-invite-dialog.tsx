@@ -16,6 +16,7 @@ import {
 } from "@/components/dashboard/settings/settings-card";
 import { AdvSwitch } from "@/components/ui/adv-switch";
 import { advButton } from "@/lib/ui/adv-button";
+import { roleNote } from "@/lib/workspace/role-note";
 import { RolePill } from "@/components/ui/role-pill";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import {
@@ -757,14 +758,14 @@ export function RosterInviteDialog({
                 checked={role === "staff"}
                 onSelect={() => setRole("staff")}
                 title="Staff"
-                detail="Works the roster and uploads for any player"
+                detail={roleNote("staff", active)}
               />
               {isOwner && (
                 <RoleCard
                   checked={role === "coach"}
                   onSelect={() => setRole("coach")}
                   title="Coach"
-                  detail="Staff access, plus the schedule and roles"
+                  detail={roleNote("coach", active)}
                 />
               )}
             </RoleChoice>

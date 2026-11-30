@@ -26,7 +26,7 @@
 
 import { after, NextResponse } from "next/server";
 
-import { authorizeCronRequest } from "@/lib/services/match-video/cleanup-schedule";
+import { authorizeCronRequest } from "@/lib/services/cron-auth";
 import {
   reconcileVendorJobs,
   recoverUndeliveredResults,

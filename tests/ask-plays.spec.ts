@@ -311,13 +311,16 @@ test.describe("the answer", () => {
       share: { value: 16.7, text: "16.7%" },
     });
     // Eli's backhand down the line opens the film on the points it was
-    // hit in; the middle is a direction the filter does not offer.
+    // hit in, and so does the one through the middle.
     expect(parseMatchFilters(result.visual.branches[1].watch)).toMatchObject({
       customPlayer: "opponent",
       customStroke: ["Backhand"],
       customDirection: ["Down the Line"],
     });
-    expect(result.visual.branches[3].watch).toBeUndefined();
+    expect(parseMatchFilters(result.visual.branches[3].watch)).toMatchObject({
+      customStroke: ["Backhand"],
+      customDirection: ["Middle"],
+    });
 
     expect(result.text).toContain(
       "Of the 90 points Eli Stephenson lost, the most common finish was their own miss: the forehand down the line (13) and the backhand down the line (8).",
@@ -612,16 +615,16 @@ test.describe("winning plays", () => {
     expect(
       buildWinningPlaysAnswer([total, play("Forehand", 12)], voice, 6),
     ).not.toContain("opens the film");
-    // A middle is no direction the Video filter offers.
-    const middle = { ...play("Forehand", 12), direction: "Middle" };
-    expect(buildWinningPlaysAnswer([total, middle], voice, 1)).not.toContain(
+    // A direction the Video filter does not offer.
+    const other = { ...play("Forehand", 12), direction: "Unknown" };
+    expect(buildWinningPlaysAnswer([total, other], voice, 1)).not.toContain(
       "opens the film",
     );
   });
 
   test("beside a branch with no link, the film is promised for the linked plays only", async () => {
-    const middle = { ...play("Backhand", 9), direction: "Middle" };
-    const rows = [total, play("Forehand", 12), middle];
+    const other = { ...play("Backhand", 9), direction: "Unknown" };
+    const rows = [total, play("Forehand", 12), other];
     const text =
       buildWinningPlaysAnswer(rows, losingPlaysVoice("mine", "Sam"), 1) ?? "";
     expect(text).toContain("Each linked play below opens the film");

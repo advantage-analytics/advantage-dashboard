@@ -3499,10 +3499,10 @@ test.describe("renderAskAnswer — the play tree", () => {
       share: { value: 48.3, text: "48.3%" },
     });
     // The filter for exactly this branch's points, from the row its count
-    // was cited from; the middle is a direction the filter cannot say.
+    // was cited from, the middle included.
     expect(visual.branches[0].watch).toMatch(/^[a-z0-9._]+$/);
     expect(visual.branches[0].watch).toContain("vz.t");
-    expect(visual.branches[1].watch).toBeUndefined();
+    expect(visual.branches[1].watch).toContain("cd.m");
     expect(visual.branches[2].watch).toContain("ct.a");
     expect(readAskVisual(JSON.parse(JSON.stringify(visual)))).toEqual(visual);
     expect(result.droppedVisuals).toEqual([]);

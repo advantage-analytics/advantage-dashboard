@@ -127,8 +127,8 @@ export function sampleMatchData(): SampleMatchDetail {
 
 /**
  * The Film view's input for the sample, built here rather than through
- * `getMatchVideo()` — which reads `matches` and `match_video_attachments`,
- * neither of which has a row for a placeholder id.
+ * `getMatchVideo()` — which reads `matches` and `processing_jobs`, neither
+ * of which has a row for a placeholder id.
  *
  * Its playable URL is the `credential` the sample page mints while it
  * renders (`mintSampleVideoCredential`), the way a real report's page hands
@@ -154,12 +154,6 @@ export function sampleMatchVideo(
       id: SAMPLE_VIDEO_ATTACHMENT.id,
       version: SAMPLE_VIDEO_ATTACHMENT.version,
       durationSeconds: SAMPLE_VIDEO_ATTACHMENT.durationSeconds,
-      contentType: SAMPLE_VIDEO_ATTACHMENT.contentType,
-      filename: SAMPLE_VIDEO_ATTACHMENT.filename,
-      // No retention clock: the clip is nobody's upload and is never swept.
-      expiresAt: null,
-      monthsUnwatched: null,
-      expiryWarning: false,
     },
   };
 }

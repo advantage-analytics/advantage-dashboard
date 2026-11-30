@@ -109,7 +109,7 @@ const CASES: { name: string; run: (page: Page) => Promise<Locator> }[] = [
       await page
         .getByRole("button", { name: "Change role, currently Coach" })
         .click();
-      await page.getByRole("menuitemradio", { name: "Player" }).click();
+      await page.getByRole("menuitemradio", { name: /^Player/ }).click();
       return page.locator("body");
     },
   },

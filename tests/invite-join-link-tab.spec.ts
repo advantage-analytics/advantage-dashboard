@@ -94,14 +94,14 @@ test("roles stack in this dialog only", () => {
   expect(STAFF).toContain("<RoleChoice columns={2}>");
 });
 
-test("the seat note groups its squares in fives; narrow columns do not", () => {
+test("the seat note and the Players card group squares in fives; the popover does not", () => {
   expect(SHELL).toContain(
     "<SeatBoxes seats={seats} adding={adding} grouped />",
   );
   expect(SHELL).toContain("grouped = false");
-  // The popover's rung and the Members card keep the undivided squares.
+  // The popover's rung keeps the undivided squares.
   expect(PANEL).toContain("<SeatBoxes seats={seats} />");
-  expect(MEMBERS).toContain("<SeatBoxes seats={seats} />");
+  expect(MEMBERS).toMatch(/<SeatBoxes seats=\{seats\}[^>]* grouped \/>/);
 });
 
 test("the popover layout is still the default, for Settings › Teams", () => {

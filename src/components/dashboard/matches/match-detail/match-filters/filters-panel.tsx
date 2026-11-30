@@ -21,6 +21,7 @@ import {
   panelActions,
   panelSections,
   pointGridCell,
+  sectionNote,
   sectionSummary,
   showPointsLabel,
   type CountNoun,
@@ -208,6 +209,7 @@ export function FiltersPanel({
                 setOpen((prev) => (prev === section.id ? null : section.id))
               }
               summary={sectionSummary(draft, section.id, names, bandLabels)}
+              note={sectionNote(draft, section.id, names)}
               draft={draft}
               onToggleOption={actions.toggle}
               pad={pad}
@@ -263,6 +265,7 @@ function FilterSection({
   draft,
   onToggleOption,
   pad,
+  note,
 }: {
   section: PanelSection;
   open: boolean;
@@ -273,6 +276,8 @@ function FilterSection({
   onToggleOption: (group: PanelGroup["group"], value: unknown) => void;
   /** The rows' side inset — the drawer's 20px, or the host's own. */
   pad: string;
+  /** The line above the groups (`sectionNote`). */
+  note: string | null;
 }) {
   const bodyId = useId();
   return (
@@ -318,16 +323,7 @@ function FilterSection({
         hidden={!open}
         className={cn("flex flex-col gap-4 pb-4", pad)}
       >
-        {section.id === "custom" && (
-          <p className="text-micro">
-            One shot in the rally has to match every choice here.
-          </p>
-        )}
-        {section.id === "then" && (
-          <p className="text-micro">
-            A later shot in the same point, matching every choice here.
-          </p>
-        )}
+        {note && <p className="text-micro">{note}</p>}
         {section.groups.map((g) => (
           <FilterGroup
             key={`${section.id}-${g.group.key}`}
