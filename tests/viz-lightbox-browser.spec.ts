@@ -1879,6 +1879,58 @@ test("a view change edits an open saved view as a filter does, and Clear keeps t
   await expect(page).toHaveURL(/[?&]view=sv2/);
 });
 
+test("a press on the strip's action while it unfolds is never lost, even once the action was scrolled into view", async ({
+  page,
+}) => {
+  await page.goto(
+    `${origin}/?tab=shots&fixture=returns&cut=returnPlacement&view=sv2`,
+  );
+  const dialog = page.getByRole("dialog", { name: "Saved returns" });
+  await expect(
+    dialog.getByRole("group", { name: "Filter by outcome" }),
+  ).toBeVisible();
+  // Pick an outcome, scroll the still-folded action into view (Playwright's
+  // own click retry, or Tab focus), and find it the first frame it is under
+  // the pointer.
+  const at = await page.evaluate(
+    () =>
+      new Promise<{ x: number; y: number }>((done) => {
+        document
+          .querySelector<HTMLElement>(
+            '[aria-label="Filter by outcome"] button',
+          )!
+          .click();
+        let asked = false;
+        const look = () => {
+          const button = document.querySelector(
+            "[data-viz-filter-strip] button",
+          );
+          if (button && !asked) {
+            asked = true;
+            button.scrollIntoView({ block: "end" });
+          }
+          const box = button?.getBoundingClientRect();
+          const x = box ? box.x + box.width / 2 : 0;
+          const y = box ? box.y + box.height / 2 : 0;
+          if (box && document.elementFromPoint(x, y) === button) done({ x, y });
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  // Held until the strip is fully open.
+  const strip = dialog.locator("[data-viz-filter-strip]");
+  await dialog
+    .locator("[data-filter-strip-reveal]")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect(strip).toHaveCount(1);
+  await page.mouse.up();
+  await expect(strip).toHaveCount(0);
+  await expect(page).toHaveURL(/[?&]view=sv2/);
+});
+
 test("choosing No bands from the Contact bands menu takes the shading off the court, and back", async ({
   page,
 }) => {
