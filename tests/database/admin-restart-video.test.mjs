@@ -9,7 +9,7 @@ const migrations = [
   "20261110013000_admin_video_allow_resubmit_chain.sql",
   "20261110063746_admin_video_resubmit_chain_console.sql",
   "20261110074526_admin_video_console_followups.sql",
-  "20261130200000_admin_restart_video_upload.sql",
+  "20261130213151_admin_restart_video_upload.sql",
 ];
 async function harness() {
   const h = await consoleHarness(migrations);
@@ -184,7 +184,7 @@ test("a new console match keeps the tournament and round when given, and null wh
     await h.db.exec(
       "alter table admin_upload_submissions add column billing text; alter table users add column email text;",
     );
-    await h.load("20261130200100_admin_video_tournament_round.sql");
+    await h.load("20261130213216_admin_video_tournament_round.sql");
     const named = async (op, extra) => {
       await h.db.exec("set role service_role");
       const { data } = await h.one(
