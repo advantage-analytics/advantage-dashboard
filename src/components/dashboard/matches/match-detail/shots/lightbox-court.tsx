@@ -194,7 +194,7 @@ const LANE_HIT_PAD = 2.4;
  */
 const END_WORD_INSET = 5.5;
 /** The words' edge, in court units: solid behind the letters, so a word set
- *  over a crowd of white contact rings still reads. */
+ *  over a crowd of marks still reads. */
 const END_WORD_HALO = 5;
 const NEAR_FRAME_BOTTOM = VIEWER_NEAR_FRAME.minY + VIEWER_NEAR_FRAME.h;
 const BOTH_FRAME_BOTTOM = VIEWER_APPROACH_FRAME.minY + VIEWER_APPROACH_FRAME.h;
@@ -232,25 +232,14 @@ const SELECTED_RING_W = 0.9;
  *  [data-viz-mark-glyph]`; change both together. */
 const ACTIVE_GLYPH_SCALE = 1.4;
 /** The siblings of a selected mark sit back at 40% — and, on a court that
- *  draws both ends of each shot, of a hovered one: every other landing. */
+ *  draws both ends of each shot, of a hovered one: every other mark. */
 const UNSELECTED_OPACITY = 0.4;
-/** The other contact marks sit back less, at 60%: a ring is mostly white
- *  middle, and at 40% it reads as gone rather than as stepped back. */
-const UNSELECTED_CONTACT_OPACITY = 0.6;
 
 /* ── The two ends of a shot ──────────────────────────────────────────────
- * A landing is a solid dot in its outcome's colour. A contact mark is the
- * same shape as a ring: stroked in that colour (red on Errors) round a white
- * middle, so the two ends of one shot are told apart at a glance and a ring
- * lying over a landing never hides it. Boards Errors-both-2-zoom and
- * Errors-contact-marks A. */
-/** A contact ring's middle. */
-const CONTACT_RING_FILL = "#fff";
-const CONTACT_RING_FILL_OPACITY = 0.88;
-/** A contact ring's stroke, in court units like `VIEWER_COURT.markStroke`: a
- *  mark's outline scales with the mark, so the two keep one proportion at
- *  every zoom and view (≈ 1.5px as Placement opens). */
-const CONTACT_RING_STROKE_W = 0.9;
+ * A landing and a contact are the same mark: solid in the outcome's colour,
+ * with the same hairline edge. The half of the court says which is which —
+ * a contact is struck in the near half, a landing is in the far one — and
+ * the pair's dashed line joins the two. */
 /** The line joining a hovered or selected shot's two ends: dashed white,
  *  1.5px however far the court is zoomed (non-scaling, dash included). */
 const PAIR_LINK_STROKE = {
@@ -1390,9 +1379,8 @@ function MarkPill({
   );
 }
 
-/** A card row's 9px glyph: the contact ring (white middle, the outcome's
- *  colour inset 2px) or the landing's solid dot. */
-function EndGlyph({ kind, fill }: { kind: "ring" | "dot"; fill: string }) {
+/** A card row's 9px glyph: the mark's own solid dot. */
+function EndGlyph({ fill }: { fill: string }) {
   return (
     <svg
       aria-hidden="true"
@@ -1401,18 +1389,7 @@ function EndGlyph({ kind, fill }: { kind: "ring" | "dot"; fill: string }) {
       viewBox="0 0 9 9"
       className="shrink-0"
     >
-      {kind === "ring" ? (
-        <circle
-          cx={4.5}
-          cy={4.5}
-          r={3.5}
-          fill="#fff"
-          stroke={fill}
-          strokeWidth={2}
-        />
-      ) : (
-        <circle cx={4.5} cy={4.5} r={4.5} fill={fill} />
-      )}
+      <circle cx={4.5} cy={4.5} r={4.5} fill={fill} />
     </svg>
   );
 }
@@ -1443,11 +1420,11 @@ function MarkCard({
   onEnter?: () => void;
 }) {
   const fill = fillFor(dot);
-  const rows: { kind: "ring" | "dot"; label: string; value: string }[] =
+  const rows: { kind: "hit" | "landed"; label: string; value: string }[] =
     readout.hitFrom !== null && readout.landed !== null
       ? [
-          { kind: "ring", label: HIT_FROM_LABEL, value: readout.hitFrom },
-          { kind: "dot", label: LANDED_LABEL, value: readout.landed },
+          { kind: "hit", label: HIT_FROM_LABEL, value: readout.hitFrom },
+          { kind: "landed", label: LANDED_LABEL, value: readout.landed },
         ]
       : [];
   return (
@@ -1495,16 +1472,16 @@ function MarkCard({
           {rows.map((row) => (
             <span
               key={row.kind}
-              data-viz-readout-row={row.kind === "ring" ? "hit" : "landed"}
+              data-viz-readout-row={row.kind}
               className="flex items-center gap-2 text-[11px] leading-[1.45]"
             >
-              <EndGlyph kind={row.kind} fill={fill} />
+              <EndGlyph fill={fill} />
               <span className="w-[60px] shrink-0 text-white/[0.64]">
                 {row.label}
               </span>
               <span
                 // T9's "Contact not recorded", folded into the Hit from row.
-                {...(row.kind === "ring" && readout.contact !== undefined
+                {...(row.kind === "hit" && readout.contact !== undefined
                   ? { "data-viz-readout-contact": "" }
                   : {})}
                 className="min-w-0 text-white"
@@ -1769,14 +1746,9 @@ const MarkLayer = memo(function MarkLayer({
             : pairsCourt && activeId !== null
               ? !isActive
               : focusIds !== null && !focusIds.has(dot.id);
-        // Each end steps back by its own amount; a pair's two ends carry
-        // theirs themselves, a single mark's is its group's.
-        const dimOf = (part: PairPart) =>
-          !dimmed
-            ? undefined
-            : part === "contact"
-              ? UNSELECTED_CONTACT_OPACITY
-              : UNSELECTED_OPACITY;
+        // A pair's two ends carry this themselves, a single mark's is its
+        // group's.
+        const dim = dimmed ? UNSELECTED_OPACITY : undefined;
         return (
           <g
             key={dot.id}
@@ -1796,7 +1768,7 @@ const MarkLayer = memo(function MarkLayer({
             // 200 marks choreographed would be noise, and the counts and
             // bands are what say the numbers changed.
             className="animate-[fadeIn_var(--duration-hover)_var(--ease-chart)] cursor-pointer transition-opacity duration-[var(--duration-hover)] outline-none"
-            opacity={pair === null ? dimOf(end) : undefined}
+            opacity={pair === null ? dim : undefined}
             onMouseEnter={() => onActivate(dot.id, false)}
             onMouseLeave={() => onDeactivate(dot.id)}
             onFocus={(e) => {
@@ -1872,7 +1844,7 @@ const MarkLayer = memo(function MarkLayer({
                     key={part}
                     data-viz-mark-part={part}
                     className="transition-opacity duration-[var(--duration-hover)]"
-                    opacity={dimOf(part)}
+                    opacity={dim}
                     onMouseEnter={() => onPointPart(dot.id, part)}
                   >
                     <MarkBody
@@ -1938,13 +1910,7 @@ const MarkLayer = memo(function MarkLayer({
                       : undefined
                   }
                 >
-                  <Mark
-                    dot={top.dot}
-                    x={p.x}
-                    y={p.y}
-                    fill={top.fill}
-                    ring={i === 0}
-                  />
+                  <Mark dot={top.dot} x={p.x} y={p.y} fill={top.fill} />
                 </g>
               </g>
             ))}
@@ -1959,8 +1925,8 @@ const MarkLayer = memo(function MarkLayer({
  * One mark's drawing inside its interactive group: the keyboard ring, the
  * selection ring, the hit area and the glyph. A mark with one end draws one;
  * a pair draws one at each of its two places, both under the same group, so
- * the pair is one tab stop, one hover and one selection. `end` picks the
- * glyph: a landing's solid mark, or a contact's ring.
+ * the pair is one tab stop, one hover and one selection. `end` names
+ * which place this is; both draw the same glyph.
  */
 function MarkBody({
   x,
@@ -2032,7 +1998,7 @@ function MarkBody({
                 globals.css `[data-viz-mark-glyph]`): the point you are on
                 answers under the pointer as well as in the readout. */}
       <g data-viz-mark-glyph="" data-viz-mark-end={end}>
-        <Mark dot={dot} x={x} y={y} fill={fill} ring={end === "contact"} />
+        <Mark dot={dot} x={x} y={y} fill={fill} />
       </g>
     </>
   );
@@ -2073,30 +2039,24 @@ function Mark({
   x,
   y,
   fill,
-  ring = false,
 }: {
   dot: VizDot;
   x: number;
   y: number;
-  /** The mark's colour: a landing's fill, a contact ring's stroke. */
   fill: string;
-  /** A contact mark: the same shape as a ring round a white middle. */
-  ring?: boolean;
 }) {
   // Drawn at its own size; the hover's slight growth is its wrapper's
   // (`data-viz-mark-glyph`), and a selected mark keeps its size inside the
   // ring.
-  const stroke = ring ? fill : "#000";
-  const strokeWidth = ring ? CONTACT_RING_STROKE_W : VIEWER_COURT.markStroke;
+  const stroke = "#000";
+  const strokeWidth = VIEWER_COURT.markStroke;
   const r = VIEWER_COURT.markRadius;
-  const paint = ring ? CONTACT_RING_FILL : fill;
-  const fillOpacity = ring ? CONTACT_RING_FILL_OPACITY : undefined;
 
   if (dot.shape === "star") {
     return (
       <polygon
         points={starPoints(x, y, r * ACE_STAR_RADIUS_RATIO)}
-        fill={paint}
+        fill={fill}
         stroke={stroke}
         strokeWidth={strokeWidth}
       />
@@ -2111,8 +2071,7 @@ function Mark({
         // "contact"/"placement" kinds pre-compensate for. Here the unrotated
         // "serve" kind IS apex-up; pinned by `tests/court-geometry.spec.ts`.
         points={trianglePointsFor("serve", x, y, r)}
-        fill={paint}
-        fillOpacity={fillOpacity}
+        fill={fill}
         stroke={stroke}
         strokeWidth={strokeWidth}
       />
@@ -2123,8 +2082,7 @@ function Mark({
       cx={x}
       cy={y}
       r={r}
-      fill={paint}
-      fillOpacity={fillOpacity}
+      fill={fill}
       stroke={stroke}
       strokeWidth={strokeWidth}
     />
