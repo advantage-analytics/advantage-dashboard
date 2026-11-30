@@ -909,6 +909,28 @@ test("Watch point lands the aligned point in the Video tab, playing, not the roo
   await expect(page.getByRole("dialog", { name: "Film room" })).toHaveCount(0);
 });
 
+test("a statistic's cut drops the point set an earlier hand-off left", async ({
+  page,
+}) => {
+  await page.goto(
+    `${origin}/?matchId=ok-cut-over-set&ttl=600000&readOnly=1&tab=film&pn=1&pnl=First+serves`,
+  );
+  await page.waitForSelector("[data-hydrated]");
+  // "Watch these N points" is applied: the strip names it.
+  const strip = page.getByText("First serves", { exact: false });
+  await expect(strip.first()).toBeVisible();
+
+  await page.evaluate(() =>
+    (window as unknown as FilmRefreshHarnessWindow).watchCutFromStatistics!(),
+  );
+
+  // Nothing of it is left, in the list or in the address bar.
+  await expect(strip).toHaveCount(0);
+  await expect(page.getByText("chosen point")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /clear all/i })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]pnl?=/);
+});
+
 test("the provider lineage still answers a media error with Reload", async ({
   page,
 }) => {

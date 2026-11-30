@@ -9,7 +9,10 @@ import {
   SKIP_DEAD_HINT_SEEN_STORAGE_KEY,
   SKIP_DEAD_STORAGE_KEY,
 } from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
-import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
+import {
+  MatchReportProvider,
+  useOptionalMatchReport,
+} from "@/components/dashboard/matches/match-detail/match-report-context";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { MatchVideo } from "@/lib/data/match-video-server";
@@ -241,6 +244,16 @@ const POINTS = new URLSearchParams(location.search).has("touching")
  */
 function FilmTabSlot({ video }: { video: MatchVideo }) {
   const [mounted, setMounted] = useState(true);
+  const report = useOptionalMatchReport();
+  useEffect(() => {
+    if (!report) return;
+    harness.watchCutFromStatistics = () => {
+      flushSync(() => setMounted(false));
+      // The whole match: what the list must show once it lands.
+      flushSync(() => report.actions.watchCut({}, "Points won"));
+      flushSync(() => setMounted(true));
+    };
+  }, [report]);
   useEffect(() => {
     harness.remountFilmTab = () => {
       flushSync(() => setMounted(false));

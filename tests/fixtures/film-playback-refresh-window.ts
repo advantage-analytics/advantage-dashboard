@@ -17,6 +17,12 @@ export interface FilmRefreshHarnessWindow {
    */
   remountFilmTab: () => void;
   /**
+   * A Statistics figure clicked: the report's own `watchCut` while the Video
+   * view is unmounted, then the view mounting on it. `?readOnly=1` only (the
+   * one mount with a report provider).
+   */
+  watchCutFromStatistics?: () => void;
+  /**
    * Hand the (still mounted) provider a fresh points array — the fixture with
    * the given points' saved flags overridden — the way `router.refresh()`
    * re-renders the match layout after a video lands or an analysis re-runs.
