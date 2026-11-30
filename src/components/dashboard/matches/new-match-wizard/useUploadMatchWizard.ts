@@ -3015,27 +3015,23 @@ export function useUploadMatchWizard({
     (providerId: string | null) => {
       resetFileGeneration();
       // Validate provider ID before setting
-      if (providerId && isProviderSupported(providerId)) {
-        setSelectedProvider(providerId as ProviderId);
-        if (!admin)
-          localStorage.setItem(STORAGE_KEYS.SELECTED_PROVIDER, providerId);
-      } else {
-        setSelectedProvider(null);
-        if (!admin) localStorage.removeItem(STORAGE_KEYS.SELECTED_PROVIDER);
+      const next =
+        providerId && isProviderSupported(providerId)
+          ? (providerId as ProviderId)
+          : null;
+      setSelectedProvider(next);
+      if (!admin) {
+        if (next) localStorage.setItem(STORAGE_KEYS.SELECTED_PROVIDER, next);
+        else localStorage.removeItem(STORAGE_KEYS.SELECTED_PROVIDER);
       }
       // Clear any previous upload errors when changing provider
       setUploadError(null);
       setUploadedFile(null);
-      if (!admin) {
-        const next =
-          providerId && isProviderSupported(providerId)
-            ? (providerId as ProviderId)
-            : null;
+      if (!admin)
         trackUploadChoiceChanged(
           { field: "source", value: next ?? "none" },
           next,
         );
-      }
     },
     [resetFileGeneration, admin],
   );
