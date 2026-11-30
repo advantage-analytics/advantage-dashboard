@@ -23,16 +23,19 @@ import {
 export const FEATURED_COLLEGE_PLAN: CollegePlanId = "program";
 
 /**
- * Cal.com's own booking page. The plan a coach was looking at travels with the
- * booking as metadata, as it does from the pricing page; nothing about the
- * person or their program does.
+ * Cal.com's own booking page. The plan and term a coach was looking at travel
+ * with the booking as metadata, as the plan does from the pricing page; nothing
+ * about the person or their program does.
  */
-export function walkthroughUrl(plan?: CollegePlanId): string {
+export function walkthroughUrl(choice?: {
+  plan: CollegePlanId;
+  term: PlanTerm;
+}): string {
   const meta = (key: string, value: string) =>
     `${encodeURIComponent(`metadata[${key}]`)}=${encodeURIComponent(value)}`;
   const query = [
     meta("placement", "dashboard-team"),
-    ...(plan ? [meta("plan", plan)] : []),
+    ...(choice ? [meta("plan", choice.plan), meta("term", choice.term)] : []),
   ];
   return `${CAL_WALKTHROUGH_URL}?${query.join("&")}`;
 }
@@ -57,8 +60,9 @@ export function buildCollegePlans(
 ): CollegePlansView {
   const plan = collegePlan(planId);
   const season = seasonAllowance(planId, term);
+  const name = `${plan.name}, ${PLAN_TERM_LABELS[term].toLowerCase()}`;
   return {
-    name: `${plan.name}, ${PLAN_TERM_LABELS[term].toLowerCase()}`,
+    name,
     price: usd(season.price),
     after: term === "spring" ? "For the spring season" : "For the full year",
     lines: [
@@ -68,11 +72,11 @@ export function buildCollegePlans(
       { label: "SwingVision imports", value: "Unlimited" },
     ],
     note: "We invoice the school. Pay by card, ACH or purchase order.",
-    rows: COLLEGE_PLANS.map(({ id, name, covers }) => {
+    rows: COLLEGE_PLANS.map(({ id, name: planName, covers }) => {
       const { price, matches } = seasonAllowance(id, term);
       return {
         id,
-        name,
+        name: planName,
         line: covers,
         price: usd(price),
         then: `about ${matches} matches`,
@@ -84,11 +88,11 @@ export function buildCollegePlans(
       "Nothing is charged here. On the call we look at your schedule, pick the size that fits and send the school a quote.",
     book: {
       label: `Book a call about ${plan.name}`,
-      href: walkthroughUrl(planId),
+      href: walkthroughUrl({ plan: planId, term }),
     },
     email: {
       label: "Email us instead",
-      href: `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`${plan.name} plan`)}`,
+      href: `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`College plan: ${name}`)}`,
     },
   };
 }

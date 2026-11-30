@@ -68,7 +68,7 @@ test("Elite for the full year", () => {
   ]);
 });
 
-test("the call carries the plan and the place, and nothing about the person", () => {
+test("the call carries the plan, the term and the place, and nothing about the person", () => {
   const view = buildCollegePlans("starter", "spring");
   expect(view.book.label).toBe("Book a call about Starter");
   const url = new URL(view.book.href);
@@ -78,11 +78,12 @@ test("the call carries the plan and the place, and nothing about the person", ()
   expect(Object.fromEntries(url.searchParams)).toEqual({
     "metadata[placement]": "dashboard-team",
     "metadata[plan]": "starter",
+    "metadata[term]": "spring",
   });
   expect([...new URL(walkthroughUrl()).searchParams.keys()]).toEqual([
     "metadata[placement]",
   ]);
   expect(view.email.href).toBe(
-    "mailto:team@advantage-analytics.com?subject=Starter%20plan",
+    "mailto:team@advantage-analytics.com?subject=College%20plan%3A%20Starter%2C%20spring",
   );
 });

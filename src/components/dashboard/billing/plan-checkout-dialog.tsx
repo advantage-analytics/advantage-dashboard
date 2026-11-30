@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowRight, Check, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { CheckoutFormPending } from "@/components/dashboard/billing/checkout-form-pending";
 import { CheckoutPanel } from "@/components/dashboard/billing/checkout-panel";
 import {
