@@ -5,6 +5,7 @@ import type { NetEntry } from "./net-game";
 import {
   bandOptionLabel,
   MATCH_FILTER_OPTIONS,
+  thenWhenApplies,
   type FilterBandLabels,
   type MatchFilterKey,
   type MatchFilters,
@@ -87,7 +88,15 @@ const RETURN_RESULT_PHRASE: Record<ReturnResult, string> = {
   error: "missed return",
   "in-play": "return in play",
 };
+const RESULT_ENDING_PHRASE: Record<ResultEnding, string> = {
+  winner: "winners",
+  error: "errors",
+  unforced: "unforced errors",
+  forced: "forced errors",
+};
 const RESULT_MISSED_PHRASE: Record<ResultMissed, string> = {
+  Long: "missed long",
+  Wide: "missed wide",
   Out: "missed out",
   Net: "missed in the net",
 };
@@ -149,8 +158,7 @@ const PHRASE: {
     `points ${value === "won" ? names.you : names.opponent} won`,
   resultPlayer: (_, value, names) => `${playerName(value, names)}’s last shot`,
   resultShot: (option) => `ends on ${article(lower(option))}`,
-  resultEnding: (_, value) =>
-    (value as ResultEnding) === "winner" ? "winners" : "errors",
+  resultEnding: (_, value) => RESULT_ENDING_PHRASE[value as ResultEnding],
   resultMissed: (option, value) =>
     RESULT_MISSED_PHRASE[value as ResultMissed] ?? lower(option),
   resultRallyLength: (option, value) =>
@@ -160,6 +168,7 @@ const PHRASE: {
   customPlayer: (_, value, names) => `a shot by ${playerName(value, names)}`,
   customSide: (option) => `from the ${lower(option)} side`,
   customStroke: (option) => article(lower(option)),
+  customSpin: (option) => `${lower(option)} shot`,
   customDirection: (option) => `${lower(option)} shot`,
   customContact: (option) => `a shot struck ${contactWords(option)}`,
   customLanded: (option) => `a shot landed ${landedWords(option)}`,
@@ -169,10 +178,12 @@ const PHRASE: {
   thenPlayer: (_, value, names) => `then a shot by ${playerName(value, names)}`,
   thenSide: (option) => `then from the ${lower(option)} side`,
   thenStroke: (option) => `then ${article(lower(option))}`,
+  thenSpin: (option) => `then ${lower(option)} shot`,
   thenDirection: (option) => `then ${lower(option)} shot`,
   thenContact: (option) => `then a shot struck ${contactWords(option)}`,
   thenLanded: (option) => `then a shot landed ${landedWords(option)}`,
   thenRallyShot: (_, value) => `then rally shot ${String(value)}`,
+  thenWhen: () => "next shot only",
 };
 
 /** One applied value's phrase — `appliedPhrases`' wording for a single
@@ -196,8 +207,10 @@ function orderOf(key: MatchFilterKey, value: unknown): number {
   return at === -1 ? Number.MAX_SAFE_INTEGER : at;
 }
 
-/** The values applied in `key`, in catalog order (sets ascending). */
+/** The values applied in `key`, in catalog order (sets ascending). A "Next
+ *  shot" with nothing to follow is not applied (`thenWhenApplies`). */
 export function appliedValues(filters: MatchFilters, key: MatchFilterKey) {
+  if (key === "thenWhen" && !thenWhenApplies(filters)) return [];
   const raw = filters[key] as unknown;
   if (Array.isArray(raw)) {
     return [...(raw as unknown[])].sort(
@@ -241,6 +254,7 @@ export const SENTENCE_KEYS: readonly MatchFilterKey[] = [
   "customPlayer",
   "customSide",
   "customStroke",
+  "customSpin",
   "customDirection",
   "customContact",
   "customLanded",
@@ -248,10 +262,12 @@ export const SENTENCE_KEYS: readonly MatchFilterKey[] = [
   "thenPlayer",
   "thenSide",
   "thenStroke",
+  "thenSpin",
   "thenDirection",
   "thenContact",
   "thenLanded",
   "thenRallyShot",
+  "thenWhen",
 ];
 
 /**

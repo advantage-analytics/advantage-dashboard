@@ -235,19 +235,14 @@ test.describe("a branch's pattern", () => {
   });
 
   test("a value outside the filter's lists is no link rather than a wrong one", () => {
-    // The middle is a direction Ask counts and the filter does not offer.
-    expect(
-      treeBranchPattern(SERVE, { ...ROW, direction: "Middle" }),
-    ).toBeNull();
-    expect(
-      treeBranchPattern(PLAYS, { ...ROW, direction: "Middle" }),
-    ).toBeNull();
+    expect(treeBranchPattern(SERVE, { ...ROW, direction: "Long" })).toBeNull();
+    expect(treeBranchPattern(PLAYS, { ...ROW, direction: "Long" })).toBeNull();
     expect(treeBranchPattern(SERVE, { ...ROW, stroke: "Serve" })).toBeNull();
     expect(treeBranchPattern(SERVE, { ...ROW, zone: "Deep" })).toBeNull();
     expect(treeBranchPattern(SERVE, { ...ROW, zone: null })).toBeNull();
     expect(treeBranchPattern(SERVE, { ...ROW, court: "Left" })).toBeNull();
     expect(treeBranchPattern(RETURN, { ...ROW, zone: "T" })).toBeNull();
-    expect(treeBranchWatch(SERVE, { ...ROW, direction: "Middle" })).toBeNull();
+    expect(treeBranchWatch(SERVE, { ...ROW, direction: "Long" })).toBeNull();
   });
 
   test("the watch is the filter as the URL carries it, and reads back whole", () => {

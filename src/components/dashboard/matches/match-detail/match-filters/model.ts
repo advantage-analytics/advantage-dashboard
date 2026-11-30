@@ -15,6 +15,7 @@ import {
   courtSidesOf,
   normalizePointScore,
   POINT_SCORE_OPTIONS,
+  tiebreakPointsOf,
   type PointScoreOption,
 } from "./score";
 import {
@@ -29,6 +30,7 @@ import {
   hitterHalf,
   inferHand,
   landedBandOf,
+  outSidesOf,
   shotDirection,
   type ContactBand,
   type CourtHalf,
@@ -71,7 +73,8 @@ export { POINT_SCORE_OPTIONS, type PointScoreOption } from "./score";
 /* ── State ──────────────────────────────────────────────────────────────── */
 
 export type PlayerSide = "you" | "opponent";
-export type ScoreType = "pressure" | "breakpoint" | "setPoint" | "matchPoint";
+export type ScoreType =
+  "pressure" | "breakpoint" | "setPoint" | "matchPoint" | "tiebreak";
 export type ServeType = "first" | "second";
 export type ServeZone = "Wide" | "Body" | "T";
 export type ReturnStroke = "Forehand" | "Backhand";
@@ -87,15 +90,27 @@ export type ResultShot =
 export type ShotStroke = "Forehand" | "Backhand" | "Volley" | "Overhead";
 /** Result › Outcome — always from YOUR side (`youIsPlayer1`). */
 export type ResultOutcome = "won" | "lost";
-/** Result › Ending — the point ended on a winner or an error. */
-export type ResultEnding = "winner" | "error";
+/**
+ * Result › Ending — the point ended on a winner or an error. Unforced and
+ * forced are the two kinds of error, on a match whose errors are judged
+ * (`MatchFilterContext.errorSplitJudged`); on any other they match nothing.
+ */
+export type ResultEnding = "winner" | "error" | "unforced" | "forced";
 /** How the serve ended up — at most one per point (`serveResultOf`). */
 export type ServeResult =
   "ace" | "service-winner" | "return-error" | "in-play" | "double-fault";
 /** How the return ended up (`returnResultOf`). */
 export type ReturnResult = "winner" | "error" | "in-play";
-/** Where the point's last shot missed (`point.shots`' last row). */
-export type ResultMissed = "Out" | "Net";
+/**
+ * Where the point's last shot missed (`point.shots`' last row). "Out" is every
+ * ball called out; Long and Wide are the ones whose landing says which
+ * (`outSidesOf`) — a ball that was both answers to both.
+ */
+export type ResultMissed = "Long" | "Wide" | "Out" | "Net";
+/** Then › When: the Then shot follows the Custom one directly. */
+export type ThenWhen = "next";
+/** Custom › Spin and Then › Spin — Return › Spin's own two. */
+export type ShotSpin = ReturnSpin;
 /** `rally-length-card.tsx`'s bands, by the same keys. */
 export type RallyLengthBand = "short" | "medium" | "long";
 
@@ -156,6 +171,7 @@ export interface MatchFilters {
   readonly customPlayer: PlayerSide | null;
   readonly customSide: readonly CourtHalf[];
   readonly customStroke: readonly ShotStroke[];
+  readonly customSpin: readonly ShotSpin[];
   readonly customDirection: readonly ShotDirection[];
   readonly customContact: readonly ContactBand[];
   readonly customLanded: readonly LandedBand[];
@@ -166,9 +182,17 @@ export interface MatchFilters {
    * set it must come LATER in the same point than the Custom shot; alone it
    * is a single-shot rule like Custom.
    */
+  /**
+   * `"next"`: the Then shot is the NEXT one after the Custom shot — the next
+   * by the Then player when one is chosen (players alternate: shot 2, then
+   * shot 4), else the rally's very next shot. `null`: any later shot. Means
+   * nothing until both steps are set (`thenWhenApplies`).
+   */
+  readonly thenWhen: ThenWhen | null;
   readonly thenPlayer: PlayerSide | null;
   readonly thenSide: readonly CourtHalf[];
   readonly thenStroke: readonly ShotStroke[];
+  readonly thenSpin: readonly ShotSpin[];
   readonly thenDirection: readonly ShotDirection[];
   readonly thenContact: readonly ContactBand[];
   readonly thenLanded: readonly LandedBand[];
@@ -190,6 +214,7 @@ const SINGLE_KEYS = [
   "resultPlayer",
   "netCameIn",
   "customPlayer",
+  "thenWhen",
   "thenPlayer",
 ] as const satisfies readonly MatchFilterKey[];
 type SingleKey = (typeof SINGLE_KEYS)[number];
@@ -226,13 +251,16 @@ export const MATCH_FILTER_KEYS: readonly MatchFilterKey[] = [
   "customPlayer",
   "customSide",
   "customStroke",
+  "customSpin",
   "customDirection",
   "customContact",
   "customLanded",
   "customRallyShot",
+  "thenWhen",
   "thenPlayer",
   "thenSide",
   "thenStroke",
+  "thenSpin",
   "thenDirection",
   "thenContact",
   "thenLanded",
@@ -266,13 +294,16 @@ export const EMPTY_MATCH_FILTERS: MatchFilters = Object.freeze({
   customPlayer: null,
   customSide: [],
   customStroke: [],
+  customSpin: [],
   customDirection: [],
   customContact: [],
   customLanded: [],
   customRallyShot: [],
+  thenWhen: null,
   thenPlayer: null,
   thenSide: [],
   thenStroke: [],
+  thenSpin: [],
   thenDirection: [],
   thenContact: [],
   thenLanded: [],
@@ -303,9 +334,14 @@ const STROKE_OPTIONS: readonly FilterOption<ShotStroke>[] = [
   { value: "Volley", label: "Volley" },
   { value: "Overhead", label: "Overhead" },
 ];
+const SPIN_OPTIONS: readonly FilterOption<ShotSpin>[] = [
+  { value: "Topspin", label: "Topspin" },
+  { value: "Slice", label: "Slice" },
+];
 const DIRECTION_OPTIONS: readonly FilterOption<ShotDirection>[] = [
   { value: "Crosscourt", label: "Crosscourt" },
   { value: "Down the Line", label: "Down the line" },
+  { value: "Middle", label: "Middle" },
   { value: "Inside Out", label: "Inside out" },
   { value: "Inside In", label: "Inside in" },
 ];
@@ -340,6 +376,7 @@ export const MATCH_FILTER_OPTIONS: {
     { value: "breakpoint", label: "Break point" },
     { value: "setPoint", label: "Set point" },
     { value: "matchPoint", label: "Match point" },
+    { value: "tiebreak", label: "Tiebreak" },
   ],
   scorePoints: POINT_SCORE_OPTIONS.map((value) => ({ value, label: value })),
   server: PLAYER_OPTIONS,
@@ -369,10 +406,7 @@ export const MATCH_FILTER_OPTIONS: {
     { value: "Forehand", label: "Forehand" },
     { value: "Backhand", label: "Backhand" },
   ],
-  returnSpin: [
-    { value: "Topspin", label: "Topspin" },
-    { value: "Slice", label: "Slice" },
-  ],
+  returnSpin: SPIN_OPTIONS,
   returnZone: [
     { value: "Down the Line", label: "Down the line" },
     { value: "Middle", label: "Middle" },
@@ -401,8 +435,12 @@ export const MATCH_FILTER_OPTIONS: {
   resultEnding: [
     { value: "winner", label: "Winner" },
     { value: "error", label: "Error" },
+    { value: "unforced", label: "Unforced error" },
+    { value: "forced", label: "Forced error" },
   ],
   resultMissed: [
+    { value: "Long", label: "Long" },
+    { value: "Wide", label: "Wide" },
     { value: "Out", label: "Out" },
     { value: "Net", label: "Net" },
   ],
@@ -421,13 +459,17 @@ export const MATCH_FILTER_OPTIONS: {
   customPlayer: PLAYER_OPTIONS,
   customSide: SIDE_OPTIONS,
   customStroke: STROKE_OPTIONS,
+  customSpin: SPIN_OPTIONS,
   customDirection: DIRECTION_OPTIONS,
   customContact: CONTACT_OPTIONS,
   customLanded: LANDED_OPTIONS,
   customRallyShot: RALLY_SHOT_OPTIONS,
+  // The panel draws "Any later shot" beside it, for no choice at all.
+  thenWhen: [{ value: "next", label: "Next shot" }],
   thenPlayer: PLAYER_OPTIONS,
   thenSide: SIDE_OPTIONS,
   thenStroke: STROKE_OPTIONS,
+  thenSpin: SPIN_OPTIONS,
   thenDirection: DIRECTION_OPTIONS,
   thenContact: CONTACT_OPTIONS,
   thenLanded: LANDED_OPTIONS,
@@ -573,6 +615,7 @@ export const MATCH_FILTER_SECTIONS: readonly {
       { key: "customPlayer", label: "Hit by" },
       { key: "customSide", label: "Side" },
       { key: "customStroke", label: "Stroke" },
+      { key: "customSpin", label: "Spin" },
       { key: "customDirection", label: "Direction" },
       { key: "customContact", label: "Contact", note: "from the baseline" },
       { key: "customLanded", label: "Landed in", note: "from the baseline" },
@@ -583,9 +626,11 @@ export const MATCH_FILTER_SECTIONS: readonly {
     id: "then",
     label: "Then",
     groups: [
+      { key: "thenWhen", label: "When" },
       { key: "thenPlayer", label: "Hit by" },
       { key: "thenSide", label: "Side" },
       { key: "thenStroke", label: "Stroke" },
+      { key: "thenSpin", label: "Spin" },
       { key: "thenDirection", label: "Direction" },
       { key: "thenContact", label: "Contact", note: "from the baseline" },
       { key: "thenLanded", label: "Landed in", note: "from the baseline" },
@@ -735,8 +780,14 @@ export function isPressurePoint(
   return score !== null && PRESSURE_SCORES.has(score);
 }
 
-function matchesScoreType(point: MatchPoint, type: ScoreType): boolean {
+function matchesScoreType(
+  point: MatchPoint,
+  type: ScoreType,
+  inTiebreak: boolean,
+): boolean {
   switch (type) {
+    case "tiebreak":
+      return inTiebreak;
     case "pressure":
       return isPressurePoint(point);
     case "breakpoint":
@@ -1018,7 +1069,7 @@ export function lastShotOf(point: MatchPoint): MatchShot | undefined {
 
 /**
  * Result › Missed: the point's LAST shot row went Out or into the Net
- * (either case), and — when a Result player is set — that player hit it.
+ * (either case) — Long or Wide where its landing says so — and — when a Result player is set — that player hit it.
  * Without shot rows there is no last shot, so nothing matches.
  */
 function matchesMissed(
@@ -1028,7 +1079,12 @@ function matchesMissed(
 ): boolean {
   const last = lastShotOf(point);
   if (!last) return false;
-  if (lower(last.result) !== missed.toLowerCase()) return false;
+  if (missed === "Long" || missed === "Wide") {
+    const sides = outSidesOf(last);
+    if (!sides || !(missed === "Long" ? sides.long : sides.wide)) return false;
+  } else if (lower(last.result) !== missed.toLowerCase()) {
+    return false;
+  }
   return pov === null || last.isPlayer1 === pov;
 }
 
@@ -1107,12 +1163,27 @@ function matchesOutcome(
     : point.wonByPlayer1 !== youIsPlayer1;
 }
 
-/** Result › Ending, by the Result player (`pov`) when one is set. */
+/** The kind an error's result type names, or null when it names none. */
+function errorKindNamed(point: MatchPoint): "unforced" | "forced" | null {
+  const result = lower(point.resultType);
+  if (result.includes("unforced error")) return "unforced";
+  return result.includes("forced error") ? "forced" : null;
+}
+
+/**
+ * Result › Ending, by the Result player (`pov`) when one is set. Unforced and
+ * forced read the result type, as the report's own figures do, and only on a
+ * match whose errors are judged: the stored kind means nothing before that.
+ */
 function matchesEnding(
   point: MatchPoint,
   ending: ResultEnding,
   pov: boolean | null,
+  ctx: MatchFilterContext,
 ): boolean {
+  if (ending === "unforced" || ending === "forced") {
+    if (!ctx.errorSplitJudged || errorKindNamed(point) !== ending) return false;
+  }
   const by = ending === "winner" ? winnerHitBy(point) : errorMadeBy(point);
   return by !== null && (pov === null || by === pov);
 }
@@ -1126,6 +1197,7 @@ export interface ShotStep {
   readonly player: PlayerSide | null;
   readonly side: readonly CourtHalf[];
   readonly stroke: readonly ShotStroke[];
+  readonly spin: readonly ShotSpin[];
   readonly direction: readonly ShotDirection[];
   readonly contact: readonly ContactBand[];
   readonly landed: readonly LandedBand[];
@@ -1137,6 +1209,7 @@ export function customStepOf(f: MatchFilters): ShotStep {
     player: f.customPlayer,
     side: f.customSide,
     stroke: f.customStroke,
+    spin: f.customSpin,
     direction: f.customDirection,
     contact: f.customContact,
     landed: f.customLanded,
@@ -1149,6 +1222,7 @@ export function thenStepOf(f: MatchFilters): ShotStep {
     player: f.thenPlayer,
     side: f.thenSide,
     stroke: f.thenStroke,
+    spin: f.thenSpin,
     direction: f.thenDirection,
     contact: f.thenContact,
     landed: f.thenLanded,
@@ -1161,6 +1235,7 @@ function stepIsSet(step: ShotStep): boolean {
     step.player !== null ||
     step.side.length > 0 ||
     step.stroke.length > 0 ||
+    step.spin.length > 0 ||
     step.direction.length > 0 ||
     step.contact.length > 0 ||
     step.landed.length > 0 ||
@@ -1232,6 +1307,12 @@ export function hasThen(f: MatchFilters): boolean {
   return stepIsSet(thenStepOf(f));
 }
 
+/** Whether Then › When narrows anything: "Next shot" needs a Custom shot to
+ *  follow and a Then shot to be. */
+export function thenWhenApplies(f: MatchFilters): boolean {
+  return f.thenWhen !== null && hasCustom(f) && hasThen(f);
+}
+
 /**
  * A rally shot's stroke for Custom/Then › Stroke — `finalShotOf`'s
  * classifier, with serves and feeds never one (a serve row's type names no
@@ -1244,6 +1325,17 @@ export function shotStrokeOf(
     return null;
   }
   return strokeOf(shot.shotType);
+}
+
+/** A rally shot's spin for Custom/Then › Spin. A serve has none: its topspin
+ *  is a kick, which Serve › Spin names. */
+export function shotSpinOf(
+  shot: Pick<MatchShot, "shotType" | "spinType">,
+): ShotSpin | null {
+  if (isServeShotType(shot.shotType) || isFeedShotType(shot.shotType)) {
+    return null;
+  }
+  return normalizeReturnSpin(shot.spinType);
 }
 
 /**
@@ -1270,6 +1362,10 @@ export function shotMatchesStep(
     const stroke = shotStrokeOf(shot);
     if (stroke === null || !step.stroke.includes(stroke)) return false;
   }
+  if (step.spin.length > 0) {
+    const spin = shotSpinOf(shot);
+    if (spin === null || !step.spin.includes(spin)) return false;
+  }
   if (step.direction.length > 0) {
     const dir = shotDirection(shot, handOf(shot.isPlayer1, ctx));
     if (dir === null || !step.direction.includes(dir)) return false;
@@ -1289,14 +1385,42 @@ export function shotMatchesStep(
  * Whether ONE shot satisfies every chosen Custom group — the per-shot test,
  * for a host that draws shots rather than points (the Visualizations rally
  * and errors cuts plot the shot itself, so it is the shot, not merely its
- * point, that must match).
+ * point, that must match). With Then › "Next shot" it is also the one the
+ * Then shot directly follows, of `point`'s.
  */
 export function shotMatchesCustom(
   shot: MatchShot,
   f: MatchFilters,
   ctx: MatchFilterContext,
+  point: Pick<MatchPoint, "shots">,
 ): boolean {
-  return shotMatchesStep(shot, customStepOf(f), ctx);
+  if (!shotMatchesStep(shot, customStepOf(f), ctx)) return false;
+  return (
+    !thenWhenApplies(f) ||
+    nextShotMatches(point.shots ?? [], shot, thenStepOf(f), ctx)
+  );
+}
+
+/**
+ * Whether the shot right after `shot` satisfies `step`: the next one by
+ * `step`'s player when it names one, else the rally's next. Read off the rows
+ * rather than as shot + 1 or + 2, so a rally with a stroke missing still finds
+ * the player's next shot.
+ */
+function nextShotMatches(
+  shots: readonly MatchShot[],
+  shot: MatchShot,
+  step: ShotStep,
+  ctx: MatchFilterContext,
+): boolean {
+  const player = step.player === null ? null : seatOf(step.player, ctx);
+  let next: MatchShot | null = null;
+  for (const s of shots) {
+    if (s.shotNumber <= shot.shotNumber) continue;
+    if (player !== null && s.isPlayer1 !== player) continue;
+    if (next === null || s.shotNumber < next.shotNumber) next = s;
+  }
+  return next !== null && shotMatchesStep(next, step, ctx);
 }
 
 /** `shotMatchesCustom` for the Then step. */
@@ -1313,7 +1437,8 @@ export function shotMatchesThen(
  * Custom. Then alone: some shot satisfies Then. Both: some shot A satisfies
  * Custom and some shot B of the same point satisfies Then with
  * `B.shotNumber > A.shotNumber` — strictly later, so one shot is never both
- * steps. Neither set: true.
+ * steps. With Then › "Next shot", B is the shot right after A
+ * (`nextShotMatches`). Neither set: true.
  */
 export function matchesShotSequence(
   point: Pick<MatchPoint, "shots">,
@@ -1328,6 +1453,9 @@ export function matchesShotSequence(
   if (!customSet && !thenSet) return true;
   if (!thenSet) return shots.some((s) => shotMatchesStep(s, custom, ctx));
   if (!customSet) return shots.some((s) => shotMatchesStep(s, then, ctx));
+  if (f.thenWhen === "next") {
+    return shots.some((s) => shotMatchesCustom(s, f, ctx, point));
+  }
   // The earliest Custom shot leaves the most room for a later Then shot.
   let first = Infinity;
   for (const s of shots) {
@@ -1350,19 +1478,21 @@ function anyOf<T>(
 
 /**
  * Whether one point passes the filters. `court` is the point's service court
- * (`courtSidesOf`, which needs the whole match in order — hence passed in).
+ * (`courtSidesOf`, which needs the whole match in order — hence passed in);
+ * so is whether it was played in a tiebreak (`tiebreakPointsOf`).
  */
 export function matchesPoint(
   point: MatchPoint,
   f: MatchFilters,
   ctx: MatchFilterContext,
   court: CourtHalf,
+  inTiebreak: boolean,
 ): boolean {
   /* Score */
   if (f.sets.length > 0 && !f.sets.includes(point.setNumber)) return false;
   if (
     f.scoreType.length > 0 &&
-    !f.scoreType.some((t) => matchesScoreType(point, t))
+    !f.scoreType.some((t) => matchesScoreType(point, t, inTiebreak))
   ) {
     return false;
   }
@@ -1473,7 +1603,7 @@ export function matchesPoint(
   }
   if (
     f.resultEnding.length > 0 &&
-    !f.resultEnding.some((e) => matchesEnding(point, e, pov))
+    !f.resultEnding.some((e) => matchesEnding(point, e, pov, ctx))
   ) {
     return false;
   }
@@ -1511,17 +1641,20 @@ export function applyMatchFilters(
 ): MatchPoint[] {
   if (activeFilterCount(filters) === 0) return points;
   const courts = courtSidesOf(points);
+  const tiebreak = tiebreakPointsOf(points);
   return points.filter((point, i) =>
-    matchesPoint(point, filters, ctx, courts[i]),
+    matchesPoint(point, filters, ctx, courts[i], tiebreak[i]),
   );
 }
 
 /* ── Counting, equality, editing ────────────────────────────────────────── */
 
-/** Selected options across every group — the Filter button's badge. */
+/** Selected options across every group — the Filter button's badge. A
+ *  "Next shot" with nothing to follow is not counted: it narrows nothing. */
 export function activeFilterCount(f: MatchFilters): number {
   let n = 0;
   for (const key of MATCH_FILTER_KEYS) {
+    if (key === "thenWhen" && !thenWhenApplies(f)) continue;
     const v = f[key];
     if (Array.isArray(v)) n += v.length;
     else if (v !== null && v !== undefined) n += 1;
@@ -1604,6 +1737,7 @@ export function optionAvailability(
   ctx: MatchFilterContext,
 ): MatchFilterAvailability {
   const courts = courtSidesOf(points);
+  const tiebreak = tiebreakPointsOf(points);
   const out = {} as Record<MatchFilterKey, Set<unknown>>;
   for (const key of MATCH_FILTER_KEYS) {
     const candidates: readonly unknown[] =
@@ -1611,9 +1745,22 @@ export function optionAvailability(
         ? [...new Set(points.map((p) => p.setNumber))].sort((a, b) => a - b)
         : MATCH_FILTER_OPTIONS[key].map((o) => o.value);
     const available = new Set<unknown>();
+    // "Next shot" narrows nothing on its own: it is offered where a point
+    // has a shot for another to follow.
+    if (key === "thenWhen") {
+      if (points.some((p) => p.shots?.some((s) => s.shotNumber > 1))) {
+        available.add("next" satisfies ThenWhen);
+      }
+      out[key] = available;
+      continue;
+    }
     for (const value of candidates) {
       const only = onlyOption(key, value as MatchFilterValue<typeof key>);
-      if (points.some((p, i) => matchesPoint(p, only, ctx, courts[i]))) {
+      if (
+        points.some((p, i) =>
+          matchesPoint(p, only, ctx, courts[i], tiebreak[i]),
+        )
+      ) {
         available.add(value);
       }
     }
@@ -1659,8 +1806,13 @@ const STROKE_CODES: CodeTable<"customStroke"> = [
 const DIRECTION_CODES: CodeTable<"customDirection"> = [
   ["Crosscourt", "cc"],
   ["Down the Line", "dl"],
+  ["Middle", "m"],
   ["Inside Out", "io"],
   ["Inside In", "ii"],
+];
+const SPIN_CODES: CodeTable<"customSpin"> = [
+  ["Topspin", "ts"],
+  ["Slice", "sl"],
 ];
 /** Contact bands. "i" is the fixed-bucket filter's own Inside token; its
  *  other two moved (`LEGACY_TOKENS`). */
@@ -1693,6 +1845,7 @@ const URL_CODEC: {
       ["breakpoint", "bp"],
       ["setPoint", "sp"],
       ["matchPoint", "mp"],
+      ["tiebreak", "tb"],
     ],
   },
   scorePoints: {
@@ -1741,13 +1894,7 @@ const URL_CODEC: {
       ["Backhand", "bh"],
     ],
   },
-  returnSpin: {
-    key: "rs",
-    codes: [
-      ["Topspin", "ts"],
-      ["Slice", "sl"],
-    ],
-  },
+  returnSpin: { key: "rs", codes: SPIN_CODES },
   returnZone: {
     key: "rz",
     codes: [
@@ -1790,11 +1937,15 @@ const URL_CODEC: {
     codes: [
       ["winner", "wn"],
       ["error", "er"],
+      ["unforced", "ue"],
+      ["forced", "fe"],
     ],
   },
   resultMissed: {
     key: "xm",
     codes: [
+      ["Long", "l"],
+      ["Wide", "w"],
       ["Out", "o"],
       ["Net", "n"],
     ],
@@ -1820,9 +1971,12 @@ const URL_CODEC: {
   customSide: { key: "cs", codes: SIDE_CODES },
   customDirection: { key: "cd", codes: DIRECTION_CODES },
   customStroke: { key: "ck", codes: STROKE_CODES },
+  customSpin: { key: "cq", codes: SPIN_CODES },
   customContact: { key: "cn", codes: CONTACT_CODES },
   customLanded: { key: "cl", codes: LANDED_CODES },
   customRallyShot: { key: "cr", codes: RALLY_SHOT_CODES },
+  thenWhen: { key: "tw", codes: [["next", "n"]] },
+  thenSpin: { key: "tq", codes: SPIN_CODES },
   thenPlayer: { key: "tp", codes: PLAYER_CODES },
   thenSide: { key: "ts", codes: SIDE_CODES },
   thenStroke: { key: "tk", codes: STROKE_CODES },

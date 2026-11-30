@@ -21,6 +21,7 @@ import {
   isOptionSelected,
   panelActions,
   panelSections,
+  sectionNote,
   sectionSummary,
   showPointsLabel,
 } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
@@ -191,16 +192,19 @@ test.describe("FiltersPanel markup", () => {
       "Hit by",
       "Side",
       "Stroke",
+      "Spin",
       "Direction",
       "Contact",
       "Landed in",
       "Hit",
     ]);
-    // Then is the same shot layout as Custom.
-    expect(groupLabels("then")).toEqual(groupLabels("custom"));
-    expect(pillLabels(sectionHtml(html, "then"))).toEqual(
-      pillLabels(sectionHtml(html, "custom")),
-    );
+    // Then is When, then the same shot layout as Custom.
+    expect(groupLabels("then")).toEqual(["When", ...groupLabels("custom")]);
+    expect(pillLabels(sectionHtml(html, "then"))).toEqual([
+      "Any later shot",
+      "Next shot",
+      ...pillLabels(sectionHtml(html, "custom")),
+    ]);
     expect(text(sectionHtml(html, "return"))).toContain("from the baseline");
     // Result names people, not sides: no "from your side" note any more.
     expect(text(sectionHtml(html, "result"))).toContain("Point won by");
@@ -217,6 +221,7 @@ test.describe("FiltersPanel markup", () => {
         "Break point",
         "Set point",
         "Match point",
+        "Tiebreak",
       ]),
     );
     expect(score).toEqual(
@@ -243,8 +248,12 @@ test.describe("FiltersPanel markup", () => {
       "Volley",
       "Overhead",
       "Winner",
-      "Error",
-      "Out",
+      "Any error",
+      "Unforced error",
+      "Forced error",
+      "Long",
+      "Wide",
+      "Any out",
       "Net",
       "Short 1–4",
       "Medium 5–8",
@@ -625,5 +634,57 @@ test.describe("FiltersPanel header, summaries and footer", () => {
     expect(draftCountLine(9, 114)).toBe("9 of 114 points");
     expect(showPointsLabel(0)).toBe("Show 0 points");
     expect(showPointsLabel(1)).toBe("Show 1 point");
+  });
+});
+
+test.describe("Then › When", () => {
+  const names = { you: "Rudy", opponent: "Federico" };
+  const then = () =>
+    panelSections(fullAvailability(), names).find((s) => s.id === "then")!;
+  const when = () => then().groups.find((g) => g.group.key === "thenWhen")!;
+
+  test("starts on Any later shot and returns to it", () => {
+    const group = when().group;
+    const start = EMPTY_MATCH_FILTERS;
+    expect(isOptionSelected(start, group, null)).toBe(true);
+    expect(isOptionSelected(start, group, "next")).toBe(false);
+    const next = draftToggle(start, group, "next");
+    expect(next.thenWhen).toBe("next");
+    expect(isOptionSelected(next, group, null)).toBe(false);
+    // Either pill gets back.
+    expect(draftToggle(next, group, null).thenWhen).toBeNull();
+    expect(draftToggle(next, group, "next").thenWhen).toBeNull();
+    expect(draftToggle(start, group, null).thenWhen).toBeNull();
+  });
+
+  test("the section's line names the shot it lands on", () => {
+    const note = (over: Partial<MatchFilters>) =>
+      sectionNote({ ...EMPTY_MATCH_FILTERS, ...over }, "then", names);
+    expect(note({})).toContain("A later shot");
+    expect(note({ thenWhen: "next" })).toContain("Custom");
+    const custom = { customStroke: ["Backhand"] as const };
+    expect(note({ ...custom, thenWhen: "next" })).toContain(
+      "The very next shot",
+    );
+    expect(
+      note({ ...custom, thenWhen: "next", thenPlayer: "opponent" }),
+    ).toContain("Federico’s next shot");
+  });
+
+  test("Out and Error keep their plain words where nothing finer is offered", () => {
+    const labels = (key: string, options: unknown[]) =>
+      panelSections(
+        { ...emptyAvailability(), [key]: new Set(options) },
+        names,
+      )[0].groups[0].options.map((o) => o.label);
+    expect(labels("resultMissed", ["Out", "Net"])).toEqual(["Out", "Net"]);
+    expect(labels("resultMissed", ["Long", "Out"])).toEqual([
+      "Long",
+      "Any out",
+    ]);
+    expect(labels("resultEnding", ["winner", "error"])).toEqual([
+      "Winner",
+      "Error",
+    ]);
   });
 });

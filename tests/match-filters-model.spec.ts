@@ -17,6 +17,7 @@ import {
   shotMatchesThen,
   shotStrokeOf,
   toggleMatchFilter,
+  thenWhenApplies,
   type MatchFilterContext,
   type MatchFilters,
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
@@ -1075,13 +1076,279 @@ test("Then alone acts as a single-shot rule, exactly like Custom", () => {
   expect(av.customStroke.has("Volley")).toBe(true);
 });
 
+/** A rally by shot number: odd is yours (you serve), even the opponent's. */
+function strokes(id: string, types: readonly string[]): MatchPoint {
+  return pt({
+    id,
+    shots: types.map((shotType, i) =>
+      shot({ shotNumber: i + 1, isPlayer1: i % 2 === 0, shotType }),
+    ),
+  });
+}
+
+test("Then › Next shot: the next one by the player it names, else the very next", () => {
+  const FH = "Forehand";
+  const BH = "Backhand";
+  const points = [
+    // Your backhand (3), then your forehand next (5).
+    strokes("next", ["First Serve", FH, BH, BH, FH]),
+    // Your backhand (3), a backhand (5), and only then the forehand (7).
+    strokes("later", ["First Serve", BH, BH, BH, BH, BH, FH]),
+    // Your backhand (3), then the opponent's forehand next (4).
+    strokes("reply", ["First Serve", BH, BH, FH, BH]),
+  ];
+  const mine = {
+    customPlayer: "you",
+    customStroke: [BH],
+    thenPlayer: "you",
+    thenStroke: [FH],
+  } satisfies Partial<MatchFilters>;
+  expect(run(points, mine)).toEqual(["next", "later"]);
+  // Shot 3 then shot 5 — but a backhand at 5 followed by a forehand at 7 is
+  // the next shot too, after the second backhand.
+  expect(run(points, { ...mine, thenWhen: "next" })).toEqual(["next", "later"]);
+  // Pinned to the first backhand, 5 is its next and 7 is not.
+  expect(
+    run(points, { ...mine, customRallyShot: [3], thenWhen: "next" }),
+  ).toEqual(["next"]);
+  // Another player's next shot is the very next one.
+  expect(
+    run(points, {
+      ...mine,
+      customRallyShot: [3],
+      thenPlayer: "opponent",
+      thenWhen: "next",
+    }),
+  ).toEqual(["reply"]);
+  // Nobody named: the very next shot, whoever struck it.
+  expect(
+    run(points, {
+      ...mine,
+      customRallyShot: [3],
+      thenPlayer: null,
+      thenWhen: "next",
+    }),
+  ).toEqual(["reply"]);
+  // The player's next ROW, not shot + 2: two of yours in a row (a stroke the
+  // tracker missed between them) still reads the second as the next.
+  const gap = pt({
+    id: "gap",
+    shots: [
+      shot({ shotNumber: 3, shotType: BH }),
+      shot({ shotNumber: 4, shotType: FH }),
+    ],
+  });
+  expect(run([gap], { ...mine, thenWhen: "next" })).toEqual(["gap"]);
+});
+
+test("Then › Next shot means nothing without both steps, and is not counted", () => {
+  const points = [strokes("a", ["First Serve", "Backhand", "Forehand"])];
+  for (const alone of [
+    f({ thenWhen: "next" }),
+    f({ thenWhen: "next", thenStroke: ["Forehand"] }),
+    f({ thenWhen: "next", customStroke: ["Backhand"] }),
+  ]) {
+    expect(thenWhenApplies(alone)).toBe(false);
+    expect(activeFilterCount(alone)).toBe(
+      activeFilterCount({ ...alone, thenWhen: null }),
+    );
+    expect(run(points, alone)).toEqual(["a"]);
+  }
+  expect(
+    activeFilterCount(
+      f({
+        thenWhen: "next",
+        customStroke: ["Backhand"],
+        thenStroke: ["Forehand"],
+      }),
+    ),
+  ).toBe(3);
+  expect([...optionAvailability(points, CTX).thenWhen]).toEqual(["next"]);
+  expect(optionAvailability([pt({ id: "bare" })], CTX).thenWhen.size).toBe(0);
+});
+
+test("Then › Next shot: a shot host draws only the Custom shot it follows", () => {
+  const point = strokes("p", [
+    "First Serve",
+    "Forehand",
+    "Backhand",
+    "Backhand",
+    "Backhand",
+    "Backhand",
+    "Forehand",
+  ]);
+  const filters = f({
+    customPlayer: "you",
+    customStroke: ["Backhand"],
+    thenPlayer: "you",
+    thenStroke: ["Forehand"],
+    thenWhen: "next",
+  });
+  expect(
+    point
+      .shots!.filter((s) => shotMatchesCustom(s, filters, CTX, point))
+      .map((s) => s.shotNumber),
+  ).toEqual([5]);
+});
+
+test("Custom and Then › Spin and Direction › Middle", () => {
+  const points = [
+    pt({
+      id: "slice",
+      shots: [
+        shot({ shotNumber: 3, shotType: "Backhand", spinType: "backspin" }),
+      ],
+    }),
+    pt({
+      id: "middle",
+      shots: [shot({ shotNumber: 4, spinType: "Topspin", zone: "Middle" })],
+    }),
+    // A kick serve's topspin is no rally shot's.
+    pt({
+      id: "serve",
+      shots: [
+        shot({ shotNumber: 1, shotType: "First Serve", spinType: "Topspin" }),
+      ],
+    }),
+  ];
+  expect(run(points, { customSpin: ["Slice"] })).toEqual(["slice"]);
+  expect(run(points, { thenSpin: ["Topspin"] })).toEqual(["middle"]);
+  expect(run(points, { customDirection: ["Middle"] })).toEqual(["middle"]);
+  expect(run(points, { thenDirection: ["Middle"] })).toEqual(["middle"]);
+});
+
+test("Score › Tiebreak: a 6-6 game, or one counted 1, 2, 3", () => {
+  const at = (
+    id: string,
+    gameNumber: number,
+    gameScore: string,
+    pointScoreRaw: string | null,
+  ) => pt({ id, setNumber: 3, gameNumber, gameScore, pointScoreRaw });
+  const points = [
+    at("game", 1, "0-0", "15-40"),
+    at("adv", 1, "0-0", "AD-40"),
+    at("unscored", 2, "1-0", null),
+    at("tb-first", 13, "6-6", "0-0"),
+    at("tb-third", 13, "6-6", "1-1"),
+    // A match tiebreak: recorded at 0-0, its first point's count a game's.
+    at("mtb-first", 14, "0-0", "0-0"),
+    at("mtb-tenth", 14, "0-0", "9-8"),
+  ];
+  expect(run(points, { scoreType: ["tiebreak"] })).toEqual([
+    "tb-first",
+    "tb-third",
+    "mtb-first",
+    "mtb-tenth",
+  ]);
+  expect(
+    optionAvailability(points.slice(0, 3), CTX).scoreType.has("tiebreak"),
+  ).toBe(false);
+});
+
+test("Result › Missed: long and wide read off the landing, at either end", () => {
+  const miss = (
+    id: string,
+    landing: {
+      contactY?: number;
+      landingX: number | null;
+      landingY: number | null;
+    },
+    over: Partial<MatchShot> = {},
+  ) =>
+    pt({
+      id,
+      shots: [
+        shot({
+          shotNumber: 3,
+          contactY: -0.5,
+          result: "Out",
+          ...landing,
+          ...over,
+        }),
+      ],
+    });
+  const points = [
+    miss("long", { landingX: 0, landingY: 24.5 }),
+    miss("wide", { landingX: -4.6, landingY: 20 }),
+    miss("both", { landingX: 4.6, landingY: 24.5 }),
+    // From the other end, long is below zero.
+    miss("far-long", { contactY: 24, landingX: 1, landingY: -0.8 }),
+    miss("unmeasured", { landingX: null, landingY: null }),
+    // On the hitter's own side, or in by its landing: out, no way to say how.
+    miss("own-side", { landingX: 5, landingY: 6 }),
+    miss("reads-in", { landingX: 0, landingY: 20 }),
+    // A fault misses its box, not the court.
+    miss(
+      "serve",
+      { landingX: 0, landingY: 24.5 },
+      { shotNumber: 1, shotType: "Second Serve" },
+    ),
+    miss("in", { landingX: 0, landingY: 24.5 }, { result: "In" }),
+  ];
+  expect(run(points, { resultMissed: ["Long"] })).toEqual([
+    "long",
+    "both",
+    "far-long",
+  ]);
+  expect(run(points, { resultMissed: ["Wide"] })).toEqual(["wide", "both"]);
+  expect(run(points, { resultMissed: ["Out"] })).toEqual(
+    points.map((p) => p.id).filter((id) => id !== "in"),
+  );
+});
+
+test("Result › Ending: unforced and forced only where errors are judged", () => {
+  const points = [
+    pt({
+      id: "unforced",
+      resultType: "Forehand Unforced Error",
+      shots: rally("Forehand", 3, "Out"),
+    }),
+    pt({
+      id: "forced",
+      resultType: "Backhand Forced Error",
+      shots: rally("Backhand", 4, "Net"),
+    }),
+    pt({ id: "winner" }),
+  ];
+  const judged = { ...CTX, errorSplitJudged: true };
+  expect(run(points, { resultEnding: ["unforced"] }, judged)).toEqual([
+    "unforced",
+  ]);
+  expect(run(points, { resultEnding: ["forced"] }, judged)).toEqual(["forced"]);
+  expect(
+    run(points, { resultEnding: ["forced"], resultPlayer: "you" }, judged),
+  ).toEqual([]);
+  expect(run(points, { resultEnding: ["unforced", "forced"] })).toEqual([]);
+  expect([...optionAvailability(points, CTX).resultEnding]).toEqual([
+    "winner",
+    "error",
+  ]);
+});
+
+test("the added options round-trip through ?f=", () => {
+  const filters = f({
+    scoreType: ["tiebreak"],
+    resultEnding: ["unforced", "forced"],
+    resultMissed: ["Long", "Wide"],
+    customSpin: ["Slice"],
+    customDirection: ["Middle"],
+    thenWhen: "next",
+    thenSpin: ["Topspin"],
+    thenDirection: ["Middle"],
+  });
+  expect(
+    filtersEqual(parseMatchFilters(serializeMatchFilters(filters)), filters),
+  ).toBe(true);
+});
+
 test("shotMatchesCustom / shotMatchesThen share one per-shot test", () => {
   const s = shot({ shotNumber: 3, shotType: "Forehand", zone: "Crosscourt" });
   const fc = f({ customStroke: ["Forehand"], customRallyShot: [3] });
   const ft = f({ thenStroke: ["Forehand"], thenRallyShot: [3] });
-  expect(shotMatchesCustom(s, fc, CTX)).toBe(true);
+  const point = pt({ id: "one", shots: [s] });
+  expect(shotMatchesCustom(s, fc, CTX, point)).toBe(true);
   expect(shotMatchesThen(s, ft, CTX)).toBe(true);
-  expect(shotMatchesCustom(s, ft, CTX)).toBe(true); // Custom empty: no constraint
+  expect(shotMatchesCustom(s, ft, CTX, point)).toBe(true); // Custom empty: no constraint
   expect(shotMatchesThen(s, f({ thenStroke: ["Backhand"] }), CTX)).toBe(false);
 });
 
@@ -1372,13 +1639,16 @@ const EVERYTHING: MatchFilters = {
   customPlayer: "opponent",
   customSide: ["deuce", "ad"],
   customStroke: ["Forehand", "Backhand", "Volley", "Overhead"],
+  customSpin: ["Topspin"],
   customDirection: ["Crosscourt", "Down the Line", "Inside Out", "Inside In"],
   customContact: ["inside"],
   customLanded: ["short"],
   customRallyShot: [1, 4, 12],
+  thenWhen: "next",
   thenPlayer: "you",
   thenSide: ["ad"],
   thenStroke: ["Backhand", "Overhead"],
+  thenSpin: ["Slice"],
   thenDirection: ["Down the Line", "Inside In"],
   thenContact: ["far"],
   thenLanded: ["deep", "mid"],
@@ -1414,6 +1684,9 @@ test("an older ?f= string parses exactly as before and re-serializes unchanged",
       f({
         ...EVERYTHING,
         customStroke: [],
+        customSpin: [],
+        thenWhen: null,
+        thenSpin: [],
         thenPlayer: null,
         thenSide: [],
         thenStroke: [],
@@ -1452,11 +1725,11 @@ test("Custom › Stroke and Then use their own short codes and round-trip", () =
   // The full every-field string carries the new groups after the old ones.
   expect(serializeMatchFilters(EVERYTHING)).toBe(
     PRE_THEN_EVERYTHING.replace("_rc.i.m.n_", "_rc.i.nr.fr_rl.d.m.s_")
-      .replace("_cd.", "_ck.fh.bh.vo.oh_cd.")
+      .replace("_cd.", "_ck.fh.bh.vo.oh_cq.ts_cd.")
       .replace("_cr.", "_cn.i_cl.s_cr.")
       // Net sits between Result and Custom (`np` Came in, `ne` How).
       .replace("_cp.", "_np.y_ne.a.sv.d_cp.") +
-      "_tp.y_ts.a_tk.bh.oh_td.dl.ii_tn.fr_tl.d.m_tr.2.7",
+      "_tw.n_tp.y_ts.a_tk.bh.oh_tq.sl_td.dl.ii_tn.fr_tl.d.m_tr.2.7",
   );
   // matchFiltersQuery carries the same value as ?f=.
   expect(matchFiltersQuery("tab=film", filters)).toBe(`tab=film&f=${text}`);

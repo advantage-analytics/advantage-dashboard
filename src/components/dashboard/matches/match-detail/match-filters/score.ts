@@ -185,6 +185,42 @@ export function normalizePointScore(
   return GRID.has(value) ? (value as PointScoreOption) : null;
 }
 
+/** A game-score count: what a tiebreak's points are never all made of. */
+const GAME_RUNGS = new Set(["0", "15", "30", "40", "AD"]);
+
+type TiebreakPoints = readonly Pick<
+  MatchPoint,
+  "pointScoreRaw" | "gameScore" | "setNumber" | "gameNumber"
+>[];
+
+// By array identity, as `courtSidesCache` is and for the same reason.
+const tiebreakCache = new WeakMap<TiebreakPoints, boolean[]>();
+
+/**
+ * Whether each point was played in a tiebreak, index-aligned with `points`.
+ * A game is one at 6–6, or — a match tiebreak, recorded at 0–0 in the last
+ * set — when any of its points was counted 1, 2, 3 rather than 15, 30, 40.
+ */
+export function tiebreakPointsOf(points: TiebreakPoints): boolean[] {
+  const cached = tiebreakCache.get(points);
+  if (cached) return cached;
+  const key = (p: TiebreakPoints[number]) => `${p.setNumber}-${p.gameNumber}`;
+  const games = new Set<string>();
+  for (const point of points) {
+    const parts = (point.pointScoreRaw ?? "")
+      .split("-")
+      .map((part) => part.trim().toUpperCase());
+    const counted =
+      parts.length === 2 &&
+      parts.every((part) => /^(\d+|AD)$/.test(part)) &&
+      parts.some((part) => !GAME_RUNGS.has(part));
+    if (counted || isTiebreakGame(point.gameScore)) games.add(key(point));
+  }
+  const out = points.map((point) => games.has(key(point)));
+  tiebreakCache.set(points, out);
+  return out;
+}
+
 function isTiebreakGame(gameScore: string | null | undefined): boolean {
   if (typeof gameScore !== "string") return false;
   return gameScore.replace(/\s+/g, "") === "6-6";

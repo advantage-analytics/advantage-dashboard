@@ -294,6 +294,9 @@ const SCORE_FLAG: Record<ScoreType, string> = {
   breakpoint: "p.is_break_point",
   setPoint: "p.is_set_point",
   matchPoint: "p.is_match_point",
+  // A set tiebreak; a match tiebreak's 0–0 is not readable from one row. No
+  // figure's preset names it, so this is only for the type's sake.
+  tiebreak: "(p.game_score = '6-6')",
 };
 
 /** A SQL string literal. The values are this file's own closed vocabularies. */

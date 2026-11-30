@@ -1,5 +1,6 @@
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 
+import { isServeShotType } from "@/lib/data/serve-return-shots";
 import {
   makeContactBucketer,
   makeDepthBucketer,
@@ -48,12 +49,12 @@ export type CourtHalf = "deuce" | "ad";
 export type Hand = "right" | "left";
 
 /**
- * The four mutually exclusive directions the Custom filter offers. The first
- * two are `shots.zone` (the one rule — `directionZone` in `court.ts`); the last
- * two are layered on top of it here, in the browser, and are never stored.
+ * The five mutually exclusive directions the Custom filter offers. The first
+ * three are `shots.zone` (the one rule — `directionZone` in `court.ts`); the
+ * last two are layered on top of it here, in the browser, and are never stored.
  */
 export type ShotDirection =
-  "Crosscourt" | "Down the Line" | "Inside Out" | "Inside In";
+  "Crosscourt" | "Down the Line" | "Middle" | "Inside Out" | "Inside In";
 
 type Positioned = Pick<MatchShot, "contactX" | "contactY">;
 
@@ -102,10 +103,11 @@ export function isOverhead(shotType: string | null | undefined): boolean {
 
 function baseDirection(
   zone: string | null | undefined,
-): "Crosscourt" | "Down the Line" | null {
+): "Crosscourt" | "Down the Line" | "Middle" | null {
   const z = (zone ?? "").trim().toLowerCase();
   if (z === "crosscourt") return "Crosscourt";
   if (z === "down the line") return "Down the Line";
+  if (z === "middle") return "Middle";
   return null;
 }
 
@@ -118,15 +120,14 @@ function baseDirection(
  * their forehand half (deuce for a right-hander): Crosscourt → Inside Out,
  * Down the Line → Inside In. Volleys count with their wing. A serve, an
  * unknown hand, an unmeasured contact, and Middle / serve / null zones are
- * never Inside-*; Middle and anything that is not a rally direction return
- * null.
+ * never Inside-*; anything that is not a rally direction returns null.
  */
 export function shotDirection(
   shot: Pick<MatchShot, "shotType" | "zone" | "contactX" | "contactY">,
   hand: Hand | null,
 ): ShotDirection | null {
   const base = baseDirection(shot.zone);
-  if (base === null) return null;
+  if (base === null || base === "Middle") return base;
   if (hand === null) return base;
   const half = hitterHalf(shot);
   const inside =
@@ -282,4 +283,33 @@ export function landedBandOf(
   if (Math.abs(landingX) > SINGLES_HALF_WIDTH_M + IN_COURT_EPS) return null;
   if (resolveDepthDividersFt(bands).length < 2) return null;
   return LANDED_BAND_KEYS[makeDepthBucketer(bands)(depthM)] ?? null;
+}
+
+/**
+ * Which way a ball called out missed: past the baseline, past a sideline, or
+ * both. Null when it was not called out, or its landing was not measured —
+ * or was, but not outside the court (in by the tracker's reading, or on the
+ * hitter's own side of the net): out, and no one can say how. The hitter's
+ * end is read as `landedBandOf` reads it.
+ *
+ * Rally shots only. A serve misses its box rather than the court, and some
+ * sources impute a fault's landing, so a serve is never long or wide here.
+ */
+export function outSidesOf(shot: {
+  contactY: number | null | undefined;
+  landingX: number | null | undefined;
+  landingY: number | null | undefined;
+  result: string | null | undefined;
+  shotType: string | null | undefined;
+}): { long: boolean; wide: boolean } | null {
+  if ((shot.result ?? "").trim().toLowerCase() !== "out") return null;
+  if (isServeShotType(shot.shotType ?? null)) return null;
+  const { contactY, landingX, landingY } = shot;
+  if (!isNum(landingX) || !isNum(landingY)) return null;
+  const farEnd = isNum(contactY) ? contactY > NET_Y_M : !(landingY > NET_Y_M);
+  const depthM = farEnd ? NET_Y_M - landingY : landingY - NET_Y_M;
+  if (depthM < 0) return null;
+  const long = depthM > NET_Y_M + IN_COURT_EPS;
+  const wide = Math.abs(landingX) > SINGLES_HALF_WIDTH_M + IN_COURT_EPS;
+  return long || wide ? { long, wide } : null;
 }
