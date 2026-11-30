@@ -967,30 +967,31 @@ function MemberRows({
   rest: string;
   viewerRole: string;
 }) {
-  return Array.from({ length: count }, (_, i) =>
-    i === 0 ? first : { you: false, role: rest },
-  ).map((member, i) => (
-    <div
-      key={i}
-      className="flex min-h-[42px] items-center gap-2.5 border-t border-[var(--border-hairline)] py-1.5"
-    >
-      <Box className="size-[22px] rounded-full" />
-      <Text className="truncate text-[12px] font-medium">
-        {i % 2 === 0 ? SAMPLE.personName : SAMPLE.shortName}
-      </Text>
-      {member.you && <Pill>You</Pill>}
-      <span className="flex-1" />
-      {/* The owner edits every other row's role, a coach the players'; those
+  return Array.from({ length: count }, (_, i) => {
+    const member = i === 0 ? first : { you: false, role: rest };
+    return (
+      <div
+        key={i}
+        className="flex min-h-[42px] items-center gap-2.5 border-t border-[var(--border-hairline)] py-1.5"
+      >
+        <Box className="size-[22px] rounded-full" />
+        <Text className="truncate text-[12px] font-medium">
+          {i % 2 === 0 ? SAMPLE.personName : SAMPLE.shortName}
+        </Text>
+        {member.you && <Pill>You</Pill>}
+        <span className="flex-1" />
+        {/* The owner edits every other row's role, a coach the players'; those
           rows carry a word. Everything else is a pill. */}
-      {!member.you &&
-      (viewerRole === "owner" ||
-        (viewerRole === "coach" && member.role === "player")) ? (
-        <Text className="text-[12px]">{capitalize(member.role)}</Text>
-      ) : (
-        <Pill>{capitalize(member.role)}</Pill>
-      )}
-    </div>
-  ));
+        {!member.you &&
+        (viewerRole === "owner" ||
+          (viewerRole === "coach" && member.role === "player")) ? (
+          <Text className="text-[12px]">{capitalize(member.role)}</Text>
+        ) : (
+          <Pill>{capitalize(member.role)}</Pill>
+        )}
+      </div>
+    );
+  });
 }
 
 /**

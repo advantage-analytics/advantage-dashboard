@@ -13,10 +13,6 @@ export type AssignableRole = Exclude<MemberRole, "owner">;
 
 const ROLES: readonly AssignableRole[] = ["coach", "staff", "player"];
 
-/** Where ownership moves instead — for the one viewer who can move it. */
-const OWNER_NOTE =
-  "To hand over the team, use Make owner on a coach or staff member.";
-
 /**
  * The role, as a menu, on a member row the viewer may change.
  *
@@ -41,7 +37,7 @@ export function RoleMenu({
   options,
   policies,
   uploadEnabled,
-  canTransfer,
+  note,
   variant = "pill",
   onError,
   action = setProgramMemberRole,
@@ -54,8 +50,9 @@ export function RoleMenu({
   policies: RolePolicies;
   /** The member's own "Can send video" switch, for the Player line. */
   uploadEnabled: boolean;
-  /** The viewer can move ownership, so the menu says where. */
-  canTransfer: boolean;
+  /** Where ownership moves instead, for a viewer who can move it: the control
+   *  that does it is the surface's own, so the sentence is too. */
+  note?: string;
   /** A word in the Staff and Players rows; the admin list keeps the box. */
   variant?: "text" | "pill";
   onError: (message: string | null) => void;
@@ -83,7 +80,7 @@ export function RoleMenu({
       align="end"
       className={variant === "pill" ? "h-7 w-[92px] px-2.5" : undefined}
       width={288}
-      note={canTransfer ? OWNER_NOTE : undefined}
+      note={note}
       disabled={isPending}
       onChange={(next) => {
         onError(null);

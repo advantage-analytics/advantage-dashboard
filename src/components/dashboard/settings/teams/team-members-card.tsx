@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { createContext, use, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -209,16 +209,20 @@ function PlayersCard(props: TeamMembersProps) {
         <CardHeading>Players</CardHeading>
         {isStaff && (
           <div className="flex max-w-full items-center gap-2">
-            <JoinLinkPopover
-              trigger={joinLinkTrigger(joinLink, viewerRole)}
-              programId={programId}
-              programName={props.programName}
-              joinLink={joinLink}
-              role={viewerRole}
-              playersCanUpload={props.playersCanUpload}
-              seats={seats}
-              rosterLink={rosterLink}
-            />
+            <JoinLinkTriggerContext
+              value={{ joinLink, locked: viewerRole === "staff" }}
+            >
+              <JoinLinkPopover
+                trigger={JoinLinkTrigger}
+                programId={programId}
+                programName={props.programName}
+                joinLink={joinLink}
+                role={viewerRole}
+                playersCanUpload={props.playersCanUpload}
+                seats={seats}
+                rosterLink={rosterLink}
+              />
+            </JoinLinkTriggerContext>
             {joinLink && <CopyJoinLink url={joinLink.url} />}
           </div>
         )}
@@ -241,9 +245,13 @@ function PlayersCard(props: TeamMembersProps) {
           <>
             {unclaimedSentence(props.unclaimedPlayers, players.length)}
             {rosterSentence({
-              full: seats.used + seats.pending >= seats.seats,
+              full:
+                seats.seats > 0 && seats.used + seats.pending >= seats.seats,
+              held: seats.pending > 0,
+              // `used` too: a coach on the roster holds a seat, listed above.
               empty:
-                players.length + invited.length + props.unclaimedPlayers === 0,
+                players.length + invited.length + seats.used === 0 &&
+                props.unclaimedPlayers === 0,
               linkOn: joinLink !== null,
               canTurnLinkOn: viewerRole !== "staff",
             })}{" "}
@@ -267,16 +275,22 @@ function unclaimedSentence(unclaimed: number, listed: number): string {
 /** The note's last sentence, which the Roster link finishes. */
 function rosterSentence({
   full,
+  held,
   empty,
   linkOn,
   canTurnLinkOn,
 }: {
   full: boolean;
+  held: boolean;
   empty: boolean;
   linkOn: boolean;
   canTurnLinkOn: boolean;
 }): string {
-  if (full && !empty) return "To free a seat, remove a player on the";
+  if (full && !empty) {
+    return held
+      ? "To free a seat, remove a player or cancel an invite on the"
+      : "To free a seat, remove a player on the";
+  }
   if (!empty) return "Add or remove players on the";
   if (linkOn) return "No players yet. Share the join link, or add them on the";
   return canTurnLinkOn
@@ -299,13 +313,16 @@ function SeatPips({ seats }: { seats: SeatUsage }) {
   const left = Math.max(0, total - seats.used - held);
   const full = left === 0;
 
+  // A failed read answers zero seats; that is not a full team.
+  if (seats.seats === 0) return <div className="pt-2.5" />;
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2.5 pb-3.5">
       <span
         role="img"
         aria-label={`${seats.used} of ${total} seats taken by players, ${held} held by open invites`}
       >
-        <SeatBoxes seats={seats} full={full && held === 0} grouped />
+        <SeatBoxes seats={seats} full={full} grouped />
       </span>
       <span
         className={cn(
@@ -382,7 +399,11 @@ function MemberRow({
             options={options}
             policies={policies}
             uploadEnabled={member.uploadEnabled}
-            canTransfer={isOwner}
+            note={
+              isOwner
+                ? "To hand over the team, use Make owner on a coach or staff member."
+                : undefined
+            }
             variant="text"
             onError={onError}
           />
@@ -470,55 +491,59 @@ function CopyJoinLink({ url }: { url: string }) {
 }
 
 /**
+ * What `JoinLinkTrigger` draws. On context because `JoinLinkPopover` takes a
+ * component, not an element (see its `trigger` note), and the component has to
+ * stay the same one: a trigger swapped per state would remount its button
+ * under the open popover the moment the link is turned on.
+ */
+const JoinLinkTriggerContext = createContext<{
+  joinLink: TeamJoinLink | null;
+  /** Staff: may read that the link is off, not turn it on. */
+  locked: boolean;
+}>({ joinLink: null, locked: true });
+
+/**
  * The popover's trigger: who the live link admits, so an open link is visible
  * without opening anything. Off, it is the button that turns it on — except
  * for staff, who may not, and only read that it is off.
  *
- * A component per state because `JoinLinkPopover` takes a component, not an
- * element (see its `trigger` note).
+ * Radix hands it `onClick`, the popover ARIA and a `ref` (a plain prop in
+ * React 19), and all of them land on the one `<button>`.
  */
-function joinLinkTrigger(joinLink: TeamJoinLink | null, role: MemberRole) {
-  if (joinLink) return joinLink.mode === "approve" ? ApproveLink : OpenLink;
-  return role === "staff" ? LockedOffLink : OffLink;
-}
+function JoinLinkTrigger(props: JoinLinkTriggerProps) {
+  const { joinLink, locked } = use(JoinLinkTriggerContext);
+  const isButton = joinLink === null && !locked;
 
-/**
- * Radix hands the trigger `onClick`, the popover ARIA and a `ref` (a plain
- * prop in React 19), and all of them land on the one `<button>`.
- */
-function LinkStateTrigger({
-  children,
-  ...props
-}: JoinLinkTriggerProps & { children: ReactNode }) {
   return (
-    <button
-      type="button"
+    <SettingsButton
+      variant="outline"
+      size="sm"
       {...props}
-      className="-ml-2 inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-2 text-[12px] text-[var(--ink-600)] transition-colors duration-200 last:-mr-2 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:outline-none data-[state=open]:bg-[var(--surface-subtle)]"
+      className={
+        isButton
+          ? undefined
+          : "-ml-2 gap-1 border-transparent bg-transparent px-2 font-normal text-[var(--ink-600)] last:-mr-2 hover:text-[var(--ink-900)] data-[state=open]:bg-[var(--surface-subtle)]"
+      }
     >
-      {children}
-      <ChevronDown className="size-3" strokeWidth={1.5} aria-hidden="true" />
-    </button>
-  );
-}
-
-function OpenLink(props: JoinLinkTriggerProps) {
-  return <LinkStateTrigger {...props}>Anyone can join</LinkStateTrigger>;
-}
-
-function ApproveLink(props: JoinLinkTriggerProps) {
-  return <LinkStateTrigger {...props}>Approval needed</LinkStateTrigger>;
-}
-
-function LockedOffLink(props: JoinLinkTriggerProps) {
-  return <LinkStateTrigger {...props}>Join link off</LinkStateTrigger>;
-}
-
-function OffLink(props: JoinLinkTriggerProps) {
-  return (
-    <SettingsButton variant="outline" size="sm" {...props}>
-      <LinkIcon className="size-3" strokeWidth={1.75} aria-hidden="true" />
-      Turn on join link
+      {isButton ? (
+        <>
+          <LinkIcon className="size-3" strokeWidth={1.75} aria-hidden="true" />
+          Turn on join link
+        </>
+      ) : (
+        <>
+          {joinLink === null
+            ? "Join link off"
+            : joinLink.mode === "approve"
+              ? "Approval needed"
+              : "Anyone can join"}
+          <ChevronDown
+            className="size-3"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        </>
+      )}
     </SettingsButton>
   );
 }

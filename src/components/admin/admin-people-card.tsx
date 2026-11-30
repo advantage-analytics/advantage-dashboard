@@ -495,7 +495,7 @@ export function AdminPeopleList({
                           options={options}
                           policies={policies}
                           uploadEnabled={member.uploadEnabled}
-                          canTransfer
+                          note="To hand over the team, use Transfer ownership on a coach or staff member."
                           onError={setError}
                           action={adminSetProgramMemberRole}
                         />
