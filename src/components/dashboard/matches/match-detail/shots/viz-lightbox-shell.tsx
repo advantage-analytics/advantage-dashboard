@@ -299,13 +299,14 @@ const LIGHTBOX_CLOSE_MS = 150;
 // when the glide frames both: the selected ring and a little air past it.
 const PAIR_GLIDE_MARGIN_PX = 56;
 
-/** The legend's picks, worded for the strip. */
-/** A stroke pick in the strip. Errors' circle is not only forehands. */
-function strokeWord(cut: Cut, pick: StrokePick): string {
-  if (pick === "backhand") return "Backhand";
-  return cut === "errors" ? "Forehand, serve or other" : "Forehand";
-}
+/** A stroke pick in the strip, in the legend's own words. */
+const STROKE_WORD: Record<StrokePick, string> = {
+  forehand: "Forehand",
+  backhand: "Backhand",
+  other: "Forehand, serve or other",
+};
 
+/** The legend's picks, worded for the strip. */
 const LEGEND_WORD: Record<LegendPick, string> = {
   won: "Won",
   lost: "Lost",
@@ -501,21 +502,21 @@ export function VizLightboxShell({
   // Which ends of each shot the court draws: the chart's Placement ·
   // Contact · Both view, on Scatter — Heat and Zones draw no marks, and read
   // each shot at its landing as they always have.
-  const ends = chart === "scatter" ? courtEndsFor(cut, filters) : null;
-  // The cut whose opening frame the court is seen on: the whole length once
-  // contact marks are drawn on a placement cut (`framingCut`).
-  // The band editor frames the half it edits, clear of its own two bars: the
+  const storedEnds = courtEndsFor(cut, filters);
+  const ends = chart === "scatter" ? storedEnds : null;
+  // The cut whose opening frame the court is seen on (`framingCut`). The band
+  // editor frames the half it edits, clear of its own two bars: the
   // landing half for depth (Both's whole length puts the far baseline under
-  // the top bar), the Returns contact frame for contact (the near half puts
-  // the lines under the bottom one).
+  // the top bar), the contact courts' own lower-set frame for contact (the
+  // near half puts the lines under the bottom one).
   const [editor, setEditor] = useState<BandEditorState | null>(null);
   const viewFrame = framingCut(cut, ends);
   const frameCut =
-    editor !== null && viewFrame === "approaches" && editor.kind === "depth"
-      ? "returnPlacement"
-      : editor !== null && viewFrame === "nearHalf"
-        ? "returnContact"
-        : viewFrame;
+    editor === null
+      ? viewFrame
+      : editor.kind === "depth"
+        ? "returnPlacement"
+        : "returnContact";
   // The cut whose bands are on court: the contact ones in Contact
   // (`bandsCut`'s rule, inline: the React Compiler treats the call as able to
   // change `ends` and then skips this whole component).
@@ -592,8 +593,15 @@ export function VizLightboxShell({
 
   /* ── Band editor (moved from the fullscreen viewer) ───────────────────── */
 
+  // On a placement chart the open editor's kind is kept through a switch to
+  // Heat or Zones, which draw the landings whatever the stored view is: the
+  // draft is not dropped by a chart change.
   const activeEditor =
-    editor !== null && canEdit && bandKindFor(bandCut) === editor.kind
+    editor !== null &&
+    canEdit &&
+    (bandKindFor(bandCut) === editor.kind ||
+      (bandKindFor(cut) === "depth" &&
+        (editor.kind === "depth" || storedEnds === "contact")))
       ? editor
       : null;
   const editing = activeEditor !== null;
@@ -612,7 +620,7 @@ export function VizLightboxShell({
   );
   const exitEdit = useCallback(() => setEditor(null), [setEditor]);
 
-  const pz = usePanZoom(frameCut, stageRef, dropActiveMark, editing);
+  const pz = usePanZoom(frameCut, cut, stageRef, dropActiveMark, editing);
 
   /* ── Selecting a mark glides the court to it ──────────────────────────── */
 
@@ -1080,7 +1088,7 @@ export function VizLightboxShell({
         : undefined;
     phrases.push(named ?? LEGEND_WORD[legendPick]);
   }
-  if (strokePick !== null) phrases.push(strokeWord(cut, strokePick));
+  if (strokePick !== null) phrases.push(STROKE_WORD[strokePick]);
   if (activeStatPick !== null) phrases.push(activeStatPick.label);
   useEffect(() => {
     phrasesRef.current = phrases;

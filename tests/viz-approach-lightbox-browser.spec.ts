@@ -1126,3 +1126,102 @@ test("court words are part of the court: one size on it in every view, scaling w
   // Both opens on the whole court, so its words are smaller with it.
   expect(opened.both).toBeLessThan(opened.placement);
 });
+
+test("switching charts opens the new chart on its own framing, not the last one's zoom", async ({
+  page,
+}) => {
+  const { stage } = await openWith(
+    page,
+    "cut=returnPlacement&ends=placement",
+    4,
+  );
+  const dialog = page.getByRole("dialog");
+  const courtWidth = () =>
+    stage
+      .locator("svg")
+      .first()
+      .evaluate((node) => node.getBoundingClientRect().width);
+  const home = await courtWidth();
+  await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect.poll(courtWidth).toBeGreaterThan(home * 1.1);
+  await page.evaluate(() =>
+    (window as unknown as { setCut: (cut: string) => void }).setCut(
+      "rallyPlacement",
+    ),
+  );
+  await expect.poll(courtWidth).toBeCloseTo(home, 0);
+});
+
+for (const [ends, index, field, saved] of [
+  ["both", 1, "depthDividersFt", [6, 10]],
+  ["contact", 1, "contactDividersFt", [0, 4]],
+] as const) {
+  test(`the band editor opened from ${ends} saves only the line that moved`, async ({
+    page,
+  }) => {
+    await openWith(
+      page,
+      `cut=rallyPlacement&bands=1&edit=1&ends=${ends}`,
+      {
+        both: 4,
+        contact: 3,
+      }[ends],
+    );
+    await page.setViewportSize({ width: 1100, height: 700 });
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Edit bands" }).click();
+    const sliders = dialog.getByRole("slider");
+    await expect(sliders).toHaveCount(2);
+    const save = dialog.getByRole("button", { name: "Save bands" });
+    await sliders.nth(index).focus();
+    // Away from the other line, so no gap rule can move it.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await save.click();
+    const written = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            savedBands: Record<string, number[]>;
+          }
+        ).savedBands,
+    );
+    expect(written[field][0]).toBe(saved[0]);
+    expect(written[field][1]).toBeGreaterThan(saved[1]);
+  });
+}
+
+test("a contact band draft survives a switch to Heat and back", async ({
+  page,
+}) => {
+  await openWith(page, "cut=rallyPlacement&bands=1&edit=1&ends=contact", 3);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Edit bands" }).click();
+  const sliders = dialog.getByRole("slider");
+  await sliders.nth(1).focus();
+  await page.keyboard.press("ArrowDown");
+  const moved = await sliders.nth(1).getAttribute("aria-valuenow");
+  const setChart = (chart: string) =>
+    page.evaluate(
+      (next) =>
+        (window as unknown as { setChart: (c: string) => void }).setChart(next),
+      chart,
+    );
+  await setChart("heat");
+  await expect(sliders).toHaveCount(2);
+  await setChart("scatter");
+  await expect(sliders.nth(1)).toHaveAttribute("aria-valuenow", moved!);
+});
+
+test("Forehand keeps forehands: a volley shares the circle and is neither key", async ({
+  page,
+}) => {
+  const { stage } = await openWith(page, "cut=rallyPlacement&volley=1", 5);
+  const stroke = page.getByRole("group", { name: "Filter by stroke" });
+  await expect(stroke.getByRole("button", { name: /^Forehand/ })).toHaveText(
+    /3$/,
+  );
+  await stroke.getByRole("button", { name: /^Forehand/ }).click();
+  await expect(stage.locator("[data-viz-mark]")).toHaveCount(3);
+  await expect(stage.locator('[data-viz-mark="volley-f"]')).toHaveCount(0);
+});

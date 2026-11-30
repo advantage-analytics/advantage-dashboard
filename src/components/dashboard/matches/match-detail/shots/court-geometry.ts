@@ -1358,17 +1358,21 @@ export const VIEWER_APPROACH_FRAME = {
     2 * VIEWER_APPROACH_APRON,
 } as const;
 
+/** Room above the net line in `VIEWER_NEAR_FRAME`: the net's own stroke. */
+const VIEWER_NEAR_NET_GUTTER = 4;
+
 /**
- * The near half's 100% frame: the landing frame turned over — from just past
- * the net down to the apron behind the near baseline. What a placement
- * chart's Contact view opens on. The contact courts' own frame
- * (`VIEWER_CONTACT_ZOOM_MULTIPLIER`) stops short of the net, where returns
- * are never struck but approaches and volleys are. Same size as the landing
- * frame, so Placement and Contact open at one zoom.
+ * The near half's 100% frame: from the net down past the near baseline. What
+ * every Contact view opens on, Returns included. The size of the landing
+ * frame, so Placement and Contact open at one zoom wherever the longest band
+ * name fits beside the court (`VIEWER_NEAR_LABEL_ROOM`); its top sits just over the
+ * net line, not a gutter past it, so the ground goes to contacts struck from
+ * behind the baseline. About 22% of tracked rally contacts are deeper than the
+ * landing frame's own apron (2.35 m) and about 7% deeper than this one.
  */
 export const VIEWER_NEAR_FRAME = {
   minX: VIEWER_LANDING_FRAME.minX,
-  minY: VIEWER_COURT.netY - VIEWER_NET_GUTTER,
+  minY: VIEWER_COURT.netY - VIEWER_NEAR_NET_GUTTER,
   w: VIEWER_LANDING_FRAME.w,
   h: VIEWER_LANDING_FRAME.h,
 } as const;

@@ -164,8 +164,8 @@ function laneWing(
 // frame's absolute coordinates, so moving the court moves its labels with it.
 // The gaps are the handoff's own spacing, measured off its numbers:
 // 112 = farServiceY - 4.5, 5 = farBaselineY - 9.
-const ZONE_LABEL_GAP = 4.5;
-const COURT_SIDE_LABEL_GAP = 9;
+const ZONE_LABEL_Y = VIEWER_COURT.farServiceY - 4.5;
+const COURT_SIDE_LABEL_Y = VIEWER_COURT.farBaselineY - 9;
 // The two service boxes' own centres — the frame's hand-entered 213 / 307.
 const DEUCE_LABEL_X = (VIEWER_COURT.singlesLeft + VIEWER_COURT.centreX) / 2;
 const AD_LABEL_X = (VIEWER_COURT.centreX + VIEWER_COURT.singlesRight) / 2;
@@ -193,9 +193,10 @@ const APPROACH_LANE_Y =
  * frame and "Contact" at its bottom, with Approaches' wing names between
  * "Placement" and the far baseline. In the band names' type and size.
  */
-const END_WORD_INSET = 4;
-/** The words' edge, in court units. */
-const END_WORD_HALO = 2;
+const END_WORD_INSET = 5.5;
+/** The words' edge, in court units: solid behind the letters, so a word set
+ *  over a crowd of white contact rings still reads. */
+const END_WORD_HALO = 5;
 const NEAR_FRAME_BOTTOM = VIEWER_NEAR_FRAME.minY + VIEWER_NEAR_FRAME.h;
 const BOTH_FRAME_BOTTOM = VIEWER_APPROACH_FRAME.minY + VIEWER_APPROACH_FRAME.h;
 
@@ -224,7 +225,7 @@ const EDITING_ART_OPACITY = 0.35;
  *  so they scale with the drawn court rather than staying a fixed px. */
 const LINE_SCALE = 1.3;
 /** The selection ring: the shipped active treatment — the mark at its own
- *  size, a 1.5px white ring at its radius + 3. */
+ *  size, a white ring at its radius + 3, in court units like the mark. */
 const SELECTED_RING_R = VIEWER_COURT.markRadius + 3;
 const SELECTED_RING_W = 0.9;
 /** An active (hovered, focused or selected) mark's glyph scale — the same
@@ -388,13 +389,15 @@ export function pairContactPoint(
 /**
  * The cut whose opening frame (`viewerInitialTransform`) a court is seen
  * on — one rule for every placement chart, Approaches included: Placement
- * opens on the landing half, Contact on the near half (`VIEWER_NEAR_FRAME`;
- * Returns in Contact is its own court, with its own frame), and Both on the whole length, since it needs both halves.
+ * opens on the landing half, Contact on the near half (`VIEWER_NEAR_FRAME`),
+ * and Both on the whole length, since it needs both halves. Returns in Contact
+ * is drawn as its own cut, and opens on the near half with the rest.
  */
 export function framingCut(
   cut: Cut,
   ends: CourtEnds | null | undefined,
 ): FrameCut {
+  if (cut === "returnContact") return "nearHalf";
   if (!isPlacementCut(cut)) return cut;
   const drawn = courtEndsDrawn(cut, ends);
   if (drawn === "both") return "approaches";
@@ -573,6 +576,12 @@ export function LightboxCourt({
   const vb = VIEWER_COURT.viewBox;
   const z = transform.z;
   const endsDrawn = courtEndsDrawn(cut, ends);
+  const labelBottom =
+    frame === "approaches"
+      ? BOTH_FRAME_BOTTOM
+      : frame === "nearHalf"
+        ? NEAR_FRAME_BOTTOM
+        : undefined;
 
   const highlighted = cut === "serve" ? highlightedZoneKeys(filters) : null;
   // The Zones chart IS its six cells — the same white wash, scaled to the
@@ -896,13 +905,7 @@ export function LightboxCourt({
               key={layer.kind}
               {...layer}
               zones={chart === "zones"}
-              labelBottom={
-                frame === "approaches"
-                  ? BOTH_FRAME_BOTTOM
-                  : frame === "nearHalf"
-                    ? NEAR_FRAME_BOTTOM
-                    : undefined
-              }
+              labelBottom={labelBottom}
             />
           ))}
 
@@ -1006,11 +1009,12 @@ export function LightboxCourt({
             )}
           </g>
 
-          {/* Both names its two ends; a court of one end is named by its own
-            bands. Heat and Zones draw no contact marks, so only Approaches,
-            whose whole-length frame they keep, names its ends there. Over
-            the marks: the words are centred where the long landings and the
-            deep contacts gather, and under them they could not be read. */}
+          {/* Both names its two ends; a court of one end is not named: its
+            framing (and its bands, where its chart has any) says which it is.
+            Heat and Zones draw no contact marks, so only Approaches, whose
+            whole-length frame they keep, names its ends there. Over the
+            marks: the words are centred where the long landings and the deep
+            contacts gather, and under them they could not be read. */}
           {endsDrawn === "both" &&
             (showMarks || cut === "approaches") &&
             !editing && <CourtEndWords halo={apron} />}
@@ -2170,7 +2174,7 @@ function ServeBoxLabels({
         <text
           data-serve-side-label=""
           x={DEUCE_LABEL_X}
-          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP}
+          y={COURT_SIDE_LABEL_Y}
           fillOpacity={COURT_SIDE_LABEL_OPACITY}
         >
           DEUCE COURT
@@ -2178,7 +2182,7 @@ function ServeBoxLabels({
         <text
           data-serve-side-label=""
           x={AD_LABEL_X}
-          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP}
+          y={COURT_SIDE_LABEL_Y}
           fillOpacity={COURT_SIDE_LABEL_OPACITY}
         >
           AD COURT
@@ -2190,7 +2194,7 @@ function ServeBoxLabels({
               key={zone.key}
               data-serve-zone-label={zone.key}
               x={(cell.x1 + cell.x2) / 2}
-              y={VIEWER_COURT.farServiceY - ZONE_LABEL_GAP}
+              y={ZONE_LABEL_Y}
               fillOpacity={COURT_LABEL_OPACITY}
             >
               {zone.label.toUpperCase()}

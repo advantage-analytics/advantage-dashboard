@@ -586,10 +586,10 @@ const PICK_FOR_ITEM: Record<string, LegendPick> = {
 };
 
 /** The stroke keys a pick stands for. On Errors the circle is "Forehand,
- *  serve or other" (`other-stroke`), and the pick reads the same shape. */
+ *  serve or other" (`other-stroke`). */
 const STROKE_FOR_ITEM: Record<string, StrokePick> = {
   forehand: "forehand",
-  "other-stroke": "forehand",
+  "other-stroke": "other",
   backhand: "backhand",
 };
 

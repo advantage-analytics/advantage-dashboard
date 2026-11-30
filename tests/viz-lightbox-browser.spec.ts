@@ -2241,11 +2241,11 @@ test("a landing cut opens at 100% on the far half, net along the stage's bottom;
   }
 });
 
-test("contact cuts keep their framing: 1.6× the whole court's fit, near baseline at 500/950 of the stage", async ({
+test("the rally-position court keeps its framing: 1.6× the whole court's fit, near baseline at 500/950 of the stage", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1512, height: 982 });
-  await page.goto(`${origin}/?tab=shots&cut=returnContact`);
+  await page.goto(`${origin}/?tab=shots&cut=rallyPosition`);
   const stage = page.locator("[data-court-stage]");
   await expect(stage).toBeVisible();
   const dialog = page.getByRole("dialog");
@@ -2260,6 +2260,29 @@ test("contact cuts keep their framing: 1.6× the whole court's fit, near baselin
   expect(t.z).toBeCloseTo(fit * 1.6, 3);
   const nearBaselineArtY = ((458 + 117) / 706) * 1258;
   expect(t.py + nearBaselineArtY * t.z).toBeCloseTo(s.height * (500 / 950), 0);
+});
+
+test("Returns in Contact opens on the near half: the net at the top, room behind the baseline", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}/?tab=shots&cut=returnPlacement`);
+  const stage = page.locator("[data-court-stage]");
+  await expect(stage).toBeVisible();
+  const placement = await courtTransform(page);
+  await page.goto(`${origin}/?tab=shots&cut=returnContact`);
+  await expect(stage).toBeVisible();
+  const s = (await stage.boundingBox())!;
+  const t = await courtTransform(page);
+  // Placement's zoom, or a step out for the longest band name beside the court.
+  expect(t.z).toBeLessThanOrEqual(placement.z + 0.001);
+  expect(t.z).toBeGreaterThan(placement.z * 0.85);
+  const onStage = (y: number) => t.py + ((y + 117) / 706) * 1258 * t.z;
+  // `VIEWER_NEAR_FRAME`: the net line (236) just inside the top, and 3.5 m of
+  // ground (18.68 units to the metre) behind the near baseline (458).
+  expect(onStage(236)).toBeGreaterThanOrEqual(0);
+  expect(onStage(236)).toBeLessThan(s.height * 0.15);
+  expect(onStage(458 + 3.5 * 18.68)).toBeLessThanOrEqual(s.height + 0.5);
 });
 
 test("clicking a mark glides it to the stage centre at 150%; a click on the empty court deselects and stays put", async ({
