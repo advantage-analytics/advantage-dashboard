@@ -181,9 +181,8 @@ export interface MatchFilters {
    * Then — a second shot, by Custom's own per-shot test. With Custom also
    * set it must come LATER in the same point than the Custom shot; alone it
    * is a single-shot rule like Custom.
-   */
-  /**
-   * `"next"`: the Then shot is the NEXT one after the Custom shot — the next
+   *
+   * `thenWhen` `"next"`: the Then shot is the NEXT one after the Custom shot — the next
    * by the Then player when one is chosen (players alternate: shot 2, then
    * shot 4), else the rally's very next shot. `null`: any later shot. Means
    * nothing until both steps are set (`thenWhenApplies`).
@@ -1069,7 +1068,8 @@ export function lastShotOf(point: MatchPoint): MatchShot | undefined {
 
 /**
  * Result › Missed: the point's LAST shot row went Out or into the Net
- * (either case) — Long or Wide where its landing says so — and — when a Result player is set — that player hit it.
+ * (either case) — Long or Wide where its landing says so — and, when a Result
+ * player is set, that player hit it.
  * Without shot rows there is no last shot, so nothing matches.
  */
 function matchesMissed(
@@ -1402,6 +1402,30 @@ export function shotMatchesCustom(
 }
 
 /**
+ * `shotMatchesCustom` for a host that draws the point's LAST shot (the
+ * Visualizations errors cut). With Then › "Next shot" nothing follows that
+ * shot, so it is the Then step that has to be it: the shot directly after a
+ * Custom one.
+ */
+export function lastShotMatchesSequence(
+  shot: MatchShot,
+  f: MatchFilters,
+  ctx: MatchFilterContext,
+  point: Pick<MatchPoint, "shots">,
+): boolean {
+  if (!thenWhenApplies(f)) return shotMatchesCustom(shot, f, ctx, point);
+  const shots = point.shots ?? [];
+  const custom = customStepOf(f);
+  const then = thenStepOf(f);
+  return shots.some(
+    (s) =>
+      shotMatchesStep(s, custom, ctx) &&
+      nextShotAfter(shots, s, then, ctx)?.id === shot.id &&
+      shotMatchesStep(shot, then, ctx),
+  );
+}
+
+/**
  * Whether the shot right after `shot` satisfies `step`: the next one by
  * `step`'s player when it names one, else the rally's next. Read off the rows
  * rather than as shot + 1 or + 2, so a rally with a stroke missing still finds
@@ -1413,6 +1437,17 @@ function nextShotMatches(
   step: ShotStep,
   ctx: MatchFilterContext,
 ): boolean {
+  const next = nextShotAfter(shots, shot, step, ctx);
+  return next !== null && shotMatchesStep(next, step, ctx);
+}
+
+/** The shot `nextShotMatches` tests. */
+function nextShotAfter(
+  shots: readonly MatchShot[],
+  shot: MatchShot,
+  step: ShotStep,
+  ctx: MatchFilterContext,
+): MatchShot | null {
   const player = step.player === null ? null : seatOf(step.player, ctx);
   let next: MatchShot | null = null;
   for (const s of shots) {
@@ -1420,7 +1455,7 @@ function nextShotMatches(
     if (player !== null && s.isPlayer1 !== player) continue;
     if (next === null || s.shotNumber < next.shotNumber) next = s;
   }
-  return next !== null && shotMatchesStep(next, step, ctx);
+  return next;
 }
 
 /** `shotMatchesCustom` for the Then step. */
@@ -1679,10 +1714,12 @@ function sameMembers(a: readonly unknown[], b: readonly unknown[]): boolean {
 
 /**
  * Whether two filters make the same cut. Groups are sets, not sequences, so
- * picking "Wide" then "T" equals picking them the other way round.
+ * picking "Wide" then "T" equals picking them the other way round; and a
+ * "Next shot" with nothing to follow makes no cut (`thenWhenApplies`).
  */
 export function filtersEqual(a: MatchFilters, b: MatchFilters): boolean {
   return MATCH_FILTER_KEYS.every((key) => {
+    if (key === "thenWhen") return thenWhenApplies(a) === thenWhenApplies(b);
     const x = a[key];
     const y = b[key];
     if (Array.isArray(x) && Array.isArray(y)) return sameMembers(x, y);

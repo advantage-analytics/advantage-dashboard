@@ -45,6 +45,7 @@ import {
   hasCustom,
   hasNet,
   hasThen,
+  lastShotMatchesSequence,
   shotMatchesCustom,
   shotMatchesNet,
   shotMatchesThen,
@@ -1230,6 +1231,11 @@ function matchFilterPass(
       : hasThen(match)
         ? (s) => shotMatchesThen(s, match, context)
         : null,
+    lastShot: hasCustom(match)
+      ? (s, p) => lastShotMatchesSequence(s, match, context, p)
+      : hasThen(match)
+        ? (s) => shotMatchesThen(s, match, context)
+        : null,
   };
 }
 
@@ -1243,6 +1249,9 @@ interface MatchPass {
   /** Rally cuts only: the Net filter's approach shot (`shotMatchesNet`). */
   rallyShot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
   shot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
+  /** The errors cut's `shot`: it draws each point's last shot
+   *  (`lastShotMatchesSequence`). */
+  lastShot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
 }
 
 /** The pill groups the advanced filters replaced in the Filters popover. */
@@ -1614,7 +1623,7 @@ function computeErrorsViz(
     }
     if (matchPass !== null) {
       if (!matchPass.point(p)) continue;
-      if (matchPass.shot && !matchPass.shot(shot, p)) continue;
+      if (matchPass.lastShot && !matchPass.lastShot(shot, p)) continue;
     }
     if (wantedErrors.length) {
       // Strictly by the recorded result type — the rule the Point endings

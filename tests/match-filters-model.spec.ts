@@ -17,6 +17,7 @@ import {
   shotMatchesThen,
   shotStrokeOf,
   toggleMatchFilter,
+  lastShotMatchesSequence,
   thenWhenApplies,
   type MatchFilterContext,
   type MatchFilters,
@@ -1189,6 +1190,50 @@ test("Then › Next shot: a shot host draws only the Custom shot it follows", ()
       .shots!.filter((s) => shotMatchesCustom(s, filters, CTX, point))
       .map((s) => s.shotNumber),
   ).toEqual([5]);
+});
+
+test("Then › Next shot: the errors cut's last shot is the Then step", () => {
+  const point = strokes("p", [
+    "First Serve",
+    "Forehand",
+    "Backhand",
+    "Backhand",
+    "Forehand",
+  ]);
+  const last = point.shots!.at(-1)!;
+  const filters = f({
+    customPlayer: "you",
+    customStroke: ["Backhand"],
+    thenPlayer: "you",
+    thenStroke: ["Forehand"],
+  });
+  const next = { ...filters, thenWhen: "next" as const };
+  expect(lastShotMatchesSequence(last, next, CTX, point)).toBe(true);
+  // Not the next one after a Custom shot; not the Then step.
+  expect(
+    lastShotMatchesSequence(
+      last,
+      { ...next, customRallyShot: [1] },
+      CTX,
+      point,
+    ),
+  ).toBe(false);
+  expect(
+    lastShotMatchesSequence(
+      last,
+      { ...next, thenStroke: ["Volley"] },
+      CTX,
+      point,
+    ),
+  ).toBe(false);
+  // Any later shot: the drawn shot is the Custom one, as before.
+  expect(lastShotMatchesSequence(last, filters, CTX, point)).toBe(false);
+});
+
+test("Next shot with nothing to follow equals no choice; applied, it does not", () => {
+  const both = f({ customStroke: ["Backhand"], thenStroke: ["Forehand"] });
+  expect(filtersEqual(f({ thenWhen: "next" }), EMPTY_MATCH_FILTERS)).toBe(true);
+  expect(filtersEqual({ ...both, thenWhen: "next" }, both)).toBe(false);
 });
 
 test("Custom and Then › Spin and Direction › Middle", () => {
