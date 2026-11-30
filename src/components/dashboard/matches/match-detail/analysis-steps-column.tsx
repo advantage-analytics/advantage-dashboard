@@ -100,6 +100,7 @@ export function AnalysisSteps({
   onCancel,
   onResend,
   uploadActions,
+  ownsUpload = false,
 }: {
   analysis: MatchAnalysis;
   /** Subscribed to so this page and the matches list cannot disagree. */
@@ -139,6 +140,8 @@ export function AnalysisSteps({
    * one's `RecoveryAction`, whose link opens a wizard that is refused there.
    */
   uploadActions?: ReactNode;
+  /** With `uploadActions`: the viewer's own tab is the one uploading. */
+  ownsUpload?: boolean;
 }): React.JSX.Element {
   const snapshot = snapshotAt !== undefined;
   // null until first asked: the dialog (and its router) mounts on the first
@@ -216,6 +219,7 @@ export function AnalysisSteps({
                   onCancel={onCancel ?? (() => setCancelOpen(true))}
                   onResend={onResend}
                   uploadActions={uploadActions}
+                  ownsUpload={ownsUpload}
                 />
               )}
             </VerticalStep>
@@ -255,6 +259,7 @@ function StepBody({
   onCancel,
   onResend,
   uploadActions,
+  ownsUpload = false,
 }: {
   body: AnalysisStepBody;
   canAct: boolean;
@@ -263,6 +268,8 @@ function StepBody({
   onCancel?: () => void;
   onResend?: () => void;
   uploadActions?: ReactNode;
+  /** With `uploadActions`: the viewer's own tab is the one uploading. */
+  ownsUpload?: boolean;
 }): React.JSX.Element {
   switch (body.kind) {
     case "upload":
@@ -296,7 +303,9 @@ function StepBody({
             label={STEPPER_COPY.steps.videoPaused}
           />
           <p className={cn(NOTE, "mt-1")}>
-            {canAct ? STEPPER_COPY.paused.note : STEPPER_COPY.paused.noteViewer}
+            {canAct || ownsUpload
+              ? STEPPER_COPY.paused.note
+              : STEPPER_COPY.paused.noteViewer}
           </p>
           {uploadActions}
           {/* Only the person who started it: restarting ends their job. */}

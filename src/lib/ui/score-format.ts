@@ -207,3 +207,10 @@ export function scoreSetsFrom(
     player2Tiebreak: theirBreaks?.[index] ?? null,
   }));
 }
+
+/** Whether the first side won more of the played sets; null when level. */
+export function setsResult(sets: readonly ScoreLineSet[]): boolean | null {
+  const first = sets.filter((s) => s.player1 > s.player2).length;
+  const second = sets.filter((s) => s.player2 > s.player1).length;
+  return first === second ? null : first > second;
+}

@@ -29,7 +29,7 @@ export default async function AdminResumeUploadPage({
 
   const sides = getMatchSides(report.detail.match, report.detail.statsResult);
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
+    <main className="min-w-0 flex-1">
       <ResumeUpload
         matchId={report.detail.match.id}
         player={sides.you.name}

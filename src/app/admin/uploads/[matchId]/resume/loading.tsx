@@ -1,26 +1,40 @@
 import {
   PendingBar,
-  PendingRegion,
+  PendingFrame,
 } from "@/components/dashboard/loading/pending";
-import { PAGE_STEPPER_TITLE } from "@/components/dashboard/matches/match-line";
+import { StepIndicator } from "@/components/dashboard/matches/new-match-wizard/StepIndicator";
+import { CONTENT_CLS } from "@/components/dashboard/matches/new-match-wizard/styles";
+import { STEP_CONFIG_PROCESSING } from "@/components/dashboard/matches/new-match-wizard/types";
 
-/** The resume page's own column and title; the match and its trim are bars. */
+/** The file step's shell and drop zone; the match it names is bars. */
 export default function AdminResumeUploadLoading() {
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <div className="mx-auto flex w-full max-w-[488px] flex-col gap-2 px-6 pt-[clamp(64px,18vh,176px)] pb-24">
-        <h1 className={PAGE_STEPPER_TITLE}>Upload the video again</h1>
-        <PendingRegion
-          label="the match to upload"
-          innerClassName="flex flex-col"
-        >
-          <PendingBar className="my-[3px] h-3.5 w-64" />
-          <PendingBar className="mt-7 h-3.5 w-full" />
-          <PendingBar className="mt-1.5 h-3.5 w-full" />
-          <PendingBar className="mt-1.5 h-3.5 w-24" />
-          <PendingBar className="mt-9 h-9 w-[119px] rounded-[var(--radius-button)]" />
-        </PendingRegion>
-      </div>
+    <main className="min-w-0 flex-1">
+      <PendingFrame label="upload wizard" pulse={false}>
+        <div className="flex min-h-[calc(100dvh-44px)] flex-col">
+          <StepIndicator currentStep={0} totalSteps={1} />
+          <div className={`${CONTENT_CLS} pt-16 pb-24`}>
+            <div className="flex flex-col gap-3">
+              <span className="eyebrow">Step 1 of 1</span>
+              <h1 className="max-w-[560px] text-[30px] leading-[1.15] font-light tracking-[-0.3px] text-[var(--ink-900)]">
+                {STEP_CONFIG_PROCESSING.file?.title}
+              </h1>
+              <span className="flex h-10 max-w-[480px] flex-col justify-around">
+                <PendingBar className="h-2.5 w-full" />
+                <PendingBar className="h-2.5 w-2/3" />
+              </span>
+            </div>
+            <PendingBar className="mt-[52px] h-[280px] w-full rounded-[var(--radius-card)]" />
+          </div>
+          <div className="sticky bottom-0 z-10 mt-auto border-t border-[var(--border-hairline)] bg-white">
+            <div className={`${CONTENT_CLS} flex h-16 items-center gap-4`}>
+              <PendingBar className="h-3 w-10" />
+              <div className="flex-1" />
+              <PendingBar className="h-9 w-[112px] rounded-[6px]" />
+            </div>
+          </div>
+        </div>
+      </PendingFrame>
     </main>
   );
 }

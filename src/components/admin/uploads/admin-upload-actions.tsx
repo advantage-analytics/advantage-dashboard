@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { reconcileAdminSubmissionAction } from "@/app/admin/uploads/history-actions";
+import { STEPPER_COPY } from "@/components/dashboard/matches/match-detail/analysis-steps";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   adminResumeUploadHref,
@@ -52,32 +53,30 @@ export function AdminUploadActions({
     });
 
   return (
-    <div className="mt-2 flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        {recovery.retryRefusal === null && (
-          <Link
-            href={adminResumeUploadHref(matchId)}
-            className={advButton("primary", "sm")}
-          >
-            Pick the video again
-          </Link>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setError(null);
-            setOpen(true);
-          }}
-          className="cursor-pointer text-[12px] font-medium text-[var(--ink-700)] transition-colors duration-200 hover:text-[var(--danger)]"
+    <div className="mt-1 flex flex-col items-start">
+      {recovery.retryRefusal === null ? (
+        <Link
+          href={adminResumeUploadHref(matchId)}
+          className={advButton("primary", "sm")}
         >
-          Cancel upload
-        </button>
-      </div>
-      {recovery.retryRefusal !== null && (
+          {STEPPER_COPY.paused.action}
+        </Link>
+      ) : (
         <p className="text-[12px] leading-[1.55] text-[var(--ink-600)]">
           {recovery.retryRefusal}
         </p>
       )}
+      {/* The stepper's quiet secondary action (`QuietAction`). */}
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
+        className="mt-5 cursor-pointer rounded-[4px] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-150 hover:text-[var(--danger)]"
+      >
+        Cancel upload
+      </button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}

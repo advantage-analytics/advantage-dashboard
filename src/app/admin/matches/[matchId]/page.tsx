@@ -155,6 +155,7 @@ export default async function AdminMatchReportPage({
                 <AdminUploadActions matchId={match.id} recovery={recovery} />
               ) : undefined
             }
+            ownsUpload={recovery?.retryRefusal === null}
             matchId={match.id}
             match={{
               player: sides.you.name,

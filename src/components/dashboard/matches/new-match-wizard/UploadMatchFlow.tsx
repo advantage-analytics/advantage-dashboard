@@ -289,7 +289,6 @@ export function UploadMatchFlow({
           ? {
               matchHref: `/admin/matches/${created.matchId}`,
               doneLink: { href: admin.successHref, label: "Back to matches" },
-              canResubmit: false,
               reuploadHref: adminResumeUploadHref(created.matchId),
               // A fresh load: the operation ids this page holds are spent.
               uploadAnotherHref: admin.exitHref,

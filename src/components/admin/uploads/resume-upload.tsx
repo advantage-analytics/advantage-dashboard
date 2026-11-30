@@ -1,13 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState } from "react";
+import { FileStepContent } from "@/components/dashboard/matches/new-match-wizard/FileStepContent";
 import { UploadMatchSuccess } from "@/components/dashboard/matches/new-match-wizard/UploadMatchSuccess";
+import { WizardShell } from "@/components/dashboard/matches/new-match-wizard/WizardShell";
 import {
-  CheckedFileRow,
-  VideoFileLead,
-} from "@/components/dashboard/matches/new-match-wizard/CheckedFileRow";
+  DEFAULT_FORM_DATA,
+  STEP_CONFIG_PROCESSING,
+  type ParsingState,
+  type UploadedFile,
+} from "@/components/dashboard/matches/new-match-wizard/types";
 import {
+  announceUploadFailure,
   applyVideoUploadEvent,
   type UploadState,
 } from "@/components/dashboard/matches/new-match-wizard/upload-progress";
@@ -16,27 +20,26 @@ import {
   formatTimecode,
 } from "@/components/dashboard/matches/new-match-wizard/utils";
 import {
-  MatchLine,
-  PAGE_STEPPER_TITLE,
-} from "@/components/dashboard/matches/match-line";
-import {
   adminResumeUploadHref,
   coversStoredWindow,
 } from "@/lib/admin/uploads/recovery";
 import { uploadAndSubmitVideo } from "@/lib/services/splitstep/submit-match-video";
 import { splitStepStrategy } from "@/lib/services/upload/providers/splitstep";
+import type { ValidationResult } from "@/lib/services/upload/types";
 import { createClient } from "@/lib/supabase/client";
-import type { ScoreLineSet } from "@/lib/ui/score-format";
-import { advButton } from "@/lib/ui/adv-button";
+import { setsResult, type ScoreLineSet } from "@/lib/ui/score-format";
 
-interface Picked {
-  file: File;
-  durationSeconds: number | null;
-}
+const NONE: string[] = [];
+const NOT_PARSING: ParsingState = {
+  isParsing: false,
+  parseError: null,
+  parseWarnings: [],
+  parseSuccess: false,
+};
 
 /**
- * "Pick the video again" for a console match whose upload stopped, then the
- * wizard's own success screen while it runs.
+ * "Upload the video again" for a console match whose upload stopped, on the
+ * wizard's own file step, then its success screen while it runs.
  *
  * The match, the trim and the camera answers are already saved, so the file is
  * the only question, and it has to be the same recording: the stored window is
@@ -57,11 +60,12 @@ export function ResumeUpload({
   startSeconds: number;
   endSeconds: number;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [picked, setPicked] = useState<Picked | null>(null);
+  const [file, setFile] = useState<UploadedFile | null>(null);
+  const [result, setResult] = useState<ValidationResult | null>(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isOver, setIsOver] = useState(false);
   const [running, setRunning] = useState(false);
   const [uploads, setUploads] = useState<Map<string, UploadState>>(
     () => new Map(),
@@ -69,31 +73,45 @@ export function ResumeUpload({
   // Only the newest pick may answer: a slow check must not replace it.
   const pickId = useRef(0);
 
-  async function pick(file: File | null) {
-    if (!file) return;
-    const id = ++pickId.current;
+  function remove() {
+    pickId.current++;
+    setFile(null);
+    setResult(null);
     setError(null);
-    setPicked(null);
+    setChecking(false);
+  }
+
+  async function pick(picked: File | null) {
+    if (!picked) return;
+    remove();
+    const id = pickId.current;
     setChecking(true);
     try {
-      const result = await splitStepStrategy.validateFile(file);
+      const checked = await splitStepStrategy.validateFile(picked);
       if (id !== pickId.current) return;
-      if (!result.success) {
-        setError(result.error || "This video can’t be analyzed.");
+      if (!checked.success) {
+        setError(checked.error || "This video can't be analyzed.");
         return;
       }
-      const duration = result.details?.video?.durationSeconds ?? null;
-      if (duration !== null && !coversStoredWindow(duration, endSeconds)) {
+      const duration = checked.details?.video?.durationSeconds;
+      if (duration !== undefined && !coversStoredWindow(duration, endSeconds)) {
         setError(
           `This video is ${formatTimecode(duration)} long, and the saved trim ends at ${formatTimecode(endSeconds)}. Pick the original recording.`,
         );
         return;
       }
-      setPicked({ file, durationSeconds: duration });
+      setResult(checked);
+      setFile({
+        name: picked.name,
+        size: formatFileSize(picked.size),
+        status: "ready",
+        file: picked,
+        type: picked.type,
+      });
     } catch {
       if (id === pickId.current)
         setError(
-          "We couldn’t open this video. It may be damaged or still downloading. Download it again and add the new copy.",
+          "We couldn't open this video. It may be damaged or still downloading. Download it again and add the new copy.",
         );
     } finally {
       if (id === pickId.current) setChecking(false);
@@ -101,7 +119,8 @@ export function ResumeUpload({
   }
 
   async function startUpload() {
-    if (!picked || starting) return;
+    const video = file?.file;
+    if (!video || starting) return;
     setStarting(true);
     setError(null);
     try {
@@ -122,7 +141,7 @@ export function ResumeUpload({
         supabase: createClient(),
         jobId: job.jobId,
         matchId,
-        file: picked.file,
+        file: video,
         trim: { startSeconds: job.startSeconds, endSeconds: job.endSeconds },
         answers: {
           initialTopPlayerIsPlayer1: job.initialTopPlayerIsPlayer1,
@@ -131,6 +150,7 @@ export function ResumeUpload({
         },
         onEvent: (event) =>
           setUploads((prev) => applyVideoUploadEvent(prev, event)),
+        onTransferFailed: announceUploadFailure(matchId),
       });
     } catch {
       setError("Couldn’t reach the server. Check your connection.");
@@ -147,7 +167,7 @@ export function ResumeUpload({
           playerName: player,
           opponentName: opponent,
           sets,
-          won: null,
+          won: setsResult(sets),
           follows: "video",
         }}
         upload={uploads.get(matchId) ?? null}
@@ -156,105 +176,62 @@ export function ResumeUpload({
         preset={null}
         matchHref={`/admin/matches/${matchId}`}
         doneLink={{ href: "/admin/matches", label: "Back to matches" }}
-        canResubmit={false}
         reuploadHref={adminResumeUploadHref(matchId)}
         uploadAnotherHref="/admin/uploads/new"
         onUploadAnother={() => {}}
-        onResubmitted={() => {}}
+        onResubmitted={() =>
+          setUploads((prev) =>
+            applyVideoUploadEvent(prev, { matchId, kind: "submitted" }),
+          )
+        }
       />
     );
 
   return (
-    <div className="mx-auto w-full max-w-[488px] px-6 pt-[clamp(64px,18vh,176px)] pb-24">
-      <div className="flex flex-col gap-2">
-        <h1 className={PAGE_STEPPER_TITLE}>Upload the video again</h1>
-        <MatchLine player={player} opponent={opponent} won={null} sets={sets} />
-      </div>
-      <p className="mt-6 text-[13px] leading-[1.55] text-[var(--ink-600)]">
-        The match details, score and camera answers are saved. Pick the same
-        recording: it’s cut to the saved trim, {formatTimecode(startSeconds)} to{" "}
-        {formatTimecode(endSeconds)}, and sent for analysis.
-      </p>
-      <input
-        ref={input}
-        type="file"
-        aria-label="Match video"
-        accept={splitStepStrategy.getAcceptString()}
-        className="sr-only"
-        tabIndex={-1}
-        onChange={(event) => {
+    <WizardShell
+      stepIndex={0}
+      stepCount={1}
+      title={STEP_CONFIG_PROCESSING.file?.title ?? "The file."}
+      description={`Pick the same recording of ${player} vs ${opponent}. The rest is saved, and it's cut to the saved trim, ${formatTimecode(startSeconds)} to ${formatTimecode(endSeconds)}.`}
+      contentKey="file"
+      contentClassName="mt-[52px]"
+      cancelHref={`/admin/matches/${matchId}`}
+      continueLabel={starting ? "Starting…" : "Upload video"}
+      onContinue={() => void startUpload()}
+      continueDisabled={!file || checking || starting}
+    >
+      <FileStepContent
+        kind="processing"
+        selectedProvider="splitstep"
+        subjectFirstName={player.trim().split(/\s+/)[0] || null}
+        uploadedFile={file}
+        probe={result?.details?.video ?? null}
+        warnings={result?.warnings ?? NONE}
+        notes={result?.notes ?? NONE}
+        notices={result?.notices ?? NONE}
+        busy={checking}
+        error={error}
+        parsingState={NOT_PARSING}
+        formData={DEFAULT_FORM_DATA}
+        acceptString={splitStepStrategy.getAcceptString()}
+        isOver={isOver}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setIsOver(true);
+        }}
+        onDragLeave={() => setIsOver(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setIsOver(false);
+          void pick(event.dataTransfer.files?.[0] ?? null);
+        }}
+        onFileChange={(event) => {
           void pick(event.target.files?.[0] ?? null);
           // The same file picked twice still asks.
           event.target.value = "";
         }}
+        onRemove={remove}
       />
-      {picked && (
-        <div className="mt-6">
-          <CheckedFileRow
-            lead={
-              <VideoFileLead
-                file={picked.file}
-                durationSeconds={picked.durationSeconds ?? 0}
-              />
-            }
-            name={picked.file.name}
-            facts={[
-              picked.durationSeconds === null
-                ? null
-                : formatTimecode(picked.durationSeconds),
-              formatFileSize(picked.file.size),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          >
-            <button
-              type="button"
-              disabled={starting}
-              onClick={() => input.current?.click()}
-              className="cursor-pointer text-[12px] font-medium text-[var(--ink-700)] hover:text-[var(--ink-900)]"
-            >
-              Replace
-            </button>
-          </CheckedFileRow>
-        </div>
-      )}
-      {error && (
-        <p
-          role="alert"
-          className="mt-4 text-[13px] leading-[1.55] text-[var(--danger)]"
-        >
-          {error}
-        </p>
-      )}
-      <div className="mt-8 flex items-center gap-6">
-        {picked ? (
-          <button
-            type="button"
-            disabled={starting}
-            onClick={() => void startUpload()}
-            className={advButton("primary", "md")}
-          >
-            {starting ? "Starting…" : "Start upload"}
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={checking}
-            onClick={() => input.current?.click()}
-            className={advButton("primary", "md")}
-          >
-            {checking ? "Checking the video…" : "Choose video"}
-          </button>
-        )}
-        {!starting && (
-          <Link
-            href={`/admin/matches/${matchId}`}
-            className="text-[13px] text-[var(--ink-700)] transition-colors duration-200 hover:text-[var(--ink-900)]"
-          >
-            Back to the match
-          </Link>
-        )}
-      </div>
-    </div>
+    </WizardShell>
   );
 }
