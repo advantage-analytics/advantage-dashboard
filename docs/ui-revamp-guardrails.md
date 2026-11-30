@@ -212,8 +212,8 @@ be. Doubles teams and existing users depend on it.
 
 > **A sixth reviewed exception, added 2026-10-12: `set_opponent_team`.**
 >
-> The team Opponents drawer's "Plays for" names the program an opponent plays
-> for on matches that were saved before the wizard asked — and, since
+> The opponent profile's "Edit team" (the team Opponents drawer's "Plays for"
+> until 2026-11-29) names the program an opponent plays for on matches that were saved before the wizard asked — and, since
 > 2026-10-26, **changes** a team already set and marks an opponent
 > **unattached** (no school or club, said on purpose). Allowed because it is
 > metadata about the OTHER side and touches no fact a statistic is computed
@@ -236,8 +236,8 @@ be. Doubles teams and existing users depend on it.
 >
 > A player keeps the plain client UPDATE under the creator-only policy, on the
 > same three columns, for matches they recorded — unaudited, as the wizard
-> and the Edit Match dialog are on their own match. The drawer offers a
-> player **Change** only when they recorded every match against the opponent
+> and the Edit Match dialog are on their own match. The profile offers a
+> player **Edit team** over a set team only when they recorded every match against the opponent
 > (`teamAction`), because the loader shows the newest match's team and a
 > partial rewrite could change nothing anyone sees. A trigger clears
 > `opponent_unattached` whenever a program or school is set, and a CHECK keeps
@@ -1354,11 +1354,13 @@ rows of `scouted_players`, which the scouting team owns and only its owner,
 coach and staff read (`20261129090000_scouted_players.sql`); the save records
 one per named seat through `record_scouted_player` (`resolveScoutingSeats`),
 and a refused or failed call saves that seat name-only, never fails the
-upload. Every figure on the scouting profile is read from the seat the id's
-column gives (`scoutedSeat`: `scouted_player1_id` is seat one,
-`scouted_player2_id` seat two) and the opponent drawer's film rows from the
-seat the loader recorded (`TeamOpponent.scoutingSeats`), so never derive a
-seat from a name. The court-end question (#1 above)
+upload. Every figure on an opponent's profile is the OPPONENT'S
+(`opponentSides`, `opponent-profile-server.ts`): a film from the seat the
+loader recorded (`TeamOpponent.scoutingSeats`; `scoutedSeat` where no list row
+exists), and a meeting always from seat two, because `groupTeamOpponents` lists
+a match only when the roster player is player one. A row that is neither throws
+rather than guess, and no seat is ever derived from a name. The Record there is
+theirs, 2–3 where the Opponents table prints the team's 3-2. The court-end question (#1 above)
 therefore names seat one's typed name, never "you" or a roster player; its meaning
 is unchanged, so keep it camera-relative at the first frame. The trim step asks
 it (`court-end-question.ts`, `TrimStepContent.tsx`): "Jake at the

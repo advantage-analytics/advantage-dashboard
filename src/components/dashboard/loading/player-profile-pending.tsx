@@ -209,16 +209,9 @@ export function MatchScopePickerPending() {
 /**
  * The real `<h1>` — the view's name is in the URL before the player is
  * loaded — over the facts line ("N matches" a bar, then the analyzed clause),
- * with Ask, the one action every viewer has, as a 32px square. A scouting
- * profile has no match picker, and its one action is the ⋯.
+ * with Ask, the one action every viewer has, as a 32px square.
  */
-function TitleRowPending({
-  view,
-  scouted,
-}: {
-  view: ProfileView;
-  scouted: boolean;
-}) {
+function TitleRowPending({ view }: { view: ProfileView }) {
   return (
     <MatchReportTitleRow>
       <div className="min-w-0">
@@ -239,7 +232,7 @@ function TitleRowPending({
         </div>
       </div>
       <MatchReportTitleActions>
-        {scouted ? null : <MatchScopePickerPending />}
+        <MatchScopePickerPending />
         <PendingBar className="size-8 rounded-[var(--radius-button)]" />
       </MatchReportTitleActions>
     </MatchReportTitleRow>
@@ -253,19 +246,14 @@ function TitleRowPending({
  * Head to head and Differential beside the four charts, 1:1 from 720px of
  * pane, with Game profile where the report draws its tracker.
  */
-export function ProfileStatisticsPanePending({
-  insight = true,
-}: {
-  /** False on the scouting profile, which has no insight card. */
-  insight?: boolean;
-} = {}) {
+export function ProfileStatisticsPanePending() {
   return (
     <PendingRegion
       label="statistics"
       className="shrink-0"
       innerClassName="flex flex-col gap-4"
     >
-      {insight ? <InsightPending toggle={false} /> : null}
+      <InsightPending toggle={false} />
       <StatisticsRowPending profile />
     </PendingRegion>
   );
@@ -349,13 +337,7 @@ export function ProfileVisualizationsPanePending() {
  * shape the loaded page draws under the title row. Pure props — what the
  * offline spec renders; `PlayerProfileSkeleton` reads the URL.
  */
-export function PlayerProfilePending({
-  view,
-  scouted = false,
-}: {
-  view: ProfileView;
-  scouted?: boolean;
-}) {
+export function PlayerProfilePending({ view }: { view: ProfileView }) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
       <MatchReportFrame>
@@ -371,10 +353,10 @@ export function PlayerProfilePending({
           </MatchReportRailFooter>
         </MatchReportRail>
         <MatchReportPane>
-          <TitleRowPending view={view} scouted={scouted} />
+          <TitleRowPending view={view} />
           <div className="flex flex-1 flex-col gap-4">
             {view === "statistics" ? (
-              <ProfileStatisticsPanePending insight={!scouted} />
+              <ProfileStatisticsPanePending />
             ) : (
               <ProfileVisualizationsPanePending />
             )}
@@ -390,11 +372,6 @@ export function PlayerProfilePending({
  * the way the loaded switcher and title read it (`useProfileView`), so a
  * statistics table under a "Visualizations" title is never promised.
  */
-export function PlayerProfileSkeleton({
-  scouted = false,
-}: {
-  /** The scouting profile: no insight card and no match picker. */
-  scouted?: boolean;
-} = {}) {
-  return <PlayerProfilePending view={useProfileView()} scouted={scouted} />;
+export function PlayerProfileSkeleton() {
+  return <PlayerProfilePending view={useProfileView()} />;
 }

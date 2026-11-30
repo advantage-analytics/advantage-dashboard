@@ -30,6 +30,10 @@ import {
   ROSTER_PLAYER_PARAM,
   rosterPlayerCutName,
 } from "@/lib/data/roster-player-cut";
+import {
+  OPPONENT_MATCHES_PARAM,
+  type OpponentMatchesCut,
+} from "@/lib/data/opponent-profile";
 import { providers } from "@/lib/providers";
 import { useUnseenReportIds } from "@/lib/ui/seen-reports";
 import { MatchesGrid, type SortField, type SortDir } from "./matches-grid";
@@ -56,6 +60,8 @@ interface MatchesPageContentProps {
   userId?: string;
   /** Which workspace this list belongs to. Only the empty state reads it. */
   scope?: "personal" | "team";
+  /** The team list's cut to one opponent's matches (`?versus=`), or null. */
+  opponentCut?: OpponentMatchesCut | null;
 }
 
 type FilterKey =
@@ -416,6 +422,7 @@ export function MatchesPageContent({
   drafts: allDrafts = NO_DRAFTS,
   userId,
   scope = "personal",
+  opponentCut: initialOpponentCut = null,
 }: MatchesPageContentProps): React.JSX.Element {
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -507,6 +514,10 @@ export function MatchesPageContent({
   const [rosterPlayer, setRosterPlayer] = useState<string | null>(() =>
     scope === "team" ? searchParams.get(ROSTER_PLAYER_PARAM) || null : null,
   );
+  // The opponent profile's "Matches" link: exactly the matches that page is
+  // about, as the server resolved its id (`opponentMatchesCut`). Like the
+  // player's cut above it has no panel control, so the strip states it.
+  const [opponentCut, setOpponentCut] = useState(initialOpponentCut);
   const [sortField, setSortField] = useState<SortField>(
     () => (searchParams.get("sort") as SortField) || "date",
   );
@@ -586,6 +597,11 @@ export function MatchesPageContent({
       result = result.filter((m) => playedByRosterPlayer(m, rosterPlayer));
     }
 
+    if (opponentCut) {
+      const ids = new Set(opponentCut.matchIds);
+      result = result.filter((m) => ids.has(m.id));
+    }
+
     // Alternatives within a facet, intersection across facets.
     result = result.filter((match) =>
       matchesFilterGroups(match, filters, (m, filter) => {
@@ -632,7 +648,15 @@ export function MatchesPageContent({
     }
 
     return result;
-  }, [matches, search, rosterPlayer, filters, lifecycle, unseenIds]);
+  }, [
+    matches,
+    search,
+    rosterPlayer,
+    opponentCut,
+    filters,
+    lifecycle,
+    unseenIds,
+  ]);
 
   // A filtered view is its own screen (v3's Data Table law 8), so a draft stays
   // only if it answers the cut. It can answer the palette's `?q=` with what it
@@ -640,7 +664,12 @@ export function MatchesPageContent({
   // a lifecycle view: it has no result yet, no report to be new, and no analysis
   // in flight.
   const listedDrafts = useMemo(() => {
-    if (filters.length > 0 || rosterPlayer || lifecycle !== "all") {
+    if (
+      filters.length > 0 ||
+      rosterPlayer ||
+      opponentCut ||
+      lifecycle !== "all"
+    ) {
       return NO_DRAFTS;
     }
     if (!search.trim()) return drafts;
@@ -652,7 +681,7 @@ export function MatchesPageContent({
         normalizedPersonName(d.playerName ?? "").includes(person) ||
         normalizedPersonName(d.opponentName ?? "").includes(person),
     );
-  }, [drafts, search, rosterPlayer, filters, lifecycle]);
+  }, [drafts, search, rosterPlayer, opponentCut, filters, lifecycle]);
 
   // Sort matches
   const sorted = useMemo(() => {
@@ -714,7 +743,7 @@ export function MatchesPageContent({
   // Reset page when filters/query/lifecycle change
   useEffect(() => {
     setPage(1);
-  }, [search, rosterPlayer, filters, lifecycle]);
+  }, [search, rosterPlayer, opponentCut, filters, lifecycle]);
 
   // Sync state to URL
   const isInitialMount = useRef(true);
@@ -726,6 +755,7 @@ export function MatchesPageContent({
     const params = new URLSearchParams();
     if (search) params.set("q", search);
     if (rosterPlayer) params.set(ROSTER_PLAYER_PARAM, rosterPlayer);
+    if (opponentCut) params.set(OPPONENT_MATCHES_PARAM, opponentCut.profileId);
     if (sortField !== "date") params.set("sort", sortField);
     if (sortDir !== "desc") params.set("dir", sortDir);
     if (page > 1) params.set("page", String(page));
@@ -746,6 +776,7 @@ export function MatchesPageContent({
   }, [
     search,
     rosterPlayer,
+    opponentCut,
     sortField,
     sortDir,
     page,
@@ -871,11 +902,15 @@ export function MatchesPageContent({
   // Whether the strip has anything to state. The palette's query is a cut the
   // same as any facet, and the strip is the one place it is visible.
   const hasCut =
-    filters.length > 0 || search.trim().length > 0 || rosterPlayer !== null;
+    filters.length > 0 ||
+    search.trim().length > 0 ||
+    rosterPlayer !== null ||
+    opponentCut !== null;
   const clearCut = () => {
     clearFilters();
     setSearch("");
     setRosterPlayer(null);
+    setOpponentCut(null);
   };
   const rosterPlayerName = rosterPlayer
     ? (rosterPlayerCutName(matches, rosterPlayer) ?? "this player")
@@ -931,6 +966,7 @@ export function MatchesPageContent({
           hasCut
             ? [
                 ...(rosterPlayerName ? [`Played by ${rosterPlayerName}`] : []),
+                ...(opponentCut ? [`With ${opponentCut.name}`] : []),
                 ...(search.trim() ? [`Matching “${search.trim()}”`] : []),
                 ...(filters.length > 0 ? [describeFilters(filters)] : []),
               ].join(" · ")
@@ -961,7 +997,10 @@ export function MatchesPageContent({
             {...emptyCutCopy({
               lifecycle,
               query: search.trim(),
-              hasFilters: filters.length > 0 || rosterPlayer !== null,
+              hasFilters:
+                filters.length > 0 ||
+                rosterPlayer !== null ||
+                opponentCut !== null,
               clearCut,
               showAll: () => {
                 clearCut();

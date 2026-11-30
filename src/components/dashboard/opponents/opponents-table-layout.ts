@@ -46,75 +46,51 @@ export const OPPONENTS_GRID_COLS = {
 /* ── The team table ──────────────────────────────────────────────────────── */
 
 /**
- * Opponent · Program · Faced by · Plays · Record · Last played
+ * Opponent · Program · Faced by · Plays · Record · Last played · (chevron)
  *
- * Six tracks at rest, one line per row (the Opponents table "2a‴"). As on the
+ * Six labelled tracks, one line per row (the Opponents table "2a‴"), then the
+ * record chevron's own 13px: every row opens the opponent's profile. As on the
  * personal table the one fluid track is the first, Opponent. Program is a
- * fixed 200px so a full school name truncates (its whole name on hover)
- * instead of pushing Faced by off its x; Plays is the shorthand "R · 2H"
- * (76px); Record is the figure beside its five ticks (100px); Last played is
- * the date alone (84px, "Sep 28, 2025").
+ * fixed 193px so a full school name truncates (its whole name on hover)
+ * instead of pushing Faced by off its x; Plays is spelled out, "Right ·
+ * Two-handed" (114px), as the profile and the personal table word it; Record
+ * is the figure beside its five ticks (100px); Last played is the date alone
+ * (84px, "Sep 28, 2025").
  *
  * Sized to fit a 1280 laptop with the 232px sidebar pinned: the page column
- * is 1048px, less its 2 × 56px padding and the card's 2 × 24px inset = 888px
- * inside the card. The floor is 200 + 200 + 130 + 76 + 100 + 84 = 790px plus
- * five 16px gaps = 870px ≤ 888px, so the whole row shows without a sideways
- * scroll. `tests/opponents-table-layout.spec.ts` holds the sum to that width.
+ * is 1048px, less its 2 × 56px padding, the card's 2 × 24px inset and its two
+ * 1px borders = 886px inside the card. The floor is 170 + 193 + 114 + 114 +
+ * 100 + 84 + 13 = 788px plus six 16px gaps = 884px ≤ 886px, so the whole row
+ * shows without a sideways scroll. `tests/opponents-table-layout.spec.ts`
+ * holds the sum.
  */
 export const TEAM_OPPONENTS_GRID_TEMPLATE =
-  "minmax(200px,1fr) 200px 130px 76px 100px 84px";
-
-/**
- * Beside the open drawer Program and Plays slide shut — the drawer states both
- * under the name — and the other four keep their order and content. The same
- * six tracks, so the browser can interpolate the shift. Opponent's floor drops
- * to 150px so the row fits the 548px a 1280 window leaves the card beside the
- * 340px drawer: 150 + 130 + 100 + 84 = 464px plus five 16px gaps = 544px.
- */
-export const TEAM_OPPONENTS_GRID_TEMPLATE_COMPACT =
-  "minmax(150px,1fr) minmax(0px,0px) 130px 0px 100px 84px";
+  "minmax(170px,1fr) 193px 114px 114px 100px 84px 13px";
 
 export const TEAM_OPPONENTS_GRID_COLS = {
   gridTemplateColumns: TEAM_OPPONENTS_GRID_TEMPLATE,
 } as const;
 
 /**
- * The live team table's tracks as the class and custom properties that switch
+ * The personal table's tracks as the class and custom properties that switch
  * between resting and compact. Two custom properties and a class rather than
  * one inline `gridTemplateColumns`: the drawer only renders at `lg`, so the
  * collapse must be a breakpoint rule, and an inline style cannot carry one.
  * Spread `style` on the element that takes `className`.
  */
-export function teamOpponentsGrid(compact: boolean) {
-  return opponentsGrid(
-    TEAM_OPPONENTS_GRID_TEMPLATE,
-    TEAM_OPPONENTS_GRID_TEMPLATE_COMPACT,
-    compact,
-  );
-}
-
-/** The personal table's tracks, switching the same way as the team table's. */
 export function personalOpponentsGrid(compact: boolean) {
-  return opponentsGrid(
-    OPPONENTS_GRID_TEMPLATE,
-    OPPONENTS_GRID_TEMPLATE_COMPACT,
-    compact,
-  );
-}
-
-function opponentsGrid(resting: string, collapsed: string, compact: boolean) {
   return {
     className: compact
       ? "[grid-template-columns:var(--opp-cols)] lg:[grid-template-columns:var(--opp-cols-compact)]"
       : "[grid-template-columns:var(--opp-cols)]",
     style: {
-      "--opp-cols": resting,
-      "--opp-cols-compact": collapsed,
+      "--opp-cols": OPPONENTS_GRID_TEMPLATE,
+      "--opp-cols-compact": OPPONENTS_GRID_TEMPLATE_COMPACT,
     } as CSSProperties,
   };
 }
 
-/** One header label per team track, in track order. */
+/** One header label per team track, in track order; the chevron's has none. */
 export const TEAM_OPPONENTS_COLUMNS = [
   "Opponent",
   "Program",
@@ -124,12 +100,8 @@ export const TEAM_OPPONENTS_COLUMNS = [
   "Last played",
 ] as const;
 
-/** The team tracks' floor: 790px of minimums plus five 16px gaps. */
-export const TEAM_OPPONENTS_MIN_WIDTH = "min-w-[870px]";
-
-/** The floor beside the open drawer: 464px of minimums plus the same gaps. */
-export const TEAM_OPPONENTS_MIN_WIDTH_COMPACT =
-  "min-w-[870px] lg:min-w-[544px]";
+/** The team tracks' floor: 788px of minimums plus six 16px gaps. */
+export const TEAM_OPPONENTS_MIN_WIDTH = "min-w-[884px]";
 
 /** Which of the two tables a shared piece — header, skeleton, ghost — draws. */
 export type OpponentsScope = "personal" | "team";
@@ -175,7 +147,7 @@ export function opponentRowWash(selected: boolean): string {
 }
 
 /**
- * What makes a row the drawer's control, for both tables: a click opens it, and
+ * What makes a personal row the drawer's control: a click opens it, and
  * so does Enter or Space with the row itself focused, never from a link inside.
  * `viaKeyboard` lets the drawer take focus for someone who cannot click into it.
  */
@@ -200,7 +172,7 @@ export function opponentRowControl(
 }
 
 /**
- * A row that opens a page instead of the drawer: the roster row's contract.
+ * A team row, which opens the opponent's profile: the roster row's contract.
  * A click goes there, ⌘/Ctrl-click opens a new tab, Enter or Space with the
  * row itself focused goes there too; a link inside travels on its own.
  */

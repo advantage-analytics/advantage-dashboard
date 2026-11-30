@@ -463,6 +463,25 @@ test.describe("a scouting match", () => {
     expect(ana.matchIds).toHaveLength(1);
   });
 
+  test("film fills how a faced player plays, and never overrides a meeting", () => {
+    const { opponents } = groupTeamOpponents(
+      [
+        match({ player1_id: "p-ada", opponent_hand: "right" }),
+        film({
+          id: "film-a",
+          opponent_hand: "left",
+          opponent_backhand: "one-handed",
+        }),
+      ],
+      ROSTER,
+      SEASON,
+    );
+    expect(opponents.find((o) => o.name === "Ana Castillo")).toMatchObject({
+      hand: "right",
+      backhand: "one-handed",
+    });
+  });
+
   // A meeting's opponent is a `program_players` row and a film seat a
   // `scouted_players` row: no id joins them, so school plus name does.
   const TECH: TeamOpponentProgram = {

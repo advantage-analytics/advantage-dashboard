@@ -61,9 +61,9 @@ export function ProfileStatisticsView({
   insightSignature,
   seasonAnalyzed = analyzed,
   scopeEmpty = false,
-  insight = true,
+  insightSubject = "player",
 }: {
-  /** The roster's own id (`profile.playerId`) — what the insight route resolves. */
+  /** The roster's own id, or the opponent profile's: what the insight route resolves. */
   playerId: string;
   /** The player's full name; the cards show their surname. */
   playerName: string;
@@ -91,20 +91,20 @@ export function ProfileStatisticsView({
    *  day-zero state, its sentence saying no match fits the scope. */
   scopeEmpty?: boolean;
   /**
-   * False leaves the insight slot out altogether. The scouting profile
-   * passes it: `/api/player-insight` resolves a roster id, and a scouted
-   * player has none, so there is no claim to ask for and no status to show.
+   * Who the insight card is asked about: a roster player by `playerId`, or
+   * the opponent a profile address names (`/api/player-insight`).
    */
-  insight?: boolean;
+  insightSubject?: "player" | "opponent";
 }) {
   return (
     <>
-      {!insight || scopeEmpty ? null : seasonAnalyzed > 0 && evidence ? (
+      {scopeEmpty ? null : seasonAnalyzed > 0 && evidence ? (
         // Keyed on the signature: a season that changes under the card
         // remounts it, so its cache lookup and stream start over cleanly.
         <ProfileInsightCard
           key={`${playerId}:${insightSignature}`}
           playerId={playerId}
+          subject={insightSubject}
           firstName={firstName}
           evidence={evidence.parts}
           signature={insightSignature}
