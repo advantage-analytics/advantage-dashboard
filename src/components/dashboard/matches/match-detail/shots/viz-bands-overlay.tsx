@@ -52,8 +52,8 @@ import type { StatRow, VizBandZones } from "./viz-model";
  * `VizFullscreenCourt` re-renders on every pan frame (its wrapper carries
  * the translate). The overlay's own props — the rows, the dividers, the stat
  * rows — do not change with the pan, so it sits still through a drag exactly
- * as `MarkLayer` does. A zoom changes `labelScale` alone, which redraws its
- * six lines of text.
+ * as `MarkLayer` does. Its coordinates are viewBox units, so neither the pan
+ * nor the zoom touches them.
  */
 
 /* ── The lightbox court's type ("Today, refined", plan §5) ──────────────── */
@@ -83,6 +83,7 @@ export const COURT_SIDE_LABEL_OPACITY = 0.78;
  * onto the blue.
  */
 const BAND_LABEL_GAP = 4;
+const BAND_LABEL_X = VIEWER_COURT.doubles.x - BAND_LABEL_GAP;
 
 /** How far the wash runs past the art on each side: the stage shows apron
  *  beyond the art's own box whenever it is wider than the court, and a wash
@@ -100,21 +101,16 @@ const BAND_LABEL_PAD = 3.7;
 
 /**
  * The name's baseline in a band from `top` to `bottom`, for a label of
- * `lines` lines at `scale`: `BAND_LABEL_PAD` under the band's top edge, or —
+ * `lines` lines: `BAND_LABEL_PAD` under the band's top edge, or —
  * when the band is too thin to hold the block that way — centred in it (a
  * thin band would otherwise push its own label out through the bottom edge).
  */
-function bandLabelBaseline(
-  top: number,
-  bottom: number,
-  lines: 1 | 2,
-  scale: number,
-): number {
-  const size = COURT_LABEL_SIZE * scale;
+function bandLabelBaseline(top: number, bottom: number, lines: 1 | 2): number {
+  const size = COURT_LABEL_SIZE;
   const ascent = BAND_FONT_ASCENT * size;
   const block =
     ascent + (lines - 1) * BAND_LINE_STEP * size + BAND_FONT_DESCENT * size;
-  const pad = BAND_LABEL_PAD * scale;
+  const pad = BAND_LABEL_PAD;
   if (bottom - top >= block + 2 * pad) return top + pad + ascent;
   return (top + bottom) / 2 - block / 2 + ascent;
 }
@@ -181,11 +177,6 @@ export interface VizBandsOverlayProps {
   editing?: boolean;
   zones?: boolean;
   /**
-   * Multiplies the labels' type, and the insets that go with it, so they keep
-   * one size on screen at every zoom (`viewerLabelScale`). Omitted: 1.
-   */
-  labelScale?: number;
-  /**
    * The lowest y the opening frame shows: a band running past it (the last
    * contact band, in Both) sets its name in the part that is on screen.
    */
@@ -199,7 +190,6 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
   statRows,
   editing = false,
   zones = false,
-  labelScale = 1,
   labelBottom,
 }: VizBandsOverlayProps) {
   const edges = viewerBandEdges(kind, dividersFt);
@@ -225,8 +215,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
         if (height < BAND_MIN_H) return null;
 
         const lines = bandLines(row, editing);
-        const size = COURT_LABEL_SIZE * labelScale;
-        const labelX = VIEWER_COURT.doubles.x - BAND_LABEL_GAP * labelScale;
+        const size = COURT_LABEL_SIZE;
         const shownBottom =
           labelBottom !== undefined && top < labelBottom
             ? Math.min(bottom, labelBottom)
@@ -235,7 +224,6 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
           top,
           shownBottom,
           lines.range === null ? 1 : 2,
-          labelScale,
         );
 
         const stat = statRows?.find((r) => r.key === row.key) ?? null;
@@ -265,11 +253,11 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
               fill={LINE_COLOR}
               fontFamily="var(--font-mono)"
               fontSize={size}
-              letterSpacing={COURT_LABEL_TRACKING * labelScale}
+              letterSpacing={COURT_LABEL_TRACKING}
             >
               <text
                 data-viz-band-label=""
-                x={labelX}
+                x={BAND_LABEL_X}
                 y={nameY}
                 fillOpacity={COURT_LABEL_OPACITY}
               >
@@ -278,7 +266,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
               {lines.range !== null && (
                 <text
                   data-viz-band-range=""
-                  x={labelX}
+                  x={BAND_LABEL_X}
                   y={nameY + BAND_LINE_STEP * size}
                   fillOpacity={COURT_SIDE_LABEL_OPACITY}
                 >

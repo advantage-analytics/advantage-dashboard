@@ -30,7 +30,6 @@ import {
   projectViewerDot,
   starPoints,
   trianglePointsFor,
-  viewerLabelScale,
   viewerArtPoint,
   viewerHeatFilterRegion,
   viewerBandEdges,
@@ -173,26 +172,21 @@ const AD_LABEL_X = (VIEWER_COURT.centreX + VIEWER_COURT.singlesRight) / 2;
 
 // The court's side words: Approaches' wing names just past the far baseline
 // and Both's "Placement" / "Contact" — always on the green, never on the
-// court. Drawn at `viewerLabelScale`, so they keep one size on screen. A line's box runs about an ascent
-// above its baseline and a descent below it (`--font-mono`'s metrics, rounded
-// up), and `APPROACH_BASELINE_GAP` units (× the scale) hold the wing names
-// off the far baseline. The wall card's `ApproachCourtArt` keeps
+// court. Like every court word they are in court units at one size
+// (`COURT_LABEL_SIZE`), so they are part of the court: the same size on it in
+// every view, smaller as it zooms out. A line's box runs about an ascent above
+// its baseline and a descent below it (`--font-mono`'s metrics, rounded up),
+// and `APPROACH_BASELINE_GAP` units hold the wing names off the far baseline. The wall card's `ApproachCourtArt` keeps
 // `court-art.tsx`'s own `APPROACH_*` type.
 const APRON_FONT_ASCENT = 1.05;
 const APRON_FONT_DESCENT = 0.3;
 const APPROACH_BASELINE_GAP = 2.4;
 
-/** The wing names' size and baseline at `scale`: just past the far baseline. */
-function approachApronLayout(scale: number) {
-  const lane = COURT_LABEL_SIZE * scale;
-  return {
-    lane,
-    laneY:
-      VIEWER_COURT.farBaselineY -
-      APPROACH_BASELINE_GAP * scale -
-      APRON_FONT_DESCENT * lane,
-  };
-}
+/** The wing names' baseline: just past the far baseline. */
+const APPROACH_LANE_Y =
+  VIEWER_COURT.farBaselineY -
+  APPROACH_BASELINE_GAP -
+  APRON_FONT_DESCENT * COURT_LABEL_SIZE;
 
 /**
  * Both's two words, centred on the court: "Placement" at the top of the
@@ -200,31 +194,17 @@ function approachApronLayout(scale: number) {
  * "Placement" and the far baseline. In the band names' type and size.
  */
 const END_WORD_INSET = 4;
-/** Clear space between "Placement" and the wing names under it. */
-const END_WORD_GAP = 2.2;
-/** The words' edge, in court units at scale 1. */
+/** The words' edge, in court units. */
 const END_WORD_HALO = 2;
 const NEAR_FRAME_BOTTOM = VIEWER_NEAR_FRAME.minY + VIEWER_NEAR_FRAME.h;
-/** Past this label scale the court is seen (nearly) whole, as Both opens. */
-const WHOLE_COURT_LABEL_SCALE = 1.5;
 const BOTH_FRAME_BOTTOM = VIEWER_APPROACH_FRAME.minY + VIEWER_APPROACH_FRAME.h;
 
-function endWordLayout(scale: number) {
-  const size = COURT_LABEL_SIZE * scale;
-  const lane = approachApronLayout(scale);
-  return {
-    size,
-    // One line above the wing names' line, whether or not they are drawn, so
-    // it stands in one place on every chart and never touches them.
-    placementY:
-      lane.laneY -
-      APRON_FONT_ASCENT * lane.lane -
-      END_WORD_GAP * scale -
-      APRON_FONT_DESCENT * size,
-    contactY:
-      BOTH_FRAME_BOTTOM - END_WORD_INSET * scale - APRON_FONT_DESCENT * size,
-  };
-}
+const PLACEMENT_WORD_Y =
+  VIEWER_APPROACH_FRAME.minY +
+  END_WORD_INSET +
+  APRON_FONT_ASCENT * COURT_LABEL_SIZE;
+const CONTACT_WORD_Y =
+  BOTH_FRAME_BOTTOM - END_WORD_INSET - APRON_FONT_DESCENT * COURT_LABEL_SIZE;
 
 /** Centre of each hitter's-view third of the singles court (`laneOf`). */
 const APPROACH_LANE_X = (() => {
@@ -592,14 +572,6 @@ export function LightboxCourt({
   const court = heat ? HEAT_COURT_FILL : COURT_FILL;
   const vb = VIEWER_COURT.viewBox;
   const z = transform.z;
-  // T23: the whole length opens at about half a landing cut's zoom, and the
-  // art's type is in viewBox units — so the Approaches court's words are
-  // drawn larger by the ratio of the two frames' fits on this stage. They
-  // still scale with the zoom after that, as on every cut.
-  // The same holds for any placement cut drawing contact marks, which opens
-  // on that whole-length frame too (`framingCut`).
-  // The court's words keep one size on screen; everything else scales.
-  const labelScale = viewerLabelScale(stage, z);
   const endsDrawn = courtEndsDrawn(cut, ends);
 
   const highlighted = cut === "serve" ? highlightedZoneKeys(filters) : null;
@@ -924,14 +896,11 @@ export function LightboxCourt({
               key={layer.kind}
               {...layer}
               zones={chart === "zones"}
-              labelScale={labelScale}
-              // Zoomed out as far as a whole-court view, the last contact band
-              // has only the frame's own apron to set its name in.
               labelBottom={
-                frame === "nearHalf"
-                  ? NEAR_FRAME_BOTTOM
-                  : labelScale > WHOLE_COURT_LABEL_SCALE
-                    ? BOTH_FRAME_BOTTOM
+                frame === "approaches"
+                  ? BOTH_FRAME_BOTTOM
+                  : frame === "nearHalf"
+                    ? NEAR_FRAME_BOTTOM
                     : undefined
               }
             />
@@ -946,7 +915,7 @@ export function LightboxCourt({
               textAnchor="middle"
               fill={LINE_COLOR}
               fontFamily="var(--font-sans)"
-              fontSize={8 * labelScale}
+              fontSize={8}
             >
               {isPlacementCut(cut)
                 ? "No depth bands selected"
@@ -957,17 +926,11 @@ export function LightboxCourt({
           {/* Approaches' wing names, wherever its landings are drawn. Under
             the marks, as the band names are. */}
           {cut === "approaches" && endsDrawn !== "contact" && (
-            <ApproachLaneLabels
-              scale={labelScale}
-              lanes={approachLaneText(leftIsForehand)}
-            />
+            <ApproachLaneLabels lanes={approachLaneText(leftIsForehand)} />
           )}
 
           {cut === "serve" && (
             <ServeBoxLabels
-              // Never larger than their boxes: out past 100% they shrink
-              // with the court, or "WIDE" and "BODY" would run together.
-              scale={Math.min(1, labelScale)}
               zoneStats={zoneStats}
               subjectName={subjectName}
               cellsDrawn={zoneCells !== null}
@@ -998,7 +961,6 @@ export function LightboxCourt({
           ))}
           {cut === "approaches" && endsDrawn !== "contact" && !editing && (
             <LaneHitAreas
-              scale={labelScale}
               pinned={pinned?.kind === "lane" ? pinned.lane : null}
               onPin={pinLane}
             />
@@ -1051,7 +1013,7 @@ export function LightboxCourt({
             deep contacts gather, and under them they could not be read. */}
           {endsDrawn === "both" &&
             (showMarks || cut === "approaches") &&
-            !editing && <CourtEndWords scale={labelScale} halo={apron} />}
+            !editing && <CourtEndWords halo={apron} />}
         </svg>
 
         {editorLayer}
@@ -1104,23 +1066,22 @@ export function LightboxCourt({
 
 /**
  * The words that name a court's two ends in Both — "Placement" and "Contact",
- * one layout for every chart (`endWordLayout`) — in the court's one label
+ * one layout for every chart — in the court's one label
  * type. Edged in the apron's colour so they read over a mark, and deaf to the
  * pointer, so no word takes a mark's hover or click.
  */
-function CourtEndWords({ scale, halo }: { scale: number; halo: string }) {
-  const end = endWordLayout(scale);
+function CourtEndWords({ halo }: { halo: string }) {
   return (
     <g
       data-court-end-labels=""
       aria-hidden="true"
       fill={LINE_COLOR}
       stroke={halo}
-      strokeWidth={END_WORD_HALO * scale}
+      strokeWidth={END_WORD_HALO}
       strokeLinejoin="round"
       paintOrder="stroke"
       fontFamily="var(--font-mono)"
-      letterSpacing={COURT_LABEL_TRACKING * scale}
+      letterSpacing={COURT_LABEL_TRACKING}
       style={{ textTransform: "uppercase", pointerEvents: "none" }}
     >
       {(["placement", "contact"] as const).map((word) => (
@@ -1128,9 +1089,9 @@ function CourtEndWords({ scale, halo }: { scale: number; halo: string }) {
           key={word}
           data-court-end-label={word}
           x={VIEWER_COURT.centreX}
-          y={word === "placement" ? end.placementY : end.contactY}
+          y={word === "placement" ? PLACEMENT_WORD_Y : CONTACT_WORD_Y}
           textAnchor="middle"
-          fontSize={end.size}
+          fontSize={COURT_LABEL_SIZE}
           fillOpacity={COURT_LABEL_OPACITY}
         >
           {word === "placement" ? "Placement" : "Contact"}
@@ -1146,20 +1107,17 @@ function CourtEndWords({ scale, halo }: { scale: number; halo: string }) {
  * it, `approachLaneText`). Under the marks and deaf to the pointer.
  */
 function ApproachLaneLabels({
-  scale,
   lanes,
 }: {
-  scale: number;
   lanes: ReturnType<typeof approachLaneText>;
 }) {
-  const layout = approachApronLayout(scale);
   return (
     <g
       data-approach-labels=""
       aria-hidden="true"
       fill={LINE_COLOR}
       fontFamily="var(--font-mono)"
-      letterSpacing={COURT_LABEL_TRACKING * scale}
+      letterSpacing={COURT_LABEL_TRACKING}
       textAnchor="middle"
       style={{ textTransform: "uppercase", pointerEvents: "none" }}
     >
@@ -1168,8 +1126,8 @@ function ApproachLaneLabels({
           key={key}
           data-approach-lane={key}
           x={APPROACH_LANE_X[key]}
-          y={layout.laneY}
-          fontSize={layout.lane}
+          y={APPROACH_LANE_Y}
+          fontSize={COURT_LABEL_SIZE}
           fillOpacity={COURT_LABEL_OPACITY}
         >
           {lanes[key]}
@@ -1232,19 +1190,16 @@ function BandHitAreas({
  * net. A click pins the lane.
  */
 function LaneHitAreas({
-  scale,
   pinned,
   onPin,
 }: {
-  scale: number;
   pinned: ApproachLane | null;
   onPin: (lane: ApproachLane) => void;
 }) {
-  const layout = approachApronLayout(scale);
   const top =
-    layout.laneY -
-    APRON_FONT_ASCENT * layout.lane -
-    APPROACH_BASELINE_GAP * scale;
+    APPROACH_LANE_Y -
+    APRON_FONT_ASCENT * COURT_LABEL_SIZE -
+    APPROACH_BASELINE_GAP;
   return (
     <g data-approach-lane-hits="" aria-hidden="true">
       {(["left", "middle", "right"] as const).map((lane) => {
@@ -2188,14 +2143,12 @@ function Mark({
  * (`data-serve-zone-cell`) take the pointer, so the hit area stands aside.
  */
 function ServeBoxLabels({
-  scale,
   zoneStats,
   subjectName,
   cellsDrawn,
   onZoneHover,
   onZonePin,
 }: {
-  scale: number;
   zoneStats: Record<ZoneKey, ZoneStats> | null;
   subjectName: string;
   /** The Zones chart's own cells are drawn and answer the pointer. */
@@ -2208,8 +2161,8 @@ function ServeBoxLabels({
       <g
         fill={LINE_COLOR}
         fontFamily="var(--font-mono)"
-        fontSize={COURT_LABEL_SIZE * scale}
-        letterSpacing={COURT_LABEL_TRACKING * scale}
+        fontSize={COURT_LABEL_SIZE}
+        letterSpacing={COURT_LABEL_TRACKING}
         textAnchor="middle"
         aria-hidden="true"
         style={{ pointerEvents: "none" }}
@@ -2217,7 +2170,7 @@ function ServeBoxLabels({
         <text
           data-serve-side-label=""
           x={DEUCE_LABEL_X}
-          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP * scale}
+          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP}
           fillOpacity={COURT_SIDE_LABEL_OPACITY}
         >
           DEUCE COURT
@@ -2225,7 +2178,7 @@ function ServeBoxLabels({
         <text
           data-serve-side-label=""
           x={AD_LABEL_X}
-          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP * scale}
+          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP}
           fillOpacity={COURT_SIDE_LABEL_OPACITY}
         >
           AD COURT
@@ -2237,7 +2190,7 @@ function ServeBoxLabels({
               key={zone.key}
               data-serve-zone-label={zone.key}
               x={(cell.x1 + cell.x2) / 2}
-              y={VIEWER_COURT.farServiceY - ZONE_LABEL_GAP * scale}
+              y={VIEWER_COURT.farServiceY - ZONE_LABEL_GAP}
               fillOpacity={COURT_LABEL_OPACITY}
             >
               {zone.label.toUpperCase()}

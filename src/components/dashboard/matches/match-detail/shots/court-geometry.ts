@@ -1343,13 +1343,10 @@ export const VIEWER_LANDING_FRAME = {
  * on the strip ends draw. It is a little shorter than `courtFrame`'s 44-unit
  * apron so "Full court" is still a step out from here, not the same view.
  */
-// ≈2.1 m (7 ft) past each baseline. T23: 36, up from 32 — the apron words
-// open at a landing cut's type size now (`viewerLabelScale`), and at
-// 32 "Placement" over the wing names left no room above it for the mono
-// face's ascent. 43, up from 36: the apron words got more air between their
-// lines (`approachApronLayout`), and Contact now mirrors Placement out past
-// the near baseline. This is the ceiling — at 44 this frame is as tall as
-// `courtFrame` and "Full court" stops being a step out.
+// ≈2.1 m (7 ft) past each baseline: room for "Placement" over the wing names
+// above the far one and for "Contact" below the near one. This is the ceiling
+// — at 44 this frame is as tall as `courtFrame` and "Full court" stops being a
+// step out.
 const VIEWER_APPROACH_APRON = 43;
 export const VIEWER_APPROACH_FRAME = {
   minX: VIEWER_COURT.courtFrame.minX,
@@ -1376,7 +1373,7 @@ export const VIEWER_NEAR_FRAME = {
   h: VIEWER_LANDING_FRAME.h,
 } as const;
 
-/** Viewbox units, at the landing frame's zoom, that the contact bands' longest
+/** Viewbox units that the contact bands' longest
  *  name ("INSIDE THE BASELINE", mono caps) and its gap take up. */
 const VIEWER_NEAR_LABEL_ROOM = 96;
 
@@ -1395,18 +1392,6 @@ function frameFitZ(
     stage.h / (frame.h * pxPerUnit),
   );
   return clampNum(fitZ * multiplier, ZOOM_MIN, ZOOM_MAX);
-}
-
-/**
- * The factor the court's words are drawn at, at zoom `z` on `stage`, so they
- * keep ONE size on screen at every zoom and in every view: the size a landing
- * court's words open at. The type is in viewBox units, which grow with the
- * zoom, so this is the landing frame's fit over the zoom — 1 as Placement
- * opens, about 1.8 as Both does, and under 1 zoomed in. The marks and the
- * court's lines are not drawn through it: they scale with the court.
- */
-export function viewerLabelScale(stage: Size, z: number): number {
-  return z > 0 ? frameFitZ(VIEWER_LANDING_FRAME, stage) / z : 1;
 }
 
 /**
@@ -1489,13 +1474,13 @@ export function viewerInitialTransform(cut: FrameCut, stage: Size): PanZoom {
   if (cut === "nearHalf") {
     const frame = VIEWER_NEAR_FRAME;
     const fit = frameFitZ(frame, stage);
-    // Its longest band name sits left of the court at the landing frame's
-    // size, whatever the zoom: a tall stage, where the court would fill the
-    // width, steps out until that name is on the stage too.
+    // Its longest band name sits left of the court: a tall stage, where the
+    // court would fill the width, steps out until that name is on it too.
     const pxPerUnit = VIEWER_COURT.artPx.w / VIEWER_COURT.viewBox.w;
     const room =
-      (stage.w / pxPerUnit - 2 * VIEWER_NEAR_LABEL_ROOM * fit) /
-      VIEWER_COURT.doubles.w;
+      stage.w /
+      pxPerUnit /
+      (VIEWER_COURT.doubles.w + 2 * VIEWER_NEAR_LABEL_ROOM);
     const z = clampNum(
       Math.min(fit, room),
       Math.min(fit, frameFitZ(VIEWER_APPROACH_FRAME, stage)),

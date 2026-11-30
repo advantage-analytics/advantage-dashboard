@@ -33,7 +33,6 @@ import {
   VIEWER_COURT,
   projectViewerDot,
   viewerInitialTransform,
-  viewerLabelScale,
   viewerFullCourtTransform,
   viewerLandingHalf,
   VIEWER_LANDING_FRAME,
@@ -1423,35 +1422,6 @@ test.describe("viewerInitialTransform — approaches", () => {
         const nearBaseline = viewerArtPoint(0, VIEWER_COURT.nearBaselineY);
         expect(t.py + nearBaseline.y * t.z).toBeCloseTo(s.h * (500 / 950), 3);
       }
-    }
-  });
-});
-
-/**
- * The court's words keep one size on screen: scale × zoom is the landing
- * cuts' opening zoom, on every stage shape and at every zoom.
- */
-test.describe("viewerLabelScale", () => {
-  test("scale × zoom is the landing cuts' opening zoom, whatever the zoom or view", () => {
-    for (const s of [
-      { w: 700, h: 900 },
-      { w: 1100, h: 640 },
-      { w: 820, h: 560 },
-      { w: 360, h: 1400 },
-    ]) {
-      const landing = viewerInitialTransform("returnPlacement", s).z;
-      for (const frame of [
-        "returnPlacement",
-        "returnContact",
-        "approaches",
-        "nearHalf",
-      ] as const) {
-        const { z } = viewerInitialTransform(frame, s);
-        expect(viewerLabelScale(s, z) * z).toBeCloseTo(landing, 6);
-      }
-      for (const z of [0.3, 1, 2.4, 6])
-        expect(viewerLabelScale(s, z) * z).toBeCloseTo(landing, 6);
-      expect(viewerLabelScale(s, landing)).toBeCloseTo(1, 6);
     }
   });
 });

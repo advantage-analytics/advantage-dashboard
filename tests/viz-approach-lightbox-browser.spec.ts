@@ -474,7 +474,7 @@ function overlaps(a: Box, b: Box): boolean {
   );
 }
 
-test("a depth band label opens at the same height on Approaches as on Returns", async ({
+test("a depth band label is the same size on the court on Approaches as on Returns", async ({
   page,
 }) => {
   const viewport = VIEWPORTS[0];
@@ -483,26 +483,38 @@ test("a depth band label opens at the same height on Approaches as on Returns", 
   const approaches = await openBanded(page, "approaches", viewport);
   const approachLabel = await firstBandLabel(approaches.stage);
   expect(returnsLabel.height).toBeGreaterThan(0);
-  expect(Math.abs(approachLabel.height - returnsLabel.height)).toBeLessThan(
-    0.5,
-  );
+  // Approaches opens on the whole court, so the same words are smaller on
+  // screen with it.
+  expect(approachLabel.height).toBeLessThan(returnsLabel.height);
+  const unitsOf = (stage: ReturnType<Page["locator"]>) =>
+    stage
+      .locator("[data-viz-band-label]")
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  const approachUnits = await unitsOf(approaches.stage);
+  const again = await openBanded(page, "returnPlacement", viewport);
+  expect(approachUnits).toBeCloseTo(await unitsOf(again.stage), 4);
   expect([...returns.errors, ...approaches.errors]).toEqual([]);
 });
 
 for (const viewport of VIEWPORTS) {
-  test(`at ${viewport.width}×${viewport.height} every apron word opens no smaller than Returns' band label, and no two words or band labels overlap`, async ({
+  test(`at ${viewport.width}×${viewport.height} every apron word is the band labels' size, and no two words or band labels overlap`, async ({
     page,
   }) => {
-    const returns = await openBanded(page, "returnPlacement", viewport);
-    const bandHeight = (await firstBandLabel(returns.stage)).height;
     const { stage, errors } = await openBanded(page, "approaches", viewport);
+    // Every word is the band labels' own size on the court.
+    const sizes = await stage
+      .locator("[data-court] text")
+      .evaluateAll((nodes) => [
+        ...new Set(nodes.map((n) => getComputedStyle(n).fontSize)),
+      ]);
+    expect(sizes).toHaveLength(1);
     const stageBox = (await stage.boundingBox())!;
     const { all } = await apronLabels(stage);
     expect(all.map((l) => l.text).sort()).toEqual(
       ["Contact", "Middle", "Placement", "Their BH", "Their FH"].sort(),
     );
     for (const label of all) {
-      expect(label.box.height, label.text).toBeGreaterThanOrEqual(bandHeight);
       expect(inside(label.box, stageBox), label.text).toBe(true);
     }
     // No two apron words share any of the stage.
@@ -526,7 +538,7 @@ for (const viewport of VIEWPORTS) {
         );
       }
     }
-    expect([...returns.errors, ...errors]).toEqual([]);
+    expect(errors).toEqual([]);
   });
 }
 
@@ -866,16 +878,18 @@ for (const cut of [
   "rallyPlacement",
   "approaches",
 ] as const) {
-  test(`${cut}: Both carries Placement's band names and Contact's, at one size, all on the stage`, async ({
+  test(`${cut}: Both carries Placement's band names and Contact's, at one size on the court, all on the stage`, async ({
     page,
   }) => {
     const view = (ends: string, marks: number) =>
       openWith(page, `cut=${cut}&bands=1&ends=${ends}`, marks);
     const placement = await view("placement", 4);
     const depth = await bandNames(placement.stage);
-    const sizeOf = async (stage: Locator) =>
-      (await stage.locator("[data-viz-band-label]").first().boundingBox())!
-        .height;
+    const sizeOf = (stage: Locator) =>
+      stage
+        .locator("[data-viz-band-label]")
+        .first()
+        .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
     const size = await sizeOf(placement.stage);
     expect(depth).toHaveLength(3);
 
@@ -884,7 +898,7 @@ for (const cut of [
     expect(names.slice(0, 3)).toEqual(depth);
     const near = names.slice(3);
     expect(near).toHaveLength(3);
-    expect(Math.abs((await sizeOf(both.stage)) - size)).toBeLessThan(1);
+    expect(await sizeOf(both.stage)).toBeCloseTo(size, 4);
     const box = (await both.stage.boundingBox())!;
     for (const label of await both.stage
       .locator(
@@ -908,7 +922,7 @@ for (const cut of [
           inside((await label.boundingBox())!, contactBox),
           (await label.textContent()) ?? "",
         ).toBe(true);
-      expect(Math.abs((await sizeOf(contact.stage)) - size)).toBeLessThan(1);
+      expect(await sizeOf(contact.stage)).toBeCloseTo(size, 4);
     }
   });
 }
@@ -1067,7 +1081,7 @@ test("Forehand and Backhand filter by stroke, beside the outcome pick", async ({
   expect(errors).toEqual([]);
 });
 
-test("court words keep one size on screen at every zoom, in every view, while the marks scale", async ({
+test("court words are part of the court: one size on it in every view, scaling with the zoom as the marks do", async ({
   page,
 }) => {
   const word = (stage: Locator) =>
@@ -1076,15 +1090,12 @@ test("court words keep one size on screen at every zoom, in every view, while th
       .first()
       .evaluate((node) => {
         const text = node as SVGTextElement;
-        const size = parseFloat(getComputedStyle(text).fontSize);
-        return size * text.getScreenCTM()!.a;
+        const pxPerUnit = text.getScreenCTM()!.a;
+        const units = parseFloat(getComputedStyle(text).fontSize);
+        return { units, px: units * pxPerUnit };
       });
-  const markWidth = async (stage: Locator) =>
-    (await stage
-      .locator('[data-viz-mark="pair-a"] [data-viz-mark-glyph] > circle')
-      .first()
-      .boundingBox())!.width;
-  let home: number | null = null;
+  let units: number | null = null;
+  const opened: Record<string, number> = {};
   for (const [ends, marks] of [
     ["placement", 4],
     ["contact", 3],
@@ -1096,17 +1107,22 @@ test("court words keep one size on screen at every zoom, in every view, while th
       marks,
     );
     const dialog = page.getByRole("dialog");
-    home ??= await word(stage);
-    expect(Math.abs((await word(stage)) - home), ends).toBeLessThan(0.05);
-    const before = await markWidth(stage);
-    for (const name of ["Zoom in", "Zoom in", "Zoom out", "Full court"]) {
-      await dialog.getByRole("button", { name, exact: true }).click();
-      expect(
-        Math.abs((await word(stage)) - home),
-        `${ends} ${name}`,
-      ).toBeLessThan(0.05);
-      if (name === "Zoom in")
-        expect(await markWidth(stage)).toBeGreaterThan(before);
-    }
+    const home = await word(stage);
+    units ??= home.units;
+    expect(home.units, ends).toBeCloseTo(units, 4);
+    opened[ends] = home.px;
+    await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
+    const zoomedIn = await word(stage);
+    expect(zoomedIn.units).toBeCloseTo(units, 4);
+    expect(zoomedIn.px).toBeGreaterThan(home.px);
+    await dialog
+      .getByRole("button", { name: "Full court", exact: true })
+      .click();
+    const out = await word(stage);
+    expect(out.units).toBeCloseTo(units, 4);
+    expect(out.px).toBeLessThan(zoomedIn.px);
+    if (ends === "placement") expect(out.px).toBeLessThan(home.px);
   }
+  // Both opens on the whole court, so its words are smaller with it.
+  expect(opened.both).toBeLessThan(opened.placement);
 });
