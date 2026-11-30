@@ -165,16 +165,15 @@ function laneWing(
 // frame's absolute coordinates, so moving the court moves its labels with it.
 // The gaps are the handoff's own spacing, measured off its numbers:
 // 112 = farServiceY - 4.5, 5 = farBaselineY - 9.
-const ZONE_LABEL_Y = VIEWER_COURT.farServiceY - 4.5;
-const COURT_SIDE_LABEL_Y = VIEWER_COURT.farBaselineY - 9;
+const ZONE_LABEL_GAP = 4.5;
+const COURT_SIDE_LABEL_GAP = 9;
 // The two service boxes' own centres — the frame's hand-entered 213 / 307.
 const DEUCE_LABEL_X = (VIEWER_COURT.singlesLeft + VIEWER_COURT.centreX) / 2;
 const AD_LABEL_X = (VIEWER_COURT.centreX + VIEWER_COURT.singlesRight) / 2;
 
 // The court's side words: Approaches' wing names just past the far baseline
 // and Both's "Placement" / "Contact" — always on the green, never on the
-// court. Drawn at `viewerLabelScale`, so they open at the size a landing
-// court's band labels do on every frame. A line's box runs about an ascent
+// court. Drawn at `viewerLabelScale`, so they keep one size on screen. A line's box runs about an ascent
 // above its baseline and a descent below it (`--font-mono`'s metrics, rounded
 // up), and `APPROACH_BASELINE_GAP` units (× the scale) hold the wing names
 // off the far baseline. The wall card's `ApproachCourtArt` keeps
@@ -206,6 +205,8 @@ const END_WORD_GAP = 2.2;
 /** The words' edge, in court units at scale 1. */
 const END_WORD_HALO = 2;
 const NEAR_FRAME_BOTTOM = VIEWER_NEAR_FRAME.minY + VIEWER_NEAR_FRAME.h;
+/** Past this label scale the court is seen (nearly) whole, as Both opens. */
+const WHOLE_COURT_LABEL_SCALE = 1.5;
 const BOTH_FRAME_BOTTOM = VIEWER_APPROACH_FRAME.minY + VIEWER_APPROACH_FRAME.h;
 
 function endWordLayout(scale: number) {
@@ -597,7 +598,8 @@ export function LightboxCourt({
   // still scale with the zoom after that, as on every cut.
   // The same holds for any placement cut drawing contact marks, which opens
   // on that whole-length frame too (`framingCut`).
-  const labelScale = viewerLabelScale(frame, stage);
+  // The court's words keep one size on screen; everything else scales.
+  const labelScale = viewerLabelScale(stage, z);
   const endsDrawn = courtEndsDrawn(cut, ends);
 
   const highlighted = cut === "serve" ? highlightedZoneKeys(filters) : null;
@@ -923,11 +925,13 @@ export function LightboxCourt({
               {...layer}
               zones={chart === "zones"}
               labelScale={labelScale}
+              // Zoomed out as far as a whole-court view, the last contact band
+              // has only the frame's own apron to set its name in.
               labelBottom={
-                frame === "approaches"
-                  ? BOTH_FRAME_BOTTOM
-                  : frame === "nearHalf"
-                    ? NEAR_FRAME_BOTTOM
+                frame === "nearHalf"
+                  ? NEAR_FRAME_BOTTOM
+                  : labelScale > WHOLE_COURT_LABEL_SCALE
+                    ? BOTH_FRAME_BOTTOM
                     : undefined
               }
             />
@@ -961,6 +965,9 @@ export function LightboxCourt({
 
           {cut === "serve" && (
             <ServeBoxLabels
+              // Never larger than their boxes: out past 100% they shrink
+              // with the court, or "WIDE" and "BODY" would run together.
+              scale={Math.min(1, labelScale)}
               zoneStats={zoneStats}
               subjectName={subjectName}
               cellsDrawn={zoneCells !== null}
@@ -2181,12 +2188,14 @@ function Mark({
  * (`data-serve-zone-cell`) take the pointer, so the hit area stands aside.
  */
 function ServeBoxLabels({
+  scale,
   zoneStats,
   subjectName,
   cellsDrawn,
   onZoneHover,
   onZonePin,
 }: {
+  scale: number;
   zoneStats: Record<ZoneKey, ZoneStats> | null;
   subjectName: string;
   /** The Zones chart's own cells are drawn and answer the pointer. */
@@ -2199,8 +2208,8 @@ function ServeBoxLabels({
       <g
         fill={LINE_COLOR}
         fontFamily="var(--font-mono)"
-        fontSize={COURT_LABEL_SIZE}
-        letterSpacing={COURT_LABEL_TRACKING}
+        fontSize={COURT_LABEL_SIZE * scale}
+        letterSpacing={COURT_LABEL_TRACKING * scale}
         textAnchor="middle"
         aria-hidden="true"
         style={{ pointerEvents: "none" }}
@@ -2208,7 +2217,7 @@ function ServeBoxLabels({
         <text
           data-serve-side-label=""
           x={DEUCE_LABEL_X}
-          y={COURT_SIDE_LABEL_Y}
+          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP * scale}
           fillOpacity={COURT_SIDE_LABEL_OPACITY}
         >
           DEUCE COURT
@@ -2216,7 +2225,7 @@ function ServeBoxLabels({
         <text
           data-serve-side-label=""
           x={AD_LABEL_X}
-          y={COURT_SIDE_LABEL_Y}
+          y={VIEWER_COURT.farBaselineY - COURT_SIDE_LABEL_GAP * scale}
           fillOpacity={COURT_SIDE_LABEL_OPACITY}
         >
           AD COURT
@@ -2228,7 +2237,7 @@ function ServeBoxLabels({
               key={zone.key}
               data-serve-zone-label={zone.key}
               x={(cell.x1 + cell.x2) / 2}
-              y={ZONE_LABEL_Y}
+              y={VIEWER_COURT.farServiceY - ZONE_LABEL_GAP * scale}
               fillOpacity={COURT_LABEL_OPACITY}
             >
               {zone.label.toUpperCase()}

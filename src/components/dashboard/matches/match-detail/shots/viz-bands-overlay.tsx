@@ -52,8 +52,8 @@ import type { StatRow, VizBandZones } from "./viz-model";
  * `VizFullscreenCourt` re-renders on every pan frame (its wrapper carries
  * the translate). The overlay's own props — the rows, the dividers, the stat
  * rows — do not change with the pan, so it sits still through a drag exactly
- * as `MarkLayer` does. Its coordinates are viewBox units, so neither the pan
- * nor the zoom touches them.
+ * as `MarkLayer` does. A zoom changes `labelScale` alone, which redraws its
+ * six lines of text.
  */
 
 /* ── The lightbox court's type ("Today, refined", plan §5) ──────────────── */
@@ -83,7 +83,6 @@ export const COURT_SIDE_LABEL_OPACITY = 0.78;
  * onto the blue.
  */
 const BAND_LABEL_GAP = 4;
-const BAND_LABEL_X = VIEWER_COURT.doubles.x - BAND_LABEL_GAP;
 
 /** How far the wash runs past the art on each side: the stage shows apron
  *  beyond the art's own box whenever it is wider than the court, and a wash
@@ -182,11 +181,8 @@ export interface VizBandsOverlayProps {
   editing?: boolean;
   zones?: boolean;
   /**
-   * Multiplies the labels' type (and the inset that keeps a label inside
-   * its band) — the Approaches court opens on the whole length, at about
-   * half the zoom of a landing cut, and passes
-   * `viewerApproachLabelScale(stage)` so its labels open at the size every
-   * other cut's do. Omitted: 1, every other cut's own sizes.
+   * Multiplies the labels' type, and the insets that go with it, so they keep
+   * one size on screen at every zoom (`viewerLabelScale`). Omitted: 1.
    */
   labelScale?: number;
   /**
@@ -230,6 +226,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
 
         const lines = bandLines(row, editing);
         const size = COURT_LABEL_SIZE * labelScale;
+        const labelX = VIEWER_COURT.doubles.x - BAND_LABEL_GAP * labelScale;
         const shownBottom =
           labelBottom !== undefined && top < labelBottom
             ? Math.min(bottom, labelBottom)
@@ -272,7 +269,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
             >
               <text
                 data-viz-band-label=""
-                x={BAND_LABEL_X}
+                x={labelX}
                 y={nameY}
                 fillOpacity={COURT_LABEL_OPACITY}
               >
@@ -281,7 +278,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
               {lines.range !== null && (
                 <text
                   data-viz-band-range=""
-                  x={BAND_LABEL_X}
+                  x={labelX}
                   y={nameY + BAND_LINE_STEP * size}
                   fillOpacity={COURT_SIDE_LABEL_OPACITY}
                 >

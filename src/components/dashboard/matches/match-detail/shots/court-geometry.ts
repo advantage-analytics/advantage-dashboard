@@ -1344,7 +1344,7 @@ export const VIEWER_LANDING_FRAME = {
  * apron so "Full court" is still a step out from here, not the same view.
  */
 // ≈2.1 m (7 ft) past each baseline. T23: 36, up from 32 — the apron words
-// open at a landing cut's type size now (`viewerApproachLabelScale`), and at
+// open at a landing cut's type size now (`viewerLabelScale`), and at
 // 32 "Placement" over the wing names left no room above it for the mono
 // face's ascent. 43, up from 36: the apron words got more air between their
 // lines (`approachApronLayout`), and Contact now mirrors Placement out past
@@ -1398,26 +1398,15 @@ function frameFitZ(
 }
 
 /**
- * How much larger the Approaches court draws its words than a landing cut
- * does, on `stage`: the ratio of the two frames' fits. Its art's type is in
- * viewBox units and it opens on the whole length, at about half the zoom the
- * landing cuts open at, so this opens its labels at Returns' on-screen size.
- * A ratio, not a constant, because `frameFitZ` is width-bound on a tall,
- * narrow stage (then 1).
+ * The factor the court's words are drawn at, at zoom `z` on `stage`, so they
+ * keep ONE size on screen at every zoom and in every view: the size a landing
+ * court's words open at. The type is in viewBox units, which grow with the
+ * zoom, so this is the landing frame's fit over the zoom — 1 as Placement
+ * opens, about 1.8 as Both does, and under 1 zoomed in. The marks and the
+ * court's lines are not drawn through it: they scale with the court.
  */
-export function viewerApproachLabelScale(stage: Size): number {
-  return viewerLabelScale("approaches", stage);
-}
-
-/**
- * The same ratio for any opening frame (`viewerInitialTransform`'s cut): the
- * contact court opens a little further out than a landing court, so its band
- * names opened smaller than Placement's (and, on a narrow stage where it opens
- * closer in, larger). 1 on a landing frame.
- */
-export function viewerLabelScale(frameCut: FrameCut, stage: Size): number {
-  const home = viewerInitialTransform(frameCut, stage).z;
-  return frameFitZ(VIEWER_LANDING_FRAME, stage) / home;
+export function viewerLabelScale(stage: Size, z: number): number {
+  return z > 0 ? frameFitZ(VIEWER_LANDING_FRAME, stage) / z : 1;
 }
 
 /**

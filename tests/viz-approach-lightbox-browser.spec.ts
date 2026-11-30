@@ -1066,3 +1066,47 @@ test("Forehand and Backhand filter by stroke, beside the outcome pick", async ({
   await expect(strip).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("court words keep one size on screen at every zoom, in every view, while the marks scale", async ({
+  page,
+}) => {
+  const word = (stage: Locator) =>
+    stage
+      .locator("[data-viz-band-label]")
+      .first()
+      .evaluate((node) => {
+        const text = node as SVGTextElement;
+        const size = parseFloat(getComputedStyle(text).fontSize);
+        return size * text.getScreenCTM()!.a;
+      });
+  const markWidth = async (stage: Locator) =>
+    (await stage
+      .locator('[data-viz-mark="pair-a"] [data-viz-mark-glyph] > circle')
+      .first()
+      .boundingBox())!.width;
+  let home: number | null = null;
+  for (const [ends, marks] of [
+    ["placement", 4],
+    ["contact", 3],
+    ["both", 4],
+  ] as const) {
+    const { stage } = await openWith(
+      page,
+      `cut=rallyPlacement&bands=1&ends=${ends}`,
+      marks,
+    );
+    const dialog = page.getByRole("dialog");
+    home ??= await word(stage);
+    expect(Math.abs((await word(stage)) - home), ends).toBeLessThan(0.05);
+    const before = await markWidth(stage);
+    for (const name of ["Zoom in", "Zoom in", "Zoom out", "Full court"]) {
+      await dialog.getByRole("button", { name, exact: true }).click();
+      expect(
+        Math.abs((await word(stage)) - home),
+        `${ends} ${name}`,
+      ).toBeLessThan(0.05);
+      if (name === "Zoom in")
+        expect(await markWidth(stage)).toBeGreaterThan(before);
+    }
+  }
+});
