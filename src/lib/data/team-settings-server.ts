@@ -33,6 +33,8 @@ export interface TeamMember {
   role: MemberRole;
   /** Their profile photo, or null to draw initials. */
   avatarUrl: string | null;
+  /** `program_members.upload_enabled` — "Can send video", a player's own. */
+  uploadEnabled: boolean;
 }
 
 export interface TeamInvite {
@@ -105,7 +107,7 @@ export function joinLinkUrl(token: string): string {
 
 /**
  * The program's live join link — `program_join_links` where `revoked_at is
- * null` — as the Members card and its popover show it.
+ * null` — as the Players card and its popover show it.
  *
  * `url` carries the raw token: the table stores it in plaintext precisely so
  * staff can copy the same link again after a reload (see the migration
@@ -200,6 +202,11 @@ export interface TeamSettingsData {
   /** The live join link, or null when the program has none (or the viewer may not see it). */
   joinLink: TeamJoinLink | null;
   /**
+   * Live roster players no login has claimed. They hold seats and have no
+   * member row, so the Players card counts them.
+   */
+  unclaimedPlayers: number;
+  /**
    * Who to ask about the fields only the owner may change. Derived from the
    * roster rather than `programs.owner_user_id` because the roster row is the
    * one that carries a name, and the two agree by the `programs_one_owner`
@@ -226,9 +233,15 @@ export async function getTeamSettings(
       supabase
         .from("programs")
         .select(
-          "id, school_name, team, org_type, conference, division, home_venue, default_surface, players_can_upload, upload_policy, events_policy, players_can_share_video, time_zone, crest_path",
+          // The roster count rides on the program read rather than costing a
+          // request of its own. Hinted by key: `program_players` points at
+          // `programs` twice.
+          "id, school_name, team, org_type, conference, division, home_venue, default_surface, players_can_upload, upload_policy, events_policy, players_can_share_video, time_zone, crest_path, unclaimed:program_players!program_players_program_id_fkey(count)",
         )
         .eq("id", programId)
+        .is("unclaimed.claimed_by_user_id", null)
+        .is("unclaimed.archived_at", null)
+        .is("unclaimed.merged_into_id", null)
         .maybeSingle(),
       rosterRead,
       supabase
@@ -276,6 +289,7 @@ export async function getTeamSettings(
       display_name: string | null;
       email: string;
       role: string;
+      upload_enabled: boolean;
     }[]
   ).map((member) => ({
     userId: member.user_id,
@@ -286,6 +300,7 @@ export async function getTeamSettings(
     email: member.email,
     role: member.role as MemberRole,
     avatarUrl: avatars.get(member.user_id) ?? null,
+    uploadEnabled: member.upload_enabled,
   }));
 
   const invites = (
@@ -326,6 +341,7 @@ export async function getTeamSettings(
     members,
     invites,
     joinLink,
+    unclaimedPlayers: row.unclaimed[0]?.count ?? 0,
     ownerName: members.find((member) => member.role === "owner")?.name ?? null,
   };
 }

@@ -59,6 +59,7 @@ import type {
   AdminTeamMember,
 } from "@/lib/data/admin-team-server";
 import type { AdminTeamRosterPlayer } from "@/lib/data/admin-team-roster";
+import type { RolePolicies } from "@/lib/workspace/role-note";
 import type { TeamMember } from "@/lib/data/team-settings-server";
 import type { SeatUsage } from "@/lib/data/teams-server";
 import { capitalize } from "@/lib/utils";
@@ -229,6 +230,7 @@ export function AdminPeopleList({
   roster,
   invites,
   seats,
+  policies,
   claim,
 }: {
   programId: string;
@@ -241,6 +243,8 @@ export function AdminPeopleList({
   /** Outstanding invitations, listed after the people. */
   invites: readonly AdminTeamInvite[];
   seats: SeatUsage;
+  /** The program's saved policies, for the role menus. */
+  policies: RolePolicies;
   /** The program's latest claim, or null for one nobody has ever claimed. */
   claim: AdminTeamClaim | null;
 }) {
@@ -489,6 +493,9 @@ export function AdminPeopleList({
                           userId={member.userId}
                           role={member.role}
                           options={options}
+                          policies={policies}
+                          uploadEnabled={member.uploadEnabled}
+                          canTransfer
                           onError={setError}
                           action={adminSetProgramMemberRole}
                         />

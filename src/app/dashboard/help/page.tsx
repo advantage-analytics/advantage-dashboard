@@ -860,7 +860,7 @@ export default function HelpCenterPage() {
                   and press Leave team. Team matches stay with the program; your
                   personal library leaves with you, and the staff can invite you
                   back. The owner can&apos;t leave until they hand the team to a
-                  coach or staff member with Make owner, under Members.
+                  coach or staff member with Make owner, under Staff.
                 </p>
               </div>
             </section>

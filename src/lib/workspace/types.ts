@@ -642,7 +642,12 @@ export function scheduleCapabilitiesFor(
  * `isProgramStaff` for that half. Widening this predicate to cover it would
  * hand a player a queue of lines the database will refuse.
  */
-export function canUploadForProgram(workspace: Workspace): boolean {
+export function canUploadForProgram(
+  workspace: Pick<
+    Workspace,
+    "kind" | "role" | "uploadPolicy" | "memberUploadEnabled"
+  >,
+): boolean {
   if (workspace.kind !== "team") return false;
   switch (workspace.uploadPolicy) {
     case "owner":
