@@ -81,6 +81,16 @@ test.describe("the team tracks fit a 1280 laptop", () => {
     );
   });
 
+  test("spare width is shared: every labelled track grows, Program the most", () => {
+    const shares = [
+      ...TEAM_OPPONENTS_GRID_TEMPLATE.matchAll(/minmax\(\d+px,([\d.]+)fr\)/g),
+    ].map((m) => Number(m[1]));
+    expect(shares).toHaveLength(TEAM_OPPONENTS_COLUMNS.length);
+    expect(Math.max(...shares)).toBe(
+      shares[TEAM_OPPONENTS_COLUMNS.indexOf("Program")],
+    );
+  });
+
   test("the scroll floor is the tracks' own sum, not a stale number", () => {
     expect(TEAM_OPPONENTS_MIN_WIDTH).toBe(
       `min-w-[${rowFloor(TEAM_OPPONENTS_GRID_TEMPLATE)}px]`,
