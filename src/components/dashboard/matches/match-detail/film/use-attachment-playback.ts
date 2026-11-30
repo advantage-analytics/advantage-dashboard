@@ -16,33 +16,30 @@ import {
 } from "./film-timeline";
 
 /**
- * The attachment's playback credential, and what happens when it runs out
- * (plan step 16, state half). T26 wires this into the two players; nothing
- * here touches an element.
+ * A renewable playback credential, and what happens when it runs out.
+ * Nothing here touches an element.
  *
- * ── Why only attachments ────────────────────────────────────────────────────
- * The Advantage Intelligence lineage signs its URL the same way, but nothing
- * on that path answers `GET /api/matches/[matchId]/video` — that route reads
- * the ACTIVE `match_video_attachments` row and returns `attachment: null` for
- * every match that has not got one. Pointing a provider-job player at it would
- * turn "this match has no attachment" into "this match has no video" and blank
- * a film that is playing perfectly well. So a non-attachment source gets a
- * passthrough here: no timer, no request, ever, and its existing reload-the-
- * page behaviour (`film-player.tsx`) is left exactly as it was.
+ * ── Who has one ─────────────────────────────────────────────────────────────
+ * Only a `MatchVideo` whose `source` is `"attachment"`, and today that is the
+ * sample match alone: its report names the route that renews its clip
+ * (`MatchReportMeta.playbackEndpoint`, `GET /api/sample-match/video`). A real
+ * match's video is the Advantage Intelligence job's file, whose URL is signed
+ * once per page load and never renewed. It gets a passthrough here: no timer,
+ * no request, ever, and its reload-the-page behaviour (`film-player.tsx`) is
+ * left exactly as it is.
  *
  * ── What the route can say, and what each answer means ──────────────────────
- * `playback.ts` (T12) is deliberate about its four answers and this module
- * keeps them apart:
  *
  *   `200 { attachment }`      a credential, plus the id/version refresh contract
  *   `200 { attachment: null }` the video is gone — NOT a transient failure
- *   `409 stale_attachment`    the row and storage parted company; never retry
+ *   `409`                     the row and storage parted company; never retry
  *   `503 storage_unavailable` the store could not be asked; a retry is fair
  *
- * `id` and `version` are the whole point of polling rather than just re-signing.
- * A DIFFERENT id means the footage was replaced; the SAME id with a HIGHER
- * version means only the alignment moved. A LOWER version is a response that
- * lost a race with a newer one and is discarded.
+ * `id` and `version` are the refresh contract. A DIFFERENT id means the
+ * footage was replaced; the SAME id with a HIGHER version means only the
+ * alignment moved. A LOWER version is a response that lost a race with a
+ * newer one and is discarded. The sample's pair is fixed, so its renewals
+ * always read as "same video, fresh URL".
  *
  * ── One recovery attempt, and why it cannot loop ────────────────────────────
  * Two different things ask for a fresh credential:
@@ -349,43 +346,26 @@ export type RefreshOutcome =
   | { kind: "unavailable"; detail: string };
 
 /**
- * Where the credential is renewed: the match's own route unless the report
- * names another (`MatchReportMeta.playbackEndpoint`). The sample match is the
- * case — its placeholder id names no row, so `/api/matches/sample/video` would
- * answer 404 and the hook would read that as `removed`, blanking a clip that
- * plays perfectly well; `/api/sample-match/video` mints it instead. `null`
- * and `undefined` both mean the default, so a caller with nothing to say can
- * pass the meta field straight through.
- */
-export function playbackEndpointFor(
-  matchId: string,
-  endpoint?: string | null,
-): string {
-  return endpoint ?? `/api/matches/${encodeURIComponent(matchId)}/video`;
-}
-
-/**
  * One GET, translated.
  *
- * `409 stale_attachment` joins `attachment: null` under `removed` because both
- * mean the same thing to someone watching — the file this player is holding a
- * URL for is not coming back — and because `playback.ts` names that code as
- * the one a client must not retry into a loop. A 4xx that is neither is
+ * A `409` joins `attachment: null` under `removed` because both mean the
+ * same thing to someone watching — the file this player is holding a URL for
+ * is not coming back — and a client must not retry it into a loop. A 4xx that is neither is
  * treated as denied rather than transient: retrying a refusal is how a loop
  * starts.
  *
- * `endpoint` overrides the match's own route (see {@link playbackEndpointFor});
- * the answer's shape is the same whichever route it is.
+ * `endpoint` is the route the report names
+ * (`MatchReportMeta.playbackEndpoint`): the sample match's
+ * `/api/sample-match/video`.
  */
 export async function fetchPlaybackSource(
-  matchId: string,
+  endpoint: string,
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
-  endpoint?: string | null,
 ): Promise<RefreshOutcome> {
   let response: Response;
   try {
-    response = await fetchImpl(playbackEndpointFor(matchId, endpoint), {
+    response = await fetchImpl(endpoint, {
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
@@ -479,10 +459,7 @@ export interface AttachmentPlaybackDeps {
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
   /**
-   * `endpoint` is the resolved renewal URL ({@link playbackEndpointFor}) —
-   * the match's own route unless the controller was given another. A test
-   * seam that ignores it renews the match id's route, as every existing one
-   * does.
+   * `endpoint` is the renewal URL the controller was given.
    */
   fetchPlayback(
     matchId: string,
@@ -495,8 +472,8 @@ export interface AttachmentPlaybackControllerOptions {
   matchId: string;
   initial: AttachmentPlaybackSource;
   points: MatchPoint[];
-  /** See {@link playbackEndpointFor}. Omitted: the match's own route. */
-  endpoint?: string | null;
+  /** The route that renews the credential. */
+  endpoint: string;
   deps?: Partial<AttachmentPlaybackDeps>;
 }
 
@@ -530,12 +507,11 @@ function resolveDeps(
       ((handle) => globalThis.clearTimeout(handle as never)),
     fetchPlayback:
       overrides?.fetchPlayback ??
-      ((matchId, signal, endpoint) =>
+      ((_matchId, signal, endpoint) =>
         fetchPlaybackSource(
-          matchId,
+          endpoint,
           (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
           signal,
-          endpoint,
         )),
   };
 }
@@ -551,8 +527,7 @@ export function createAttachmentPlaybackController(
   options: AttachmentPlaybackControllerOptions,
 ): AttachmentPlaybackController {
   const deps = resolveDeps(options.deps);
-  const { matchId } = options;
-  const endpoint = playbackEndpointFor(matchId, options.endpoint);
+  const { matchId, endpoint } = options;
 
   let points = options.points;
   let state: AttachmentPlaybackSnapshot = {
@@ -908,8 +883,8 @@ export interface UseAttachmentPlaybackOptions {
   points: MatchPoint[];
   /**
    * Where the credential is renewed — `MatchReportMeta.playbackEndpoint`,
-   * handed down by `FilmTab`. `null`/omitted is the match's own route
-   * ({@link playbackEndpointFor}). Part of the controller's key: a different
+   * handed down by `FilmTab`. `null`/omitted means there is nothing to renew
+   * from, and the source is a passthrough. Part of the controller's key: a different
    * endpoint is a different server to ask, not a budget to carry over.
    */
   endpoint?: string | null;
@@ -950,13 +925,15 @@ export function useAttachmentPlayback(
   const initial = sourceFromMatchVideo(video);
   // Identity of the server's answer, not of the props object: a re-render with
   // the same video must not rebuild the controller and lose its budgets.
-  const key = initial
-    ? `${matchId}|${endpoint ?? ""}|${initial.attachmentId}|${initial.version}|${initial.url}`
-    : null;
+  // No endpoint, nothing to renew from: the source plays as it was signed.
+  const key =
+    initial && endpoint
+      ? `${matchId}|${endpoint}|${initial.attachmentId}|${initial.version}|${initial.url}`
+      : null;
 
   const controller = useMemo(
     () =>
-      key && initial
+      key && initial && endpoint
         ? createAttachmentPlaybackController({
             matchId,
             initial,

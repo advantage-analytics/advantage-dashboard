@@ -4,8 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Play } from "lucide-react";
 
-import { matchFilmHref } from "@/lib/match-video/film-entry";
 import { isRecord, type AskSourceMatch } from "@/lib/services/ask/events";
+import { watchHref } from "@/lib/services/ask/figure-video";
 import {
   readAskShowResponse,
   type AskShowResponse,
@@ -215,7 +215,7 @@ export function AskShowMe({
           </button>
           {sources.length === 1 && (
             <Link
-              href={matchFilmHref(sources[0].matchId)}
+              href={watchHref(sources[0].matchId)}
               data-ask-show-film=""
               className={`${LINE} text-[11px]`}
             >

@@ -40,7 +40,7 @@ test.describe("admin match report wiring", () => {
 
   test("the Video tab is not mounted as a shared link", () => {
     const filmTab = page.match(/<FilmTab[\s\S]*?\/>/)?.[0] ?? "";
-    expect(filmTab).toContain("playbackEndpoint=");
+    expect(filmTab).toContain("<FilmTab");
     expect(filmTab).not.toMatch(/\breadOnly\b/);
   });
 

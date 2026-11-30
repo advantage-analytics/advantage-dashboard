@@ -163,8 +163,8 @@ export function decideTrim(input: TrimInputs): TrimDecision {
   } else if (reencode && end > start) {
     if (!input.opfsAvailable) return { kind: "skip", reason: "no-opfs" };
     // The window as asked, even when it is the whole clip to within the
-    // tolerance: callers place their own clocks from the start they requested
-    // (the attachment flow's `marked − start`), so the file must begin there.
+    // tolerance: callers place their own clocks from the start they
+    // requested, so the file must begin there.
     // A very long match gives up bitrate before it gives up the upload.
     const ceiling =
       (TRANSCODE_MAX_OUTPUT_BYTES * 8) / (end - start) -

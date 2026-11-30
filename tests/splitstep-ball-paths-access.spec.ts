@@ -51,7 +51,6 @@ function harness(opts: { userId: string | null; stored?: string | null }) {
       match: MATCHES[matchId] ?? null,
       error: null,
     }),
-    activeWorkspace: async () => null,
     loadBallPathsBody: async (matchId) => {
       loaderCalls.push(matchId);
       return { ok: true, value: opts.stored ?? null };

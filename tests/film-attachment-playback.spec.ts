@@ -49,6 +49,7 @@ import { pt } from "./fixtures/film-point";
  * ---------------------------------------------------------------------- */
 
 const MATCH = "11111111-2222-3333-4444-555555555555";
+const ENDPOINT = "/api/sample-match/video";
 const ATTACHMENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const OTHER_ATTACHMENT = "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee";
 
@@ -110,6 +111,7 @@ function harness(
 
   const controller = createAttachmentPlaybackController({
     matchId: MATCH,
+    endpoint: ENDPOINT,
     initial: options.initial ?? source(),
     points: POINTS,
     deps: {
@@ -198,11 +200,6 @@ test.describe("the refresh contract", () => {
         id: ATTACHMENT,
         version: 3,
         durationSeconds: 900,
-        contentType: "video/mp4",
-        filename: "match.mp4",
-        expiresAt: null,
-        monthsUnwatched: null,
-        expiryWarning: false,
       },
     };
     const provider: MatchVideo = {
@@ -762,7 +759,7 @@ test.describe("cleanup", () => {
  * The request itself
  * ---------------------------------------------------------------------- */
 
-test.describe("GET /api/matches/[matchId]/video", () => {
+test.describe("the renewal request", () => {
   function respond(status: number, body: unknown): typeof fetch {
     return (async () =>
       new Response(JSON.stringify(body), {
@@ -786,70 +783,47 @@ test.describe("GET /api/matches/[matchId]/video", () => {
       },
     };
 
-    expect(await fetchPlaybackSource(MATCH, respond(200, metadata))).toEqual({
-      kind: "attachment",
-      source: {
-        url: "https://blob.example/x.mp4?sig=z",
-        expiresAt: T0 + TTL,
-        attachmentId: ATTACHMENT,
-        version: 2,
-        offsetSeconds: -40,
-        durationSeconds: 900,
+    expect(await fetchPlaybackSource(ENDPOINT, respond(200, metadata))).toEqual(
+      {
+        kind: "attachment",
+        source: {
+          url: "https://blob.example/x.mp4?sig=z",
+          expiresAt: T0 + TTL,
+          attachmentId: ATTACHMENT,
+          version: 2,
+          offsetSeconds: -40,
+          durationSeconds: 900,
+        },
       },
-    });
+    );
 
     // No video is an answer, and it is NOT "try again".
     expect(
-      await fetchPlaybackSource(MATCH, respond(200, { attachment: null })),
+      await fetchPlaybackSource(ENDPOINT, respond(200, { attachment: null })),
     ).toMatchObject({ kind: "removed" });
     // The row and storage parted company — the one a client must not retry.
     expect(
       await fetchPlaybackSource(
-        MATCH,
+        ENDPOINT,
         respond(409, { code: "stale_attachment", error: "…" }),
       ),
     ).toMatchObject({ kind: "removed", detail: "stale_attachment" });
     expect(
-      await fetchPlaybackSource(MATCH, respond(403, { code: "forbidden" })),
+      await fetchPlaybackSource(ENDPOINT, respond(403, { code: "forbidden" })),
     ).toMatchObject({ kind: "denied" });
     // An unreachable store is the only retryable refusal.
     expect(
       await fetchPlaybackSource(
-        MATCH,
+        ENDPOINT,
         respond(503, { code: "storage_unavailable" }),
       ),
     ).toMatchObject({ kind: "unavailable" });
   });
 
-  test("a share link's player asks its own route, and reads the same envelope", async () => {
-    // `/m/<token>` has no session, so the match's own route would refuse it;
-    // the room is handed the token route instead (`FilmTab playbackEndpoint`).
-    const asked: string[] = [];
-    const recording = (async (url: string) => {
-      asked.push(url);
-      return new Response(JSON.stringify({ attachment: null }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }) as unknown as typeof fetch;
-
-    await fetchPlaybackSource(MATCH, recording);
-    await fetchPlaybackSource(
-      MATCH,
-      recording,
-      undefined,
-      "/api/share/tok/video",
-    );
-    expect(asked).toEqual([
-      `/api/matches/${MATCH}/video`,
-      "/api/share/tok/video",
-    ]);
-  });
-
   test("a transport failure is unavailable, never a deletion", async () => {
     const thrower = (() =>
       Promise.reject(new Error("offline"))) as unknown as typeof fetch;
-    expect(await fetchPlaybackSource(MATCH, thrower)).toEqual({
+    expect(await fetchPlaybackSource(ENDPOINT, thrower)).toEqual({
       kind: "unavailable",
       detail: "network",
     });
