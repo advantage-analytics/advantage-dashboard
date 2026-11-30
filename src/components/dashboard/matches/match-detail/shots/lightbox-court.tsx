@@ -2048,8 +2048,6 @@ function Mark({
   // Drawn at its own size; the hover's slight growth is its wrapper's
   // (`data-viz-mark-glyph`), and a selected mark keeps its size inside the
   // ring.
-  const stroke = "#000";
-  const strokeWidth = VIEWER_COURT.markStroke;
   const r = VIEWER_COURT.markRadius;
 
   if (dot.shape === "star") {
@@ -2057,8 +2055,8 @@ function Mark({
       <polygon
         points={starPoints(x, y, r * ACE_STAR_RADIUS_RATIO)}
         fill={fill}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
+        stroke="#000"
+        strokeWidth={VIEWER_COURT.markStroke}
       />
     );
   }
@@ -2072,8 +2070,8 @@ function Mark({
         // "serve" kind IS apex-up; pinned by `tests/court-geometry.spec.ts`.
         points={trianglePointsFor("serve", x, y, r)}
         fill={fill}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
+        stroke="#000"
+        strokeWidth={VIEWER_COURT.markStroke}
       />
     );
   }
@@ -2083,8 +2081,8 @@ function Mark({
       cy={y}
       r={r}
       fill={fill}
-      stroke={stroke}
-      strokeWidth={strokeWidth}
+      stroke="#000"
+      strokeWidth={VIEWER_COURT.markStroke}
     />
   );
 }

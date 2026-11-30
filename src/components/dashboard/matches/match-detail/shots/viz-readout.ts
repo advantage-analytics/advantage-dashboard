@@ -168,10 +168,10 @@ export interface MarkReadout {
   /** Which match the point is from — the season's "vs Lee · Nov 3" — or
    *  `null` on a one-match court, where the match goes without saying. */
   match: string | null;
-  /** The card's "Hit from" row (ring glyph): "3 ft behind the baseline",
+  /** The card's "Hit from" row: "3 ft behind the baseline",
    *  or "Contact not recorded". `null` when the row is not drawn. */
   hitFrom: string | null;
-  /** The card's "Landed" row (dot glyph): "2 ft long". `null` when the row
+  /** The card's "Landed" row: "2 ft long". `null` when the row
    *  is not drawn. The two rows are drawn together or not at all. */
   landed: string | null;
   /** The point can be watched: the pill ends in a play badge and the card in
