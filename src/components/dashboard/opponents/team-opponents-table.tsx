@@ -32,8 +32,8 @@ import {
 
 /**
  * The team Opponents table: one card, six tracks, a 52px row per opponent
- * player the program has faced (`reference/tables.md` law 9 — a hairline under
- * the header only, none between rows, the hover wash as the row's boundary).
+ * player the program has faced (`reference/tables.md` law 9 — no hairline
+ * under the header or between rows, the hover wash as the row's boundary).
  *
  * Opponent · Program · Faced by · Plays · Record · Last played
  *

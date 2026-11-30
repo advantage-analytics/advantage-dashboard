@@ -118,30 +118,28 @@ const reactErrors = (page: Page) =>
     () => (window as unknown as { reactErrors: string[] }).reactErrors,
   );
 
-for (const zone of ["wizard", "attachment"] as const) {
-  test(`${zone} drop zone: flipping to busy after a translation throws nothing`, async ({
-    page,
-  }) => {
-    await page.goto(`${origin}/?zone=${zone}`, {
-      waitUntil: "domcontentloaded",
-    });
-    await expect
-      .poll(() => page.locator("html").getAttribute("data-hydrated"))
-      .toBe("true");
-    await expect(page.getByText("browse", { exact: true })).toBeVisible();
-
-    await translate(page);
-    await setBusy(page, true);
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => done(null))),
-    );
-    expect(await reactErrors(page)).toEqual([]);
-    await expect(
-      page.getByText(/Checking the video…|Reading the export…/),
-    ).toBeVisible();
-    await setBusy(page, false);
-    await expect(page.getByText("browse", { exact: true })).toBeVisible();
-
-    expect(await reactErrors(page)).toEqual([]);
+test("the drop zone: flipping to busy after a translation throws nothing", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/`, {
+    waitUntil: "domcontentloaded",
   });
-}
+  await expect
+    .poll(() => page.locator("html").getAttribute("data-hydrated"))
+    .toBe("true");
+  await expect(page.getByText("browse", { exact: true })).toBeVisible();
+
+  await translate(page);
+  await setBusy(page, true);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => done(null))),
+  );
+  expect(await reactErrors(page)).toEqual([]);
+  await expect(
+    page.getByText(/Checking the video…|Reading the export…/),
+  ).toBeVisible();
+  await setBusy(page, false);
+  await expect(page.getByText("browse", { exact: true })).toBeVisible();
+
+  expect(await reactErrors(page)).toEqual([]);
+});

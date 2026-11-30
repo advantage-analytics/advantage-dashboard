@@ -374,8 +374,8 @@ export default function HelpCenterPage() {
                 />
                 <SourceCard
                   title="You have a SwingVision export"
-                  body="Drop the .xlsx. Stats appear as soon as it parses. Singles only. Add the film later if you have it."
-                  cost="No hours used · Instant · Video optional"
+                  body="Drop the .xlsx. Stats appear as soon as it parses. Singles only."
+                  cost="No hours used · Instant · No video"
                 />
               </div>
 
@@ -390,7 +390,7 @@ export default function HelpCenterPage() {
                     Your record against everyone you play, on Opponents
                   </FeatureRow>
                   <FeatureRow>
-                    Every point as a video clip — once the match film is on file
+                    Every point as a video clip, on a match sent as video
                   </FeatureRow>
                 </div>
               </div>
@@ -628,8 +628,6 @@ export default function HelpCenterPage() {
                   you can send it again. Fixing the score with Edit match on an
                   analyzed match offers Save and rebuild, which checks the
                   analysis against the new score, so its statistics can change.
-                  A SwingVision match takes its film later with Add video on the
-                  Film tab.
                 </p>
               </div>
 

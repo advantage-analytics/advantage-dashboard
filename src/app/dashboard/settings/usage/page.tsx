@@ -33,11 +33,6 @@ import {
 } from "@/components/dashboard/settings/settings-card";
 import { TwoBucketMeter } from "@/components/dashboard/credits/two-bucket-meter";
 import { ProgramUsageCard } from "@/components/dashboard/settings/program-usage-card";
-import { MatchVideosUsageCard } from "@/components/dashboard/settings/match-videos-usage-card";
-import {
-  getMatchVideoUploaderNames,
-  getMatchVideoUsage,
-} from "@/lib/data/match-video-usage-server";
 
 export const metadata = { title: "Usage" };
 
@@ -53,9 +48,6 @@ export const metadata = { title: "Usage" };
  * viewer belongs to — every team, not only the active workspace, so a coach
  * or player on two programs sees both ledgers without switching. The active
  * team leads; the rest keep the switcher's order.
- *
- * Match videos are the exception: that card follows the ACTIVE workspace
- * only, because the video cap is per workspace and Remove acts on it.
  *
  * From January 1, 2027 this page is the viewer's own meter and history: the
  * personal card reads their plan (`PersonalUsageCard`, with the matches
@@ -87,8 +79,7 @@ export default async function UsagePage() {
   // one after the other; the workspace has to land first because it decides
   // which program cards exist at all.
   const plans = plansApplyTo(personalWorkspace);
-  const [videos, personal, analysed, ...programs] = await Promise.all([
-    getMatchVideoUsage(workspace.active),
+  const [personal, analysed, ...programs] = await Promise.all([
     getPersonalUsage(personalWorkspace, billingMonth),
     // The plan card's "This month"; the beta's card has no such list.
     plans ? getPersonalUsageMatches(personalWorkspace) : [],
@@ -96,11 +87,6 @@ export default async function UsagePage() {
       getProgramUsageWithScouting(team.id, billingMonth, team),
     ),
   ]);
-
-  // Needs the uploader ids the usage read returned, so it follows it.
-  const uploaderNames = await getMatchVideoUploaderNames(
-    videos.rows.flatMap((row) => (row.uploadedBy ? [row.uploadedBy] : [])),
-  );
 
   // E1 in the Credit Packs Mockups (docs/plans/2027-player-pricing.md): both buckets on one meter. Usage keeps the
   // ledger; Plan owns buying, so the packs are not repeated here.
@@ -206,15 +192,6 @@ export default async function UsagePage() {
           currentMonth={billingMonth}
         />
       ))}
-
-      <MatchVideosUsageCard
-        key={workspace.active.id}
-        workspace={workspace.active}
-        viewerId={workspace.viewer.id}
-        initial={videos}
-        names={uploaderNames}
-        now={new Date().toISOString()}
-      />
     </div>
   );
 }

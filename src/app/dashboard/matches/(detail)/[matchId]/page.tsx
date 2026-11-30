@@ -67,7 +67,6 @@ import { insightSummaryFor } from "@/lib/data/insight-voice";
 import { playedSets } from "@/lib/ui/score-format";
 import { matchLineResult } from "@/components/dashboard/matches/match-line";
 import { getMatchVideo } from "@/lib/data/match-video-server";
-import { getMatchFilmEntry } from "@/lib/data/match-film-entry-server";
 import { countFinishedMatchesFor } from "@/lib/data/finished-match-count-server";
 import {
   markFirstReportSeen,
@@ -139,11 +138,6 @@ export default async function MatchDetailPage({
   // a round trip in front of a page that is otherwise ready. It resolves to
   // null for every imported match and every video job with no playable file
   // left (neither our upload nor an older vendor copy), which is most of them.
-  //
-  // `filmEntry` rides along for the same reason and answers what `video`
-  // structurally cannot: whether an attachment EXISTS (a null `video` is not
-  // the same fact), and which of Add / Replace / Adjust this viewer may take.
-  // Both are server decisions — see `match-film-entry-server.ts`.
   // `getWorkspaceContext()` is `cache()`-wrapped and the layout above this
   // page already called it once to gate sign-in, so this rides the same
   // request-scoped result rather than a second query.
@@ -151,7 +145,7 @@ export default async function MatchDetailPage({
   // check, and nothing else here depends on them. No link for every match
   // with sharing off; `canShare` false for a viewer who may see the match
   // but not publish it.
-  const [data, jobs, video, filmEntry, workspace, preferences, shareState] =
+  const [data, jobs, video, workspace, preferences, shareState] =
     await Promise.all([
       getMatchDetailData(matchId),
       createClient().then(async (supabase) => {
@@ -189,7 +183,6 @@ export default async function MatchDetailPage({
         return loadMatchAnalysis(supabase, [matchId], { reap: true });
       }),
       getMatchVideo(matchId),
-      getMatchFilmEntry(matchId),
       getWorkspaceContext(),
       getPreferences(),
       getMatchShareState(matchId),
@@ -518,11 +511,8 @@ export default async function MatchDetailPage({
               </MatchReportWhen>
               <MatchReportWhen view="film">
                 {/* `video` is the short-lived playback SAS, or null when there
-                  is no file to serve. `entry` says which no-video case that
-                  is — genuinely none, or a storage problem over a match that
-                  has one — and which actions this viewer may take. Points
-                  come from `MatchDataProvider`. */}
-                <FilmTab video={video} entry={filmEntry} unit={unit} />
+                  is no file to serve. Points come from `MatchDataProvider`. */}
+                <FilmTab video={video} unit={unit} />
               </MatchReportWhen>
             </MatchReportPane>
           </MatchReportFrame>

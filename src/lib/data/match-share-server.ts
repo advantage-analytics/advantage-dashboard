@@ -662,45 +662,6 @@ async function videoStillAllowed(
 }
 
 /**
- * The match a share token may play the video of, or null — the gate in front
- * of `getSharedMatchVideo` and of `GET /api/share/[token]/video`. One null
- * covers a bad token, a link without the video and a link whose video was
- * added by someone who may no longer share it, so the route cannot tell a
- * stranger which it was.
- */
-export async function sharedVideoMatchId(
-  token: string,
-): Promise<string | null> {
-  if (!token || token.length > 128) return null;
-  const admin = lazyAdminClient();
-  const { data: link, error } = await admin
-    .from("match_share_links")
-    .select("match_id, video_shared_by, include_video")
-    .eq("token", token)
-    .maybeSingle();
-  if (error) {
-    logShareError("resolve a share token for video", error, {});
-    return null;
-  }
-  if (!link || link.include_video !== true) return null;
-  const matchId = link.match_id as string;
-  const { data: match, error: matchError } = await admin
-    .from("matches")
-    .select("created_by, player1_id, player2_id, program_id")
-    .eq("id", matchId)
-    .maybeSingle();
-  if (matchError || !match) {
-    logShareError("read the shared match's program", matchError, { matchId });
-    return null;
-  }
-  const allowed = await videoStillAllowed(admin, {
-    sharerId: (link.video_shared_by as string | null) ?? null,
-    match: match as SharedVideoSubject["match"],
-  });
-  return allowed ? matchId : null;
-}
-
-/**
  * When the match behind a share token was Verified by Advantage — the one
  * fact `GET /api/share/[token]/verification` answers, so an open share page
  * can tell that a review has landed since it rendered (`VerificationWatch`).

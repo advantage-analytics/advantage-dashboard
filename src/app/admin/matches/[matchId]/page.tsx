@@ -49,8 +49,7 @@ import { matchLineResult } from "@/components/dashboard/matches/match-line";
  *
  * Built from the same parts as `/dashboard/matches/[matchId]` under
  * `MatchReportProvider readOnly` — the public share page's recipe — so Share,
- * Ask and the ⋯ menu are not drawn, and the film room records no view (a
- * read-only room never sends `/video/viewed`). No `match_viewed` or
+ * Ask and the ⋯ menu are not drawn. No `match_viewed` or
  * `video_played` event is sent either (`recordView={false}`, and `FilmTab`
  * without its `readOnly` prop, which would mark the room a shared link):
  * PostHog sees this visit only as a page view under `/admin/matches/…`, a
@@ -259,11 +258,7 @@ export default async function AdminMatchReportPage({
                             link" (its plays are counted, its refusals blame
                             the link). The provider's `readOnly` above already
                             turns every write in the room off. */}
-                        <FilmTab
-                          video={video}
-                          unit={unit}
-                          playbackEndpoint={`/admin/matches/${encodeURIComponent(match.id)}/playback`}
-                        />
+                        <FilmTab video={video} unit={unit} />
                       </MatchReportWhen>
                     )}
                   </MatchReportPane>

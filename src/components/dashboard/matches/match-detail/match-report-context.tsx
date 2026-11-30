@@ -182,10 +182,9 @@ export interface MatchReportMeta {
    */
   sample: boolean;
   /**
-   * Where the Video view renews its short-lived playback credential, when that
-   * is not the match's own `/api/matches/${matchId}/video` — the sample
-   * match's clip is minted by `/api/sample-match/video`, since its placeholder
-   * id names no row. `null` means the match's own route. Defaults to `null`.
+   * Where the Video view renews its short-lived playback credential — the
+   * sample match's clip is minted by `/api/sample-match/video`. `null` for a
+   * real match, whose URL is not renewed. Defaults to `null`.
    */
   playbackEndpoint: string | null;
   /**

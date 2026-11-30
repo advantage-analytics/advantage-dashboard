@@ -21,10 +21,6 @@ import {
   thumbnailPrefixFor,
 } from "@/lib/match-thumbnail";
 import {
-  clearThumbnailIfVideoGone,
-  type ClearThumbnailDeps,
-} from "@/lib/services/match-thumbnail/clear";
-import {
   handleUploadThumbnail,
   type UploadThumbnailDeps,
 } from "@/lib/services/match-thumbnail/upload";
@@ -396,7 +392,6 @@ function uploadHarness(
           : null,
       error: null,
     }),
-    activeWorkspace: async () => null,
     storage: {
       available: () => options.available ?? true,
       put: async (key, bytes) => {
@@ -556,64 +551,10 @@ test.describe("POST video/thumbnail", () => {
 });
 
 /* -------------------------------------------------------------------------
- * Removal: the thumbnail goes with the video
+ * Removal: the thumbnail goes with the match
  * ---------------------------------------------------------------------- */
 
-function clearHarness(options: {
-  hasVideo: boolean;
-  available?: boolean;
-  clearFails?: boolean;
-}) {
-  const cleared: string[] = [];
-  const deleted: string[][] = [];
-  const deps: ClearThumbnailDeps = {
-    hasVideo: async () => options.hasVideo,
-    clearKey: async (matchId) => {
-      if (options.clearFails) return "boom";
-      cleared.push(matchId);
-      return null;
-    },
-    storage: {
-      available: () => options.available ?? true,
-      deleteAllFor: async (ids) => {
-        deleted.push([...ids]);
-        return ids.length;
-      },
-    },
-  };
-  return { deps, cleared, deleted };
-}
-
-test.describe("removing a match's video", () => {
-  test("a match left with no video loses its thumbnail and its key", async () => {
-    const h = clearHarness({ hasVideo: false });
-    expect(await clearThumbnailIfVideoGone(MATCH, h.deps)).toBe("cleared");
-    expect(h.cleared).toEqual([MATCH]);
-    expect(h.deleted).toEqual([[MATCH]]);
-  });
-
-  test("a match that still has a video keeps its thumbnail", async () => {
-    const h = clearHarness({ hasVideo: true });
-    expect(await clearThumbnailIfVideoGone(MATCH, h.deps)).toBe("kept");
-    expect(h.cleared).toEqual([]);
-    expect(h.deleted).toEqual([]);
-  });
-
-  test("the image is not deleted while the row still names it", async () => {
-    const h = clearHarness({ hasVideo: false, clearFails: true });
-    expect(await clearThumbnailIfVideoGone(MATCH, h.deps)).toBe("failed");
-    expect(h.deleted).toEqual([]);
-  });
-
-  test("the cleanup worker runs it after collecting a retired video", () => {
-    const source = readFileSync(
-      "src/lib/services/match-video/cleanup.ts",
-      "utf8",
-    );
-    expect(source).toContain("afterFinalCollected: (matchId) =>");
-    expect(source).toContain("clearThumbnailIfVideoGone(matchId");
-  });
-
+test.describe("deleting a match", () => {
   /** A caller whose `matches` read returns `rows`; every other table is empty. */
   function purgeCaller(rows: { id: string; video_thumbnail_key: unknown }[]) {
     const reads = (table: string) => ({
@@ -639,11 +580,6 @@ test.describe("removing a match's video", () => {
       claimPurge: async () => ({ data: true, error: null }),
       sharedKeyReader: supabase,
       queueR2Deletes: async () => ({ queued: 0, error: null }),
-      attachments: {
-        listAttachments: async () => [],
-        cleanup: {},
-        schedule: async () => {},
-      } as never,
       deleteThumbnails,
     });
   }
@@ -706,24 +642,16 @@ test.describe("removing a match's video", () => {
 });
 
 /* -------------------------------------------------------------------------
- * The upload flows capture one
+ * The upload flow captures one
  * ---------------------------------------------------------------------- */
 
 test.describe("capture on upload", () => {
-  test("both video lineages save a thumbnail, and neither waits on it", () => {
+  test("the video upload saves a thumbnail, and does not wait on it", () => {
     const vendor = readFileSync(
       "src/lib/services/splitstep/submit-match-video.ts",
       "utf8",
     );
-    const attachment = readFileSync(
-      "src/components/dashboard/matches/match-video-attachment/use-attachment-flow.ts",
-      "utf8",
-    );
     expect(vendor).toContain("void saveMatchThumbnail(matchId, pickedFile");
-    expect(attachment).toContain(
-      "void saveMatchThumbnail(matchId, picked.file",
-    );
     expect(vendor).not.toContain("await saveMatchThumbnail");
-    expect(attachment).not.toContain("await saveMatchThumbnail");
   });
 });

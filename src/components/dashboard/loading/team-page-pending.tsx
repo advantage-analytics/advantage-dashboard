@@ -1,4 +1,8 @@
 "use client";
+import {
+  TABLE_CARD_PAD,
+  TABLE_HEADER_PAD,
+} from "@/components/dashboard/shared/table-header";
 import { ScheduleToolbarPending } from "./list-toolbar-pending";
 
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
@@ -109,10 +113,8 @@ function RosterRowsSkeleton() {
           {canManage && <RosterHeaderButtonsPending />}
         </div>
         <div className="surface-card overflow-x-auto">
-          <div className={`${ROSTER_MIN_WIDTH} px-6 pt-0.5 pb-1.5`}>
-            <div
-              className={`${ROW} border-b border-[var(--border-hairline)] pt-3.5 pb-2.5`}
-            >
+          <div className={`${ROSTER_MIN_WIDTH} ${TABLE_CARD_PAD}`}>
+            <div className={`${ROW} ${TABLE_HEADER_PAD}`}>
               {ROSTER_COLUMNS.map((column) => (
                 <span
                   key={column.label}
@@ -152,7 +154,7 @@ function RosterRowsSkeleton() {
                 <PlayerRowPending key={`bench-${i}`} spot={false} />
               ))}
               {shape.invites > 0 && (
-                <div className="flex items-center gap-2.5 border-t border-[var(--border-hairline)] pt-3.5 pb-1.5">
+                <div className="flex items-center gap-2.5 pt-[15px] pb-1.5">
                   <span className="eyebrow-sm">Invited</span>
                 </div>
               )}
