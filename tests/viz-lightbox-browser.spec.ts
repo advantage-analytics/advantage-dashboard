@@ -1781,7 +1781,7 @@ test("Contact recorded for X of Y shows only while contact is drawn and some sho
   await expect(marks.first()).toBeVisible();
   // Placement draws no contact: nothing to say.
   await expect(line).toHaveCount(0);
-  // Placement draws no rings, but a selected shot whose contact was recorded
+  // Placement draws no contacts, but a selected shot whose contact was recorded
   // still has both rows on its card; one without contact has neither (the
   // view does not draw contact, so there is nothing to explain).
   const recorded = dialog
