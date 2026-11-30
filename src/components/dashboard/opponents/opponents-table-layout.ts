@@ -1,3 +1,4 @@
+import { TABLE_CARD_PADDING } from "@/components/dashboard/shared/table-header";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
 /**
@@ -144,8 +145,8 @@ export const OPPONENTS_COLUMNS = [
   "Last match",
 ] as const;
 
-/** The table card's inset: 2px above the header, 24px sides, 6px under the rows. */
-export const OPPONENTS_CARD_PADDING = "2px 24px 6px";
+/** The table card's inset: 2px above the header, 24px sides, 8px under the rows. */
+export const OPPONENTS_CARD_PADDING = TABLE_CARD_PADDING;
 
 /**
  * The tracks' own floor — 572px of minimums plus three 16px gaps (the

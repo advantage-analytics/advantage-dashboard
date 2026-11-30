@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  TABLE_CARD_PAD,
+  TABLE_HEADER_PAD,
+} from "@/components/dashboard/shared/table-header";
 import { cn } from "@/lib/utils";
 import { DayZeroOffer } from "@/components/dashboard/home/day-zero-offer";
 import {
@@ -128,18 +132,16 @@ export function RosterDayZero({
 
       <DayZeroShape description="Once the program has players this page lists each one with their line number, record, recent form and last match. Nothing below is real data yet.">
         {/* `RosterTable`'s own card, holding nothing: the same 768px intrinsic
-            width, the same 24px sides, the same hairline under the header and
-            none between the rows. */}
+            width, the same 24px sides, and no hairline under the header or
+            between the rows. */}
         <div className="surface-card">
-          <div className={`${ROSTER_MIN_WIDTH} px-6 pt-0.5 pb-1.5`}>
+          <div className={`${ROSTER_MIN_WIDTH} ${TABLE_CARD_PAD}`}>
             {/* The labels are the payload — # · Player · Record · Form · Last
                 match says what a squad becomes, with no figure invented. They
                 come from the real header by import, so a renamed column cannot
                 leave the ghost saying the old word. Set lineup does not ride
                 this header: it needs two players to have anything to order. */}
-            <div
-              className={`${ROW} border-b border-[var(--border-hairline)] pt-3.5 pb-2.5`}
-            >
+            <div className={`${ROW} ${TABLE_HEADER_PAD}`}>
               {ROSTER_COLUMNS.map((column) => (
                 <span
                   key={column.label}
