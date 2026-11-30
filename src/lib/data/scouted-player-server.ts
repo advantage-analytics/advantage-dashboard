@@ -14,7 +14,6 @@ import type {
 } from "@/lib/data/player-profile-server";
 import {
   readAnalyzedMatches,
-  requestCaching,
   toCourtsMatches,
   type PlayerSeason,
   type PlayerSeasonCourts,
@@ -23,8 +22,9 @@ import { foldSeasonRows, foldSeasonTallies } from "@/lib/data/player-season";
 import type { SeasonPointsCaching } from "@/lib/data/season-points-cache";
 
 /**
- * A scouted player's profile (`/dashboard/opponents/[playerId]`, plan step
- * F2): who they are, and their season folded from scouting film.
+ * A scouted player, and a season folded from sides that are not our roster's:
+ * the scouting half of the opponent profile (`/dashboard/opponents/[playerId]`,
+ * `opponent-profile-server.ts`, which adds the meetings).
  *
  * ── The one way in ──────────────────────────────────────────────────────────
  * A scouted player is a `scouted_players` row owned by the team that scouted
@@ -138,6 +138,14 @@ export interface ScoutedMatchSide extends PlayerMatchSide {
 /** `DbPlayerMatchRow`'s columns (`readPlayerMatchSides`), the seat ids and the seats' schools. */
 const SCOUTED_MATCH_COLUMNS =
   "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand, scouting, scouted_player1_id, scouted_player2_id, program_id, player1_program_id, player1_school, opponent_program_id, opponent_school, player1_program:programs!matches_player1_program_id_fkey(id, school_name), opponent_program:programs!matches_opponent_program_id_fkey(id, school_name)";
+
+/**
+ * What a fold of a match reads beyond the Opponents list's own columns
+ * (`TEAM_MATCH_COLUMNS`, `opponents-load.ts`), for the one read that serves
+ * both. Together they are `SCOUTED_MATCH_COLUMNS`.
+ */
+export const OPPONENT_FOLD_COLUMNS =
+  "event_entry_id, round, result, court_type, verified, verified_at, errors_judged_at, duration, source_provider, program_id, player1_program_id";
 
 /** The public crest bucket — `CRESTS_BUCKET` in `programs-server.ts`, as `opponents-load.ts` restates it. */
 const CRESTS_BUCKET = "program-crests";
@@ -341,40 +349,3 @@ export const getScoutedPlayer = cache(async function getScoutedPlayer(
     programId,
   );
 });
-
-/** The request's scouting sides, shared by the rail and both season loaders. */
-export const getScoutedMatchSides = cache(async function getScoutedMatchSides(
-  programId: string,
-  playerId: string,
-): Promise<ScoutedMatchSide[]> {
-  const supabase = await createClient();
-  return readScoutedMatchSides(supabase, programId, playerId);
-});
-
-/** The Statistics body's season. A request calls this or the courts, not both. */
-export const getScoutedSeason = cache(async function getScoutedSeason(
-  programId: string,
-  playerId: string,
-): Promise<PlayerSeason> {
-  const [sides, supabase, caching] = await Promise.all([
-    getScoutedMatchSides(programId, playerId),
-    createClient(),
-    requestCaching(programId),
-  ]);
-  return loadScoutedSeason(supabase, sides, caching);
-});
-
-/** The Visualizations body's season. */
-export const getScoutedSeasonCourts = cache(
-  async function getScoutedSeasonCourts(
-    programId: string,
-    playerId: string,
-  ): Promise<PlayerSeasonCourts> {
-    const [sides, supabase, caching] = await Promise.all([
-      getScoutedMatchSides(programId, playerId),
-      createClient(),
-      requestCaching(programId),
-    ]);
-    return loadScoutedSeasonCourts(supabase, sides, caching);
-  },
-);

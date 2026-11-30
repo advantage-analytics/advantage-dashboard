@@ -24,7 +24,7 @@ import type { RosterSquadMember } from "@/lib/data/team-roster-server";
 
 /**
  * The match report's title-row icon button (`MatchReportAskLink`), so Ask and
- * ⋯ match it. Exported so the scouting profile's ⋯ is the same control.
+ * ⋯ match it. Exported so the opponent profile's ⋯ is the same control.
  */
 export const ICON_BUTTON =
   "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]";

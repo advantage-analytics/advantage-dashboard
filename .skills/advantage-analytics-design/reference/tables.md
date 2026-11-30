@@ -106,7 +106,12 @@ master-detail split is retired; its detail is the peek drawer below.
    Edit player · Remove from roster). _Supersedes: "players on Roster open
    the peek drawer and carry no chevron — there is nothing to travel to",
    written before the player page existed._
-   **Container rows** (events on Schedule, opponents on Opponents) open the
+   **Team opponent rows open the opponent's profile** (2026-11-29), on the
+   roster row's terms: the chevron, a plain-text name and date, form bars
+   still their own links. The profile is the roster profile's layout. A
+   personal opponent has no page and still peeks.
+   **Container rows** (events on Schedule, opponents on the personal
+   Opponents page) open the
    peek drawer (below) and carry **no chevron** — there is nothing to travel
    to; the wash persists on the selected row. A link inside a container row that
    travels to a record may carry the chevron in its own cell, faded in with the
@@ -298,7 +303,7 @@ master-detail split is retired; its detail is the peek drawer below.
 
 ### Peek Drawer (v3)
 
-The container-row destination — one 340px shell for Schedule and Opponents. The Matches and Roster drawers were retired on 2026-11-17 (rule 3): their rows open the report and the player page.
+The container-row destination — one 340px shell for Schedule and the personal Opponents page. The team Opponents drawer was retired on 2026-11-29 (rule 3): its rows open the opponent's profile. The Matches and Roster drawers were retired on 2026-11-17 (rule 3): their rows open the report and the player page.
 `--surface-card`, hairline left edge, `--shadow-dropdown`; slides in 200ms
 `--ease-primary` while the table reflows to the remaining width (the flexible
 name column absorbs the loss — nothing else moves). **Opens on click, never
@@ -344,7 +349,7 @@ selected, no chevrons, no gutter.
   row opens the player page, whose rail carries the same `PlayerIdentity`
   block. Its staff writes moved to the row's ⋯ (rule 3) and its Upload is the
   rail's New match. The drawer's `MeasureSelector` and sparkline live on in
-  both Opponents drawers, where the rule it taught still holds: **with no
+  the personal Opponents drawer, where the rule it taught still holds: **with no
   measured figure the selector and the chart are absent, not empty** — gate
   on "is there a value", never on "has matches", because a control that
   responds and does nothing is worse than an absent one.

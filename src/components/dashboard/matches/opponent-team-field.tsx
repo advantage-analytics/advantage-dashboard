@@ -70,7 +70,7 @@ const ROW_CLS =
  * and the chosen team keeps it: "University of San Diego · Women's".
  *
  * Driven entirely by props so the upload wizard, the edit-match dialog and the
- * opponent drawer can each hold the value their own way. It lives under a name
+ * opponent profile can each hold the value their own way. It lives under a name
  * and never in a column of its own — the caller mounts it inside the name cell.
  *
  * Two optional slots, both for the opponent drawer, where a pick is a write

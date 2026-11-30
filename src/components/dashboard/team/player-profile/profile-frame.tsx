@@ -103,7 +103,7 @@ export function ProfileViewSwitcher() {
  * unlayered).
  *
  * `badge` is what the page is, drawn beside the heading and outside it: the
- * scouting profile's `ScoutingBadge` (frame 2d). The roster profile passes
+ * opponent profile's `ScoutingBadge` (frame 2d), for a player only on film. The roster profile passes
  * none and gets the bare `<h1>` it always had.
  */
 export function ProfileTitle({ badge = null }: { badge?: ReactNode }) {

@@ -11,7 +11,12 @@ import {
   scoutedPlayerIn,
   scoutedSeat,
   type DbScoutedMatchRow,
+  OPPONENT_FOLD_COLUMNS,
 } from "@/lib/data/scouted-player-server";
+import {
+  opponentRecord,
+  opponentSides,
+} from "@/lib/data/opponent-profile-server";
 import { countedSides } from "@/lib/data/player-profile-server";
 
 /**
@@ -324,6 +329,76 @@ const TABLES = {
   shots: SHOTS,
 };
 
+/* ── The opponent profile: meetings and film ────────────────────────────── */
+
+const OPPONENT = {
+  matchIds: ["t-1"],
+  scoutingMatchIds: ["s-2", "s-1"],
+  scoutingSeats: { "s-1": 1, "s-2": 2 } as Record<string, 1 | 2>,
+};
+
+const ROWS = MATCHES as unknown as DbScoutedMatchRow[];
+
+test("an opponent sits in seat two of a meeting, and where the film says otherwise", () => {
+  const sides = opponentSides(ROWS, OPPONENT);
+  expect(sides.map((s) => [s.match.id, s.isPlayer1])).toEqual([
+    ["s-1", true],
+    ["s-2", false],
+    ["t-1", false],
+  ]);
+});
+
+test("a match whose seat is not known throws rather than guess one", () => {
+  expect(() => opponentSides(ROWS, { ...OPPONENT, scoutingSeats: {} })).toThrow(
+    /No seat/,
+  );
+  // Film listed as a meeting is still film, and a meeting listed as film.
+  expect(() =>
+    opponentSides(ROWS, {
+      matchIds: ["s-1"],
+      scoutingMatchIds: [],
+      scoutingSeats: {},
+    }),
+  ).toThrow(/No seat/);
+  expect(() =>
+    opponentSides(ROWS, {
+      matchIds: [],
+      scoutingMatchIds: ["t-1"],
+      scoutingSeats: { "t-1": 1 },
+    }),
+  ).toThrow(/No seat/);
+});
+
+test("the record is theirs, and film is in none of it", () => {
+  // The one meeting is 6-3, 6-4 to our player in seat one.
+  const { wins, losses, form } = opponentRecord(opponentSides(ROWS, OPPONENT));
+  expect([wins, losses]).toEqual([0, 1]);
+  expect(form).toHaveLength(1);
+  expect(form[0].result).toBe("loss");
+  expect(form[0].match.person).toBe("vs Our Player");
+  expect(form[0].match.sets[0]).toMatchObject({ player1: 3, player2: 6 });
+});
+
+test("the season is folded from their seat in every match, meeting included", async () => {
+  const { client } = fakeClient(TABLES);
+  const season = await loadScoutedSeason(client, opponentSides(ROWS, OPPONENT));
+  expect(season.analyzed).toBe(3);
+  const meeting = season.perMatch.find((m) => m.matchId === "t-1");
+  expect(meeting?.isPlayer1).toBe(false);
+  expect(meeting?.opponent).toBe("Our Player");
+  expect(meeting?.won).toBe(false);
+});
+
+test("the one read carries every column a fold of a match reads", () => {
+  const load = readFileSync("src/lib/data/opponents-load.ts", "utf8");
+  const listed = `${/PERSONAL_MATCH_COLUMNS =\s*"([^"]+)"/.exec(load)![1]}, ${
+    /TEAM_MATCH_COLUMNS = `\$\{PERSONAL_MATCH_COLUMNS\}([^`]+)`/.exec(load)![1]
+  }, ${OPPONENT_FOLD_COLUMNS}`;
+  const scouted = /SCOUTED_MATCH_COLUMNS =\s*"([^"]+)"/.exec(LOADER)![1];
+  for (const column of scouted.replace(/\w+:programs![^)]*\)/g, "").split(","))
+    if (column.trim()) expect(listed).toContain(column.trim());
+});
+
 /* ── The seat ────────────────────────────────────────────────────────────── */
 
 test("the seat is the scouted id's column, and only on a scouting match", () => {
@@ -553,9 +628,13 @@ const PAGE = readFileSync(
   "utf8",
 );
 const LOADER = readFileSync("src/lib/data/scouted-player-server.ts", "utf8");
+const PROFILE_LOADER = readFileSync(
+  "src/lib/data/opponent-profile-server.ts",
+  "utf8",
+);
 
-test("the page 404s when scouted_player() returned no row", () => {
-  expect(PAGE).toMatch(/if \(!player\) notFound\(\);/);
+test("the page 404s when nobody the viewer may see answers to the id", () => {
+  expect(PAGE).toMatch(/if \(!profile\) notFound\(\);/);
   expect(PAGE).toContain('from "next/navigation"');
 });
 
@@ -573,31 +652,49 @@ test("a player another of the viewer's teams owns is nobody in this workspace", 
   expect(scoutedPlayerIn({ ...player!, programId: null }, PROGRAM)).toBeNull();
 });
 
-test("the page and its metadata both read the player for the active program", () => {
+test("the page and its metadata both read the opponent for the active program", () => {
   expect(LOADER).toMatch(
     /scoutedPlayerIn\(\s*await readScoutedPlayer\(supabase, playerId\),\s*programId,?\s*\)/,
   );
   // Every call names the workspace; none reads by id alone.
-  expect(PAGE).not.toMatch(/getScoutedPlayer\(playerId\)/);
-  expect(PAGE).toMatch(/getScoutedPlayer\(workspace\.active\.id, playerId\)/);
-  expect(PAGE).toMatch(/getScoutedPlayer\(active\.id, playerId\)/);
+  expect(PAGE).toMatch(
+    /getOpponentProfile\(\s*workspace\.active\.id,\s*workspace\.viewer\.id,\s*playerId,?\s*\)/,
+  );
+  expect(PAGE).toMatch(
+    /getOpponentProfile\(active\.id, viewer\.id, playerId\)/,
+  );
+  expect(PROFILE_LOADER).toMatch(/getScoutedPlayer\(programId, scoutedId\)/);
 });
 
-test("the page is the roster profile's frame with the scouting chrome", () => {
-  expect(PAGE).toContain("player-profile/profile-frame");
-  expect(PAGE).toContain("player-profile/profile-rail");
-  expect(PAGE).toContain("<ScoutingBadge />");
-  expect(PAGE).toMatch(/label: "Opponents"/);
-  const rail = readFileSync(
-    "src/components/dashboard/team/player-profile/profile-rail.tsx",
+test("the page is the roster profile's layout, part for part", () => {
+  const roster = readFileSync(
+    "src/app/dashboard/team/roster/[playerId]/page.tsx",
     "utf8",
   );
-  expect(rail).toContain("Upload scouting film");
-  expect(rail).toMatch(/advButton\("primary", "md"\)/);
+  for (const part of [
+    "<ProfileHeaderSlot",
+    "<MatchReportFrame>",
+    "<MatchReportPane>",
+    "<MatchReportTitleRow>",
+    "<ProfileTitle",
+    "<MatchReportTitleActions>",
+    "<SeasonFacts",
+    "<SeasonMatchScope",
+    "<ProfileBodySlot",
+    "<ProfileStatisticsView",
+    "<ProfileVisualizationsView",
+  ]) {
+    expect(PAGE, part).toContain(part);
+    expect(roster, part).toContain(part);
+  }
+  expect(PAGE).toContain(
+    "badge={profile.scoutingOnly ? <ScoutingBadge /> : null}",
+  );
+  expect(PAGE).toMatch(/label: "Opponents"/);
 });
 
-test("neither the page nor the loader reaches for the service role", () => {
-  for (const source of [PAGE, LOADER]) {
+test("neither the page nor the loaders reach for the service role", () => {
+  for (const source of [PAGE, LOADER, PROFILE_LOADER]) {
     expect(source).not.toMatch(/supabase\/admin|lazyAdminClient|service_role/);
   }
   // Neither the shared registry nor the team's own table is read directly:
