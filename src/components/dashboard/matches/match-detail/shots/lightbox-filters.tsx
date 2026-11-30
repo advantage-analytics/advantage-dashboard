@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { isReturnCut, marksAreShots } from "./cut-kinds";
 import { LegendMark } from "./legend-mark";
 import { LifecycleChip } from "./lifecycle-chip";
-import { LEGEND_PICKS, type LegendPick } from "./lightbox-points";
+import type { LegendPick, StrokePick } from "./lightbox-points";
 import type { LegendItem } from "./viz-labels";
 import {
   filterKeysFor,
@@ -585,81 +585,134 @@ const PICK_FOR_ITEM: Record<string, LegendPick> = {
   ace: "ace",
 };
 
+/** The stroke keys a pick stands for. On Errors the circle is "Forehand,
+ *  serve or other" (`other-stroke`). */
+const STROKE_FOR_ITEM: Record<string, StrokePick> = {
+  forehand: "forehand",
+  "other-stroke": "other",
+  backhand: "backhand",
+};
+
+/** One legend key as a filter: its glyph, its word and its count. */
+function LegendKey({
+  item,
+  count,
+  on,
+  dimmed,
+  onClick,
+}: {
+  item: LegendItem;
+  count: number;
+  on: boolean;
+  /** Another key of its group is chosen. */
+  dimmed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={count === 0 && !on}
+      onClick={onClick}
+      className={cn(
+        "-mx-0.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-[11px] leading-[1.4] transition-[background-color,color,opacity] duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent",
+        on ? "font-medium text-[var(--ink-900)]" : "text-[var(--ink-600)]",
+        dimmed && "opacity-35",
+      )}
+    >
+      <LegendMark item={item} glyphOnly />
+      {item.label}
+      <span className="font-normal text-[var(--ink-400)] tabular-nums">
+        {count}
+      </span>
+    </button>
+  );
+}
+
 /**
- * The court's legend (canvas S06/S07): the outcome keys — Won · Lost · Out ·
- * Ace, each with its count — are one single-choice filter. The chosen key
- * keeps full ink and the others sit back at 35%; choosing it again clears it.
- * Shape keys (Forehand, Backhand) stay plain legend. A key with no marks is
- * not offered as a filter.
+ * The court's legend (canvas S06/S07) as two single-choice filters, each key
+ * with its count: the OUTCOME keys (Won · Lost · Out · Ace) and, behind a
+ * hairline, the STROKE keys (Forehand · Backhand), which a mark's shape says.
+ * They combine — one of each — so "Park won" and "Backhand" is the backhands
+ * Park won. A chosen key keeps full ink and its group's others sit back at
+ * 35%; choosing it again clears it. A key with no marks is not offered, and a
+ * key that stands for every mark (Errors' "Error") stays plain legend.
  */
 export function LegendFilter({
   items,
   counts,
   pick,
   onPick,
+  strokeCounts,
+  stroke,
+  onStroke,
 }: {
   items: LegendItem[];
   counts: Record<LegendPick, number>;
   pick: LegendPick | null;
   onPick: (pick: LegendPick | null) => void;
+  strokeCounts: Record<StrokePick, number>;
+  stroke: StrokePick | null;
+  onStroke: (pick: StrokePick | null) => void;
 }) {
+  const strokeItems = items.filter((i) => STROKE_FOR_ITEM[i.key] !== undefined);
+  const outcomeItems = items.filter(
+    (i) => STROKE_FOR_ITEM[i.key] === undefined,
+  );
+  const group = "flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5";
   return (
-    <div
-      role="group"
-      aria-label="Filter by outcome"
-      className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5"
-    >
-      {items.map((item, i) => {
-        const key = PICK_FOR_ITEM[item.key];
-        if (key === undefined) {
-          // The first shape key opens its own group behind a hairline, so
-          // Forehand/Backhand read as a key to the dots' shape rather than
-          // as two more outcome filters that happen not to respond. `h-6`
-          // matches the buttons' box, and the buttons take `.text-micro`'s 1.4
-          // line height, so every label shares one baseline.
-          const opensShapeGroup =
-            i > 0 && PICK_FOR_ITEM[items[i - 1].key] !== undefined;
-          return (
-            <span key={item.key} className="inline-flex h-6 items-center">
-              {opensShapeGroup && (
-                <span
-                  aria-hidden
-                  className="mr-2 ml-1 h-3 w-px bg-[var(--border-card)]"
-                />
-              )}
-              <span className="inline-flex px-1">
+    <div className={group}>
+      <div role="group" aria-label="Filter by outcome" className={group}>
+        {outcomeItems.map((item) => {
+          const key = PICK_FOR_ITEM[item.key];
+          if (key === undefined)
+            return (
+              <span
+                key={item.key}
+                className="inline-flex h-6 items-center px-1"
+              >
                 <LegendMark item={item} />
               </span>
-            </span>
+            );
+          const on = pick === key;
+          return (
+            // The item's own word: Won | Lost arrive named for the winner
+            // (`withOutcomeNames`).
+            <LegendKey
+              key={item.key}
+              item={item}
+              count={counts[key]}
+              on={on}
+              dimmed={pick !== null && !on}
+              onClick={() => onPick(on ? null : key)}
+            />
           );
-        }
-        // The item's own word: Won | Lost arrive named for the winner
-        // (`withOutcomeNames`), the rest as `LEGEND_PICKS` says them.
-        const label = item.label;
-        const on = pick === key;
-        return (
-          <button
-            key={item.key}
-            type="button"
-            aria-pressed={on}
-            disabled={counts[key] === 0 && !on}
-            onClick={() => onPick(on ? null : key)}
-            className={cn(
-              "-mx-0.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-[11px] leading-[1.4] transition-[background-color,color,opacity] duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent",
-              on
-                ? "font-medium text-[var(--ink-900)]"
-                : "text-[var(--ink-600)]",
-              pick !== null && !on && "opacity-35",
-            )}
-          >
-            <LegendMark item={item} glyphOnly />
-            {label}
-            <span className="font-normal text-[var(--ink-400)] tabular-nums">
-              {counts[key]}
-            </span>
-          </button>
-        );
-      })}
+        })}
+      </div>
+      {strokeItems.length > 0 && (
+        <>
+          <span
+            aria-hidden="true"
+            className="mx-1 h-3 w-px bg-[var(--border-card)]"
+          />
+          <div role="group" aria-label="Filter by stroke" className={group}>
+            {strokeItems.map((item) => {
+              const key = STROKE_FOR_ITEM[item.key];
+              const on = stroke === key;
+              return (
+                <LegendKey
+                  key={item.key}
+                  item={item}
+                  count={strokeCounts[key]}
+                  on={on}
+                  dimmed={stroke !== null && !on}
+                  onClick={() => onStroke(on ? null : key)}
+                />
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

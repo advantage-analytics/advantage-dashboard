@@ -26,6 +26,7 @@ import {
   type VizResult,
   type VizStats,
 } from "./viz-model";
+import { bandKindFor } from "./cut-kinds";
 import { activeFilterEntries } from "./viz-url";
 
 /**
@@ -63,6 +64,9 @@ export interface VizView {
   result: VizResult | null;
   stats: VizStats | null;
   bandZones: VizBandZones | null;
+  /** The contact bands of a placement chart — what its Contact and Both
+   *  views draw in the near half; `null` on a chart without bands. */
+  contactBandZones: VizBandZones | null;
   /** The resolved `subjectIsPlayer1` — pass this down, never re-derive it. */
   subjectIsPlayer1: boolean;
   /** The subject's display name (the `player` filter applied to you/opp). */
@@ -176,11 +180,20 @@ export function useVizView(): VizView {
     [cut, bands, unit, stats, contactHidden],
   );
 
+  const contactBandZones = useMemo(
+    () =>
+      cut !== null && bandKindFor(cut) === "depth"
+        ? bandZonesFor("rallyPosition", bands, unit, null, contactHidden)
+        : null,
+    [cut, bands, unit, contactHidden],
+  );
+
   return {
     cut,
     result,
     stats,
     bandZones,
+    contactBandZones,
     subjectIsPlayer1,
     subjectName: state.filters.player === "you" ? you.name : opp.name,
     you,

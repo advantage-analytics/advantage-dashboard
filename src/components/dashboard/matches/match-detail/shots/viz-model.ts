@@ -173,6 +173,18 @@ export function drawnCut(cut: Cut, filters: { ends?: CourtEnds | null }): Cut {
     : cut;
 }
 
+/**
+ * The cut whose BANDS a placement chart shows under `ends`: its own depth
+ * bands, except in Contact, where the court is the near half and the bands
+ * are the contact ones (`rallyPosition`'s, as Returns in Contact has).
+ * Charts with no bands (Serves, Errors) keep having none.
+ */
+export function bandsCut(cut: Cut, ends: CourtEnds | null): Cut {
+  return ends === "contact" && bandKindFor(cut) === "depth"
+    ? "rallyPosition"
+    : cut;
+}
+
 /** `filters` drawing `ends` on `cut`, kept in stored form (`storedCourtEnds`). */
 export function withCourtEnds(
   filters: VizFilters,

@@ -37,6 +37,7 @@ import {
   EMPTY_VIZ_FILTERS,
   collapseErrorFilter,
   computeViz,
+  bandsCut,
   courtEndsFor,
   errorsJudgedIn,
   filterKeysFor,
@@ -110,6 +111,7 @@ export function VizLightbox({
     isDraft,
     bands,
     bandZones,
+    contactBandZones,
     unit,
   } = useVizView();
   const { receipt, canEdit, applyBands } = useVizBands();
@@ -587,6 +589,7 @@ export function VizLightbox({
       subjectName={subjectName}
       unit={unit}
       bandZones={bandZones}
+      contactBandZones={contactBandZones}
       hasFilters={stageHasFilters}
       statRowDots={statRowDots}
       whereFor={whereFor}
@@ -674,7 +677,13 @@ export function VizLightbox({
       bandsMenu={({ enterBandEdit }) =>
         isDraft ? null : (
           <VizBandsMenu
-            cut={cut}
+            // The bands the court is drawing: Contact's on a Contact view.
+            cut={bandsCut(
+              cut,
+              state.chart === "scatter"
+                ? courtEndsFor(cut, state.filters)
+                : null,
+            )}
             onEditBands={meta.readOnly ? undefined : enterBandEdit}
           />
         )

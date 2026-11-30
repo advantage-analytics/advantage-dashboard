@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { VizLightboxShell } from "@/components/dashboard/matches/match-detail/shots/viz-lightbox-shell";
 import type { Hand } from "@/components/dashboard/matches/match-detail/match-filters/shot-geometry";
@@ -14,7 +14,7 @@ import {
   type VizFilters,
   type VizResult,
 } from "@/components/dashboard/matches/match-detail/shots/viz-model";
-import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
+import { DEFAULT_BANDS, type BandSettings } from "@/lib/data/viz-bands";
 
 /**
  * `VizLightboxShell` on the Approaches cut, from a HAND-BUILT result: three
@@ -32,7 +32,9 @@ import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
  * near the centre line — the ground the court's end words must stay off.
  * `?bands=1` draws the cut's saved depth/contact bands (`DEFAULT_BANDS`,
  * through `bandZonesFor`, as `use-viz-view.ts` does); without it the court
- * has none.
+ * has none. `?edit=1` adds an "Edit bands" control over a close custom pair
+ * of each kind (what Save wrote lands on `window.savedBands`), and `?volley=1`
+ * adds one volley, a circle that is neither stroke.
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -45,6 +47,12 @@ const OPPONENT_HAND: Hand | null | undefined =
       : undefined;
 const CUT = (params.get("cut") ?? "approaches") as Cut;
 const BANDS = params.get("bands") === "1";
+const EDIT = params.get("edit") === "1";
+const EDIT_BANDS: BandSettings = {
+  depthScheme: "custom",
+  depthDividersFt: [6, 10],
+  contactDividersFt: [0, 4],
+};
 const ENDS = params.get("ends") as CourtEnds | null;
 const FILTERS = withCourtEnds(EMPTY_VIZ_FILTERS, CUT, ENDS);
 
@@ -120,10 +128,29 @@ const DEEP_DOT: VizDot = {
   pair: { lateralM: 0.2, depthM: 1.75 },
   meta: meta({ pointId: "p5", wing: "middle", wonBySubject: false }),
 };
-const DOTS: VizDot[] =
-  params.get("deep") === "1" ? [...APPROACH_DOTS, DEEP_DOT] : APPROACH_DOTS;
+/** `?volley=1`'s mark: a stroke with no hand in its name. */
+const VOLLEY_DOT: VizDot = {
+  id: "volley-f",
+  outcome: "won",
+  shape: "circle",
+  lateralM: -1,
+  depthM: 7,
+  atNet: false,
+  meta: meta({ pointId: "p6", wing: "middle", shotType: "Volley" }),
+};
+const DOTS: VizDot[] = [
+  ...APPROACH_DOTS,
+  ...(params.get("deep") === "1" ? [DEEP_DOT] : []),
+  ...(params.get("volley") === "1" ? [VOLLEY_DOT] : []),
+];
 
 function Approaches() {
+  // `?cut=` first, then whatever the test switches to: the chart menu's part.
+  const [cut, setCut] = useState(CUT);
+  const [chart, setChart] = useState<"scatter" | "heat">("scatter");
+  useEffect(() => {
+    Object.assign(window, { setCut, setChart });
+  }, []);
   const [filters, setFilters] = useState<VizFilters>(FILTERS);
   const result = useMemo<VizResult>(
     () => ({
@@ -136,17 +163,17 @@ function Approaches() {
     [],
   );
   const stats = useMemo(
-    () => computeVizStats([], CUT, filters, true, result, DEFAULT_BANDS, "ft"),
-    [filters, result],
+    () => computeVizStats([], cut, filters, true, result, DEFAULT_BANDS, "ft"),
+    [cut, filters, result],
   );
   const bandZones = useMemo(
-    () => (BANDS ? bandZonesFor(CUT, DEFAULT_BANDS, "ft", stats) : null),
-    [stats],
+    () => (BANDS ? bandZonesFor(cut, DEFAULT_BANDS, "ft", stats) : null),
+    [cut, stats],
   );
   return (
     <VizLightboxShell
-      cut={CUT}
-      chart="scatter"
+      cut={cut}
+      chart={chart}
       opponentHand={OPPONENT_HAND}
       filters={filters}
       result={result}
@@ -154,6 +181,11 @@ function Approaches() {
       subjectName="Avery Kim"
       unit="ft"
       bandZones={bandZones}
+      contactBandZones={
+        bandZones?.kind === "depth"
+          ? bandZonesFor("rallyPosition", DEFAULT_BANDS, "ft", null)
+          : null
+      }
       hasFilters={false}
       statRowDots={() => null}
       title="Approaches"
@@ -161,6 +193,28 @@ function Approaches() {
       filterPhrases={[]}
       panelActive={false}
       onClose={() => {}}
+      bandEditor={
+        EDIT
+          ? {
+              canEdit: true,
+              bands: EDIT_BANDS,
+              receipt: null,
+              applyBands: async (next) => {
+                Object.assign(window, { savedBands: next });
+                return "saved";
+              },
+            }
+          : undefined
+      }
+      controls={
+        EDIT
+          ? ({ enterBandEdit }) => (
+              <button type="button" onClick={enterBandEdit}>
+                Edit bands
+              </button>
+            )
+          : undefined
+      }
       onClearFilters={() => setFilters(FILTERS)}
     />
   );

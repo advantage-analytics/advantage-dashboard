@@ -101,21 +101,16 @@ const BAND_LABEL_PAD = 3.7;
 
 /**
  * The name's baseline in a band from `top` to `bottom`, for a label of
- * `lines` lines at `scale`: `BAND_LABEL_PAD` under the band's top edge, or —
+ * `lines` lines: `BAND_LABEL_PAD` under the band's top edge, or —
  * when the band is too thin to hold the block that way — centred in it (a
  * thin band would otherwise push its own label out through the bottom edge).
  */
-function bandLabelBaseline(
-  top: number,
-  bottom: number,
-  lines: 1 | 2,
-  scale: number,
-): number {
-  const size = COURT_LABEL_SIZE * scale;
+function bandLabelBaseline(top: number, bottom: number, lines: 1 | 2): number {
+  const size = COURT_LABEL_SIZE;
   const ascent = BAND_FONT_ASCENT * size;
   const block =
     ascent + (lines - 1) * BAND_LINE_STEP * size + BAND_FONT_DESCENT * size;
-  const pad = BAND_LABEL_PAD * scale;
+  const pad = BAND_LABEL_PAD;
   if (bottom - top >= block + 2 * pad) return top + pad + ascent;
   return (top + bottom) / 2 - block / 2 + ascent;
 }
@@ -182,13 +177,10 @@ export interface VizBandsOverlayProps {
   editing?: boolean;
   zones?: boolean;
   /**
-   * Multiplies the labels' type (and the inset that keeps a label inside
-   * its band) — the Approaches court opens on the whole length, at about
-   * half the zoom of a landing cut, and passes
-   * `viewerApproachLabelScale(stage)` so its labels open at the size every
-   * other cut's do. Omitted: 1, every other cut's own sizes.
+   * The lowest y the opening frame shows: a band running past it (the last
+   * contact band, in Both) sets its name in the part that is on screen.
    */
-  labelScale?: number;
+  labelBottom?: number;
 }
 
 export const VizBandsOverlay = memo(function VizBandsOverlay({
@@ -198,7 +190,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
   statRows,
   editing = false,
   zones = false,
-  labelScale = 1,
+  labelBottom,
 }: VizBandsOverlayProps) {
   const edges = viewerBandEdges(kind, dividersFt);
   // One rect per row, between consecutive edges. A mismatch means a caller
@@ -223,12 +215,15 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
         if (height < BAND_MIN_H) return null;
 
         const lines = bandLines(row, editing);
-        const size = COURT_LABEL_SIZE * labelScale;
+        const size = COURT_LABEL_SIZE;
+        const shownBottom =
+          labelBottom !== undefined && top < labelBottom
+            ? Math.min(bottom, labelBottom)
+            : bottom;
         const nameY = bandLabelBaseline(
           top,
-          bottom,
+          shownBottom,
           lines.range === null ? 1 : 2,
-          labelScale,
         );
 
         const stat = statRows?.find((r) => r.key === row.key) ?? null;
@@ -258,7 +253,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
               fill={LINE_COLOR}
               fontFamily="var(--font-mono)"
               fontSize={size}
-              letterSpacing={COURT_LABEL_TRACKING * labelScale}
+              letterSpacing={COURT_LABEL_TRACKING}
             >
               <text
                 data-viz-band-label=""
