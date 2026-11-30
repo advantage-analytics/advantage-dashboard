@@ -575,6 +575,19 @@ to put a testable seam.
 > retry (`resubmit-job.ts`) of a console job for an unapproved team still
 > prices through the `status === "active"` rule and is refused.
 
+> **A reviewed exception, added 2026-11-30: a stopped console upload can be
+> uploaded again, from `claude/admin-upload-stuck-zero-4e90f6`.**
+> `admin_restart_video_upload` (`20261130213151`, service role only) fails the
+> stopped job and reserves a new one from the request the operation stored:
+> same match, item, trim window and camera answers. It spends nothing; the
+> spend is still `admin_reserve_video_quota` at submit. Because the window and
+> the court-end answer (§4 input 1) describe one recording, the resume screen
+> asks the end again over the picked file's own frame at the stored start and
+> uploads only when it matches the saved answer, and refuses a file that is
+> shorter than the window or whose length cannot be read. Keep both checks.
+> `20261130213216` adds `tournament_name` and `round` to the matches
+> `admin_submit_match_video` creates; nothing existing is rewritten.
+
 > **A reviewed exception, added 2026-10-28: the admin console uploads a
 > match video into a player's personal workspace, from
 > `claude/admin-upload-for-player`.** Owner decision (Cj): "a toggle, free on

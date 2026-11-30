@@ -187,6 +187,14 @@ export function AnalysisSteps({
 
   const view = analysisStepsView(analysis, snapshotAt ?? clock);
   const jobId = analysis.jobId;
+  // Read with the page: a job that has since failed past its upload has its
+  // own retry, and these would hide it.
+  const liveUploadActions =
+    analysis.status !== serverAnalysis.status &&
+    analysis.status === "failed" &&
+    analysis.recovery !== "upload_again"
+      ? undefined
+      : uploadActions;
 
   return (
     <section
@@ -218,7 +226,7 @@ export function AnalysisSteps({
                   matchId={matchId}
                   onCancel={onCancel ?? (() => setCancelOpen(true))}
                   onResend={onResend}
-                  uploadActions={uploadActions}
+                  uploadActions={liveUploadActions}
                   ownsUpload={ownsUpload}
                 />
               )}

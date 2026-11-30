@@ -49,7 +49,6 @@ export function AdminUploadActions({
       }
       setOpen(false);
       if (result.matchDeleted) router.replace("/admin/matches");
-      else router.refresh();
     });
 
   return (

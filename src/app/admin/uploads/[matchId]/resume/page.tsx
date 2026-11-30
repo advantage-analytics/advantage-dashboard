@@ -35,6 +35,8 @@ export default async function AdminResumeUploadPage({
         player={sides.you.name}
         opponent={sides.opp.name}
         sets={playedSets(sides.sets)}
+        player1Name={recovery.player1Name}
+        initialTopPlayerIsPlayer1={recovery.initialTopPlayerIsPlayer1}
         startSeconds={recovery.startSeconds}
         endSeconds={recovery.endSeconds}
       />

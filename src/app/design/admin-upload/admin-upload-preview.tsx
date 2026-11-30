@@ -119,6 +119,8 @@ function Steps({
                   itemId: ID,
                   startSeconds: 14,
                   endSeconds: 8834,
+                  player1Name: MATCH.playerName,
+                  initialTopPlayerIsPlayer1: false,
                   createsMatch: true,
                   retryRefusal: null,
                 }}
@@ -258,6 +260,8 @@ const ROWS: readonly {
         player={MATCH.playerName}
         opponent={MATCH.opponentName}
         sets={SETS}
+        player1Name={MATCH.playerName}
+        initialTopPlayerIsPlayer1={false}
         startSeconds={14}
         endSeconds={8834}
       />

@@ -388,7 +388,7 @@ function OptionCard({
  * One required question: the field caption with the form's red asterisk, a pair of
  * cards, and the contract sentence under them as text-micro.
  */
-function Question({
+export function Question({
   label,
   subject,
   hint,

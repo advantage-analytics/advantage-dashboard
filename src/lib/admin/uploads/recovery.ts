@@ -9,6 +9,10 @@ export interface AdminUploadRecovery {
   /** The stored trim window, in seconds into the original file. */
   startSeconds: number;
   endSeconds: number;
+  /** `matches.player1_name`, whom the stored court-end answer is about. */
+  player1Name: string;
+  /** The stored answer: was player 1 at the top of the window's first frame? */
+  initialTopPlayerIsPlayer1: boolean;
   /** The console created this match, so cancelling deletes it. */
   createsMatch: boolean;
   /** Why this administrator can't pick the video again; null when they can. */

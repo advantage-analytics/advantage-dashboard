@@ -283,7 +283,8 @@ export function UploadMatchFlow({
         upload={uploads.get(created.matchId) ?? null}
         removedError={removedError}
         exitHref={EXIT_HREF}
-        preset={preset}
+        // The console's attachment preset names no event to go back to.
+        preset={admin ? null : preset}
         returnTo={returnTo}
         {...(admin
           ? {

@@ -73,7 +73,6 @@ export function UploadMatchSuccess({
   returnTo = null,
   matchHref = `/dashboard/matches/${match.matchId}`,
   doneLink = null,
-  canResubmit = true,
   reuploadHref,
   uploadAnotherHref,
 }: {
@@ -97,12 +96,6 @@ export function UploadMatchSuccess({
   matchHref?: string;
   /** Replaces the matches-list exit: the console's way back to its uploads. */
   doneLink?: { href: string; label: string } | null;
-  /**
-   * Whether a failed hand-off offers "Try again". The console's own claim only
-   * takes a job that is still `uploaded`, so a console job that failed is an
-   * administrator's review, not a button.
-   */
-  canResubmit?: boolean;
   /**
    * Where "Upload the video again" goes instead of this wizard on the match.
    * A console match's job is the console's to replace, so the dashboard wizard
@@ -155,7 +148,7 @@ export function UploadMatchSuccess({
                 view,
                 match,
                 upload,
-                canResubmit ? onResubmitted : null,
+                onResubmitted,
                 reuploadHref,
               )}
             </VerticalStep>
@@ -456,8 +449,7 @@ function stepBody(
   view: SuccessView,
   match: CreatedMatch,
   upload: UploadState | null,
-  /** Null when "Try again" is not offered (`canResubmit`). */
-  onResubmitted: (() => void) | null,
+  onResubmitted: () => void,
   reuploadHref?: string,
 ): ReactNode {
   const step = view.steps.find((s) => s.key === key);
@@ -482,11 +474,10 @@ function stepBody(
         return (
           <>
             <p className={NOTE}>
-              {onResubmitted
-                ? "Your video is stored. Trying again reuses it, so nothing uploads twice."
-                : "Your video is stored. Administrator review is required before another attempt."}
+              Your video is stored. Trying again reuses it, so nothing uploads
+              twice.
             </p>
-            {upload?.jobId && onResubmitted && (
+            {upload?.jobId && (
               <ResubmitButton
                 jobId={upload.jobId}
                 onResubmitted={onResubmitted}

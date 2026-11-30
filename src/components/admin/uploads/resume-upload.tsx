@@ -1,7 +1,18 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Info, VideoOff } from "lucide-react";
+import { VideoStill } from "@/components/dashboard/matches/new-match-wizard/CheckedFileRow";
+import { courtEndQuestion } from "@/components/dashboard/matches/new-match-wizard/court-end-question";
+import { NoticeText } from "@/components/dashboard/matches/new-match-wizard/NoticeText";
+import {
+  errorStripCls,
+  noteIconCls,
+  noteStripCls,
+} from "@/components/dashboard/matches/new-match-wizard/styles";
+import { Question } from "@/components/dashboard/matches/new-match-wizard/TrimStepContent";
 import { FileStepContent } from "@/components/dashboard/matches/new-match-wizard/FileStepContent";
+import { firstNameOf } from "@/components/dashboard/matches/new-match-wizard/style-save-offer";
 import { UploadMatchSuccess } from "@/components/dashboard/matches/new-match-wizard/UploadMatchSuccess";
 import { WizardShell } from "@/components/dashboard/matches/new-match-wizard/WizardShell";
 import {
@@ -30,6 +41,14 @@ import { createClient } from "@/lib/supabase/client";
 import { setsResult, type ScoreLineSet } from "@/lib/ui/score-format";
 
 const NONE: string[] = [];
+const STARTS_NOTE = (
+  <div className={noteStripCls}>
+    <Info className={noteIconCls} strokeWidth={1.5} aria-hidden="true" />
+    <NoticeText>
+      Nothing is uploading yet. It starts when you press Upload video.
+    </NoticeText>
+  </div>
+);
 const NOT_PARSING: ParsingState = {
   isParsing: false,
   parseError: null,
@@ -41,15 +60,20 @@ const NOT_PARSING: ParsingState = {
  * "Upload the video again" for a console match whose upload stopped, on the
  * wizard's own file step, then its success screen while it runs.
  *
- * The match, the trim and the camera answers are already saved, so the file is
- * the only question, and it has to be the same recording: the stored window is
- * in its seconds.
+ * The match, the trim and the camera answers are already saved, and they
+ * describe one recording: the stored window is in its seconds, and the
+ * court-end answer is about that window's first frame. Another file would put
+ * every statistic on the wrong player with nothing looking broken
+ * (`docs/ui-revamp-guardrails.md` §4), so the end is asked again over the
+ * picked file's own frame, and only the saved answer lets it upload.
  */
 export function ResumeUpload({
   matchId,
   player,
   opponent,
   sets,
+  player1Name,
+  initialTopPlayerIsPlayer1,
   startSeconds,
   endSeconds,
 }: {
@@ -57,11 +81,15 @@ export function ResumeUpload({
   player: string;
   opponent: string;
   sets: ScoreLineSet[];
+  /** Whom the stored court-end answer is about: player 1, not "you". */
+  player1Name: string;
+  initialTopPlayerIsPlayer1: boolean;
   startSeconds: number;
   endSeconds: number;
 }) {
   const [file, setFile] = useState<UploadedFile | null>(null);
   const [result, setResult] = useState<ValidationResult | null>(null);
+  const [topPlayer, setTopPlayer] = useState<boolean>();
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,10 +104,15 @@ export function ResumeUpload({
   function remove() {
     pickId.current++;
     setFile(null);
+    setTopPlayer(undefined);
     setResult(null);
     setError(null);
     setChecking(false);
   }
+
+  const courtEnd = courtEndQuestion({
+    subjectFirstName: firstNameOf(player1Name) || "Player 1",
+  });
 
   async function pick(picked: File | null) {
     if (!picked) return;
@@ -94,7 +127,15 @@ export function ResumeUpload({
         return;
       }
       const duration = checked.details?.video?.durationSeconds;
-      if (duration !== undefined && !coversStoredWindow(duration, endSeconds)) {
+      // Never past an unknown length: it is half of what says this is the same
+      // recording.
+      if (duration === undefined) {
+        setError(
+          "We couldn't read how long this video is. Pick the original recording.",
+        );
+        return;
+      }
+      if (!coversStoredWindow(duration, endSeconds)) {
         setError(
           `This video is ${formatTimecode(duration)} long, and the saved trim ends at ${formatTimecode(endSeconds)}. Pick the original recording.`,
         );
@@ -120,7 +161,7 @@ export function ResumeUpload({
 
   async function startUpload() {
     const video = file?.file;
-    if (!video || starting) return;
+    if (!video || starting || topPlayer !== initialTopPlayerIsPlayer1) return;
     setStarting(true);
     setError(null);
     try {
@@ -198,12 +239,14 @@ export function ResumeUpload({
       cancelHref={`/admin/matches/${matchId}`}
       continueLabel={starting ? "Starting…" : "Upload video"}
       onContinue={() => void startUpload()}
-      continueDisabled={!file || checking || starting}
+      continueDisabled={
+        !file || checking || starting || topPlayer !== initialTopPlayerIsPlayer1
+      }
     >
       <FileStepContent
         kind="processing"
         selectedProvider="splitstep"
-        subjectFirstName={player.trim().split(/\s+/)[0] || null}
+        subjectFirstName={firstNameOf(player) || null}
         uploadedFile={file}
         probe={result?.details?.video ?? null}
         warnings={result?.warnings ?? NONE}
@@ -231,7 +274,41 @@ export function ResumeUpload({
           event.target.value = "";
         }}
         onRemove={remove}
+        // In place of "trimming and details come first": here they are done.
+        hoursNote={file ? STARTS_NOTE : null}
       />
+      {file?.file && !checking && (
+        <div className="mt-9 flex max-w-[480px] flex-col gap-4">
+          <VideoStill
+            file={file.file}
+            durationSeconds={result?.details?.video?.durationSeconds ?? 0}
+            atSeconds={startSeconds}
+            className="aspect-video w-full rounded-[var(--radius-element)] bg-[var(--ink-900)] object-contain"
+          />
+          <Question
+            subject={courtEnd.subject}
+            label={courtEnd.label}
+            hint="At the start of the saved trim. It has to match the answer saved with this match."
+            value={topPlayer}
+            options={courtEnd.options}
+            onChange={setTopPlayer}
+          />
+          {topPlayer !== undefined &&
+            topPlayer !== initialTopPlayerIsPlayer1 && (
+              <div className={errorStripCls} role="alert">
+                <VideoOff
+                  className={noteIconCls}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <NoticeText>
+                  That isn&apos;t the saved answer. Check that this is the same
+                  recording before uploading it.
+                </NoticeText>
+              </div>
+            )}
+        </div>
+      )}
     </WizardShell>
   );
 }
