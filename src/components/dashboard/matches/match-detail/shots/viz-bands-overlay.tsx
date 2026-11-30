@@ -189,6 +189,11 @@ export interface VizBandsOverlayProps {
    * other cut's do. Omitted: 1, every other cut's own sizes.
    */
   labelScale?: number;
+  /**
+   * The lowest y the opening frame shows: a band running past it (the last
+   * contact band, in Both) sets its name in the part that is on screen.
+   */
+  labelBottom?: number;
 }
 
 export const VizBandsOverlay = memo(function VizBandsOverlay({
@@ -199,6 +204,7 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
   editing = false,
   zones = false,
   labelScale = 1,
+  labelBottom,
 }: VizBandsOverlayProps) {
   const edges = viewerBandEdges(kind, dividersFt);
   // One rect per row, between consecutive edges. A mismatch means a caller
@@ -224,9 +230,13 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
 
         const lines = bandLines(row, editing);
         const size = COURT_LABEL_SIZE * labelScale;
+        const shownBottom =
+          labelBottom !== undefined && top < labelBottom
+            ? Math.min(bottom, labelBottom)
+            : bottom;
         const nameY = bandLabelBaseline(
           top,
-          bottom,
+          shownBottom,
           lines.range === null ? 1 : 2,
           labelScale,
         );

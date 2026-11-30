@@ -239,6 +239,7 @@ function emptyCourt(
     },
     stats: { title: label, subtitle: "", groups: [], sentence: null, total: 0 },
     bandZones: null,
+    contactBandZones: null,
     bands: last?.bands ?? DEFAULT_BANDS,
     subjectName: "",
     unit: last?.unit ?? "ft",
@@ -578,6 +579,7 @@ export function SeasonVizLightbox({
         subjectName={court.subjectName}
         unit={court.unit}
         bandZones={court.bandZones}
+        contactBandZones={court.contactBandZones}
         hasFilters={court.hasFilters}
         statRowDots={pending ? noDots : statRowDots}
         whereFor={pending ? undefined : whereFor}

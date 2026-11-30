@@ -26,15 +26,17 @@ import {
   VIEWER_APPROACH_FRAME,
   VIEWER_COURT,
   VIEWER_HEAT_DOT_RADIUS,
+  VIEWER_NEAR_FRAME,
   projectViewerDot,
   starPoints,
   trianglePointsFor,
-  viewerApproachLabelScale,
+  viewerLabelScale,
   viewerArtPoint,
   viewerHeatFilterRegion,
   viewerBandEdges,
   zoneCellX,
   zoneOpacity,
+  type FrameCut,
 } from "./court-geometry";
 import type { PanZoom, Size } from "./pan-zoom";
 import {
@@ -61,7 +63,7 @@ import {
 } from "./viz-readout";
 import type { DistanceUnit } from "@/lib/format/distance";
 import { nextMarkIndex } from "./viz-mark-roving";
-import { isPlacementCut } from "./cut-kinds";
+import { bandKindFor, isPlacementCut } from "./cut-kinds";
 import type { Hand } from "../match-filters/shot-geometry";
 import type { ApproachLane, ApproachWing } from "../match-filters/approach";
 import {
@@ -134,7 +136,8 @@ export interface CourtPinnedRow {
 /** What a click on the court pinned: a band (by its `BandRow.key`) or an
  *  approach lane. Never a filter — it outlines, and nothing else. */
 type CourtPin =
-  { kind: "band"; key: string } | { kind: "lane"; lane: ApproachLane };
+  | { kind: "band"; band: "depth" | "contact"; key: string }
+  | { kind: "lane"; lane: ApproachLane };
 
 /**
  * The opponent's wing a lane faces, by which way the apron names its thirds
@@ -168,81 +171,57 @@ const COURT_SIDE_LABEL_Y = VIEWER_COURT.farBaselineY - 9;
 const DEUCE_LABEL_X = (VIEWER_COURT.singlesLeft + VIEWER_COURT.centreX) / 2;
 const AD_LABEL_X = (VIEWER_COURT.centreX + VIEWER_COURT.singlesRight) / 2;
 
-// The Approaches apron (`VIEWER_APPROACH_FRAME`'s apron past each
-// baseline): "Placement" and the wing names above the far baseline, "Contact"
-// below the near one — on the apron only, never on the court.
-//
-// T23: the opened court multiplies the court type by
-// `viewerApproachLabelScale`, so its words open at the size a landing cut's
-// band labels do at that cut's zoom. Plan §5: side words and wing names are
-// one size (`COURT_LABEL_SIZE`). The wall card's `ApproachCourtArt` keeps
+// The court's side words: Approaches' wing names just past the far baseline
+// and Both's "Placement" / "Contact" — always on the green, never on the
+// court. Drawn at `viewerLabelScale`, so they open at the size a landing
+// court's band labels do on every frame. A line's box runs about an ascent
+// above its baseline and a descent below it (`--font-mono`'s metrics, rounded
+// up), and `APPROACH_BASELINE_GAP` units (× the scale) hold the wing names
+// off the far baseline. The wall card's `ApproachCourtArt` keeps
 // `court-art.tsx`'s own `APPROACH_*` type.
-// The lines are stacked by the face's own extent rather than at fixed Ys,
-// so they clear each other at every scale: a line's box runs about an
-// ascent above its baseline and a descent below it (`--font-mono`'s metrics,
-// rounded up). `APPROACH_BASELINE_GAP` units (× the scale) hold the wing
-// line off the far baseline and `APPROACH_LINE_GAP` hold "Placement" off
-// the wing line — each about two-fifths of a line, up from 1.2, so the stack
-// reads as two rows, with the rest of the 43-unit apron left as padding at
-// the stage edge (canvas "B with more room").
 const APRON_FONT_ASCENT = 1.05;
 const APRON_FONT_DESCENT = 0.3;
 const APPROACH_BASELINE_GAP = 2.4;
-const APPROACH_LINE_GAP = 2.2;
 
-/**
- * The apron words' sizes and baselines at `scale`. "Contact" mirrors
- * "Placement" across the court: its box ends as far past the near baseline
- * as Placement's begins past the far one, so it sits out beyond the bulk of
- * the contact marks instead of hugging the baseline under them.
- */
+/** The wing names' size and baseline at `scale`: just past the far baseline. */
 function approachApronLayout(scale: number) {
-  const side = COURT_LABEL_SIZE * scale;
   const lane = COURT_LABEL_SIZE * scale;
-  const laneY =
-    VIEWER_COURT.farBaselineY -
-    APPROACH_BASELINE_GAP * scale -
-    APRON_FONT_DESCENT * lane;
-  const placementY =
-    laneY -
-    APRON_FONT_ASCENT * lane -
-    APPROACH_LINE_GAP * scale -
-    APRON_FONT_DESCENT * side;
-  // How far Placement's box reaches past the far baseline.
-  const reach =
-    VIEWER_COURT.farBaselineY - (placementY - APRON_FONT_ASCENT * side);
   return {
-    side,
     lane,
-    laneY,
-    placementY,
-    contactY: VIEWER_COURT.nearBaselineY + reach - APRON_FONT_DESCENT * side,
+    laneY:
+      VIEWER_COURT.farBaselineY -
+      APPROACH_BASELINE_GAP * scale -
+      APRON_FONT_DESCENT * lane,
   };
 }
-/**
- * Every other chart's two words in Both (and "Contact" alone in Contact):
- * the outer corners of the whole-length frame (`VIEWER_APPROACH_FRAME`) —
- * "Placement" in the far apron's top-left, "Contact" in the near apron's
- * bottom-left — set from the left edge. Centred past each baseline (where
- * Approaches stacks its wing names) they sat exactly where the marks
- * gather: long landings straight behind the far baseline, contacts struck
- * from behind the near one. The frame's outer corners are the apron's
- * emptiest ground — past the doubles alley on one axis and past the
- * bulk of the deep balls on the other — and inside the stage at the
- * default framing, which fits that frame. `CORNER_INSET` units (× the
- * scale) hold each word off the frame's edges.
- */
-const CORNER_INSET = 4;
 
-function cornerLabelLayout(scale: number) {
+/**
+ * Both's two words, centred on the court: "Placement" at the top of the
+ * frame and "Contact" at its bottom, with Approaches' wing names between
+ * "Placement" and the far baseline. In the band names' type and size.
+ */
+const END_WORD_INSET = 4;
+/** Clear space between "Placement" and the wing names under it. */
+const END_WORD_GAP = 2.2;
+/** The words' edge, in court units at scale 1. */
+const END_WORD_HALO = 2;
+const NEAR_FRAME_BOTTOM = VIEWER_NEAR_FRAME.minY + VIEWER_NEAR_FRAME.h;
+const BOTH_FRAME_BOTTOM = VIEWER_APPROACH_FRAME.minY + VIEWER_APPROACH_FRAME.h;
+
+function endWordLayout(scale: number) {
   const size = COURT_LABEL_SIZE * scale;
-  const frame = VIEWER_APPROACH_FRAME;
+  const lane = approachApronLayout(scale);
   return {
     size,
-    x: frame.minX + CORNER_INSET * scale,
-    placementY: frame.minY + CORNER_INSET * scale + APRON_FONT_ASCENT * size,
+    // One line above the wing names' line, whether or not they are drawn, so
+    // it stands in one place on every chart and never touches them.
+    placementY:
+      lane.laneY -
+      APRON_FONT_ASCENT * lane.lane -
+      END_WORD_GAP * scale -
+      APRON_FONT_DESCENT * size,
     contactY:
-      frame.minY + frame.h - CORNER_INSET * scale - APRON_FONT_DESCENT * size,
+      BOTH_FRAME_BOTTOM - END_WORD_INSET * scale - APRON_FONT_DESCENT * size,
   };
 }
 
@@ -266,7 +245,7 @@ const LINE_SCALE = 1.3;
 /** The selection ring: the shipped active treatment — the mark at its own
  *  size, a 1.5px white ring at its radius + 3. */
 const SELECTED_RING_R = VIEWER_COURT.markRadius + 3;
-const SELECTED_RING_W = 1.5;
+const SELECTED_RING_W = 0.9;
 /** An active (hovered, focused or selected) mark's glyph scale — the same
  *  `scale(1.4)` as globals.css `[data-viz-mark][data-active]
  *  [data-viz-mark-glyph]`; change both together. */
@@ -287,8 +266,10 @@ const UNSELECTED_CONTACT_OPACITY = 0.6;
 /** A contact ring's middle. */
 const CONTACT_RING_FILL = "#fff";
 const CONTACT_RING_FILL_OPACITY = 0.88;
-/** A contact ring's stroke, in px (non-scaling). */
-const CONTACT_RING_STROKE_W = 1.5;
+/** A contact ring's stroke, in court units like `VIEWER_COURT.markStroke`: a
+ *  mark's outline scales with the mark, so the two keep one proportion at
+ *  every zoom and view (≈ 1.5px as Placement opens). */
+const CONTACT_RING_STROKE_W = 0.9;
 /** The line joining a hovered or selected shot's two ends: dashed white,
  *  1.5px however far the court is zoomed (non-scaling, dash included). */
 const PAIR_LINK_STROKE = {
@@ -425,14 +406,18 @@ export function pairContactPoint(
 
 /**
  * The cut whose opening frame (`viewerInitialTransform`) a court is seen
- * on. A placement cut drawing contact marks needs both halves, so it opens
- * on the whole length — the Approaches frame — instead of the landing half,
- * which would leave every contact below the stage.
+ * on — one rule for every placement chart, Approaches included: Placement
+ * opens on the landing half, Contact on the near half (`VIEWER_NEAR_FRAME`;
+ * Returns in Contact is its own court, with its own frame), and Both on the whole length, since it needs both halves.
  */
-export function framingCut(cut: Cut, ends: CourtEnds | null | undefined): Cut {
-  return isPlacementCut(cut) && courtEndsDrawn(cut, ends) !== "placement"
-    ? "approaches"
-    : cut;
+export function framingCut(
+  cut: Cut,
+  ends: CourtEnds | null | undefined,
+): FrameCut {
+  if (!isPlacementCut(cut)) return cut;
+  const drawn = courtEndsDrawn(cut, ends);
+  if (drawn === "both") return "approaches";
+  return drawn === "contact" ? "nearHalf" : "returnPlacement";
 }
 
 function fillFor(dot: VizDot): string {
@@ -477,6 +462,8 @@ export function LightboxCourt({
   filters,
   subjectName,
   bands,
+  nearBands = null,
+  frame = framingCut(cut, ends),
   transform,
   stage,
   panning,
@@ -522,6 +509,11 @@ export function LightboxCourt({
    * pan frame would defeat that.
    */
   bands: VizBandsOverlayProps | null;
+  /** Both's second set: the contact bands, beside the landing ones. */
+  nearBands?: VizBandsOverlayProps | null;
+  /** The frame the court opened on (`framingCut`, the default, or
+   *  the band editor's). */
+  frame?: FrameCut;
   transform: PanZoom;
   /** The stage the art is panned within — the readout flips inside it. */
   stage: Size;
@@ -605,8 +597,7 @@ export function LightboxCourt({
   // still scale with the zoom after that, as on every cut.
   // The same holds for any placement cut drawing contact marks, which opens
   // on that whole-length frame too (`framingCut`).
-  const wholeLength = framingCut(cut, ends) === "approaches";
-  const labelScale = wholeLength ? viewerApproachLabelScale(stage) : 1;
+  const labelScale = viewerLabelScale(frame, stage);
   const endsDrawn = courtEndsDrawn(cut, ends);
 
   const highlighted = cut === "serve" ? highlightedZoneKeys(filters) : null;
@@ -720,9 +711,11 @@ export function LightboxCourt({
     onPinRow?.(null);
   }, [onPinRow]);
   useDismissOnNextPress(pinned !== null, unpin);
-  const pinBand = (key: string) => {
-    setPinned({ kind: "band", key });
-    onPinRow?.({ group: "depth", row: key });
+  const pinBand = (band: "depth" | "contact", key: string) => {
+    setPinned({ kind: "band", band, key });
+    // The Statistics panel lists the chart's own bands; another kind drawn
+    // beside them (a placement chart's contact bands) has no row to light.
+    onPinRow?.(band === bandKindFor(cut) ? { group: "depth", row: key } : null);
   };
   const pinLane = (lane: ApproachLane) => {
     setPinned({ kind: "lane", lane });
@@ -731,10 +724,15 @@ export function LightboxCourt({
   };
   // Read against the bands drawn NOW: a pin whose band has gone (the bands
   // changed, or the editor's draft is up) outlines nothing.
-  const bandHits = bands !== null && !editing && !bands.editing;
+  const bandLayers = [bands, nearBands].filter((b) => b !== null);
+  const hitLayers = editing ? [] : bandLayers.filter((b) => !b.editing);
+  const pinnedLayer =
+    pinned?.kind === "band"
+      ? (hitLayers.find((b) => b.kind === pinned.band) ?? null)
+      : null;
   const pinnedIndex =
-    pinned?.kind === "band" && bandHits
-      ? bands.rows.findIndex((r) => r.key === pinned.key)
+    pinned?.kind === "band" && pinnedLayer !== null
+      ? pinnedLayer.rows.findIndex((r) => r.key === pinned.key)
       : -1;
   const pinnedOutline: CourtOutline | null =
     pinned === null || editing
@@ -743,11 +741,11 @@ export function LightboxCourt({
         ? cut === "approaches"
           ? { kind: "lane", lane: pinned.lane }
           : null
-        : pinnedIndex >= 0 && bands !== null
+        : pinnedIndex >= 0 && pinnedLayer !== null
           ? {
               kind: "band",
-              band: bands.kind,
-              dividersFt: bands.dividersFt,
+              band: pinnedLayer.kind,
+              dividersFt: pinnedLayer.dividersFt,
               index: pinnedIndex,
             }
           : null;
@@ -919,13 +917,21 @@ export function LightboxCourt({
             the landings sit on, and a wash drawn over a hairline would
             make the baseline itself look dimmed. Outside `MarkLayer` and
             memo'd on its own props, so a pan frame never re-renders it. */}
-          {bands !== null && (
+          {bandLayers.map((layer) => (
             <VizBandsOverlay
-              {...bands}
+              key={layer.kind}
+              {...layer}
               zones={chart === "zones"}
               labelScale={labelScale}
+              labelBottom={
+                frame === "approaches"
+                  ? BOTH_FRAME_BOTTOM
+                  : frame === "nearHalf"
+                    ? NEAR_FRAME_BOTTOM
+                    : undefined
+              }
             />
-          )}
+          ))}
 
           <CourtLines />
           {drawnOutline !== null && <OutlineRect outline={drawnOutline} />}
@@ -944,22 +950,13 @@ export function LightboxCourt({
             </text>
           )}
 
-          {cut === "approaches" ? (
-            <CourtEndLabels
+          {/* Approaches' wing names, wherever its landings are drawn. Under
+            the marks, as the band names are. */}
+          {cut === "approaches" && endsDrawn !== "contact" && (
+            <ApproachLaneLabels
               scale={labelScale}
               lanes={approachLaneText(leftIsForehand)}
             />
-          ) : (
-            // Every other chart names an end once it draws the contact
-            // marks: both words in Both, "Contact" alone in Contact. A
-            // court of landings alone is what it always was, unlabelled.
-            showMarks &&
-            wholeLength && (
-              <CourtEndLabels
-                scale={labelScale}
-                placement={endsDrawn === "both"}
-              />
-            )
           )}
 
           {cut === "serve" && (
@@ -978,16 +975,21 @@ export function LightboxCourt({
             its handles own the pointer then. A lane is drawn after the bands
             so, on an Approaches court that draws both, the singles thirds
             pin their lane and the alleys and apron beside them their band. */}
-          {bandHits && (
+          {hitLayers.map((layer) => (
             <BandHitAreas
-              kind={bands.kind}
-              dividersFt={bands.dividersFt}
-              rows={bands.rows}
-              pinnedKey={pinned?.kind === "band" ? pinned.key : null}
-              onPin={pinBand}
+              key={layer.kind}
+              kind={layer.kind}
+              dividersFt={layer.dividersFt}
+              rows={layer.rows}
+              pinnedKey={
+                pinned?.kind === "band" && pinned.band === layer.kind
+                  ? pinned.key
+                  : null
+              }
+              onPin={(key) => pinBand(layer.kind, key)}
             />
-          )}
-          {cut === "approaches" && !editing && (
+          ))}
+          {cut === "approaches" && endsDrawn !== "contact" && !editing && (
             <LaneHitAreas
               scale={labelScale}
               pinned={pinned?.kind === "lane" ? pinned.lane : null}
@@ -1034,6 +1036,15 @@ export function LightboxCourt({
               />
             )}
           </g>
+
+          {/* Both names its two ends; a court of one end is named by its own
+            bands. Heat and Zones draw no contact marks, so only Approaches,
+            whose whole-length frame they keep, names its ends there. Over
+            the marks: the words are centred where the long landings and the
+            deep contacts gather, and under them they could not be read. */}
+          {endsDrawn === "both" &&
+            (showMarks || cut === "approaches") &&
+            !editing && <CourtEndWords scale={labelScale} halo={apron} />}
         </svg>
 
         {editorLayer}
@@ -1085,89 +1096,78 @@ export function LightboxCourt({
 }
 
 /**
- * The apron words that name a court's two ends: "Placement" over the far
- * half and "Contact" under the near one, in the court's one label type
- * (`COURT_LABEL_*`). Under the marks, and deaf to the pointer, so no word
- * takes a hover.
- *
- * Approaches adds its lanes (`approach-map-v9.html`, the wall card's
- * `ApproachCourtArt` labels): the opponent's wing over each third just past
- * the far baseline (the hitter's "Left · Middle · Right" where no one hand
- * sides it, `approachLaneText`), with "Placement" stacked above them, both
- * words centred. Every other chart passes none and sets its words in the
- * frame's outer left corners instead (`cornerLabelLayout`): centred past the
- * baselines they sat under the long landings and the deep contacts, and the
- * marks hid them.
+ * The words that name a court's two ends in Both — "Placement" and "Contact",
+ * one layout for every chart (`endWordLayout`) — in the court's one label
+ * type. Edged in the apron's colour so they read over a mark, and deaf to the
+ * pointer, so no word takes a mark's hover or click.
  */
-function CourtEndLabels({
-  scale,
-  lanes = null,
-  placement = true,
-}: {
-  scale: number;
-  /** Approaches' three lane names; `null` draws the two words alone. */
-  lanes?: ReturnType<typeof approachLaneText> | null;
-  placement?: boolean;
-}) {
-  const approach = lanes !== null;
-  const layout = approachApronLayout(scale);
-  const corner = cornerLabelLayout(scale);
-  // Approaches centres its words over the lanes; every other chart sets them
-  // in the frame's outer corners, clear of the marks.
-  const end = approach
-    ? {
-        x: VIEWER_COURT.centreX,
-        placementY: layout.placementY,
-        contactY: layout.contactY,
-        size: layout.side,
-      }
-    : corner;
+function CourtEndWords({ scale, halo }: { scale: number; halo: string }) {
+  const end = endWordLayout(scale);
   return (
     <g
       data-court-end-labels=""
-      data-approach-labels={approach ? "" : undefined}
+      aria-hidden="true"
+      fill={LINE_COLOR}
+      stroke={halo}
+      strokeWidth={END_WORD_HALO * scale}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+      fontFamily="var(--font-mono)"
+      letterSpacing={COURT_LABEL_TRACKING * scale}
+      style={{ textTransform: "uppercase", pointerEvents: "none" }}
+    >
+      {(["placement", "contact"] as const).map((word) => (
+        <text
+          key={word}
+          data-court-end-label={word}
+          x={VIEWER_COURT.centreX}
+          y={word === "placement" ? end.placementY : end.contactY}
+          textAnchor="middle"
+          fontSize={end.size}
+          fillOpacity={COURT_LABEL_OPACITY}
+        >
+          {word === "placement" ? "Placement" : "Contact"}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+/**
+ * Approaches' wing names: the opponent's wing over each third just past the
+ * far baseline (the hitter's "Left · Middle · Right" where no one hand sides
+ * it, `approachLaneText`). Under the marks and deaf to the pointer.
+ */
+function ApproachLaneLabels({
+  scale,
+  lanes,
+}: {
+  scale: number;
+  lanes: ReturnType<typeof approachLaneText>;
+}) {
+  const layout = approachApronLayout(scale);
+  return (
+    <g
+      data-approach-labels=""
       aria-hidden="true"
       fill={LINE_COLOR}
       fontFamily="var(--font-mono)"
       letterSpacing={COURT_LABEL_TRACKING * scale}
-      textAnchor={approach ? "middle" : "start"}
+      textAnchor="middle"
       style={{ textTransform: "uppercase", pointerEvents: "none" }}
     >
-      {placement && (
+      {(["left", "middle", "right"] as const).map((key) => (
         <text
-          data-court-end-label="placement"
-          data-approach-label={approach ? "placement" : undefined}
-          x={end.x}
-          y={end.placementY}
-          fontSize={end.size}
-          fillOpacity={COURT_SIDE_LABEL_OPACITY}
+          key={key}
+          data-approach-lane={key}
+          x={APPROACH_LANE_X[key]}
+          y={layout.laneY}
+          fontSize={layout.lane}
+          fillOpacity={COURT_LABEL_OPACITY}
         >
-          Placement
+          {lanes[key]}
         </text>
-      )}
-      <text
-        data-court-end-label="contact"
-        data-approach-label={approach ? "contact" : undefined}
-        x={end.x}
-        y={end.contactY}
-        fontSize={end.size}
-        fillOpacity={COURT_SIDE_LABEL_OPACITY}
-      >
-        Contact
-      </text>
-      {lanes !== null &&
-        (["left", "middle", "right"] as const).map((lane) => (
-          <text
-            key={lane}
-            data-approach-lane={lane}
-            x={APPROACH_LANE_X[lane]}
-            y={layout.laneY}
-            fontSize={layout.lane}
-            fillOpacity={COURT_LABEL_OPACITY}
-          >
-            {lanes[lane]}
-          </text>
-        ))}
+      ))}
     </g>
   );
 }
@@ -1962,7 +1962,6 @@ const MarkLayer = memo(function MarkLayer({
                   fill="none"
                   stroke={LINE_COLOR}
                   strokeWidth={SELECTED_RING_W}
-                  vectorEffect="non-scaling-stroke"
                 />
                 {/* Grows with the group it copies: `data-viz-mark-glyph`
                     carries the easing, and the scale is the one globals.css
@@ -2049,7 +2048,6 @@ function MarkBody({
           fill="none"
           stroke={LINE_COLOR}
           strokeWidth={SELECTED_RING_W}
-          vectorEffect="non-scaling-stroke"
         />
       )}
       {/* The hit area: the mark grown by a hair, so the readout comes
@@ -2138,7 +2136,6 @@ function Mark({
         fill={paint}
         stroke={stroke}
         strokeWidth={strokeWidth}
-        vectorEffect="non-scaling-stroke"
       />
     );
   }
@@ -2155,7 +2152,6 @@ function Mark({
         fillOpacity={fillOpacity}
         stroke={stroke}
         strokeWidth={strokeWidth}
-        vectorEffect="non-scaling-stroke"
       />
     );
   }
@@ -2168,7 +2164,6 @@ function Mark({
       fillOpacity={fillOpacity}
       stroke={stroke}
       strokeWidth={strokeWidth}
-      vectorEffect="non-scaling-stroke"
     />
   );
 }

@@ -394,6 +394,11 @@ function GroupSpacer({ edge }: { edge: "top" | "between" | "bottom" }) {
   );
 }
 
+/** A figure that counts to its value. One line, on its own paint layer: Safari
+ *  repaints only part of a glyph as a counting figure grows ("68%" with the
+ *  6 shaved), and a layer is repainted whole. */
+const FIGURE = "whitespace-nowrap [transform:translateZ(0)]";
+
 function StatRowButton({
   row,
   cut,
@@ -443,7 +448,7 @@ function StatRowButton({
     >
       <span
         aria-hidden="true"
-        className="grid grid-cols-[minmax(0,1fr)_56px_40px] items-baseline gap-2.5"
+        className="grid grid-cols-[minmax(0,1fr)_72px_44px] items-baseline gap-2.5"
       >
         <span
           className={cn(
@@ -455,12 +460,13 @@ function StatRowButton({
         >
           {row.label}
         </span>
-        <span className="text-micro text-right tabular-nums">
+        <span className={cn("text-micro text-right tabular-nums", FIGURE)}>
           {row.share ? shownCount : `${shownWon} of ${shownCount}`}
         </span>
         <span
           className={cn(
-            "text-right text-[13px] tabular-nums",
+            "pr-px text-right text-[13px] tabular-nums",
+            FIGURE,
             best
               ? "font-medium text-[var(--ink-900)]"
               : "text-[var(--ink-500)]",
@@ -543,7 +549,10 @@ function SummaryFigure({
       </span>
       <span
         aria-hidden="true"
-        className="text-[16px] leading-[1.35] text-[var(--ink-900)] tabular-nums"
+        className={cn(
+          "text-[16px] leading-[1.35] text-[var(--ink-900)] tabular-nums",
+          FIGURE,
+        )}
       >
         {shownPct === null ? "—" : `${shownPct}%`}
       </span>

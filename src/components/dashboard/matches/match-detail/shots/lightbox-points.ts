@@ -82,6 +82,29 @@ export function dotMatchesPick(dot: VizMark, pick: LegendPick): boolean {
   return dot.outcome === pick;
 }
 
+/**
+ * The legend's other choice: the stroke a mark's SHAPE says (`VizDot.shape`).
+ * A backhand draws as a triangle; every other stroke is a circle, the same
+ * reading the legend's own words give ("Forehand", or "Forehand, serve or
+ * other" on Errors). It narrows beside the outcome pick, never instead of it.
+ */
+export type StrokePick = "forehand" | "backhand";
+
+export function dotMatchesStroke(dot: VizMark, pick: StrokePick): boolean {
+  return pick === "backhand"
+    ? dot.shape === "triangle"
+    : dot.shape === "circle";
+}
+
+/** How many marks each stroke key would keep. */
+export function strokeCounts(
+  dots: readonly VizMark[],
+): Record<StrokePick, number> {
+  const backhand = dots.filter((d) => dotMatchesStroke(d, "backhand")).length;
+  const forehand = dots.filter((d) => dotMatchesStroke(d, "forehand")).length;
+  return { forehand, backhand };
+}
+
 /** How many marks each legend key would keep. */
 export function legendCounts(
   dots: readonly VizMark[],

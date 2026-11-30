@@ -12,6 +12,7 @@ import {
   VIEWER_COURT,
   viewerFullCourtTransform,
   viewerInitialTransform,
+  type FrameCut,
 } from "./court-geometry";
 import {
   BUTTON_STEP,
@@ -29,7 +30,6 @@ import {
   type Size,
 } from "./pan-zoom";
 import { prefersReducedMotion } from "@/components/dashboard/shared/use-reduced-motion";
-import type { Cut } from "./viz-model";
 
 /**
  * React around the pure reducer (`pan-zoom.ts`) for the fullscreen court
@@ -108,7 +108,7 @@ function isChrome(target: EventTarget | null): boolean {
  * goes red. The caller already owns the element, so it owns the ref.
  */
 export function usePanZoom(
-  cut: Cut,
+  cut: FrameCut,
   stageRef: React.RefObject<HTMLDivElement | null>,
   /** Fired once, when a press turns into a real drag — the court uses it to
    *  drop whichever mark was under the cursor, so the readout doesn't snap
@@ -198,7 +198,7 @@ export function usePanZoom(
   // change never throws the reader's view away. A zero-sized stage (the
   // first render, before layout) would seed a degenerate transform, so it
   // waits.
-  const seededRef = useRef<{ cut: Cut; stage: Size } | null>(null);
+  const seededRef = useRef<{ cut: FrameCut; stage: Size } | null>(null);
   useLayoutEffect(() => {
     if (stage.w === 0 || stage.h === 0) return;
     const seeded = seededRef.current;

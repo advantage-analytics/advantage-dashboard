@@ -154,6 +154,11 @@ function Approaches() {
       subjectName="Avery Kim"
       unit="ft"
       bandZones={bandZones}
+      contactBandZones={
+        bandZones?.kind === "depth"
+          ? bandZonesFor("rallyPosition", DEFAULT_BANDS, "ft", null)
+          : null
+      }
       hasFilters={false}
       statRowDots={() => null}
       title="Approaches"
