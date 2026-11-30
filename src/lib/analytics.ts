@@ -1,6 +1,9 @@
 import posthog from "posthog-js";
 import { isPostHogConfigured } from "@/lib/posthog-client";
-import type { VideoRejectionReason } from "@/lib/services/upload/types";
+import type {
+  ProviderId,
+  VideoRejectionReason,
+} from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
 import type { StepViewedProps } from "@/app/onboarding/steps";
@@ -54,6 +57,17 @@ export interface VideoFacts {
   video_duration_sec: number | null;
 }
 
+/**
+ * One step-1 answer of the upload wizard, on `upload_choice_changed`. Each
+ * field's value is a closed enum: nothing typed, picked by name or read from
+ * a file can reach it. `source` is `"none"` when the selection is cleared.
+ */
+export type UploadChoice =
+  | { field: "workspace"; value: "personal" | "team" }
+  | { field: "for"; value: "self" | "roster" | "scouting" }
+  | { field: "source"; value: ProviderId | "none" }
+  | { field: "format"; value: "singles" | "doubles" };
+
 export interface AnalyticsEvents {
   // Match engagement
   match_viewed: {
@@ -87,6 +101,11 @@ export interface AnalyticsEvents {
     format: "singles" | "doubles";
     provider: string | null;
   };
+  // A step-1 field answered differently: which field, and the enum it now
+  // holds. The workspace's kind, never its id or name; the For field's kind
+  // of subject, never the player; the source's provider id; the format. A
+  // visitor who idles on step 1 and leaves still says what they tried.
+  upload_choice_changed: UploadChoice & { provider: string | null };
   // One per step a visitor lands on, and one more when they change the source
   // on step 1. The last one before the visit ends is where they left from.
   upload_step_viewed: {

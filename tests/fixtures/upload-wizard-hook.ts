@@ -195,6 +195,8 @@ export function uploadWizardHarness(
   const winnerCalls: unknown[][] = [];
   /** Every draft the hook asked `saveMatchDraft` to write, in order. */
   const draftSaves: { id: string }[] = [];
+  /** Every `trackUploadChoiceChanged()` the hook made, as the event's props. */
+  const choiceEvents: Record<string, unknown>[] = [];
   /** Every `contribute_opponent_player` call's arguments, in order. */
   const contributions: Record<string, unknown>[] = [];
   /** Every `record_scouted_player` call's arguments, in order. */
@@ -385,6 +387,10 @@ export function uploadWizardHarness(
       trackVideoSelected: () => {},
       trackVideoRejected: () => {},
       trackFormatSelected: () => {},
+      trackUploadChoiceChanged: (
+        choice: Record<string, unknown>,
+        provider: string | null,
+      ) => choiceEvents.push({ ...choice, provider }),
     },
     "@/lib/utils": { capitalize: (value: string) => value },
     "next/navigation": { useRouter: () => ({ refresh() {} }) },
@@ -701,6 +707,7 @@ export function uploadWizardHarness(
       if (dirty) render();
     },
     contributions,
+    choiceEvents,
     scoutedRecords,
     draftDeletes,
     draftDeletesForMatch,

@@ -12,6 +12,7 @@
 
 import {
   trackFormatSelected,
+  trackUploadChoiceChanged,
   trackVideoRejected,
   trackVideoSelected,
 } from "./upload-analytics";
@@ -2954,18 +2955,53 @@ export function useUploadMatchWizard({
    * prop is one `onClick={choose}` away from receiving a truthy event there.
    */
   const chooseListedSubject = useCallback(
-    (subject: MatchSubject) => chooseMatchSubject(subject),
-    [chooseMatchSubject],
+    (subject: MatchSubject) => {
+      // The kind of subject only: never the roster player's id or name.
+      if (!admin)
+        trackUploadChoiceChanged(
+          { field: "for", value: subject.kind },
+          selectedProvider,
+        );
+      chooseMatchSubject(subject);
+    },
+    [chooseMatchSubject, admin, selectedProvider],
   );
 
   /** See `whoPlayed.chooseAdded`. Reload first, so the answer rides a null list. */
   const chooseAddedSubject = useCallback(
     (subject: RosterSubject) => {
       reloadRoster();
+      if (!admin)
+        trackUploadChoiceChanged(
+          { field: "for", value: subject.kind },
+          selectedProvider,
+        );
       chooseMatchSubject(subject, true);
     },
-    [reloadRoster, chooseMatchSubject],
+    [reloadRoster, chooseMatchSubject, admin, selectedProvider],
   );
+
+  // Step 1's Workspace field switches in place (`setActiveWorkspaceInPlace`),
+  // so the hook sees the switch as the active workspace changing under it.
+  // Its kind only, and only on step 1: a switch from anywhere else is not a
+  // step-1 answer. The first workspace is where the wizard opened, not a
+  // change.
+  const seenWorkspaceKeyRef = useRef(storageWorkspaceKey);
+  useEffect(() => {
+    if (seenWorkspaceKeyRef.current === storageWorkspaceKey) return;
+    seenWorkspaceKeyRef.current = storageWorkspaceKey;
+    if (admin || step !== "provider") return;
+    trackUploadChoiceChanged(
+      { field: "workspace", value: activeWorkspace.kind },
+      selectedProvider,
+    );
+  }, [
+    storageWorkspaceKey,
+    activeWorkspace.kind,
+    admin,
+    step,
+    selectedProvider,
+  ]);
 
   // Step navigation handlers
   const handleProviderSelect = useCallback(
@@ -2983,6 +3019,16 @@ export function useUploadMatchWizard({
       // Clear any previous upload errors when changing provider
       setUploadError(null);
       setUploadedFile(null);
+      if (!admin) {
+        const next =
+          providerId && isProviderSupported(providerId)
+            ? (providerId as ProviderId)
+            : null;
+        trackUploadChoiceChanged(
+          { field: "source", value: next ?? "none" },
+          next,
+        );
+      }
     },
     [resetFileGeneration, admin],
   );
@@ -3000,6 +3046,10 @@ export function useUploadMatchWizard({
         localStorage.setItem(STORAGE_KEYS.FORMAT_ANSWERED, "doubles");
       else localStorage.removeItem(STORAGE_KEYS.FORMAT_ANSWERED);
       trackFormatSelected(next, selectedProvider);
+      trackUploadChoiceChanged(
+        { field: "format", value: next },
+        selectedProvider,
+      );
     },
     [selectedProvider, admin],
   );
