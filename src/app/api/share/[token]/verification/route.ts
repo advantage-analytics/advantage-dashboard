@@ -13,7 +13,7 @@ import { matchVideoError } from "@/lib/match-video/types";
  * visible (`VerificationWatch`), so a reader who opened the link before the
  * review landed is not left reading the automatic numbers. The dashboard's
  * report asks the database directly; a reader with a link has no session, so
- * the TOKEN is the question here, as on `GET /api/share/[token]/video`.
+ * the TOKEN is the question here.
  *
  * One 404 for every refusal — a bad token, a link turned off, a failed read
  * — so the route cannot be used to learn which. It answers only what the

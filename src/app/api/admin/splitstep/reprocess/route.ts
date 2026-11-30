@@ -1,4 +1,4 @@
-import { authorizeCronRequest } from "@/lib/services/match-video/cleanup-schedule";
+import { authorizeCronRequest } from "@/lib/services/cron-auth";
 import { jsonResponse } from "@/lib/services/match-video/http";
 import { checkAdmin } from "@/lib/services/programs/admin-guard";
 import { resubmitJob } from "@/lib/services/splitstep/resubmit-job";
