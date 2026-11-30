@@ -267,40 +267,43 @@ const ROWS: readonly {
 
 export function AdminUploadPreview() {
   return (
-    <main className="min-h-screen min-w-[1560px] bg-[var(--surface-page)] px-10 py-10">
-      <h1 className="text-[16px] font-medium text-[var(--ink-900)]">
-        Uploading a match video: user and admin
-      </h1>
-      <div className="mt-8 flex flex-col gap-10">
-        {ROWS.map((row) => (
-          <section
-            key={row.id}
-            data-state={row.id}
-            className="flex flex-col gap-3"
-          >
-            <h2 className="text-[13px] font-medium text-[var(--ink-900)]">
-              {row.label}
-            </h2>
-            <div className="grid grid-cols-3 gap-5">
-              {(
-                [
-                  ["User", row.user],
-                  ["Admin, before", row.former],
-                  ["Admin, now", row.admin],
-                ] as const
-              ).map(([name, screen]) => (
-                <div key={name} className="flex min-w-0 flex-col gap-2">
-                  <span className="text-[12px] text-[var(--ink-600)]">
-                    {name}
-                  </span>
-                  <div className="flex-1 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] [&>div]:!pt-10 [&>section]:!pt-10">
-                    {screen}
+    // Its own scroll box: the app hides the page's sideways overflow.
+    <main className="h-dvh overflow-auto bg-[var(--surface-page)]">
+      <div className="min-w-[1560px] px-10 py-10">
+        <h1 className="text-[16px] font-medium text-[var(--ink-900)]">
+          Uploading a match video: user and admin
+        </h1>
+        <div className="mt-8 flex flex-col gap-10">
+          {ROWS.map((row) => (
+            <section
+              key={row.id}
+              data-state={row.id}
+              className="flex flex-col gap-3"
+            >
+              <h2 className="text-[13px] font-medium text-[var(--ink-900)]">
+                {row.label}
+              </h2>
+              <div className="grid grid-cols-3 gap-5">
+                {(
+                  [
+                    ["User", row.user],
+                    ["Admin, before", row.former],
+                    ["Admin, now", row.admin],
+                  ] as const
+                ).map(([name, screen]) => (
+                  <div key={name} className="flex min-w-0 flex-col gap-2">
+                    <span className="text-[12px] text-[var(--ink-600)]">
+                      {name}
+                    </span>
+                    <div className="flex-1 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] [&>div]:!pt-10 [&>section]:!pt-10">
+                      {screen}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
       </div>
     </main>
   );
