@@ -40,6 +40,8 @@ export type BillingRefusalCode =
   | "not_an_upgrade"
   /** The last payment failed: the card is fixed before any plan change. */
   | "past_due"
+  /** A change is already scheduled for renewal, so no other can be made. */
+  | "has_schedule"
   /** The card on file was declined; nothing was changed. */
   | "payment_failed"
   /** The same upgrade is already being made, or was just tried. */
@@ -51,11 +53,15 @@ export type BillingRefusalCode =
   | "checkout_unavailable"
   | "not_found"
   | "not_paid"
+  /** The checkout this one would replace was paid after all. */
+  | "payment_found"
   /** The $14 / $60 packs are no longer sold. */
   | "packs_retired";
 
 export type BillingRefusal = Omit<MatchVideoHttpError, "code"> & {
   code: BillingRefusalCode;
+  /** What a client branches on beyond the code; sent in production too. */
+  clientDetail?: Readonly<Record<string, unknown>>;
 };
 
 export function billingRefusal(
@@ -79,7 +85,7 @@ export type BillingResult<T> =
 export function billingResponse<T>(result: BillingResult<T>): Response {
   return result.ok
     ? jsonResponse(result.value)
-    : errorResponse(asHttpError(result.error));
+    : errorResponse(asHttpError(result.error), result.error.clientDetail);
 }
 
 export function refuse(

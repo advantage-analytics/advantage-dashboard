@@ -3,6 +3,7 @@ import {
   MATCH_FILTER_OPTIONS,
   MATCH_FILTER_SECTIONS,
   filtersEqual,
+  hasCustom,
   toggleMatchFilter,
   type FilterBandLabels,
   type MatchFilterAvailability,
@@ -48,6 +49,35 @@ const PLAYER_KEYS: ReadonlySet<MatchFilterKey> = new Set([
   "customPlayer",
   "thenPlayer",
 ]);
+
+/**
+ * An option whose group also offers finer ones reads "Any …" beside them:
+ * Out next to Long and Wide, Error next to Unforced and Forced. Where a match
+ * offers none of those it keeps its plain word.
+ */
+const UMBRELLA: Partial<
+  Record<
+    MatchFilterKey,
+    { value: string; finer: readonly string[]; label: string }
+  >
+> = {
+  resultMissed: { value: "Out", finer: ["Long", "Wide"], label: "Any out" },
+  resultEnding: {
+    value: "error",
+    finer: ["unforced", "forced"],
+    label: "Any error",
+  },
+};
+
+function umbrellaLabel(
+  key: MatchFilterKey,
+  value: unknown,
+  available: ReadonlySet<unknown>,
+): string | null {
+  const umbrella = UMBRELLA[key];
+  if (!umbrella || umbrella.value !== value) return null;
+  return umbrella.finer.some((v) => available.has(v)) ? umbrella.label : null;
+}
 
 export function otherPlayer(side: PlayerSide): PlayerSide {
   return side === "you" ? "opponent" : "you";
@@ -169,8 +199,13 @@ export function panelSections(
                   o.value === "won"
                   ? names.you
                   : names.opponent
-                : optionLabel(group.key, o.value, labels),
+                : (umbrellaLabel(group.key, o.value, available) ??
+                  optionLabel(group.key, o.value, labels)),
           }));
+        // No choice is a choice here, and the one it starts on.
+        if (group.key === "thenWhen" && options.length > 0) {
+          options.unshift({ value: null, label: "Any later shot" });
+        }
         if (options.length === 0) continue;
       }
       groups.push({ group, options });
@@ -247,6 +282,29 @@ export function sectionSummary(
     }
   }
   return parts.length === 0 ? null : parts.join(" · ");
+}
+
+/**
+ * The line a section opens with, where its rule needs saying. Then's follows
+ * the draft: "Next shot" is a different shot for each Hit by, and needs a
+ * Custom shot to follow.
+ */
+export function sectionNote(
+  draft: MatchFilters,
+  sectionId: MatchFilterSectionId,
+  names: { you: string; opponent: string },
+): string | null {
+  if (sectionId === "custom") {
+    return "One shot in the rally has to match every choice here.";
+  }
+  if (sectionId !== "then") return null;
+  if (draft.thenWhen === null) {
+    return "A later shot in the same point, matching every choice here.";
+  }
+  if (!hasCustom(draft)) return "Next shot follows the one chosen in Custom.";
+  return draft.thenPlayer === null
+    ? "The very next shot after the Custom shot, matching every choice here."
+    : `${names[draft.thenPlayer]}’s next shot after the Custom shot, matching every choice here.`;
 }
 
 /** What the panel's count counts — points, unless the host counts

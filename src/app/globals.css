@@ -767,8 +767,8 @@
 /* Visualizations lightbox: a mark grows a little under the pointer or
    focus (lightbox-court.tsx, data-active on [data-viz-mark]) so the point
    you are on answers where you are looking, not only in the readout. Scaled
-   about its own centre (fill-box), 150ms out on --ease-out-expo; the stroke
-   is non-scaling, so the outline stays a hairline. Reduced motion keeps the
+   about its own centre (fill-box), 150ms out on --ease-out-expo; the outline
+   is part of the mark and grows with it. Reduced motion keeps the
    size change (it is state, not decoration) and drops the tween. */
 [data-viz-mark-glyph] {
   transform-box: fill-box;

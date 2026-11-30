@@ -1,0 +1,52 @@
+# Keeps one draft release PR (splitstep-integration → main) open and current:
+# what is waiting, and what to look at first. It never merges anything; a
+# person gates that PR, marks it ready and merges it, as before.
+#
+# Needs Settings › Actions › General › "Allow GitHub Actions to create and
+# approve pull requests". No personal token: a PR opened with GITHUB_TOKEN
+# runs no workflows until somebody approves them, so the checks it needs come
+# from the push to splitstep-integration (`verify` in ci.yml, `base-guard` in
+# base-guard.yml).
+#
+# Never check out anything but the default branch here: this job can write.
+name: Release PR
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [splitstep-integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: read
+
+jobs:
+  update:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success')
+    # On the job, so a run that skips never displaces one that is waiting.
+    concurrency:
+      group: release-pr
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: splitstep-integration
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Open or update the release PR
+        run: node scripts/release/update-release-pr.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

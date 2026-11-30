@@ -14,7 +14,6 @@ import {
 import { matchVideoAccessDeps } from "@/lib/services/match-video/access";
 import { siteUrl } from "@/lib/site-url";
 import { createClient } from "@/lib/supabase/server";
-import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +28,6 @@ export async function POST(
   return handleUploadThumbnail(request, matchId, {
     ...matchVideoAccessDeps({
       supabase,
-      workspaceContext: getWorkspaceContext,
     }),
     allowedOrigins: [siteUrl()],
     storage: azureThumbnailStorage(),

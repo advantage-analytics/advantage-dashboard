@@ -12,6 +12,7 @@ import {
   VIEWER_COURT,
   viewerFullCourtTransform,
   viewerInitialTransform,
+  type FrameCut,
 } from "./court-geometry";
 import {
   BUTTON_STEP,
@@ -108,7 +109,11 @@ function isChrome(target: EventTarget | null): boolean {
  * goes red. The caller already owns the element, so it owns the ref.
  */
 export function usePanZoom(
-  cut: Cut,
+  /** The frame the court opens on. */
+  cut: FrameCut,
+  /** Whose court it is. Two charts may share a frame; a switch between them
+   *  still opens on it afresh. */
+  chartCut: Cut,
   stageRef: React.RefObject<HTMLDivElement | null>,
   /** Fired once, when a press turns into a real drag — the court uses it to
    *  drop whichever mark was under the cursor, so the readout doesn't snap
@@ -191,20 +196,24 @@ export function usePanZoom(
   /* ── Seed / re-fit ─────────────────────────────────────────────────────── */
 
   // Seed the cut's 100% framing (`viewerInitialTransform`) on the first
-  // measure and whenever the cut changes. A stage that only RESIZES (the
+  // measure and whenever the frame or the chart's cut changes. A stage that only RESIZES (the
   // filter strip appearing over it, a window resize) re-fits only a court
   // still at its 100% framing or at Full court; a court the reader has zoomed or panned keeps
   // its zoom and the art point at the stage's centre, so a filter or chart
   // change never throws the reader's view away. A zero-sized stage (the
   // first render, before layout) would seed a degenerate transform, so it
   // waits.
-  const seededRef = useRef<{ cut: Cut; stage: Size } | null>(null);
+  const seededRef = useRef<{
+    cut: FrameCut;
+    chartCut: Cut;
+    stage: Size;
+  } | null>(null);
   useLayoutEffect(() => {
     if (stage.w === 0 || stage.h === 0) return;
     const seeded = seededRef.current;
-    seededRef.current = { cut, stage };
+    seededRef.current = { cut, chartCut, stage };
     cancelGlide();
-    if (seeded === null || seeded.cut !== cut) {
+    if (seeded === null || seeded.cut !== cut || seeded.chartCut !== chartCut) {
       setT(viewerInitialTransform(cut, stage));
       return;
     }
@@ -223,7 +232,7 @@ export function usePanZoom(
     } else {
       setT(centreOn(stageCentreArtPoint(t, seeded.stage), t.z, ART, stage));
     }
-  }, [cut, stage, cancelGlide]);
+  }, [cut, chartCut, stage, cancelGlide]);
 
   const fit = useCallback(() => {
     if (locked || stage.w === 0 || stage.h === 0) return;

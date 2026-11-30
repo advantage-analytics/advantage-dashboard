@@ -248,17 +248,25 @@ export function initBandEditor(
 }
 
 /**
- * The zoom changed under an open editor (a window resize re-fits the court),
- * so the 26 px gap is a different number of feet. Re-fit both the start and
- * the draft — together, so an untouched editor stays untouched. Returns the
- * same object when nothing moved.
+ * The zoom changed under an open editor (opening it re-frames the court; a
+ * window resize re-fits it), so the 26 px gap is a different number of feet.
+ * Re-fit the start from the SAVED pair, not from the last fit: a gap forced at
+ * a smaller zoom must not stay once the zoom has room for the pair, or the
+ * next drag would save a divider nobody moved. An untouched draft follows the
+ * start. Returns the same object when nothing moved.
  */
 export function refitBandEditor(
   state: BandEditorState,
   ctx: BandEditorContext,
 ): BandEditorState {
-  const initial = fitPair(state.initial, state.kind, ctx);
-  const draft = fitPair(state.draft, state.kind, ctx);
+  const initial = fitPair(
+    rawInitialPair(state.kind, state.saved),
+    state.kind,
+    ctx,
+  );
+  const draft: [number, number] = pairEqual(state.draft, state.initial)
+    ? [initial[0], initial[1]]
+    : fitPair(state.draft, state.kind, ctx);
   if (pairEqual(initial, state.initial) && pairEqual(draft, state.draft)) {
     return state;
   }

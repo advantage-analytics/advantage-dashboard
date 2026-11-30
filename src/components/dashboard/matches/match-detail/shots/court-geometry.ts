@@ -982,7 +982,7 @@ export const VIEWER_COURT = {
   lineWidth: 1.6,
   netWidth: 3,
   markRadius: 2.2,
-  markStroke: 0.5,
+  markStroke: 0.3,
 } as const;
 
 /* ── Depth/contact bands in the viewer (Phase 2B, Task 3) ─────────────────
@@ -1343,13 +1343,10 @@ export const VIEWER_LANDING_FRAME = {
  * on the strip ends draw. It is a little shorter than `courtFrame`'s 44-unit
  * apron so "Full court" is still a step out from here, not the same view.
  */
-// ≈2.1 m (7 ft) past each baseline. T23: 36, up from 32 — the apron words
-// open at a landing cut's type size now (`viewerApproachLabelScale`), and at
-// 32 "Placement" over the wing names left no room above it for the mono
-// face's ascent. 43, up from 36: the apron words got more air between their
-// lines (`approachApronLayout`), and Contact now mirrors Placement out past
-// the near baseline. This is the ceiling — at 44 this frame is as tall as
-// `courtFrame` and "Full court" stops being a step out.
+// ≈2.1 m (7 ft) past each baseline: room for "Placement" over the wing names
+// above the far one and for "Contact" below the near one. This is the ceiling
+// — at 44 this frame is as tall as `courtFrame` and "Full court" stops being a
+// step out.
 const VIEWER_APPROACH_APRON = 43;
 export const VIEWER_APPROACH_FRAME = {
   minX: VIEWER_COURT.courtFrame.minX,
@@ -1360,6 +1357,32 @@ export const VIEWER_APPROACH_FRAME = {
     VIEWER_COURT.farBaselineY +
     2 * VIEWER_APPROACH_APRON,
 } as const;
+
+/** Room above the net line in `VIEWER_NEAR_FRAME`: the net's own stroke. */
+const VIEWER_NEAR_NET_GUTTER = 4;
+
+/**
+ * The near half's 100% frame: from the net down past the near baseline. What
+ * every Contact view opens on, Returns included. The size of the landing
+ * frame, so Placement and Contact open at one zoom wherever the longest band
+ * name fits beside the court (`VIEWER_NEAR_LABEL_ROOM`); its top sits just over the
+ * net line, not a gutter past it, so the ground goes to contacts struck from
+ * behind the baseline. About 22% of tracked rally contacts are deeper than the
+ * landing frame's own apron (2.35 m) and about 7% deeper than this one.
+ */
+export const VIEWER_NEAR_FRAME = {
+  minX: VIEWER_LANDING_FRAME.minX,
+  minY: VIEWER_COURT.netY - VIEWER_NEAR_NET_GUTTER,
+  w: VIEWER_LANDING_FRAME.w,
+  h: VIEWER_LANDING_FRAME.h,
+} as const;
+
+/** Viewbox units that the contact bands' longest
+ *  name ("INSIDE THE BASELINE", mono caps) and its gap take up. */
+const VIEWER_NEAR_LABEL_ROOM = 96;
+
+/** What a court is framed as: a cut's own frame, or the whole near half. */
+export type FrameCut = Cut | "nearHalf";
 
 /** `frame`'s fit scale on `stage`, clamped to the zoom range. */
 function frameFitZ(
@@ -1373,20 +1396,6 @@ function frameFitZ(
     stage.h / (frame.h * pxPerUnit),
   );
   return clampNum(fitZ * multiplier, ZOOM_MIN, ZOOM_MAX);
-}
-
-/**
- * How much larger the Approaches court draws its words than a landing cut
- * does, on `stage`: the ratio of the two frames' fits. Its art's type is in
- * viewBox units and it opens on the whole length, at about half the zoom the
- * landing cuts open at, so this opens its labels at Returns' on-screen size.
- * A ratio, not a constant, because `frameFitZ` is width-bound on a tall,
- * narrow stage (then 1). Never below 1.
- */
-export function viewerApproachLabelScale(stage: Size): number {
-  const landing = frameFitZ(VIEWER_LANDING_FRAME, stage);
-  const approach = frameFitZ(VIEWER_APPROACH_FRAME, stage);
-  return Math.max(1, landing / approach);
 }
 
 /**
@@ -1447,7 +1456,7 @@ export function viewerFullCourtTransform(stage: Size): PanZoom {
  * small/large) `stage` can never seed a transform that immediately violates
  * `clampPan`'s own invariant.
  */
-export function viewerInitialTransform(cut: Cut, stage: Size): PanZoom {
+export function viewerInitialTransform(cut: FrameCut, stage: Size): PanZoom {
   const art = VIEWER_COURT.artPx;
   const centre = viewerArtPoint(VIEWER_COURT.centreX, 0);
 
@@ -1461,6 +1470,29 @@ export function viewerInitialTransform(cut: Cut, stage: Size): PanZoom {
         px: stage.w / 2 - centre.x * z,
         py: stage.h / 2 - middle.y * z,
       },
+      art,
+      stage,
+    );
+  }
+
+  if (cut === "nearHalf") {
+    const frame = VIEWER_NEAR_FRAME;
+    const fit = frameFitZ(frame, stage);
+    // Its longest band name sits left of the court: a tall stage, where the
+    // court would fill the width, steps out until that name is on it too.
+    const pxPerUnit = VIEWER_COURT.artPx.w / VIEWER_COURT.viewBox.w;
+    const room =
+      stage.w /
+      pxPerUnit /
+      (VIEWER_COURT.doubles.w + 2 * VIEWER_NEAR_LABEL_ROOM);
+    const z = clampNum(
+      Math.min(fit, room),
+      Math.min(fit, frameFitZ(VIEWER_APPROACH_FRAME, stage)),
+      fit,
+    );
+    const bottom = viewerArtPoint(0, frame.minY + frame.h);
+    return clampPan(
+      { z, px: stage.w / 2 - centre.x * z, py: stage.h - bottom.y * z },
       art,
       stage,
     );

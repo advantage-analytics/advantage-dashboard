@@ -176,7 +176,11 @@ export function AppliedFilterStrip({
       className="filter-strip-reveal shrink-0"
       style={{ "--filter-strip-gap": `${gap}px` } as CSSProperties}
     >
-      <div className="min-h-0 overflow-hidden">
+      {/* `clip`, not `hidden`: a hidden box still scrolls. Anything that
+          brings the action into view mid-unfold (Tab focus, a script) would
+          scroll the words up inside it, then drag them back down under the
+          pointer as the fold opens, and a press held across that missed. */}
+      <div className="min-h-0 overflow-clip">
         {words !== null && (
           <div
             {...{ [`data-${kind}-filter-strip`]: "" }}

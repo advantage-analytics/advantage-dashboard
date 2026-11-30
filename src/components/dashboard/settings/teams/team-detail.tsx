@@ -8,7 +8,7 @@ import { saveTeamSettings } from "@/components/dashboard/settings/team-actions";
 import { PlanHoursCard } from "@/components/dashboard/settings/teams/plan-hours-card";
 import { ProgramHoursSummary } from "@/components/dashboard/settings/teams/program-hours-summary";
 import { TeamIdentityCard } from "@/components/dashboard/settings/teams/team-identity-card";
-import { TeamMembersCard } from "@/components/dashboard/settings/teams/team-members-card";
+import { TeamMembersCards } from "@/components/dashboard/settings/teams/team-members-card";
 import { TeamPoliciesCard } from "@/components/dashboard/settings/teams/team-policies-card";
 import { TransferOwnershipDialog } from "@/components/dashboard/settings/teams/transfer-ownership-dialog";
 import {
@@ -140,6 +140,7 @@ export function TeamDetail({
           pendingSeconds={pendingSeconds}
           roles={roles}
           viewerId={viewerId}
+          canManage={isStaff}
         />
       ) : (
         <ProgramHoursSummary
@@ -164,7 +165,7 @@ export function TeamDetail({
         onCrestError={setError}
       />
 
-      <TeamMembersCard
+      <TeamMembersCards
         programId={programId}
         programName={data.program.schoolName}
         isActiveWorkspace={isActiveWorkspace}
@@ -172,7 +173,10 @@ export function TeamDetail({
         invites={data.invites}
         joinLink={data.joinLink}
         playersCanUpload={data.program.playersCanUpload}
+        // Saved, not the draft: a role does what the program says now.
+        policies={saved}
         seats={seats}
+        unclaimedPlayers={data.unclaimedPlayers}
         viewerId={viewerId}
         viewerRole={viewerRole}
         onError={setError}

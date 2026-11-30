@@ -305,6 +305,10 @@ this branch's queue, then stop.`
   production and only ever takes `splitstep-integration` whole; the `base-guard` check
   fails any other PR into it. If a tool reports `main` as the default branch, the clone's
   `origin/HEAD` is stale: `git remote set-head origin splitstep-integration`.
+- **The release PR keeps itself current.** `.github/workflows/release-pr.yml` opens a draft
+  `splitstep-integration` → `main` PR and lists in it what is waiting and what to look at
+  first. It never merges: run `/pr-check full`, write the verdict below its block, mark it
+  ready, and merge only when the user says so. Don't open a second one by hand.
 - `MAP.md` is generated — run `npm run map` after adding a route, or `npm test` fails.
 - **Vercel previews are opt-in**: only `main` and `splitstep-integration` build on
   push; a `[preview]` tag in the commit message builds any other branch (only when the

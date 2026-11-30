@@ -726,12 +726,11 @@ export type PlanHoursView =
   | {
       kind: "none";
       trailing: string;
-      figure: string;
-      sub: string;
-      action: string;
-      /** `Starter, Program or Elite, from $3,000 for the spring`. */
-      offer: string;
-      footnote: string;
+      title: string;
+      /** For whoever can set the team's plan up. */
+      staffLine: string;
+      /** For a player, who cannot: no price and no way to buy. */
+      playerLine: string;
     }
   | {
       kind: "season" | "pilot";
@@ -751,14 +750,6 @@ export type PlanHoursView =
       /** The footnote's sentence, which the support address closes. */
       footnoteLead: string;
     };
-
-/** `Starter, Program or Elite`. */
-function collegePlanNames(): string {
-  const names = COLLEGE_PLANS.map((plan) => plan.name);
-  return names.length > 1
-    ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`
-    : (names[0] ?? "");
-}
 
 export function planHoursView(input: {
   standing: PlanStanding;
@@ -804,12 +795,10 @@ export function planHoursView(input: {
   return {
     kind: "none",
     trailing: "No plan this season",
-    figure: "0h",
-    sub: "for team uploads",
-    action: "Set up a plan",
-    offer: `${collegePlanNames()}, from ${usd(cheapest)} for the spring`,
-    footnote:
-      "Your roster, matches and reports stay. Plans are set up on a short call.",
+    title: "Team video is paused",
+    staffLine: `Your roster, matches and reports stay. A season plan turns uploads back on, from ${usd(cheapest)} for the spring.`,
+    playerLine:
+      "Your roster, matches and reports stay. Your coach sets up the team's plan.",
   };
 }
 

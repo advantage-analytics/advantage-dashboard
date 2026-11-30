@@ -121,6 +121,7 @@ export default async function AdminTeamPage({
             roster={data.roster}
             invites={data.invites}
             seats={data.seats}
+            policies={data.program}
             claim={data.claim}
           />
         );

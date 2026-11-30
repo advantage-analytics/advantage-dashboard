@@ -1879,6 +1879,58 @@ test("a view change edits an open saved view as a filter does, and Clear keeps t
   await expect(page).toHaveURL(/[?&]view=sv2/);
 });
 
+test("a press on the strip's action while it unfolds is never lost, even once the action was scrolled into view", async ({
+  page,
+}) => {
+  await page.goto(
+    `${origin}/?tab=shots&fixture=returns&cut=returnPlacement&view=sv2`,
+  );
+  const dialog = page.getByRole("dialog", { name: "Saved returns" });
+  await expect(
+    dialog.getByRole("group", { name: "Filter by outcome" }),
+  ).toBeVisible();
+  // Pick an outcome, scroll the still-folded action into view (Playwright's
+  // own click retry, or Tab focus), and find it the first frame it is under
+  // the pointer.
+  const at = await page.evaluate(
+    () =>
+      new Promise<{ x: number; y: number }>((done) => {
+        document
+          .querySelector<HTMLElement>(
+            '[aria-label="Filter by outcome"] button',
+          )!
+          .click();
+        let asked = false;
+        const look = () => {
+          const button = document.querySelector(
+            "[data-viz-filter-strip] button",
+          );
+          if (button && !asked) {
+            asked = true;
+            button.scrollIntoView({ block: "end" });
+          }
+          const box = button?.getBoundingClientRect();
+          const x = box ? box.x + box.width / 2 : 0;
+          const y = box ? box.y + box.height / 2 : 0;
+          if (box && document.elementFromPoint(x, y) === button) done({ x, y });
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  // Held until the strip is fully open.
+  const strip = dialog.locator("[data-viz-filter-strip]");
+  await dialog
+    .locator("[data-filter-strip-reveal]")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect(strip).toHaveCount(1);
+  await page.mouse.up();
+  await expect(strip).toHaveCount(0);
+  await expect(page).toHaveURL(/[?&]view=sv2/);
+});
+
 test("choosing No bands from the Contact bands menu takes the shading off the court, and back", async ({
   page,
 }) => {
@@ -2189,11 +2241,11 @@ test("a landing cut opens at 100% on the far half, net along the stage's bottom;
   }
 });
 
-test("contact cuts keep their framing: 1.6× the whole court's fit, near baseline at 500/950 of the stage", async ({
+test("the rally-position court keeps its framing: 1.6× the whole court's fit, near baseline at 500/950 of the stage", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1512, height: 982 });
-  await page.goto(`${origin}/?tab=shots&cut=returnContact`);
+  await page.goto(`${origin}/?tab=shots&cut=rallyPosition`);
   const stage = page.locator("[data-court-stage]");
   await expect(stage).toBeVisible();
   const dialog = page.getByRole("dialog");
@@ -2208,6 +2260,29 @@ test("contact cuts keep their framing: 1.6× the whole court's fit, near baselin
   expect(t.z).toBeCloseTo(fit * 1.6, 3);
   const nearBaselineArtY = ((458 + 117) / 706) * 1258;
   expect(t.py + nearBaselineArtY * t.z).toBeCloseTo(s.height * (500 / 950), 0);
+});
+
+test("Returns in Contact opens on the near half: the net at the top, room behind the baseline", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}/?tab=shots&cut=returnPlacement`);
+  const stage = page.locator("[data-court-stage]");
+  await expect(stage).toBeVisible();
+  const placement = await courtTransform(page);
+  await page.goto(`${origin}/?tab=shots&cut=returnContact`);
+  await expect(stage).toBeVisible();
+  const s = (await stage.boundingBox())!;
+  const t = await courtTransform(page);
+  // Placement's zoom, or a step out for the longest band name beside the court.
+  expect(t.z).toBeLessThanOrEqual(placement.z + 0.001);
+  expect(t.z).toBeGreaterThan(placement.z * 0.85);
+  const onStage = (y: number) => t.py + ((y + 117) / 706) * 1258 * t.z;
+  // `VIEWER_NEAR_FRAME`: the net line (236) just inside the top, and 3.5 m of
+  // ground (18.68 units to the metre) behind the near baseline (458).
+  expect(onStage(236)).toBeGreaterThanOrEqual(0);
+  expect(onStage(236)).toBeLessThan(s.height * 0.15);
+  expect(onStage(458 + 3.5 * 18.68)).toBeLessThanOrEqual(s.height + 0.5);
 });
 
 test("clicking a mark glides it to the stage centre at 150%; a click on the empty court deselects and stays put", async ({

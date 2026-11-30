@@ -19,7 +19,9 @@
  * ── Order of Stripe calls, and what each failure leaves ────────────────────
  *
  *   0. read    subscription, its current period's paid invoice, usage → the
- *              quote. Nothing written. The credit is a share of what that
+ *              quote, and what Stripe would charge for it (an invoice
+ *              preview), refused when that is not what the dialog showed.
+ *              Nothing written. The credit is a share of what that
  *              invoice charged before tax (`periodPaidCents()`), so a
  *              discounted first month is never credited at list price.
  *   1. sweep   an earlier attempt's credit that never got its upgrade is
@@ -495,8 +497,19 @@ export type UpgradePreview = UpgradeQuote & {
   fromPeriod: PlanPeriod;
   /** The day the new period starts, a UTC day `YYYY-MM-DD`. */
   startsOn: string;
-  /** Tax on the new period, in cents. Null when Stripe did not say. */
+  /** Tax inside `totalCents`, in cents. Null when Stripe did not say. */
   taxCents: number | null;
+  /**
+   * What the card is charged: the quote, its tax, and whatever else is on the
+   * account (a balance, a discount, pending items). Null when Stripe did not
+   * say, with `taxCents`.
+   */
+  totalCents: number | null;
+  /**
+   * `totalCents` without its tax. Also there when only the tax is unknown;
+   * null when Stripe's preview could not be read at all.
+   */
+  beforeTaxCents: number | null;
   /** The card that is charged. Null when Stripe did not say. */
   card: { brand: string; last4: string } | null;
 };
@@ -504,37 +517,104 @@ export type UpgradePreview = UpgradeQuote & {
 /** A preview never holds the dialog up for a detail. */
 const DETAIL = { timeout: 4000, maxNetworkRetries: 0 } as const;
 
+/** The same, tried once more: without it no exact total can be stated. */
+const CHARGE_DETAIL = { timeout: 4000, maxNetworkRetries: 1 } as const;
+
 /**
- * The tax Stripe would put on the new period's invoice: the same change
- * `executeUpgrade()` makes, asked as a preview, which writes nothing. The
- * credit is a customer balance, taken off after tax, so it is not part of
- * this. Null when it cannot be read: the dialog then names no figure.
+ * What the card would be charged, the tax inside it, and the charge without
+ * it. The first two are null when only the tax is not worked out.
  */
-async function previewTaxCents(
+interface ChargeToday {
+  taxCents: number | null;
+  totalCents: number | null;
+  beforeTaxCents: number;
+}
+
+/**
+ * What Stripe would charge for the change `executeUpgrade()` makes, asked as
+ * an invoice preview, which writes nothing. The preview inherits the
+ * subscription's automatic tax and its discounts, and carries pending invoice
+ * items and the customer's balance, so
+ *
+ *   charged = preview total + starting balance − the credit, never below zero
+ *
+ * which a test-mode upgrade with all four charged to the cent (2026-11-29).
+ * A credit an earlier attempt orphaned is on that balance but the sweep takes
+ * it back before anything is charged, so it is left out.
+ *
+ * Null when it cannot be established: Stripe did not answer, or the preview
+ * does not add up. When only Stripe Tax could not work the tax out
+ * (`automatic_tax.status`), the charge before tax is still known. Either way
+ * the dialog states a price "plus tax", never a total.
+ */
+async function readChargeToday(
   stripe: Stripe,
   prepared: Prepared,
-): Promise<number | null> {
-  const { subscription, customerId, targetPriceId, userId } = prepared;
+): Promise<ChargeToday | null> {
+  const { subscription, customerId, targetPriceId, userId, quote } = prepared;
   try {
-    const invoice = await stripe.invoices.createPreview(
-      {
-        customer: customerId,
-        subscription: subscription.id,
-        subscription_details: {
-          items: [{ id: subscription.items.data[0].id, price: targetPriceId }],
-          proration_behavior: "none",
-          billing_cycle_anchor: "now",
+    const [invoice, transactions] = await Promise.all([
+      stripe.invoices.createPreview(
+        {
+          customer: customerId,
+          subscription: subscription.id,
+          subscription_details: {
+            items: [
+              { id: subscription.items.data[0].id, price: targetPriceId },
+            ],
+            proration_behavior: "none",
+            billing_cycle_anchor: "now",
+            ...keepRenewing(subscription),
+          },
         },
-      },
-      DETAIL,
-    );
-    const tax =
+        CHARGE_DETAIL,
+      ),
+      stripe.customers.listBalanceTransactions(
+        customerId,
+        { limit: 100 },
+        CHARGE_DETAIL,
+      ),
+    ]);
+
+    const { total, starting_balance: balance, amount_due: due } = invoice;
+    const taxCents =
       typeof invoice.total_excluding_tax === "number"
-        ? invoice.total - invoice.total_excluding_tax
+        ? total - invoice.total_excluding_tax
         : (invoice.tax ?? 0);
-    return Number.isFinite(tax) && tax >= 0 ? tax : null;
+    if (
+      ![total, balance, taxCents].every(Number.isFinite) ||
+      taxCents < 0 ||
+      // Something else moves the charge (Stripe's smallest charge, say).
+      due !== Math.max(0, total + balance)
+    ) {
+      console.error("[billing] the change's preview does not add up", {
+        userId,
+        total,
+        balance,
+        due,
+        taxCents,
+      });
+      return null;
+    }
+
+    const orphanedCents = unsettledCredits(transactions.data, subscription.id)
+      .filter((t) => subscription.metadata?.upgrade_attempt !== t.attempt)
+      .reduce((sum, t) => sum - t.credit.amount, 0);
+    const dueCents = total + balance + orphanedCents - quote.creditCents;
+    const beforeTaxCents = Math.max(0, dueCents - taxCents);
+
+    const taxed =
+      subscription.automatic_tax?.enabled || invoice.automatic_tax?.enabled;
+    if (taxed && invoice.automatic_tax?.status !== "complete") {
+      console.error("[billing] the change's tax is not worked out", {
+        userId,
+        status: invoice.automatic_tax?.status ?? null,
+      });
+      return { taxCents: null, totalCents: null, beforeTaxCents };
+    }
+    return { taxCents, totalCents: Math.max(0, dueCents), beforeTaxCents };
   } catch (error) {
-    console.error("[billing] could not read the change's tax", {
+    console.error("[billing] could not read what the change charges", {
       userId,
       error: errorMessage(error),
     });
@@ -542,7 +622,12 @@ async function previewTaxCents(
   }
 }
 
-/** The subscription's own card, else the customer's default. */
+/**
+ * The card Stripe charges: the subscription's own, else the customer's
+ * default. Null when the subscription names an older-style source, which
+ * Stripe charges before the customer's default: naming the default would name
+ * a card that is not charged.
+ */
 async function cardOnFile(
   stripe: Stripe,
   prepared: Prepared,
@@ -553,6 +638,7 @@ async function cardOnFile(
       subscription.default_payment_method as string | { id: string } | null,
     );
     if (!method) {
+      if (subscription.default_source) return null;
       const customer = await stripe.customers.retrieve(customerId, {}, DETAIL);
       method = customer.deleted
         ? null
@@ -584,8 +670,8 @@ export async function previewUpgrade(params: {
   const now = params.now ?? new Date();
   const prepared = await prepareUpgrade({ ...params, now });
   if (!prepared.ok) return prepared;
-  const [taxCents, card] = await Promise.all([
-    previewTaxCents(params.stripe, prepared.value),
+  const [charge, card] = await Promise.all([
+    readChargeToday(params.stripe, prepared.value),
     cardOnFile(params.stripe, prepared.value),
   ]);
   return {
@@ -598,7 +684,9 @@ export async function previewUpgrade(params: {
       period: prepared.value.target.period,
       fromPeriod: prepared.value.from.period,
       startsOn: now.toISOString().slice(0, 10),
-      taxCents,
+      taxCents: charge?.taxCents ?? null,
+      totalCents: charge?.totalCents ?? null,
+      beforeTaxCents: charge?.beforeTaxCents ?? null,
       card,
     },
   };
@@ -686,6 +774,32 @@ async function markApplied(
 }
 
 /**
+ * This subscription's upgrade credits that nothing has settled: not marked
+ * applied, not reversed. Whether one was used is `metadata.upgrade_attempt`'s
+ * to say.
+ */
+function unsettledCredits(
+  transactions: Stripe.CustomerBalanceTransaction[],
+  subscriptionId: string,
+): { credit: Stripe.CustomerBalanceTransaction; attempt: string }[] {
+  const reversed = new Set(
+    transactions
+      .filter((t) => t.metadata?.kind === UPGRADE_REVERSAL_KIND)
+      .map((t) => t.metadata?.attempt),
+  );
+  return transactions.flatMap((credit) => {
+    const meta = credit.metadata ?? {};
+    return meta.kind === UPGRADE_CREDIT_KIND &&
+      meta.attempt &&
+      meta.subscription === subscriptionId &&
+      meta.applied !== "1" &&
+      !reversed.has(meta.attempt)
+      ? [{ credit, attempt: meta.attempt }]
+      : [];
+  });
+}
+
+/**
  * Step 1. Settle this subscription's earlier upgrade credits: one the
  * subscription names was used; one it does not name, with no reversal, is
  * reversed. `"busy"` when another attempt looks to be still running.
@@ -701,30 +815,21 @@ async function sweepUpgradeCredits(params: {
   const { data } = await stripe.customers.listBalanceTransactions(customerId, {
     limit: 100,
   });
-  const reversed = new Set(
-    data
-      .filter((t) => t.metadata?.kind === UPGRADE_REVERSAL_KIND)
-      .map((t) => t.metadata?.attempt),
-  );
 
   // This very attempt was already made and its credit taken back (a second
   // try inside the same minute). Its idempotency keys are used up: Stripe
   // would replay the first answers, so wait for the next minute's attempt.
-  if (reversed.has(attempt)) return "spent";
+  const spent = data.some(
+    (t) =>
+      t.metadata?.kind === UPGRADE_REVERSAL_KIND &&
+      t.metadata.attempt === attempt,
+  );
+  if (spent) return "spent";
 
-  for (const credit of data) {
-    const meta = credit.metadata ?? {};
-    if (
-      meta.kind !== UPGRADE_CREDIT_KIND ||
-      !meta.attempt ||
-      meta.subscription !== subscription.id ||
-      meta.attempt === attempt ||
-      meta.applied === "1" ||
-      reversed.has(meta.attempt)
-    ) {
-      continue;
-    }
-    if (subscription.metadata?.upgrade_attempt === meta.attempt) {
+  for (const left of unsettledCredits(data, subscription.id)) {
+    const { credit } = left;
+    if (left.attempt === attempt) continue;
+    if (subscription.metadata?.upgrade_attempt === left.attempt) {
       await markApplied(stripe, customerId, credit);
       continue;
     }
@@ -732,7 +837,7 @@ async function sweepUpgradeCredits(params: {
     const ok = await reverseCredit({
       stripe,
       customerId,
-      attempt: meta.attempt,
+      attempt: left.attempt,
       subscriptionId: subscription.id,
       creditCents: -credit.amount,
     });
@@ -759,6 +864,13 @@ export async function executeUpgrade(params: {
    * the new figures rather than charged unseen.
    */
   expectedPayTodayCents?: number;
+  /**
+   * The `totalCents` the dialog showed. Left out when it could state none
+   * ("plus tax"): the charge before tax is then held to
+   * `expectedBeforeTaxCents`, or to the quote when Stripe gave neither.
+   */
+  expectedTotalCents?: number;
+  expectedBeforeTaxCents?: number;
   /** Left out: Player Pro on the same period. `{ period: "yearly" }`: pay yearly. */
   target?: UpgradeRequest;
   now?: Date;
@@ -779,16 +891,45 @@ export async function executeUpgrade(params: {
     quote,
   } = prepared.value;
 
-  if (
-    params.expectedPayTodayCents !== undefined &&
-    params.expectedPayTodayCents !== quote.payTodayCents
-  ) {
-    return refuse(
+  const quoteChanged = (detail: string) =>
+    refuse(
       "quote_changed",
       409,
       "The amount has changed. Check the new total and confirm again.",
-      "stale_quote",
+      detail,
     );
+  const { expectedPayTodayCents, expectedTotalCents, expectedBeforeTaxCents } =
+    params;
+  if (
+    expectedPayTodayCents !== undefined &&
+    expectedPayTodayCents !== quote.payTodayCents
+  ) {
+    return quoteChanged("stale_quote");
+  }
+  // The quote is ours and before tax; the charge is Stripe's. Nothing is
+  // written until what Stripe would charge is what the dialog showed.
+  if (
+    expectedPayTodayCents !== undefined ||
+    expectedTotalCents !== undefined ||
+    expectedBeforeTaxCents !== undefined
+  ) {
+    const charge = await readChargeToday(stripe, prepared.value);
+    // Nothing to hold the charge to: refused, whatever the dialog showed.
+    if (!charge) return UNAVAILABLE("total_unverified", kind);
+    if (expectedTotalCents !== undefined) {
+      if (charge.totalCents === null) {
+        return UNAVAILABLE("total_unverified", kind);
+      }
+      if (charge.totalCents !== expectedTotalCents) {
+        return quoteChanged("stale_total");
+      }
+    } else if (expectedBeforeTaxCents !== undefined) {
+      if (charge.beforeTaxCents !== expectedBeforeTaxCents) {
+        return quoteChanged("stale_before_tax");
+      }
+    } else if (charge.beforeTaxCents > quote.payTodayCents) {
+      return quoteChanged("more_than_quote");
+    }
   }
 
   const item = subscription.items.data[0];

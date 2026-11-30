@@ -1,9 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowLeft } from "lucide-react";
-import { LiveDots } from "@/components/ui/live-dots";
+import { SidePanel } from "@/components/dashboard/billing/side-panel";
 import type { PaymentSummary } from "@/lib/billing/payment-summary";
 
 /**
@@ -21,15 +20,7 @@ export function CheckoutPanel({
 }) {
   const row = "flex items-baseline justify-between gap-6 text-[13px]";
   return (
-    <div className="brand-mesh-gradient relative flex min-h-0 flex-col overflow-hidden px-6 py-6 text-white sm:px-8 min-[60rem]:overflow-y-auto min-[60rem]:px-7 min-[60rem]:py-7 min-[75rem]:p-8">
-      <LiveDots />
-      <Image
-        src="/logos/logo.svg"
-        alt="Advantage"
-        width={320}
-        height={57}
-        className="relative h-[18px] w-auto self-start brightness-0 invert"
-      />
+    <SidePanel>
       <div className="relative grid flex-1 gap-x-8 gap-y-5 pt-6 sm:grid-cols-[1fr_1.15fr] min-[60rem]:flex min-[60rem]:flex-col min-[60rem]:gap-0 min-[60rem]:pt-8">
         <div className="min-[60rem]:border-b min-[60rem]:border-white/25 min-[60rem]:pb-5">
           <DialogPrimitive.Title className="text-[13px] font-normal text-white/90">
@@ -83,6 +74,6 @@ export function CheckoutPanel({
           </p>
         </div>
       </div>
-    </div>
+    </SidePanel>
   );
 }

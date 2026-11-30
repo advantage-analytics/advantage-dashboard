@@ -45,6 +45,7 @@ import {
   hasCustom,
   hasNet,
   hasThen,
+  lastShotMatchesSequence,
   shotMatchesCustom,
   shotMatchesNet,
   shotMatchesThen,
@@ -169,6 +170,18 @@ export function chartView(
 export function drawnCut(cut: Cut, filters: { ends?: CourtEnds | null }): Cut {
   return cut === "returnPlacement" && courtEndsFor(cut, filters) === "contact"
     ? "returnContact"
+    : cut;
+}
+
+/**
+ * The cut whose BANDS a placement chart shows under `ends`: its own depth
+ * bands, except in Contact, where the court is the near half and the bands
+ * are the contact ones (`rallyPosition`'s, as Returns in Contact has).
+ * Charts with no bands (Serves, Errors) keep having none.
+ */
+export function bandsCut(cut: Cut, ends: CourtEnds | null): Cut {
+  return ends === "contact" && bandKindFor(cut) === "depth"
+    ? "rallyPosition"
     : cut;
 }
 
@@ -1226,7 +1239,12 @@ function matchFilterPass(
         ? (s, p) => shotMatchesNet(s, p, match, context)
         : null,
     shot: hasCustom(match)
-      ? (s) => shotMatchesCustom(s, match, context)
+      ? (s, p) => shotMatchesCustom(s, match, context, p)
+      : hasThen(match)
+        ? (s) => shotMatchesThen(s, match, context)
+        : null,
+    lastShot: hasCustom(match)
+      ? (s, p) => lastShotMatchesSequence(s, match, context, p)
       : hasThen(match)
         ? (s) => shotMatchesThen(s, match, context)
         : null,
@@ -1242,7 +1260,10 @@ interface MatchPass {
   point: (p: MatchPoint) => boolean;
   /** Rally cuts only: the Net filter's approach shot (`shotMatchesNet`). */
   rallyShot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
-  shot: ((s: MatchShot) => boolean) | null;
+  shot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
+  /** The errors cut's `shot`: it draws each point's last shot
+   *  (`lastShotMatchesSequence`). */
+  lastShot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
 }
 
 /** The pill groups the advanced filters replaced in the Filters popover. */
@@ -1537,7 +1558,7 @@ function computeRallyViz(
 
       total++;
       if (!passes) continue;
-      if (matchPass?.shot && !matchPass.shot(shot)) continue;
+      if (matchPass?.shot && !matchPass.shot(shot, p)) continue;
       if (matchPass?.rallyShot && !matchPass.rallyShot(shot, p)) continue;
       count++;
 
@@ -1614,7 +1635,7 @@ function computeErrorsViz(
     }
     if (matchPass !== null) {
       if (!matchPass.point(p)) continue;
-      if (matchPass.shot && !matchPass.shot(shot)) continue;
+      if (matchPass.lastShot && !matchPass.lastShot(shot, p)) continue;
     }
     if (wantedErrors.length) {
       // Strictly by the recorded result type — the rule the Point endings
@@ -1778,7 +1799,7 @@ function approachPool(
     }
     if (matchPass !== null) {
       if (!matchPass.point(p)) continue;
-      if (matchPass.shot && !matchPass.shot(approach.shot)) continue;
+      if (matchPass.shot && !matchPass.shot(approach.shot, p)) continue;
     }
     pool.push({ point: p, approach });
   }

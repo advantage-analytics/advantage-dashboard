@@ -1,3 +1,4 @@
+import { bandKindFor } from "@/components/dashboard/matches/match-detail/shots/cut-kinds";
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import { seasonErrorSplitJudged } from "@/lib/data/player-season";
 import { ZONES, type ZoneKey, type ZoneStats } from "@/lib/data/serve-zones";
@@ -892,6 +893,8 @@ export interface SeasonLightboxData {
   result: VizResult;
   stats: VizStats;
   bandZones: VizBandZones | null;
+  /** The contact bands a placement chart's Contact and Both views draw. */
+  contactBandZones: VizBandZones | null;
   /** The bands the court was counted with — Contact and Landed in, in the
    *  advanced filters, print their options from these. */
   bands: BandSettings;
@@ -1555,6 +1558,10 @@ export function buildSeasonLightbox(
     result: { ...result, dots: result.dots.map(toMillimetre) },
     stats,
     bandZones: bandZonesFor(cut, bands.bands, bands.unit, stats),
+    contactBandZones:
+      bandKindFor(cut) === "depth"
+        ? bandZonesFor("rallyPosition", bands.bands, bands.unit, null)
+        : null,
     bands: bands.bands,
     subjectName,
     unit: bands.unit,

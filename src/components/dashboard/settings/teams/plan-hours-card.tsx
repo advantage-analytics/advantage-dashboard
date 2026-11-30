@@ -12,6 +12,9 @@ import {
   HOURS_CLOSING_NOTE,
   HoursBreakdown,
 } from "@/components/dashboard/settings/teams/program-hours-summary";
+import { CollegePlansDialog } from "@/components/dashboard/billing/college-plans-dialog";
+import { OutArrow } from "@/components/ui/out-arrow";
+import { walkthroughUrl } from "@/lib/billing/college-plans-view";
 import type { PlanHoursView } from "@/lib/billing/plan-copy";
 import type { MemberRole } from "@/lib/data/team-settings-server";
 import type { ProgramUsage } from "@/lib/data/usage-server";
@@ -25,8 +28,8 @@ import { cn } from "@/lib/utils";
  *
  * Three states, decided by `planHoursView()` from the allowance resolver: a
  * season plan shows the season and its dates, never a month; a pilot its end
- * date and this month's hours; a team with neither says so and offers the
- * one way to get a plan, which is a call. It does not repeat what the page
+ * date and this month's hours; a team with neither says so and shows its
+ * staff the plans, which are set up on a call (a player is told who to ask). It does not repeat what the page
  * already says — seats are on Members, and every college plan is Verified.
  *
  * The breakdown is the summary's own (`HoursBreakdown`), collapsed, fed the
@@ -38,6 +41,7 @@ export function PlanHoursCard({
   pendingSeconds,
   roles,
   viewerId,
+  canManage,
 }: {
   view: PlanHoursView;
   usage: ProgramUsage;
@@ -45,8 +49,11 @@ export function PlanHoursCard({
   /** userId → role, so a breakdown row can say who spent it. */
   roles: ReadonlyMap<string, MemberRole>;
   viewerId: string;
+  /** Owner, coach or staff: who can set the team's plan up. */
+  canManage: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
 
   if (view.kind === "none") {
     return (
@@ -60,24 +67,36 @@ export function PlanHoursCard({
         >
           Plan &amp; hours
         </SettingsCardTitle>
-        <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-title-lg text-[var(--ink-900)]">
-            {view.figure}
-          </span>
-          <span className="text-[12px] text-[var(--ink-500)]">{view.sub}</span>
+        <div className="flex flex-col gap-1">
+          <p className="text-title text-[var(--ink-900)]">{view.title}</p>
+          <p className="max-w-[46ch] text-[12px] leading-[1.6] text-pretty text-[var(--ink-600)]">
+            {canManage ? view.staffLine : view.playerLine}
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <a
-            href={`mailto:${SUPPORT_EMAIL}?subject=College%20plan`}
-            className={advButton("primary", "sm")}
-          >
-            {view.action}
-          </a>
-          <span className="text-[11px] text-[var(--ink-500)]">
-            {view.offer}
-          </span>
-        </div>
-        <SettingsCardFootnote>{view.footnote}</SettingsCardFootnote>
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => setPlansOpen(true)}
+              className={advButton("primary", "sm")}
+            >
+              See plans
+            </button>
+            <span className="text-[12px] text-[var(--ink-500)]">
+              or{" "}
+              <a
+                href={walkthroughUrl()}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+              >
+                book a call
+                <OutArrow />
+              </a>
+            </span>
+            <CollegePlansDialog open={plansOpen} onOpenChange={setPlansOpen} />
+          </div>
+        )}
       </SettingsCard>
     );
   }

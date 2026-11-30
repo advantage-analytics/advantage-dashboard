@@ -2,10 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
-      "path": "/api/cron/cleanup-match-videos",
-      "schedule": "0 5 * * *"
-    },
-    {
       "path": "/api/cron/archive-vendor-files",
       "schedule": "0 6 * * *"
     },

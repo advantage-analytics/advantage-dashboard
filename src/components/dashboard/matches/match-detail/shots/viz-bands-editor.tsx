@@ -276,28 +276,45 @@ export function VizBandsEditorHandles({
 /* ── Banner ───────────────────────────────────────────────────────────── */
 
 /**
- * P2m/P2p: under the pill row, top-right. The arrows are in the TSX string,
- * never in CSS — Turbopack drops a CSS rule block that contains unicode.
+ * The editor's top bar, centred in the apron above the court: what is being
+ * edited, how to move a line, and the way out. The slab's own inset (12px),
+ * radius and ground, so the two read as one tool's head and foot; at 36px it
+ * ends above the far baseline on the landing frame, so it never sits on the
+ * court or on a divider. On a narrow stage the how-to is what gives way — the
+ * name and the way out stay. The arrows are in the TSX string, never in CSS —
+ * Turbopack drops a CSS rule block that contains unicode.
  */
 export function VizBandsEditorBanner({ kind }: { kind: BandEditorKind }) {
-  const text =
-    kind === "depth"
-      ? "Editing depth bands — drag a divider, or focus one and use ↑↓."
-      : "Editing contact bands — drag a line, or focus one and use ↑↓.";
+  const depth = kind === "depth";
   return (
     <div
       data-chrome=""
-      className="absolute top-[50px] right-[18px] flex h-9 max-w-[calc(100%-36px)] items-center gap-2 rounded-[10px] px-3 backdrop-blur-[8px]"
-      style={{ background: "rgba(13,13,13,0.82)" }}
+      className="pointer-events-none absolute inset-x-3 top-3 flex justify-center"
     >
-      <MoveVertical
-        className="size-[13px] shrink-0 text-[var(--blue)]"
-        strokeWidth={1.6}
-        aria-hidden="true"
-      />
-      <p id={EDITOR_HINT_ID} className="truncate text-[12px] text-white">
-        {text}{" "}
-        <span style={{ color: "rgba(255,255,255,0.6)" }}>Esc cancels.</span>
+      <p
+        id={EDITOR_HINT_ID}
+        data-band-editor-banner=""
+        className="pointer-events-auto m-0 flex h-9 max-w-full min-w-0 items-center gap-2.5 rounded-[12px] px-3 text-[12px] whitespace-nowrap backdrop-blur-[8px]"
+        style={{ background: "rgba(13,13,13,0.82)" }}
+      >
+        <span className="shrink-0 font-medium text-white">
+          {depth ? "Editing depth bands" : "Editing contact bands"}
+        </span>
+        <span
+          className="min-w-0 truncate"
+          style={{ color: "rgba(255,255,255,0.72)" }}
+        >
+          {depth
+            ? "Drag a divider, or focus one and use ↑↓"
+            : "Drag a line, or focus one and use ↑↓"}
+        </span>
+        <span
+          aria-hidden="true"
+          className="h-4 w-px shrink-0 bg-white/[0.18]"
+        />
+        <span className="shrink-0" style={{ color: "rgba(255,255,255,0.72)" }}>
+          Esc cancels
+        </span>
       </p>
     </div>
   );

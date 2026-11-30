@@ -56,12 +56,12 @@ const RUNGS: readonly { rung: Rung; label: string; description: string }[] = [
   },
   {
     rung: "open",
-    label: "Anyone with the link",
-    description: "Joins as a player right away",
+    label: "Anyone can join",
+    description: "Opening the link joins as a player right away",
   },
   {
     rung: "approve",
-    label: "Anyone, with approval",
+    label: "Approval needed",
     description: "Staff approve each person on the Roster",
   },
 ];
@@ -79,7 +79,7 @@ export interface JoinLinkPanelProps {
   /** The program's seat ledger, drawn beside the open rung. */
   seats: SeatUsage;
   /**
-   * The approve-mode note's way to the Roster. The Members card passes its own
+   * The approve-mode note's way to the Roster. The Players card passes its own
    * `Roster ↗` (which switches workspace first when it has to); a mount ON the
    * Roster passes nothing, and the note names the page in plain text.
    */
@@ -116,9 +116,8 @@ export interface JoinLinkPopoverProps extends JoinLinkPanelProps {
  *   <JoinLinkPopover trigger={InviteLinkTrigger} open={open}
  *     onOpenChange={setOpen} programId=… joinLink=… role=… seats=… />
  *
- * Settings › Teams › Members mounts it from its "Invite link" button (and its
- * link row opens the same one, controlled); the Roster's Invite dialog can
- * mount it from its own row. The trigger owns how it looks; this owns the
+ * Settings › Teams mounts it from the Players card, on the words that say who
+ * the link admits; the Roster's Invite dialog can mount it from its own row. The trigger owns how it looks; this owns the
  * popover and the panel.
  */
 export function JoinLinkPopover({
@@ -164,9 +163,9 @@ export function JoinLinkPopover({
  * hairline — the link to hand out, then one closing sentence.
  *
  *   - "Link off": no link; players join by email invite only.
- *   - "Anyone with the link": opening it joins as a player at once. The seat
+ *   - "Anyone can join": opening it joins as a player at once. The seat
  *     boxes ride the rung because seats are what an open link spends.
- *   - "Anyone, with approval": opening it files a request for the Roster.
+ *   - "Approval needed": opening it files a request for the Roster.
  *
  * Choosing a live rung acts at once (optimistic, settling on the action's
  * answer): from off it mints a link, between the two it changes the mode on
@@ -208,7 +207,7 @@ export function JoinLinkPanel({
   }
 
   // Owner and coaches change the link; staff only hand it out. Players never
-  // reach this panel (the Members card gates on staff), but are locked too.
+  // reach this panel (the Players card gates on staff), but are locked too.
   const locked = role !== "owner" && role !== "coach";
   const chosen: Rung = confirmingOff ? "off" : optimisticRung;
   const on = optimisticRung !== "off" && link !== null;

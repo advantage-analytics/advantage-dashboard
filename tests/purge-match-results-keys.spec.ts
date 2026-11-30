@@ -4,7 +4,6 @@ import { expect, test } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { purgeMatchStorage } from "@/lib/services/matches/purge-match-storage";
-import type { AttachmentPurgeDeps } from "@/lib/services/match-video/purge";
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import {
   ballPathsObjectKey,
@@ -65,15 +64,7 @@ function fakeCaller(jobs: JobRow[], options: { removeError?: string } = {}) {
   return { client: client as unknown as SupabaseClient, selects, removed };
 }
 
-/** The attachment lane is not under test: it sees no rows and does nothing. */
-const attachments = {
-  async listAttachments() {
-    return [];
-  },
-  cleanup: {},
-  async schedule() {},
-} as unknown as AttachmentPurgeDeps;
-/** The console's deletion guard is not under test either: every match may go. */
+/** The console's deletion guard is not under test: every match may go. */
 const claimPurge = async () => ({ data: true, error: null });
 
 async function purge(
@@ -86,7 +77,7 @@ async function purge(
     caller.client,
     matchIds,
     "match delete",
-    { attachments, claimPurge, sharedKeyReader: caller.client },
+    { claimPurge, sharedKeyReader: caller.client },
   );
   return { ...caller, result };
 }
@@ -215,7 +206,6 @@ test("when the shared-file check cannot read, nothing is removed", async () => {
   try {
     await purgeMatchStorage(caller.client, [MATCH], "match delete", {
       sharedKeyReader: caller.client,
-      attachments,
       claimPurge,
     });
   } finally {
@@ -402,7 +392,6 @@ test("blast radius: a missing, null or empty match_id contributes no computed ke
 
     await purgeMatchStorage(caller.client, [MATCH], "match delete", {
       sharedKeyReader: caller.client,
-      attachments,
       claimPurge,
     });
 

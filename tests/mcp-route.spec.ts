@@ -2813,7 +2813,7 @@ test.describe("POST /api/mcp · find_points", () => {
     );
   });
 
-  test("says what it knows about the video: none for a match entered by hand, unknown for a SwingVision import", async () => {
+  test("says what it knows about the video: none for a match entered by hand or a SwingVision import", async () => {
     const { route } = loadRoute(pointsWorld([4, 9], null));
     const hand = await callTool(route, "find_points", {
       match_id: MATCH_A,
@@ -2844,13 +2844,13 @@ test.describe("POST /api/mcp · find_points", () => {
       situation: ["break_point"],
     });
     const out = swing.structuredContent as {
-      url: string;
+      url: string | null;
       has_video: string;
       note: string;
     };
-    expect(out.has_video).toBe("unknown");
-    expect(out.url).toContain("tab=film");
-    expect(out.note).toContain("only when one was attached");
+    expect(out.has_video).toBe("no");
+    expect(out.url).toBeNull();
+    expect(out.note).toContain("imported from SwingVision");
   });
 
   test("a point list with filters is not a count: the tab narrows it further, and the answer says so", async () => {

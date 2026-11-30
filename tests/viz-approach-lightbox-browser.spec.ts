@@ -333,7 +333,9 @@ async function openWith(page: Page, query: string, marks = 4) {
 
 /** The apron's words, each with its box, the wing names sorted left to right. */
 async function apronLabels(stage: ReturnType<Page["locator"]>) {
-  const labels = stage.locator("[data-approach-labels] text");
+  const labels = stage.locator(
+    "[data-approach-labels] text, [data-court-end-labels] text",
+  );
   const n = await labels.count();
   const out: { text: string; lane: string | null; box: Box }[] = [];
   for (let i = 0; i < n; i++) {
@@ -368,7 +370,9 @@ for (const hand of ["right", "unknown"] as const) {
     await expect(group).toHaveAttribute("fill", "#FFFFFF");
     // Plan §5: the court's one type — every word at one size, white at
     // 78–90%.
-    const words = stage.locator("[data-approach-labels] text");
+    const words = stage.locator(
+      "[data-approach-labels] text, [data-court-end-labels] text",
+    );
     const sizes = new Set<string | null>();
     for (let i = 0; i < (await words.count()); i++) {
       sizes.add(await words.nth(i).getAttribute("font-size"));
@@ -470,7 +474,7 @@ function overlaps(a: Box, b: Box): boolean {
   );
 }
 
-test("a depth band label opens at the same height on Approaches as on Returns", async ({
+test("a depth band label is the same size on the court on Approaches as on Returns", async ({
   page,
 }) => {
   const viewport = VIEWPORTS[0];
@@ -479,26 +483,38 @@ test("a depth band label opens at the same height on Approaches as on Returns", 
   const approaches = await openBanded(page, "approaches", viewport);
   const approachLabel = await firstBandLabel(approaches.stage);
   expect(returnsLabel.height).toBeGreaterThan(0);
-  expect(Math.abs(approachLabel.height - returnsLabel.height)).toBeLessThan(
-    0.5,
-  );
+  // Approaches opens on the whole court, so the same words are smaller on
+  // screen with it.
+  expect(approachLabel.height).toBeLessThan(returnsLabel.height);
+  const unitsOf = (stage: ReturnType<Page["locator"]>) =>
+    stage
+      .locator("[data-viz-band-label]")
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  const approachUnits = await unitsOf(approaches.stage);
+  const again = await openBanded(page, "returnPlacement", viewport);
+  expect(approachUnits).toBeCloseTo(await unitsOf(again.stage), 4);
   expect([...returns.errors, ...approaches.errors]).toEqual([]);
 });
 
 for (const viewport of VIEWPORTS) {
-  test(`at ${viewport.width}×${viewport.height} every apron word opens no smaller than Returns' band label, and no two words or band labels overlap`, async ({
+  test(`at ${viewport.width}×${viewport.height} every apron word is the band labels' size, and no two words or band labels overlap`, async ({
     page,
   }) => {
-    const returns = await openBanded(page, "returnPlacement", viewport);
-    const bandHeight = (await firstBandLabel(returns.stage)).height;
     const { stage, errors } = await openBanded(page, "approaches", viewport);
+    // Every word is the band labels' own size on the court.
+    const sizes = await stage
+      .locator("[data-court] text")
+      .evaluateAll((nodes) => [
+        ...new Set(nodes.map((n) => getComputedStyle(n).fontSize)),
+      ]);
+    expect(sizes).toHaveLength(1);
     const stageBox = (await stage.boundingBox())!;
     const { all } = await apronLabels(stage);
     expect(all.map((l) => l.text).sort()).toEqual(
       ["Contact", "Middle", "Placement", "Their BH", "Their FH"].sort(),
     );
     for (const label of all) {
-      expect(label.box.height, label.text).toBeGreaterThanOrEqual(bandHeight);
       expect(inside(label.box, stageBox), label.text).toBe(true);
     }
     // No two apron words share any of the stage.
@@ -522,7 +538,7 @@ for (const viewport of VIEWPORTS) {
         );
       }
     }
-    expect([...returns.errors, ...errors]).toEqual([]);
+    expect(errors).toEqual([]);
   });
 }
 
@@ -709,7 +725,7 @@ test("Errors in Both: a shot with no recorded contact draws its landing alone, w
   expect(errors).toEqual([]);
 });
 
-test("Errors in Both names its ends: PLACEMENT in the far apron's outer corner, CONTACT in the near one's, in the court's label type", async ({
+test("Errors in Both names its ends, centred on the court in its label type: PLACEMENT at the top, CONTACT at the bottom", async ({
   page,
 }) => {
   const { stage, errors } = await openWith(page, "cut=errors&ends=both");
@@ -762,25 +778,26 @@ test("Errors in Both names its ends: PLACEMENT in the far apron's outer corner, 
     Math.min(...glyphs.map((g) => g.top)),
   );
   expect(c.y).toBeGreaterThanOrEqual(Math.max(...glyphs.map((g) => g.bottom)));
-  // In the outer left corners, set from the left edge — not centred over
-  // the baselines, where the long landings and deep contacts gather.
-  await expect(stage.locator("[data-court-end-labels]")).toHaveAttribute(
-    "text-anchor",
-    "start",
-  );
-  const middle = stageBox.x + stageBox.width / 2;
-  expect(p.x + p.width).toBeLessThan(middle);
-  expect(c.x + c.width).toBeLessThan(middle);
-  expect(Math.abs(p.x - c.x)).toBeLessThan(1);
+  // Centred on the court, at the top and the bottom of the frame.
+  const net = (await stage.locator("svg").first().boundingBox())!;
+  const centre = net.x + net.width / 2;
+  for (const [word, box] of [
+    [placement, p],
+    [contact, c],
+  ] as const) {
+    await expect(word).toHaveAttribute("text-anchor", "middle");
+    expect(Math.abs(box.x + box.width / 2 - centre)).toBeLessThan(4);
+  }
+  expect(p.y - stageBox.y).toBeLessThan(24);
+  expect(stageBox.y + stageBox.height - (c.y + c.height)).toBeLessThan(24);
   expect(errors).toEqual([]);
 });
 
-// The words used to sit centred just past each baseline, which is where a
-// real court's marks gather — long landings behind the far baseline,
-// contacts struck from behind the near one — so the marks covered them.
-// `?deep=1` puts a pair there; no word may share any mark's ground.
+// The words sit centred (the user's call, 2026-11-29), where a very long
+// landing or a very deep contact can reach. `?deep=1` puts a pair there: the
+// words stay on the stage, drawn over the marks, and never take the pointer.
 for (const cut of ["errors", "returnPlacement", "rallyPlacement"] as const) {
-  test(`${cut} in Both keeps PLACEMENT and CONTACT clear of every mark, inside the stage`, async ({
+  test(`${cut} in Both keeps PLACEMENT and CONTACT readable over the marks, inside the stage`, async ({
     page,
   }) => {
     const { stage, errors } = await openWith(
@@ -791,38 +808,22 @@ for (const cut of ["errors", "returnPlacement", "rallyPlacement"] as const) {
     const stageBox = (await stage.boundingBox())!;
     const words = stage.locator("[data-court-end-labels] text");
     await expect(words).toHaveCount(2);
-    const wordBoxes = await words.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const r = node.getBoundingClientRect();
-        return {
-          text: node.textContent ?? "",
-          box: { x: r.x, y: r.y, width: r.width, height: r.height },
-        };
-      }),
-    );
-    // Every drawn end of every mark: landing glyphs and contact rings.
-    const markBoxes = await stage
-      .locator("[data-viz-mark] [data-viz-mark-glyph]")
-      .evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const r = node.getBoundingClientRect();
-          return {
-            id:
-              node.closest("[data-viz-mark]")?.getAttribute("data-viz-mark") ??
-              "",
-            box: { x: r.x, y: r.y, width: r.width, height: r.height },
-          };
-        }),
+    for (const word of await words.all())
+      expect(inside((await word.boundingBox())!, stageBox)).toBe(true);
+    const over = await stage.evaluate((node) => {
+      const group = node.querySelector("[data-court-end-labels]")!;
+      const mark = node.querySelector("[data-viz-mark]")!;
+      return (
+        (group.compareDocumentPosition(mark) &
+          Node.DOCUMENT_POSITION_PRECEDING) !==
+        0
       );
-    expect(markBoxes.length).toBeGreaterThanOrEqual(9);
-    for (const word of wordBoxes) {
-      expect(inside(word.box, stageBox), word.text).toBe(true);
-      for (const mark of markBoxes) {
-        expect(overlaps(word.box, mark.box), `${word.text} / ${mark.id}`).toBe(
-          false,
-        );
-      }
-    }
+    });
+    expect(over).toBe(true);
+    await expect(stage.locator("[data-court-end-labels]")).toHaveCSS(
+      "pointer-events",
+      "none",
+    );
     expect(errors).toEqual([]);
   });
 }
@@ -862,8 +863,365 @@ test("Errors in Placement draws landings only, and in Contact contact marks only
     );
     expect(inside((await glyph.boundingBox())!, stageBox), id).toBe(true);
   }
-  await expect(
-    contact.stage.locator("[data-court-end-labels] text"),
-  ).toHaveText(["Contact"]);
+  // One end alone is not named: the court's own framing says which it is.
+  await expect(contact.stage.locator("[data-court-end-labels]")).toHaveCount(0);
   expect([...placement.errors, ...contact.errors]).toEqual([]);
+});
+
+/* ── The three views, alike on every chart ─────────────────────────────── */
+
+const bandNames = (stage: Locator) =>
+  stage.locator("[data-viz-band-label]").allTextContents();
+
+for (const cut of [
+  "returnPlacement",
+  "rallyPlacement",
+  "approaches",
+] as const) {
+  test(`${cut}: Both carries Placement's band names and Contact's, at one size on the court, all on the stage`, async ({
+    page,
+  }) => {
+    const view = (ends: string, marks: number) =>
+      openWith(page, `cut=${cut}&bands=1&ends=${ends}`, marks);
+    const placement = await view("placement", 4);
+    const depth = await bandNames(placement.stage);
+    const sizeOf = (stage: Locator) =>
+      stage
+        .locator("[data-viz-band-label]")
+        .first()
+        .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    const size = await sizeOf(placement.stage);
+    expect(depth).toHaveLength(3);
+
+    const both = await view("both", 4);
+    const names = await bandNames(both.stage);
+    expect(names.slice(0, 3)).toEqual(depth);
+    const near = names.slice(3);
+    expect(near).toHaveLength(3);
+    expect(await sizeOf(both.stage)).toBeCloseTo(size, 4);
+    const box = (await both.stage.boundingBox())!;
+    for (const label of await both.stage
+      .locator(
+        "[data-viz-band-label], [data-viz-band-range], [data-court-end-label]",
+      )
+      .all())
+      expect(
+        inside((await label.boundingBox())!, box),
+        (await label.textContent()) ?? "",
+      ).toBe(true);
+
+    if (cut !== "returnPlacement") {
+      // Returns in Contact is the `returnContact` court, tested on its own.
+      const contact = await view("contact", 3);
+      expect(await bandNames(contact.stage)).toEqual(near);
+      const contactBox = (await contact.stage.boundingBox())!;
+      for (const label of await contact.stage
+        .locator("[data-viz-band-label]")
+        .all())
+        expect(
+          inside((await label.boundingBox())!, contactBox),
+          (await label.textContent()) ?? "",
+        ).toBe(true);
+      expect(await sizeOf(contact.stage)).toBeCloseTo(size, 4);
+    }
+  });
+}
+
+test("Approaches' three views frame and draw what they name", async ({
+  page,
+}) => {
+  const centreOf = async (stage: Locator, id: string, end: string) => {
+    const b = (await stage
+      .locator(`[data-viz-mark="${id}"] [data-viz-mark-end="${end}"]`)
+      .boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const onStage = async (stage: Locator, p: { x: number; y: number }) => {
+    const b = (await stage.boundingBox())!;
+    return (
+      p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height
+    );
+  };
+
+  const placement = await openWith(page, "cut=approaches&ends=placement");
+  await expect(
+    placement.stage.locator('[data-viz-mark-end="contact"]'),
+  ).toHaveCount(0);
+  await expect(placement.stage.locator("[data-approach-lane]")).toHaveCount(3);
+  await expect(placement.stage.locator("[data-court-end-label]")).toHaveCount(
+    0,
+  );
+  for (const id of PAIRS)
+    expect(
+      await onStage(
+        placement.stage,
+        await centreOf(placement.stage, id, "placement"),
+      ),
+    ).toBe(true);
+
+  const contact = await openWith(page, "cut=approaches&ends=contact", 3);
+  await expect(
+    contact.stage.locator('[data-viz-mark-end="placement"]'),
+  ).toHaveCount(0);
+  // Nothing about the far half: no wing names, no lanes to pin.
+  await expect(contact.stage.locator("[data-approach-lane]")).toHaveCount(0);
+  await expect(contact.stage.locator("[data-approach-lane-hit]")).toHaveCount(
+    0,
+  );
+  for (const id of PAIRS)
+    expect(
+      await onStage(
+        contact.stage,
+        await centreOf(contact.stage, id, "contact"),
+      ),
+    ).toBe(true);
+
+  const both = await openWith(page, "cut=approaches&ends=both");
+  await expect(both.stage.locator("[data-court-end-label]")).toHaveCount(2);
+  for (const id of PAIRS)
+    for (const end of ["placement", "contact"])
+      expect(
+        await onStage(both.stage, await centreOf(both.stage, id, end)),
+      ).toBe(true);
+});
+
+test("marks and their outlines scale with the court, in one proportion at every zoom and view", async ({
+  page,
+}) => {
+  // A mark's drawn width and its outline's, over the court's own drawn width.
+  const ratios = (stage: Locator, end: "placement" | "contact") =>
+    stage
+      .locator(`[data-viz-mark="pair-a"] [data-viz-mark-end="${end}"] > circle`)
+      .evaluate((node) => {
+        const svg = (node as SVGCircleElement).ownerSVGElement!;
+        const pxPerUnit =
+          svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+        const cs = getComputedStyle(node);
+        return {
+          mark: node.getBoundingClientRect().width / pxPerUnit,
+          stroke: cs.strokeWidth,
+          effect: cs.vectorEffect,
+          pxPerUnit,
+        };
+      });
+  const placement = await openWith(page, "cut=errors&ends=placement");
+  const home = await ratios(placement.stage, "placement");
+  const dialog = page.getByRole("dialog");
+  const zooms = new Set<number>();
+  const expectSame = (now: typeof home, name: string) => {
+    expect(Math.abs(now.mark - home.mark), name).toBeLessThan(0.05);
+    expect(now.stroke, name).toBe(home.stroke);
+    expect(now.effect, name).toBe("none");
+  };
+  for (const name of [
+    "Zoom in",
+    "Zoom in",
+    "Zoom in",
+    "Zoom out",
+    "Full court",
+  ]) {
+    await dialog.getByRole("button", { name, exact: true }).click();
+    const now = await ratios(placement.stage, "placement");
+    zooms.add(Math.round(now.pxPerUnit * 100));
+    expectSame(now, name);
+  }
+  // The court really did change scale under them.
+  expect(zooms.size).toBeGreaterThan(2);
+
+  const both = await openWith(page, "cut=errors&ends=both");
+  expectSame(await ratios(both.stage, "placement"), "Both");
+  const ring = await ratios(both.stage, "contact");
+  const contact = await openWith(page, "cut=errors&ends=contact", 3);
+  const alone = await ratios(contact.stage, "contact");
+  expect(Math.abs(alone.mark - ring.mark)).toBeLessThan(0.05);
+  expect(alone.stroke).toBe(ring.stroke);
+  expect(alone.effect).toBe("none");
+});
+
+test("Forehand and Backhand filter by stroke, beside the outcome pick", async ({
+  page,
+}) => {
+  // Four marks: three circles and one backhand triangle (`pair-b`, lost).
+  const { stage, errors } = await openWith(page, "cut=returnPlacement");
+  const dialog = page.getByRole("dialog");
+  const stroke = dialog.getByRole("group", { name: "Filter by stroke" });
+  const outcome = dialog.getByRole("group", { name: "Filter by outcome" });
+  const marks = stage.locator("[data-viz-mark]");
+  const strip = dialog.locator("[data-viz-filter-strip]");
+  const forehand = stroke.getByRole("button", { name: /^Forehand/ });
+  const backhand = stroke.getByRole("button", { name: /^Backhand/ });
+  const lost = outcome.getByRole("button", { name: /^Lost/ });
+  const won = outcome.getByRole("button", { name: /^Won/ });
+  await expect(forehand).toHaveText(/3$/);
+  await expect(backhand).toHaveText(/1$/);
+
+  await backhand.click();
+  await expect(backhand).toHaveAttribute("aria-pressed", "true");
+  await expect(forehand).toHaveClass(/opacity-35/);
+  await expect(marks).toHaveCount(1);
+  await expect(stage.locator('[data-viz-mark="pair-b"]')).toHaveCount(1);
+  await expect(strip).toContainText("Backhand");
+
+  // The outcome keys now count the backhands: none won, so Won is not offered.
+  await expect(won).toBeDisabled();
+  await expect(lost).toHaveText(/1$/);
+  await lost.click();
+  await expect(marks).toHaveCount(1);
+  await expect(strip).toContainText("Lost");
+  await expect(strip).toContainText("Backhand");
+
+  // Clear lets go of both; a key chosen again lets go of itself.
+  await strip.getByRole("button", { name: "Clear filter" }).click();
+  await expect(marks).toHaveCount(4);
+  await forehand.click();
+  await expect(marks).toHaveCount(3);
+  await forehand.click();
+  await expect(marks).toHaveCount(4);
+  await expect(strip).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("court words are part of the court: one size on it in every view, scaling with the zoom as the marks do", async ({
+  page,
+}) => {
+  const word = (stage: Locator) =>
+    stage
+      .locator("[data-viz-band-label]")
+      .first()
+      .evaluate((node) => {
+        const text = node as SVGTextElement;
+        const pxPerUnit = text.getScreenCTM()!.a;
+        const units = parseFloat(getComputedStyle(text).fontSize);
+        return { units, px: units * pxPerUnit };
+      });
+  let units: number | null = null;
+  const opened: Record<string, number> = {};
+  for (const [ends, marks] of [
+    ["placement", 4],
+    ["contact", 3],
+    ["both", 4],
+  ] as const) {
+    const { stage } = await openWith(
+      page,
+      `cut=rallyPlacement&bands=1&ends=${ends}`,
+      marks,
+    );
+    const dialog = page.getByRole("dialog");
+    const home = await word(stage);
+    units ??= home.units;
+    expect(home.units, ends).toBeCloseTo(units, 4);
+    opened[ends] = home.px;
+    await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
+    const zoomedIn = await word(stage);
+    expect(zoomedIn.units).toBeCloseTo(units, 4);
+    expect(zoomedIn.px).toBeGreaterThan(home.px);
+    await dialog
+      .getByRole("button", { name: "Full court", exact: true })
+      .click();
+    const out = await word(stage);
+    expect(out.units).toBeCloseTo(units, 4);
+    expect(out.px).toBeLessThan(zoomedIn.px);
+    if (ends === "placement") expect(out.px).toBeLessThan(home.px);
+  }
+  // Both opens on the whole court, so its words are smaller with it.
+  expect(opened.both).toBeLessThan(opened.placement);
+});
+
+test("switching charts opens the new chart on its own framing, not the last one's zoom", async ({
+  page,
+}) => {
+  const { stage } = await openWith(
+    page,
+    "cut=returnPlacement&ends=placement",
+    4,
+  );
+  const dialog = page.getByRole("dialog");
+  const courtWidth = () =>
+    stage
+      .locator("svg")
+      .first()
+      .evaluate((node) => node.getBoundingClientRect().width);
+  const home = await courtWidth();
+  await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect.poll(courtWidth).toBeGreaterThan(home * 1.1);
+  await page.evaluate(() =>
+    (window as unknown as { setCut: (cut: string) => void }).setCut(
+      "rallyPlacement",
+    ),
+  );
+  await expect.poll(courtWidth).toBeCloseTo(home, 0);
+});
+
+for (const [ends, index, field, saved] of [
+  ["both", 1, "depthDividersFt", [6, 10]],
+  ["contact", 1, "contactDividersFt", [0, 4]],
+] as const) {
+  test(`the band editor opened from ${ends} saves only the line that moved`, async ({
+    page,
+  }) => {
+    await openWith(
+      page,
+      `cut=rallyPlacement&bands=1&edit=1&ends=${ends}`,
+      {
+        both: 4,
+        contact: 3,
+      }[ends],
+    );
+    await page.setViewportSize({ width: 1100, height: 700 });
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Edit bands" }).click();
+    const sliders = dialog.getByRole("slider");
+    await expect(sliders).toHaveCount(2);
+    const save = dialog.getByRole("button", { name: "Save bands" });
+    await sliders.nth(index).focus();
+    // Away from the other line, so no gap rule can move it.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await save.click();
+    const written = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            savedBands: Record<string, number[]>;
+          }
+        ).savedBands,
+    );
+    expect(written[field][0]).toBe(saved[0]);
+    expect(written[field][1]).toBeGreaterThan(saved[1]);
+  });
+}
+
+test("a contact band draft survives a switch to Heat and back", async ({
+  page,
+}) => {
+  await openWith(page, "cut=rallyPlacement&bands=1&edit=1&ends=contact", 3);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Edit bands" }).click();
+  const sliders = dialog.getByRole("slider");
+  await sliders.nth(1).focus();
+  await page.keyboard.press("ArrowDown");
+  const moved = await sliders.nth(1).getAttribute("aria-valuenow");
+  const setChart = (chart: string) =>
+    page.evaluate(
+      (next) =>
+        (window as unknown as { setChart: (c: string) => void }).setChart(next),
+      chart,
+    );
+  await setChart("heat");
+  await expect(sliders).toHaveCount(2);
+  await setChart("scatter");
+  await expect(sliders.nth(1)).toHaveAttribute("aria-valuenow", moved!);
+});
+
+test("Forehand keeps forehands: a volley shares the circle and is neither key", async ({
+  page,
+}) => {
+  const { stage } = await openWith(page, "cut=rallyPlacement&volley=1", 5);
+  const stroke = page.getByRole("group", { name: "Filter by stroke" });
+  await expect(stroke.getByRole("button", { name: /^Forehand/ })).toHaveText(
+    /3$/,
+  );
+  await stroke.getByRole("button", { name: /^Forehand/ }).click();
+  await expect(stage.locator("[data-viz-mark]")).toHaveCount(3);
+  await expect(stage.locator('[data-viz-mark="volley-f"]')).toHaveCount(0);
 });

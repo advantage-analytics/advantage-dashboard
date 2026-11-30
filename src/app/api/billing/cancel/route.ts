@@ -6,7 +6,7 @@
  * caller's own subscription is ever read; nothing in the body names one.
  *
  * Refusal codes: `unauthenticated`, `invalid_request`, `no_subscription`,
- * `past_due`, `checkout_unavailable`.
+ * `past_due`, `has_schedule`, `checkout_unavailable`.
  */
 
 import { stripe } from "@/lib/stripe/client";

@@ -47,6 +47,9 @@ import {
 } from "./plans";
 import type { UpgradeQuote } from "./upgrade";
 
+export const PAYMENT_NOT_MADE =
+  "The payment couldn't be made. Try again in a moment.";
+
 /** A plan that is sold: every `PersonalPlanId` but Free. */
 export type PaidPlan = Exclude<PersonalPlanId, "free">;
 
@@ -128,8 +131,15 @@ export type UpgradePreviewView = UpgradeQuote & {
   fromPeriod?: PlanPeriod;
   /** The day the new period starts, `YYYY-MM-DD`. */
   startsOn?: string;
-  /** Tax on the new period; null or left out when Stripe did not say. */
+  /** Tax inside `totalCents`; null or left out when Stripe did not say. */
   taxCents?: number | null;
+  /**
+   * What the card is charged, as Stripe has it. Null or left out when it did
+   * not say: no exact total is stated then, only the quote "plus tax".
+   */
+  totalCents?: number | null;
+  /** `totalCents` without its tax; null when Stripe's preview was not read. */
+  beforeTaxCents?: number | null;
   /** The card that is charged; null or left out when Stripe did not say. */
   card?: { brand: string; last4: string } | null;
 };
@@ -172,7 +182,15 @@ export type CheckoutAction =
   | { kind: "plan"; plan: PaidPlan; period: PlanPeriod; amountCents: number }
   | { kind: "hours"; hours: number; amountCents: number }
   /** `period: "yearly"` is the switch to yearly; left out, Player → Player Pro. */
-  | { kind: "upgrade"; payTodayCents: number; period?: "yearly" }
+  | {
+      kind: "upgrade";
+      payTodayCents: number;
+      /** The total on screen; left out when none could be stated. */
+      totalCents?: number;
+      /** The figure shown "plus tax", when there is no total. */
+      beforeTaxCents?: number;
+      period?: "yearly";
+    }
   /** MOCK ONLY: a change at renewal. The dialog closes; nothing is called. */
   | { kind: "schedule"; change: ScheduledChange };
 
@@ -506,18 +524,23 @@ function upgradeRow(
     };
   }
   const quote = preview.preview;
+  const total = exactTotalCents(quote);
+  const exact = total !== null;
+  const then =
+    quote.period === "yearly"
+      ? `then ${usd(pro.yearly)} a year`
+      : `then ${usd(pro.monthly)} a month`;
   return {
     id: "upgrade",
     name: pro.name,
     line:
       quote.creditCents > 0
-        ? `${pro.hours ?? 0} fresh hours today · ${formatUsdCents(quote.creditCents)} credit for ${creditFor(quote)}`
+        ? `${pro.hours ?? 0} fresh hours today · ${formatUsdCents(quote.creditCents)} credit${exact ? ` for ${creditFor(quote)}` : ""}`
         : `${pro.hours ?? 0} fresh hours today`,
-    price: formatUsdCents(changeDueCents(quote)),
-    then:
-      quote.period === "yearly"
-        ? `then ${usd(pro.yearly)} a year`
-        : `then ${usd(pro.monthly)} a month`,
+    // "plus tax" goes under the figure, which has no room beside it; the line
+    // gives up the credit's reason to it (measured).
+    price: formatUsdCents(total ?? plusTaxCents(quote)),
+    then: exact ? then : `plus tax, ${then}`,
     selectable: true,
     selected,
   };
@@ -532,9 +555,57 @@ export function receiptAmount(cents: number): string {
   return `${cents < 0 ? "−" : ""}$${dollars}`;
 }
 
-/** What a plan change charges now: the quote, plus the tax when it is known. */
-function changeDueCents(quote: UpgradePreviewView): number {
-  return quote.payTodayCents + (quote.taxCents ?? 0);
+/**
+ * What a plan change charges now: Stripe's total, or the quote "plus tax"
+ * when Stripe did not say.
+ */
+function changeDue(
+  quote: UpgradePreviewView,
+  format: (cents: number) => string,
+): string {
+  const total = exactTotalCents(quote);
+  return total !== null
+    ? format(total)
+    : `${format(plusTaxCents(quote))} plus tax`;
+}
+
+/** Stripe's total for the change, or null when it did not say. */
+function exactTotalCents(quote: UpgradePreviewView): number | null {
+  return typeof quote.totalCents === "number" ? quote.totalCents : null;
+}
+
+/** The figure stated "plus tax": Stripe's charge before it, or the quote. */
+function plusTaxCents(quote: UpgradePreviewView): number {
+  return quote.beforeTaxCents ?? quote.payTodayCents;
+}
+
+/** The amounts on screen, which the server checks before it charges. */
+function quotedAmounts(quote: UpgradePreviewView): {
+  payTodayCents: number;
+  totalCents?: number;
+  beforeTaxCents?: number;
+} {
+  const totalCents = exactTotalCents(quote);
+  return {
+    payTodayCents: quote.payTodayCents,
+    ...(totalCents !== null
+      ? { totalCents }
+      : typeof quote.beforeTaxCents === "number"
+        ? { beforeTaxCents: quote.beforeTaxCents }
+        : {}),
+  };
+}
+
+/**
+ * How far Stripe's charge is from the receipt's own lines: a balance, a
+ * discount or pending items on the account. 0 when there are none, or when
+ * Stripe did not say.
+ */
+function otherAmountsCents(quote: UpgradePreviewView): number {
+  const total = exactTotalCents(quote);
+  return total !== null
+    ? total - quote.payTodayCents - (quote.taxCents ?? 0)
+    : plusTaxCents(quote) - quote.payTodayCents;
 }
 
 /**
@@ -578,12 +649,12 @@ function changeReceipt(
       {
         label: "Tax",
         amount:
-          typeof quote.taxCents === "number"
+          exactTotalCents(quote) !== null && typeof quote.taxCents === "number"
             ? receiptAmount(quote.taxCents)
             : "Added where it applies",
       },
     ],
-    due: receiptAmount(changeDueCents(quote)),
+    due: changeDue(quote, receiptAmount),
   };
 }
 
@@ -604,15 +675,24 @@ function changeAside(quote: UpgradePreviewView, extraSeconds: number): string {
     : "Charged to the card on file.";
   const yearly = quote.period === "yearly";
   const next = utcDayLabel(quote.nextBillingDay, yearly);
-  const price = `${formatUsdCents(quote.newPeriodPriceCents)}${(quote.taxCents ?? 0) > 0 ? " plus tax" : ""}`;
-  const bill = next
-    ? ` Next bill: ${price} on ${next}${yearly ? "" : ", then monthly"}.`
-    : "";
+  // Tax unknown is tax possible.
+  const price = `${formatUsdCents(quote.newPeriodPriceCents)}${quote.taxCents === 0 ? "" : " plus tax"}`;
+  const other = otherAmountsCents(quote);
+  const others =
+    other === 0
+      ? ""
+      : ` Due today is ${formatUsdCents(Math.abs(other))} ${other < 0 ? "less" : "more"} for other amounts on your account.`;
+  // A discount may carry on, so the next bill's amount is not ours to state.
+  const bill = !next
+    ? ""
+    : other === 0
+      ? ` Next bill: ${price} on ${next}${yearly ? "" : ", then monthly"}.`
+      : ` Next bill on ${next}${yearly ? "" : ", then monthly"}.`;
   const extra =
     extraSeconds > 0
       ? ` Your ${unbroken(formatHoursLong(extraSeconds))} of extra hours stays.`
       : "";
-  return `${card}${bill}${extra}`;
+  return `${card}${others}${bill}${extra}`;
 }
 
 /** "4h 12m", or "1h extra" once the plan's own hours are gone. */
@@ -631,9 +711,41 @@ function noHoursToCredit(preview: PreviewState): boolean {
   );
 }
 
-function payLabel(amountCents: number, sendsAfterPay: boolean): string {
-  const amount = formatUsdCents(amountCents);
+function payLabel(amount: string, sendsAfterPay: boolean): string {
   return sendsAfterPay ? `Pay ${amount} and send` : `Continue to pay ${amount}`;
+}
+
+/**
+ * What Stripe's `confirm` came to. An answer is taken at its word. A throw is
+ * not a refusal: the charge may have been made and only its answer lost, so
+ * it goes to the confirm poll (`unsure`). The exception is Stripe.js refusing
+ * our own call (`IntegrationError`), which it does before anything is sent.
+ */
+export function afterStripeConfirm(
+  outcome:
+    | { result: { type: "success" | "error"; error?: { message?: string } } }
+    | { thrown: unknown },
+):
+  { kind: "paid" } | { kind: "unsure" } | { kind: "refused"; message: string } {
+  if ("thrown" in outcome) {
+    return (outcome.thrown as { name?: string } | null)?.name ===
+      "IntegrationError"
+      ? { kind: "refused", message: PAYMENT_NOT_MADE }
+      : { kind: "unsure" };
+  }
+  return outcome.result.type === "error"
+    ? {
+        kind: "refused",
+        message: outcome.result.error?.message || PAYMENT_NOT_MADE,
+      }
+    : { kind: "paid" };
+}
+
+/** What the dialog closes on when the purchase is not on the account yet. */
+export function pendingSentence(unsure: boolean): string {
+  return unsure
+    ? "We couldn't confirm your payment yet. If it went through, it will show on your account within a minute and a receipt will come by email."
+    : "Your payment went through. It will show on your account within a minute, and a receipt is on its way to your email.";
 }
 
 /**
@@ -734,7 +846,7 @@ export function buildCheckoutView(input: {
       sampleLink: true,
       problem: null,
       secondary,
-      primary: payLabel(due, false),
+      primary: payLabel(formatUsdCents(due), false),
       action: {
         kind: "plan",
         plan: chosen,
@@ -779,7 +891,7 @@ export function buildCheckoutView(input: {
       sampleLink: false,
       problem: null,
       secondary,
-      primary: payLabel(hoursCents, false),
+      primary: payLabel(formatUsdCents(hoursCents), false),
       action: { kind: "hours", hours, amountCents: hoursCents },
     };
   }
@@ -864,7 +976,7 @@ export function buildCheckoutView(input: {
       sampleLink: chosen !== "hours",
       problem: null,
       secondary,
-      primary: payLabel(action.amountCents, sendsAfterPay),
+      primary: payLabel(formatUsdCents(action.amountCents), sendsAfterPay),
       action,
     };
   }
@@ -900,12 +1012,12 @@ export function buildCheckoutView(input: {
     }
     const action: CheckoutAction =
       upgrading && preview.status === "ready"
-        ? { kind: "upgrade", payTodayCents: preview.preview.payTodayCents }
+        ? { kind: "upgrade", ...quotedAmounts(preview.preview) }
         : { kind: "hours", hours, amountCents: hoursCents };
-    const dueCents =
+    const due =
       upgrading && preview.status === "ready"
-        ? changeDueCents(preview.preview)
-        : hoursCents;
+        ? changeDue(preview.preview, formatUsdCents)
+        : formatUsdCents(hoursCents);
     return {
       scene,
       band: {
@@ -927,7 +1039,7 @@ export function buildCheckoutView(input: {
       ...(pastDue ? { portalLink: true } : {}),
       problem: null,
       secondary,
-      primary: payLabel(dueCents, sendsAfterPay),
+      primary: payLabel(due, sendsAfterPay),
       action,
     };
   }
@@ -994,11 +1106,11 @@ export function buildCheckoutView(input: {
     secondary,
     primary:
       preview.status === "ready"
-        ? `Pay ${formatUsdCents(changeDueCents(preview.preview))} and upgrade`
+        ? `Pay ${changeDue(preview.preview, formatUsdCents)} and upgrade`
         : "Pay and upgrade",
     action:
       preview.status === "ready"
-        ? { kind: "upgrade", payTodayCents: preview.preview.payTodayCents }
+        ? { kind: "upgrade", ...quotedAmounts(preview.preview) }
         : null,
     working: `Upgrading you to ${pro.name}…`,
   };
@@ -1095,13 +1207,13 @@ function payYearlyView(input: {
     secondary,
     primary:
       preview.status === "ready"
-        ? `Pay ${formatUsdCents(changeDueCents(preview.preview))} and switch`
+        ? `Pay ${changeDue(preview.preview, formatUsdCents)} and switch`
         : "Pay and switch",
     action:
       preview.status === "ready"
         ? {
             kind: "upgrade",
-            payTodayCents: preview.preview.payTodayCents,
+            ...quotedAmounts(preview.preview),
             period: "yearly",
           }
         : null,

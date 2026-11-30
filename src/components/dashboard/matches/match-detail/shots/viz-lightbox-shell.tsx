@@ -79,7 +79,10 @@ import {
   markIsPoint,
   pointsBehind,
   resultMarks,
+  dotMatchesStroke,
+  strokeCounts,
   type LegendPick,
+  type StrokePick,
 } from "./lightbox-points";
 import {
   LIGHTBOX_BOX_CLASS,
@@ -153,6 +156,9 @@ export interface VizLightboxShellProps {
   unit: DistanceUnit;
   /** The saved bands drawn on court, or none. */
   bandZones: VizBandsOverlayProps | null;
+  /** A placement chart's contact bands: drawn in the near half in Contact
+   *  (in place of `bandZones`) and in Both (beside them). */
+  contactBandZones?: VizBandsOverlayProps | null;
   /** Any filter is on: the empty court offers Clear. */
   hasFilters: boolean;
   /** The marks a Statistics row stands for. Stable identity; may cache. */
@@ -293,6 +299,13 @@ const LIGHTBOX_CLOSE_MS = 150;
 // when the glide frames both: the selected ring and a little air past it.
 const PAIR_GLIDE_MARGIN_PX = 56;
 
+/** A stroke pick in the strip, in the legend's own words. */
+const STROKE_WORD: Record<StrokePick, string> = {
+  forehand: "Forehand",
+  backhand: "Backhand",
+  other: "Forehand, serve or other",
+};
+
 /** The legend's picks, worded for the strip. */
 const LEGEND_WORD: Record<LegendPick, string> = {
   won: "Won",
@@ -327,6 +340,7 @@ export function VizLightboxShell({
   subjectName,
   unit,
   bandZones: savedBandZones,
+  contactBandZones = null,
   hasFilters,
   statRowDots,
   whereFor,
@@ -418,7 +432,8 @@ export function VizLightboxShell({
   const [paneState, setPane] = useState<"points" | "stats">("stats");
   const pane = pointList ? paneState : "stats";
   /**
-   * The legend's one choice (Won · Lost · Out · Ace), local to this card.
+   * The legend's two choices — outcome (Won · Lost · Out · Ace) and stroke
+   * (Forehand · Backhand) — local to this card.
    * Stamped with the cut it was picked on: a chart-menu cut switch
    * (Placement → Contact) lets go of it, so it can never empty a court whose
    * marks it does not describe. A You | Opponent switch keeps it (canvas S08).
@@ -426,10 +441,15 @@ export function VizLightboxShell({
   const legendStamp = `${cut}:${chart}`;
   const [legendState, setLegendState] = useState<{
     stamp: string;
-    pick: LegendPick;
+    pick: LegendPick | null;
+    stroke: StrokePick | null;
   } | null>(null);
-  const setLegendPick = (pick: LegendPick | null) =>
-    setLegendState(pick === null ? null : { stamp: legendStamp, pick });
+  const setLegend = (pick: LegendPick | null, stroke: StrokePick | null) =>
+    setLegendState(
+      pick === null && stroke === null
+        ? null
+        : { stamp: legendStamp, pick, stroke },
+    );
   /** A Statistics row chosen (court and Points keep its marks) or hovered
    *  (court outlines it). Stamped with the court it was picked on. */
   const [statPick, setStatPick] = useState<{
@@ -450,10 +470,9 @@ export function VizLightboxShell({
   if (legendState !== null && legendState.stamp !== legendStamp)
     setLegendState(null);
   if (statPick !== null && statPick.stamp !== courtStamp) setStatPick(null);
-  const legendPick =
-    legendState !== null && legendState.stamp === legendStamp
-      ? legendState.pick
-      : null;
+  const legendLive = legendState !== null && legendState.stamp === legendStamp;
+  const legendPick = legendLive ? legendState.pick : null;
+  const strokePick = legendLive ? legendState.stroke : null;
   const activeStatPick =
     statPick !== null && statPick.stamp === courtStamp ? statPick.pick : null;
 
@@ -475,17 +494,34 @@ export function VizLightboxShell({
       result.dots.filter(
         (d) =>
           (legendPick === null || dotMatchesPick(d, legendPick)) &&
+          (strokePick === null || dotMatchesStroke(d, strokePick)) &&
           (pickIds === null || pickIds.has(d.id)),
       ),
-    [result, legendPick, pickIds],
+    [result, legendPick, strokePick, pickIds],
   );
   // Which ends of each shot the court draws: the chart's Placement ·
   // Contact · Both view, on Scatter — Heat and Zones draw no marks, and read
   // each shot at its landing as they always have.
-  const ends = chart === "scatter" ? courtEndsFor(cut, filters) : null;
-  // The cut whose opening frame the court is seen on: the whole length once
-  // contact marks are drawn on a placement cut (`framingCut`).
-  const frameCut = framingCut(cut, ends);
+  const storedEnds = courtEndsFor(cut, filters);
+  const ends = chart === "scatter" ? storedEnds : null;
+  // The cut whose opening frame the court is seen on (`framingCut`). The band
+  // editor frames the half it edits, clear of its own two bars: the
+  // landing half for depth (Both's whole length puts the far baseline under
+  // the top bar), the contact courts' own lower-set frame for contact (the
+  // near half puts the lines under the bottom one).
+  const [editor, setEditor] = useState<BandEditorState | null>(null);
+  const viewFrame = framingCut(cut, ends);
+  const frameCut =
+    editor === null
+      ? viewFrame
+      : editor.kind === "depth"
+        ? "returnPlacement"
+        : "returnContact";
+  // The cut whose bands are on court: the contact ones in Contact
+  // (`bandsCut`'s rule, inline: the React Compiler treats the call as able to
+  // change `ends` and then skips this whole component).
+  const bandCut: Cut =
+    ends === "contact" && bandKindFor(cut) === "depth" ? "rallyPosition" : cut;
   // The marks the court draws: in Contact, a shot with no recorded contact
   // has no mark. It still lists, counts and watches, as an Approaches entry
   // with no landing does.
@@ -513,10 +549,11 @@ export function VizLightboxShell({
     const undrawn = (result.undrawn ?? []).filter(
       (d) =>
         (legendPick === null || dotMatchesPick(d, legendPick)) &&
+        (strokePick === null || dotMatchesStroke(d, strokePick)) &&
         (pickIds === null || pickIds.has(d.id)),
     );
     return undrawn.length > 0 ? [...dots, ...undrawn] : dots;
-  }, [result, dots, legendPick, pickIds]);
+  }, [result, dots, legendPick, strokePick, pickIds]);
 
   // Approaches count every approach, drawn or not (`computeApproachViz`):
   // one with no landing counts in the Statistics but draws no mark, so the
@@ -556,9 +593,15 @@ export function VizLightboxShell({
 
   /* ── Band editor (moved from the fullscreen viewer) ───────────────────── */
 
-  const [editor, setEditor] = useState<BandEditorState | null>(null);
+  // On a placement chart the open editor's kind is kept through a switch to
+  // Heat or Zones, which draw the landings whatever the stored view is: the
+  // draft is not dropped by a chart change.
   const activeEditor =
-    editor !== null && canEdit && bandKindFor(cut) === editor.kind
+    editor !== null &&
+    canEdit &&
+    (bandKindFor(bandCut) === editor.kind ||
+      (bandKindFor(cut) === "depth" &&
+        (editor.kind === "depth" || storedEnds === "contact")))
       ? editor
       : null;
   const editing = activeEditor !== null;
@@ -573,11 +616,11 @@ export function VizLightboxShell({
     (fn: (prev: BandEditorState) => BandEditorState) => {
       setEditor((prev) => (prev === null ? prev : fn(prev)));
     },
-    [],
+    [setEditor],
   );
-  const exitEdit = useCallback(() => setEditor(null), []);
+  const exitEdit = useCallback(() => setEditor(null), [setEditor]);
 
-  const pz = usePanZoom(frameCut, stageRef, dropActiveMark, editing);
+  const pz = usePanZoom(frameCut, cut, stageRef, dropActiveMark, editing);
 
   /* ── Selecting a mark glides the court to it ──────────────────────────── */
 
@@ -690,14 +733,14 @@ export function VizLightboxShell({
 
   const enterBandEdit = useCallback(() => {
     if (!canEdit || bands === null) return;
-    const kind = bandKindFor(cut);
+    const kind = bandKindFor(bandCut);
     if (kind === null) return;
     dropActiveMark();
     editSessionRef.current += 1;
     setSaving(false);
     setEditorZ(pz.t.z);
     setEditor(initBandEditor(kind, bands, editorContext(unit, pz.t.z)));
-  }, [canEdit, cut, bands, unit, pz.t.z, dropActiveMark]);
+  }, [canEdit, bandCut, bands, unit, pz.t.z, dropActiveMark, setEditor]);
 
   function saveEdit() {
     if (activeEditor === null || saving || bands === null || !applyBands)
@@ -730,15 +773,34 @@ export function VizLightboxShell({
         editing: true,
       };
     }
+    if (bandCut !== cut) return contactBandZones;
     // A Statistics row or a legend key narrows the court: the bands count
     // the marks still drawn, so "Down the line" reads as where the
     // down-the-line returns landed. Nothing picked: the stats' own rows.
-    if (savedBandZones !== null && (pickIds !== null || legendPick !== null)) {
+    if (
+      savedBandZones !== null &&
+      (pickIds !== null || legendPick !== null || strokePick !== null)
+    ) {
       const statRows = bandStatRowsForDots(cut, savedBandZones, dots);
       if (statRows !== null) return { ...savedBandZones, statRows };
     }
     return savedBandZones;
-  }, [unit, savedBandZones, activeEditor, cut, dots, pickIds, legendPick]);
+  }, [
+    unit,
+    savedBandZones,
+    contactBandZones,
+    activeEditor,
+    bandCut,
+    cut,
+    dots,
+    pickIds,
+    legendPick,
+    strokePick,
+  ]);
+  // Both names both halves: the landing bands above, the contact bands
+  // below. The editor shows the one kind it edits.
+  const nearBands =
+    ends === "both" && activeEditor === null ? contactBandZones : null;
 
   /* ── Advanced filters drawer ─────────────────────────────────────────── */
 
@@ -1009,7 +1071,7 @@ export function VizLightboxShell({
   const heat = chart === "heat";
 
   function clearFilters() {
-    setLegendPick(null);
+    setLegend(null, null);
     setStatPick(null);
     onClearFilters();
   }
@@ -1026,13 +1088,14 @@ export function VizLightboxShell({
         : undefined;
     phrases.push(named ?? LEGEND_WORD[legendPick]);
   }
+  if (strokePick !== null) phrases.push(STROKE_WORD[strokePick]);
   if (activeStatPick !== null) phrases.push(activeStatPick.label);
   useEffect(() => {
     phrasesRef.current = phrases;
   });
-  const anyCut = panelActive || legendPick !== null || activeStatPick !== null;
-  const statOnly =
-    activeStatPick !== null && !panelActive && legendPick === null;
+  const legendActive = legendPick !== null || strokePick !== null;
+  const anyCut = panelActive || legendActive || activeStatPick !== null;
+  const statOnly = activeStatPick !== null && !panelActive && !legendActive;
 
   const footerActions =
     !isDraft && !pending && footer ? footer({ matched, phrases }) : null;
@@ -1324,11 +1387,13 @@ export function VizLightboxShell({
                       cut={cut}
                       chart={chart}
                       ends={ends}
+                      frame={frameCut}
                       dots={isDraft ? [] : courtDots}
                       zoneStats={isDraft ? null : result.zoneStats}
                       filters={filters}
                       subjectName={subjectName}
                       bands={isDraft ? null : bandOverlay}
+                      nearBands={isDraft ? null : nearBands}
                       transform={pz.t}
                       stage={pz.stage}
                       panning={pz.panning}
@@ -1465,10 +1530,30 @@ export function VizLightboxShell({
                         {chart === "scatter" ? (
                           <LegendFilter
                             items={legend}
-                            counts={legendCounts(resultMarks(result))}
+                            // Each group counts under the other's choice, so a
+                            // key says what choosing it would leave.
+                            counts={legendCounts(
+                              resultMarks(result).filter(
+                                (d) =>
+                                  strokePick === null ||
+                                  dotMatchesStroke(d, strokePick),
+                              ),
+                            )}
                             pick={legendPick}
                             onPick={(next) => {
-                              setLegendPick(next);
+                              setLegend(next, strokePick);
+                              setSelectedMarkId(null);
+                            }}
+                            strokeCounts={strokeCounts(
+                              resultMarks(result).filter(
+                                (d) =>
+                                  legendPick === null ||
+                                  dotMatchesPick(d, legendPick),
+                              ),
+                            )}
+                            stroke={strokePick}
+                            onStroke={(next) => {
+                              setLegend(legendPick, next);
                               setSelectedMarkId(null);
                             }}
                           />

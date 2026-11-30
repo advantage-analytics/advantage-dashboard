@@ -9,7 +9,8 @@
  * whichever lands second changes nothing.
  *
  * Answers `{ kind: "hours", hours, seconds, expiresAt }` or
- * `{ kind: "plan", plan, period, status }`. A pack session bought before the
+ * `{ kind: "plan", plan, period, status }`. `not_paid` carries the session's
+ * own `{ status, paymentStatus }` in `detail`. A pack session bought before the
  * packs were retired is `/api/credits/confirm`'s, as it always was.
  */
 

@@ -14,6 +14,7 @@ import {
   type FilmCutIntent,
   type LandedFilmCut,
 } from "@/components/dashboard/matches/match-detail/film-cut-context";
+import { filmHandOffQuery } from "@/components/dashboard/matches/match-detail/film-hand-off";
 import { DERIVED_H2H_GROUPS } from "@/components/dashboard/matches/match-detail/head-to-head-card";
 import { appliedPhrases } from "@/components/dashboard/matches/match-detail/match-filters/applied-words";
 import { RALLY_BAND_CUTS } from "@/components/dashboard/matches/match-detail/rally-length-card";
@@ -372,6 +373,18 @@ test("a second statistic's cut replaces the first instead of stacking on it", ()
   expect(listOf(second)).toEqual(["s-long"]);
 });
 
+test("a hand-off to Video drops every earlier cut from the URL", () => {
+  const query = filmHandOffQuery(
+    "?tab=statistics&f=sp.y&pn=3%2C7&pnl=First+serves&point=abc&fullscreen=1&serve=you&viz=serve",
+  );
+  expect(query.toString()).toBe("tab=film&viz=serve");
+  // The Visualizations view's own `?cut=` is not a Video filter.
+  expect(filmHandOffQuery("cut=returnPlacement").get("cut")).toBe(
+    "returnPlacement",
+  );
+  expect(filmHandOffQuery("pn=3&cut=saved").toString()).toBe("tab=film");
+});
+
 /* ── The drawer shows a landed cut's pills pressed ──────────────────────── */
 
 const panelLoader = createLoader();
@@ -438,8 +451,10 @@ test("a landed '1st serve points won' cell presses exactly its pills in the draw
     "serve › Type › First serve",
     "return › Player › Federico Gomez",
     "result › Point won by › Rudy Quan",
+    // Where When always starts: nothing is applied by it.
+    "then › When › Any later shot",
   ]);
-  expect(html.match(/aria-pressed="true"/g)).toHaveLength(4);
+  expect(html.match(/aria-pressed="true"/g)).toHaveLength(5);
 });
 
 test("a landed derived 'Aces' cell presses exactly its pills in the drawer", () => {

@@ -1,6 +1,6 @@
 /**
- * `POST { payTodayCents?, period?, plan? }` — make one of the two plan changes
- * that are charged today:
+ * `POST { payTodayCents?, totalCents?, beforeTaxCents?, period?, plan? }` —
+ * make one of the two plan changes that are charged today:
  *
  *   `{}`                    Player → Player Pro on the same period (decision 7):
  *                           a new billing period starts today, the full Player
@@ -16,6 +16,11 @@
  * `payTodayCents` is the figure the dialog showed (from
  * `/api/billing/upgrade/preview`). When sent and no longer right, the upgrade
  * is refused with `quote_changed` instead of charging a number nobody saw.
+ *
+ * `totalCents` is the total it showed, tax and anything else on the account
+ * included; `beforeTaxCents` the figure it showed "plus tax" when it could
+ * state none. Either is checked against Stripe the same way, before anything
+ * is written.
  *
  * Charges the card on file — there is no checkout form. The order of Stripe
  * calls and what each failure leaves is at the top of
@@ -39,20 +44,27 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** A whole number of cents, or left out. */
+function isCents(value: unknown): value is number | undefined {
+  return (
+    value === undefined ||
+    (typeof value === "number" && Number.isInteger(value) && value >= 0)
+  );
+}
+
 export async function POST(request: Request): Promise<Response> {
   const context = await billingRouteContext(request, { body: true });
   if (!context.ok) return context.response;
 
-  const expected = context.body.payTodayCents;
-  if (
-    expected !== undefined &&
-    !(
-      typeof expected === "number" &&
-      Number.isInteger(expected) &&
-      expected >= 0
-    )
-  ) {
+  const { payTodayCents, totalCents, beforeTaxCents } = context.body;
+  if (!isCents(payTodayCents)) {
     return errorResponse(transportError("invalid_request", "bad_pay_today"));
+  }
+  if (!isCents(totalCents)) {
+    return errorResponse(transportError("invalid_request", "bad_total"));
+  }
+  if (!isCents(beforeTaxCents)) {
+    return errorResponse(transportError("invalid_request", "bad_before_tax"));
   }
 
   const target = readUpgradeRequest(context.body);
@@ -64,7 +76,9 @@ export async function POST(request: Request): Promise<Response> {
     stripe,
     admin: createAdminClient(),
     user: context.user,
-    expectedPayTodayCents: expected,
+    expectedPayTodayCents: payTodayCents,
+    expectedTotalCents: totalCents,
+    expectedBeforeTaxCents: beforeTaxCents,
     target,
   });
   return billingResponse(result);

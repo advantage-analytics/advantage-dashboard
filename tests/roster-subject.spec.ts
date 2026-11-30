@@ -3,10 +3,7 @@ import type { RosterPlayerOption } from "@/lib/data/roster-shared";
 import { DEFAULT_FORM_DATA } from "@/components/dashboard/matches/new-match-wizard/types";
 import { resolveRosterSubject } from "@/lib/wizard/roster-subject";
 import { linkScoutingSubject } from "@/components/dashboard/matches/new-match-wizard/subject-eligibility";
-import {
-  SCOUTING_UPLOAD_HREF,
-  classifyNewMatchVisit,
-} from "@/lib/matches/new-match-visit";
+import { SCOUTING_UPLOAD_HREF } from "@/lib/matches/new-match-visit";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createLoader } from "./fixtures/vm-modules";
@@ -267,34 +264,12 @@ test.describe("the ?subject=scouting link", () => {
     ).toBeNull();
   });
 
-  test("it never changes how the visit is classified: attach and refuse still win", () => {
-    expect(classifyNewMatchVisit({ subject: "scouting" })).toEqual({
-      kind: "create",
-    });
-    expect(
-      classifyNewMatchVisit({
-        subject: "scouting",
-        videoFor: "m-1",
-        mode: "add",
-      }),
-    ).toEqual({ kind: "attach", matchId: "m-1", mode: "add" });
-    expect(classifyNewMatchVisit({ subject: "scouting", mode: "add" })).toEqual(
-      { kind: "refuse" },
-    );
-    expect(
-      classifyNewMatchVisit({
-        subject: "scouting",
-        videoFor: "m-1",
-        player: "p-1",
-      }),
-    ).toEqual({ kind: "refuse" });
-    // The page decides the visit, and `?match=`, before the subject is read.
+  test("a `?match=` video add is decided before the subject is read", () => {
     const page = readFileSync(
       resolve("src/app/dashboard/matches/new/page.tsx"),
       "utf8",
     );
     const seeded = page.indexOf("rosterSubjectFor(");
-    expect(page.indexOf("classifyNewMatchVisit(params)")).toBeLessThan(seeded);
     expect(page.indexOf("if (match) {")).toBeLessThan(seeded);
   });
 

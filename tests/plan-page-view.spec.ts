@@ -180,7 +180,7 @@ test.describe("Plan rows", () => {
       ["plan", "Player", "Upgrade to Player Pro"],
       ["yearly", "Pay yearly", "Switch to yearly"],
       ["extra", "Extra hours", "Buy hours"],
-      ["billing", "Billing", "Manage billing ↗"],
+      ["billing", "Billing", "Manage billing"],
       ["cancel", "Cancel plan", "Cancel plan"],
     ]);
     const [plan, , extra, billing] = buildPlanPage(PLAYER).rows;
@@ -213,8 +213,9 @@ test.describe("Plan rows", () => {
     );
     expect(billing.action).toEqual({
       kind: "portal",
-      label: "Manage billing ↗",
+      label: "Manage billing",
       tone: "outline",
+      arrow: true,
     });
   });
 
@@ -228,7 +229,7 @@ test.describe("Plan rows", () => {
     expect(rows(input)).toEqual([
       ["plan", "Player Pro", undefined],
       ["extra", "Extra hours", "Buy hours"],
-      ["billing", "Billing", "Manage billing ↗"],
+      ["billing", "Billing", "Manage billing"],
       ["cancel", "Cancel plan", "Cancel plan"],
     ]);
     const [plan, , billing] = buildPlanPage(input).rows;
@@ -276,7 +277,7 @@ test.describe("Plan rows", () => {
       ["plan", "Player Pro", undefined],
       ["yearly", "Pay yearly", "Switch to yearly"],
       ["extra", "Extra hours", "Buy hours"],
-      ["billing", "Billing", "Manage billing ↗"],
+      ["billing", "Billing", "Manage billing"],
       ["cancel", "Cancel plan", "Cancel plan"],
     ]);
     expect(buildPlanPage(pro).rows[1].description).toBe(
@@ -306,7 +307,7 @@ test.describe("Plan rows", () => {
     expect(rows(pastDue)).toEqual([
       ["plan", "Player", "Update card"],
       ["extra", "Extra hours", "Buy hours"],
-      ["billing", "Billing", "Manage billing ↗"],
+      ["billing", "Billing", "Manage billing"],
     ]);
     const [plan] = view.rows;
     expect(plan.pill).toBe("Monthly");
@@ -407,7 +408,7 @@ test.describe("Plan rows", () => {
     expect(rows(ending)).toEqual([
       ["plan", "Player", "Keep Player"],
       ["extra", "Extra hours", "Buy hours"],
-      ["billing", "Billing", "Manage billing ↗"],
+      ["billing", "Billing", "Manage billing"],
     ]);
     const { rows: view, hours } = buildPlanPage(ending);
     expect(view[0]).toMatchObject({

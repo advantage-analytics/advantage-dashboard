@@ -7,12 +7,17 @@
 # needed a revert plus a force-push to undo.
 #
 # The `main` ruleset requires this check, so a PR into main from any other
-# branch cannot merge. On a PR into any other base it passes immediately.
+# branch cannot merge. On a PR into any other base it passes immediately. It
+# also runs on a push to splitstep-integration: the release PR is opened with
+# GITHUB_TOKEN (release-pr.yml), which runs no pull_request workflow unapproved, so
+# the check it needs is already on the commit.
 name: Base guard
 
 on:
   pull_request:
     types: [opened, reopened, synchronize, edited]
+  push:
+    branches: [splitstep-integration]
 
 jobs:
   base-guard:

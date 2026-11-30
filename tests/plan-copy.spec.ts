@@ -751,12 +751,11 @@ test.describe("a team page's Plan & hours card", () => {
     ).toEqual({
       kind: "none",
       trailing: "No plan this season",
-      figure: "0h",
-      sub: "for team uploads",
-      action: "Set up a plan",
-      offer: "Starter, Program or Elite, from $3,000 for the spring",
-      footnote:
-        "Your roster, matches and reports stay. Plans are set up on a short call.",
+      title: "Team video is paused",
+      staffLine:
+        "Your roster, matches and reports stay. A season plan turns uploads back on, from $3,000 for the spring.",
+      playerLine:
+        "Your roster, matches and reports stay. Your coach sets up the team's plan.",
     });
   });
 
