@@ -116,6 +116,18 @@ test("paid: recorded, however late, and whatever the form thought", async () => 
   });
 });
 
+test("a plan session: open, expired, and paid", async () => {
+  // Stripe has no subscription on the first two; the server says so by state.
+  expect((await poll([notPaid("open", "unpaid")])).outcome.kind).toBe("unpaid");
+  expect((await poll([notPaid("expired", "unpaid")])).outcome.kind).toBe(
+    "expired",
+  );
+  expect((await poll([PAID])).outcome).toEqual({
+    kind: "done",
+    result: { kind: "plan", plan: "player", period: "yearly" },
+  });
+});
+
 test("a second plan is being refunded: its own sentence, at once", async () => {
   const { outcome, asked } = await poll([
     {

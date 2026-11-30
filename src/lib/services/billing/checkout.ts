@@ -750,18 +750,21 @@ export async function fulfilPlanCheckout(params: {
     return { ok: false, reason: "not_plan" };
   }
   const userId = metadata.user_id || session.client_reference_id;
-  const subscriptionId = expandableId(
-    session.subscription as string | { id: string } | null,
-  );
-  if (!userId || session.mode !== "subscription" || !subscriptionId) {
+  if (!userId || session.mode !== "subscription") {
     return { ok: false, reason: "bad_metadata" };
   }
   if (expectedUserId !== undefined && expectedUserId !== userId) {
     return { ok: false, reason: "wrong_user" };
   }
+  // Before the subscription is looked for: Stripe makes it only when the
+  // session completes, so an open or expired one has none.
   if (session.status !== "complete" || session.payment_status === "unpaid") {
     return { ok: false, reason: "unpaid" };
   }
+  const subscriptionId = expandableId(
+    session.subscription as string | { id: string } | null,
+  );
+  if (!subscriptionId) return { ok: false, reason: "bad_metadata" };
   return {
     ok: true,
     sync: await syncSubscription({

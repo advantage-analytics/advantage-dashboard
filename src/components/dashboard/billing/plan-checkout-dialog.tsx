@@ -88,6 +88,21 @@ async function postJson(
   return { ok: response.ok, status: response.status, body: parsed };
 }
 
+/** What a checkout came to, as `/api/billing/confirm` has it. */
+function askConfirm(
+  sessionId: string,
+  unsure: boolean,
+  attempts: number,
+): Promise<ConfirmOutcome> {
+  return pollConfirm({
+    ask: () =>
+      postJson("/api/billing/confirm", { sessionId }).catch(() => null),
+    wait: () => new Promise((resolve) => setTimeout(resolve, 1500)),
+    attempts,
+    unsure,
+  });
+}
+
 const OFFLINE =
   "We couldn't reach the server. Check your connection and try again.";
 
@@ -159,14 +174,22 @@ export function PlanCheckoutDialog({
   const [held, setHeld] = useState<HeldCheckout | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   if (held?.state === "pending" && !paymentPending) {
-    // It arrived: there is nothing left to check.
+    // The parent's figures moved: nothing is drawn as pending any more.
     setHeld(null);
   }
   const wasPending = useRef(paymentPending);
   useEffect(() => {
-    // Arrived or ruled out. One that is still open and unpaid is remembered.
-    if (wasPending.current && !paymentPending && !held) forgetUnsettled();
+    const fell = wasPending.current && !paymentPending && !held;
     wasPending.current = paymentPending;
+    const sessionId = fell ? readUnsettled() : null;
+    if (!sessionId) return;
+    // Figures move for other reasons too (a refund of reserved hours), so
+    // only the server's word on the checkout itself forgets it.
+    void askConfirm(sessionId, true, 1).then(({ kind }) => {
+      const settled =
+        kind === "done" || kind === "refused" || kind === "expired";
+      if (settled && readUnsettled() === sessionId) forgetUnsettled();
+    });
   }, [paymentPending, held]);
   return (
     <DialogPrimitive.Root
@@ -438,6 +461,7 @@ function PlanCheckoutContent({
         secret: Promise.resolve(""),
         sessionId: replaces,
         unsure: false,
+        found: body.error ?? "Your last payment went through.",
       });
       throw new Error("paid");
     }
@@ -476,19 +500,6 @@ function PlanCheckoutContent({
     leaveCheckout("Checkout couldn't open. Try again in a moment.");
   }, [leaveCheckout]);
 
-  const ask = (
-    sessionId: string,
-    unsure: boolean,
-    attempts: number,
-  ): Promise<ConfirmOutcome> =>
-    pollConfirm({
-      ask: () =>
-        postJson("/api/billing/confirm", { sessionId }).catch(() => null),
-      wait: () => new Promise((resolve) => setTimeout(resolve, 1500)),
-      attempts,
-      unsure,
-    });
-
   /** Nothing is left to settle. */
   const release = () => {
     onHeld(null);
@@ -506,13 +517,17 @@ function PlanCheckoutContent({
    * paid and its own form may take another try.
    */
   const settle = async (
-    checkout: Pick<HeldCheckout, "action" | "secret" | "sessionId" | "unsure">,
+    asked: Pick<HeldCheckout, "action" | "secret" | "sessionId" | "unsure"> & {
+      /** The server says it completed (`payment_found`): its sentence. */
+      found?: string;
+    },
   ): Promise<string | null> => {
+    const { found, ...checkout } = asked;
     const { action, secret, sessionId, unsure } = checkout;
     setPhase({ kind: "recording", action, secret, keepForm: unsure });
     recordingRef.current = true;
     rememberUnsettled(sessionId);
-    const outcome = await ask(sessionId, unsure, 6);
+    const outcome = await askConfirm(sessionId, unsure, 6);
     recordingRef.current = false;
     switch (outcome.kind) {
       case "done":
@@ -534,6 +549,14 @@ function PlanCheckoutContent({
         setPhase({ kind: "checkout", action, secret });
         return outcome.message;
       case "pending":
+        if (found !== undefined) {
+          // Complete, and nothing to record (a plan since cancelled, say). It
+          // cannot charge again, so it stands in the way of nothing.
+          release();
+          setProblem(found);
+          setPhase({ kind: "choose" });
+          return null;
+        }
         onHeld({ ...checkout, state: "pending", resume: null });
         setPhase({ kind: "pending", unsure });
         onPaymentPending?.();
@@ -552,7 +575,7 @@ function PlanCheckoutContent({
   const checkAgain = async () => {
     if (!held || checking) return;
     setChecking(true);
-    const outcome = await ask(held.sessionId, held.unsure, 1);
+    const outcome = await askConfirm(held.sessionId, held.unsure, 1);
     setChecking(false);
     switch (outcome.kind) {
       case "done":

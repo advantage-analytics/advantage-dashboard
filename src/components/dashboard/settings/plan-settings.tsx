@@ -354,6 +354,7 @@ export function PlanSettings({
         preview={dialog?.kind === "yearly" ? yearlyPreview : preview}
         onDone={(result) => {
           setDialog(null);
+          setPendingAt(null);
           setDone(result);
           startRefresh(() => router.refresh());
         }}

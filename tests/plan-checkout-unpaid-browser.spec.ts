@@ -59,7 +59,7 @@ const PAID: Answer = {
 };
 
 /** The two endpoints: `confirm` is whatever `server.confirm` is now. */
-async function open(page: Page) {
+async function open(page: Page, path = "/") {
   const server = {
     confirm: UNPAID,
     checkout: null as Answer | null,
@@ -91,7 +91,7 @@ async function open(page: Page) {
       },
     });
   });
-  await page.goto(origin);
+  await page.goto(`${origin}${path}`);
   return server;
 }
 
@@ -102,7 +102,7 @@ const state = async (page: Page) =>
     done: unknown;
   };
 const secrets = (page: Page) => page.evaluate(() => window.__stripe.secrets);
-const pay = (page: Page) => page.getByRole("button", { name: /^Pay \$35/ });
+const pay = (page: Page) => page.getByRole("button", { name: /^Pay \$/ });
 
 /** Into the payment step, a card typed, and Pay pressed with a lost answer. */
 async function payAndLoseTheAnswer(page: Page) {
@@ -291,6 +291,139 @@ test("a reload while Stripe is still being asked: the next checkout names it", a
     hours: 1,
     replaces: "cs_test_session0001",
   });
+});
+
+const PLAN_PAID: Answer = {
+  status: 200,
+  body: { kind: "plan", plan: "player", period: "monthly", status: "active" },
+};
+
+test("a plan, open and unpaid: its own form again, and then paid", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const server = await open(page, "/?plan");
+  await payAndLoseTheAnswer(page);
+  await expect(page.getByText("Adding Player, monthly")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText(
+    "The payment couldn't be made. Try again in a moment.",
+    { timeout: 20_000 },
+  );
+  await expect(page.getByLabel("Card number")).toHaveValue("4242");
+  expect((await state(page)).pending).toBe(false);
+  server.confirm = PLAN_PAID;
+  await pay(page).click();
+  await expect
+    .poll(() => state(page))
+    .toMatchObject({
+      open: false,
+      done: { kind: "plan", plan: "player", period: "monthly" },
+    });
+  expect(server.checkouts).toEqual([
+    { kind: "plan", plan: "player", period: "monthly" },
+  ]);
+});
+
+test("a plan, expired unpaid: back to the rows, free to start again", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const server = await open(page, "/?plan");
+  server.confirm = EXPIRED;
+  await payAndLoseTheAnswer(page);
+  await expect(
+    page.getByRole("button", { name: /Continue to pay/ }),
+  ).toBeVisible({ timeout: 20_000 });
+  expect((await state(page)).pending).toBe(false);
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await expect.poll(() => server.checkouts.length).toBe(2);
+  expect(server.checkouts[1]).not.toHaveProperty("replaces");
+});
+
+test("a plan whose answer was lost but was paid: done", async ({ page }) => {
+  const server = await open(page, "/?plan");
+  server.confirm = PLAN_PAID;
+  await payAndLoseTheAnswer(page);
+  await expect
+    .poll(() => state(page))
+    .toMatchObject({ open: false, done: { kind: "plan", plan: "player" } });
+});
+
+test("the parent's figures move for another reason: the next checkout still names it", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const server = await open(page);
+  server.confirm = DOWN;
+  await payAndLoseTheAnswer(page);
+  await expect(page.getByRole("button", { name: "Check again" })).toBeVisible({
+    timeout: 20_000,
+  });
+  const asked = server.confirms.length;
+  // The dialog covers it: what the parent does, not what a reader presses.
+  await page
+    .getByRole("button", { name: "Figures moved", includeHidden: true })
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await expect.poll(() => server.confirms.length).toBe(asked + 1);
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await expect.poll(() => server.checkouts.length).toBe(2);
+  expect(server.checkouts[1]).toHaveProperty("replaces", "cs_test_session0001");
+});
+
+test("the parent's figures move because it arrived: the next checkout names nothing", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const server = await open(page);
+  server.confirm = DOWN;
+  await payAndLoseTheAnswer(page);
+  await expect(page.getByRole("button", { name: "Check again" })).toBeVisible({
+    timeout: 20_000,
+  });
+  server.confirm = PAID;
+  await page
+    .getByRole("button", { name: "Figures moved", includeHidden: true })
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.sessionStorage.getItem("advantage:unsettled-checkout"),
+      ),
+    )
+    .toBeNull();
+  // Nothing is announced twice: the page already has it.
+  expect((await state(page)).done).toBeNull();
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await expect.poll(() => server.checkouts.length).toBe(2);
+  expect(server.checkouts[1]).not.toHaveProperty("replaces");
+});
+
+test("found paid with nothing to record: said once, and buying goes on", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const server = await open(page);
+  server.confirm = DOWN;
+  await payAndLoseTheAnswer(page);
+  await expect(page.getByRole("button", { name: "Check again" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.reload();
+  server.checkout = {
+    status: 409,
+    body: { error: "Your last payment went through.", code: "payment_found" },
+  };
+  // The plan has since ended: confirm will never say done.
+  server.confirm = { status: 404, body: { code: "not_found" } };
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Your last payment went through.",
+  );
+  expect((await state(page)).pending).toBe(false);
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await expect(page.getByLabel("Card number")).toBeVisible();
+  expect(server.checkouts).toHaveLength(3);
+  expect(server.checkouts[2]).not.toHaveProperty("replaces");
 });
 
 test("a declined card stays on the form, as before", async ({ page }) => {

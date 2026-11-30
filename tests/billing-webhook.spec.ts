@@ -980,7 +980,12 @@ test.describe("confirming a plan", () => {
 
   test("a session still open is not paid yet", async () => {
     const { result } = await confirm(
-      planSession({ status: "open", payment_status: "unpaid" }),
+      planSession({
+        status: "open",
+        payment_status: "unpaid",
+        // Stripe makes the subscription when the session completes.
+        subscription: null,
+      }),
       "u1",
     );
     expect(result.ok ? null : [result.error.code, result.error.status]).toEqual(
@@ -995,7 +1000,10 @@ test.describe("confirming a plan", () => {
       ["complete", "unpaid"],
     ] as const) {
       const over = { status, payment_status: paymentStatus };
-      for (const session of [hoursSession(over), planSession(over)]) {
+      const plan = planSession(
+        status === "complete" ? over : { ...over, subscription: null },
+      );
+      for (const session of [hoursSession(over), plan]) {
         const { result } = await confirm(session, "u1");
         const body = await withEnv({ NODE_ENV: "production" }, () =>
           billingResponse(result).json(),
@@ -1007,11 +1015,22 @@ test.describe("confirming a plan", () => {
       }
     }
     // Another account's session says nothing about itself.
-    const { result } = await confirm(
+    for (const session of [
       hoursSession({ status: "open", payment_status: "unpaid" }),
-      "u2",
-    );
-    expect(result.ok ? null : result.error.clientDetail).toBeUndefined();
+      planSession({
+        status: "open",
+        payment_status: "unpaid",
+        subscription: null,
+      }),
+    ]) {
+      const { result } = await confirm(session, "u2");
+      expect(
+        result.ok ? null : [result.error.code, result.error.clientDetail],
+      ).toEqual(["not_found", undefined]);
+    }
+    // Complete with no subscription is not ours to read, and says so.
+    const { result } = await confirm(planSession({ subscription: null }), "u1");
+    expect(result.ok ? null : result.error.detail).toBe("bad_metadata");
   });
 
   test("signed out, a malformed id, an unknown session, a session that is not ours", async () => {
