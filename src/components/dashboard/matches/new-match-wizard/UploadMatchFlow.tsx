@@ -18,6 +18,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AdminFileSubmissionStatus } from "./AdminFileSubmissionStatus";
 import { useAdminWizardMode } from "./admin-mode";
+import { adminResumeUploadHref } from "@/lib/admin/uploads/recovery";
 import {
   memo,
   useCallback,
@@ -271,32 +272,10 @@ export function UploadMatchFlow({
     return () => window.removeEventListener("match-upload-failed", onFailure);
   }, []);
 
-  // A team's console upload keeps its own status card. One into a player's
-  // personal workspace finishes on the dashboard's own success screen — the
-  // match is the player's, exactly as if they had uploaded it — with the
-  // console's match page and uploads list as its two ways on.
-  if (created && admin && !admin.context.owner) {
-    const upload = uploads.get(created.matchId);
-    return (
-      <div className="mx-auto max-w-[640px] py-10">
-        <h1 className="text-display">Video submission</h1>
-        <p role="status" className="mt-6">
-          {upload?.error ??
-            (upload?.phase === "submitted"
-              ? "Video submitted. Analysis is pending."
-              : upload?.phase === "failed" || upload?.phase === "submit_failed"
-                ? "Administrator review is required before another attempt."
-                : "The reserved video is uploading. Keep this page open.")}
-        </p>
-        <a
-          href={admin.successHref}
-          className="mt-6 inline-block text-[var(--blue)]"
-        >
-          Return to uploads
-        </a>
-      </div>
-    );
-  }
+  // A console upload finishes on the same screen as a player's own: live
+  // progress, errors and Cancel while the tab works. A team's used to end on a
+  // card with neither, whose one link was a full page load — following it
+  // killed the transfer it had just said to keep open.
   if (created) {
     return (
       <UploadMatchSuccess
@@ -309,8 +288,11 @@ export function UploadMatchFlow({
         {...(admin
           ? {
               matchHref: `/admin/matches/${created.matchId}`,
-              doneLink: { href: admin.successHref, label: "Back to uploads" },
+              doneLink: { href: admin.successHref, label: "Back to matches" },
               canResubmit: false,
+              reuploadHref: adminResumeUploadHref(created.matchId),
+              // A fresh load: the operation ids this page holds are spent.
+              uploadAnotherHref: admin.exitHref,
             }
           : {})}
         onResubmitted={() =>

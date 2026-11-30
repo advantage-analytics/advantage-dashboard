@@ -140,7 +140,11 @@ import {
   saveMatchDraft,
 } from "@/lib/wizard/actions";
 import { draftTargetMatchId } from "@/lib/wizard/draft-target";
-import { playedSets, scoreSetsFrom } from "@/lib/ui/score-format";
+import {
+  playedSets,
+  scoreSetsFrom,
+  type RawMatchScore,
+} from "@/lib/ui/score-format";
 import type { CreatedMatch } from "./upload-progress";
 import {
   determineWinner,
@@ -4290,6 +4294,10 @@ export function useUploadMatchWizard({
                       ...opponentTeam,
                       bestOf: Number(formData.bestOf),
                       score: adminVideoScore(formData),
+                      ...(formData.eventName.trim()
+                        ? { tournamentName: formData.eventName.trim() }
+                        : {}),
+                      ...(formData.round ? { round: formData.round } : {}),
                     }),
                 startSeconds: formData.videoStartSeconds,
                 endSeconds: formData.videoEndSeconds,
@@ -4381,7 +4389,9 @@ export function useUploadMatchWizard({
             matchId: result.matchId,
             playerName: formData.playerName,
             opponentName: formData.opponentName,
-            sets: [],
+            sets: playedSets(
+              scoreSetsFrom(adminVideoScore(formData) as RawMatchScore),
+            ),
             won: null,
             follows: "video",
           });

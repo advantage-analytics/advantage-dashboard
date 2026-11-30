@@ -35,7 +35,13 @@
  * §3.3), and previewed on `/design`.
  */
 
-import { useEffect, useId, useState, useTransition } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -93,6 +99,7 @@ export function AnalysisSteps({
   showSampleLink = false,
   onCancel,
   onResend,
+  uploadActions,
 }: {
   analysis: MatchAnalysis;
   /** Subscribed to so this page and the matches list cannot disagree. */
@@ -126,6 +133,12 @@ export function AnalysisSteps({
   onCancel?: () => void;
   /** Replaces the cancelled step's "Send for analysis again" (the resubmit). */
   onResend?: () => void;
+  /**
+   * The admin console's own way back for an upload it started, drawn under
+   * the video step while the upload is unfinished and in place of a failed
+   * one's `RecoveryAction`, whose link opens a wizard that is refused there.
+   */
+  uploadActions?: ReactNode;
 }): React.JSX.Element {
   const snapshot = snapshotAt !== undefined;
   // null until first asked: the dialog (and its router) mounts on the first
@@ -202,6 +215,7 @@ export function AnalysisSteps({
                   matchId={matchId}
                   onCancel={onCancel ?? (() => setCancelOpen(true))}
                   onResend={onResend}
+                  uploadActions={uploadActions}
                 />
               )}
             </VerticalStep>
@@ -240,6 +254,7 @@ function StepBody({
   matchId,
   onCancel,
   onResend,
+  uploadActions,
 }: {
   body: AnalysisStepBody;
   canAct: boolean;
@@ -247,6 +262,7 @@ function StepBody({
   matchId: string;
   onCancel?: () => void;
   onResend?: () => void;
+  uploadActions?: ReactNode;
 }): React.JSX.Element {
   switch (body.kind) {
     case "upload":
@@ -265,6 +281,7 @@ function StepBody({
             </p>
           )}
           <UploadKeepOpenNote />
+          {uploadActions}
         </>
       );
 
@@ -281,6 +298,7 @@ function StepBody({
           <p className={cn(NOTE, "mt-1")}>
             {canAct ? STEPPER_COPY.paused.note : STEPPER_COPY.paused.noteViewer}
           </p>
+          {uploadActions}
           {/* Only the person who started it: restarting ends their job. */}
           {canAct && jobId && (
             <div className="mt-1 flex">
@@ -350,15 +368,19 @@ function StepBody({
           <p className={NOTE}>{body.body}</p>
           {/* RecoveryAction owns retry-vs-link-vs-nothing. Its retry button
               brings its own top margin; the step body's rhythm replaces it. */}
-          <div className="[&>a]:mt-2 [&>div]:mt-2">
-            <RecoveryAction
-              recovery={body.recovery}
-              jobId={jobId}
-              matchId={matchId}
-              variant="card"
-              stalled={body.stalled}
-            />
-          </div>
+          {uploadActions && !body.stalled ? (
+            uploadActions
+          ) : (
+            <div className="[&>a]:mt-2 [&>div]:mt-2">
+              <RecoveryAction
+                recovery={body.recovery}
+                jobId={jobId}
+                matchId={matchId}
+                variant="card"
+                stalled={body.stalled}
+              />
+            </div>
+          )}
         </div>
       );
   }

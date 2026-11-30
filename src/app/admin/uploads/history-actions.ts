@@ -22,7 +22,8 @@ export async function reconcileAdminSubmissionAction(
     itemId: formData.get("itemId"),
     mode: formData.get("mode"),
   });
-  if (result.ok) revalidatePath("/admin/uploads");
+  // Today, the matches table and the match's own page all show the attempt.
+  if (result.ok) revalidatePath("/admin", "layout");
   return result;
 }
 

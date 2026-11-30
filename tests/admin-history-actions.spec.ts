@@ -53,7 +53,7 @@ function formData(fields: Record<string, string>) {
   return fd;
 }
 
-test("an ok result revalidates the uploads page exactly once and is returned unchanged", async () => {
+test("an ok result revalidates the admin area exactly once and is returned unchanged", async () => {
   const result: AdminReconcileResult = {
     ok: true,
     mode: "abandon",
@@ -66,7 +66,7 @@ test("an ok result revalidates the uploads page exactly once and is returned unc
     formData({ operationId: "op-1", itemId: "item-1", mode: "abandon" }),
   );
   expect(returned).toBe(result);
-  expect(revalidateCalls).toEqual(["/admin/uploads"]);
+  expect(revalidateCalls).toEqual(["/admin"]);
 });
 
 test("a refused result never revalidates and is returned unchanged", async () => {

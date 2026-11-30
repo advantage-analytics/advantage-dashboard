@@ -41,6 +41,7 @@ markers is hand-written — edit it as things move.
 | `/admin/teams` | [`src/app/admin/teams/(list)/page.tsx`](src/app/admin/teams/(list)/page.tsx) |
 | `/admin/teams/[programId]` | [`src/app/admin/teams/(team)/[programId]/page.tsx`](src/app/admin/teams/(team)/[programId]/page.tsx) |
 | `/admin/uploads` | [`src/app/admin/uploads/(redirect)/page.tsx`](src/app/admin/uploads/(redirect)/page.tsx) |
+| `/admin/uploads/[matchId]/resume` | [`src/app/admin/uploads/[matchId]/resume/page.tsx`](src/app/admin/uploads/[matchId]/resume/page.tsx) |
 | `/admin/uploads/new` | [`src/app/admin/uploads/new/page.tsx`](src/app/admin/uploads/new/page.tsx) |
 | `/claim/[programKey]/object` | [`src/app/claim/[programKey]/object/page.tsx`](src/app/claim/[programKey]/object/page.tsx) |
 | `/claim/[programKey]` | [`src/app/claim/[programKey]/page.tsx`](src/app/claim/[programKey]/page.tsx) |
