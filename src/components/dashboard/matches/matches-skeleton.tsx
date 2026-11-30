@@ -1,3 +1,7 @@
+import {
+  TABLE_CARD_PADDING,
+  TABLE_HEADER_PAD,
+} from "@/components/dashboard/shared/table-header";
 import { MatchesToolbarPending } from "@/components/dashboard/loading/list-toolbar-pending";
 import {
   PendingBar,
@@ -38,7 +42,7 @@ export function MatchesSkeleton({
   const isTeam = scope === "team";
   const cols = listGridCols(scope);
   const cardStyle = {
-    padding: "2px 24px 6px",
+    padding: TABLE_CARD_PADDING,
     "--date-col": shape.needsYear ? DATE_COL_WITH_YEAR : DATE_COL,
   } as React.CSSProperties;
   return (
@@ -53,13 +57,7 @@ export function MatchesSkeleton({
         style={cardStyle}
       >
         <div className={isTeam ? TEAM_LIST_MIN_WIDTH : LIST_MIN_WIDTH}>
-          <div
-            className={cn(
-              LIST_ROW_FRAME,
-              "border-b border-[var(--border-hairline)] pt-3.5 pb-2.5",
-            )}
-            style={cols}
-          >
+          <div className={cn(LIST_ROW_FRAME, TABLE_HEADER_PAD)} style={cols}>
             {listColumnLabels(scope).map((label, i) => (
               <span
                 key={label || `col-${i}`}
