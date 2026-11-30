@@ -410,6 +410,7 @@ function UploadWizardPage() {
       handleCreditsAdded,
       paymentPending,
       handlePaymentPending,
+      handlePaymentReleased,
       quotaFreeSeconds,
       quotaCreditSeconds,
       freeHoursReturnOn,
@@ -589,6 +590,7 @@ function UploadWizardPage() {
           onDone={handlePurchase}
           paymentPending={paymentPending}
           onPaymentPending={handlePaymentPending}
+          onPaymentReleased={handlePaymentReleased}
         />
       ) : (
         <AddHoursDialog

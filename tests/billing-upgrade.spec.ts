@@ -533,6 +533,7 @@ function setup(
     extra: {
       expectedPayTodayCents?: number;
       expectedTotalCents?: number;
+      expectedBeforeTaxCents?: number;
       target?: UpgradeRequest;
     } = {},
   ) =>
@@ -645,8 +646,9 @@ test.describe("what a preview adds to the quote", () => {
       now: NOW,
     });
     if (!shown.ok) throw new Error(shown.error.detail);
-    const { taxCents, totalCents, card, payTodayCents } = shown.value;
-    return { taxCents, totalCents, card, payTodayCents };
+    const { taxCents, totalCents, beforeTaxCents, card, payTodayCents } =
+      shown.value;
+    return { taxCents, totalCents, beforeTaxCents, card, payTodayCents };
   };
 
   test("what is already on the account moves the total, never the quote", async () => {
@@ -736,8 +738,19 @@ test.describe("what a preview adds to the quote", () => {
           api.preview.taxStatus = status;
         }),
         status,
-      ).toMatchObject({ taxCents: null, totalCents: null });
+      ).toMatchObject({
+        taxCents: null,
+        totalCents: null,
+        beforeTaxCents: 22500,
+      });
     }
+    // What is on the account still moves the charge before tax.
+    expect(
+      await read(taxed(), (api) => {
+        api.preview.taxStatus = "failed";
+        api.balance.push(balanceRow(2500));
+      }),
+    ).toMatchObject({ totalCents: null, beforeTaxCents: 25000 });
     // Asked for on the subscription and missing from the preview.
     expect(
       await read(taxed(), (api) => {
@@ -756,7 +769,11 @@ test.describe("what a preview adds to the quote", () => {
         await read(setup(), (api) => {
           api.preview.over = over;
         }),
-      ).toMatchObject({ taxCents: null, totalCents: null });
+      ).toMatchObject({
+        taxCents: null,
+        totalCents: null,
+        beforeTaxCents: null,
+      });
     }
     // Nor without the rows that tell an orphaned credit from a balance.
     expect(
@@ -867,10 +884,74 @@ test.describe("the total is checked before anything is written", () => {
       "more_than_quote",
     ]);
     untouched(owed, 1);
+  });
 
-    const unknown = setup();
-    unknown.api.fail["invoices.createPreview"] = () => connectionLost();
-    expect((await unknown.run({ expectedPayTodayCents: 22500 })).ok).toBe(true);
+  test("shown as plus tax and the preview cannot be read at all: not charged", async () => {
+    for (const call of [
+      "invoices.createPreview",
+      "customers.listBalanceTransactions",
+    ]) {
+      const world = setup();
+      world.api.fail[call] = () => connectionLost();
+      for (const over of [
+        { expectedPayTodayCents: 22500 },
+        { expectedPayTodayCents: 22500, expectedBeforeTaxCents: 22500 },
+      ]) {
+        expect(refusal(await world.run(over)), call).toEqual([
+          "checkout_unavailable",
+          "total_unverified",
+        ]);
+      }
+      untouched(world, 0);
+    }
+  });
+
+  test("only the tax unknown: the charge before it is held to what was shown", async () => {
+    const world = (rows: ReturnType<typeof balanceRow>[] = []) => {
+      const made = setup({ sub: { automaticTax: true } });
+      made.api.preview.taxStatus = "failed";
+      made.api.balance.push(...rows);
+      return made;
+    };
+    const plusTax = {
+      expectedPayTodayCents: 22500,
+      expectedBeforeTaxCents: 22500,
+    };
+    expect((await world().run(plusTax)).ok).toBe(true);
+    // The dialog could read nothing: the quote is what it showed.
+    expect((await world().run({ expectedPayTodayCents: 22500 })).ok).toBe(true);
+
+    const owed = world([balanceRow(2500)]);
+    expect(refusal(await owed.run({ expectedPayTodayCents: 22500 }))).toEqual([
+      "quote_changed",
+      "more_than_quote",
+    ]);
+    expect(refusal(await owed.run(plusTax))).toEqual([
+      "quote_changed",
+      "stale_before_tax",
+    ]);
+    untouched(owed, 1);
+    // Shown with the balance in it, it is what is charged: no loop.
+    expect(
+      (await owed.run({ ...plusTax, expectedBeforeTaxCents: 25000 })).ok,
+    ).toBe(true);
+
+    // An orphaned credit is not theirs to spend, and an exact total that was
+    // shown cannot be checked without the tax.
+    const orphan = world([
+      balanceRow(-7500, {
+        kind: UPGRADE_CREDIT_KIND,
+        attempt: "upg_old",
+        subscription: "sub_1",
+      }),
+    ]);
+    expect((await orphan.run(plusTax)).ok).toBe(true);
+    const exact = world();
+    expect(refusal(await exact.run(shown))).toEqual([
+      "checkout_unavailable",
+      "total_unverified",
+    ]);
+    untouched(exact, 0);
   });
 
   test("an orphaned credit on the balance: the quote's total, and the sweep", async () => {

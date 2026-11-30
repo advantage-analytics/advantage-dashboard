@@ -15,7 +15,6 @@ import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
 import { StatePill } from "@/components/ui/state-pill";
 import {
-  afterConfirmRefusal,
   afterUpgradeRefusal,
   buildCheckoutView,
   initialSelection,
@@ -38,12 +37,18 @@ import {
   type CheckoutTotals,
   type PaidAction,
 } from "@/lib/billing/payment-summary";
-import { personalPlan, type PlanPeriod } from "@/lib/billing/plans";
+import { pollConfirm, type ConfirmOutcome } from "@/lib/billing/confirm-poll";
+import { personalPlan } from "@/lib/billing/plans";
 import { announceHoursBought } from "@/lib/billing/hours-signal";
 import {
   PORTAL_TAB_BLOCKED,
   openBillingPortalTab,
 } from "@/lib/billing/portal-client";
+import {
+  forgetUnsettled,
+  readUnsettled,
+  rememberUnsettled,
+} from "@/lib/billing/unsettled-checkout";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
@@ -83,6 +88,21 @@ async function postJson(
   return { ok: response.ok, status: response.status, body: parsed };
 }
 
+/** What a checkout came to, as `/api/billing/confirm` has it. */
+function askConfirm(
+  sessionId: string,
+  unsure: boolean,
+  attempts: number,
+): Promise<ConfirmOutcome> {
+  return pollConfirm({
+    ask: () =>
+      postJson("/api/billing/confirm", { sessionId }).catch(() => null),
+    wait: () => new Promise((resolve) => setTimeout(resolve, 1500)),
+    attempts,
+    unsure,
+  });
+}
+
 const OFFLINE =
   "We couldn't reach the server. Check your connection and try again.";
 
@@ -116,6 +136,7 @@ export function PlanCheckoutDialog({
   sendsAfterPay = false,
   paymentPending = false,
   onPaymentPending,
+  onPaymentReleased,
   preview,
   refusal,
 }: {
@@ -135,6 +156,8 @@ export function PlanCheckoutDialog({
   paymentPending?: boolean;
   /** Paid, but `/api/billing/confirm` never confirmed it. */
   onPaymentPending?: () => void;
+  /** That payment turned out not to be made: it is not pending any more. */
+  onPaymentReleased?: () => void;
   /**
    * The upgrade's figures, when the caller already holds them (the design
    * preview's fixtures). Left out, the dialog asks
@@ -146,10 +169,40 @@ export function PlanCheckoutDialog({
 }) {
   const needed = mode.kind === "paywall" ? mode.neededSeconds : "none";
   const picked = mode.kind === "choose" ? `${mode.plan}:${mode.period}` : "";
-  // Here, not in the body: the body is remounted when the payment is pending.
-  const [unsure, setUnsure] = useState(false);
+  // Here, not in the body: the body is remounted when the payment becomes
+  // pending or stops being so, and when the dialog is closed and reopened.
+  const [held, setHeld] = useState<HeldCheckout | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (held?.state === "pending" && !paymentPending) {
+    // The parent's figures moved: nothing is drawn as pending any more.
+    setHeld(null);
+  }
+  const wasPending = useRef(paymentPending);
+  useEffect(() => {
+    const fell = wasPending.current && !paymentPending && !held;
+    wasPending.current = paymentPending;
+    const sessionId = fell ? readUnsettled() : null;
+    if (!sessionId) return;
+    // Figures move for other reasons too (a refund of reserved hours), so
+    // only the server's word on the checkout itself forgets it.
+    void askConfirm(sessionId, true, 1).then(({ kind }) => {
+      const settled =
+        kind === "done" || kind === "refused" || kind === "expired";
+      if (settled && readUnsettled() === sessionId) forgetUnsettled();
+    });
+  }, [paymentPending, held]);
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          // Closed on purpose: the next opening starts at the rows.
+          setNotice(null);
+          setHeld((now) => now && { ...now, resume: null });
+        }
+        onOpenChange(next);
+      }}
+    >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(13,13,13,0.4)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         {open && (
@@ -164,13 +217,15 @@ export function PlanCheckoutDialog({
             onShortenTrim={onShortenTrim}
             sendsAfterPay={sendsAfterPay}
             startPending={paymentPending}
-            startUnsure={unsure}
-            onPaymentPending={(next) => {
-              setUnsure(next);
-              onPaymentPending?.();
+            held={held}
+            onHeld={setHeld}
+            onPaymentPending={onPaymentPending}
+            onPaymentReleased={(message) => {
+              setNotice(message);
+              onPaymentReleased?.();
             }}
             previewOverride={preview}
-            initialProblem={refusal}
+            initialProblem={notice ?? refusal}
           />
         )}
       </DialogPrimitive.Portal>
@@ -210,6 +265,23 @@ export function CheckoutProblemLine({
   );
 }
 
+/**
+ * A checkout whose answer was lost, kept until it is settled.
+ *
+ *   pending    it may have been paid: no Pay anywhere, only Check again;
+ *   released   Stripe has it open and unpaid: its own form takes another try,
+ *              and a new checkout closes it first (`replaces`).
+ */
+interface HeldCheckout {
+  action: PaidAction;
+  secret: Promise<string>;
+  sessionId: string;
+  unsure: boolean;
+  state: "pending" | "released";
+  /** Open on its form, under this sentence. */
+  resume: string | null;
+}
+
 type Phase =
   | { kind: "choose" }
   /** `secret`: the session, asked for by the press that opened this step. */
@@ -220,7 +292,13 @@ type Phase =
     }
   /** The upgrade is charging the card on file. */
   | { kind: "working" }
-  | { kind: "recording"; action: PaidAction }
+  /** `keepForm`: it may come back unpaid, so the card fields stay. */
+  | {
+      kind: "recording";
+      action: PaidAction;
+      secret: Promise<string>;
+      keepForm: boolean;
+    }
   /** Paid, but it has not shown up yet. Never offers Pay again. */
   | { kind: "pending"; unsure: boolean };
 
@@ -232,8 +310,10 @@ function PlanCheckoutContent({
   onShortenTrim,
   sendsAfterPay,
   startPending,
-  startUnsure,
+  held,
+  onHeld,
   onPaymentPending,
+  onPaymentReleased,
   previewOverride,
   initialProblem,
 }: {
@@ -244,9 +324,11 @@ function PlanCheckoutContent({
   onShortenTrim?: () => void;
   sendsAfterPay: boolean;
   startPending: boolean;
-  /** That payment's answer from Stripe was lost: it may not be made. */
-  startUnsure: boolean;
-  onPaymentPending: (unsure: boolean) => void;
+  held: HeldCheckout | null;
+  onHeld: (held: HeldCheckout | null) => void;
+  onPaymentPending?: () => void;
+  /** With a sentence when the dialog goes back to the rows. */
+  onPaymentReleased: (message: string | null) => void;
   previewOverride?: PreviewState;
   initialProblem?: string;
 }) {
@@ -256,8 +338,10 @@ function PlanCheckoutContent({
   );
   const [phase, setPhase] = useState<Phase>(
     startPending
-      ? { kind: "pending", unsure: startUnsure }
-      : { kind: "choose" },
+      ? { kind: "pending", unsure: held?.unsure ?? false }
+      : held?.resume
+        ? { kind: "checkout", action: held.action, secret: held.secret }
+        : { kind: "choose" },
   );
   const [problem, setProblem] = useState<string | null>(initialProblem ?? null);
   /** The portal's address when no tab could be opened for it. */
@@ -272,7 +356,23 @@ function PlanCheckoutContent({
   /** The server's word on the first-month discount, once checkout opens. */
   const [discounted, setDiscounted] = useState<boolean | null>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
-  const sessionIdRef = useRef<string | null>(null);
+  const sessionIdRef = useRef<string | null>(
+    held?.resume ? held.sessionId : null,
+  );
+  /** The form failed while a payment was being recorded: see `formKey`. */
+  const formFailedRef = useRef(false);
+  const recordingRef = useRef(false);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  /** A new form on the same session, when the kept one is no use. */
+  const [formKey, setFormKey] = useState(0);
+  const [formProblem, setFormProblem] = useState(held?.resume ?? null);
+  const [checking, setChecking] = useState(false);
   /** The latest checkout asked for: an earlier one's answer is dropped. */
   const requestRef = useRef(0);
   /** Stripe's figures for the open checkout. */
@@ -335,21 +435,36 @@ function PlanCheckoutContent({
    */
   const openSession = async (action: PaidAction): Promise<string> => {
     const request = ++requestRef.current;
-    const answer = await postJson(
-      "/api/billing/checkout",
-      action.kind === "plan"
+    // One whose payment was never settled is closed before another opens.
+    const replaces = readUnsettled();
+    const answer = await postJson("/api/billing/checkout", {
+      ...(action.kind === "plan"
         ? { kind: "plan", plan: action.plan, period: action.period }
-        : { kind: "hours", hours: action.hours },
-    ).catch(() => null);
+        : { kind: "hours", hours: action.hours }),
+      ...(replaces ? { replaces } : {}),
+    }).catch(() => null);
     const body = answer?.body as {
       clientSecret?: string;
       sessionId?: string;
       firstMonthDiscount?: boolean;
       error?: string;
+      code?: string;
     } | null;
     const clientSecret = answer?.ok ? body?.clientSecret : undefined;
     const sessionId = body?.sessionId;
     if (request !== requestRef.current) throw new Error("superseded");
+    if (replaces && body?.code === "payment_found") {
+      // It was paid after all: record that one, and sell nothing.
+      const paid = held?.sessionId === replaces ? held.action : action;
+      void settle({
+        action: paid,
+        secret: Promise.resolve(""),
+        sessionId: replaces,
+        unsure: false,
+        found: body.error ?? "Your last payment went through.",
+      });
+      throw new Error("paid");
+    }
     if (!clientSecret || !sessionId) {
       const message = answer
         ? (body?.error ?? "Checkout couldn't open. Try again in a moment.")
@@ -358,6 +473,8 @@ function PlanCheckoutContent({
       setPhase({ kind: "choose" });
       throw new Error(message);
     }
+    onHeld(null);
+    forgetUnsettled();
     sessionIdRef.current = sessionId;
     setDiscounted(body?.firstMonthDiscount === true);
     return clientSecret;
@@ -370,77 +487,126 @@ function PlanCheckoutContent({
     setProblem(message);
     setPhase({ kind: "choose" });
   }, []);
-  const onFormFailed = useCallback(
-    () => leaveCheckout("Checkout couldn't open. Try again in a moment."),
-    [leaveCheckout],
-  );
+  const onPaying = useCallback((now: boolean) => {
+    setPaying(now);
+    // Before Stripe is asked: a reload meanwhile must not lose the session.
+    if (now && sessionIdRef.current) rememberUnsettled(sessionIdRef.current);
+  }, []);
+  const onFormFailed = useCallback(() => {
+    if (recordingRef.current) {
+      formFailedRef.current = true;
+      return;
+    }
+    leaveCheckout("Checkout couldn't open. Try again in a moment.");
+  }, [leaveCheckout]);
 
-  const checkoutAction = phase.kind === "checkout" ? phase.action : null;
+  /** Nothing is left to settle. */
+  const release = () => {
+    onHeld(null);
+    forgetUnsettled();
+  };
 
-  const onComplete = useCallback(
-    async (unsure: boolean) => {
-      if (!checkoutAction) return;
-      setPhase({ kind: "recording", action: checkoutAction });
-      const sessionId = sessionIdRef.current;
-      // Up to a few tries: the payment can settle a moment after Checkout says
-      // it is complete, and the webhook may also land first (a no-op here).
-      for (let attempt = 0; attempt < 6 && sessionId; attempt++) {
-        const answer = await postJson("/api/billing/confirm", {
-          sessionId,
-        }).catch(() => null);
-        if (answer?.ok && answer.body) {
-          const body = answer.body as {
-            kind?: string;
-            hours?: number;
-            seconds?: number;
-            expiresAt?: string;
-            plan?: string | null;
-            period?: string | null;
-          };
-          if (body.kind === "hours") {
-            announceHoursBought();
-            onDone({
-              kind: "hours",
-              hours: body.hours ?? 0,
-              seconds: body.seconds ?? 0,
-              expiresAt: body.expiresAt ?? "",
-            });
-            return;
-          }
-          if (
-            body.kind === "plan" &&
-            (body.plan === "player" || body.plan === "player-pro")
-          ) {
-            onDone({
-              kind: "plan",
-              plan: body.plan,
-              period: body.period === "yearly" ? "yearly" : "monthly",
-            });
-            return;
-          }
-          break;
-        }
-        const refusal = answer?.body as Refusal;
-        const next = afterConfirmRefusal(
-          answer && { status: answer.status, code: refusal?.code },
-        );
-        if (next === "refused") {
-          setProblem(refusal?.error ?? "You already have a plan.");
-          setPhase({ kind: "choose" });
-          return;
-        }
-        if (next === "pending") break;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
-      setPhase({ kind: "pending", unsure });
-      onPaymentPending(unsure);
+  const finish = (outcome: Extract<ConfirmOutcome, { kind: "done" }>) => {
+    release();
+    if (outcome.result.kind === "hours") announceHoursBought();
+    onDone(outcome.result);
+  };
+
+  /**
+   * Find out what a checkout came to. Answers with a sentence when it was not
+   * paid and its own form may take another try.
+   */
+  const settle = async (
+    asked: Pick<HeldCheckout, "action" | "secret" | "sessionId" | "unsure"> & {
+      /** The server says it completed (`payment_found`): its sentence. */
+      found?: string;
     },
-    [checkoutAction, onDone, onPaymentPending],
-  );
+  ): Promise<string | null> => {
+    const { found, ...checkout } = asked;
+    const { action, secret, sessionId, unsure } = checkout;
+    setPhase({ kind: "recording", action, secret, keepForm: unsure });
+    recordingRef.current = true;
+    rememberUnsettled(sessionId);
+    const outcome = await askConfirm(sessionId, unsure, 6);
+    recordingRef.current = false;
+    switch (outcome.kind) {
+      case "done":
+        finish(outcome);
+        return null;
+      case "refused":
+      case "expired":
+        release();
+        setProblem(outcome.message);
+        setPhase({ kind: "choose" });
+        return null;
+      case "unpaid":
+        onHeld({ ...checkout, state: "released", resume: null });
+        if (formFailedRef.current) {
+          formFailedRef.current = false;
+          setFormProblem(outcome.message);
+          setFormKey((n) => n + 1);
+        }
+        setPhase({ kind: "checkout", action, secret });
+        return outcome.message;
+      case "pending":
+        if (found !== undefined) {
+          // Complete, and nothing to record (a plan since cancelled, say). It
+          // cannot charge again, so it stands in the way of nothing.
+          release();
+          setProblem(found);
+          setPhase({ kind: "choose" });
+          return null;
+        }
+        onHeld({ ...checkout, state: "pending", resume: null });
+        setPhase({ kind: "pending", unsure });
+        onPaymentPending?.();
+        return null;
+    }
+  };
+
+  const onComplete = async (unsure: boolean): Promise<string | null> => {
+    const sessionId = sessionIdRef.current;
+    if (phase.kind !== "checkout" || !sessionId) return null;
+    const { action, secret } = phase;
+    return settle({ action, secret, sessionId, unsure });
+  };
+
+  /** Pending: ask once more. Nothing is paid here. */
+  const checkAgain = async () => {
+    if (!held || checking) return;
+    setChecking(true);
+    const outcome = await askConfirm(held.sessionId, held.unsure, 1);
+    setChecking(false);
+    switch (outcome.kind) {
+      case "done":
+        finish(outcome);
+        return;
+      case "refused":
+      case "expired":
+        release();
+        onPaymentReleased(outcome.message);
+        return;
+      case "unpaid":
+        onHeld({
+          ...held,
+          state: "released",
+          // Closed while it was asked: the next opening starts at the rows.
+          resume: mountedRef.current ? outcome.message : null,
+        });
+        onPaymentReleased(null);
+        return;
+      case "pending":
+        return;
+    }
+  };
 
   const runUpgrade = useCallback(
     async (
-      amounts: { payTodayCents: number; totalCents?: number },
+      amounts: {
+        payTodayCents: number;
+        totalCents?: number;
+        beforeTaxCents?: number;
+      },
       toYearly: boolean,
     ) => {
       setProblem(null);
@@ -508,8 +674,11 @@ function PlanCheckoutContent({
     if (!action) return;
     setProblem(null);
     if (action.kind === "upgrade") {
-      const { payTodayCents, totalCents, period } = action;
-      void runUpgrade({ payTodayCents, totalCents }, period === "yearly");
+      const { payTodayCents, totalCents, beforeTaxCents, period } = action;
+      void runUpgrade(
+        { payTodayCents, totalCents, beforeTaxCents },
+        period === "yearly",
+      );
       return;
     }
     if (action.kind === "schedule") {
@@ -519,6 +688,8 @@ function PlanCheckoutContent({
     }
     setDiscounted(null);
     setTotals(null);
+    setFormProblem(null);
+    formFailedRef.current = false;
     const secret = openSession(action);
     // Handled where it is asked for; the form only ever sees it resolve.
     secret.catch(() => {});
@@ -598,17 +769,27 @@ function PlanCheckoutContent({
             }
           />
           <div className="flex min-h-0 min-w-0 flex-col min-[60rem]:pt-11">
-            {phase.kind === "checkout" ? (
-              <CheckoutPaymentForm
-                clientSecret={phase.secret}
-                pay={summary.pay}
-                terms={summary.terms}
-                onTotals={setTotals}
-                onPaying={setPaying}
-                onPaid={onComplete}
-                onFailed={onFormFailed}
-              />
-            ) : (
+            {(phase.kind === "checkout" ||
+              (phase.kind === "recording" && phase.keepForm)) && (
+              // Kept, out of sight, while a lost answer is looked up: it may
+              // come back unpaid, with the card still in its fields.
+              <div
+                className={phase.kind === "checkout" ? "contents" : "hidden"}
+              >
+                <CheckoutPaymentForm
+                  key={formKey}
+                  clientSecret={phase.secret}
+                  pay={summary.pay}
+                  terms={summary.terms}
+                  onTotals={setTotals}
+                  onPaying={onPaying}
+                  onPaid={onComplete}
+                  onFailed={onFormFailed}
+                  initialProblem={formProblem}
+                />
+              </div>
+            )}
+            {phase.kind === "recording" && (
               <p
                 role="status"
                 className="px-6 py-10 text-[13px] text-[var(--ink-600)] sm:px-8 min-[75rem]:px-12"
@@ -799,7 +980,17 @@ function PlanCheckoutContent({
                   >
                     {pendingSentence(phase.kind === "pending" && phase.unsure)}
                   </p>
-                  <div className="flex justify-end">
+                  <div className="flex items-center justify-end">
+                    {held && (
+                      <button
+                        type="button"
+                        disabled={checking}
+                        onClick={() => void checkAgain()}
+                        className="mr-auto cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)] disabled:cursor-default disabled:opacity-60"
+                      >
+                        {checking ? "Checking…" : "Check again"}
+                      </button>
+                    )}
                     <DialogPrimitive.Close
                       className={advButton("outline", "md")}
                     >
