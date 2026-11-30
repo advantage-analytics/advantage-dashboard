@@ -15,8 +15,8 @@ Free tier, are decided later and are not built yet.
 
 ## Stage 1: now until January 1 (build this first)
 
-- Every personal workspace gets **2 free hours of film a month**. SplitStep
-  covers that cost. It ends January 1 and nothing carries over.
+- Every personal workspace gets **2 free hours of film a month**. It ends
+  January 1 and nothing carries over.
 - Once a player has used their 2 hours, they can buy **credit packs**: 1h for
   $14 or 5h for $60. Credits last 12 months, so unused hours carry into
   January.
@@ -78,8 +78,8 @@ Picked screens (frame ids in the mockups):
 > **Superseded (2026-11-25).** Stage 2 is now
 > [`2027-pricing.md`](2027-pricing.md), which follows the landing site's plans
 > (now Player / Player Pro, college season plans, $35 extra hours). Everything below
-> in this stage, including "Stage 2 build", its open questions and the unit
-> economics, is kept only as history.
+> in this stage, including "Stage 2 build" and its open questions, is kept only
+> as history.
 
 Draft only. Decide these by **December 1**, when players get the "free hours
 end Dec 31" notice and email, so the move on January 1 has somewhere to land.
@@ -95,19 +95,6 @@ end Dec 31" notice and email, so the move on January 1 has somewhere to land.
   and reports stay.
 - Yearly is 10 months' price for 12. A plan change starts at the next billing
   date.
-
-## Unit economics (draft stage 2 prices)
-
-At $7/h from SplitStep plus about $0.10/h for Azure and Gemini:
-
-- **Player:** $29 against up to $21.30 of video, about 27% margin before
-  Stripe's fee.
-- **Player Pro:** $49 against up to $35.50, about 28%.
-- **Credits:** $14/h is about 49%, and the 5h pack at $12/h is about 41%.
-
-At $5/h, margins rise to about 47% on Player, 48% on Player Pro and 64% on the
-1h pack. Most players don't use every hour, so real margins are higher. The
-full analysis is in the pricing doc in the Claude project.
 
 ## What the code does today (checked on `splitstep-integration`)
 
