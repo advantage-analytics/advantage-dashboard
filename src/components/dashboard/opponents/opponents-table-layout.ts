@@ -49,13 +49,16 @@ export const OPPONENTS_GRID_COLS = {
  * Opponent · Program · Faced by · Plays · Record · Last played · (chevron)
  *
  * Six labelled tracks, one line per row (the Opponents table "2a‴"), then the
- * record chevron's own 13px: every row opens the opponent's profile. As on the
- * personal table the one fluid track is the first, Opponent. Program is a
- * fixed 193px so a full school name truncates (its whole name on hover)
- * instead of pushing Faced by off its x; Plays is spelled out, "Right ·
- * Two-handed" (114px), as the profile and the personal table word it; Record
- * is the figure beside its five ticks (100px); Last played is the date alone
- * (84px, "Sep 28, 2025").
+ * record chevron's own 13px: every row opens the opponent's profile.
+ *
+ * All six grow together from their floors (2026-11-30). One fluid Opponent
+ * track took every spare pixel — 500px of it at 1440 with the sidebar
+ * collapsed — which put a blank between a name and its facts and still cut
+ * school names off. Program gets the largest share: its values are the longest
+ * and the ones that truncate. The floors are what each column needs: a full
+ * school name in Program, spelled-out "Right · Two-handed" in Plays (as the
+ * profile and the personal table word it), the figure beside its five ticks in
+ * Record, and the date alone in Last played.
  *
  * Sized to fit a 1280 laptop with the 232px sidebar pinned: the page column
  * is 1048px, less its 2 × 56px padding, the card's 2 × 24px inset and its two
@@ -65,7 +68,7 @@ export const OPPONENTS_GRID_COLS = {
  * holds the sum.
  */
 export const TEAM_OPPONENTS_GRID_TEMPLATE =
-  "minmax(170px,1fr) 193px 114px 114px 100px 84px 13px";
+  "minmax(170px,1.15fr) minmax(193px,1.3fr) minmax(114px,0.8fr) minmax(114px,0.75fr) minmax(100px,0.65fr) minmax(84px,0.5fr) 13px";
 
 export const TEAM_OPPONENTS_GRID_COLS = {
   gridTemplateColumns: TEAM_OPPONENTS_GRID_TEMPLATE,
