@@ -16,10 +16,7 @@
 name: CI
 
 on:
-  # Not the release PR: its head is splitstep-integration, whose push already
-  # runs this on the same commit.
   pull_request:
-    branches-ignore: [main]
   push:
     branches: [main, splitstep-integration]
 

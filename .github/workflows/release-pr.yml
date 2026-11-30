@@ -4,8 +4,9 @@
 #
 # Needs Settings › Actions › General › "Allow GitHub Actions to create and
 # approve pull requests". No personal token: a PR opened with GITHUB_TOKEN
-# starts no workflows, so the checks it needs come from the push to
-# splitstep-integration (`verify` in ci.yml, `base-guard` in base-guard.yml).
+# runs no workflows until somebody approves them, so the checks it needs come
+# from the push to splitstep-integration (`verify` in ci.yml, `base-guard` in
+# base-guard.yml).
 #
 # Never check out anything but the default branch here: this job can write.
 name: Release PR

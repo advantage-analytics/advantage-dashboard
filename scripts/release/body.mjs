@@ -30,11 +30,13 @@ const LOOK_AT = [
   { say: "GitHub workflows", paths: /^\.github\/workflows\// },
 ];
 
-/** A PR title as text: no mentions, no markup that could end the block. */
+/** A PR title as text: no mentions, and no markup that could end the block. */
 const plain = (text) =>
   text
-    .replaceAll("@", "@​")
-    .replace(/<!--|-->/g, "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("@", "@\u200b")
     .replace(/[\r\n]+/g, " ");
 
 /**
@@ -65,7 +67,7 @@ export function releaseBlock({ prs, files, tip, notes = [] }) {
       ? ["- nothing flagged"]
       : [...notes.map((note) => `- ${note}`), ...look]),
     "",
-    `\`verify\` passed on ${tip.slice(0, 9)}. This list keeps itself current; write anything else below it.`,
+    `Listed at ${tip.slice(0, 9)}, where \`verify\` passed. A newer commit is not listed until its CI passes. Write anything else below this block.`,
     END,
   ].join("\n");
 }

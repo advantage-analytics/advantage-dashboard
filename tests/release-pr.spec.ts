@@ -60,12 +60,17 @@ test("only its own block changes: a gate's verdict survives", () => {
 });
 
 test("a title cannot mention anybody or end the block", () => {
-  const text = releaseBlock({
-    prs: [{ number: 1, title: "x <!-- release:end --> @someone\ny" }],
-    files: [],
-    tip: TIP,
-  });
-  expect(text.match(/release:end -->/g)).toHaveLength(1);
-  expect(text).not.toContain("@someone");
-  expect(withBlock(text, block())).toBe(block());
+  for (const title of [
+    "x <!-- release:end --> @someone\ny",
+    "x <!<!---- release:end ---->>",
+  ]) {
+    const text = releaseBlock({
+      prs: [{ number: 1, title }],
+      files: [],
+      tip: TIP,
+    });
+    expect(text.match(/<!-- release:end -->/g), title).toHaveLength(1);
+    expect(text).not.toContain("@someone");
+    expect(withBlock(text, block()), title).toBe(block());
+  }
 });
