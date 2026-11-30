@@ -46,17 +46,19 @@ jobs:
       - run: npm ci
 
       # Ordered cheapest-first so the common failure reports in seconds.
-      # `if: always()` on the rest means one red step still surfaces every
-      # other problem in the same run, instead of one fix at a time.
+      # `!cancelled()` on the rest means one red step still surfaces every
+      # other problem in the same run, instead of one fix at a time. Never
+      # `always()`: such a step ignores a cancel and the job timeout, so GitHub
+      # waits five minutes, kills the runner and keeps none of the job's log.
       - name: Format
         run: npm run format:check
 
       - name: Lint
-        if: always()
+        if: ${{ !cancelled() }}
         run: npm run lint
 
       - name: Typecheck
-        if: always()
+        if: ${{ !cancelled() }}
         run: npm run typecheck
 
       # Most specs are unit tests over library code, but 12 of them really do
@@ -74,12 +76,12 @@ jobs:
       # ~30 s and pushed the job past its timeout. A cache hit still installs
       # the OS libraries (`install-deps`), which the cache cannot carry.
       - name: Read Playwright version
-        if: always()
+        if: ${{ !cancelled() }}
         id: playwright-version
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
-        if: always()
+        if: ${{ !cancelled() }}
         id: playwright-cache
         uses: actions/cache@v4
         with:
@@ -87,25 +89,24 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium
 
       - name: Install Playwright Chromium
-        if: always() && steps.playwright-cache.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.playwright-cache.outputs.cache-hit != 'true' }}
         run: npx playwright install --with-deps chromium
 
       - name: Install Playwright system dependencies
-        if: always() && steps.playwright-cache.outputs.cache-hit == 'true'
+        if: ${{ !cancelled() && steps.playwright-cache.outputs.cache-hit == 'true' }}
         run: npx playwright install-deps chromium
 
       # `node:test` files Playwright does not run; PGlite in memory, no secrets.
       - name: Database contract tests
-        if: always()
+        if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: npm run test:database
 
-      # The heap cap is the backstop for playwright.config.ts's slices: four
-      # workers that outgrow the 16 GB runner freeze it, the step never reports
-      # and GitHub keeps no log (seven runs, 2026-11-23 to 28).
-      # With the cap the worker crashes instead and Playwright names its test.
+      # The heap cap is the backstop for playwright.config.ts's slices: a worker
+      # that outgrows it crashes and Playwright names its test, where four
+      # uncapped ones could together outgrow the 16 GB runner.
       - name: Test
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           NODE_OPTIONS: --max-old-space-size=2560
         run: npm test

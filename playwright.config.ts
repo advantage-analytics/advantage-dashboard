@@ -18,8 +18,7 @@ const NODE_TEST_FILES = "**/tests/database/**";
  * A worker keeps every spec it has loaded (modules, VM contexts) until it
  * exits, and Playwright only replaces a worker when the project changes. As one
  * project the suite grew each of CI's four workers to 1.4 GB live and 3.3 GB of
- * heap, and from 2026-11-23 the 16 GB runner sometimes froze: no test output,
- * no log, the job cancelled at its timeout. Slices make the workers restart.
+ * heap on a 16 GB runner. Slices make the workers restart.
  * The last slice takes whatever the others do not, so no spec can fall out.
  */
 const OFFLINE_SLICES = ["a", "b-k", "l", "m-r", "s"].map(
