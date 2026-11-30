@@ -336,7 +336,7 @@ export function alignedResumeTime(
  * ---------------------------------------------------------------------- */
 
 /**
- * The four answers of `GET /api/matches/[matchId]/video`, collapsed to what a
+ * The four answers of the renewal route, collapsed to what a
  * player does about each — and `removed` is emphatically not `unavailable`.
  */
 export type RefreshOutcome =
