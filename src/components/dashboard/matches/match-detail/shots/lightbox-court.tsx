@@ -175,18 +175,17 @@ const AD_LABEL_X = (VIEWER_COURT.centreX + VIEWER_COURT.singlesRight) / 2;
 // court. Like every court word they are in court units at one size
 // (`COURT_LABEL_SIZE`), so they are part of the court: the same size on it in
 // every view, smaller as it zooms out. A line's box runs about an ascent above
-// its baseline and a descent below it (`--font-mono`'s metrics, rounded up),
-// and `APPROACH_BASELINE_GAP` units hold the wing names off the far baseline. The wall card's `ApproachCourtArt` keeps
-// `court-art.tsx`'s own `APPROACH_*` type.
+// its baseline and a descent below it (`--font-mono`'s metrics, rounded up).
+// The wall card's `ApproachCourtArt` keeps `court-art.tsx`'s own `APPROACH_*`
+// type.
 const APRON_FONT_ASCENT = 1.05;
 const APRON_FONT_DESCENT = 0.3;
-const APPROACH_BASELINE_GAP = 2.4;
 
-/** The wing names' baseline: just past the far baseline. */
-const APPROACH_LANE_Y =
-  VIEWER_COURT.farBaselineY -
-  APPROACH_BASELINE_GAP -
-  APRON_FONT_DESCENT * COURT_LABEL_SIZE;
+/** The wing names' baseline: held off the far baseline by the serve chart's
+ *  own gap, so "Their FH" and "Deuce court" sit at one height. */
+const APPROACH_LANE_Y = COURT_SIDE_LABEL_Y;
+/** How far a lane's hit area runs past the top of its wing name. */
+const LANE_HIT_PAD = 2.4;
 
 /**
  * Both's two words, centred on the court: "Placement" at the top of the
@@ -1201,9 +1200,7 @@ function LaneHitAreas({
   onPin: (lane: ApproachLane) => void;
 }) {
   const top =
-    APPROACH_LANE_Y -
-    APRON_FONT_ASCENT * COURT_LABEL_SIZE -
-    APPROACH_BASELINE_GAP;
+    APPROACH_LANE_Y - APRON_FONT_ASCENT * COURT_LABEL_SIZE - LANE_HIT_PAD;
   return (
     <g data-approach-lane-hits="" aria-hidden="true">
       {(["left", "middle", "right"] as const).map((lane) => {
