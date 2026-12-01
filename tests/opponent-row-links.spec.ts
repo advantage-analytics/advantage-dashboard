@@ -374,21 +374,32 @@ test.describe("the row stays the drawer's control", () => {
     ).toBeUndefined();
   });
 
-  for (const file of ["opponents-table.tsx", "team-opponents-table.tsx"]) {
-    test(`${file} draws its row from that control, with no button`, () => {
-      const source = readFileSync(
-        `src/components/dashboard/opponents/${file}`,
-        "utf8",
-      );
-      // The team table's one exception: a player seen only on film opens
-      // their scouting profile (`opponentRowHref`); every other row is the
-      // drawer's, in both tables.
-      expect(source.replace(/\s+/g, " ")).toContain(
-        file === "team-opponents-table.tsx"
-          ? "{...(href ? opponentRowLink(href, onOpen) : opponentRowControl(opponent.key, selected, onToggle))}"
-          : "{...opponentRowControl(opponent.key, selected, onToggle)}",
-      );
-      expect(source).not.toContain("<button");
-    });
-  }
+  test("the personal table draws its row from that control, with no button", () => {
+    const source = readFileSync(
+      "src/components/dashboard/opponents/opponents-table.tsx",
+      "utf8",
+    );
+    expect(source.replace(/\s+/g, " ")).toContain(
+      "{...opponentRowControl(opponent.key, selected, onToggle)}",
+    );
+    expect(source).not.toContain("<button");
+  });
+
+  test("the team table's row opens the profile, and nothing opens a drawer", () => {
+    const dir = "src/components/dashboard/opponents/";
+    const source = readFileSync(`${dir}team-opponents-table.tsx`, "utf8");
+    expect(source.replace(/\s+/g, " ")).toContain(
+      "{...opponentRowLink(opponentProfileHref(opponent), onOpen)}",
+    );
+    expect(source).not.toContain("opponentRowControl");
+    const page = readFileSync(`${dir}team-opponents-page-content.tsx`, "utf8");
+    expect(page).not.toMatch(/useRowSelection|PeekDrawer|OpponentDrawer/);
+  });
+
+  test("a link saved while a team row opened the drawer redirects to the profile", () => {
+    const route = readFileSync("src/app/dashboard/opponents/page.tsx", "utf8");
+    expect(route).toContain(
+      "if (linked) redirect(opponentProfileHref(linked));",
+    );
+  });
 });

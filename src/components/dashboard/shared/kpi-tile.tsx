@@ -324,7 +324,7 @@ export function KpiTile({
           {subtext}
         </p>
       ) : hintText ? (
-        <p className="text-[10px] font-normal text-[var(--ink-400)]">
+        <p className="text-[10px] font-normal text-[var(--ink-600)]">
           {hintText}
         </p>
       ) : (

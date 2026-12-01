@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   boundaryErrors,
+  capturedEvents,
   capturedExceptions,
   failActionsWith,
   openHarness,
@@ -78,4 +79,105 @@ test("a good claim opens the session", async ({ page }) => {
     )
     .toEqual(["/label/33333333-3333-4333-8333-333333333333"]);
   expect(errors).toEqual([]);
+});
+
+// `label_job_claimed`: one event per press of Claim, landed or refused, with
+// the job id and a fixed code and never the sentence the labeller read.
+const JOB = "00000001-0000-4000-8000-000000000000";
+
+const claimEvents = async (page: import("@playwright/test").Page) =>
+  (await capturedEvents(page)).filter(
+    (entry) => entry.event === "label_job_claimed",
+  );
+
+test("a good claim is recorded as claimed", async ({ page }) => {
+  await openHarness(page, harness.origin, []);
+
+  await claim(page);
+
+  await expect
+    .poll(() => claimEvents(page))
+    .toEqual([
+      {
+        event: "label_job_claimed",
+        properties: { job_id: JOB, ok: true, code: null },
+      },
+    ]);
+});
+
+test("a refused claim is recorded with its code, not its sentence", async ({
+  page,
+}) => {
+  await openHarness(page, harness.origin, []);
+  await page.evaluate(() => {
+    (window as unknown as { __claimRefusal: unknown }).__claimRefusal = {
+      error: "Someone claimed that match first.",
+      code: "taken",
+    };
+  });
+
+  await claim(page);
+
+  await expect(
+    page.getByText("Someone claimed that match first."),
+  ).toBeVisible();
+  expect(await claimEvents(page)).toEqual([
+    {
+      event: "label_job_claimed",
+      properties: { job_id: JOB, ok: false, code: "taken" },
+    },
+  ]);
+});
+
+test("a dropped claim is recorded as a network failure", async ({ page }) => {
+  await openHarness(page, harness.origin, []);
+  await failActionsWith(page, "dropped");
+
+  await claim(page);
+
+  await expect(
+    page.getByText("Couldn't reach the server.", { exact: false }),
+  ).toBeVisible();
+  expect(await claimEvents(page)).toEqual([
+    {
+      event: "label_job_claimed",
+      properties: { job_id: JOB, ok: false, code: "network" },
+    },
+  ]);
+});
+
+test("a claim the server failed is recorded as a server error", async ({
+  page,
+}) => {
+  await openHarness(page, harness.origin, []);
+  await failActionsWith(page, "server");
+
+  await claim(page);
+
+  await expect(
+    page.getByText("Something went wrong on our side.", { exact: false }),
+  ).toBeVisible();
+  expect(await claimEvents(page)).toEqual([
+    {
+      event: "label_job_claimed",
+      properties: { job_id: JOB, ok: false, code: "server_error" },
+    },
+  ]);
+});
+
+test("a claim from a retired page is recorded as stale", async ({ page }) => {
+  await openHarness(page, harness.origin, []);
+  await failActionsWith(page, "stale");
+
+  await claim(page);
+
+  await expect(
+    page.getByText("This page is out of date.", { exact: false }),
+  ).toBeVisible();
+  expect(await claimEvents(page)).toEqual([
+    {
+      event: "label_job_claimed",
+      properties: { job_id: JOB, ok: false, code: "stale_page" },
+    },
+  ]);
 });

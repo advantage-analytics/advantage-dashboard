@@ -16,10 +16,7 @@ import {
 import type { TeamOpponent } from "@/lib/data/team-opponents";
 
 import { opponentRowLink } from "@/components/dashboard/opponents/opponents-table-layout";
-import {
-  opponentRowHref,
-  scoutedProfileHref,
-} from "@/components/dashboard/opponents/scouted-profile-href";
+import { opponentProfileHref } from "@/lib/data/opponent-profile";
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
@@ -72,8 +69,6 @@ const { TeamOpponentsTable } = loader.load(
 ) as {
   TeamOpponentsTable: React.ComponentType<{
     opponents: readonly TeamOpponent[];
-    selectedKey: string | null;
-    onToggle: (key: string, viaKeyboard: boolean) => void;
     onOpen: (href: string, newTab: boolean) => void;
     empty?: React.ReactNode;
   }>;
@@ -140,8 +135,6 @@ const render = (opponents: readonly TeamOpponent[], empty?: React.ReactNode) =>
   renderToStaticMarkup(
     React.createElement(TeamOpponentsTable, {
       opponents,
-      selectedKey: null,
-      onToggle: () => {},
       onOpen: () => {},
       empty,
     }),
@@ -167,23 +160,20 @@ test.describe("where a row goes", () => {
   const both = withId(opponent("Riley Park", "2026-11-01", false), "sp2");
   const nameOnly = opponent("Kim", "2026-11-20", true);
 
-  test("a player seen only on film opens their scouting profile, row and name", () => {
+  test("a recorded player seen only on film keeps their scouted id's address", () => {
     const row = rowHtml(render([filmOnly]), filmOnly.key);
     expect(row).toContain('data-row-href="/dashboard/opponents/sp1"');
-    expect(row).toContain('href="/dashboard/opponents/sp1"');
     expect(row).not.toContain("/dashboard/matches?");
   });
 
-  test("a player also faced, or saved by name only, keeps the drawer", () => {
+  test("a player also faced, or saved by name only, has a profile of their own", () => {
     for (const o of [both, nameOnly]) {
       const row = rowHtml(render([o]), o.key);
-      expect(row).not.toContain("data-row-href");
-      expect(row).not.toContain("/dashboard/opponents/");
-      expect(opponentRowHref(o)).toBeNull();
+      expect(row).toContain(`data-row-href="${opponentProfileHref(o)}"`);
+      expect(opponentProfileHref(o)).toMatch(
+        /^\/dashboard\/opponents\/o-[a-z0-9]+$/,
+      );
     }
-    // The faced one's drawer links instead.
-    expect(scoutedProfileHref(both)).toBe("/dashboard/opponents/sp2");
-    expect(scoutedProfileHref(nameOnly)).toBeNull();
   });
 
   test("a click goes there, with a modifier in a new tab, and Enter or Space on the row itself", () => {
@@ -213,16 +203,6 @@ test.describe("where a row goes", () => {
       ["/x", false],
       ["/x", false],
     ]);
-  });
-
-  test("the drawer's ↑/↓ never lands on a row that opens a page", () => {
-    const page = readFileSync(
-      "src/components/dashboard/opponents/team-opponents-page-content.tsx",
-      "utf8",
-    ).replace(/\s+/g, " ");
-    expect(page).toContain(
-      "visibleOpponents.filter((o) => !opponentRowHref(o)).map((o) => o.key)",
-    );
   });
 });
 

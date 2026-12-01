@@ -13,6 +13,7 @@ import {
 import { opponentPlaysLabel } from "@/components/dashboard/opponents/opponent-style";
 import { YouPill } from "@/components/ui/you-pill";
 import type { PlayerProfile } from "@/lib/data/player-profile-server";
+import type { OpponentProfile } from "@/lib/data/opponent-profile-server";
 import type { ScoutedPlayer } from "@/lib/data/scouted-player-server";
 import { ROSTER_PLAYER_PARAM } from "@/lib/data/roster-player-cut";
 import { advButton } from "@/lib/ui/adv-button";
@@ -180,7 +181,7 @@ function PlayerBlock({ children }: { children: React.ReactNode }) {
 
 /**
  * Who the page is about. The block itself is `PlayerIdentity`, profile header
- * D, which the scouting profile below draws too: the avatar with the
+ * D, which the opponent profile below draws too: the avatar with the
  * program's crest as a badge, the name (wrapping, never truncated) with the
  * Coach-managed glyph on a teammate's unclaimed profile and `You` on the
  * viewer's own page, the school, then Record, Lineup and Plays. Lineup is the
@@ -220,31 +221,40 @@ export function ProfilePlayerBlock({
 }
 
 /**
- * The scouting profile's rail (`/dashboard/opponents/[playerId]`, design
- * frame 2d): the same rail, about a player who is somebody else's. What
- * differs is the data, never the parts:
+ * The opponent profile's rail (`/dashboard/opponents/[playerId]`): the roster
+ * profile's, about a player who is somebody else's. What differs is the data,
+ * never the parts:
  *
  *   - the header is the roster profile's own (`PlayerIdentity`, header D):
- *     Record is always the dash (scouting film is never a result of ours) and
- *     Lineup is the registry's `lineup_spot` with the date it was last true;
- *   - Matches and Opponents are plain counts, not links: neither list can be
- *     cut to a scouted player yet, and a link that lands on everybody's rows
- *     is a door to the wrong room;
+ *     Record is THEIRS, from the matches against the team (the Opponents table
+ *     prints the same matches from the team's side), and Lineup is the team's
+ *     recorded `lineup_spot` with the date it was last true;
+ *   - Matches opens the Matches list cut to exactly the matches it counts.
+ *     Opponents is a plain count: no list holds the people an opponent played;
  *   - the foot is "Upload scouting film", absent when the viewer cannot
  *     upload it (`uploadHref` null), as New match is.
  */
-export function ScoutedProfileRail({
-  player,
-  matchesCount,
-  opponentsCount,
+export function OpponentProfileRail({
+  profile,
+  matchesHref,
   uploadHref,
 }: {
-  /** `crestUrl` is the school's crest; without one the badge is its letter. */
-  player: ScoutedPlayer;
-  /** The program's scouting matches that seat this player. */
-  matchesCount: number;
-  /** Distinct players across the net in those matches. */
-  opponentsCount: number;
+  profile: Pick<
+    OpponentProfile,
+    | "name"
+    | "school"
+    | "hand"
+    | "backhand"
+    | "wins"
+    | "losses"
+    | "form"
+    | "opponentsCount"
+  > & {
+    sides: readonly unknown[];
+    scouted: Pick<ScoutedPlayer, "lineupSpot" | "lineupAsOf"> | null;
+  };
+  /** The Matches list cut to this opponent. */
+  matchesHref: string;
   /** The wizard for scouting film, or null when the viewer cannot upload it. */
   uploadHref: string | null;
 }) {
@@ -252,32 +262,33 @@ export function ScoutedProfileRail({
     <MatchReportRail label="Player summary">
       <PlayerBlock>
         <PlayerIdentity
-          name={player.name}
+          name={profile.name}
           nameAs="p"
-          school={
-            player.schoolName
-              ? {
-                  name: player.schoolName,
-                  abbrev: player.schoolAbbrev,
-                  conference: player.conference,
-                  crestUrl: player.crestUrl,
-                }
-              : null
-          }
+          school={profile.school}
+          wins={profile.wins}
+          losses={profile.losses}
+          form={profile.form}
           noRecordLabel="No record against your team"
-          lineupSpot={player.lineupSpot}
+          lineupSpot={profile.scouted?.lineupSpot ?? null}
           scouted
-          lineupAsOf={player.lineupAsOf}
-          plays={opponentPlaysLabel(player.hand, player.backhand)}
+          lineupAsOf={profile.scouted?.lineupAsOf ?? null}
+          plays={opponentPlaysLabel(profile.hand, profile.backhand)}
         />
       </PlayerBlock>
       <ProfileViewSwitcher />
 
       <div className="mx-6 mt-2.5 h-px bg-[var(--border-hairline)]" />
-      <div className="flex flex-col gap-0.5 px-3 pt-2.5">
-        <RailRow label="Matches" count={matchesCount} />
-        <RailRow label="Opponents" count={opponentsCount} />
-      </div>
+      <nav
+        aria-label="More about this player"
+        className="flex flex-col gap-0.5 px-3 pt-2.5"
+      >
+        <RailRow
+          label="Matches"
+          count={profile.sides.length}
+          href={matchesHref}
+        />
+        <RailRow label="Opponents" count={profile.opponentsCount} />
+      </nav>
 
       <MatchReportSpacer />
       {uploadHref && (

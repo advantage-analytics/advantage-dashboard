@@ -64,9 +64,8 @@ const ROW_RULES: readonly Rule[] = [
 ];
 
 /**
- * One rule per track, in `TEAM_OPPONENTS_COLUMNS` order. Only Opponent is
- * fluid, so only its rule is a fixed width; the other five are shares of
- * bounded tracks.
+ * One rule per track, in `TEAM_OPPONENTS_COLUMNS` order. The name's rule is a
+ * fixed width, as a name is; the other five are shares of their tracks.
  */
 const TEAM_ROW_RULES: readonly Rule[] = [
   { width: "128px", tone: "200", shape: "tall" }, // Opponent — the name

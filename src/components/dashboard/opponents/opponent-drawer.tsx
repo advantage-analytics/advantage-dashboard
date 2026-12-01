@@ -194,8 +194,7 @@ export function OpponentDrawer({
             </h2>
             {/* "Right-handed · Two-handed backhand". Half recorded keeps the
                 one dash for the missing half; nothing recorded is said once,
-                in words — "— · —" read as a rendering fault (the team
-                drawer's rule, `team-opponent-drawer.tsx`). */}
+                in words — "— · —" read as a rendering fault. */}
             <span className="text-[12px] text-[var(--ink-600)]">
               {hand || backhand ? (
                 <>

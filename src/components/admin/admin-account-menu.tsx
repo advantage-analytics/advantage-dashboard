@@ -10,6 +10,7 @@ import {
   FloatMenuItem,
 } from "@/components/ui/float-menu";
 import { PersonAvatar } from "@/components/ui/person-avatar";
+import { useGuardedPush } from "@/components/dashboard/leave-guard-context";
 import { createClient } from "@/lib/supabase/client";
 import posthog from "posthog-js";
 import { isPostHogConfigured } from "@/lib/posthog-client";
@@ -56,6 +57,7 @@ export function AdminAccountMenu({
   avatarUrl?: string | null;
 }) {
   const router = useRouter();
+  const guardedPush = useGuardedPush();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -110,7 +112,7 @@ export function AdminAccountMenu({
             label={link.label}
             onSelect={() => {
               setIsMenuOpen(false);
-              router.push(link.href);
+              guardedPush(link.href, link.label);
             }}
           />
         ))}
@@ -125,7 +127,7 @@ export function AdminAccountMenu({
           }
           onSelect={() => {
             setIsMenuOpen(false);
-            router.push("/dashboard");
+            guardedPush("/dashboard", "the dashboard");
           }}
         />
         <FloatMenuDivider />

@@ -9,7 +9,7 @@ import {
 } from "@/lib/data/scouted-lineup";
 
 /**
- * The scouting profile's "Edit lineup" save.
+ * The opponent profile's "Edit lineup" save.
  *
  * Runs as the signed-in user on the cookie client: `set_scouted_lineup()` is
  * the authority on who may write, so a player who reaches this action by
@@ -22,6 +22,8 @@ export async function setScoutedLineup(input: {
 }): Promise<SetScoutedLineupResult> {
   const supabase = await createClient();
   const result = await saveScoutedLineup(supabase, input);
-  if (result.ok) revalidatePath(`/dashboard/opponents/${input.playerId}`);
+  // The page's address is not always this id (`opponentProfileId`), so the
+  // route is named, not one path under it.
+  if (result.ok) revalidatePath("/dashboard/opponents/[playerId]", "page");
   return result;
 }

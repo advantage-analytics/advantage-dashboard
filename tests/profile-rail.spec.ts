@@ -86,31 +86,37 @@ function loadRail(query = "") {
   }).load(
     "src/components/dashboard/team/player-profile/profile-rail.tsx",
   ) as Record<
-    "ProfileRail" | "ScoutedProfileRail",
+    "ProfileRail" | "OpponentProfileRail",
     React.FC<Record<string, unknown>>
   >;
 }
 
-function renderScouted(player: Record<string, unknown> = {}) {
-  const { ScoutedProfileRail } = loadRail();
+function renderOpponent(profile: Record<string, unknown> = {}) {
+  const { OpponentProfileRail } = loadRail();
   return renderToStaticMarkup(
-    React.createElement(ScoutedProfileRail, {
-      player: {
-        playerId: "reg-1",
+    React.createElement(OpponentProfileRail, {
+      profile: {
         name: "Jake Sterling",
-        firstName: "Jake",
+        school: {
+          name: "Ohio State University",
+          abbrev: "OSU",
+          conference: "Big Ten",
+          crestUrl: null,
+        },
         hand: "right",
         backhand: "two-handed",
-        lineupSpot: 1,
-        lineupAsOf: `${new Date().getFullYear()}-11-21T15:00:00Z`,
-        schoolName: "Ohio State University",
-        schoolAbbrev: "OSU",
-        conference: "Big Ten",
-        canSetLineup: true,
-        ...player,
+        wins: 0,
+        losses: 0,
+        form: [],
+        opponentsCount: 2,
+        sides: [{}, {}],
+        scouted: {
+          lineupSpot: 1,
+          lineupAsOf: `${new Date().getFullYear()}-11-21T15:00:00Z`,
+        },
+        ...profile,
       },
-      matchesCount: 2,
-      opponentsCount: 2,
+      matchesHref: "/dashboard/matches?versus=o-1",
       uploadHref: "/dashboard/matches/new?scouting=1",
     }),
   );
@@ -261,11 +267,10 @@ test("the date is drawn only when the header is told the player is scouted", () 
   expect(header(true)).toContain(" · As of Nov 21");
 });
 
-test("the scouting rail draws the same header, with its dated lineup", () => {
-  const html = renderScouted({ crestUrl: "https://crests.test/osu.png" });
+test("the opponent rail draws the same header, with its dated lineup", () => {
+  const html = renderOpponent();
   expect(html).toContain("Jake Sterling");
   expect(html).toContain('data-tooltip="Ohio State University"');
-  expect(html).toContain('src="https://crests.test/osu.png"');
   expect(html).toMatch(/sr-only">No record against your team</);
   expect(html).toMatch(
     /<dd[^>]*>#1 singles<span class="text-\[var\(--ink-600\)\]"> · As of Nov 21<\/span><\/dd>/,
@@ -281,17 +286,25 @@ test("the scouting rail draws the same header, with its dated lineup", () => {
   expect(html).not.toContain("Coach-managed");
 });
 
-test("the scouting rail: no date, no crest, no school the viewer may read", () => {
-  expect(renderScouted({ lineupAsOf: null })).not.toMatch(/as of/i);
+test("the opponent rail: their record, a linked Matches, a plain Opponents", () => {
+  const html = renderOpponent({ wins: 2, losses: 3 });
+  expect(html).toContain("2–3");
+  expect(html).toMatch(/<a href="\/dashboard\/matches\?versus=o-1"/);
+  expect(html).not.toContain("/dashboard/opponents?");
+  expect(html).not.toContain("New match");
+});
+
+test("the opponent rail: no recorded lineup, no school the viewer may read", () => {
+  expect(renderOpponent({ scouted: null })).not.toMatch(/as of/i);
   // A date with no spot dates nothing.
-  expect(renderScouted({ lineupSpot: null })).not.toMatch(/as of/i);
+  expect(
+    renderOpponent({
+      scouted: { lineupSpot: null, lineupAsOf: "2026-11-21T15:00:00Z" },
+    }),
+  ).not.toMatch(/as of/i);
   // No crest handed over: the letter stands in.
-  expect(renderScouted()).toMatch(/<span data-crest-badge=""[^>]*>O<\/span>/);
-  const hidden = renderScouted({
-    schoolName: null,
-    schoolAbbrev: null,
-    conference: null,
-  });
+  expect(renderOpponent()).toMatch(/<span data-crest-badge=""[^>]*>O<\/span>/);
+  const hidden = renderOpponent({ school: null });
   expect(hidden).not.toContain("data-crest-badge");
   expect(hidden).not.toContain("Big Ten");
 });

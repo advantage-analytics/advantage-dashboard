@@ -138,12 +138,17 @@ export function videoUploadFacts(
  * player mounts, two steps from here. A few seconds in rather than frame zero,
  * which on a phone recording is usually the ground.
  */
-function VideoStill({
+export function VideoStill({
   file,
   durationSeconds,
+  atSeconds,
+  className = "size-10 object-cover opacity-90",
 }: {
   file: File;
   durationSeconds: number;
+  /** One exact moment, rather than a few seconds in. */
+  atSeconds?: number;
+  className?: string;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   // URL created and revoked in the same effect, src set from it — see the
@@ -162,7 +167,7 @@ function VideoStill({
       URL.revokeObjectURL(url);
     };
   }, [file]);
-  const at = Math.min(5, durationSeconds * 0.05) || 0.001;
+  const at = atSeconds ?? (Math.min(5, durationSeconds * 0.05) || 0.001);
   return (
     <video
       ref={ref}
@@ -173,7 +178,7 @@ function VideoStill({
       onLoadedMetadata={(e) => {
         if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = at;
       }}
-      className="size-10 object-cover opacity-90"
+      className={className}
     />
   );
 }

@@ -401,7 +401,7 @@ function seasonPointsLoader(
  * lob keys; `null` asks for no file at all and leaves every match's
  * `lobKeys` null (the courts loader — see "Two loaders, one read").
  *
- * Exported for the scouting profile (`scouted-player-server.ts`), which
+ * Exported for the opponent profile (`scouted-player-server.ts`), which
  * brings its own sides: a scouted player's seat comes from
  * `scouted_player1_id` / `scouted_player2_id`, not from a roster, and
  * `countedSides()` must never be what decides whether their film is read.

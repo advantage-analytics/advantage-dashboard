@@ -15,6 +15,8 @@ import type {
   LabellerTodoRow,
 } from "@/lib/data/label-queue-server";
 import { agoText, isOverdue, labelDueText } from "@/lib/services/labels/queue";
+import { track } from "@/lib/analytics";
+import { labelJobClaimedProperties } from "@/lib/services/labels/job-claimed";
 import { actionRejected } from "@/lib/ui/action-rejected";
 import { advButton } from "@/lib/ui/adv-button";
 import { controlName } from "@/lib/ui/control-name";
@@ -160,6 +162,7 @@ function TodoLane({
       // (there is no `error.tsx` under /label) and swap the whole board for an
       // error screen; `actionRejected` makes it one more refusal on the row.
       const result = await claimLabelMatchAction(jobId).catch(actionRejected);
+      track("label_job_claimed", labelJobClaimedProperties(jobId, result));
       if ("sessionId" in result) {
         router.push(`/label/${result.sessionId}`);
         return;

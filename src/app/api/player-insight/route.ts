@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
+import { getOpponentProfile } from "@/lib/data/opponent-profile-server";
+import { loadScoutedSeason } from "@/lib/data/scouted-player-server";
 import { rosterPlayerName } from "@/lib/data/player-profile";
 import { getPlayerMatchSides } from "@/lib/data/player-profile-server";
 import {
@@ -51,7 +53,9 @@ export const dynamic = "force-dynamic";
  * program id in the body would be a claim nobody checked, so none is read. The
  * player is resolved on that program's roster through `program_roster_full`
  * as the viewer (`getPlayerMatchSides`, the read the profile page itself
- * makes); an id that names nobody there is a 404, whatever else it names. A
+ * makes), or on its Opponents list (`getOpponentProfile`, likewise the
+ * opponent page's own read); an id that names nobody there is a 404, whatever
+ * else it names. A
  * personal workspace has no roster, so it is a 404 too — the viewer is
  * signed in, there is simply no such resource for them here.
  *
@@ -93,12 +97,17 @@ function invalid(detail: string): HttpResult<never> {
 }
 
 interface PlayerInsightBody {
-  /** A `program_roster_full.player_id`, lower-cased. */
-  playerId: string;
+  /** A roster player, or an opponent of the active team. */
+  subject: "player" | "opponent";
+  /** A `program_roster_full.player_id`, lower-cased, or an opponent profile's id. */
+  id: string;
 }
 
+/** The ids `opponentProfileId` makes: a hash, or a `scouted_players` uuid. */
+const OPPONENT_ID = /^[a-z0-9-]{3,64}$/;
+
 /**
- * `{ playerId }` and nothing else. An unknown key is refused by name rather
+ * `{ playerId }` or `{ opponentId }`, exactly one, and nothing else. An unknown key is refused by name rather
  * than ignored, as every body here is, so a client that starts sending one
  * learns on its first request that it has no effect. A `playerId` that is not
  * a UUID is refused before the roster is read: a roster id is one, and the
@@ -107,12 +116,23 @@ interface PlayerInsightBody {
 function parseBody(value: unknown): HttpResult<PlayerInsightBody> {
   if (!isPlainObject(value)) return invalid("body_type");
   for (const key of Object.keys(value)) {
-    if (key !== "playerId") return invalid(`unexpected_field:${key}`);
+    if (key !== "playerId" && key !== "opponentId")
+      return invalid(`unexpected_field:${key}`);
   }
-  const playerId = value.playerId;
+  const { playerId, opponentId } = value;
+  if (opponentId !== undefined) {
+    if (playerId !== undefined) return invalid("two_subjects");
+    if (typeof opponentId !== "string") return invalid("opponent_id_type");
+    const id = opponentId.toLowerCase();
+    if (!OPPONENT_ID.test(id)) return invalid("opponent_id_shape");
+    return { ok: true, value: { subject: "opponent", id } };
+  }
   if (typeof playerId !== "string") return invalid("player_id_type");
   if (!isUuid(playerId)) return invalid("player_id_not_uuid");
-  return { ok: true, value: { playerId: playerId.toLowerCase() } };
+  return {
+    ok: true,
+    value: { subject: "player", id: playerId.toLowerCase() },
+  };
 }
 
 /**
@@ -123,6 +143,47 @@ function parseBody(value: unknown): HttpResult<PlayerInsightBody> {
 const NO_BALL_PATHS: PlayerSeasonDeps = {
   loadBallPathsBody: async () => ({ ok: true, value: null }),
 };
+
+/** Who the claim is about, and their season read on demand. */
+interface Subject {
+  name: string;
+  firstName: string;
+  season: () => Promise<PlayerSeason>;
+}
+
+/** A player on the active program's roster, or null. */
+async function rosterSubject(
+  programId: string,
+  playerId: string,
+): Promise<Subject | null> {
+  const sides = await getPlayerMatchSides(programId, playerId);
+  if (!sides) return null;
+  return {
+    ...rosterPlayerName(sides.roster),
+    season: async () =>
+      loadPlayerSeason(await createClient(), sides.own, NO_BALL_PATHS),
+  };
+}
+
+/**
+ * An opponent of the active program as its profile page reads them, or null:
+ * the viewer's own rows under RLS, so a player on the team gets a claim over
+ * the meetings alone and nothing for somebody seen only on film.
+ */
+async function opponentSubject(
+  programId: string,
+  viewerId: string,
+  profileId: string,
+): Promise<Subject | null> {
+  const profile = await getOpponentProfile(programId, viewerId, profileId);
+  if (!profile) return null;
+  return {
+    name: profile.name,
+    firstName: profile.firstName,
+    season: async () =>
+      loadScoutedSeason(await createClient(), profile.sides, null),
+  };
+}
 
 export async function POST(request: Request): Promise<Response> {
   const workspace = await getWorkspaceContext();
@@ -149,25 +210,36 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = parseBody(raw.value);
   if (!parsed.ok) return errorResponse(parsed.error);
 
-  // The roster, as the viewer, for the WORKSPACE's program — the id the
+  // The player, as the viewer, for the WORKSPACE's program — the id the
   // cookie resolved to, never one from the body.
-  // Inside a try: the roster and matches reads fail closed (they throw), and
-  // a throw answers through `errorResponse` like every other refusal here.
-  let sides: Awaited<ReturnType<typeof getPlayerMatchSides>>;
+  // Inside a try: the reads fail closed (they throw), and a throw answers
+  // through `errorResponse` like every other refusal here.
+  const { subject, id } = parsed.value;
+  let found: Subject | null;
   try {
-    sides = await getPlayerMatchSides(active.id, parsed.value.playerId);
+    found =
+      subject === "opponent"
+        ? await opponentSubject(active.id, workspace.viewer.id, id)
+        : await rosterSubject(active.id, id);
   } catch (err) {
     console.error("[player-insight] could not read the player's matches", err);
     return errorResponse(transportError("internal_error", "matches_read"));
   }
-  if (!sides) {
+  if (!found) {
     return errorResponse(
-      refusal(
-        "player_not_found",
-        404,
-        "This player is not on the roster.",
-        "not_on_roster",
-      ),
+      subject === "opponent"
+        ? refusal(
+            "player_not_found",
+            404,
+            "This player is not one of your opponents.",
+            "not_an_opponent",
+          )
+        : refusal(
+            "player_not_found",
+            404,
+            "This player is not on the roster.",
+            "not_on_roster",
+          ),
     );
   }
 
@@ -185,8 +257,7 @@ export async function POST(request: Request): Promise<Response> {
   // time (`SEASON_READ_CONCURRENCY`), not all at once.
   let season: PlayerSeason;
   try {
-    const supabase = await createClient();
-    season = await loadPlayerSeason(supabase, sides.own, NO_BALL_PATHS);
+    season = await found.season();
   } catch (err) {
     console.error("[player-insight] could not read the season", err);
     return errorResponse(transportError("internal_error", "season_read"));
@@ -199,7 +270,7 @@ export async function POST(request: Request): Promise<Response> {
   // asking on its own.
   if (season.analyzed === 0) return new Response(null, { status: 204 });
 
-  const { name, firstName } = rosterPlayerName(sides.roster);
+  const { name, firstName } = found;
 
   let iterable: AsyncIterable<string>;
   try {
@@ -211,6 +282,7 @@ export async function POST(request: Request): Promise<Response> {
         analyzed: season.analyzed,
         groups: season.groups,
         tallies: season.tallies,
+        subject,
       }),
       [{ role: "user", content: "Generate this player's season insight." }],
       createLLMObservabilityContext(workspace.viewer.id),

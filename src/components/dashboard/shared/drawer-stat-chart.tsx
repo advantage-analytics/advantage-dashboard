@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 /**
  * The peek drawer's stat chart: the six-match sparkline and the 26px pills
  * that switch it. Lifted out of the roster's player drawer (retired
- * 2026-11-17), so both Opponents drawers draw one chart
+ * 2026-11-17), so the Opponents drawer keeps one chart
  * rather than two that drift.
  */
 
@@ -229,7 +229,7 @@ export function Sparkline({
 
 /**
  * The drawers' four measures as one selector ABOVE the sparkline they switch
- * — the roster drawer's, shared with both opponent drawers so every drawer
+ * — the roster drawer's, shared with the opponent drawer so every drawer
  * with a trend reads the same way (drawer redesign, 2026-11-10). Each cell
  * carries its figure, so the choice comes before the reading and the chart's
  * header need not repeat the number. The selected cell takes the neutral

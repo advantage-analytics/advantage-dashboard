@@ -1,18 +1,18 @@
 "use client";
 
-import { LIST_TRACK_TRANSITION } from "@/components/dashboard/matches/match-list-layout";
+import { ChevronRight } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { EmptyMark } from "@/components/ui/empty-mark";
-import { opponentRowHref } from "./scouted-profile-href";
+import { opponentProfileHref } from "@/lib/data/opponent-profile";
 import type { TeamOpponent } from "@/lib/data/team-opponents";
 import { cn } from "@/lib/utils";
 import { FacedByStack } from "./faced-by-stack";
 import {
   OpponentLastPlayedCell,
-  OpponentNameCell,
   OpponentPlaysCell,
   OpponentRecordCell,
+  TeamOpponentNameCell,
 } from "./opponent-cells";
 import { opponentFormBars } from "./opponent-form-links";
 import { opponentRowId } from "./opponents-table";
@@ -22,12 +22,10 @@ import {
   OPPONENTS_CARD_PADDING,
   OPPONENTS_ROW_BOX,
   OPPONENTS_ROW_FRAME,
-  opponentRowControl,
   opponentRowLink,
   opponentRowWash,
+  TEAM_OPPONENTS_GRID_COLS,
   TEAM_OPPONENTS_MIN_WIDTH,
-  TEAM_OPPONENTS_MIN_WIDTH_COMPACT,
-  teamOpponentsGrid,
 } from "./opponents-table-layout";
 
 /**
@@ -37,11 +35,10 @@ import {
  *
  * Opponent · Program · Faced by · Plays · Record · Last played
  *
- * The row behaves exactly as the personal table's: an opponent is a CONTAINER
- * row (law 3), so it peeks in the drawer; the whole row takes the click, the
- * selected one keeps its wash, and it is focusable, with Enter or Space opening
- * it. The links inside it travel and stop their own clicks. A form bar's
- * readout also names which of ours played that match.
+ * An opponent is a RECORD row (law 3): it opens their profile, as a roster row
+ * opens the player's, and carries the record chevron. The name and the date are
+ * plain text; a form bar is still its own link, to the match it stands for, and
+ * its readout also names which of ours played it.
  *
  * ── Scouted, not yet faced ──────────────────────────────────────────────────
  * Somebody seen only on scouting film (`TeamOpponent.scoutingOnly`) is listed
@@ -50,33 +47,15 @@ import {
  * The page already orders them last (`applyOpponentCut`); this only draws the
  * break. Their name carries the binoculars, and Faced by and Record are the
  * dash: nobody on the roster has met them, so there is no face and no record.
- *
- * Beside the open drawer (`compact`) Program and Plays slide shut; the drawer
- * states both under the name. Their cells stay in the DOM — the six tracks
- * are what lets the browser interpolate the shift — and are clipped by their
- * own `min-w-0 overflow-hidden` at zero width.
  */
 export function TeamOpponentsTable({
   opponents,
-  selectedKey,
-  onToggle,
   onOpen,
   empty,
-  compact = false,
 }: {
   /** The rows to draw, already chipped, filtered and sorted by the page. */
   opponents: readonly TeamOpponent[];
-  /** `TeamOpponent.key` of the row the drawer is showing, if any. */
-  selectedKey: string | null;
-  /**
-   * A row was pressed: open its drawer, or close it when it is the selected
-   * one. `viaKeyboard` is true for Enter/Space on the row.
-   */
-  onToggle: (key: string, viaKeyboard: boolean) => void;
-  /**
-   * A row that opens a page (`opponentRowHref`) was pressed, with ⌘ or Ctrl
-   * asking for a new tab.
-   */
+  /** A row was pressed, with ⌘ or Ctrl asking for a new tab. */
   onOpen: (href: string, newTab: boolean) => void;
   /**
    * What the body shows when a chip or filter leaves no rows — a
@@ -84,8 +63,6 @@ export function TeamOpponentsTable({
    * swaps the table for a line on the bare page.
    */
   empty?: React.ReactNode;
-  /** The drawer is open beside the table: Program and Plays collapse. */
-  compact?: boolean;
 }) {
   return (
     <section
@@ -93,23 +70,12 @@ export function TeamOpponentsTable({
       className="surface-card overflow-x-auto"
       style={{ padding: OPPONENTS_CARD_PADDING }}
     >
-      <div
-        className={cn(
-          compact ? TEAM_OPPONENTS_MIN_WIDTH_COMPACT : TEAM_OPPONENTS_MIN_WIDTH,
-          LIST_TRACK_TRANSITION,
-        )}
-      >
-        <OpponentsTableHeader scope="team" compact={compact} />
+      <div className={TEAM_OPPONENTS_MIN_WIDTH}>
+        <OpponentsTableHeader scope="team" />
         {opponents.length === 0 ? (
           empty
         ) : (
-          <TeamOpponentRows
-            opponents={opponents}
-            selectedKey={selectedKey}
-            onToggle={onToggle}
-            onOpen={onOpen}
-            compact={compact}
-          />
+          <TeamOpponentRows opponents={opponents} onOpen={onOpen} />
         )}
       </div>
     </section>
@@ -124,28 +90,15 @@ export function TeamOpponentsTable({
  */
 function TeamOpponentRows({
   opponents,
-  selectedKey,
-  onToggle,
   onOpen,
-  compact,
 }: {
   opponents: readonly TeamOpponent[];
-  selectedKey: string | null;
-  onToggle: (key: string, viaKeyboard: boolean) => void;
   onOpen: (href: string, newTab: boolean) => void;
-  compact: boolean;
 }) {
   const faced = opponents.filter((o) => !o.scoutingOnly);
   const scouted = opponents.filter((o) => o.scoutingOnly);
   const row = (opponent: TeamOpponent) => (
-    <TeamOpponentRow
-      key={opponent.key}
-      opponent={opponent}
-      selected={opponent.key === selectedKey}
-      onToggle={onToggle}
-      onOpen={onOpen}
-      compact={compact}
-    />
+    <TeamOpponentRow key={opponent.key} opponent={opponent} onOpen={onOpen} />
   );
   return (
     <div>
@@ -180,40 +133,26 @@ export function ScoutedDivider({ count }: { count: number }) {
 
 function TeamOpponentRow({
   opponent,
-  selected,
-  onToggle,
   onOpen,
-  compact,
 }: {
   opponent: TeamOpponent;
-  selected: boolean;
-  compact: boolean;
-  onToggle: (key: string, viaKeyboard: boolean) => void;
   onOpen: (href: string, newTab: boolean) => void;
 }) {
-  const grid = teamOpponentsGrid(compact);
-  const href = opponentRowHref(opponent);
-
   return (
     <div
       id={opponentRowId(opponent.key)}
-      {...(href
-        ? opponentRowLink(href, onOpen)
-        : opponentRowControl(opponent.key, selected, onToggle))}
+      {...opponentRowLink(opponentProfileHref(opponent), onOpen)}
       className={cn(
         OPPONENTS_ROW_FRAME,
         OPPONENTS_ROW_BOX,
-        grid.className,
-        LIST_TRACK_TRANSITION,
         "cursor-pointer",
-        opponentRowWash(selected),
+        opponentRowWash(false),
       )}
-      style={grid.style}
+      style={TEAM_OPPONENTS_GRID_COLS}
     >
-      <OpponentNameCell
+      <TeamOpponentNameCell
         name={opponent.name}
         scouted={opponent.scoutingOnly}
-        profileHref={href}
       />
 
       <ProgramCell
@@ -232,11 +171,7 @@ function TeamOpponentRow({
         )}
       </span>
 
-      <OpponentPlaysCell
-        hand={opponent.hand}
-        backhand={opponent.backhand}
-        short
-      />
+      <OpponentPlaysCell hand={opponent.hand} backhand={opponent.backhand} />
 
       {opponent.scoutingOnly ? (
         // Film is not a meeting: no record to state, and no 0-0 to misread.
@@ -258,7 +193,13 @@ function TeamOpponentRow({
         />
       )}
 
-      <OpponentLastPlayedCell lastMatch={opponent.lastMatch} />
+      <OpponentLastPlayedCell date={opponent.lastMatch.date} />
+
+      <ChevronRight
+        aria-hidden="true"
+        strokeWidth={1.5}
+        className="size-[13px] text-[var(--ink-300)] transition-colors duration-[var(--duration-hover)] group-hover/row:text-[var(--ink-900)] group-focus-visible/row:text-[var(--ink-900)]"
+      />
     </div>
   );
 }
@@ -266,8 +207,7 @@ function TeamOpponentRow({
 /**
  * Program — the 26px crest and the school's full name on one line; the name
  * truncates in its 200px track and keeps the whole name in its hover tooltip
- * (the DS `ChromeTooltip`, never a native `title`; the drawer states it in
- * full too).
+ * (the DS `ChromeTooltip`, never a native `title`).
  *
  * Three cases, not two. A directory program draws its crest, or its short
  * code on the grey tile. A school somebody typed that is not in the directory
