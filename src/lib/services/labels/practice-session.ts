@@ -27,6 +27,8 @@
  * cascade), so no half-seeded session reaches an applicant.
  */
 
+import { switchTranscript } from "./transcript-switch";
+import { readSessionUploadState } from "./upload-edits-session";
 import { readAllPages } from "@/lib/data/admin-range-read";
 import { parseMatchScore, readBestOf } from "@/lib/data/labels-server";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
@@ -334,8 +336,13 @@ export async function createPracticeCopies(
       return { error: "The job has no readable results file." };
     }
     const matchScore = parseMatchScore(built.match?.score ?? null);
+    // A key whose players were switched is graded the corrected way round, so
+    // its copies start that way too, and their marks read it (below).
+    const { playersSwitched } = await readSessionUploadState(db, key.id);
     const fullSeed = buildLabelSeed(
-      built.transcript,
+      playersSwitched
+        ? switchTranscript(built.transcript, built.rallies ?? [])
+        : built.transcript,
       built.raw as RawSplitStepStroke[],
       {
         score: built.match?.score ?? null,
@@ -386,6 +393,7 @@ export async function createPracticeCopies(
           started_at: stamp,
           // The analyst's correction of the match's scoring stands on the copy.
           ad_scoring: key.ad_scoring,
+          ...(playersSwitched ? { players_switched: true } : {}),
           ...fields,
         })
         .select("id")

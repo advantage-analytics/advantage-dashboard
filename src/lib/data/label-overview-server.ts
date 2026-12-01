@@ -23,6 +23,10 @@ import {
   classifyFlags,
   type FlagCounts,
 } from "@/lib/services/labels/job-groups";
+import { parseMatchScore } from "@/lib/data/labels-server";
+import { playerColumnsSeat } from "@/components/dashboard/matches/player-hands";
+import type { NextAnalysisEdit } from "@/lib/services/labels/upload-edits";
+import { readSessionUploadState } from "@/lib/services/labels/upload-edits-session";
 import { PROGRAM_CRESTS_BUCKET } from "./teams-server";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
 import { matchOutcome, type MatchScore } from "@/lib/data/match-utils";
@@ -40,6 +44,9 @@ interface Dependencies {
   createAdminClient: () => AdminClient;
 }
 const defaults: Dependencies = { requireAdmin, createAdminClient };
+
+/** For the labeller's page, which brings its own `requireAdmin`. */
+export const uploadInfoDefaults = defaults;
 
 /* -------------------------------------------------------------------------
  * One match's upload inputs
@@ -60,6 +67,14 @@ export interface LabelUploadInfo {
   playOnLets: boolean | null;
   /** The score as typed, p1 first: "4–6, 6–0, 5–2". */
   enteredScore: string | null;
+  /** The same score as stored, for the card's editor. */
+  score: MatchScore | null;
+  /** Games to win a set, where the format says (`format.games_to`). */
+  gamesTo: number | null;
+  /** On a scheduled line, which decides the event, date, type and court. */
+  onScheduledLine: boolean;
+  /** Verified by Advantage: the score and format are locked. */
+  verified: boolean;
   /** Raw wizard values ("right", "two-handed"); null when not entered. */
   player1: { hand: string | null; backhand: string | null };
   player2: { hand: string | null; backhand: string | null };
@@ -70,8 +85,16 @@ export interface LabelUploadInfo {
    * that, wrong, credits every stroke to the other player.
    */
   topPlayerIsPlayer1: boolean | null;
+  /** The session's players were switched, and who did it. */
+  playersSwitched: boolean;
+  switchedBy: "admin" | "labeller" | null;
   /** The analysed window of the video, in seconds. */
   trim: { start: number | null; end: number | null };
+  /**
+   * What the next analysis would send, where the card corrected it. The window
+   * and camera above are what THIS analysis was sent.
+   */
+  nextAnalysis: NextAnalysisEdit;
   submittedAt: string | null;
   analysedAt: string | null;
   /** The uploader's name, else their email. */
@@ -100,6 +123,10 @@ interface DbUploadMatch {
   initial_top_player_is_player1: boolean | null;
   program_id: string | null;
   created_by: string | null;
+  event_entry_id: string | null;
+  verified: boolean | null;
+  player1_id: string | null;
+  player2_id: string | null;
 }
 interface DbUploadJob {
   ad_scoring: boolean | null;
@@ -184,11 +211,11 @@ export async function getLabelUploadInfo(
     .maybeSingle<{ match_id: string; job_id: string | null }>();
   if (!session) return null;
 
-  const [{ data: match }, { data: job }] = await Promise.all([
+  const [{ data: match }, { data: job }, state] = await Promise.all([
     db
       .from("matches")
       .select(
-        "date, tournament_name, round, match_type, court_type, format, score, player_hand, player_backhand, opponent_hand, opponent_backhand, fixed_camera, initial_top_player_is_player1, program_id, created_by",
+        "date, tournament_name, round, match_type, court_type, format, score, player_hand, player_backhand, opponent_hand, opponent_backhand, fixed_camera, initial_top_player_is_player1, program_id, created_by, event_entry_id, verified, player1_id, player2_id",
       )
       .eq("id", session.match_id)
       .maybeSingle<DbUploadMatch>(),
@@ -201,6 +228,9 @@ export async function getLabelUploadInfo(
           .eq("id", session.job_id)
           .maybeSingle<DbUploadJob>()
       : Promise.resolve({ data: null }),
+    // A failed read is the page's "could not be read": a card that guessed
+    // which way round the players are would be worse than none.
+    readSessionUploadState(db, sessionId),
   ]);
   if (!match) return null;
 
@@ -232,6 +262,23 @@ export async function getLabelUploadInfo(
 
   const format = asRecord(match.format);
   const flag = (value: unknown) => (typeof value === "boolean" ? value : null);
+  const seconds = (value: number | string | null | undefined) =>
+    value === null || value === undefined || !Number.isFinite(Number(value))
+      ? null
+      : Number(value);
+  // `player_*` is the account holder's, whichever seat they sit in.
+  const youAreP2 = playerColumnsSeat(match) === "player2";
+  const styleFor = (side: "p1" | "p2") => {
+    const yours = (side === "p2") === youAreP2;
+    const edit = state.edits.players?.[side];
+    const entered = yours
+      ? { hand: match.player_hand, backhand: match.player_backhand }
+      : { hand: match.opponent_hand, backhand: match.opponent_backhand };
+    return {
+      hand: edit?.hand !== undefined ? edit.hand : entered.hand,
+      backhand: edit?.backhand !== undefined ? edit.backhand : entered.backhand,
+    };
+  };
   return {
     playedAt: match.date,
     event: match.tournament_name,
@@ -241,17 +288,24 @@ export async function getLabelUploadInfo(
     bestOf: typeof format?.best_of === "number" ? format.best_of : null,
     // The job's value is the one the derivation ran with.
     adScoring: job?.ad_scoring ?? flag(format?.ad_scoring),
-    playOnLets: flag(format?.play_on_lets),
+    playOnLets: state.edits.playOnLets ?? flag(format?.play_on_lets),
     enteredScore: formatEnteredScore(match.score),
-    player1: { hand: match.player_hand, backhand: match.player_backhand },
-    player2: { hand: match.opponent_hand, backhand: match.opponent_backhand },
+    score: parseMatchScore(match.score),
+    gamesTo: typeof format?.games_to === "number" ? format.games_to : null,
+    onScheduledLine: match.event_entry_id !== null,
+    verified: match.verified === true,
+    player1: styleFor("p1"),
+    player2: styleFor("p2"),
     fixedCamera: job?.fixed_camera ?? match.fixed_camera,
     topPlayerIsPlayer1:
       job?.initial_top_player_is_player1 ?? match.initial_top_player_is_player1,
+    playersSwitched: state.playersSwitched,
+    switchedBy: state.switchedBy,
     trim: {
-      start: job?.start_time_seconds ?? null,
-      end: job?.end_time_seconds ?? null,
+      start: seconds(job?.start_time_seconds),
+      end: seconds(job?.end_time_seconds),
     },
+    nextAnalysis: state.edits.nextAnalysis ?? {},
     submittedAt: job?.submitted_at ?? null,
     analysedAt: job?.completed_at ?? null,
     uploadedBy: personLabel(uploader ?? null),
@@ -263,6 +317,46 @@ export async function getLabelUploadInfo(
       : null,
     confidence: job?.derivation_confidence ?? null,
   };
+}
+
+/**
+ * The same, with everything that says whose match it is taken out: the event,
+ * round, date, uploader and program. A labeller reads the film, never the
+ * people in it (labeller-view.ts), and what is stripped here never reaches
+ * their page. They see the two sides as Player 1 and Player 2.
+ */
+export function labellerUploadInfo(
+  upload: LabelUploadInfo | null,
+  kind: "analyst" | "practice" = "analyst",
+): LabelUploadInfo | null {
+  return (
+    upload && {
+      ...upload,
+      playedAt: null,
+      event: null,
+      round: null,
+      matchType: null,
+      uploadedBy: null,
+      submittedAt: null,
+      analysedAt: null,
+      program: null,
+      programCrestUrl: null,
+      onScheduledLine: false,
+      verified: false,
+      confidence: null,
+      nextAnalysis: {},
+      // Who is who is part of what a practice copy is graded on.
+      ...(kind === "practice"
+        ? {
+            topPlayerIsPlayer1: null,
+            playersSwitched: false,
+            switchedBy: null,
+            player1: { hand: null, backhand: null },
+            player2: { hand: null, backhand: null },
+          }
+        : {}),
+    }
+  );
 }
 
 /* -------------------------------------------------------------------------

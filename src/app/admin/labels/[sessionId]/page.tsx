@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminBackLink } from "@/components/admin/admin-back-link";
 import { AdminPage } from "@/components/admin/admin-page";
-import { LabelConsole } from "@/components/admin/labels/label-console";
+import { LabelSessionConsole } from "@/components/admin/labels/label-session-console";
 import { LABEL_SESSION_PAGE } from "@/components/admin/labels/label-layout";
 import { getLabelUploadInfo } from "@/lib/data/label-overview-server";
 import { getLabelSession } from "@/lib/data/labels-server";
@@ -36,7 +36,11 @@ import {
   splitLabelGameAction,
   splitLabelPointAction,
   switchLabelPointPlayersAction,
+  saveLabelMatchFieldsAction,
+  readLabelPlayersSwitchedAction,
+  saveLabelUploadEditsAction,
   switchLabelPointsPlayersAction,
+  switchLabelSessionPlayersAction,
   redoLabelOpAction,
   undoLabelOpAction,
   addMissingShotsAction,
@@ -115,7 +119,8 @@ export default async function AdminLabelSessionPage({
       <AdminBackLink href="/admin/labels" className="shrink-0 self-start">
         Labels
       </AdminBackLink>
-      <LabelConsole
+      <LabelSessionConsole
+        readPlayersSwitched={readLabelPlayersSwitchedAction}
         session={session}
         initialLayoutMode="overview"
         upload={upload}
@@ -153,6 +158,9 @@ export default async function AdminLabelSessionPage({
           switchPlayers: switchLabelPointPlayersAction,
           switchPlayersByEnd: switchLabelPointsPlayersAction,
           updateSessionFields: updateLabelSessionFieldsAction,
+          switchSessionPlayers: switchLabelSessionPlayersAction,
+          saveUploadEdits: saveLabelUploadEditsAction,
+          saveMatchFields: saveLabelMatchFieldsAction,
           completeSession: completeLabelSessionAction,
           reopenSession: reopenLabelSessionAction,
           undo: undoLabelOpAction,

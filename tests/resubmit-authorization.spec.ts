@@ -1171,6 +1171,54 @@ test.describe("a retry's ad scoring", () => {
     expect(h.db.inserts).toEqual([]);
   });
 
+  test("a switched session turns the far-side answer, once, and the corrected window is sent", async () => {
+    const h = harness({
+      job: parentJob({ initial_top_player_is_player1: true }),
+      match: matchRow(),
+    });
+    h.db.tables.label_sessions = [
+      {
+        id: "s-1",
+        match_id: "m-1",
+        job_id: "j-parent",
+        kind: "analyst",
+        players_switched: true,
+        upload_edits: {
+          nextAnalysis: { fixedCamera: false, start: 100, end: 4000 },
+        },
+      },
+    ];
+    const r = await auto(h);
+    expect(r.ok).toBe(true);
+    expect(h.db.inserts[0].row).toMatchObject({
+      initial_top_player_is_player1: false,
+      fixed_camera: false,
+      start_time_seconds: 100,
+      end_time_seconds: 4000,
+    });
+
+    // A session on some other job of the match says nothing about this one.
+    const again = harness({
+      job: parentJob({ initial_top_player_is_player1: false }),
+      match: matchRow(),
+    });
+    again.db.tables.label_sessions = [
+      {
+        id: "s-1",
+        match_id: "m-1",
+        job_id: "j-older",
+        kind: "analyst",
+        players_switched: true,
+        upload_edits: null,
+      },
+    ];
+    expect((await auto(again)).ok).toBe(true);
+    expect(again.db.inserts[0].row).toMatchObject({
+      initial_top_player_is_player1: false,
+      start_time_seconds: 90,
+    });
+  });
+
   test("top player and fixed camera keep the attempt's values", async () => {
     const h = harness({
       job: parentJob({
