@@ -598,7 +598,7 @@ interface SharedVideoSubject {
   sharerId: string | null;
   match: Pick<
     DbMatch,
-    "created_by" | "player1_id" | "player2_id" | "program_id"
+    "created_by" | "player1_id" | "player2_id" | "program_id" | "scouting"
   >;
 }
 
@@ -663,6 +663,7 @@ async function videoStillAllowed(
       (match.player2_id !== null && playerIds.has(match.player2_id)),
     playersCanShareVideo: program.data?.players_can_share_video === true,
     sharerIsAdmin: account.data?.is_admin === true,
+    scouting: isScoutingMatch(match),
   });
 }
 

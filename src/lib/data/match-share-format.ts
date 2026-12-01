@@ -104,6 +104,12 @@ export function sharedVideoAllowed(link: {
    * match they uploaded or sit in: the flag is not a pass to any match.
    */
   sharerIsAdmin: boolean;
+  /**
+   * Scouting film (`matches.scouting`). A program's film is its staff's alone,
+   * so having uploaded it vouches for nothing once the sharer is off the staff
+   * (`can_read_match`, which `can_share_match` asks in the database).
+   */
+  scouting: boolean;
 }): boolean {
   if (!link.sharerId) return false;
   const isStaff =
@@ -113,6 +119,7 @@ export function sharedVideoAllowed(link: {
       link.sharerRole === "staff");
   if (!link.sharerOnMatch && !isStaff) return false;
   if (!link.programId) return true;
+  if (link.scouting) return isStaff;
   return isStaff || link.playersCanShareVideo || link.sharerIsAdmin;
 }
 
