@@ -211,6 +211,11 @@ import {
   errorMarkingReady,
 } from "@/lib/services/labels/session-status";
 import type { LabelSessionStatusResult } from "@/lib/services/labels/session-status-session";
+import {
+  CONNECTION_DROPPED,
+  labelSessionSubmittedProperties,
+} from "@/lib/services/labels/session-submitted";
+import { track } from "@/lib/analytics";
 import { advButton } from "@/lib/ui/adv-button";
 import { applySiteRemovalRestore } from "@/lib/services/labels/site-removal";
 import type { LabelSiteRemovalRestoreResult } from "@/lib/services/labels/site-removal-session";
@@ -2308,6 +2313,13 @@ export function LabelConsole({
     dispatchSave({ type: "start" });
     const result = await settle(write(session.id));
     setStatusSaving(false);
+    // The labeller's submit only: an admin's Publish and Reopen send nothing.
+    if (labeller && action === "publish") {
+      track(
+        "label_session_submitted",
+        labelSessionSubmittedProperties(session.id, result),
+      );
+    }
     if ("error" in result) {
       dispatchSave({ type: "failure", message: result.error });
       return;
@@ -5486,6 +5498,6 @@ async function settle<T extends object>(
   try {
     return await pending;
   } catch {
-    return { error: "the connection dropped. Try again." };
+    return { error: CONNECTION_DROPPED };
   }
 }

@@ -13,6 +13,7 @@ import type { AuthErrorField } from "@/lib/auth/error-messages";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
 import type { LabelJobClaimedProperties } from "@/lib/services/labels/job-claimed";
+import type { LabelSessionSubmittedProperties } from "@/lib/services/labels/session-submitted";
 import type { TrimSkipReason } from "@/lib/video/trim-plan";
 import type {
   TrimDiscardedTrack,
@@ -232,6 +233,10 @@ export interface AnalyticsEvents {
   // Each press of Claim on that board, landed or refused: the job id, `ok`
   // and a fixed code (`job-claimed.ts`). Never the refusal's sentence.
   label_job_claimed: LabelJobClaimedProperties;
+  // Each labeller's Publish (a practice copy's Submit) on `/label/[sessionId]`,
+  // once it answers: the session id, `ok` and a fixed code
+  // (`session-submitted.ts`). Never the refusal's sentence or any label.
+  label_session_submitted: LabelSessionSubmittedProperties;
 
   // Ask (`/dashboard/ask`, `/dashboard/team/ask`). The server's `ask_run`
   // only sees a question that reached the run; these also catch one refused
