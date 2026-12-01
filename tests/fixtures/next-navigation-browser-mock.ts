@@ -30,3 +30,11 @@ export function useSearchParams() {
 export function usePathname() {
   return window.location.pathname;
 }
+
+/** The route's params, as a harness sets them on `window.harnessParams`. */
+export function useParams() {
+  return (
+    (window as unknown as { harnessParams?: Record<string, string> })
+      .harnessParams ?? {}
+  );
+}

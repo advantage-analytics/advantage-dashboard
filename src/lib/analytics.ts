@@ -76,6 +76,11 @@ export interface AnalyticsEvents {
     tab: string;
     source: MatchViewSource | null;
   };
+  // The match detail's "Match not found" screen, once per render of it: a
+  // missing match, or one the viewer cannot read, which `match_viewed` never
+  // sees. `match_id` only when the address held a UUID, so nothing typed into
+  // it is sent. Never whose match it was: the browser does not know.
+  match_not_found: { match_id: string | null };
   stat_clicked: { match_id: string; stat_name: string; section: string };
   key_moment_clicked: {
     match_id: string;
