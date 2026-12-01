@@ -44,6 +44,7 @@ import {
   isPermanent,
   missingSeats,
   parseOptions,
+  reason,
   type Answer,
   type BackfillResult,
   type Insights,
@@ -130,7 +131,7 @@ async function generate(matchId: string): Promise<Answer> {
     };
   }
   return {
-    error: error instanceof Error ? error.message : String(error),
+    error: reason(error),
     permanent: false,
   };
 }
@@ -181,39 +182,39 @@ function backfill(matchId: string, outDir: string): Promise<BackfillResult> {
 }
 
 async function main() {
-  const matches = await all<Row>((from, to) =>
-    db
-      .from("matches")
-      .select(COLUMNS)
-      .not("insights", "is", null)
-      .order("date", { ascending: false })
-      .order("id")
-      .range(from, to),
-  );
-  const links = await all<{ match_id: string }>((from, to) =>
-    db
-      .from("match_share_links")
-      .select("match_id")
-      .order("token")
-      .range(from, to),
-  );
-  const jobs = await all<{ match_id: string | null }>((from, to) =>
-    db
-      .from("processing_jobs")
-      .select("match_id")
-      .in("status", IN_FLIGHT)
-      .order("id")
-      .range(from, to),
-  );
+  const [matches, links, jobs] = await Promise.all([
+    all<Row>((from, to) =>
+      db
+        .from("matches")
+        .select(COLUMNS)
+        .not("insights", "is", null)
+        .order("date", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    all<{ match_id: string }>((from, to) =>
+      db
+        .from("match_share_links")
+        .select("match_id")
+        .order("token")
+        .range(from, to),
+    ),
+    all<{ match_id: string | null }>((from, to) =>
+      db
+        .from("processing_jobs")
+        .select("match_id")
+        .in("status", IN_FLIGHT)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
   const shared = new Set(links.map((link) => link.match_id));
   const busy = new Set(jobs.map((job) => job.match_id));
 
   const missing = matches.filter((m) => missingSeats(m.insights).length > 0);
   const unnamed = matches.filter((m) => blankNames(m).length > 0);
-  const eligible = missing.filter(
-    (m) => blankNames(m).length === 0 && !busy.has(m.id),
-  );
-  const chosen = eligible
+  const chosen = missing
+    .filter((m) => blankNames(m).length === 0 && !busy.has(m.id))
     .filter((m) => !ONLY_MATCH || m.id === ONLY_MATCH)
     .filter((m) => !SHARED_ONLY || shared.has(m.id))
     // Matches someone has a link to first: those are the pages that are wrong.
@@ -263,7 +264,7 @@ async function main() {
       result = {
         result: "error",
         attempts: 0,
-        detail: err instanceof Error ? err.message : String(err),
+        detail: reason(err),
       };
     }
     appendFileSync(
@@ -292,6 +293,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
+  console.error(reason(err));
   process.exit(1);
 });

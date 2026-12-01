@@ -147,7 +147,7 @@ export const FAILED_CALL_WAIT_S = 60;
 const STEP_TRIES = 3;
 const STEP_WAIT_S = 5;
 
-const reason = (err: unknown): string =>
+export const reason = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
 
 /**
