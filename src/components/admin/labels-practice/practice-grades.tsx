@@ -152,7 +152,7 @@ export function PracticeGrades({
           <p className="text-[13px] text-[var(--ink-900)]">
             No practice copies yet.
           </p>
-          <p className="mt-1.5 text-[12px] text-[var(--ink-500)]">
+          <p className="mt-1.5 text-[12px] text-[var(--ink-600)]">
             A copy is graded here once its labeller submits it.
           </p>
         </div>
