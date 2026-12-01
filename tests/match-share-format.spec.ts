@@ -94,6 +94,7 @@ test("the video stays on a link only while whoever added it may still share it",
     sharerRole: null as string | null,
     sharerOnMatch: false,
     playersCanShareVideo: false,
+    sharerIsAdmin: false,
   };
 
   // A personal match: its uploader or a seated player, and nobody else.
@@ -132,6 +133,16 @@ test("the video stays on a link only while whoever added it may still share it",
   );
   // A coach who left the staff, with the setting off.
   expect(sharedVideoAllowed({ ...base, sharerOnMatch: true })).toBe(false);
+
+  // A platform admin who uploaded the match for a program they never joined.
+  expect(
+    sharedVideoAllowed({ ...base, sharerOnMatch: true, sharerIsAdmin: true }),
+  ).toBe(true);
+  // The flag is not a pass to a match they have nothing to do with.
+  expect(sharedVideoAllowed({ ...base, sharerIsAdmin: true })).toBe(false);
+  expect(
+    sharedVideoAllowed({ ...base, programId: null, sharerIsAdmin: true }),
+  ).toBe(false);
 
   // Nobody on record — the account is gone — can vouch for nothing.
   for (const programId of [null, program])

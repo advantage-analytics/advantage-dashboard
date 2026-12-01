@@ -606,6 +606,9 @@ interface SharedVideoSubject {
  * `sharedVideoAllowed` over the live rows, on the service role: the
  * service-role spelling of `can_share_match_video` for an explicit user,
  * since that function reads `auth.uid()` and an anonymous request has none.
+ * It allows one case more: a platform admin who uploaded the match without
+ * being a member of its program (`sharedVideoAllowed`). That decides whether
+ * video already on a link is shown; putting it on is still the function's.
  * It asks about whoever ADDED the video — their seat on the match (their
  * login or a roster profile they claimed, as `my_player_ids()` names them),
  * their role on the match's program, and the program's own setting. A failed
@@ -618,7 +621,7 @@ async function videoStillAllowed(
 ): Promise<boolean> {
   if (!sharerId) return false;
   const programId = match.program_id;
-  const [profiles, member, program] = await Promise.all([
+  const [profiles, member, program, account] = await Promise.all([
     admin
       .from("program_players")
       .select("id")
@@ -639,8 +642,12 @@ async function videoStillAllowed(
           .eq("id", programId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    programId
+      ? admin.from("users").select("is_admin").eq("id", sharerId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
-  const failed = profiles.error ?? member.error ?? program.error;
+  const failed =
+    profiles.error ?? member.error ?? program.error ?? account.error;
   if (failed) {
     logShareError("read who may share the video", failed, { programId });
     return false;
@@ -658,6 +665,7 @@ async function videoStillAllowed(
       (match.player1_id !== null && playerIds.has(match.player1_id)) ||
       (match.player2_id !== null && playerIds.has(match.player2_id)),
     playersCanShareVideo: program.data?.players_can_share_video === true,
+    sharerIsAdmin: account.data?.is_admin === true,
   });
 }
 

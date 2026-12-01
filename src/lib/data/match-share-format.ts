@@ -97,6 +97,13 @@ export function sharedVideoAllowed(link: {
   /** The sharer uploaded the match or holds one of its two seats. */
   sharerOnMatch: boolean;
   playersCanShareVideo: boolean;
+  /**
+   * The sharer is a platform admin (`users.is_admin`, which no account can set
+   * on itself). An admin uploads a match FOR a program without joining it, so
+   * the program's staff and player rules say nothing about them. Only on a
+   * match they uploaded or sit in: the flag is not a pass to any match.
+   */
+  sharerIsAdmin: boolean;
 }): boolean {
   if (!link.sharerId) return false;
   const isStaff =
@@ -106,7 +113,7 @@ export function sharedVideoAllowed(link: {
       link.sharerRole === "staff");
   if (!link.sharerOnMatch && !isStaff) return false;
   if (!link.programId) return true;
-  return isStaff || link.playersCanShareVideo;
+  return isStaff || link.playersCanShareVideo || link.sharerIsAdmin;
 }
 
 /**
