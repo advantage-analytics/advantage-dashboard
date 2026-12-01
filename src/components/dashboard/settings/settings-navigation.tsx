@@ -60,7 +60,7 @@ export function SettingsNavigation(): React.ReactElement {
               onClick={(event) => handleClick(event, href, isActive)}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "rounded-[8px] px-2.5 py-[7px] text-[12px] whitespace-nowrap transition-colors duration-150",
+                "rounded-[var(--radius-element)] px-2.5 py-[7px] text-[12px] whitespace-nowrap transition-colors duration-[var(--duration-fast)]",
                 "focus-visible:outline-none",
                 isActive
                   ? "bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]"

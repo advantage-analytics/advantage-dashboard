@@ -17,6 +17,7 @@ import {
   type DecodedImage,
 } from "@/lib/ui/image-adjust";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Place, zoom and back an image before it becomes a crest or a profile photo.
@@ -144,7 +145,7 @@ export function ImageAdjustDialog({
             type="button"
             onClick={onChooseAnother}
             disabled={saving || baking}
-            className="cursor-pointer text-[12px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)] focus-visible:outline-none disabled:opacity-50"
+            className={TEXT_ACTION_CLASS}
           >
             {isPhoto ? "Choose another photo" : "Choose another file"}
           </button>
@@ -231,7 +232,7 @@ export function ImageAdjustDialog({
           });
         }}
         className={cn(
-          "relative h-[288px] w-full touch-none overflow-hidden rounded-[8px] bg-[var(--surface-subtle)] select-none focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+          "relative h-[288px] w-full touch-none overflow-hidden rounded-[var(--radius-element)] bg-[var(--surface-subtle)] select-none focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
           image ? (dragging ? "cursor-grabbing" : "cursor-grab") : "",
         )}
       >
@@ -335,7 +336,7 @@ export function ImageAdjustDialog({
             <span className="text-[13px] font-medium text-[var(--ink-900)]">
               Background
             </span>
-            <span className="text-[11px] text-[var(--ink-500)]">
+            <span className="text-[11px] text-[var(--ink-600)]">
               Fills the transparent parts of your{" "}
               {file?.type === "image/svg+xml" ? "SVG" : "image"}.
             </span>
@@ -375,7 +376,7 @@ export function ImageAdjustDialog({
               <div className="ml-1 flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
-                  className="size-3.5 rounded-[4px] border border-[var(--border-subtle)]"
+                  className="size-3.5 rounded-[var(--radius-cell)] border border-[var(--border-subtle)]"
                   style={{ background: adjustment.fill }}
                 />
                 <input
@@ -573,7 +574,7 @@ function Swatch({
       aria-checked={checked}
       aria-label={label}
       onClick={onPick}
-      className="flex size-6 cursor-pointer items-center justify-center rounded-full border transition-shadow duration-200 focus-visible:outline-none"
+      className="flex size-6 cursor-pointer items-center justify-center rounded-full border transition-shadow duration-[var(--duration-hover)] focus-visible:outline-none"
       style={{
         background: color,
         borderColor: color === "#0D0D0D" ? "#0D0D0D" : "var(--border-field)",

@@ -31,7 +31,7 @@ export { CONTENT_CLS };
 
 /** Back and Cancel: two quiet ink words, drawn identically. */
 const FOOTER_LINK_CLS =
-  "cursor-pointer text-[12px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)]";
+  "cursor-pointer text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]";
 
 export interface WizardShellProps {
   /** Zero-based. */

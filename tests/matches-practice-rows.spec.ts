@@ -108,7 +108,7 @@ test.describe("Event cell", () => {
   test("a non-practice row with no event still reads the muted 'No event'", () => {
     const html = row(match({ match_type: "Tournament" }));
     expect(html).toMatch(
-      /<span[^>]*style="color:var\(--ink-400\)"[^>]*>No event<\/span>/,
+      /<span[^>]*style="color:var\(--ink-600\)"[^>]*>No event<\/span>/,
     );
   });
 
@@ -146,7 +146,7 @@ test.describe("Teammate pill", () => {
     const html = row(both(match(), "prof-1", "prof-2"), "team");
     // StatePill's outlined variant — Draft's grammar: grey ink, hairline ring.
     expect(html).toMatch(
-      /Sam Ortiz<\/span><span class="[^"]*text-\[var\(--ink-500\)\][^"]*" style="box-shadow:inset 0 0 0 1px var\(--ink-200\)">Teammate<\/span>/,
+      /Sam Ortiz<\/span><span class="[^"]*text-\[var\(--ink-600\)\][^"]*" style="box-shadow:inset 0 0 0 1px var\(--ink-200\)">Teammate<\/span>/,
     );
   });
 

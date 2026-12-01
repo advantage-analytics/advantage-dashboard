@@ -12,6 +12,10 @@ import {
 } from "@/components/dashboard/matches/match-detail/insight-text";
 import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
 import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import {
+  TEXT_ACTION_BOXED_CLASS,
+  TEXT_ACTION_CLASS,
+} from "@/lib/ui/text-action";
 
 /**
  * The card's surface (border, radius, shadow). One string shared by the
@@ -199,7 +203,7 @@ function InsightEmpty() {
         >
           No Advantage Intelligence summary for this match.
         </p>
-        <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-500)]">
+        <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-600)]">
           One is written when a match is analysed from video or imported from
           SwingVision: the claim first, then the numbers behind it.
         </p>
@@ -282,7 +286,7 @@ function InsightExpanded({
               onFold("show");
               actions.collapseInsight();
             }}
-            className="-my-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
+            className="-my-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
           >
             <ChevronUp
               className="size-3.5"
@@ -332,7 +336,7 @@ function InsightCollapsed({
           onFold("collapse");
           actions.expandInsight();
         }}
-        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-element)] px-2 py-1 text-[11px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)]"
+        className={`${TEXT_ACTION_BOXED_CLASS} inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-element)] px-2 py-1 whitespace-nowrap`}
       >
         Show
         <ChevronDown
@@ -366,7 +370,7 @@ function WhyThisSuffix({ claim }: { claim: string }) {
       <Link
         href={href}
         data-ask-about="why-this"
-        className="text-[11px] font-medium tracking-normal whitespace-nowrap text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)]"
+        className={`${TEXT_ACTION_CLASS} tracking-normal whitespace-nowrap`}
       >
         Why this
         <ArrowUpRight

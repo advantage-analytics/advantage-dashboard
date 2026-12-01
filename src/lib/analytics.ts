@@ -1,6 +1,9 @@
 import posthog from "posthog-js";
 import { isPostHogConfigured } from "@/lib/posthog-client";
-import type { VideoRejectionReason } from "@/lib/services/upload/types";
+import type {
+  ProviderId,
+  VideoRejectionReason,
+} from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
 import type { StepViewedProps } from "@/app/onboarding/steps";
@@ -9,6 +12,8 @@ import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
 import type { AuthErrorField } from "@/lib/auth/error-messages";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
+import type { LabelJobClaimedProperties } from "@/lib/services/labels/job-claimed";
+import type { LabelSessionSubmittedProperties } from "@/lib/services/labels/session-submitted";
 import type { TrimSkipReason } from "@/lib/video/trim-plan";
 import type {
   TrimDiscardedTrack,
@@ -54,6 +59,17 @@ export interface VideoFacts {
   video_duration_sec: number | null;
 }
 
+/**
+ * One step-1 answer of the upload wizard, on `upload_choice_changed`. Each
+ * field's value is a closed enum: nothing typed, picked by name or read from
+ * a file can reach it. `source` is `"none"` when the selection is cleared.
+ */
+export type UploadChoice =
+  | { field: "workspace"; value: "personal" | "team" }
+  | { field: "for"; value: "self" | "roster" | "scouting" }
+  | { field: "source"; value: ProviderId | "none" }
+  | { field: "format"; value: "singles" | "doubles" };
+
 export interface AnalyticsEvents {
   // Match engagement
   match_viewed: {
@@ -61,6 +77,11 @@ export interface AnalyticsEvents {
     tab: string;
     source: MatchViewSource | null;
   };
+  // The match detail's "Match not found" screen, once per render of it: a
+  // missing match, or one the viewer cannot read, which `match_viewed` never
+  // sees. `match_id` only when the address held a UUID, so nothing typed into
+  // it is sent. Never whose match it was: the browser does not know.
+  match_not_found: { match_id: string | null };
   stat_clicked: { match_id: string; stat_name: string; section: string };
   key_moment_clicked: {
     match_id: string;
@@ -87,6 +108,11 @@ export interface AnalyticsEvents {
     format: "singles" | "doubles";
     provider: string | null;
   };
+  // A step-1 field answered differently: which field, and the enum it now
+  // holds. The workspace's kind, never its id or name; the For field's kind
+  // of subject, never the player; the source's provider id; the format. A
+  // visitor who idles on step 1 and leaves still says what they tried.
+  upload_choice_changed: UploadChoice & { provider: string | null };
   // One per step a visitor lands on, and one more when they change the source
   // on step 1. The last one before the visit ends is where they left from.
   upload_step_viewed: {
@@ -204,6 +230,13 @@ export interface AnalyticsEvents {
   // The labeller's board (`/label`), once per page load: how many jobs it
   // offered and how many the viewer could claim. Counts and flags only.
   label_board_viewed: LabelBoardViewedProperties;
+  // Each press of Claim on that board, landed or refused: the job id, `ok`
+  // and a fixed code (`job-claimed.ts`). Never the refusal's sentence.
+  label_job_claimed: LabelJobClaimedProperties;
+  // Each labeller's Publish (a practice copy's Submit) on `/label/[sessionId]`,
+  // once it answers: the session id, `ok` and a fixed code
+  // (`session-submitted.ts`). Never the refusal's sentence or any label.
+  label_session_submitted: LabelSessionSubmittedProperties;
 
   // Ask (`/dashboard/ask`, `/dashboard/team/ask`). The server's `ask_run`
   // only sees a question that reached the run; these also catch one refused

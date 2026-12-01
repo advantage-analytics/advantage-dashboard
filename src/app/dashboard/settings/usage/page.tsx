@@ -33,6 +33,7 @@ import {
 } from "@/components/dashboard/settings/settings-card";
 import { TwoBucketMeter } from "@/components/dashboard/credits/two-bucket-meter";
 import { ProgramUsageCard } from "@/components/dashboard/settings/program-usage-card";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 export const metadata = { title: "Usage" };
 
@@ -126,7 +127,7 @@ export default async function UsagePage() {
         <SettingsCard className="gap-3 py-5">
           <SettingsCardTitle
             trailing={
-              <span className="mono text-[11px] text-[var(--ink-500)]">
+              <span className="mono text-[11px] text-[var(--ink-600)]">
                 {personalUnlimited ? (
                   "Unlimited"
                 ) : headlineTotal ? (
@@ -150,7 +151,7 @@ export default async function UsagePage() {
 
           {!personalUnlimited && <TwoBucketMeter balance={personalBalance} />}
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink-500)]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink-600)]">
             <span>
               {personal.creditSeconds <= 0
                 ? "Credits: none"
@@ -167,7 +168,7 @@ export default async function UsagePage() {
             <span className="flex-1" />
             <Link
               href={PLAN_HREF}
-              className="inline-flex items-center gap-1 text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)]"
+              className={`${TEXT_LINK_CLASS} inline-flex items-center gap-1`}
             >
               Manage on Plan
               <ArrowRight className="size-3" strokeWidth={1.75} aria-hidden />

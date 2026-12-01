@@ -15,6 +15,8 @@ import type {
   LabellerTodoRow,
 } from "@/lib/data/label-queue-server";
 import { agoText, isOverdue, labelDueText } from "@/lib/services/labels/queue";
+import { track } from "@/lib/analytics";
+import { labelJobClaimedProperties } from "@/lib/services/labels/job-claimed";
 import { actionRejected } from "@/lib/ui/action-rejected";
 import { advButton } from "@/lib/ui/adv-button";
 import { controlName } from "@/lib/ui/control-name";
@@ -63,7 +65,7 @@ export function Hours({ seconds }: { seconds: number }) {
   return (
     <span className="text-[14px] font-medium whitespace-nowrap text-[var(--ink-900)] tabular-nums">
       {hours(seconds)}{" "}
-      <span className="font-normal text-[var(--ink-500)]">h</span>
+      <span className="font-normal text-[var(--ink-600)]">h</span>
     </span>
   );
 }
@@ -77,7 +79,7 @@ export function DueText({ dueAt, now }: { dueAt: string; now: number }) {
         "text-[12px] whitespace-nowrap tabular-nums",
         overdue
           ? "font-semibold text-[var(--ink-900)]"
-          : "text-[var(--ink-500)]",
+          : "text-[var(--ink-600)]",
       )}
     >
       {labelDueText(dueAt, now)}
@@ -109,7 +111,7 @@ export function Lane({
         className="flex items-baseline justify-between gap-3 px-3 text-[13px] font-semibold text-[var(--ink-900)]"
       >
         <span>{title}</span>
-        <span className="text-[12px] font-normal text-[var(--ink-500)] tabular-nums">
+        <span className="text-[12px] font-normal text-[var(--ink-600)] tabular-nums">
           {count}
         </span>
       </h2>
@@ -120,7 +122,7 @@ export function Lane({
 
 export function LaneEmpty({ children }: { children: React.ReactNode }) {
   return (
-    <p className="flex min-h-[44px] items-center rounded-[var(--radius-element)] border border-dashed border-[var(--border-field)] px-3 text-[12px] text-[var(--ink-500)]">
+    <p className="flex min-h-[44px] items-center rounded-[var(--radius-element)] border border-dashed border-[var(--border-field)] px-3 text-[12px] text-[var(--ink-600)]">
       {children}
     </p>
   );
@@ -160,6 +162,7 @@ function TodoLane({
       // (there is no `error.tsx` under /label) and swap the whole board for an
       // error screen; `actionRejected` makes it one more refusal on the row.
       const result = await claimLabelMatchAction(jobId).catch(actionRejected);
+      track("label_job_claimed", labelJobClaimedProperties(jobId, result));
       if ("sessionId" in result) {
         router.push(`/label/${result.sessionId}`);
         return;
@@ -181,7 +184,7 @@ function TodoLane({
             aria-hidden="true"
             className={cn(
               ROW_GRID,
-              "px-3 pb-0.5 text-[11px] text-[var(--ink-500)]",
+              "px-3 pb-0.5 text-[11px] text-[var(--ink-600)]",
             )}
           >
             <span>Video</span>
@@ -308,7 +311,7 @@ function MineCard({ row, now }: { row: LabellerSessionRow; now: number }) {
       {row.flags ? (
         <div
           className={cn(
-            "flex flex-col text-[12px] text-[var(--ink-500)] tabular-nums",
+            "flex flex-col text-[12px] text-[var(--ink-600)] tabular-nums",
             hasBar ? "gap-2" : "gap-0",
           )}
         >
@@ -383,7 +386,7 @@ function SentBackCard({
           </p>
         ) : null}
       </div>
-      <p className="text-[12px] text-[var(--ink-500)]">
+      <p className="text-[12px] text-[var(--ink-600)]">
         Your first version is still published. Publishing again replaces it.
       </p>
       {row.sessionId ? (
@@ -420,7 +423,7 @@ function PublishedRow({ row, now }: { row: LabellerSessionRow; now: number }) {
     >
       <Hours seconds={row.videoSeconds} />
       <UrgencyMark level={row.urgency} />
-      <span className="min-w-0 truncate text-right text-[12px] text-[var(--ink-500)] tabular-nums">
+      <span className="min-w-0 truncate text-right text-[12px] text-[var(--ink-600)] tabular-nums">
         {text}
       </span>
       <span className="flex pl-2">
@@ -447,7 +450,7 @@ function SessionRow({ row }: { row: LabellerSessionRow }) {
     >
       <Hours seconds={row.videoSeconds} />
       <UrgencyMark level={row.urgency} />
-      <span className="flex min-w-0 items-center justify-end gap-1.5 text-[12px] text-[var(--ink-500)]">
+      <span className="flex min-w-0 items-center justify-end gap-1.5 text-[12px] text-[var(--ink-600)]">
         <span className="truncate">{name ?? "Unassigned"}</span>
         {row.mine ? <YouPill /> : null}
       </span>
@@ -580,7 +583,7 @@ export function LabelBoard({
             </Lane>
           ) : null}
         </div>
-        <p className="text-[12px] text-[var(--ink-500)]">
+        <p className="text-[12px] text-[var(--ink-600)]">
           Publishing puts a match in front of the player straight away. It can
           still be sent back to you.
         </p>

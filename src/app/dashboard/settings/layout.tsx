@@ -10,6 +10,7 @@ import { settingsSection, SETTINGS_SECTIONS } from "@/lib/dashboard/nav";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { teamLabel } from "@/lib/workspace/types";
 import { capitalize } from "@/lib/utils";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 const EASE_CURVE: [number, number, number, number] = [0.25, 0.46, 0.45, 0.94];
 
@@ -66,7 +67,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
                   crumb above already says that. */}
               <Link
                 href="/dashboard/settings/teams"
-                className="-ml-2 inline-flex h-7 items-center gap-1.5 self-start rounded-[6px] pr-2.5 pl-2 text-[12px] font-medium text-[var(--ink-600)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:outline-none"
+                className="-ml-2 inline-flex h-7 items-center gap-1.5 self-start rounded-[var(--radius-button)] pr-2.5 pl-2 text-[12px] font-medium text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:outline-none"
               >
                 <ArrowLeft
                   className="size-3.5"
@@ -93,7 +94,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
                     Analysis hours are metered separately on{" "}
                     <Link
                       href="/dashboard/settings/usage"
-                      className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                      className={TEXT_LINK_CLASS}
                     >
                       Usage
                     </Link>

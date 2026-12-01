@@ -146,7 +146,7 @@ export function filterPanelSurfaceClasses(
   // the click that was meant for the dimmed box behind the drawer it opened.
   if (surface === "menu")
     return `${layout} ${floatMenuToneClasses("light")} data-[state=closed]:pointer-events-none`;
-  return `${layout} rounded-xl border-[var(--border-medium)] p-1.5 shadow-[var(--shadow-dropdown)]`;
+  return `${layout} rounded-[var(--radius-dropdown)] border-[var(--border-medium)] p-1.5 shadow-[var(--shadow-dropdown)]`;
 }
 
 const SEGMENT_ROW =
@@ -311,7 +311,7 @@ export function MatchesFilterPanel<K extends string>({
                 )}
               <p
                 className="px-2 pt-2 pb-1 text-[11px]"
-                style={{ color: "var(--ink-400)" }}
+                style={{ color: "var(--ink-600)" }}
               >
                 {section.label}
               </p>
@@ -333,7 +333,7 @@ export function MatchesFilterPanel<K extends string>({
                         onClick={() =>
                           onToggleChecklist(section.checklist!.key, value)
                         }
-                        className="flex h-8 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-150 hover:bg-[var(--surface-subtle)]"
+                        className="flex h-8 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)]"
                       >
                         <CheckboxMark checked={active} />
                         <span
@@ -349,7 +349,7 @@ export function MatchesFilterPanel<K extends string>({
                           {section.checklist!.detail?.(value) && (
                             <span
                               className="ml-1 text-[11px]"
-                              style={{ color: "var(--ink-500)" }}
+                              style={{ color: "var(--ink-600)" }}
                             >
                               {section.checklist!.detail(value)}
                             </span>
@@ -383,7 +383,7 @@ export function MatchesFilterPanel<K extends string>({
                   {facet.rowLabel && (
                     <p
                       className="px-2 pb-1 text-[10px]"
-                      style={{ color: "var(--ink-500)" }}
+                      style={{ color: "var(--ink-600)" }}
                     >
                       {facet.rowLabel}
                     </p>
@@ -414,7 +414,7 @@ export function MatchesFilterPanel<K extends string>({
               setOpen(false);
               row.onSelect();
             }}
-            className="flex h-8 shrink-0 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-150 hover:bg-[var(--surface-subtle)]"
+            className="flex h-8 shrink-0 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)]"
           >
             <span
               className="shrink-0 text-[12px]"
@@ -425,7 +425,7 @@ export function MatchesFilterPanel<K extends string>({
             <span
               data-foot-row-summary=""
               className="min-w-0 flex-1 truncate text-right text-[11px]"
-              style={{ color: "var(--ink-500)" }}
+              style={{ color: "var(--ink-600)" }}
             >
               {row.summary}
             </span>

@@ -90,6 +90,7 @@ import {
 import type { LadderPlayer } from "@/lib/data/roster-server";
 import type { LineupLine } from "@/lib/schedule/types";
 import type { DualLineLock } from "@/components/dashboard/schedule/static/dual-build-step";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /* ── Geometry ──────────────────────────────────────────────────────────────
    Fixed widths so the three singles columns and the doubles rows line up.
@@ -184,7 +185,7 @@ function CourtCell({ slot, className }: { slot: string; className?: string }) {
   return (
     <span
       className={cn(
-        "mono flex items-center text-[11px] text-[var(--ink-400)]",
+        "mono flex items-center text-[11px] text-[var(--ink-600)]",
         className,
       )}
     >
@@ -206,7 +207,7 @@ export function LineupHeading({
   return (
     <div className="flex h-5 items-baseline justify-between">
       <span className="eyebrow">{title}</span>
-      <span className="tabular text-[11px] text-[var(--ink-500)]">
+      <span className="tabular text-[11px] text-[var(--ink-600)]">
         {set} of {total} set
       </span>
     </div>
@@ -257,7 +258,7 @@ function OpponentCell({
   // same 12px grey sentence, from the other side.
   if (line.noPlayer) {
     return (
-      <span className="block max-w-full truncate text-[12px] text-[var(--ink-500)]">
+      <span className="block max-w-full truncate text-[12px] text-[var(--ink-600)]">
         They win by forfeit
       </span>
     );
@@ -291,7 +292,7 @@ function OpponentCell({
 /** A settled line's right-hand cell: how it was settled, and the way out. */
 function LockedNote({ lock }: { lock: DualLineLock }) {
   return (
-    <span className="text-right text-[11px] text-[var(--ink-500)]">
+    <span className="text-right text-[11px] text-[var(--ink-600)]">
       {lock === "played" ? "Played" : lock}
       {lock !== "played" && (
         <span className="mt-1 block">
@@ -536,7 +537,7 @@ function PairPicker({
           aria-expanded={open}
           data-line-unset={unset ? line.slot : undefined}
           className={cn(
-            "-mx-2 flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-left transition-colors duration-[var(--duration-hover)]",
+            "-mx-2 flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2 text-left transition-colors duration-[var(--duration-hover)]",
             "focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
             open ? WASH : "hover:bg-[var(--surface-card)]",
           )}
@@ -544,13 +545,13 @@ function PairPicker({
           <PairFaces labels={labels} />
           <span className="min-w-0 truncate text-[13px] text-[var(--ink-700)]">
             {line.noPlayer ? (
-              <span className="text-[var(--ink-500)]">No pair</span>
+              <span className="text-[var(--ink-600)]">No pair</span>
             ) : summary === null ? (
-              <span className="text-[var(--ink-400)]">Choose pair</span>
+              <span className="text-[var(--ink-600)]">Choose pair</span>
             ) : labels.length === 1 ? (
               <>
                 {summary}
-                <span className="text-[var(--ink-400)]">Choose partner</span>
+                <span className="text-[var(--ink-600)]">Choose partner</span>
               </>
             ) : (
               summary
@@ -587,7 +588,7 @@ function PairPicker({
                 if (!unavailable) toggle(player);
               }}
               className={cn(
-                "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-left transition-colors duration-100",
+                "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-1 text-left transition-colors duration-100",
                 "focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
                 unavailable
                   ? "cursor-default opacity-45"
@@ -600,7 +601,7 @@ function PairPicker({
                   {player.name}
                 </span>
                 {detail ? (
-                  <span className="mono text-[10px] text-[var(--ink-500)]">
+                  <span className="mono text-[10px] text-[var(--ink-600)]">
                     {detail}
                   </span>
                 ) : null}
@@ -608,7 +609,7 @@ function PairPicker({
               {checked ? (
                 <ChosenCheck chosen />
               ) : elsewhere ? (
-                <span className="mono shrink-0 text-[10px] text-[var(--ink-400)]">
+                <span className="mono shrink-0 text-[10px] text-[var(--ink-600)]">
                   on {elsewhere.join(", ")}
                 </span>
               ) : null}
@@ -618,7 +619,7 @@ function PairPicker({
       </div>
       <FloatMenuDivider />
       {!canAdd ? null : adding ? (
-        <div className="flex min-h-[34px] items-center gap-2.5 rounded-[7px] bg-[var(--surface-subtle)] px-2.5 py-1">
+        <div className="flex min-h-[34px] items-center gap-2.5 rounded-[var(--radius-element)] bg-[var(--surface-subtle)] px-2.5 py-1">
           <Plus
             className="size-3 shrink-0 text-[var(--ink-500)]"
             strokeWidth={1.5}
@@ -643,7 +644,7 @@ function PairPicker({
             data-focus-ring="none"
             className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--ink-900)] caret-[var(--blue)] outline-none placeholder:text-[var(--ink-300)]"
           />
-          <span className="mono shrink-0 text-[10px] text-[var(--ink-500)]">
+          <span className="mono shrink-0 text-[10px] text-[var(--ink-600)]">
             {pending ? "Adding…" : "↵"}
           </span>
         </div>
@@ -653,7 +654,7 @@ function PairPicker({
           role="menuitem"
           onClick={() => setAdding(true)}
           className={cn(
-            "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-left transition-colors duration-100",
+            "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-1 text-left transition-colors duration-100",
             "hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
           )}
         >
@@ -677,7 +678,7 @@ function PairPicker({
           setOpen(false);
         }}
         className={cn(
-          "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-left transition-colors duration-100",
+          "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-1 text-left transition-colors duration-100",
           "hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
         )}
       >
@@ -688,7 +689,7 @@ function PairPicker({
         {line.noPlayer ? (
           <ChosenCheck chosen />
         ) : (
-          <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+          <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
             Counts as a forfeit
           </span>
         )}
@@ -786,7 +787,7 @@ function LineRow({
         LINE_H,
         !last && !hot && "border-b border-[var(--border-hairline)]",
         (last || hot) && "border-b border-transparent",
-        hot && cn(LIT, "rounded-[8px]"),
+        hot && cn(LIT, "rounded-[var(--radius-element)]"),
         active && "z-20",
       )}
     >
@@ -1058,7 +1059,7 @@ export function OpponentPairPicker({
     names.length === 0 ? null : names.length === 1 ? (
       <>
         {surname(names[0])} /{" "}
-        <span className="text-[var(--ink-400)]">Choose partner</span>
+        <span className="text-[var(--ink-600)]">Choose partner</span>
       </>
     ) : (
       names.map(surname).join(" / ")
@@ -1092,18 +1093,18 @@ export function OpponentPairPicker({
             names.length === 0 && !line.theirNoPlayer ? "empty" : "named"
           }
           className={cn(
-            "-mx-2 flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-left transition-colors duration-[var(--duration-hover)]",
+            "-mx-2 flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2 text-left transition-colors duration-[var(--duration-hover)]",
             "focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
             open ? WASH : "hover:bg-[var(--surface-card)]",
           )}
         >
           <span className="min-w-0 truncate text-[13px] text-[var(--ink-700)]">
             {line.theirNoPlayer ? (
-              <span className="text-[12px] text-[var(--ink-500)]">
+              <span className="text-[12px] text-[var(--ink-600)]">
                 No pair · We win by forfeit
               </span>
             ) : summary === null ? (
-              <span className="text-[var(--ink-400)]">Choose pair</span>
+              <span className="text-[var(--ink-600)]">Choose pair</span>
             ) : (
               summary
             )}
@@ -1137,7 +1138,7 @@ export function OpponentPairPicker({
                 if (!unavailable) toggle(name);
               }}
               className={cn(
-                "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-left transition-colors duration-100",
+                "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-1 text-left transition-colors duration-100",
                 "focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
                 unavailable
                   ? "cursor-default opacity-45"
@@ -1150,7 +1151,7 @@ export function OpponentPairPicker({
               {checked ? (
                 <ChosenCheck chosen />
               ) : elsewhere ? (
-                <span className="mono shrink-0 text-[10px] text-[var(--ink-400)]">
+                <span className="mono shrink-0 text-[10px] text-[var(--ink-600)]">
                   on {elsewhere.join(", ")}
                 </span>
               ) : null}
@@ -1160,7 +1161,7 @@ export function OpponentPairPicker({
       </div>
       <FloatMenuDivider />
       {adding ? (
-        <div className="flex min-h-[34px] items-center gap-2.5 rounded-[7px] bg-[var(--surface-subtle)] px-2.5 py-1">
+        <div className="flex min-h-[34px] items-center gap-2.5 rounded-[var(--radius-element)] bg-[var(--surface-subtle)] px-2.5 py-1">
           <Plus
             className="size-3 shrink-0 text-[var(--ink-500)]"
             strokeWidth={1.5}
@@ -1184,7 +1185,7 @@ export function OpponentPairPicker({
             data-focus-ring="none"
             className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--ink-900)] caret-[var(--blue)] outline-none placeholder:text-[var(--ink-300)]"
           />
-          <span className="mono shrink-0 text-[10px] text-[var(--ink-500)]">
+          <span className="mono shrink-0 text-[10px] text-[var(--ink-600)]">
             ↵
           </span>
         </div>
@@ -1194,7 +1195,7 @@ export function OpponentPairPicker({
           role="menuitem"
           onClick={() => setAdding(true)}
           className={cn(
-            "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-left transition-colors duration-100",
+            "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-1 text-left transition-colors duration-100",
             "hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
           )}
         >
@@ -1218,7 +1219,7 @@ export function OpponentPairPicker({
             setOpen(false);
           }}
           className={cn(
-            "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-1 text-left transition-colors duration-100",
+            "flex min-h-[34px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-1 text-left transition-colors duration-100",
             "hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
           )}
         >
@@ -1228,7 +1229,7 @@ export function OpponentPairPicker({
           {line.theirNoPlayer ? (
             <ChosenCheck chosen />
           ) : (
-            <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+            <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
               Counts as their forfeit
             </span>
           )}
@@ -1368,29 +1369,31 @@ function LineupGrip({
         </span>
       ) : null}
 
-      <button
-        id={gripId(token)}
-        type="button"
-        aria-label={label}
-        aria-pressed={held}
-        onPointerDown={(event) => {
-          event.currentTarget.focus({ preventScroll: true });
-          controls.start(event);
-        }}
-        onKeyDown={onKey}
-        className={cn(
-          "-ml-1 inline-flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded-[5px] text-[var(--ink-400)] transition-opacity duration-[var(--duration-hover)] active:cursor-grabbing",
-          "focus-visible:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-          // A finger has no hover: on touch the grip is always drawn, and its
-          // 20×28 box takes a 44px tap area.
-          "touch:hit-area",
-          held || hot
-            ? cn("opacity-100", held && "text-[var(--ink-900)]")
-            : "opacity-0 group-hover:opacity-100 touch:opacity-100",
-        )}
-      >
-        <GripVertical className="size-3.5" strokeWidth={1.5} aria-hidden />
-      </button>
+      <ChromeTooltip label="Move" hidden={held}>
+        <button
+          id={gripId(token)}
+          type="button"
+          aria-label={label}
+          aria-pressed={held}
+          onPointerDown={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            controls.start(event);
+          }}
+          onKeyDown={onKey}
+          className={cn(
+            "-ml-1 inline-flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded-[var(--radius-cell)] text-[var(--ink-400)] transition-opacity duration-[var(--duration-hover)] active:cursor-grabbing",
+            "focus-visible:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+            // A finger has no hover: on touch the grip is always drawn, and its
+            // 20×28 box takes a 44px tap area.
+            "touch:hit-area",
+            held || hot
+              ? cn("opacity-100", held && "text-[var(--ink-900)]")
+              : "opacity-0 group-hover:opacity-100 touch:opacity-100",
+          )}
+        >
+          <GripVertical className="size-3.5" strokeWidth={1.5} aria-hidden />
+        </button>
+      </ChromeTooltip>
     </>
   );
 }
@@ -1588,7 +1591,9 @@ function ReorderableSingles({
               index === lines.length - 1 || hot === line.key
                 ? "border-transparent"
                 : "border-[var(--border-hairline)]",
-              hot === line.key && !held && cn(WASH, "rounded-l-[8px]"),
+              hot === line.key &&
+                !held &&
+                cn(WASH, "rounded-l-[var(--radius-element)]"),
             )}
           />
         ))}
@@ -1624,7 +1629,7 @@ function ReorderableSingles({
                     trailing ? "-right-[366px]" : "-right-[216px]",
                   )}
                 >
-                  <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+                  <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
                     Not in the lineup
                   </span>
                   <span className="h-px flex-1 bg-[var(--border-hairline)]" />
@@ -1691,7 +1696,9 @@ function ReorderableSingles({
               index === lines.length - 1 || hot === line.key
                 ? "border-transparent"
                 : "border-[var(--border-hairline)]",
-              hot === line.key && !held && cn(LIT, "rounded-r-[8px]"),
+              hot === line.key &&
+                !held &&
+                cn(LIT, "rounded-r-[var(--radius-element)]"),
               activeOpp === line.key && "z-20",
             )}
           >
@@ -1801,7 +1808,7 @@ function PlayerItem({
             : "border-[var(--border-hairline)]"),
         hot && LIT,
         held &&
-          "z-[3]! rounded-[8px] bg-[var(--surface-card)] shadow-[0_0_0_2px_var(--blue),var(--shadow-card-emphasis)]!",
+          "z-[3]! rounded-[var(--radius-element)] bg-[var(--surface-card)] shadow-[0_0_0_2px_var(--blue),var(--shadow-card-emphasis)]!",
         picking && "z-30!",
       )}
     >
@@ -1820,7 +1827,7 @@ function PlayerItem({
           <span className="opacity-60">
             <InitialsAvatar name={label} />
           </span>
-          <span className="truncate text-[13px] text-[var(--ink-500)]">
+          <span className="truncate text-[13px] text-[var(--ink-600)]">
             {label}
           </span>
         </span>
@@ -1989,7 +1996,9 @@ function ReorderableDoubles({
               index === lines.length - 1 || hot === line.key
                 ? "border-transparent"
                 : "border-[var(--border-hairline)]",
-              hot === line.key && !held && cn(WASH, "rounded-l-[8px]"),
+              hot === line.key &&
+                !held &&
+                cn(WASH, "rounded-l-[var(--radius-element)]"),
             )}
           />
         ))}
@@ -2061,7 +2070,9 @@ function ReorderableDoubles({
               index === lines.length - 1 || hot === line.key
                 ? "border-transparent"
                 : "border-[var(--border-hairline)]",
-              hot === line.key && !held && cn(LIT, "rounded-r-[8px]"),
+              hot === line.key &&
+                !held &&
+                cn(LIT, "rounded-r-[var(--radius-element)]"),
               activeOpp === line.key && "z-20",
             )}
           >
@@ -2160,7 +2171,7 @@ function PairItem({
           : "border-[var(--border-hairline)]",
         hot && LIT,
         held &&
-          "z-[3]! rounded-[8px] bg-[var(--surface-card)] shadow-[0_0_0_2px_var(--blue),var(--shadow-card-emphasis)]!",
+          "z-[3]! rounded-[var(--radius-element)] bg-[var(--surface-card)] shadow-[0_0_0_2px_var(--blue),var(--shadow-card-emphasis)]!",
       )}
     >
       <LineupGrip

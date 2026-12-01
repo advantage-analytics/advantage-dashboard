@@ -107,7 +107,7 @@ export function LatestMatches({
                     ) : scope === "team" ? (
                       <b className="font-medium">{match.player1.name} </b>
                     ) : null}
-                    <span className="text-[var(--ink-500)]">
+                    <span className="text-[var(--ink-600)]">
                       {resultVerb(match)}{" "}
                     </span>
                     <span

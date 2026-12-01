@@ -67,7 +67,7 @@ export function PilotCard({
     <Link
       href="/dashboard/settings/usage"
       aria-label="Advantage pilot: see usage"
-      className="brand-mesh-gradient group @container relative flex h-full min-h-[214px] overflow-hidden rounded-[var(--radius-card)] text-white shadow-[0_1px_2px_rgba(59,130,246,0.35)] transition-shadow duration-[var(--duration-hover)] hover:shadow-[0_6px_18px_rgba(59,130,246,0.35)] focus-visible:shadow-[0_0_0_2px_rgba(59,130,246,0.6)] focus-visible:outline-none"
+      className="focus-filled brand-mesh-gradient group @container relative flex h-full min-h-[214px] overflow-hidden rounded-[var(--radius-card)] text-white shadow-[0_1px_2px_rgba(59,130,246,0.35)] transition-shadow duration-[var(--duration-hover)] hover:shadow-[0_6px_18px_rgba(59,130,246,0.35)]"
     >
       <LiveDots />
       <span className="absolute top-5 right-6 z-[1] flex items-center gap-1 text-[12px] leading-4 font-medium underline-offset-[3px] group-hover:underline group-focus-visible:underline">
@@ -141,7 +141,7 @@ export function PlanHomeCard({ view }: { view: HomeCardView }) {
     <Link
       href={view.href}
       aria-label={view.ariaLabel}
-      className="brand-mesh-gradient group @container relative flex h-full min-h-[214px] overflow-hidden rounded-[var(--radius-card)] text-white shadow-[0_1px_2px_rgba(59,130,246,0.35)] transition-shadow duration-[var(--duration-hover)] hover:shadow-[0_6px_18px_rgba(59,130,246,0.35)] focus-visible:shadow-[0_0_0_2px_rgba(59,130,246,0.6)] focus-visible:outline-none"
+      className="focus-filled brand-mesh-gradient group @container relative flex h-full min-h-[214px] overflow-hidden rounded-[var(--radius-card)] text-white shadow-[0_1px_2px_rgba(59,130,246,0.35)] transition-shadow duration-[var(--duration-hover)] hover:shadow-[0_6px_18px_rgba(59,130,246,0.35)]"
     >
       <LiveDots />
       <span className="absolute top-5 right-6 z-[1] flex items-center gap-1 text-[12px] leading-4 font-medium underline-offset-[3px] group-hover:underline group-focus-visible:underline">

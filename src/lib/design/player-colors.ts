@@ -3,8 +3,8 @@
  *
  * Dual-track pattern: these JS hex constants are the source for libraries
  * that need runtime values (Recharts, inline SVG fills). For component
- * styling, prefer the matching CSS variables defined in `globals.css`
- * (`--color-player-1`, `--color-player-2`, etc.) so theme changes flow
+ * styling, prefer the matching CSS variables defined in `colors.css`
+ * (`--player-1`, `--player-2`, etc.) so theme changes flow
  * through the cascade. Keep both in sync — if you change a hex here,
  * update the corresponding CSS variable.
  *

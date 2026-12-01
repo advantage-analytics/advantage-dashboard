@@ -35,7 +35,7 @@ export function PendingFact() {
         <button
           type="button"
           className={cn(
-            "-mx-1.5 -my-1 inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-1.5 text-[11px] leading-[1.4] whitespace-nowrap text-[var(--ink-700)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+            "-mx-1.5 -my-1 inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] px-1.5 text-[11px] leading-[1.4] whitespace-nowrap text-[var(--ink-700)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
             open && "bg-[var(--surface-subtle)]",
           )}
         >
@@ -45,7 +45,7 @@ export function PendingFact() {
       </PopoverTrigger>
       <PopoverContent
         aria-label={VERIFICATION_PENDING}
-        className="flex w-[230px] flex-col gap-1.5 rounded-[12px] border-[var(--border-medium)] bg-[var(--surface-card)] px-4 pt-3.5 pb-3 shadow-[var(--shadow-dropdown)]"
+        className="flex w-[230px] flex-col gap-1.5 rounded-[var(--radius-dropdown)] border-[var(--border-medium)] bg-[var(--surface-card)] px-4 pt-3.5 pb-3 shadow-[var(--shadow-dropdown)]"
       >
         <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--ink-900)]">
           <VerifiedMark pending />

@@ -60,7 +60,7 @@ export function OpponentsSkeleton({
           <div>
             <h1 className="text-display">Opponents</h1>
             <div className="mt-[9px] flex h-[18px] items-center">
-              <PendingBar className="h-3 w-52 rounded" />
+              <PendingBar className="h-3 w-52 rounded-[var(--radius-cell)]" />
             </div>
           </div>
         </div>
@@ -158,7 +158,7 @@ function LastMatchPending() {
 /**
  * Opponent · Program · Faced by · Plays · Record · Last played — each cell at
  * the footprint its real content takes: the 26px crest and a name, one 26px
- * face and a first name, the "R · 2H" shorthand, the record beside its ticks,
+ * face and a first name, "Right · Two-handed", the record beside its ticks,
  * and the date alone.
  */
 function TeamPendingCells() {
@@ -166,14 +166,14 @@ function TeamPendingCells() {
     <>
       <PendingBar className="h-3 w-32" />
       <span className="flex items-center gap-2.5">
-        <PendingBar className="size-[26px] rounded-[8px]" />
+        <PendingBar className="size-[26px] rounded-[var(--radius-element)]" />
         <PendingBar className="h-3 w-20" />
       </span>
       <span className="flex items-center gap-2">
         <PendingBar className="size-[26px] rounded-full" />
         <PendingBar className="h-3 w-10" />
       </span>
-      <PendingBar className="h-3 w-10" />
+      <PendingBar className="h-3 w-[104px]" />
       <RecordPending />
       <PendingBar className="h-3 w-11" />
     </>

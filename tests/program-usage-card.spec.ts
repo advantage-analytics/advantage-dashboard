@@ -94,7 +94,7 @@ test("a deploy that retired the action says to reload, not to try again", async 
 
 const scoutingLine = /^Scouting film ·/;
 
-test("scouting film is one right-aligned ink-500 line under the total", async ({
+test("scouting film is one right-aligned ink-600 line under the total", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -102,7 +102,7 @@ test("scouting film is one right-aligned ink-500 line under the total", async ({
   const line = page.getByText(scoutingLine);
   await expect(line).toHaveText("Scouting film · 0:40 of 1:00");
   await expect(line).toHaveClass(/text-right/);
-  await expect(line).toHaveClass(/text-\[var\(--ink-500\)\]/);
+  await expect(line).toHaveClass(/text-\[var\(--ink-600\)\]/);
   // Nothing else on the card changed: the total, and no scouting anywhere else.
   await expect(page.getByText("1:00 / 75:00")).toBeVisible();
   await expect(page.getByText(/scouting/i)).toHaveCount(1);

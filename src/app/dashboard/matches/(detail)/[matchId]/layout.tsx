@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { isUuid } from "@/lib/admin/validation";
 
 import { AnalysisStepsPending } from "@/components/dashboard/loading/analysis-steps-pending";
 import { MatchReportSkeleton } from "@/components/dashboard/loading/match-report-skeleton";
@@ -29,6 +30,8 @@ export default async function MatchLayout({
   params,
 }: MatchLayoutProps): Promise<React.JSX.Element> {
   const { matchId } = await params;
+  // A mistyped address is a match that does not exist, not a database error.
+  if (!isUuid(matchId)) notFound();
   const hint = await getMatchPageHint(matchId);
 
   // Before the Suspense boundary below, as the streaming guide advises. The group

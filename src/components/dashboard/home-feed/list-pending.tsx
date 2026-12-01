@@ -14,7 +14,7 @@ export type ListKind =
 
 /** What leads and trails one loading row, per list: the loaded row's shape. */
 const MATCH_ROW = {
-  lead: "h-[44px] w-[78px] shrink-0 rounded-[6px]",
+  lead: "h-[44px] w-[78px] shrink-0 rounded-[var(--radius-button)]",
   lines: ["w-44", "w-32"] as [string, string],
   tail: "w-28",
 };

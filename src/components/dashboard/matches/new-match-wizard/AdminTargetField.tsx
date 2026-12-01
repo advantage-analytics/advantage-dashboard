@@ -59,9 +59,9 @@ interface AdminTargetProps {
 
 const MENU_CLS =
   "w-[var(--radix-popover-trigger-width)] rounded-[var(--radius-dropdown)] border-[var(--border-hairline)] bg-white p-1.5 shadow-[var(--shadow-dropdown)] flex flex-col";
-const MENU_LABEL_CLS = "px-2.5 pb-1 pt-2 text-[11px] text-[var(--ink-400)]";
+const MENU_LABEL_CLS = "px-2.5 pb-1 pt-2 text-[11px] text-[var(--ink-600)]";
 const ROW_CLS =
-  "flex h-[38px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
+  "flex h-[38px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
 
 /** "2 h left this month", or what free means when nothing is counted. */
 function allowanceLine(seconds: number) {
@@ -207,13 +207,13 @@ export function AdminWorkspaceRow({ context, uploadKind }: AdminTargetProps) {
             We couldn’t search. Try again.
           </p>
         ) : !term.trim() ? (
-          <p className="px-2.5 py-2 text-[12px] text-[var(--ink-500)]">
+          <p className="px-2.5 py-2 text-[12px] text-[var(--ink-600)]">
             Any player’s personal workspace, or any team.
           </p>
         ) : state === "idle" && shown.length === 0 ? (
           <p
             role="status"
-            className="px-2.5 py-2 text-[12px] text-[var(--ink-500)]"
+            className="px-2.5 py-2 text-[12px] text-[var(--ink-600)]"
           >
             No players or teams match.
           </p>
@@ -254,7 +254,7 @@ export function AdminWorkspaceRow({ context, uploadKind }: AdminTargetProps) {
                       {hit.title}
                     </span>
                     {hit.subtitle && hit.subtitle !== hit.title && (
-                      <span className="min-w-0 truncate text-[11px] text-[var(--ink-500)]">
+                      <span className="min-w-0 truncate text-[11px] text-[var(--ink-600)]">
                         {hit.subtitle}
                       </span>
                     )}
@@ -332,7 +332,7 @@ export function AdminBillingField({ context, uploadKind }: AdminTargetProps) {
                 router.push(href);
               }}
               className={cn(
-                "flex h-10 cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] border px-3 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)] transition-colors duration-150 disabled:cursor-not-allowed",
+                "flex h-10 cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] border px-3 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)] transition-colors duration-[var(--duration-fast)] disabled:cursor-not-allowed",
                 selected
                   ? "border-[var(--blue)] bg-[var(--blue-tint-08)]"
                   : "border-[var(--border-field)] hover:bg-[var(--surface-subtle)]",

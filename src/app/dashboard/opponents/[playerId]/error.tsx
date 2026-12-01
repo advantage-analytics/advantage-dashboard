@@ -11,11 +11,11 @@ function buildSupportMailto(
   playerId: string | undefined,
   digest: string | undefined,
 ) {
-  const subject = "Scouting profile error";
+  const subject = "Opponent profile error";
   const lines = [
     "Hi team,",
     "",
-    "I hit an error loading a scouting profile. Details below:",
+    "I hit an error loading an opponent profile. Details below:",
     "",
     playerId ? `Player ID: ${playerId}` : undefined,
     digest ? `Error ID: ${digest}` : undefined,
@@ -25,10 +25,10 @@ function buildSupportMailto(
   return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`;
 }
 
-// The scouting profile's reads fail closed: a `scouted_player()` call or a
-// matches read that errors throws rather than reading as "no such player" or
-// "0 matches" (`scouted-player-server.ts`). `retry`, not `reset`, as on the
-// roster profile's boundary: the failure is in the Server Component's fetch.
+// The opponent profile's reads fail closed (`opponent-profile-server.ts`): one
+// that errors throws rather than reading as "no such player" or "0 matches".
+// `retry`, not `reset`, as on the roster profile's boundary: the failure is in
+// the Server Component's fetch.
 export default function Error({
   error,
   retry,
@@ -41,7 +41,7 @@ export default function Error({
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
-    console.error("scouted-player-profile error", { playerId, error });
+    console.error("opponent-profile error", { playerId, error });
   }, [error, playerId]);
   useReportBoundaryError(error);
 

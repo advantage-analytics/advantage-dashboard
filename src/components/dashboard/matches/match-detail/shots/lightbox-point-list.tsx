@@ -114,7 +114,7 @@ export const LightboxPointList = memo(function LightboxPointList({
         <span className="text-[12px] font-medium text-[var(--ink-900)]">
           No points to play
         </span>
-        <span className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+        <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
           {emptyLine}
         </span>
       </div>

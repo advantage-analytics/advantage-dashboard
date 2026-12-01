@@ -181,7 +181,7 @@ export function RallyLengthBody({
           </div>
         </div>
 
-        <p className="text-micro" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro" style={{ color: "var(--ink-600)" }}>
           {emptySentence}
         </p>
       </section>
@@ -225,8 +225,8 @@ export function RallyLengthBody({
                 key={band.key}
                 className={
                   watch
-                    ? "relative box-border flex cursor-pointer flex-col transition-opacity duration-200 motion-reduce:transition-none"
-                    : "relative box-border flex cursor-default flex-col transition-opacity duration-200 motion-reduce:transition-none"
+                    ? "relative box-border flex cursor-pointer flex-col transition-opacity duration-[var(--duration-hover)] motion-reduce:transition-none"
+                    : "relative box-border flex cursor-default flex-col transition-opacity duration-[var(--duration-hover)] motion-reduce:transition-none"
                 }
                 style={{
                   width: `${width}%`,
@@ -320,7 +320,7 @@ export function RallyLengthBody({
                 <span className="text-[11px] text-[var(--ink-700)]">
                   {band.label}
                 </span>
-                <span className="mono tabular text-[10px] text-[var(--ink-400)]">
+                <span className="mono tabular text-[10px] text-[var(--ink-600)]">
                   {band.count}
                 </span>
               </div>
@@ -333,7 +333,7 @@ export function RallyLengthBody({
         <LegendSwatch color="var(--viz-you-mid)" label={`${youName} won`} />
         <LegendSwatch color="var(--viz-opp-light)" label={`${oppName} won`} />
         <div className="flex-1" />
-        <span className="text-micro" style={{ color: "var(--ink-400)" }}>
+        <span className="text-micro" style={{ color: "var(--ink-600)" }}>
           Width is how often
         </span>
       </div>
@@ -370,17 +370,17 @@ function BandTooltip({
       className="gap-[3px] px-[11px] py-[9px]"
     >
       <span className="text-[12px] font-medium text-white">{band.title}</span>
-      <span className="tabular text-[11px] text-white/[0.64]">
+      <span className="tabular text-[11px] text-[var(--on-dark)]">
         {band.count} points · {sharePct.toFixed(1)}% of {shareOf}
       </span>
       <span className="tabular pt-0.5 text-[11px] text-white">
         {youName} {Math.round(pct(band.youWon, band.count))}%
       </span>
-      <span className="tabular text-[11px] text-white/[0.78]">
+      <span className="tabular text-[11px] text-[var(--on-dark-strong)]">
         {oppName} {Math.round(pct(band.oppWon, band.count))}%
       </span>
       {watchable && (
-        <span className="text-[10px] text-white/[0.64]">
+        <span className="text-[10px] text-[var(--on-dark)]">
           {coarse ? "Tap again to watch in Video" : "Click to watch in Video"}
         </span>
       )}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** The real card chrome, shared by its pending, empty, error and ready bodies. */
 export function HomeWidgetFrame({
@@ -26,7 +27,7 @@ export function HomeWidgetFrame({
         {href && action && (
           <Link
             href={href}
-            className="text-[11px] whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+            className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
           >
             {action}
           </Link>

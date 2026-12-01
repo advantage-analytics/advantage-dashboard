@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 const rowCls = (on: boolean) =>
   cn(
-    "flex w-full items-center gap-3.5 rounded-[10px] border px-4 py-3 text-left transition-colors duration-200",
+    "flex w-full items-center gap-3.5 rounded-[var(--radius-dropdown)] border px-4 py-3 text-left transition-colors duration-[var(--duration-hover)]",
     on
       ? "border-[var(--blue)] bg-[var(--blue-pressed)] shadow-[0_0_0_1px_var(--blue)]"
       : "border-[var(--border-field)]",
@@ -60,7 +60,7 @@ export function CheckoutRow({
         {row.pending ? (
           <PendingBar className="mt-1 inline-block h-2.5 w-44" />
         ) : (
-          <span className="text-[11px] text-[var(--ink-500)]">{row.line}</span>
+          <span className="text-[11px] text-[var(--ink-600)]">{row.line}</span>
         )}
       </span>
       <span className="flex w-[112px] shrink-0 flex-col items-end leading-tight">
@@ -69,13 +69,13 @@ export function CheckoutRow({
         ) : (
           <span className="flex items-baseline gap-1.5">
             {row.was && (
-              <s className="text-[12px] text-[var(--ink-400)]">{row.was}</s>
+              <s className="text-[12px] text-[var(--ink-600)]">{row.was}</s>
             )}
             <span
               className={cn(
                 "text-[16px] leading-6 tabular-nums",
                 row.id === "current"
-                  ? "text-[var(--ink-500)]"
+                  ? "text-[var(--ink-600)]"
                   : "text-[var(--ink-900)]",
               )}
             >
@@ -84,7 +84,7 @@ export function CheckoutRow({
           </span>
         )}
         {row.then && (
-          <span className="text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+          <span className="text-[11px] whitespace-nowrap text-[var(--ink-600)]">
             {row.then}
           </span>
         )}
@@ -95,7 +95,7 @@ export function CheckoutRow({
   return (
     <>
       {row.caption && (
-        <span className="mt-2 mb-0.5 text-[11px] text-[var(--ink-500)]">
+        <span className="mt-2 mb-0.5 text-[11px] text-[var(--ink-600)]">
           {row.caption}
         </span>
       )}
@@ -107,7 +107,7 @@ export function CheckoutRow({
           onClick={onChoose}
           className={cn(
             rowCls(row.selected),
-            "cursor-pointer focus-visible:shadow-[0_0_0_2px_var(--blue)] focus-visible:outline-none",
+            "cursor-pointer",
             !row.selected && "hover:bg-[var(--surface-subtle)]",
           )}
         >
@@ -158,7 +158,7 @@ export function ChoicePills<T extends string>({
             aria-checked={on}
             onClick={() => onChange(option.value)}
             className={cn(
-              "h-7 cursor-pointer rounded-full border px-3 text-[12px] whitespace-nowrap tabular-nums transition-colors duration-200 focus-visible:shadow-[0_0_0_2px_var(--blue)] focus-visible:outline-none",
+              "h-7 cursor-pointer rounded-full border px-3 text-[12px] whitespace-nowrap tabular-nums transition-colors duration-[var(--duration-hover)]",
               on
                 ? "border-[var(--border-medium)] bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]"
                 : "border-[var(--border-hairline)] bg-[var(--surface-card)] text-[var(--ink-600)] hover:text-[var(--ink-900)]",

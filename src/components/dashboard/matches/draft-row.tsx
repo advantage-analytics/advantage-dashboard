@@ -49,6 +49,7 @@ import {
   ROW_TRAIL_PAD,
   listGridCols,
 } from "./match-list-layout";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 export type { DraftRowData };
 
@@ -184,7 +185,7 @@ export function DraftRow({
         <Link
           href={href}
           onClick={(event) => event.stopPropagation()}
-          className="relative z-[1] shrink-0 text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+          className={`${TEXT_ACTION_CLASS} relative z-[1] shrink-0`}
         >
           Continue
         </Link>

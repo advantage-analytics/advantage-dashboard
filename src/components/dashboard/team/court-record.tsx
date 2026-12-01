@@ -78,7 +78,7 @@ function GhostMosaic() {
           className="grid items-center gap-1"
           style={{ gridTemplateColumns: COURT_RECORD_COLS }}
         >
-          <span className="text-[11px] text-[var(--ink-500)]">S{row + 1}</span>
+          <span className="text-[11px] text-[var(--ink-600)]">S{row + 1}</span>
           {Array.from({ length: COURT_RECORD_WINDOW }, (_, col) => (
             <EmptyCell key={col} />
           ))}

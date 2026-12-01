@@ -9,7 +9,7 @@ import { createLoader, marker } from "./fixtures/vm-modules";
 
 /**
  * A match filed with no event (`tournament_name: null`, what the wizard saves
- * since T4) carries null end to end and reads "No event", muted in ink-400, on
+ * since T4) carries null end to end and reads "No event", in ink-600, on
  * the Matches list row — never "Unknown Event" or "Not specified". The components load through `fixtures/vm-modules` so the real
  * `.tsx` renders offline; everything that talks to the network is stubbed.
  */
@@ -74,7 +74,7 @@ test("a list row with no event reads a muted 'No event'", () => {
   const html = render(React.createElement(MatchCardList, { match }));
 
   expect(html).toMatch(
-    /<span[^>]*style="color:var\(--ink-400\)"[^>]*>No event<\/span>/,
+    /<span[^>]*style="color:var\(--ink-600\)"[^>]*>No event<\/span>/,
   );
   expect(html).not.toContain("Unknown Event");
   expect(html).not.toContain("null");

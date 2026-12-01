@@ -28,7 +28,7 @@ export function StatePill({
     <span
       className={cn(
         "inline-flex h-[18px] items-center rounded-full px-[7px] text-[10px] font-medium whitespace-nowrap",
-        outline ? "text-[var(--ink-500)]" : "text-[var(--ink-700)]",
+        outline ? "text-[var(--ink-600)]" : "text-[var(--ink-700)]",
         className,
       )}
       style={

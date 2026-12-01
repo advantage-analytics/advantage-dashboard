@@ -135,7 +135,7 @@ const MENU_ICON = "size-[13px] shrink-0 text-[var(--ink-400)]";
 
 /** A menu row that is a link: `FloatMenuItem`'s light row, as an anchor. */
 const MENU_LINK =
-  "flex cursor-pointer items-start gap-2.5 rounded-[7px] px-2.5 py-[7px] text-left transition-colors duration-100 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
+  "flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-element)] px-2.5 py-[7px] text-left transition-colors duration-100 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
 
 function MenuLinkBody({
   icon: Icon,
@@ -375,7 +375,7 @@ export function AskActionCards({
                 aria-label={ASK_ACTIONS_COPY.label}
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
               >
                 <MoreHorizontal
                   className="size-[13px]"

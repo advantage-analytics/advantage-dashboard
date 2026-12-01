@@ -329,7 +329,7 @@ export function AskTagMenu({
         // geometry. Not an option: there is nothing here to choose.
         <p
           role="presentation"
-          className="px-2.5 py-[7px] text-[12px] text-[var(--ink-500)]"
+          className="px-2.5 py-[7px] text-[12px] text-[var(--ink-600)]"
         >
           {query.trim() ? copy.tagNoMatch(query.trim()) : copy.tagEmpty}
         </p>
@@ -370,7 +370,7 @@ export function AskTagMenu({
                     }}
                     className={cn(
                       // 36px rows; 40px on a phone, a finger's height.
-                      "flex cursor-pointer items-center gap-2.5 rounded-[7px] px-2 py-[7px] max-md:py-[9px]",
+                      "flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2 py-[7px] max-md:py-[9px]",
                       active && "bg-[var(--surface-subtle)]",
                     )}
                   >
@@ -390,7 +390,7 @@ export function AskTagMenu({
                     <span className="shrink-0 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)]">
                       {row.name}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--ink-500)] tabular-nums">
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--ink-600)] tabular-nums">
                       {row.meta}
                     </span>
                     <ChosenCheck chosen={chosen.has(askTagKey(row.tag))} />

@@ -422,6 +422,15 @@ export function SharePopoverPanel({
             }
           : null,
       );
+      // The link is on but the video it should have carried is not: say so,
+      // or the sharer sends a link they believe has the video.
+      if (result.videoLeftOff === "forbidden") {
+        setError(
+          "The link is on without the video. Only team staff can add it.",
+        );
+      } else if (result.videoLeftOff === "failed") {
+        setError("The link is on without the video. Tick Video to try again.");
+      }
     });
   }
 
@@ -688,10 +697,13 @@ export function SharePopoverPanel({
       : "Teammates sign in to open this link.";
   } else {
     // What a new link starts with: Visualizations always, Video when the
-    // match has one and this viewer may share it.
+    // match has one and this viewer may share it. One who may not is told
+    // before the link goes out.
     note = videoOnByDefault
       ? "A link shows the match report, visualizations and video."
-      : "A link shows the match report and visualizations.";
+      : hasVideo
+        ? "A link leaves out the video. Only team staff can add it."
+        : "A link shows the match report and visualizations.";
   }
 
   return (
@@ -729,7 +741,7 @@ export function SharePopoverPanel({
       <FloatMenuDivider className="mx-2.5 bg-[var(--border-medium)]" />
       <p
         aria-live="polite"
-        className="text-micro flex items-center gap-2 px-2.5 pt-1.5 pb-2 leading-[15px] text-[var(--ink-500)]"
+        className="text-micro flex items-center gap-2 px-2.5 pt-1.5 pb-2 leading-[15px] text-[var(--ink-600)]"
       >
         {note}
       </p>
@@ -806,7 +818,7 @@ function TeamFaces({
       {rest > 0 && (
         <span
           aria-hidden="true"
-          className="text-micro text-[var(--ink-500)] tabular-nums"
+          className="text-micro text-[var(--ink-600)] tabular-nums"
         >
           +{rest}
         </span>

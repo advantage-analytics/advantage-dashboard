@@ -47,7 +47,7 @@
  * `textarea` to `--focus-ring-field` for free. That token is NOT neutral —
  * `--field-ring` has aliased to `--blue` since 2026-08-26, so a focused field
  * rings blue like everything else; it differs from `--focus-ring` in geometry
- * (a 1px core plus a 30% band vs. a single 40% band), not in hue. Earlier
+ * (a 1px core plus a 30% band vs. a solid 2px), not in hue. Earlier
  * drafts of this comment described a neutral field carve-out and were left
  * behind by that reversion.
  *

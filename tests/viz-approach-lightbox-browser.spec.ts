@@ -9,11 +9,9 @@ import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
  * (`fixtures/viz-approach-lightbox-harness.tsx`).
  */
 
-/** `lightbox-court.tsx`'s `UNSELECTED_OPACITY`: every other landing, while
+/** `lightbox-court.tsx`'s `UNSELECTED_OPACITY`: every other mark, while
  *  one mark is selected or (on a court of pairs) pointed at. */
 const UNSELECTED_OPACITY = "0.4";
-/** `UNSELECTED_CONTACT_OPACITY`: every other contact ring. */
-const UNSELECTED_CONTACT_OPACITY = "0.6";
 
 /** A mark set back: a pair's two ends each carry their own opacity, a mark
  *  drawn in one place carries it on its group. */
@@ -28,7 +26,7 @@ async function expectSetBack(stage: Locator, id: string) {
   ).toHaveAttribute("opacity", UNSELECTED_OPACITY);
   await expect(mark.locator('[data-viz-mark-part="contact"]')).toHaveAttribute(
     "opacity",
-    UNSELECTED_CONTACT_OPACITY,
+    UNSELECTED_OPACITY,
   );
 }
 
@@ -119,7 +117,7 @@ test("selecting a pair rings both marks, draws it last and dims every other mark
   await expect(a).toHaveAttribute("aria-pressed", "true");
   await expect(a.locator("[data-viz-selected-ring]")).toHaveCount(2);
   await expectNotSetBack(stage, "pair-a");
-  // Every other landing sits back at 40%, every other contact ring at 60%.
+  // Every other mark sits back at 40%, at both its ends.
   for (const id of ["pair-b", "solo-c", "pair-d"]) {
     await expectSetBack(stage, id);
   }
@@ -612,10 +610,11 @@ async function glyphPaint(mark: Locator, end: "placement" | "contact") {
       fill: node.getAttribute("fill"),
       fillOpacity: node.getAttribute("fill-opacity"),
       stroke: node.getAttribute("stroke"),
+      strokeWidth: node.getAttribute("stroke-width"),
     }));
 }
 
-test("Errors in Both draws each shot's landing as a solid dot and its contact as a ring with a white middle", async ({
+test("Errors in Both draws each shot's landing and its contact as the same solid mark", async ({
   page,
 }) => {
   const { stage, errors } = await openWith(page, "cut=errors&ends=both");
@@ -641,24 +640,25 @@ test("Errors in Both draws each shot's landing as a solid dot and its contact as
     expect(contact.y).toBeGreaterThan(landing.y);
   }
 
-  // A lost point's mark is red: its landing filled, its contact a red ring
-  // round a white middle, in the mark's own shape (a backhand's triangle).
-  const b = stage.locator('[data-viz-mark="pair-b"]');
-  const landing = await glyphPaint(b, "placement");
-  expect(landing.fill).toBe("var(--viz-bad)");
-  expect(landing.fillOpacity).toBeNull();
-  const ring = await glyphPaint(b, "contact");
-  expect(ring.tag).toBe("polygon");
-  expect(ring.stroke).toBe("var(--viz-bad)");
-  expect(ring.fill).toBe("#fff");
-  expect(Number(ring.fillOpacity)).toBeGreaterThanOrEqual(0.85);
-  expect(Number(ring.fillOpacity)).toBeLessThanOrEqual(0.9);
-  const circle = await glyphPaint(
-    stage.locator('[data-viz-mark="pair-a"]'),
+  // A lost point's mark is red at both ends, with one black hairline edge, in
+  // the mark's own shape (a backhand's triangle).
+  for (const [id, tag] of [
+    ["pair-a", "circle"],
+    ["pair-b", "polygon"],
+  ] as const) {
+    const mark = stage.locator(`[data-viz-mark="${id}"]`);
+    const landing = await glyphPaint(mark, "placement");
+    const contact = await glyphPaint(mark, "contact");
+    expect(landing.tag).toBe(tag);
+    expect(landing.stroke).toBe("#000");
+    expect(landing.fillOpacity).toBeNull();
+    expect(contact).toEqual(landing);
+  }
+  const b = await glyphPaint(
+    stage.locator('[data-viz-mark="pair-b"]'),
     "contact",
   );
-  expect(circle.tag).toBe("circle");
-  expect(circle.fill).toBe("#fff");
+  expect(b.fill).toBe("var(--viz-bad)");
   expect(errors).toEqual([]);
 });
 
@@ -695,7 +695,7 @@ test("Errors in Both: pointing at a shot joins its two ends with a dashed white 
   expect(ends.from).toEqual(ends.contact);
   expect(ends.to).toEqual(ends.placement);
 
-  // Other landings at 40%, other contact rings at 60%; the one read, full.
+  // Every other mark at 40%, at both its ends; the one read, full.
   await expectNotSetBack(stage, "pair-a");
   for (const id of ["pair-b", "solo-c", "pair-d"]) {
     await expectSetBack(stage, id);
@@ -843,7 +843,7 @@ test("Errors in Placement draws landings only, and in Contact contact marks only
     0,
   );
 
-  // Contact: a ring for each shot whose contact was recorded. The one with
+  // Contact: a mark for each shot whose contact was recorded. The one with
   // none is not drawn.
   const contact = await openWith(page, "cut=errors&ends=contact", 3);
   await expect(contact.stage.locator('[data-viz-mark="solo-c"]')).toHaveCount(
@@ -1030,12 +1030,9 @@ test("marks and their outlines scale with the court, in one proportion at every 
 
   const both = await openWith(page, "cut=errors&ends=both");
   expectSame(await ratios(both.stage, "placement"), "Both");
-  const ring = await ratios(both.stage, "contact");
+  expectSame(await ratios(both.stage, "contact"), "Both, contact");
   const contact = await openWith(page, "cut=errors&ends=contact", 3);
-  const alone = await ratios(contact.stage, "contact");
-  expect(Math.abs(alone.mark - ring.mark)).toBeLessThan(0.05);
-  expect(alone.stroke).toBe(ring.stroke);
-  expect(alone.effect).toBe("none");
+  expectSame(await ratios(contact.stage, "contact"), "Contact");
 });
 
 test("Forehand and Backhand filter by stroke, beside the outcome pick", async ({

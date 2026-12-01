@@ -17,7 +17,7 @@ const src = readFileSync(
 
 test("the program name truncates on one line instead of wrapping", () => {
   expect(src).toContain("max-w-[320px] min-w-0 truncate");
-  expect(src).toMatch(/whitespace-nowrap text-\[var\(--ink-500\)\]/);
+  expect(src).toMatch(/whitespace-nowrap text-\[var\(--ink-600\)\]/);
 });
 
 test("hover or focus shows the full name and what it means", () => {

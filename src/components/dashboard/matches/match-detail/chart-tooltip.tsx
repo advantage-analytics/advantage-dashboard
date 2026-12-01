@@ -9,7 +9,7 @@ const EASE_PRIMARY = [0.25, 0.46, 0.45, 0.94] as const;
  * type inside follows the same rule: a 12px white medium title over 11px
  * lines at 64% white (`text-white/[0.64]`).
  */
-export const DARK_READOUT_CLASS = "rounded-[12px]";
+export const DARK_READOUT_CLASS = "rounded-[var(--radius-dropdown)]";
 export const DARK_READOUT_STYLE: React.CSSProperties = {
   background: "var(--ink-900)",
   boxShadow: "var(--shadow-dropdown)",

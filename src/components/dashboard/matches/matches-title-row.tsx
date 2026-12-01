@@ -83,11 +83,11 @@ export function MatchesTitleRow({
             <span className="text-body-sm">{subline}</span>
           ) : (
             <span role="status" aria-label="Loading match summary">
-              <PendingBar className="h-3 w-40 rounded" />
+              <PendingBar className="h-3 w-40 rounded-[var(--radius-cell)]" />
             </span>
           )}
           <span
-            className={`text-micro tabular transition-opacity duration-300 ${dateText ? "opacity-100" : "opacity-0"}`}
+            className={`text-micro tabular transition-opacity duration-[var(--duration-enter)] ${dateText ? "opacity-100" : "opacity-0"}`}
           >
             {dateText || " "}
           </span>

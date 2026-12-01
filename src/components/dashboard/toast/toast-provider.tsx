@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 import { AlertCircle, Check, Info, X } from "lucide-react";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /**
  * The dashboard's one way of saying something happened.
@@ -179,21 +181,23 @@ function ToastViewport({
               {toast.action && (
                 <a
                   href={toast.action.href}
-                  className="mt-0.5 w-fit text-[12px] text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+                  className={`${TEXT_ACTION_CLASS} mt-0.5 w-fit`}
                 >
                   {toast.action.label}
                 </a>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onDismiss(toast.id)}
-              aria-label="Dismiss"
-              className="-m-1 shrink-0 cursor-pointer rounded-[var(--radius-element)] p-1 text-[var(--ink-400)] transition-colors hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-            >
-              <X className="size-3.5" strokeWidth={1.5} />
-            </button>
+            <ChromeTooltip label="Dismiss" side="left">
+              <button
+                type="button"
+                onClick={() => onDismiss(toast.id)}
+                aria-label="Dismiss"
+                className="-m-1 shrink-0 cursor-pointer rounded-[var(--radius-element)] p-1 text-[var(--ink-400)] transition-colors hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+              >
+                <X className="size-3.5" strokeWidth={1.5} />
+              </button>
+            </ChromeTooltip>
           </div>
         );
       })}

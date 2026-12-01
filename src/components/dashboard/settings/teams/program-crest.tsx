@@ -63,8 +63,8 @@ export function ProgramCrest({
     size === 64
       ? "rounded-[var(--radius-dropdown)]"
       : size === 16 || size === 20
-        ? "rounded-[4px]"
-        : "rounded-[8px]";
+        ? "rounded-[var(--radius-cell)]"
+        : "rounded-[var(--radius-element)]";
   const initials =
     size === 64
       ? // The canvas draws 18px here, which is not a step on the DS type scale

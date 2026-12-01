@@ -137,7 +137,11 @@ function supabaseProviderVideo(
       .from("processing_jobs")
       .select(PLAYBACK_JOB_COLUMNS)
       .eq("match_id", matchId)
-      .or("video_object_key.not.is.null,trimmed_object_key.not.is.null")
+      // Any of the three files: a job can be left with its playback copy
+      // alone, and a copied match's job names another match's copy.
+      .or(
+        "video_object_key.not.is.null,trimmed_object_key.not.is.null,playback_object_key.not.is.null",
+      )
       .order("created_at", { ascending: false })
       .limit(JOBS_CONSIDERED)
       .returns<PlaybackJobRow[]>();

@@ -330,7 +330,7 @@ function renderWith(analysis: MatchAnalysis, canAct = true) {
 }
 
 const META =
-  '<p class="text-[11px] leading-4 text-[var(--ink-400)] tabular-nums">';
+  '<p class="text-[11px] leading-4 text-[var(--ink-600)] tabular-nums">';
 
 /** The quiet action's button and the line its `aria-describedby` names. */
 function quietAction(li: string, label: string) {
@@ -372,9 +372,9 @@ test("queued: the timing line 8px under the note, then the Cancel group 20px bel
     expect(button).toContain(cls);
   for (const chrome of ["bg-", "border", "shadow", "px-", "py-", "h-8", "h-9"])
     expect(button).not.toContain(chrome);
-  // The consequence line: 11px ink-400.
+  // The consequence line: 11px ink-600.
   expect(li).toMatch(
-    /<p id="[^"]+" class="text-\[11px\] leading-4 text-\[var\(--ink-400\)\] tabular-nums">/,
+    /<p id="[^"]+" class="text-\[11px\] leading-4 text-\[var\(--ink-600\)\] tabular-nums">/,
   );
   expect(li).not.toContain("Send for analysis again");
 });

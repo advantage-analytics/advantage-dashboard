@@ -667,7 +667,7 @@ function MatchTableRow({
         {row.draw}
       </span>
 
-      <span className="mono text-[11px]" style={{ color: "var(--ink-500)" }}>
+      <span className="mono text-[11px]" style={{ color: "var(--ink-600)" }}>
         {label}
       </span>
 
@@ -702,7 +702,7 @@ function MatchTableRow({
               style={{ color: "var(--ink-900)" }}
             />
             {stopped ? (
-              <span className="text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+              <span className="text-[11px] whitespace-nowrap text-[var(--ink-600)]">
                 {stopped}
               </span>
             ) : null}
@@ -716,7 +716,7 @@ function MatchTableRow({
         {entry.discipline === "doubles" && played ? (
           <span
             className="text-[11px] leading-none"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             Score only
           </span>
@@ -791,7 +791,7 @@ function RunContextRow({
       onSelect={() => onSelect(row.id)}
       score={
         outcome ? (
-          <span className="text-[var(--ink-500)]">{outcome.label}</span>
+          <span className="text-[var(--ink-600)]">{outcome.label}</span>
         ) : sets.length > 0 ? (
           <ScoreLine sets={sets} />
         ) : (

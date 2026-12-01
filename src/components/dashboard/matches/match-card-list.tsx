@@ -21,6 +21,7 @@ import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { RowLifecycle } from "./row-state";
 import { EventCell } from "./event-cell";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Date · (Player) · Opponent · Result · Score · Event · lifecycle
@@ -290,7 +291,7 @@ export function MatchCardList({
           <Link
             href={continueHref}
             onClick={(event) => event.stopPropagation()}
-            className="shrink-0 rounded-[var(--radius-cell)] text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            className={`${TEXT_ACTION_CLASS} shrink-0`}
           >
             Continue
           </Link>

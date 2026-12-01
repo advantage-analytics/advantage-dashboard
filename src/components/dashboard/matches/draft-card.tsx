@@ -37,7 +37,7 @@ export function DraftCard({
         href={draftHref(draft.id, scope)}
         id={matchCardId(draft.id)}
         aria-label={`${title}, draft`}
-        className="flex w-full flex-col gap-3 rounded-[14px] border border-[#F3F3F3] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[box-shadow,border-color] duration-200 hover:border-[#E5E5EA] hover:shadow-[0px_6px_20px_0px_rgba(0,0,0,0.10)] focus-visible:outline-none"
+        className="flex w-full flex-col gap-3 rounded-[var(--radius-card)] border border-[#F3F3F3] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[box-shadow,border-color] duration-[var(--duration-hover)] hover:border-[#E5E5EA] hover:shadow-[0px_6px_20px_0px_rgba(0,0,0,0.10)] focus-visible:outline-none"
       >
         <span className="flex items-center justify-between gap-3">
           <span className="eyebrow min-w-0 truncate">

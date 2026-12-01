@@ -111,7 +111,7 @@ function Button({
       >
         {children}
       </div>
-      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[6px]" />
+      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[var(--radius-button)]" />
     </div>
   );
 }
@@ -127,7 +127,7 @@ function PillSelect({ children }: { children: ReactNode }) {
         {children}
         <ChevronDown className="size-3" aria-hidden="true" />
       </div>
-      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[6px]" />
+      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[var(--radius-button)]" />
     </div>
   );
 }
@@ -185,7 +185,7 @@ function Column({
 /* ------------------------------------------------------------ molecules */
 
 /** `SettingsField` over an underline control: caption, rule, optional hint. */
-function Field({
+function SettingsFieldPending({
   label,
   value,
   height = 34,
@@ -260,7 +260,7 @@ const SAMPLE = {
 /** Preferences' in-card group label — real copy, since it is chrome. */
 function GroupLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="pt-3 pb-1 text-[11px] font-medium text-[var(--ink-500)]">
+    <div className="pt-3 pb-1 text-[11px] font-medium text-[var(--ink-600)]">
       {children}
     </div>
   );
@@ -287,12 +287,12 @@ export function SettingsProfilePending() {
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {viewer.avatarUrl ? (
                 <>
-                  <Text className="text-[11px] font-medium">Replace photo</Text>
-                  <Text className="text-[11px] font-medium">Adjust</Text>
-                  <Text className="text-[11px] font-medium">Remove</Text>
+                  <Text className="text-[12px] font-medium">Replace photo</Text>
+                  <Text className="text-[12px] font-medium">Adjust</Text>
+                  <Text className="text-[12px] font-medium">Remove</Text>
                 </>
               ) : (
-                <Text className="text-[11px] font-medium">Upload a photo</Text>
+                <Text className="text-[12px] font-medium">Upload a photo</Text>
               )}
               <Text className="text-[11px]">
                 PNG, JPG or WebP · Cropped to a circle
@@ -313,10 +313,16 @@ export function SettingsProfilePending() {
           General information
         </SettingsCardTitle>
         <div className="grid grid-cols-1 gap-5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2 sm:gap-x-6">
-          <Field label="First name" value={SAMPLE.personName.split(" ")[0]} />
-          <Field label="Last name" value={SAMPLE.personName.split(" ")[1]} />
-          <Field label="Date of birth" value={SAMPLE.date} />
-          <Field
+          <SettingsFieldPending
+            label="First name"
+            value={SAMPLE.personName.split(" ")[0]}
+          />
+          <SettingsFieldPending
+            label="Last name"
+            value={SAMPLE.personName.split(" ")[1]}
+          />
+          <SettingsFieldPending label="Date of birth" value={SAMPLE.date} />
+          <SettingsFieldPending
             label="Phone number"
             value={SAMPLE.phone}
             hint="Used only for account recovery."
@@ -327,10 +333,10 @@ export function SettingsProfilePending() {
       <SettingsCard className="gap-[18px]">
         <SettingsCardTitle>Tennis profile</SettingsCardTitle>
         <div className="grid grid-cols-1 gap-5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2 sm:gap-x-6">
-          <Field label="Country" value={SAMPLE.country} />
-          <Field label="State / region" value={SAMPLE.region} />
-          <Field label="Playing hand" value={SAMPLE.hand} />
-          <Field label="Backhand" value={SAMPLE.backhand} />
+          <SettingsFieldPending label="Country" value={SAMPLE.country} />
+          <SettingsFieldPending label="State / region" value={SAMPLE.region} />
+          <SettingsFieldPending label="Playing hand" value={SAMPLE.hand} />
+          <SettingsFieldPending label="Backhand" value={SAMPLE.backhand} />
         </div>
       </SettingsCard>
     </Column>
@@ -348,19 +354,19 @@ export function SettingsAccountPending() {
     <Column label="account" width={660}>
       <SettingsCard>
         <SettingsCardTitle className="pb-2">Sign-in</SettingsCardTitle>
-        <FactRow label="Account email">
+        <FactRowPending label="Account email">
           <Text className="truncate text-[13px]">{viewer.email}</Text>
-          <Text className="ml-auto shrink-0 text-[11px] font-medium">
+          <Text className="ml-auto shrink-0 text-[12px] font-medium">
             Contact support
           </Text>
-        </FactRow>
-        <FactRow label="Method">
+        </FactRowPending>
+        <FactRowPending label="Method">
           <Text className="text-[13px]">Email &amp; password</Text>
           <Text className="ml-auto shrink-0 text-[11px]">
             Magic link also enabled
           </Text>
-        </FactRow>
-        <FactRow label="Password">
+        </FactRowPending>
+        <FactRowPending label="Password">
           <div className="flex flex-col gap-0.5">
             <Text className="text-[13px]">Reset by email</Text>
             <Text className="text-[11px]">
@@ -368,7 +374,7 @@ export function SettingsAccountPending() {
             </Text>
           </div>
           <Button className="ml-auto">Reset password</Button>
-        </FactRow>
+        </FactRowPending>
       </SettingsCard>
 
       <SettingsCard>
@@ -398,7 +404,7 @@ export function SettingsAccountPending() {
         </Text>
 
         {owned.length > 0 && (
-          <div className="flex items-start gap-3 rounded-[8px] bg-[var(--surface-muted)] px-3.5 py-3">
+          <div className="flex items-start gap-3 rounded-[var(--radius-element)] bg-[var(--surface-muted)] px-3.5 py-3">
             <Box className="mt-0.5 size-[13px] rounded-[3px]" />
             <div>
               <Text className="text-[12px]">
@@ -411,9 +417,9 @@ export function SettingsAccountPending() {
           </div>
         )}
 
-        <div className="-mx-6 mt-1 -mb-[18px] flex flex-wrap items-center gap-3 rounded-b-[14px] border-t border-[var(--border-hairline)] bg-[var(--surface-muted)] px-6 py-3.5">
+        <div className="-mx-6 mt-1 -mb-[18px] flex flex-wrap items-center gap-3 rounded-b-[var(--radius-card)] border-t border-[var(--border-hairline)] bg-[var(--surface-muted)] px-6 py-3.5">
           <Text className="text-[11px]">Type your email to confirm</Text>
-          <Box className="h-[30px] w-[220px] rounded-[6px]" />
+          <Box className="h-[30px] w-[220px] rounded-[var(--radius-button)]" />
           <Button size="md" className="ml-auto">
             Delete account
           </Button>
@@ -423,7 +429,13 @@ export function SettingsAccountPending() {
   );
 }
 
-function FactRow({ label, children }: { label: string; children: ReactNode }) {
+function FactRowPending({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex items-center gap-4 border-t border-[var(--border-hairline)] py-3.5">
       <Text className="w-[130px] shrink-0 text-[11px]">{label}</Text>
@@ -473,7 +485,7 @@ export function SettingsConnectionsPending() {
         <div className="flex flex-col gap-4 pt-1 pl-[30px]">
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Copy your address</Text>
-            <Box className="h-[38px] rounded-[8px]" />
+            <Box className="h-[38px] rounded-[var(--radius-element)]" />
           </div>
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Add it to your app</Text>
@@ -481,7 +493,7 @@ export function SettingsConnectionsPending() {
               Steps for Claude · Claude Code · ChatGPT · Cursor · VS Code ·
               other apps
             </Text>
-            <Box className="mt-0.5 h-[56px] rounded-[8px]" />
+            <Box className="mt-0.5 h-[56px] rounded-[var(--radius-element)]" />
           </div>
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Sign in here and choose Allow</Text>
@@ -722,7 +734,7 @@ export function SettingsPreferencesPending() {
         <div className="min-w-0 flex-1">
           <Text className="text-[12px]">Plan: {capitalize(viewer.plan)}</Text>
         </div>
-        <Text className="shrink-0 text-[11px] font-medium">Manage plan</Text>
+        <Text className="shrink-0 text-[12px] font-medium">Manage plan</Text>
       </SettingsCard>
     </Column>
   );
@@ -813,16 +825,16 @@ export function SettingsUsagePending() {
             <SettingsCardTitle
               trailing={
                 <div className="flex items-center gap-2.5">
-                  <Box className="size-5 rounded-[8px]" />
+                  <Box className="size-5 rounded-[var(--radius-element)]" />
                   <Text className="mono min-w-[64px] text-center text-[11px]">
                     {SAMPLE.month}
                   </Text>
-                  <Box className="size-5 rounded-[8px]" />
+                  <Box className="size-5 rounded-[var(--radius-element)]" />
                 </div>
               }
             >
               <span className="flex min-w-0 items-center gap-3">
-                <Box className="size-8 rounded-[8px]" />
+                <Box className="size-8 rounded-[var(--radius-element)]" />
                 <span className="flex min-w-0 flex-col">
                   <Text className="truncate text-[13px] font-medium">
                     {team.name}
@@ -890,7 +902,7 @@ export function SettingsTeamsPending() {
                 i > 0 && "shadow-[inset_0_1px_0_var(--border-hairline)]",
               )}
             >
-              <Box className="size-[38px] rounded-[8px]" />
+              <Box className="size-[38px] rounded-[var(--radius-element)]" />
               <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
                 <Text className="truncate text-[13px] font-medium">
                   {team.name}
@@ -900,7 +912,7 @@ export function SettingsTeamsPending() {
                 </Text>
               </div>
               <Pill>{capitalize(team.role)}</Pill>
-              <Box className="size-4 rounded-[4px]" />
+              <Box className="size-4 rounded-[var(--radius-cell)]" />
             </div>
           );
         })}
@@ -1048,7 +1060,7 @@ export function SettingsTeamDetailPending() {
           <div className="flex items-center gap-2.5">
             <Text className="text-[11px]">3h used · 4 matches · 3 people</Text>
             <span className="flex-1" />
-            <Text className="text-[11px] font-medium">Breakdown by person</Text>
+            <Text className="text-[12px] font-medium">Breakdown by person</Text>
             <Box className="size-[11px] rounded-[3px]" />
           </div>
         </SettingsCard>
@@ -1058,7 +1070,7 @@ export function SettingsTeamDetailPending() {
       {isStaff ? (
         <SettingsCard className="gap-[18px]">
           <div className="flex items-center gap-4">
-            <Box className="size-[52px] rounded-[8px]" />
+            <Box className="size-[52px] rounded-[var(--radius-element)]" />
             <div className="min-w-0 flex-1">
               <CardTitle>Team identity</CardTitle>
               <Text className="mt-[3px] text-[11px]">
@@ -1066,7 +1078,7 @@ export function SettingsTeamDetailPending() {
                 roster and shared reports.
               </Text>
               <div className="mt-[7px] flex items-center gap-3">
-                <Text className="text-[11px] font-medium">Upload a crest</Text>
+                <Text className="text-[12px] font-medium">Upload a crest</Text>
                 <Text className="text-[11px]">
                   PNG, JPG, WebP or SVG · Under 512 KB
                 </Text>
@@ -1076,18 +1088,22 @@ export function SettingsTeamDetailPending() {
           <div className="grid grid-cols-1 gap-5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2 sm:gap-x-6">
             {isOwner ? (
               <>
-                <Field label="Program name" value={name} height={32} />
-                <Field label="Squad" value={squad} />
+                <SettingsFieldPending
+                  label="Program name"
+                  value={name}
+                  height={32}
+                />
+                <SettingsFieldPending label="Squad" value={squad} />
               </>
             ) : (
               <>
-                <Field
+                <SettingsFieldPending
                   label="Program name"
                   value={name}
                   height={32}
                   hint={lockedHint}
                 />
-                <Field
+                <SettingsFieldPending
                   label="Squad"
                   value={squad}
                   height={32}
@@ -1095,15 +1111,19 @@ export function SettingsTeamDetailPending() {
                 />
               </>
             )}
-            <Field label="Home venue" value={SAMPLE.venue} height={32} />
-            <Field label="Default surface" value="Hard" />
-            <Field
+            <SettingsFieldPending
+              label="Home venue"
+              value={SAMPLE.venue}
+              height={32}
+            />
+            <SettingsFieldPending label="Default surface" value="Hard" />
+            <SettingsFieldPending
               label="Conference"
               value={SAMPLE.conference}
               height={conferenceIsSelect ? 34 : 32}
               hint={isOwner ? undefined : lockedHint}
             />
-            <Field
+            <SettingsFieldPending
               label="Season"
               value="2026–27"
               height={32}
@@ -1119,7 +1139,7 @@ export function SettingsTeamDetailPending() {
       ) : (
         <SettingsCard className="gap-3.5">
           <div className="flex items-center gap-4">
-            <Box className="size-[52px] rounded-[8px]" />
+            <Box className="size-[52px] rounded-[var(--radius-element)]" />
             <CardTitle>Team identity</CardTitle>
           </div>
           <div className="grid grid-cols-1 gap-3.5 border-t border-[var(--border-hairline)] pt-3.5 sm:grid-cols-2 sm:gap-x-6">
@@ -1173,7 +1193,7 @@ export function SettingsTeamDetailPending() {
           {isStaff && (
             <div className="flex max-w-full items-center gap-2">
               <Text className="text-[12px]">Anyone can join</Text>
-              <Box className="h-8 w-[118px] rounded-[6px]" />
+              <Box className="h-8 w-[118px] rounded-[var(--radius-button)]" />
             </div>
           )}
         </div>
@@ -1243,7 +1263,7 @@ export function SettingsTeamDetailPending() {
                 matches stay with the athlete.
               </Text>
             </div>
-            <Text className="text-[11px] font-medium">Ask support</Text>
+            <Text className="text-[12px] font-medium">Ask support</Text>
           </div>
         </SettingsCard>
       )}

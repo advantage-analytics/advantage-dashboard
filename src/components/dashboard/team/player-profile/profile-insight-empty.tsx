@@ -52,7 +52,7 @@ export function ProfileInsightEmpty({
           No Advantage Intelligence summary for {firstName}&apos;s season{" "}
           {unwritten ? "yet" : "right now"}.
         </p>
-        <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-500)]">
+        <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-600)]">
           {unwritten
             ? "One is written once a match of theirs is analysed."
             : "It couldn't be written just now. The figures below still stand; reload to try again."}

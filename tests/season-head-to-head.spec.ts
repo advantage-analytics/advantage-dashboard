@@ -106,10 +106,10 @@ const leader = (figure: string) =>
   new RegExp(
     `<span class="[^"]*tabular[^"]*" style="font-weight:500;color:var\\(--ink-900\\);background-color:transparent">${figure.replace(".", "\\.")}</span>`,
   );
-/** The other side at 400 ink-500. */
+/** The other side at 400 ink-600. */
 const other = (figure: string) =>
   new RegExp(
-    `<span class="[^"]*tabular[^"]*" style="font-weight:400;color:var\\(--ink-500\\);background-color:transparent">${figure.replace(".", "\\.")}</span>`,
+    `<span class="[^"]*tabular[^"]*" style="font-weight:400;color:var\\(--ink-600\\);background-color:transparent">${figure.replace(".", "\\.")}</span>`,
   );
 
 test.describe("SeasonHeadToHeadCard", () => {

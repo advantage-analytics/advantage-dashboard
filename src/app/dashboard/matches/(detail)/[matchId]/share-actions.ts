@@ -28,6 +28,12 @@ export type ShareActionResult =
       url: string | null;
       includesVisualizations: boolean;
       includesVideo: boolean;
+      /**
+       * `enableMatchShare` only: the video was asked for and did not go on —
+       * `forbidden` when the database refused this person, `failed` when the
+       * write did. The link itself is on; the popover says what is missing.
+       */
+      videoLeftOff?: "forbidden" | "failed";
     }
   | { ok: false; error: "forbidden" | "failed" };
 
@@ -35,6 +41,7 @@ export type ShareActionResult =
 const MATCH_REPORT_PATH_PATTERN = "/dashboard/matches/(detail)/[matchId]";
 
 const UNIQUE_VIOLATION = "23505";
+const INSUFFICIENT_PRIVILEGE = "42501";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function enableMatchShare(
@@ -82,15 +89,21 @@ export async function enableMatchShare(
   // A new link carries the video too when the caller asks (the match has
   // one and this viewer may share it). The insert policy refuses a row that
   // starts with it, so it goes on through `set_match_share_video` — the one
-  // place "who may share video" is decided. A refusal there leaves the link
-  // on without the video rather than failing the toggle.
+  // place "who may share video" is decided, and the one writer of
+  // `video_shared_by`. A refusal there leaves the link on without the video
+  // rather than failing the toggle, and says so in `videoLeftOff`.
   let includesVideo = false;
+  let videoLeftOff: "forbidden" | "failed" | undefined;
   if (options.includeVideo === true) {
     const { error: videoError } = await supabase.rpc("set_match_share_video", {
       p_match_id: matchId,
       p_include: true,
     });
     includesVideo = !videoError;
+    if (videoError) {
+      videoLeftOff =
+        videoError.code === INSUFFICIENT_PRIVILEGE ? "forbidden" : "failed";
+    }
   }
 
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
@@ -99,6 +112,7 @@ export async function enableMatchShare(
     url: matchShareUrl(token),
     includesVisualizations: true,
     includesVideo,
+    ...(videoLeftOff ? { videoLeftOff } : {}),
   };
 }
 
@@ -134,8 +148,6 @@ export async function setMatchShareVisualizations(
     includesVideo: data.include_video === true,
   };
 }
-
-const INSUFFICIENT_PRIVILEGE = "42501";
 
 /**
  * Put the match's video on its public link, or take it off. The token does

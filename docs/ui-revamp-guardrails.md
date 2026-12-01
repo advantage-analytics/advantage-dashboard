@@ -212,8 +212,8 @@ be. Doubles teams and existing users depend on it.
 
 > **A sixth reviewed exception, added 2026-10-12: `set_opponent_team`.**
 >
-> The team Opponents drawer's "Plays for" names the program an opponent plays
-> for on matches that were saved before the wizard asked — and, since
+> The opponent profile's "Edit team" (the team Opponents drawer's "Plays for"
+> until 2026-11-29) names the program an opponent plays for on matches that were saved before the wizard asked — and, since
 > 2026-10-26, **changes** a team already set and marks an opponent
 > **unattached** (no school or club, said on purpose). Allowed because it is
 > metadata about the OTHER side and touches no fact a statistic is computed
@@ -236,8 +236,8 @@ be. Doubles teams and existing users depend on it.
 >
 > A player keeps the plain client UPDATE under the creator-only policy, on the
 > same three columns, for matches they recorded — unaudited, as the wizard
-> and the Edit Match dialog are on their own match. The drawer offers a
-> player **Change** only when they recorded every match against the opponent
+> and the Edit Match dialog are on their own match. The profile offers a
+> player **Edit team** over a set team only when they recorded every match against the opponent
 > (`teamAction`), because the loader shows the newest match's team and a
 > partial rewrite could change nothing anyone sees. A trigger clears
 > `opponent_unattached` whenever a program or school is set, and a CHECK keeps
@@ -574,6 +574,19 @@ to put a testable seam.
 > still lands on the target program's own ledger. Not covered: an automatic
 > retry (`resubmit-job.ts`) of a console job for an unapproved team still
 > prices through the `status === "active"` rule and is refused.
+
+> **A reviewed exception, added 2026-11-30: a stopped console upload can be
+> uploaded again, from `claude/admin-upload-stuck-zero-4e90f6`.**
+> `admin_restart_video_upload` (`20261130213151`, service role only) fails the
+> stopped job and reserves a new one from the request the operation stored:
+> same match, item, trim window and camera answers. It spends nothing; the
+> spend is still `admin_reserve_video_quota` at submit. Because the window and
+> the court-end answer (§4 input 1) describe one recording, the resume screen
+> asks the end again over the picked file's own frame at the stored start and
+> uploads only when it matches the saved answer, and refuses a file that is
+> shorter than the window or whose length cannot be read. Keep both checks.
+> `20261130213216` adds `tournament_name` and `round` to the matches
+> `admin_submit_match_video` creates; nothing existing is rewritten.
 
 > **A reviewed exception, added 2026-10-28: the admin console uploads a
 > match video into a player's personal workspace, from
@@ -1344,6 +1357,19 @@ selected window, so the answer must describe the window start — the trim step 
 asks it that way. An upload that could not be cut still goes up whole with the
 window as `StartTime`; the vendor's reading of that case remains unconfirmed.
 
+**When #1 was answered wrong (November 2026).** The label console's "Entered at
+upload" card switches the whole match: `switch_label_session_players()` flips
+every server, winner, hitter and frozen seed of the session in one call and sets
+`label_sessions.players_switched`. The job's `initial_top_player_is_player1` is
+never rewritten, because it describes the results the labels were cut from. So
+anything that reads the vendor's file beside those rows must be turned to match
+(`switchTranscript`, for the marks and practice copies), and a resend sends the
+other answer for that job alone (`readJobUploadState`): the new job carries it on
+its own row, and turning it twice puts the players back. The report changes only
+when the session is published. A camera or window corrected on the card is kept in
+`label_sessions.upload_edits` for the next analysis; never write it to the job,
+whose `start_time_seconds` is what every label is timed against.
+
 **Scouting uploads (November 2026) have no roster seat.** A scouting match
 (`matches.scouting`) is film of two opponent players, so neither seat is "you"
 and `matches_scouting_shape` keeps `player1_id`, `player2_id` and
@@ -1354,11 +1380,13 @@ rows of `scouted_players`, which the scouting team owns and only its owner,
 coach and staff read (`20261129090000_scouted_players.sql`); the save records
 one per named seat through `record_scouted_player` (`resolveScoutingSeats`),
 and a refused or failed call saves that seat name-only, never fails the
-upload. Every figure on the scouting profile is read from the seat the id's
-column gives (`scoutedSeat`: `scouted_player1_id` is seat one,
-`scouted_player2_id` seat two) and the opponent drawer's film rows from the
-seat the loader recorded (`TeamOpponent.scoutingSeats`), so never derive a
-seat from a name. The court-end question (#1 above)
+upload. Every figure on an opponent's profile is the OPPONENT'S
+(`opponentSides`, `opponent-profile-server.ts`): a film from the seat the
+loader recorded (`TeamOpponent.scoutingSeats`; `scoutedSeat` where no list row
+exists), and a meeting always from seat two, because `groupTeamOpponents` lists
+a match only when the roster player is player one. A row that is neither throws
+rather than guess, and no seat is ever derived from a name. The Record there is
+theirs, 2–3 where the Opponents table prints the team's 3-2. The court-end question (#1 above)
 therefore names seat one's typed name, never "you" or a roster player; its meaning
 is unchanged, so keep it camera-relative at the first frame. The trim step asks
 it (`court-end-question.ts`, `TrimStepContent.tsx`): "Jake at the

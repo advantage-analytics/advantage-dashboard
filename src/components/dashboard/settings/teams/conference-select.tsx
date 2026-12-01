@@ -105,7 +105,7 @@ export function ConferenceSelect({
           aria-expanded={open}
           data-focus-ring="none"
           className={cn(
-            "flex h-[34px] w-full cursor-pointer items-center justify-between gap-2 rounded-none border-b bg-transparent text-left text-[13px] text-[var(--ink-900)] transition-colors duration-150",
+            "flex h-[34px] w-full cursor-pointer items-center justify-between gap-2 rounded-none border-b bg-transparent text-left text-[13px] text-[var(--ink-900)] transition-colors duration-[var(--duration-fast)]",
             "focus-visible:border-b-2 focus-visible:border-[var(--blue)] focus-visible:outline-none",
             open
               ? "border-b-2 border-[var(--blue)]"
@@ -130,7 +130,7 @@ export function ConferenceSelect({
           event.preventDefault();
           inputRef.current?.focus();
         }}
-        className="flex w-[var(--radix-popover-trigger-width)] min-w-[260px] flex-col rounded-[10px] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]"
+        className="flex w-[var(--radix-popover-trigger-width)] min-w-[260px] flex-col rounded-[var(--radius-dropdown)] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]"
       >
         <div className="flex h-9 items-center gap-2 border-b border-[var(--border-hairline)] px-2.5">
           <Search
@@ -168,7 +168,7 @@ export function ConferenceSelect({
           className="mt-[5px] max-h-[264px] overflow-y-auto overscroll-contain"
         >
           {matches.length === 0 ? (
-            <p className="px-2.5 py-[7px] text-[12px] text-[var(--ink-500)]">
+            <p className="px-2.5 py-[7px] text-[12px] text-[var(--ink-600)]">
               No {division ? `${division} ` : ""}conference matches “
               {query.trim()}”
             </p>
@@ -189,7 +189,7 @@ export function ConferenceSelect({
                     pick(index);
                   }}
                   className={cn(
-                    "flex cursor-pointer items-start gap-2.5 rounded-[7px] px-2.5 py-[7px]",
+                    "flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-element)] px-2.5 py-[7px]",
                     index === activeIndex && "bg-[var(--surface-subtle)]",
                   )}
                 >
@@ -203,7 +203,7 @@ export function ConferenceSelect({
           )}
         </div>
 
-        <p className="mx-1 mt-1 border-t border-[var(--border-hairline)] px-1.5 pt-2 pb-1 text-[11px] leading-[1.5] text-[var(--ink-400)]">
+        <p className="mx-1 mt-1 border-t border-[var(--border-hairline)] px-1.5 pt-2 pb-1 text-[11px] leading-[1.5] text-[var(--ink-600)]">
           {division ? `${division} conferences` : "Conferences"} from the
           program directory.
         </p>

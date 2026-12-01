@@ -28,6 +28,7 @@ import {
   type PanelGroup,
   type PanelSection,
 } from "./panel-draft";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The shared match filters panel — Score / Serve / Return / Result / Custom /
@@ -225,8 +226,8 @@ export function FiltersPanel({
           className={cn(
             "shrink-0 cursor-pointer text-[12px] font-medium whitespace-nowrap transition-colors duration-[var(--duration-hover)]",
             tone === "dark"
-              ? "text-white/70 hover:text-white"
-              : "text-[var(--blue)] hover:text-[var(--blue-hover)]",
+              ? "text-[var(--on-dark)] hover:text-white"
+              : TEXT_ACTION_CLASS,
           )}
         >
           Clear all
@@ -237,7 +238,7 @@ export function FiltersPanel({
           <span
             aria-live="polite"
             className="min-w-0 flex-1 text-right text-[11px] whitespace-nowrap tabular-nums"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {draftCountLine(count, total, noun)}
           </span>
@@ -304,7 +305,7 @@ function FilterSection({
         <span
           data-summary=""
           className="min-w-0 flex-1 truncate text-right text-[11px]"
-          style={{ color: summary ? "var(--ink-500)" : "var(--ink-400)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {open ? "" : (summary ?? "Any")}
         </span>
@@ -357,7 +358,7 @@ function FilterGroup({
         {group.group.note && (
           <span
             className="text-[11px] leading-[1.4]"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {group.group.note}
           </span>

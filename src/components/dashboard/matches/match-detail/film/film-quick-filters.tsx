@@ -145,21 +145,21 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
         width={284}
         align="start"
         sideOffset={6}
-        className="rounded-[12px] [box-shadow:var(--shadow-dropdown)]!"
+        className="rounded-[var(--radius-dropdown)] [box-shadow:var(--shadow-dropdown)]!"
         trigger={
           <button
             ref={triggerRef}
             type="button"
             aria-expanded={open}
             className={cn(
-              "inline-flex h-7 cursor-pointer items-center gap-2 rounded-[var(--radius-element)] px-2 text-[12px] font-medium text-[var(--ink-900)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+              "inline-flex h-7 cursor-pointer items-center gap-2 rounded-[var(--radius-element)] px-2 text-[12px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
               open && "bg-[var(--surface-subtle)]",
             )}
           >
             <SlidersHorizontal
               className="h-[13px] w-[13px]"
               style={{
-                color: active ? "var(--blue)" : "var(--ink-500)",
+                color: active ? "var(--blue)" : "var(--ink-600)",
               }}
               strokeWidth={1.5}
               aria-hidden="true"
@@ -229,13 +229,13 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           type="button"
           aria-expanded={open}
           className={cn(
-            "mb-[7px] inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-[12px] transition-colors duration-200 hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-            open ? "bg-white/10 text-white" : "text-white/70",
+            "mb-[7px] inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-[12px] transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+            open ? "bg-white/10 text-white" : "text-[var(--on-dark)]",
           )}
         >
           Filters
           <ChevronDown
-            className="h-[11px] w-[11px] text-white/55"
+            className="h-[11px] w-[11px] text-[var(--on-dark-muted)]"
             strokeWidth={1.6}
             aria-hidden="true"
           />
@@ -264,7 +264,7 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
             label="Advanced filters…"
             trailing={
               <ChevronRight
-                className="h-3 w-3 text-white/50"
+                className="h-3 w-3 text-[var(--on-dark-muted)]"
                 strokeWidth={1.8}
                 aria-hidden="true"
               />

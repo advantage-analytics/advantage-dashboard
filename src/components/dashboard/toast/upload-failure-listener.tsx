@@ -21,7 +21,12 @@ import { useToast } from "./toast-provider";
  * not a defensive `?.`: no id means no match to open, and the toast is the
  * whole notice rather than a link to "Match not found".
  */
-export function UploadFailureListener() {
+export function UploadFailureListener({
+  matchBase = "/dashboard/matches",
+}: {
+  /** The admin console opens its own match page. */
+  matchBase?: string;
+} = {}) {
   const { push } = useToast();
 
   useEffect(() => {
@@ -40,7 +45,7 @@ export function UploadFailureListener() {
         action: detail?.matchId
           ? {
               label: "Open the match",
-              href: `/dashboard/matches/${detail.matchId}`,
+              href: `${matchBase}/${detail.matchId}`,
             }
           : undefined,
       });
@@ -48,7 +53,7 @@ export function UploadFailureListener() {
 
     window.addEventListener("match-upload-failed", onFailure);
     return () => window.removeEventListener("match-upload-failed", onFailure);
-  }, [push]);
+  }, [push, matchBase]);
 
   return null;
 }

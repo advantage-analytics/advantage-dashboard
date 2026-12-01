@@ -181,7 +181,7 @@ export function ProfileForm({ initial }: { initial: ProfileDraft }) {
         >
           <div className="text-title-lg truncate">{displayName}</div>
           {viewer.memberSince && (
-            <div className="mono mt-1 text-[11px] text-[var(--ink-500)]">
+            <div className="mono mt-1 text-[11px] text-[var(--ink-600)]">
               since {viewer.memberSince}
             </div>
           )}
@@ -199,7 +199,7 @@ export function ProfileForm({ initial }: { initial: ProfileDraft }) {
             <span className="text-[var(--ink-900)]">
               {missing.length} field{missing.length === 1 ? "" : "s"} left
             </span>
-            <span className="text-[var(--ink-500)]">
+            <span className="text-[var(--ink-600)]">
               · {FIELD_LABELS[missing[0]]}
             </span>
           </div>
@@ -318,7 +318,7 @@ function formatBirthdate(iso: string): string {
 }
 
 function Note({ children }: { children: React.ReactNode }) {
-  return <span className="text-[11px] text-[var(--ink-500)]">{children}</span>;
+  return <span className="text-[11px] text-[var(--ink-600)]">{children}</span>;
 }
 
 function ProfileField({

@@ -71,7 +71,7 @@ export function FooterMeter({
   if (isUnlimitedCap(capSeconds)) {
     return (
       <span className="ml-3 inline-flex items-center gap-2.5 border-l border-[var(--border-medium)] pl-4">
-        <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+        <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-600)]">
           {priced
             ? `Spends ${formatHoursTenths(selectedSeconds)} h · Unlimited hours`
             : "Unlimited hours"}
@@ -112,11 +112,11 @@ export function FooterMeter({
         className="inline-flex h-[3px] w-14 shrink-0 overflow-hidden rounded-[2px] bg-[var(--ink-100)]"
       >
         <span
-          className="h-full shrink-0 bg-[var(--viz-you-mid)] transition-[width] duration-300 ease-[var(--ease-chart)]"
+          className="h-full shrink-0 bg-[var(--viz-you-mid)] transition-[width] duration-[var(--duration-enter)] ease-[var(--ease-chart)]"
           style={{ width: `${usedFraction * 100}%` }}
         />
         <span
-          className="h-full shrink-0 bg-[var(--viz-you-light)] transition-[width] duration-300 ease-[var(--ease-chart)]"
+          className="h-full shrink-0 bg-[var(--viz-you-light)] transition-[width] duration-[var(--duration-enter)] ease-[var(--ease-chart)]"
           style={{
             width: `${pendingFraction * 100}%`,
             ...(over && { backgroundColor: "var(--error)" }),
@@ -124,7 +124,7 @@ export function FooterMeter({
         />
       </span>
       <span
-        className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-500)]"
+        className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-600)]"
         style={over ? { color: "var(--error)" } : undefined}
       >
         {over
@@ -177,7 +177,7 @@ export function SplitReadout({
           style={{ width: `${100 - freeShare}%` }}
         />
       </span>
-      <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+      <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-600)]">
         Spends {formatHoursLong(total)} · {formatHoursLong(freeSeconds)}{" "}
         {freeWord} + {formatHoursLong(creditSeconds)} {creditWord}
       </span>
@@ -193,7 +193,7 @@ export function SplitReadout({
 export function PlainReadout({ children }: { children: React.ReactNode }) {
   return (
     <span className="ml-3 inline-flex items-center gap-2.5 border-l border-[var(--border-medium)] pl-4">
-      <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+      <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-600)]">
         {children}
       </span>
     </span>

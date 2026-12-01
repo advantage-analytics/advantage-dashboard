@@ -18,10 +18,10 @@ import {
 } from "@/components/dashboard/opponents/add-opponent-team";
 
 /**
- * T15 — "No team · Add their team" on the team opponent drawer, offline.
+ * T15 — "Edit team" on the opponent profile, offline.
  *
  * Imports `.ts` only and opens no database: the two writes run against a fake
- * client that records what it was asked. What these pin is what the drawer
+ * client that records what it was asked. What these pin is what the profile
  * can get wrong with nothing looking broken — a control offered to somebody
  * whose write changes nothing, a sentence promising more matches than the
  * pick reaches, a patch that leaves both columns set, and a partial save

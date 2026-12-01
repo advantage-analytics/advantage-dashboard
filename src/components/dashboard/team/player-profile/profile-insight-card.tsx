@@ -90,13 +90,16 @@ function Parts({ parts }: { parts: readonly EvidencePart[] }) {
 
 export function ProfileInsightCard({
   playerId,
+  subject = "player",
   firstName,
   evidence,
   signature,
   scopeNote = null,
 }: {
-  /** The roster's own id (`profile.playerId`) — what the route resolves. */
+  /** The roster's own id, or an opponent's profile id — what the route resolves. */
   playerId: string;
+  /** Which of the two `playerId` is. */
+  subject?: "player" | "opponent";
   /** For the empty state's sentence when no claim arrives. */
   firstName: string;
   /** `buildSeasonEvidence(season).parts` — shown when no description passed. */
@@ -125,7 +128,7 @@ export function ProfileInsightCard({
     }
     if (cached) {
       // The replay of an answer this session already fetched: one synchronous
-      // set on mount, as `home-ai-insight.tsx` does. The rule is there to
+      // set on mount. The rule is there to
       // catch a cascade, and nothing re-runs this effect but a remount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setState({ status: "done", insight: cached });
@@ -139,7 +142,9 @@ export function ProfileInsightCard({
         const res = await fetch("/api/player-insight", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ playerId }),
+          body: JSON.stringify(
+            subject === "opponent" ? { opponentId: playerId } : { playerId },
+          ),
           signal: controller.signal,
         });
 
@@ -172,7 +177,7 @@ export function ProfileInsightCard({
     load();
 
     return () => controller.abort();
-  }, [playerId, signature]);
+  }, [playerId, subject, signature]);
 
   if (state.status === "unavailable") {
     return <ProfileInsightEmpty firstName={firstName} reason="unavailable" />;
@@ -218,7 +223,7 @@ export function ProfileInsightCard({
         {scopeNote && (
           <p
             data-insight-scope-note=""
-            className="text-[11px] leading-[1.6] text-[var(--ink-500)]"
+            className="text-[11px] leading-[1.6] text-[var(--ink-600)]"
           >
             {scopeNote}
           </p>

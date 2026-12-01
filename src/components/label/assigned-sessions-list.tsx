@@ -46,7 +46,7 @@ export function AssignedSessionsList({
         className="rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-6 py-12 text-center shadow-[var(--shadow-card)]"
       >
         <p className="text-[13px] text-[var(--ink-900)]">{ASSIGNED_EMPTY}</p>
-        <p className="mt-1.5 text-[12px] text-[var(--ink-500)]">
+        <p className="mt-1.5 text-[12px] text-[var(--ink-600)]">
           A match appears here when an admin assigns it to you.
         </p>
       </div>

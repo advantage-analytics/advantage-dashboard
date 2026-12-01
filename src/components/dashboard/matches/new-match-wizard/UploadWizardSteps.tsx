@@ -28,6 +28,7 @@ import { formatHoursLong } from "@/lib/data/usage-format";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { errorStripCls, noteIconCls, noteStripCls } from "./styles";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The wizard's four step bodies and the notices that sit beside them. Each is
@@ -347,7 +348,7 @@ function HoursNote({
         <button
           type="button"
           onClick={onSeePlans}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
+          className={`${TEXT_ACTION_CLASS} inline-flex shrink-0 items-center gap-1`}
         >
           See plans
           <ArrowRight className="size-3" strokeWidth={1.75} aria-hidden />
@@ -407,7 +408,7 @@ function OutOfHoursNotice() {
         >
           Add hours
         </button>
-        <span className="text-[11px] text-[var(--ink-500)]">
+        <span className="text-[11px] text-[var(--ink-600)]">
           From $14 · SwingVision imports are always free
         </span>
       </div>

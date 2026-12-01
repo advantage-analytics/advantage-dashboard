@@ -1623,7 +1623,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   /* ── Render ──────────────────────────────────────────────────────────── */
 
   const fade = cn(
-    "transition-opacity duration-200",
+    "transition-opacity duration-[var(--duration-hover)]",
     chrome ? "opacity-100" : "pointer-events-none opacity-0",
   );
 
@@ -1646,7 +1646,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         className={cn(
           // `origin-top-left`: the grow/shrink keyframes assume it (and carry
           // it); a centre origin lands the first frame beside the player.
-          "fixed inset-0 z-50 origin-top-left overflow-clip bg-black outline-none",
+          "focus-on-dark fixed inset-0 z-50 origin-top-left overflow-clip bg-black outline-none",
           // R2 counts the cursor among the operable things that go: it is the
           // one piece of chrome the viewer's own hand draws. The first pointer
           // move brings it back, which `wake` is already listening for.
@@ -1667,7 +1667,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             <span className="text-[16px] text-white">
               {ROOM_PROBLEM_TITLES[p.problem.reason]}
             </span>
-            <span className="max-w-[380px] text-[12px] text-white/60">
+            <span className="max-w-[380px] text-[12px] text-[var(--on-dark)]">
               {p.problem.message}
             </span>
             <div className="flex gap-3">
@@ -1703,7 +1703,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             {/* The body is this panel's own: the table's sentence is about a
                 stream that broke, and this one is about a credential that
                 expired, which has a different repair. */}
-            <span className="max-w-[380px] text-[12px] text-white/60">
+            <span className="max-w-[380px] text-[12px] text-[var(--on-dark)]">
               Playback links are signed for a short window and this one has run
               out. Reloading the page signs a fresh one.
             </span>
@@ -1741,7 +1741,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               data-generation={p.generation}
               data-film-seeking={settling.seeking ? "true" : undefined}
               className={cn(
-                "absolute inset-0 h-full w-full object-contain transition-opacity duration-200",
+                "absolute inset-0 h-full w-full object-contain transition-opacity duration-[var(--duration-hover)]",
                 // Not ready wins; a seek past its grace dims the held frame.
                 !videoReady
                   ? "opacity-0"
@@ -1836,7 +1836,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 data-testid="film-room-mirror"
                 data-film-mirror={mirrorUp ? "up" : "down"}
                 className={cn(
-                  "pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-200",
+                  "pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-[var(--duration-hover)]",
                   mirrorUp ? "opacity-100" : "opacity-0",
                 )}
               />
@@ -1918,7 +1918,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 className={cn(
                   // Safe-area insets as the transport's; 0 on a desktop. The
                   // 28px pill takes a 44px tap area on touch.
-                  "absolute top-[max(18px,env(safe-area-inset-top))] right-[max(1.5rem,env(safe-area-inset-right))] inline-flex h-7 cursor-pointer items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-200 ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+                  "absolute top-[max(18px,env(safe-area-inset-top))] right-[max(1.5rem,env(safe-area-inset-right))] inline-flex h-7 cursor-pointer items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
                   // Back as soon as the drawer starts leaving, so a quick re-open
                   // can catch the sheet mid-slide and turn it around. The slide
                   // belongs to the drawer: the chrome collapse is opacity alone,

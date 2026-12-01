@@ -189,7 +189,7 @@ export function StaffInviteDialog({
               <span className="text-[11px] text-[var(--ink-600)]">Role</span>
               <div className="flex items-center gap-2">
                 <RolePill role="staff" />
-                <span className="text-[11px] text-[var(--ink-400)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   Only the owner invites coaches
                 </span>
               </div>

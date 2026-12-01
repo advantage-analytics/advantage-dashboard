@@ -254,7 +254,7 @@ const PROBLEM_TITLES: Record<AttachmentPlaybackProblem["reason"], string> = {
 
 /** `touch:hit-area`: a 44px tap area on touch, the 13px glyph unchanged. */
 const GLYPH =
-  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-white/85 transition-opacity duration-200 hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
+  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] transition-opacity duration-[var(--duration-hover)] hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
 
 /**
  * An icon-only control: `aria-label` plus the design system's dark tooltip
@@ -669,7 +669,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
           role="alert"
           data-testid="film-playback-problem"
           data-film-problem={problem.reason}
-          className="flex flex-col items-center justify-center gap-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
+          className="flex flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
         >
           <span className="text-title" style={{ fontSize: "16px" }}>
             {PROBLEM_TITLES[problem.reason]}
@@ -702,7 +702,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
         <div
           role="alert"
           data-testid="film-format-panel"
-          className="flex flex-col items-center justify-center gap-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
+          className="flex flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
         >
           <span className="text-title" style={{ fontSize: "16px" }}>
             {FILM_REFUSAL_COPY.unsupportedFormat.heading}
@@ -731,7 +731,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
         <div
           role="alert"
           data-testid="film-reload-panel"
-          className="flex flex-col items-center justify-center gap-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
+          className="flex flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
         >
           <span className="text-title" style={{ fontSize: "16px" }}>
             The film stopped loading
@@ -777,7 +777,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
           // `after:` hairline is the cards' edge (`--border-card`'s weight)
           // drawn inside the frame, over the film, so the corners read as
           // crisply as the cards beside it.
-          className="@container relative isolate aspect-video w-full [transform:translateZ(0)] overflow-hidden bg-[#1A1A1C] [clip-path:inset(0_round_14px)] after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[14px] after:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)] after:content-['']"
+          className="focus-on-dark @container relative isolate aspect-video w-full [transform:translateZ(0)] overflow-hidden bg-[#1A1A1C] [clip-path:inset(0_round_14px)] after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[var(--radius-card)] after:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)] after:content-['']"
         >
           <video
             // The reload key. A `src` swap on a live element can keep serving
@@ -791,7 +791,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
             data-generation={generation}
             data-film-seeking={settling.seeking ? "true" : undefined}
             className={cn(
-              "absolute inset-0 h-full w-full object-contain transition-opacity duration-200",
+              "absolute inset-0 h-full w-full object-contain transition-opacity duration-[var(--duration-hover)]",
               settling.seeking ? "opacity-60" : "opacity-100",
             )}
             onLoadedData={settling.onLoadedData}
@@ -939,7 +939,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
               >
                 <RotateCw {...ICON} aria-hidden="true" />
               </Glyph>
-              <span className="mono tabular text-[10px] text-white/75">
+              <span className="mono tabular text-[10px] text-[var(--on-dark)]">
                 {formatClock(currentTime)} / {formatClock(duration)}
               </span>
 
@@ -965,7 +965,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                   type="button"
                   aria-label={`Playback speed, ${rate}×`}
                   onClick={cycleRate}
-                  className="mono cursor-pointer rounded-[2px] text-[10px] font-medium text-white/85 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+                  className="mono cursor-pointer rounded-[2px] text-[10px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
                 >
                   {rate}×
                 </button>

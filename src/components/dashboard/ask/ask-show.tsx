@@ -14,6 +14,7 @@ import {
 import { AskPointList } from "./ask-point-list";
 import { ASK_SOURCES_SHOWN, askSourceDate } from "./ask-sources";
 import { askMatchPlayers } from "./ask-tag-menu";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * "Watch the points" under a saved answer (roadmap 6.1): the one way from an
@@ -114,8 +115,7 @@ type ShowState =
   | { status: "error"; message: string }
   | { status: "shown"; value: AskShowResponse };
 
-const LINE =
-  "inline-flex w-fit items-center gap-1.5 rounded-sm text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)]";
+const LINE = `${TEXT_ACTION_CLASS} inline-flex w-fit items-center gap-1.5`;
 
 export function AskShowMe({
   answerId,
@@ -298,7 +298,7 @@ function AskShowMatches({
                     </span>
                   </span>
                   {date && (
-                    <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-400)]">
+                    <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-600)]">
                       {date}
                     </span>
                   )}
@@ -317,7 +317,7 @@ function AskShowMatches({
             type="button"
             aria-expanded={all}
             onClick={() => setAll((current) => !current)}
-            className="w-fit cursor-pointer rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)]"
+            className={`${TEXT_ACTION_CLASS} w-fit`}
           >
             {all ? `First ${ASK_SOURCES_SHOWN}` : `All ${count}`}
           </button>

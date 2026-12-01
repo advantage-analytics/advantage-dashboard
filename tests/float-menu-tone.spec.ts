@@ -13,17 +13,17 @@ const source = readFileSync("src/components/ui/float-menu.tsx", "utf8");
 
 test("floatMenuToneClasses returns the light surface unchanged", () => {
   expect(floatMenuToneClasses("light")).toBe(
-    "rounded-[10px] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]",
+    "rounded-[var(--radius-dropdown)] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]",
   );
   // The default (no argument) is the same light surface.
   expect(floatMenuToneClasses()).toBe(
-    "rounded-[10px] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]",
+    "rounded-[var(--radius-dropdown)] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]",
   );
 });
 
 test("floatMenuToneClasses returns the dark f4b-report P2d/P2e surface", () => {
   const dark = floatMenuToneClasses("dark");
-  expect(dark).toContain("rounded-[10px]");
+  expect(dark).toContain("rounded-[var(--radius-dropdown)]");
   expect(dark).toContain("p-[5px]");
   // rgba(13,13,13,.88), never a hex literal.
   expect(dark).toContain("bg-[rgba(13,13,13,0.88)]");

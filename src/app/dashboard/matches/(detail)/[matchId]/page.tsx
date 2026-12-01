@@ -1,3 +1,4 @@
+import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
@@ -112,6 +113,7 @@ export async function generateMetadata({
   params,
 }: Pick<PageProps, "params">): Promise<Metadata> {
   const { matchId } = await params;
+  if (!isUuid(matchId)) return { title: "Match" };
   // A transient read error must not take the page down for the sake of a tab
   // label: the layout and page own that failure and route it to `error.tsx`.
   const data = await getMatchDetailData(matchId).catch(() => null);
@@ -131,6 +133,8 @@ export default async function MatchDetailPage({
   searchParams,
 }: PageProps) {
   const [{ matchId }, query] = await Promise.all([params, searchParams]);
+  // The layout says why; a page renders beside its layout, so both check.
+  if (!isUuid(matchId)) notFound();
   // The job read only needs `matchId`, so it rides along with the other two
   // rather than waiting for a page's worth of stats to come back first.
   // `video` joins the same wave rather than following it: it reads different

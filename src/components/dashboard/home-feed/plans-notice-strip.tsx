@@ -4,6 +4,7 @@ import {
   noteIconCls,
   noteStripCls,
 } from "@/components/dashboard/matches/new-match-wizard/styles";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Personal Home's December note: the free beta hours end December 31.
@@ -29,7 +30,7 @@ export function PlansNoticeStrip() {
       </span>
       <Link
         href="/dashboard/settings/plan"
-        className="shrink-0 font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+        className={`${TEXT_LINK_CLASS} shrink-0 font-medium`}
       >
         See plans →
       </Link>

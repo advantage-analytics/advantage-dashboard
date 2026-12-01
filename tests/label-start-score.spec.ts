@@ -418,14 +418,16 @@ test.describe("the inline editor", () => {
     const session = { ...labelSessionFixture(), adScoring: false };
     const dashboard = dashboardProps(session, operations);
     expect(dashboard.adScoring).toBe(false);
-    (dashboard.onAdScoringChange as (next: boolean) => void)(true);
+    (dashboard.onSessionFields as (patch: object) => void)({
+      ad_scoring: true,
+    });
     await Promise.resolve();
     expect(calls.updateSessionFields).toEqual([
       [session.id, { ad_scoring: true }],
     ]);
     expect(
       dashboardProps({ ...session, status: "complete" }, operations)
-        .onAdScoringChange,
+        .onSessionFields,
     ).toBe(undefined);
   });
 

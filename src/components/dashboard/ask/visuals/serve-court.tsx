@@ -187,7 +187,7 @@ export function ServeCourt({
             y={SERVICE_Y - 14}
             textAnchor="middle"
             fontSize={15}
-            fill="var(--ink-500)"
+            fill="var(--ink-600)"
           >
             {label}
           </text>

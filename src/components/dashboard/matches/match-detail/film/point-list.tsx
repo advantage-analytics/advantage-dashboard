@@ -31,7 +31,6 @@ import type { Hand } from "@/components/dashboard/matches/match-detail/match-fil
 import type { MatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
-import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { useFilmReadOnly } from "./film-read-only";
 import { cn } from "@/lib/utils";
 import { pointScoreLabel } from "@/lib/ui/score-format";
@@ -79,6 +78,8 @@ import {
   WELL_TONE,
   type FilmListTone,
 } from "./point-list-tone";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { useViewerMark } from "./use-viewer-mark";
 
 // The keep-in-view and hold-intent constants moved with their effects into
 // `use-follow-scroll.ts`; re-exported so the specs that read them here still do.
@@ -425,7 +426,7 @@ export const PointList = memo(function PointList({
   // as yours at a glance; the opponent's rows lead with their team's crest,
   // or their initials without one. Null on the public share page, which has no
   // workspace: the viewer's rows then read like the opponent's.
-  const workspace = useOptionalWorkspace()?.active ?? null;
+  const workspace = useViewerMark();
   // A row's words are the filters' own: an unreturned serve is named "Ace"
   // on a derived match (`pointResultLabel`), as the head-to-head Aces row
   // that opens it counts it, and its direction reads Inside Out / Inside In
@@ -636,18 +637,20 @@ export const PointList = memo(function PointList({
             the report column has nowhere to collapse to, so it passes no
             handler and the header ends at the count. */}
             {onCollapse && (
-              <button
-                type="button"
-                onClick={onCollapse}
-                aria-label="Collapse point list"
-                className={t.collapse}
-              >
-                <PanelRightClose
-                  className={t.collapseIcon}
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-              </button>
+              <ChromeTooltip label="Collapse point list">
+                <button
+                  type="button"
+                  onClick={onCollapse}
+                  aria-label="Collapse point list"
+                  className={t.collapse}
+                >
+                  <PanelRightClose
+                    className={t.collapseIcon}
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                </button>
+              </ChromeTooltip>
             )}
           </div>
 
@@ -995,7 +998,7 @@ function FollowPill({
         }
       }}
       className={cn(
-        "inline-flex h-7 items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-200 ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        "focus-on-dark inline-flex h-7 items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         "absolute left-1/2 -translate-x-1/2 cursor-pointer whitespace-nowrap active:scale-[0.97]",
         tone === "light"
           ? "shadow-[var(--shadow-floating)]"
@@ -1013,7 +1016,7 @@ function FollowPill({
       {shown.label}
       {Chevron && (
         <Chevron
-          className="size-3 text-white/85"
+          className="size-3 text-[var(--on-dark-strong)]"
           strokeWidth={1.6}
           aria-hidden="true"
         />
@@ -1145,7 +1148,7 @@ export const PointRow = memo(function PointRow({
       }}
       className={cn(
         t.root,
-        inset && "mx-2 rounded-[8px] px-[6px]",
+        inset && "mx-2 rounded-[var(--radius-element)] px-[6px]",
         seekable ? t.seekable : "cursor-default opacity-45",
         isActive && t.playing,
       )}
@@ -1209,31 +1212,35 @@ export const PointRow = memo(function PointRow({
       )}
 
       {!readOnly && onToggleSaved && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleSaved(point.id);
-          }}
-          aria-label={point.saved ? "Remove bookmark" : "Bookmark this point"}
-          aria-pressed={point.saved}
-          className={cn(
-            t.save,
-            // The room's row: the bookmark sits over the row's right edge and
-            // fades in as the score slides aside; a saved point's stays lit.
-            point.saved ? FILM_ROW_ACTION_HELD : FILM_ROW_ACTION_ON_REACH,
-          )}
+        <ChromeTooltip
+          label={point.saved ? "Remove bookmark" : "Bookmark this point"}
         >
-          <Bookmark
-            className="h-[13px] w-[13px]"
-            strokeWidth={1.6}
-            style={{
-              color: point.saved ? t.savedInk : t.restingInk,
-              fill: point.saved ? t.savedInk : "none",
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSaved(point.id);
             }}
-            aria-hidden="true"
-          />
-        </button>
+            aria-label={point.saved ? "Remove bookmark" : "Bookmark this point"}
+            aria-pressed={point.saved}
+            className={cn(
+              t.save,
+              // The room's row: the bookmark sits over the row's right edge and
+              // fades in as the score slides aside; a saved point's stays lit.
+              point.saved ? FILM_ROW_ACTION_HELD : FILM_ROW_ACTION_ON_REACH,
+            )}
+          >
+            <Bookmark
+              className="h-[13px] w-[13px]"
+              strokeWidth={1.6}
+              style={{
+                color: point.saved ? t.savedInk : t.restingInk,
+                fill: point.saved ? t.savedInk : "none",
+              }}
+              aria-hidden="true"
+            />
+          </button>
+        </ChromeTooltip>
       )}
 
       {/* The playing row's rule, as the room draws it (`PanelRow`): a bare
@@ -1425,7 +1432,7 @@ const ShotWellRow = memo(function ShotWellRow({
       // above and replays nothing.
       style={{ animationDelay: `${shotRowRevealDelay(order)}ms` }}
       className={cn(
-        "film-shot-row-in grid h-[34px] w-full shrink-0 cursor-pointer items-center gap-x-2 text-left transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        "film-shot-row-in grid h-[34px] w-full shrink-0 cursor-pointer items-center gap-x-2 text-left transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         w.rowPad,
         SHOT_COLUMNS,
         isLit ? w.lit : w.rest,
@@ -1555,7 +1562,7 @@ const EMPTY_TONE = {
     root: "flex flex-1 flex-col items-center justify-center gap-1.5 px-7 pt-[22px] pb-6 text-center",
     title: "text-[13px] text-[var(--ink-900)]",
     body: "max-w-[40ch] text-[11px] leading-[1.55]",
-    bodyStyle: { color: "var(--ink-500)" } as const,
+    bodyStyle: { color: "var(--ink-600)" } as const,
     action:
       "mt-[3px] w-fit cursor-pointer text-[11px] font-medium text-[var(--blue)]",
   },
@@ -1564,11 +1571,11 @@ const EMPTY_TONE = {
     root: "flex flex-col gap-[7px] px-[14px] pt-[22px] pb-5",
     title: "text-[13px] font-medium text-white",
     body: "max-w-[40ch] text-[11px] leading-[1.55]",
-    bodyStyle: { color: "rgba(255,255,255,0.45)" } as const,
+    bodyStyle: { color: "var(--on-dark-muted)" } as const,
     // White, not blue: on the dark scope blue is the progress rule's, and a
     // blue word in a drawer of white text would read as a second accent.
     action:
-      "mt-[3px] w-fit cursor-pointer text-[11px] font-medium text-white/70 transition-colors duration-200 hover:text-white",
+      "mt-[3px] w-fit cursor-pointer text-[11px] font-medium text-[var(--on-dark)] transition-colors duration-[var(--duration-hover)] hover:text-white",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
 

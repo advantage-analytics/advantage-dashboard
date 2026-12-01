@@ -23,6 +23,7 @@ import {
 } from "@/lib/billing/plans";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 const TERMS: PlanTerm[] = ["spring", "full_year"];
 
@@ -48,7 +49,7 @@ export function CollegePlansDialog({
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(13,13,13,0.4)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           className={cn(
-            "fixed left-1/2 z-[51] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-[var(--radius-card)] bg-[var(--surface-card)] outline-none data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0",
+            "fixed left-1/2 z-[51] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-[var(--radius-card)] bg-[var(--surface-card)] outline-none data-[state=open]:animate-in data-[state=open]:duration-[var(--duration-enter)] data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0",
             SIDE_PANEL_DIALOG,
             "min-[60rem]:min-h-[min(520px,calc(100dvh-clamp(16px,6dvh,72px)-24px))]",
           )}
@@ -112,14 +113,11 @@ export function CollegePlansDialog({
                 />
               ))}
             </div>
-            <DialogPrimitive.Description className="mt-4 max-w-[60ch] text-[12px] leading-[1.6] text-pretty text-[var(--ink-500)]">
+            <DialogPrimitive.Description className="mt-4 max-w-[60ch] text-[12px] leading-[1.6] text-pretty text-[var(--ink-600)]">
               {view.aside}
             </DialogPrimitive.Description>
             <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pt-6">
-              <a
-                href={view.email.href}
-                className="text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
-              >
+              <a href={view.email.href} className={TEXT_ACTION_CLASS}>
                 {view.email.label}
               </a>
               <a

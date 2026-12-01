@@ -26,6 +26,12 @@ import { PresenceReport } from "@/components/dashboard/presence-provider";
 import { MatchesSkeleton } from "@/components/dashboard/matches/matches-skeleton";
 import { matchesListShape } from "@/components/dashboard/matches/match-list-layout";
 import { draftHref } from "@/components/dashboard/matches/draft-href";
+import {
+  OPPONENT_MATCHES_PARAM,
+  opponentMatchesCut,
+  type OpponentMatchesCut,
+} from "@/lib/data/opponent-profile";
+import { getOpponentRows } from "@/lib/data/opponent-profile-server";
 import { listMatchDrafts } from "@/lib/wizard/actions";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
@@ -72,6 +78,7 @@ export default async function MatchesPage({
   searchParams: Promise<{
     match?: string | string[];
     draft?: string | string[];
+    [OPPONENT_MATCHES_PARAM]?: string | string[];
   }>;
 }): Promise<React.JSX.Element> {
   const workspace = await getWorkspaceContext();
@@ -80,7 +87,11 @@ export default async function MatchesPage({
   // The rows travel now, so a link saved from then lands where its row goes:
   // the match's report (below, once the rows are read: a match this workspace
   // does not list stays on the list), or the draft's wizard.
-  const { match: linkedMatch, draft: linkedDraft } = await searchParams;
+  const {
+    match: linkedMatch,
+    draft: linkedDraft,
+    [OPPONENT_MATCHES_PARAM]: versus,
+  } = await searchParams;
   if (typeof linkedDraft === "string" && RECORD_ID.test(linkedDraft)) {
     redirect(
       draftHref(
@@ -173,6 +184,19 @@ export default async function MatchesPage({
       : withViewerSide(rows, user.id, enrichMatches(supabase, rows, user)),
     pending,
   );
+  // An opponent profile's "Matches" link: which matches that id is about is
+  // the Opponents page's own answer, read only when the link asks. A read that
+  // fails lists everything rather than failing the page.
+  const opponentCut =
+    isTeam && typeof versus === "string"
+      ? getOpponentRows(workspace.active.id, user.id).then(
+          ({ opponents }) => opponentMatchesCut(opponents, versus),
+          (cause) => {
+            console.error("[matches] could not read the opponent cut", cause);
+            return null;
+          },
+        )
+      : Promise.resolve(null);
   const scope = isTeam ? "team" : "personal";
   const canUpload = !isTeam || canUploadForProgram(workspace.active);
   const scopeKey = `${user.id}:${workspace.active.id}`;
@@ -204,6 +228,7 @@ export default async function MatchesPage({
               userId={user.id}
               scope={scope}
               scopeKey={scopeKey}
+              opponentCut={opponentCut}
             />
           </Suspense>
         </WidgetBoundary>
@@ -241,17 +266,21 @@ async function MatchesResolvedContent({
   userId,
   scope,
   scopeKey,
+  opponentCut,
 }: {
   enriched: Promise<DisplayMatch[]>;
   drafts: Awaited<ReturnType<typeof listMatchDrafts>>;
   userId: string;
   scope: "team" | "personal";
   scopeKey: string;
+  opponentCut: Promise<OpponentMatchesCut | null>;
 }) {
+  const [matches, cut] = await Promise.all([enriched, opponentCut]);
   return (
     <MatchesPageContent
       key={scopeKey}
-      matches={await enriched}
+      opponentCut={cut}
+      matches={matches}
       drafts={drafts}
       userId={userId}
       scope={scope}

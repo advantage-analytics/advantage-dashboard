@@ -28,16 +28,15 @@ function useFloatMenuTone(): FloatMenuTone {
 
 /**
  * Pure so a test can assert on it without rendering: the surface classes
- * `FloatMenu`'s `PopoverContent` wears for each tone. Light is byte-for-byte
- * what this file always shipped (`rounded-[10px] p-[5px] shadow-[...]`);
- * dark is the f4b-report P2d/P2e/P2f/P2g/P2h surface — `rgba(13,13,13,.88)`,
+ * `FloatMenu`'s `PopoverContent` wears for each tone. Light is the plain
+ * dropdown radius with a 5px inset and a soft shadow; dark is the f4b-report P2d/P2e/P2f/P2g/P2h surface — `rgba(13,13,13,.88)`,
  * 10px blur, a 10%-white hairline, `--shadow-dropdown`.
  */
 export function floatMenuToneClasses(tone: FloatMenuTone = "light"): string {
   if (tone === "dark") {
-    return "rounded-[10px] p-[5px] border border-white/10 bg-[rgba(13,13,13,0.88)] backdrop-blur-[10px] shadow-[var(--shadow-dropdown)]";
+    return "focus-on-dark rounded-[var(--radius-dropdown)] p-[5px] border border-white/10 bg-[rgba(13,13,13,0.88)] backdrop-blur-[10px] shadow-[var(--shadow-dropdown)]";
   }
-  return "rounded-[10px] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]";
+  return "rounded-[var(--radius-dropdown)] p-[5px] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)]";
 }
 
 /**
@@ -51,7 +50,7 @@ export function floatMenuToneClasses(tone: FloatMenuTone = "light"): string {
  * will not do). `MenuSelect` composes them into a select; a command menu or
  * a row's action menu composes them the same way.
  *
- * Geometry is the Teams design's: 10px radius, 5px inset, 7px-radius rows,
+ * Geometry: `--radius-dropdown` (12px), 5px inset, `--radius-element` rows,
  * `--surface-subtle` for an unchosen row's hover or either row's keyboard
  * focus, never as a chosen-row fill; Signal Blue only on the check — it is
  * the one colour that means "chosen". Nothing here is a
@@ -287,7 +286,7 @@ export function FloatMenuItem({
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : onSelect}
       className={cn(
-        "flex cursor-pointer items-start gap-2.5 rounded-[7px] py-[7px] text-left transition-colors duration-100",
+        "flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-element)] py-[7px] text-left transition-colors duration-100",
         dark ? "px-[9px]" : "px-2.5",
         dark
           ? "focus-visible:bg-white/[0.08] focus-visible:outline-none"
@@ -332,7 +331,7 @@ export function FloatMenuItem({
           <span
             className={cn(
               "mt-0.5 text-[11px] leading-[1.4]",
-              dark ? "text-white/50" : "text-[var(--ink-500)]",
+              dark ? "text-[var(--on-dark-muted)]" : "text-[var(--ink-600)]",
               descriptionClassName,
             )}
           >
@@ -344,7 +343,7 @@ export function FloatMenuItem({
         <span
           className={cn(
             "mt-[1px] shrink-0 text-[11px] tabular-nums",
-            dark ? "text-white/50" : "text-[var(--ink-500)]",
+            dark ? "text-[var(--on-dark-muted)]" : "text-[var(--ink-600)]",
           )}
         >
           {meta}
@@ -355,7 +354,7 @@ export function FloatMenuItem({
         <span
           className={cn(
             "mt-[2px] flex w-3 shrink-0 items-center justify-center",
-            dark ? "text-white/50" : "text-[var(--ink-400)]",
+            dark ? "text-[var(--on-dark-muted)]" : "text-[var(--ink-600)]",
           )}
         >
           {trailing}
@@ -396,7 +395,7 @@ export function FloatMenuNote({
         <FloatMenuDivider className={dividerClassName} />
         <p
           className={cn(
-            "px-[9px] pt-[6px] pb-[7px] text-[11px] leading-[1.5] text-white/45",
+            "px-[9px] pt-[6px] pb-[7px] text-[11px] leading-[1.5] text-[var(--on-dark-muted)]",
             className,
           )}
         >
@@ -408,7 +407,7 @@ export function FloatMenuNote({
   return (
     <p
       className={cn(
-        "mx-1 mt-1 border-t border-[var(--border-hairline)] px-1.5 pt-2 pb-1 text-[11px] leading-[1.5] text-[var(--ink-400)]",
+        "mx-1 mt-1 border-t border-[var(--border-hairline)] px-1.5 pt-2 pb-1 text-[11px] leading-[1.5] text-[var(--ink-600)]",
         className,
       )}
     >
@@ -458,7 +457,7 @@ export function FloatMenuLabel({
     return (
       <p
         className={cn(
-          "px-[9px] pt-[7px] pb-[5px] text-[11px] text-white/50",
+          "px-[9px] pt-[7px] pb-[5px] text-[11px] text-[var(--on-dark-muted)]",
           className,
         )}
       >
@@ -469,7 +468,7 @@ export function FloatMenuLabel({
   return (
     <p
       className={cn(
-        "px-2.5 pt-1 pb-1 text-[11px] text-[var(--ink-400)]",
+        "px-2.5 pt-1 pb-1 text-[11px] text-[var(--ink-600)]",
         className,
       )}
     >
@@ -484,7 +483,7 @@ export function FloatMenuLabel({
  */
 export function FloatMenuCaption({ children }: { children: React.ReactNode }) {
   return (
-    <span className="px-[9px] pt-[7px] pb-[5px] text-[11px] text-[var(--ink-500)]">
+    <span className="px-[9px] pt-[7px] pb-[5px] text-[11px] text-[var(--ink-600)]">
       {children}
     </span>
   );

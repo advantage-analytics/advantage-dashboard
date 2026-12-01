@@ -453,7 +453,7 @@ async function RosterContent({
       )}
       <p
         key="quota"
-        className="text-[11px] leading-[1.6] text-[var(--ink-500)]"
+        className="text-[11px] leading-[1.6] text-[var(--ink-600)]"
       >
         {UPLOAD_COPY[roster.uploadPolicy]}
         {resetsOn ? ` — analysis time resets ${resetsOn}` : ""}.

@@ -104,7 +104,7 @@ export function ActivityTrayFallback() {
   return (
     <span
       aria-hidden="true"
-      className="flex size-7 items-center justify-center rounded-[8px]"
+      className="flex size-7 items-center justify-center rounded-[var(--radius-element)]"
     >
       {/* Resting ink-700, the same as the real trigger, so the glyph does not
           brighten when the feed arrives. */}

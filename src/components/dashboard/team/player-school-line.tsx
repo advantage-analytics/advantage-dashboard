@@ -25,7 +25,7 @@ export function PlayerSchoolLine({
   conference: string | null;
 }) {
   const suffix = conference ? (
-    <span className="text-[var(--ink-500)]"> · {conference}</span>
+    <span className="text-[var(--ink-600)]"> · {conference}</span>
   ) : null;
 
   if (!abbrev) {

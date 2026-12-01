@@ -8,7 +8,8 @@
  *
  *   .adv-btn          inline-flex, 8px gap, 1px transparent border, weight 500,
  *                     radius-button, 200ms on colour, 80ms on transform
- *   :focus-visible    box-shadow: var(--focus-ring)
+ *   :focus-visible    box-shadow: var(--focus-ring); filled variants carry
+ *                     `focus-filled`, which puts a gap before the ring
  *   :active           scale(0.97), suppressed under reduced motion
  *   :disabled         opacity 0.5, pointer-events none
  *   sm / md / lg      32 / 36 / 44px
@@ -62,7 +63,7 @@ const SIZES: Record<AdvButtonSize, string> = {
 
 const VARIANTS: Record<AdvButtonVariant, string> = {
   primary:
-    "border-transparent bg-[var(--blue)] text-white shadow-[var(--shadow-cta-glow)] hover:bg-[var(--blue-hover)]",
+    "focus-filled border-transparent bg-[var(--blue)] text-white shadow-[var(--shadow-cta-glow)] hover:bg-[var(--blue-hover)]",
   // Hover is a surface wash and nothing else. It used to also turn the border
   // and the label blue, which is not what the design system says and read as a
   // second primary sitting next to the real one — the whole point of "one
@@ -78,7 +79,7 @@ const VARIANTS: Record<AdvButtonVariant, string> = {
   danger:
     "border-[var(--danger-tint-15)] bg-transparent text-[var(--danger)] hover:bg-[var(--danger-tint-15)]",
   "danger-solid":
-    "border-transparent bg-[var(--danger)] text-white hover:bg-[var(--danger-hover)]",
+    "focus-filled border-transparent bg-[var(--danger)] text-white hover:bg-[var(--danger-hover)]",
 };
 
 export function advButton(

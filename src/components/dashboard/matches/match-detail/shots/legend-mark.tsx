@@ -70,7 +70,7 @@ export function LegendMark({
         )}
       </svg>
       {!glyphOnly && (
-        <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+        <span className="text-micro" style={{ color: "var(--ink-600)" }}>
           {item.label}
         </span>
       )}
@@ -112,7 +112,7 @@ export function HeatRampSwatches() {
 export function HeatRampLegend() {
   return (
     <span className="inline-flex items-center gap-[6px]">
-      <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+      <span className="text-micro" style={{ color: "var(--ink-600)" }}>
         Fewer
       </span>
       <span
@@ -122,7 +122,7 @@ export function HeatRampLegend() {
       >
         <HeatRampSwatches />
       </span>
-      <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+      <span className="text-micro" style={{ color: "var(--ink-600)" }}>
         More
       </span>
     </span>

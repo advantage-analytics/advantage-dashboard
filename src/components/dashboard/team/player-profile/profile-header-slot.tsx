@@ -23,6 +23,8 @@ export interface SwitcherPlayer {
   id: string;
   name: string;
   lineupSpot: number | null;
+  /** Where the row goes; the roster's player page when it names none. */
+  href?: string;
 }
 
 /**
@@ -39,9 +41,9 @@ export interface SwitcherPlayer {
  * from the other side. The **You** pill on the identity row still marks
  * whose page it is.
  *
- * `root` is the first crumb, the roster's by default. The scouting profile
- * passes Opponents and no players: a scouted player is not in a squad to
- * walk, so it gets the trail and the name with no switcher.
+ * `root` is the first crumb, the roster's by default. The opponent profile
+ * passes Opponents, and the opponents list as the walk: each row carries its
+ * own `href`, since an opponent's page is not the roster's.
  *
  * Renders nothing itself; the header draws what this publishes.
  */
@@ -89,7 +91,7 @@ function Trail({
     >
       <Link
         href={root.href}
-        className="shrink-0 text-[#888888] transition-colors duration-200 hover:text-[#525252]"
+        className="shrink-0 text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[#525252]"
       >
         {root.label}
       </Link>
@@ -111,7 +113,7 @@ function Trail({
                 type="button"
                 aria-expanded={open}
                 aria-label={`${name}. Switch player`}
-                className="-mx-1 flex h-[26px] cursor-pointer items-center gap-[5px] rounded-[var(--radius-element)] pr-1 pl-2 transition-colors duration-150 hover:bg-[var(--surface-muted)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                className="-mx-1 flex h-[26px] cursor-pointer items-center gap-[5px] rounded-[var(--radius-element)] pr-1 pl-2 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-muted)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
               >
                 <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
                   {name}
@@ -137,12 +139,12 @@ function Trail({
                 onSelect={() => {
                   setOpen(false);
                   if (player.id !== playerId)
-                    router.push(profileHref(player.id));
+                    router.push(player.href ?? profileHref(player.id));
                 }}
               />
             ))}
           </FloatMenu>
-          <span className="ml-1.5 shrink-0 text-[11px] text-[var(--ink-400)]">
+          <span className="ml-1.5 shrink-0 text-[11px] text-[var(--ink-600)]">
             <span className="tabular">{position + 1}</span> /{" "}
             <span className="tabular">{players.length}</span>
           </span>

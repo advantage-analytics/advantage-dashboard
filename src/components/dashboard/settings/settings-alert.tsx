@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 type AlertType = "success" | "error" | "info";
 
@@ -25,24 +26,24 @@ interface AlertConfig {
 const alertConfig: Record<AlertType, AlertConfig> = {
   success: {
     icon: CheckCircle2,
-    bg: "bg-[var(--color-success-tint-04)]",
-    border: "border-[var(--color-success-tint-20)]",
-    text: "text-[var(--color-success)]",
-    iconColor: "text-[var(--color-success)]",
+    bg: "bg-[var(--success-tint-04)]",
+    border: "border-[var(--success-tint-20)]",
+    text: "text-[var(--success)]",
+    iconColor: "text-[var(--success)]",
   },
   error: {
     icon: AlertCircle,
-    bg: "bg-[var(--color-danger-tint-15)]",
-    border: "border-[var(--color-danger-tint-15)]",
-    text: "text-[var(--color-error-strong)]",
-    iconColor: "text-[var(--color-error-strong)]",
+    bg: "bg-[var(--danger-tint-15)]",
+    border: "border-[var(--danger-tint-15)]",
+    text: "text-[var(--danger)]",
+    iconColor: "text-[var(--danger)]",
   },
   info: {
     icon: Info,
-    bg: "bg-[var(--color-blue-tint-08)]",
-    border: "border-[var(--color-blue-tint-12)]",
-    text: "text-[var(--color-blue)]",
-    iconColor: "text-[var(--color-blue)]",
+    bg: "bg-[var(--blue-tint-08)]",
+    border: "border-[var(--blue-tint-12)]",
+    text: "text-[var(--blue)]",
+    iconColor: "text-[var(--blue)]",
   },
 };
 
@@ -83,7 +84,7 @@ export function SettingsAlert({
       role={isError ? "alert" : "status"}
       aria-live={isError ? "assertive" : "polite"}
       className={cn(
-        "flex animate-in items-start gap-3 rounded-lg border px-4 py-3 duration-200 fade-in slide-in-from-top-1",
+        "flex animate-in items-start gap-3 rounded-[var(--radius-element)] border px-4 py-3 duration-[var(--duration-hover)] fade-in slide-in-from-top-1",
         config.bg,
         config.border,
       )}
@@ -97,16 +98,18 @@ export function SettingsAlert({
         {message}
       </p>
       {onDismiss && (
-        <button
-          onClick={onDismiss}
-          aria-label="Dismiss alert"
-          className={cn(
-            "flex size-4 flex-shrink-0 items-center justify-center rounded transition-colors hover:bg-black/5 focus-visible:outline-none",
-            config.text,
-          )}
-        >
-          <X className="size-3" strokeWidth={1.5} />
-        </button>
+        <ChromeTooltip label="Dismiss">
+          <button
+            onClick={onDismiss}
+            aria-label="Dismiss alert"
+            className={cn(
+              "flex size-4 flex-shrink-0 items-center justify-center rounded transition-colors hover:bg-black/5 focus-visible:outline-none",
+              config.text,
+            )}
+          >
+            <X className="size-3" strokeWidth={1.5} />
+          </button>
+        </ChromeTooltip>
       )}
     </div>
   );

@@ -22,6 +22,7 @@ import type {
   OpponentTeamProgram,
   OpponentTeamSource,
 } from "./new-match-wizard/types";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * What the field hands back: a directory program that was `picked`, or a
@@ -36,8 +37,7 @@ export type OpponentTeamChange =
 const MAX_RESULTS = 6;
 
 /** A blue text action: 11px, no icon, darkening on hover — never to ink. */
-const LINK_CLS =
-  "cursor-pointer text-[11px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]";
+const LINK_CLS = `${TEXT_ACTION_CLASS} whitespace-nowrap`;
 
 /**
  * One row of the results menu — `FloatMenuItem`'s own geometry (7px radius,
@@ -45,7 +45,7 @@ const LINK_CLS =
  * component's leading slot is a 12px glyph and this row leads with a crest.
  */
 const ROW_CLS =
-  "flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-left transition-colors duration-100 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
+  "flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-[7px] text-left transition-colors duration-100 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
 
 /**
  * "Their team" — the optional answer about which program an opponent plays
@@ -70,7 +70,7 @@ const ROW_CLS =
  * and the chosen team keeps it: "University of San Diego · Women's".
  *
  * Driven entirely by props so the upload wizard, the edit-match dialog and the
- * opponent drawer can each hold the value their own way. It lives under a name
+ * opponent profile can each hold the value their own way. It lives under a name
  * and never in a column of its own — the caller mounts it inside the name cell.
  *
  * Two optional slots, both for the opponent drawer, where a pick is a write
@@ -310,7 +310,7 @@ export function OpponentTeamField({
               {searchNote ? (
                 <span
                   id={noteId}
-                  className="tabular text-[11px] leading-[1.4] text-[var(--ink-500)]"
+                  className="tabular text-[11px] leading-[1.4] text-[var(--ink-600)]"
                 >
                   {searchNote}
                 </span>
@@ -346,7 +346,7 @@ export function OpponentTeamField({
                   {ownSquad && results.length > 0 && (
                     <span
                       aria-hidden="true"
-                      className="px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--ink-500)]"
+                      className="px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--ink-600)]"
                     >
                       {squadLabel(ownSquad)} teams
                     </span>
@@ -409,14 +409,14 @@ export function OpponentTeamField({
                       <span className="truncate text-[12px] text-[var(--ink-900)]">
                         Use &ldquo;{typed}&rdquo; as typed
                       </span>
-                      <span className="text-[11px] text-[var(--ink-500)]">
+                      <span className="text-[11px] text-[var(--ink-600)]">
                         Not in the directory
                       </span>
                     </span>
                   </button>
                 </>
               ) : (
-                <span className="px-2.5 py-[7px] text-[11px] text-[var(--ink-400)]">
+                <span className="px-2.5 py-[7px] text-[11px] text-[var(--ink-600)]">
                   Type their school.
                 </span>
               )}
@@ -457,7 +457,7 @@ export function OpponentTeamField({
       <>
         <span className="min-w-0 truncate">{name}</span>
         {chosenSquad && (
-          <span className="shrink-0 text-[var(--ink-500)]">
+          <span className="shrink-0 text-[var(--ink-600)]">
             {" "}
             · {chosenSquad}
           </span>
@@ -509,7 +509,7 @@ export function OpponentTeamField({
         <span className="min-w-0 truncate text-[12px] text-[var(--ink-700)]">
           {name}
           {chosenSquad && (
-            <span className="text-[var(--ink-500)]"> · {chosenSquad}</span>
+            <span className="text-[var(--ink-600)]"> · {chosenSquad}</span>
           )}
         </span>
         {!locked && (
@@ -525,7 +525,7 @@ export function OpponentTeamField({
         )}
       </span>
       {source === "history" && opponentFirstName && (
-        <span className="text-[11px] leading-[1.4] text-[var(--ink-500)]">
+        <span className="text-[11px] leading-[1.4] text-[var(--ink-600)]">
           From your last match against {opponentFirstName}
         </span>
       )}
@@ -546,7 +546,7 @@ function SquadLine({
   detail: string;
 }) {
   return (
-    <span className="truncate text-[11px] text-[var(--ink-500)]">
+    <span className="truncate text-[11px] text-[var(--ink-600)]">
       {squad && (
         <span className="font-medium text-[var(--ink-700)]">{squad}</span>
       )}

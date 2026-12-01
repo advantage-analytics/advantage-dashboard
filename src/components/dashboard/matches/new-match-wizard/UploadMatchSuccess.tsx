@@ -73,7 +73,8 @@ export function UploadMatchSuccess({
   returnTo = null,
   matchHref = `/dashboard/matches/${match.matchId}`,
   doneLink = null,
-  canResubmit = true,
+  reuploadHref,
+  uploadAnotherHref,
 }: {
   match: CreatedMatch;
   /** Null until the transfer's `"started"` event lands, and for imports. */
@@ -96,11 +97,13 @@ export function UploadMatchSuccess({
   /** Replaces the matches-list exit: the console's way back to its uploads. */
   doneLink?: { href: string; label: string } | null;
   /**
-   * Whether a failed hand-off offers "Try again". The console's own claim only
-   * takes a job that is still `uploaded`, so a console job that failed is an
-   * administrator's review, not a button.
+   * Where "Upload the video again" goes instead of this wizard on the match.
+   * A console match's job is the console's to replace, so the dashboard wizard
+   * would be refused for it.
    */
-  canResubmit?: boolean;
+  reuploadHref?: string;
+  /** Where "Upload another" goes instead of a restart in place. */
+  uploadAnotherHref?: string;
 }) {
   // Only an import waits on its stats here; a video's analysis is reported
   // by its job, on the match page, long after this screen.
@@ -145,7 +148,8 @@ export function UploadMatchSuccess({
                 view,
                 match,
                 upload,
-                canResubmit ? onResubmitted : null,
+                onResubmitted,
+                reuploadHref,
               )}
             </VerticalStep>
           ))}
@@ -181,6 +185,7 @@ export function UploadMatchSuccess({
               <UploadAnotherAction
                 busy={view.busy}
                 onUploadAnother={onUploadAnother}
+                href={uploadAnotherHref}
               />
             </>
           )}
@@ -435,7 +440,7 @@ function successView(
 const MATCHES_HREF = "/dashboard/matches";
 
 const QUIET_LINK =
-  "inline-flex h-9 items-center gap-1.5 text-[13px] text-[var(--ink-700)] transition-colors duration-200 hover:text-[var(--ink-900)] focus-visible:outline-none";
+  "inline-flex h-9 items-center gap-1.5 text-[13px] text-[var(--ink-700)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)] focus-visible:outline-none";
 
 const NOTE = "text-[12px] leading-[1.55] text-[var(--ink-600)]";
 
@@ -444,8 +449,8 @@ function stepBody(
   view: SuccessView,
   match: CreatedMatch,
   upload: UploadState | null,
-  /** Null when "Try again" is not offered (`canResubmit`). */
-  onResubmitted: (() => void) | null,
+  onResubmitted: () => void,
+  reuploadHref?: string,
 ): ReactNode {
   const step = view.steps.find((s) => s.key === key);
   if (!step) return null;
@@ -469,11 +474,10 @@ function stepBody(
         return (
           <>
             <p className={NOTE}>
-              {onResubmitted
-                ? "Your video is stored. Trying again reuses it, so nothing uploads twice."
-                : "Your video is stored. Administrator review is required before another attempt."}
+              Your video is stored. Trying again reuses it, so nothing uploads
+              twice.
             </p>
-            {upload?.jobId && onResubmitted && (
+            {upload?.jobId && (
               <ResubmitButton
                 jobId={upload.jobId}
                 onResubmitted={onResubmitted}
@@ -485,7 +489,11 @@ function stepBody(
         return (
           <>
             <p className={NOTE}>The match is saved without video.</p>
-            <ReuploadLink matchId={match.matchId} jobId={upload?.jobId} />
+            <ReuploadLink
+              matchId={match.matchId}
+              jobId={upload?.jobId}
+              to={reuploadHref}
+            />
           </>
         );
       case "transfer":
@@ -497,7 +505,11 @@ function stepBody(
                 ? `${upload.error} The match is saved; it just has no video yet.`
                 : "The match is saved; it just has no video yet."}
             </p>
-            <ReuploadLink matchId={match.matchId} jobId={upload?.jobId} />
+            <ReuploadLink
+              matchId={match.matchId}
+              jobId={upload?.jobId}
+              to={reuploadHref}
+            />
           </>
         );
     }
@@ -522,7 +534,7 @@ function stepBody(
                   : "Video trim"
           }
         />
-        <div className="-mt-1 flex items-baseline justify-between gap-3 text-[11px] text-[var(--ink-400)] tabular-nums">
+        <div className="-mt-1 flex items-baseline justify-between gap-3 text-[11px] text-[var(--ink-600)] tabular-nums">
           <span>
             {!progress
               ? "Starting…"
@@ -700,12 +712,15 @@ function wizardHref(url: URL | null, match: string | null): string {
 function ReuploadLink({
   matchId,
   jobId,
+  to,
 }: {
   matchId: string;
   jobId: string | undefined;
+  /** Goes here rather than to this wizard on the match. */
+  to?: string;
 }) {
   const url = useCurrentUrl();
-  const href = wizardHref(url, matchId);
+  const href = to ?? wizardHref(url, matchId);
   const [pending, setPending] = useState(false);
   return (
     <div className="mt-1 flex">
@@ -755,9 +770,12 @@ function ReuploadLink({
 function UploadAnotherAction({
   busy,
   onUploadAnother,
+  href,
 }: {
   busy: boolean;
   onUploadAnother: () => void;
+  /** A page to load instead of restarting in place. */
+  href?: string;
 }) {
   const url = useCurrentUrl();
   const namesSavedMatch =
@@ -765,7 +783,7 @@ function UploadAnotherAction({
     url.searchParams.has("match") &&
     !url.searchParams.has("entry");
 
-  if (!busy && !namesSavedMatch) {
+  if (!busy && !namesSavedMatch && !href) {
     return (
       <button
         type="button"
@@ -782,7 +800,7 @@ function UploadAnotherAction({
   // Plain `<a>` rather than `<Link>` — either way it must be a full page load.
   return (
     <a
-      href={wizardHref(url, null)}
+      href={href ?? wizardHref(url, null)}
       className={QUIET_LINK}
       {...(busy
         ? {
@@ -836,7 +854,7 @@ function CancelUploadControl({ cancel }: { cancel: () => void }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors duration-200 hover:text-[var(--danger)]"
+        className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--danger)]"
       >
         Cancel
       </button>

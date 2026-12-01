@@ -1,4 +1,5 @@
 import type { MemberRole } from "@/lib/data/team-settings-server";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The words and marks the roster is read with — in one place, because two
@@ -126,8 +127,7 @@ export const RESEND_LABEL = "Resend";
  */
 export const REVOKE_LABEL = "Revoke";
 
-export const RESEND_CLASS =
-  "text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)] disabled:opacity-50";
+export const RESEND_CLASS = TEXT_ACTION_CLASS;
 
 /**
  * What to call somebody who has asked to join and given only an address.

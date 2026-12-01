@@ -126,4 +126,4 @@ export function matchesListShape(
  * longer has a rail to follow; the Opponents tables, which do, still use it.
  */
 export const LIST_TRACK_TRANSITION =
-  "matches-track-shift transition-[grid-template-columns,min-width,background-color] duration-200 ease-[var(--ease-primary)]";
+  "matches-track-shift transition-[grid-template-columns,min-width,background-color] duration-[var(--duration-hover)] ease-[var(--ease-primary)]";
