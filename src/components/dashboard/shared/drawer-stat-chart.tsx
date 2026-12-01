@@ -63,7 +63,7 @@ export function Sparkline({
 
   if (points.length < 2) {
     return (
-      <div className="flex h-14 w-[296px] items-center text-[11px] text-[var(--ink-400)]">
+      <div className="flex h-14 w-[296px] items-center text-[11px] text-[var(--ink-600)]">
         {points.length === 1
           ? "One match with this figure — the line starts at two."
           : "No matches with this figure yet."}

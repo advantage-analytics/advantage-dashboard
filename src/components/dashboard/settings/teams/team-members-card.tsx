@@ -42,12 +42,12 @@ import {
   JoinLinkPopover,
   type JoinLinkTriggerProps,
 } from "@/components/dashboard/settings/teams/join-link-popover";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 const ROSTER_PATH = "/dashboard/team/roster";
-const ROSTER_LINK_CLASS =
-  "inline-flex cursor-pointer items-center gap-0.5 font-medium text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)] focus-visible:outline-none";
+const ROSTER_LINK_CLASS = `${TEXT_LINK_CLASS} inline-flex items-center gap-0.5 font-medium`;
 const NOTE_CLASS =
-  "border-t border-[var(--border-hairline)] pt-3 text-[11px] leading-[1.5] text-[var(--ink-500)]";
+  "border-t border-[var(--border-hairline)] pt-3 text-[11px] leading-[1.5] text-[var(--ink-600)]";
 const ROW_CLASS =
   "flex min-h-[42px] items-center gap-2.5 border-t border-[var(--border-hairline)] py-1.5";
 
@@ -327,7 +327,7 @@ function SeatPips({ seats }: { seats: SeatUsage }) {
       <span
         className={cn(
           "text-[11px]",
-          full ? "text-[var(--danger)]" : "text-[var(--ink-500)]",
+          full ? "text-[var(--danger)]" : "text-[var(--ink-600)]",
         )}
       >
         {full ? `All ${total} seats taken` : `${left} of ${total} seats left`}
@@ -376,7 +376,7 @@ function MemberRow({
           display name alone can be one word. Not where the row is too narrow
           to say it, and not twice when the name already is the address. */}
       {isStaff && !isYou && member.email !== member.name && (
-        <span className="hidden min-w-0 shrink-[2] truncate text-[11px] text-[var(--ink-500)] sm:block">
+        <span className="hidden min-w-0 shrink-[2] truncate text-[11px] text-[var(--ink-600)] sm:block">
           {member.email}
         </span>
       )}
@@ -385,7 +385,7 @@ function MemberRow({
         <button
           type="button"
           onClick={() => onMakeOwner(member)}
-          className="shrink-0 cursor-pointer text-[11px] font-medium text-[var(--blue)] opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-[var(--blue-hover)] focus-visible:outline-none touch:opacity-100"
+          className="shrink-0 cursor-pointer text-[11px] font-medium text-[var(--blue)] opacity-0 transition-opacity duration-[var(--duration-hover)] group-focus-within:opacity-100 group-hover:opacity-100 hover:text-[var(--blue-hover)] focus-visible:outline-none touch:opacity-100"
         >
           Make owner
         </button>
@@ -438,11 +438,11 @@ function InviteRow({
         aria-hidden="true"
         className="size-[22px] shrink-0 rounded-full border border-dashed border-[var(--ink-300)]"
       />
-      <span className="min-w-0 truncate text-[12px] text-[var(--ink-500)]">
+      <span className="min-w-0 truncate text-[12px] text-[var(--ink-600)]">
         {invite.email}
       </span>
       <span className="flex-1" />
-      <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+      <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
         {showRole && `${PROGRAM_ROLE_LABEL[invite.role]} · `}
         Sent {formatInviteDate(invite.createdAt)}
       </span>

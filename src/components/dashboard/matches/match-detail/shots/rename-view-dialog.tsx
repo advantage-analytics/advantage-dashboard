@@ -110,7 +110,7 @@ export function RenameViewDialog({
                   ) ?? anchor);
           target?.focus();
         }}
-        className="w-[340px] rounded-[12px] border border-[var(--border-hairline)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-dropdown)]"
+        className="w-[340px] rounded-[var(--radius-dropdown)] border border-[var(--border-hairline)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-dropdown)]"
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           inputRef.current?.focus();
@@ -139,7 +139,7 @@ export function RenameViewDialog({
               aria-invalid={duplicate || undefined}
               aria-describedby={noteId}
               className={cn(
-                "h-8 w-full rounded-[6px] border bg-[var(--surface-card)] px-2.5 text-[13px] text-[var(--ink-900)] transition-colors duration-200 outline-none",
+                "h-8 w-full rounded-[var(--radius-button)] border bg-[var(--surface-card)] px-2.5 text-[13px] text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] outline-none",
                 duplicate
                   ? "border-[var(--error)]"
                   : "border-[var(--border-field)] focus:border-[var(--blue)]",
@@ -154,7 +154,7 @@ export function RenameViewDialog({
               role={duplicate ? "alert" : undefined}
               className={cn(
                 "m-0 text-[11px]",
-                duplicate ? "text-[var(--error)]" : "text-[var(--ink-500)]",
+                duplicate ? "text-[var(--error)]" : "text-[var(--ink-600)]",
               )}
             >
               {duplicate

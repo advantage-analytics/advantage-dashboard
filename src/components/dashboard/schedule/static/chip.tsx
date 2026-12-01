@@ -55,7 +55,7 @@ export function Chip({
       {leading}
       {label}
       {detail ? (
-        <span className="tabular text-[11px] font-normal text-[var(--ink-500)]">
+        <span className="tabular text-[11px] font-normal text-[var(--ink-600)]">
           {detail}
         </span>
       ) : null}

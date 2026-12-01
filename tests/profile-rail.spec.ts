@@ -194,7 +194,7 @@ test("D · the avatar carries the program's crest as a badge", () => {
 test("D · abbreviation · conference under the name, the full name on hover", () => {
   const html = render();
   expect(html).toMatch(
-    /<span tabindex="0" class="[^"]*text-\[var\(--ink-600\)\][^"]*" data-tooltip="University of Georgia"><span aria-hidden="true">UGA<\/span><span class="sr-only">University of Georgia<\/span><span class="text-\[var\(--ink-500\)\]"> · SEC<\/span><\/span>/,
+    /<span tabindex="0" class="[^"]*text-\[var\(--ink-600\)\][^"]*" data-tooltip="University of Georgia"><span aria-hidden="true">UGA<\/span><span class="sr-only">University of Georgia<\/span><span class="text-\[var\(--ink-600\)\]"> · SEC<\/span><\/span>/,
   );
   // The school line replaced the facts line: no class year under the name.
   expect(html).not.toContain("Junior");
@@ -204,7 +204,7 @@ test("D · abbreviation · conference under the name, the full name on hover", (
 test("D · no abbreviation: the school's own name, with no hover to repeat it", () => {
   const html = render({ school: { abbrev: null } });
   expect(html).toMatch(
-    /">University of Georgia<span class="text-\[var\(--ink-500\)\]"> · SEC<\/span><\/span>/,
+    /">University of Georgia<span class="text-\[var\(--ink-600\)\]"> · SEC<\/span><\/span>/,
   );
   expect(html).not.toContain("data-tooltip");
 
@@ -268,7 +268,7 @@ test("the scouting rail draws the same header, with its dated lineup", () => {
   expect(html).toContain('src="https://crests.test/osu.png"');
   expect(html).toMatch(/sr-only">No record against your team</);
   expect(html).toMatch(
-    /<dd[^>]*>#1 singles<span class="text-\[var\(--ink-500\)\]"> · As of Nov 21<\/span><\/dd>/,
+    /<dd[^>]*>#1 singles<span class="text-\[var\(--ink-600\)\]"> · As of Nov 21<\/span><\/dd>/,
   );
   expect(html).toContain("Right · Two-handed");
   expect(html).toContain("Upload scouting film");

@@ -179,7 +179,7 @@ export function SaveViewDialog({
         : { kind: "page", words: matchScope },
     workspaceKind,
   });
-  const quiet = dark ? "rgba(255,255,255,0.45)" : "var(--ink-500)";
+  const quiet = dark ? "var(--on-dark-muted)" : "var(--ink-600)";
 
   function candidatePoolNames(forShared: boolean): string[] {
     return savedViewNamePool(savedViews, { shared: forShared });
@@ -281,9 +281,9 @@ export function SaveViewDialog({
           anchorRef.current?.focus();
         }}
         className={cn(
-          "w-[332px] rounded-[12px] p-4",
+          "w-[332px] rounded-[var(--radius-dropdown)] p-4",
           dark
-            ? "border border-white/10 bg-[rgba(13,13,13,0.9)] shadow-[var(--shadow-dropdown)] backdrop-blur-[10px]"
+            ? "focus-on-dark border border-white/10 bg-[rgba(13,13,13,0.9)] shadow-[var(--shadow-dropdown)] backdrop-blur-[10px]"
             : "border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-dropdown)]",
         )}
         onKeyDown={(e) => {
@@ -306,7 +306,7 @@ export function SaveViewDialog({
             <label
               htmlFor={nameId}
               className="text-micro"
-              style={dark ? { color: "rgba(255,255,255,0.55)" } : undefined}
+              style={dark ? { color: "var(--on-dark-muted)" } : undefined}
             >
               Name
             </label>
@@ -320,9 +320,9 @@ export function SaveViewDialog({
               aria-describedby={duplicate ? errorId : undefined}
               placeholder="e.g. Break points, deuce side"
               className={cn(
-                "h-8 w-full rounded-[6px] border px-2.5 text-[13px] transition-colors duration-200 outline-none",
+                "h-8 w-full rounded-[var(--radius-button)] border px-2.5 text-[13px] transition-colors duration-[var(--duration-hover)] outline-none",
                 dark
-                  ? "bg-white/[0.08] text-white placeholder:text-white/40"
+                  ? "bg-white/[0.08] text-white placeholder:text-[var(--on-dark-muted)]"
                   : "bg-[var(--surface-card)] text-[var(--ink-900)] placeholder:text-[var(--ink-400)]",
                 duplicate
                   ? "border-[var(--error)]"
@@ -382,7 +382,7 @@ export function SaveViewDialog({
                   <dd
                     className="min-w-0 text-[12px] leading-[18px]"
                     style={{
-                      color: dark ? "rgba(255,255,255,0.9)" : "var(--ink-900)",
+                      color: dark ? "var(--on-dark-strong)" : "var(--ink-900)",
                     }}
                   >
                     {row.value}
@@ -417,7 +417,7 @@ export function SaveViewDialog({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "inline-flex h-[16px] w-[16px] items-center justify-center rounded-[var(--radius-cell)] border transition-[background-color,border-color] duration-200 peer-checked:border-[var(--blue)] peer-checked:bg-[var(--blue)] peer-focus-visible:shadow-[var(--focus-ring)]",
+                    "inline-flex h-[16px] w-[16px] items-center justify-center rounded-[var(--radius-cell)] border transition-[background-color,border-color] duration-[var(--duration-hover)] peer-checked:border-[var(--blue)] peer-checked:bg-[var(--blue)] peer-focus-visible:shadow-[var(--focus-ring)]",
                     dark
                       ? "border-white/[0.18] bg-white/[0.08]"
                       : "border-[var(--border-field)] bg-[var(--surface-card)]",
@@ -433,7 +433,7 @@ export function SaveViewDialog({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     className={cn(
-                      "transition-opacity duration-200",
+                      "transition-opacity duration-[var(--duration-hover)]",
                       shared ? "opacity-100" : "opacity-0",
                     )}
                   >
@@ -452,7 +452,7 @@ export function SaveViewDialog({
                 </span>
                 <span
                   className="text-micro"
-                  style={dark ? { color: "rgba(255,255,255,0.5)" } : undefined}
+                  style={dark ? { color: "var(--on-dark-muted)" } : undefined}
                 >
                   Everyone in {workspaceName} can open it
                 </span>
@@ -477,7 +477,7 @@ export function SaveViewDialog({
               className={cn(
                 "cursor-pointer text-[12px] font-medium",
                 dark
-                  ? "text-white/85 hover:text-white"
+                  ? "text-[var(--on-dark-strong)] hover:text-white"
                   : "text-[var(--ink-700)] hover:text-[var(--ink-900)]",
               )}
             >

@@ -183,7 +183,7 @@ export function TourPopover({
               if (target?.isConnected) target.focus();
             }}
             onInteractOutside={(event) => event.preventDefault()}
-            className="pointer-events-auto z-50 w-[288px] rounded-[14px] border border-[var(--border-card)] bg-[var(--surface-card)] px-4 pt-4 pb-3.5 shadow-[var(--shadow-dropdown)] outline-none"
+            className="pointer-events-auto z-50 w-[288px] rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-4 pt-4 pb-3.5 shadow-[var(--shadow-dropdown)] outline-none"
           >
             {total > 1 && <TourStepBar index={index} total={total} />}
 
@@ -206,7 +206,7 @@ export function TourPopover({
                   type="button"
                   onClick={onSkip}
                   aria-label={closeLabel}
-                  className="-mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#888888] transition-colors duration-200 hover:bg-[#F5F5F5] hover:text-[#0D0D0D]"
+                  className="-mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[#888888] transition-colors duration-[var(--duration-hover)] hover:bg-[#F5F5F5] hover:text-[#0D0D0D]"
                 >
                   <X className="size-3.5" strokeWidth={1.5} aria-hidden />
                 </button>
@@ -221,7 +221,7 @@ export function TourPopover({
 
             <div className="mt-4 flex items-center justify-between gap-3">
               {total > 1 ? (
-                <p className="font-mono text-[11px] text-[var(--ink-500)] tabular-nums">
+                <p className="font-mono text-[11px] text-[var(--ink-600)] tabular-nums">
                   {index + 1} of {total}
                 </p>
               ) : (
@@ -272,7 +272,7 @@ function TourStepBar({ index, total }: { index: number; total: number }) {
           key={i}
           data-step-segment={i <= index ? "on" : "off"}
           className={cn(
-            "flex-1 rounded-full transition-colors duration-200",
+            "flex-1 rounded-full transition-colors duration-[var(--duration-hover)]",
             i <= index ? "bg-[var(--blue)]" : "bg-[var(--border-hairline)]",
           )}
         />

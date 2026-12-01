@@ -175,7 +175,7 @@ export function AddSelfDialog({
       {/* Not an input: a field the viewer may not change here is the value on
           a faint rule with a lock and the place it IS changed. */}
       <div className="flex flex-col gap-1.5">
-        <span className="text-[11px] text-[var(--ink-500)]">Name</span>
+        <span className="text-[11px] text-[var(--ink-600)]">Name</span>
         <span className="flex h-[34px] items-center gap-2 shadow-[inset_0_-1px_0_var(--ink-100)]">
           <Lock
             className="size-[11px] shrink-0 text-[var(--ink-500)]"
@@ -187,7 +187,7 @@ export function AddSelfDialog({
           </span>
           <YouPill className="shrink-0" />
         </span>
-        <span className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+        <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
           From your account. Change it in Settings › Profile.
         </span>
       </div>

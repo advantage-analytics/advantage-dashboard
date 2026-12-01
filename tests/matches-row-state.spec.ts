@@ -111,9 +111,9 @@ test.describe("RowLifecycle leads every settled word with a mark", () => {
     expect(html).not.toContain("border-dashed");
   });
 
-  test("settled words stay ink-500; Failed keeps ink-900", () => {
+  test("settled words stay ink-600; Failed keeps ink-900", () => {
     for (const { word, analysis } of CASES) {
-      const ink = word === "Failed" ? "--ink-900" : "--ink-500";
+      const ink = word === "Failed" ? "--ink-900" : "--ink-600";
       expect(render(analysis)).toContain(`color:var(${ink})`);
     }
   });

@@ -175,6 +175,7 @@ import {
   opponentStyleOnNaming,
   type OpponentStyle,
 } from "./opponent-style";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 export interface DetailsStepContentProps {
   formData: FormData;
@@ -514,7 +515,7 @@ function SelectCell<T extends string | boolean>({
             // is for every underline control (`focus.css`).
             data-focus-ring="none"
             className={cn(
-              "flex h-[34px] w-full cursor-pointer items-center justify-between gap-2 border-b bg-transparent text-left text-[13px] transition-colors duration-150",
+              "flex h-[34px] w-full cursor-pointer items-center justify-between gap-2 border-b bg-transparent text-left text-[13px] transition-colors duration-[var(--duration-fast)]",
               "focus-visible:border-b-2 focus-visible:border-[var(--blue)] focus-visible:outline-none",
               open
                 ? "border-b-2 border-[var(--blue)]"
@@ -647,7 +648,7 @@ function DateCell({
           onChange={(e) => onChange(date, e.target.value)}
           data-focus-ring="none"
           className={cn(
-            "h-[34px] shrink-0 border-b border-[var(--border-field)] bg-transparent px-0 text-[13px] text-[var(--ink-900)] tabular-nums transition-colors duration-150 outline-none",
+            "h-[34px] shrink-0 border-b border-[var(--border-field)] bg-transparent px-0 text-[13px] text-[var(--ink-900)] tabular-nums transition-colors duration-[var(--duration-fast)] outline-none",
             "focus:border-b-2 focus:border-[var(--blue)]",
           )}
         />
@@ -782,7 +783,7 @@ function EventCell({
                 <span className="flex-1 text-[12px] font-medium text-[var(--ink-900)]">
                   Tournament
                 </span>
-                <span className="text-[11px] text-[var(--ink-500)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   asks for the round
                 </span>
               </button>
@@ -795,7 +796,7 @@ function EventCell({
                 <span className="flex-1 text-[12px] font-medium text-[var(--ink-900)]">
                   Other
                 </span>
-                <span className="text-[11px] text-[var(--ink-500)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   a league, a ladder, a trip
                 </span>
               </button>
@@ -819,7 +820,7 @@ function EventCell({
                   <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ink-900)]">
                     {event.name}
                   </span>
-                  <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+                  <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
                     {event.years}
                     {event.matches > 1 ? ` · ${event.matches} matches` : ""}
                   </span>
@@ -873,7 +874,7 @@ function ScheduleFooter({
   onAdd: () => void;
 }) {
   return (
-    <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--ink-500)]">
+    <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--ink-600)]">
       {canAttach ? (
         <>
           <span>One-off · Not on the schedule</span>
@@ -881,7 +882,7 @@ function ScheduleFooter({
           <button
             type="button"
             onClick={onAdd}
-            className="inline-flex cursor-pointer items-center gap-[3px] text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+            className={`${TEXT_ACTION_CLASS} inline-flex items-center gap-[3px]`}
           >
             <Plus className="size-[11px]" strokeWidth={2} aria-hidden />
             Add to an event
@@ -922,12 +923,12 @@ function OfferStrip({
           aria-hidden="true"
         />
       ) : (
-        <span className="mr-0.5 text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+        <span className="mr-0.5 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
           Looks like
         </span>
       )}
       {offer.slot && (
-        <span className="text-[11px] text-[var(--ink-500)]">{offer.slot}</span>
+        <span className="text-[11px] text-[var(--ink-600)]">{offer.slot}</span>
       )}
       <ChevronRight
         className="size-3 shrink-0 text-[var(--ink-300)]"
@@ -963,7 +964,7 @@ function OfferStrip({
         <button
           type="button"
           onClick={onDetach}
-          className="shrink-0 cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors duration-150 hover:text-[var(--ink-900)]"
+          className="shrink-0 cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
         >
           Detach
         </button>
@@ -972,14 +973,14 @@ function OfferStrip({
           <button
             type="button"
             onClick={onAttach}
-            className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+            className={TEXT_ACTION_CLASS}
           >
             Attach
           </button>
           <button
             type="button"
             onClick={onDecline}
-            className="cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors duration-150 hover:text-[var(--ink-900)]"
+            className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
           >
             Not this match
           </button>
@@ -1983,8 +1984,8 @@ function DetailsStepContentImpl({
                   className={cn(
                     "cursor-pointer self-start text-[12px] whitespace-nowrap transition-colors duration-[var(--duration-hover)] disabled:cursor-default sm:col-span-2 sm:col-start-2 sm:justify-self-start",
                     savingProfile === "idle"
-                      ? "text-[var(--blue)] hover:text-[var(--blue-hover)]"
-                      : "text-[var(--ink-500)]",
+                      ? TEXT_LINK_CLASS
+                      : "text-[var(--ink-600)]",
                   )}
                 >
                   {savingProfile === "saving"
@@ -2017,7 +2018,7 @@ function DetailsStepContentImpl({
                       ? `Use for ${playerFirstName}'s future matches`
                       : `Update ${playerFirstName}'s saved hand and backhand`}
                   </span>
-                  <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                  <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-600)]">
                     {styleOffer.mode === "save"
                       ? "Saves to their roster profile when you save this match."
                       : "Leave unticked to change this match only."}

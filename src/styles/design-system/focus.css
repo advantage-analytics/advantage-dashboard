@@ -34,7 +34,7 @@
    mattered more. The tokens stay separate so the two families *can* diverge
    again, not because they currently do. Anything describing this rule as "the
    neutral field ring" is stale; the two differ in geometry (1px core + 30%
-   band vs. a single 40% band), not in hue.
+   band vs. a solid 2px), not in hue.
 
    One thing this split must not do: resolve either branch to `none`.
    "No indicator" is the bug this file exists to fix — recolour a ring, never
@@ -80,6 +80,33 @@
    zero, which is exactly the bug this file exists to prevent. Check the
    component for an actual on-focus change before adding the attribute
    anywhere new. */
+
+/* ── Scopes ────────────────────────────────────────────────────────────────
+   The ring is one colour on white, and a different one where blue would not
+   show. Because the rules below read `var(--focus-ring)` on the focused
+   element itself, a control or a whole surface changes its ring by changing
+   the token — never with a `focus-visible:shadow-*` utility, which this
+   unlayered file discards. Put the class on the surface; everything focusable
+   inside follows it.
+
+     .focus-on-dark    film, dark menus, the ready toast
+     .focus-on-mesh    the brand gradient; pair it with a focus-visible wash
+     .focus-filled     one blue or red filled control, on the control itself
+
+   `.focus-filled` reads the token rather than a literal so a filled button on
+   a dark ground keeps that ground's ring. */
+.focus-on-dark {
+  --focus-ring: var(--focus-ring-on-dark);
+  --focus-ring-filled: var(--focus-ring-on-dark);
+}
+.focus-on-mesh {
+  --focus-ring: var(--focus-ring-on-mesh);
+  --focus-ring-filled: var(--focus-ring-on-mesh);
+}
+.focus-filled {
+  --focus-ring: var(--focus-ring-filled);
+}
+
 :where(
   a[href],
   button,
@@ -135,4 +162,25 @@
   :is(input, select, textarea):not([data-focus-ring="none"])
 ):focus-visible {
   box-shadow: var(--focus-ring-field);
+}
+
+/* ── Ring with room ────────────────────────────────────────────────────────
+   A bare word that acts (`lib/ui/text-action.ts`) has no box for a ring to
+   follow, and one drawn at its edge touches the letters. The ring is drawn by
+   a pseudo-element 8px out on each side and 4px above and below, so the word
+   never moves and nothing around it reflows. `::before`, because `hit-area`
+   owns `::after`. */
+.focus-room:not(.absolute, .fixed, .sticky) {
+  position: relative;
+}
+.focus-room:focus-visible {
+  box-shadow: none;
+}
+.focus-room:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: -4px -8px;
+  border-radius: var(--radius-button);
+  box-shadow: var(--focus-ring);
+  pointer-events: none;
 }

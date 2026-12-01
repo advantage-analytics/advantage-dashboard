@@ -23,7 +23,7 @@ export const LIGHTBOX_OVERLAY_CLASS =
  *  containing block. `tests/viz-lightbox-browser.spec.ts` pins the sheet to
  *  the window's rect and fails if that breaks. */
 export const LIGHTBOX_BOX_CLASS =
-  "fixed inset-0 z-50 m-auto flex h-[min(880px,calc(100dvh-clamp(16px,10dvh,96px)-32px))] w-[min(1212px,calc(100vw-32px))] flex-col rounded-[14px] bg-[var(--surface-card)] shadow-[var(--shadow-dropdown)] outline-none";
+  "fixed inset-0 z-50 m-auto flex h-[min(880px,calc(100dvh-clamp(16px,10dvh,96px)-32px))] w-[min(1212px,calc(100vw-32px))] flex-col rounded-[var(--radius-card)] bg-[var(--surface-card)] shadow-[var(--shadow-dropdown)] outline-none";
 
 export const LIGHTBOX_CLOSE_CLASS =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area";

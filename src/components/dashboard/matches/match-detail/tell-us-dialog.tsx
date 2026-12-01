@@ -12,6 +12,7 @@ import {
 } from "@/lib/data/match-verification";
 import { advButton } from "@/lib/ui/adv-button";
 import { reportMatchIssue } from "./report-issue-actions";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /** Past this share of the limit the field says how much is left. */
 const COUNT_FROM = 0.8;
@@ -176,28 +177,30 @@ export function TellUsDialog({
       <div className="flex flex-col gap-2">
         <span className="text-[11px] text-[var(--ink-600)]">Point</span>
         {point ? (
-          <span className="inline-flex h-7 max-w-full items-center gap-2 self-start rounded-[6px] bg-[var(--surface-subtle)] pr-1.5 pl-2.5 text-[12px] text-[var(--ink-900)]">
+          <span className="inline-flex h-7 max-w-full items-center gap-2 self-start rounded-[var(--radius-button)] bg-[var(--surface-subtle)] pr-1.5 pl-2.5 text-[12px] text-[var(--ink-900)]">
             <span className="mono shrink-0 text-[11px] text-[var(--ink-600)]">
               {point.number}
             </span>
             <span className="shrink-0">{point.where}</span>
-            <span className="min-w-0 truncate text-[var(--ink-500)]">
+            <span className="min-w-0 truncate text-[var(--ink-600)]">
               {point.reading}
             </span>
-            <button
-              type="button"
-              aria-label="Remove the point"
-              disabled={pending}
-              onClick={onRemovePoint}
-              className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[var(--ink-500)] transition-colors hover:bg-[var(--ink-100)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
-            >
-              <X className="size-3" strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            <ChromeTooltip label="Remove the point">
+              <button
+                type="button"
+                aria-label="Remove the point"
+                disabled={pending}
+                onClick={onRemovePoint}
+                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[var(--ink-500)] transition-colors hover:bg-[var(--ink-100)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+              >
+                <X className="size-3" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </ChromeTooltip>
           </span>
         ) : (
           <span className="text-[12px] text-[var(--ink-700)]">
             The whole match{" "}
-            <span className="text-[var(--ink-500)]">
+            <span className="text-[var(--ink-600)]">
               · Or name the point in your note
             </span>
           </span>

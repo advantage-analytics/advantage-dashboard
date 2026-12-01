@@ -276,7 +276,7 @@ test.describe("ProfileStatisticsView — which fills the insight slot", () => {
       "Covers all 3 analyzed matches, not just the 2 shown.",
     );
     expect(found?.[1]).toContain("text-[11px]");
-    expect(found?.[1]).toContain("text-[var(--ink-500)]");
+    expect(found?.[1]).toContain("text-[var(--ink-600)]");
     // Inside the card, under the evidence line.
     expect(html.indexOf("data-insight-scope-note")).toBeGreaterThan(
       html.indexOf('data-testid="insight-card"'),

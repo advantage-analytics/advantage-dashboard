@@ -678,7 +678,7 @@ export function OutreachPageContent({
               <p
                 className={
                   importNotice.ok
-                    ? "text-[var(--ink-800)]"
+                    ? "text-[var(--ink-900)]"
                     : "text-[var(--danger)]"
                 }
               >
@@ -1015,7 +1015,7 @@ export function OutreachPageContent({
                                 href={`/claim/${encodeURIComponent(key)}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[var(--ink-500)] hover:text-[var(--ink-800)]"
+                                className="inline-flex items-center gap-1 text-[var(--ink-500)] hover:text-[var(--ink-900)]"
                               >
                                 Claim page
                                 <ExternalLink
@@ -1161,7 +1161,7 @@ export function OutreachPageContent({
                 <fieldset className="flex flex-col gap-1 text-[12px] text-[var(--ink-600)]">
                   <legend className="pb-1">When</legend>
                   <div className="flex h-9 items-center gap-3">
-                    <label className="flex items-center gap-1.5 text-[13px] text-[var(--ink-800)]">
+                    <label className="flex items-center gap-1.5 text-[13px] text-[var(--ink-900)]">
                       <input
                         type="radio"
                         name="outreach-when"
@@ -1171,7 +1171,7 @@ export function OutreachPageContent({
                       />
                       Now
                     </label>
-                    <label className="flex items-center gap-1.5 text-[13px] text-[var(--ink-800)]">
+                    <label className="flex items-center gap-1.5 text-[13px] text-[var(--ink-900)]">
                       <input
                         type="radio"
                         name="outreach-when"
@@ -1214,7 +1214,7 @@ export function OutreachPageContent({
                   <p
                     className={
                       result.ok
-                        ? "text-[var(--ink-800)]"
+                        ? "text-[var(--ink-900)]"
                         : "text-[var(--danger)]"
                     }
                   >

@@ -17,7 +17,7 @@ mid-word. Persisted per device; auto-collapses below 1280px without
 overwriting the saved preference. Rows are `--rail-row` (40px).
 
 ```
-h-[var(--rail-row)] rounded-lg text-[13px] whitespace-nowrap
+h-[var(--rail-row)] rounded-[var(--radius-element)] text-[13px] whitespace-nowrap
 // Resting / hover:
 text-[#8A8A8E] hover:text-[#3C3C43] hover:bg-[#F5F5F5]
 transition-colors duration-200
@@ -184,7 +184,7 @@ Personal: a tour of the sample report (done once either report tour is),
 hand and backhand, report notifications. Team (staff only): roster,
 a dual while the Schedule is open, a first match. Team Home keeps a one-line
 pointer on its title's summary line — the same ticks and one 11px blue link, "Finish
-setup: send a first match →" (`team/team-setup-line.tsx`). _Shipped:_
+setup: send a first match →". _Not shipped: its component had no importer and was deleted 2026-11-30._ _Shipped:_
 `activity/tray-setup.ts`, `lib/data/setup-progress-server.ts`.
 
 ### Header (v3)
@@ -327,8 +327,8 @@ all held.
 
 **Primitives, not a class recipe** (2026-09-07, in-repo): every dropdown is
 built from `ui/float-menu.tsx` — `FloatMenu` (the surface, anchored to the
-trigger it wraps, 10px radius, 5px inset, `--shadow-dropdown`),
-`FloatMenuItem` (a 7px-radius row: 12px label, optional 11px `--ink-500`
+trigger it wraps, `--radius-dropdown`, 5px inset, `--shadow-dropdown`),
+`FloatMenuItem` (an 8px-radius row: 12px label, optional 11px `--ink-600`
 second line saying what the choice means, `--surface-subtle` on unselected
 pointer hover and on keyboard focus, no persistent or pointer-hover fill for
 the chosen row, and `ChosenCheck` at the row's right edge — the one colour

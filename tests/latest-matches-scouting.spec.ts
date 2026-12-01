@@ -98,7 +98,7 @@ test("a scouting row reads 'A vs B', with no result and no winner in bold", () =
   // Neither name is the row's own: no bold seat one.
   expect(html).not.toContain("<b");
   expect(html).toContain(
-    '<span>Lucia Ortega </span><span class="text-[var(--ink-500)]">vs </span><span>Elin Lindqvist</span>',
+    '<span>Lucia Ortega </span><span class="text-[var(--ink-600)]">vs </span><span>Elin Lindqvist</span>',
   );
   // The score is still there, seat one first.
   expect(text).toContain("6-4");

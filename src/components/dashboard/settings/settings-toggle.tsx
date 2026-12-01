@@ -35,7 +35,7 @@ export function SettingsToggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200",
+        "relative h-5 w-9 shrink-0 rounded-full transition-colors duration-[var(--duration-hover)]",
         "focus-visible:outline-none",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
         checked ? "bg-[var(--blue)]" : "bg-[var(--ink-200)]",
@@ -44,7 +44,7 @@ export function SettingsToggle({
       <span
         aria-hidden="true"
         className={cn(
-          "absolute top-[2px] left-[2px] size-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.15)] transition-transform duration-200",
+          "absolute top-[2px] left-[2px] size-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.15)] transition-transform duration-[var(--duration-hover)]",
           checked ? "translate-x-4" : "translate-x-0",
         )}
       />
@@ -86,7 +86,7 @@ export function SettingsRadioGroup<T extends string>({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              "flex items-center gap-2 rounded-[6px] text-left text-[12px] text-[var(--ink-900)]",
+              "flex items-center gap-2 rounded-[var(--radius-button)] text-left text-[12px] text-[var(--ink-900)]",
               "focus-visible:outline-none",
               disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
             )}
@@ -94,13 +94,13 @@ export function SettingsRadioGroup<T extends string>({
             <span
               aria-hidden="true"
               className={cn(
-                "inline-flex size-[13px] shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
+                "inline-flex size-[13px] shrink-0 items-center justify-center rounded-full border transition-colors duration-[var(--duration-fast)]",
                 isSelected ? "border-[var(--blue)]" : "border-[var(--ink-300)]",
               )}
             >
               <span
                 className={cn(
-                  "size-[6px] rounded-full transition-colors duration-150",
+                  "size-[6px] rounded-full transition-colors duration-[var(--duration-fast)]",
                   isSelected ? "bg-[var(--blue)]" : "bg-transparent",
                 )}
               />

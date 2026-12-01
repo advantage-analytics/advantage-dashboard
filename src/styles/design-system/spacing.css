@@ -11,19 +11,8 @@
    that shipped after v2 was imported, and these are the only new sizes it
    introduces. See SKILL.md's "Icon Rail Sidebar" and "Header" sections. */
 :root {
-  /* Component-internal half-steps — never layout */
-  --space-0-5: 2px;
-  --space-1-5: 6px;
-  --space-2-5: 10px;
-  /* Layout grid */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-10: 40px;
+  /* Spacing has no tokens: Tailwind's own scale is the 4px grid, and the
+     `--space-*` copies of it were never read (removed 2026-11-30). */
   /* Radii — six shapes (review R2: 10→12, 16→14), nothing else */
   --radius-cell: 4px;
   --radius-button: 6px;
@@ -31,9 +20,6 @@
   --radius-dropdown: 12px;
   --radius-card: 14px;
   --radius-pill: 9999px;
-  /* Legacy aliases */
-  --radius-score-card: var(--radius-dropdown);
-  --radius-modal: var(--radius-card);
   /* Standard paddings */
   --pad-card: 20px;
   /* Full-viewport page gutter. 56px, not v2's 32px: every locked Platform

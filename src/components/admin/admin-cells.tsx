@@ -551,7 +551,7 @@ export function PillSearch({
       placeholder={placeholder}
       aria-label={label}
       className={cn(
-        "h-7 w-[220px] rounded-full border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 text-[12px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--blue)]",
+        "h-7 w-[220px] rounded-full border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 text-[12px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)]",
         className,
       )}
     />

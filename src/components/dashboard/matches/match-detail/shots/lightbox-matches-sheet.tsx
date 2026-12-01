@@ -33,6 +33,7 @@ import {
   type SeasonResultFilter,
   type SeasonSurface,
 } from "./viz-url";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** The sheet's id — the specs find it by this. */
 const LIGHTBOX_MATCHES_SHEET_ID = "viz-matches-sheet";
@@ -212,7 +213,7 @@ function MatchesMenu<V extends string>({
           aria-expanded={open}
           aria-haspopup="menu"
           className={cn(
-            "inline-flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-element)] px-2 text-[12px] whitespace-nowrap transition-colors duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+            "inline-flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-element)] px-2 text-[12px] whitespace-nowrap transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
             open && "bg-[var(--surface-subtle)]",
             chosen !== null || open
               ? "font-medium text-[var(--ink-900)]"
@@ -402,7 +403,7 @@ export function MatchesDraftStatus({ d }: { d: MatchesDraftState }) {
         <button
           type="button"
           onClick={() => d.setDraft((x) => ({ ...x, ticked: [] }))}
-          className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)]"
+          className={TEXT_ACTION_CLASS}
         >
           Use all shown
         </button>
@@ -431,7 +432,7 @@ export function MatchesDraftList({ d }: { d: MatchesDraftState }) {
           return (
             <div key={m.id}>
               {heading && (
-                <p className="m-0 px-2 pt-3.5 pb-1 text-[11px] text-[var(--ink-400)]">
+                <p className="m-0 px-2 pt-3.5 pb-1 text-[11px] text-[var(--ink-600)]">
                   {month}
                 </p>
               )}
@@ -440,7 +441,7 @@ export function MatchesDraftList({ d }: { d: MatchesDraftState }) {
                 role="checkbox"
                 aria-checked={checked}
                 onClick={() => d.toggle(m.id)}
-                className="grid h-9 w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)_104px_44px] items-center gap-x-2.5 rounded-[var(--radius-element)] px-2 text-left transition-colors duration-150 hover:bg-[var(--surface-subtle)]"
+                className="grid h-9 w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)_104px_44px] items-center gap-x-2.5 rounded-[var(--radius-element)] px-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)]"
               >
                 <CheckboxMark checked={checked} />
                 <span className="truncate text-[12px] text-[var(--ink-900)]">
@@ -452,7 +453,7 @@ export function MatchesDraftList({ d }: { d: MatchesDraftState }) {
                     {m.score ?? "—"}
                   </span>
                 </span>
-                <span className="text-right text-[11px] whitespace-nowrap text-[var(--ink-500)] tabular-nums">
+                <span className="text-right text-[11px] whitespace-nowrap text-[var(--ink-600)] tabular-nums">
                   {m.date ? formatMatchDayShort(m.date) : "—"}
                 </span>
               </button>
@@ -481,13 +482,13 @@ export function MatchesDraftFooter({
         type="button"
         onClick={() => d.setDraft(draftFrom(undefined))}
         disabled={!d.narrowed}
-        className="shrink-0 cursor-pointer text-[12px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] disabled:cursor-default disabled:text-[var(--ink-300)]"
+        className={`${TEXT_ACTION_CLASS} shrink-0 whitespace-nowrap disabled:cursor-default disabled:text-[var(--ink-300)]`}
       >
         Clear all
       </button>
       <span
         aria-live="polite"
-        className="min-w-0 flex-1 text-right text-[11px] whitespace-nowrap text-[var(--ink-500)] tabular-nums"
+        className="min-w-0 flex-1 text-right text-[11px] whitespace-nowrap text-[var(--ink-600)] tabular-nums"
       >
         {d.sum} of {d.total} {d.total === 1 ? noun.one : noun.many}
       </span>

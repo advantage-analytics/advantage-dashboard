@@ -261,12 +261,14 @@ function CutField({
         // ink, and the label's negative margin takes back the trailing 2.5px of
         // letter-spacing that pushed the pair off-centre.
         className={`inline-flex min-w-[112px] cursor-pointer items-center justify-center gap-1.5 px-2.5 py-2 leading-none transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] ${
-          isStart ? "rounded-l-[5px]" : "rounded-r-[5px]"
+          isStart
+            ? "rounded-l-[var(--radius-cell)]"
+            : "rounded-r-[var(--radius-cell)]"
         } ${focusRingCls}`}
       >
         <span
           className="eyebrow-sm mr-[-2.5px] [text-box:trim-both_cap_alphabetic]"
-          style={{ color: "var(--ink-400)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {label}
         </span>
@@ -290,8 +292,8 @@ function CutField({
         aria-describedby={ruleId}
         className={`inline-flex w-8 cursor-pointer items-center justify-center text-[var(--ink-700)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] disabled:pointer-events-none disabled:opacity-50 touch:hit-area ${
           isStart
-            ? "rounded-r-[5px] border-l border-[var(--border-field)]"
-            : "rounded-l-[5px] border-r border-[var(--border-field)]"
+            ? "rounded-r-[var(--radius-cell)] border-l border-[var(--border-field)]"
+            : "rounded-l-[var(--radius-cell)] border-r border-[var(--border-field)]"
         } ${focusRingCls}`}
       >
         <Glyph className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
@@ -318,7 +320,7 @@ function CutField({
 }
 
 /** `touch:hit-area`: a 44px tap area on touch round the unchanged 28px button. */
-const controlCls = `inline-flex size-7 items-center justify-center rounded-[var(--radius-element)] text-white transition-colors duration-150 hover:bg-white/10 touch:hit-area ${focusRingCls}`;
+const controlCls = `inline-flex size-7 items-center justify-center rounded-[var(--radius-element)] text-white transition-colors duration-[var(--duration-fast)] hover:bg-white/10 touch:hit-area ${focusRingCls}`;
 
 /** A coarse jump in the in-frame control row: a mono caption where the frame
  *  steps carry an icon, the spoken name on the button. */
@@ -362,7 +364,7 @@ function OptionCard({
       role="radio"
       aria-checked={selected}
       onClick={onSelect}
-      className={`flex h-10 cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] border px-3 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)] transition-colors duration-150 ${
+      className={`flex h-10 cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] border px-3 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)] transition-colors duration-[var(--duration-fast)] ${
         selected
           ? "border-[var(--blue)] bg-[var(--blue-tint-08)]"
           : "border-[var(--border-field)] hover:bg-[var(--surface-subtle)]"
@@ -1215,7 +1217,7 @@ function TrimStepContentImpl({
           because the rail below is the scrub surface; a second timeline inside
           the frame would compete with it. */}
       <div
-        className="relative mx-auto w-full overflow-hidden rounded-[var(--radius-element)] bg-[var(--ink-900)]"
+        className="focus-on-dark relative mx-auto w-full overflow-hidden rounded-[var(--radius-element)] bg-[var(--ink-900)]"
         style={{
           aspectRatio: aspect,
           maxHeight: PLAYER_MAX_HEIGHT,
@@ -1252,46 +1254,56 @@ function TrimStepContentImpl({
             >
               −1s
             </JumpButton>
-            <button
-              type="button"
-              onClick={() => seekBy(-frameStep)}
-              className={controlCls}
-              aria-label="Back one frame"
-            >
-              <SkipBack
-                className="size-3.5"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </button>
-            <button
-              type="button"
-              onClick={togglePlay}
-              aria-label={isPlaying ? "Pause" : "Play"}
-              className={controlCls}
-            >
-              {isPlaying ? (
-                <Pause
-                  className="size-4"
+            <ChromeTooltip label="Back one frame" side="top">
+              <button
+                type="button"
+                onClick={() => seekBy(-frameStep)}
+                className={controlCls}
+                aria-label="Back one frame"
+              >
+                <SkipBack
+                  className="size-3.5"
                   strokeWidth={1.5}
                   aria-hidden="true"
                 />
-              ) : (
-                <Play className="size-4" strokeWidth={1.5} aria-hidden="true" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => seekBy(frameStep)}
-              className={controlCls}
-              aria-label="Forward one frame"
-            >
-              <SkipForward
-                className="size-3.5"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </button>
+              </button>
+            </ChromeTooltip>
+            <ChromeTooltip label={isPlaying ? "Pause" : "Play"} side="top">
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label={isPlaying ? "Pause" : "Play"}
+                className={controlCls}
+              >
+                {isPlaying ? (
+                  <Pause
+                    className="size-4"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Play
+                    className="size-4"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </ChromeTooltip>
+            <ChromeTooltip label="Forward one frame" side="top">
+              <button
+                type="button"
+                onClick={() => seekBy(frameStep)}
+                className={controlCls}
+                aria-label="Forward one frame"
+              >
+                <SkipForward
+                  className="size-3.5"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
             <JumpButton
               label="Forward one second"
               onClick={() => seekBy(SHORT_JUMP_SECONDS)}
@@ -1305,33 +1317,35 @@ function TrimStepContentImpl({
               +10s
             </JumpButton>
             <span className="mx-1 h-3 w-px bg-white/35" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={toggleMute}
-              aria-label={isMuted ? "Unmute" : "Mute"}
-              className={controlCls}
-            >
-              {isMuted ? (
-                <VolumeX
-                  className="size-3.5"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              ) : (
-                <Volume2
-                  className="size-3.5"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
+            <ChromeTooltip label={isMuted ? "Unmute" : "Mute"} side="top">
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={isMuted ? "Unmute" : "Mute"}
+                className={controlCls}
+              >
+                {isMuted ? (
+                  <VolumeX
+                    className="size-3.5"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Volume2
+                    className="size-3.5"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </ChromeTooltip>
           </div>
         </div>
 
         {/* Playhead time — text written imperatively, see applyPlayhead. */}
         <span
           ref={clockElRef}
-          className="mono tabular pointer-events-none absolute top-2.5 right-2.5 rounded-[var(--radius-cell)] bg-black/55 px-1.5 py-0.5 text-[10px] text-white/85"
+          className="mono tabular pointer-events-none absolute top-2.5 right-2.5 rounded-[var(--radius-cell)] bg-black/55 px-1.5 py-0.5 text-[10px] text-[var(--on-dark-strong)]"
         >
           {formatTimecode(0)}
         </span>
@@ -1343,7 +1357,7 @@ function TrimStepContentImpl({
           <span className="eyebrow whitespace-nowrap">Window</span>
           <span className="flex-1" />
           {/* The window against the file. */}
-          <span className="mono tabular text-[11px] text-[var(--ink-500)]">
+          <span className="mono tabular text-[11px] text-[var(--ink-600)]">
             {formatTimecode(selectedDuration)} of {formatTimecode(duration)}
           </span>
         </div>
@@ -1415,7 +1429,7 @@ function TrimStepContentImpl({
                 <span className="pointer-events-none absolute inset-0 rounded-[var(--radius-element)] bg-[rgba(13,13,13,0.22)]" />
 
                 {filmstrip.isExtracting ? (
-                  <span className="eyebrow-sm pointer-events-none absolute top-2 right-2 rounded-[var(--radius-cell)] bg-black/55 px-1.5 py-0.5 text-white/70">
+                  <span className="eyebrow-sm pointer-events-none absolute top-2 right-2 rounded-[var(--radius-cell)] bg-black/55 px-1.5 py-0.5 text-[var(--on-dark)]">
                     Reading frames
                   </span>
                 ) : null}
@@ -1435,7 +1449,7 @@ function TrimStepContentImpl({
                     from there, and only the two handles move a cut. */}
                 <div
                   role="presentation"
-                  className="pointer-events-none absolute -top-0.5 -bottom-0.5 z-[1] rounded-[4px] border-2 border-[var(--blue)]"
+                  className="pointer-events-none absolute -top-0.5 -bottom-0.5 z-[1] rounded-[var(--radius-cell)] border-2 border-[var(--blue)]"
                   style={{
                     left: `${visibleStartPct}%`,
                     width: `${selectionWidthPct}%`,
@@ -1504,7 +1518,7 @@ function TrimStepContentImpl({
                           dragging === handle
                             ? "bg-[var(--blue-hover)]"
                             : "bg-[var(--blue)]"
-                        } ${handle === "start" ? "rounded-l-[4px]" : "rounded-r-[4px]"}`}
+                        } ${handle === "start" ? "rounded-l-[var(--radius-cell)]" : "rounded-r-[var(--radius-cell)]"}`}
                       >
                         <span className="absolute top-1/2 left-1 -mt-[7px] h-3.5 w-0.5 rounded-[1px] bg-white/90" />
                       </span>

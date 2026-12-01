@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { CardFooter } from "@/components/dashboard/shared/card-footer";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The one AI-authored card on Home, as Platform Audit Pa2 draws it (the
@@ -69,7 +70,7 @@ export function FocusCard({
         {showStatisticsLink && (
           <Link
             href="/dashboard/statistics"
-            className="text-[11px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+            className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
           >
             Open Statistics
           </Link>

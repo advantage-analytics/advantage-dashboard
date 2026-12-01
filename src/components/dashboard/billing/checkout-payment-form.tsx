@@ -209,7 +209,7 @@ function PaymentForm({
               autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              className="mt-1 block h-10 w-full rounded-[8px] border border-[var(--border-field)] px-3 text-[14px] text-[var(--ink-900)]"
+              className="mt-1 block h-10 w-full rounded-[var(--radius-element)] border border-[var(--border-field)] px-3 text-[14px] text-[var(--ink-900)]"
             />
           </label>
         )}
@@ -248,7 +248,7 @@ function PaymentForm({
           )}
           {paying ? "Paying…" : pay}
         </button>
-        <p className="mt-2.5 text-center text-[12px] leading-[18px] text-balance text-[var(--ink-500)]">
+        <p className="mt-2.5 text-center text-[12px] leading-[18px] text-balance text-[var(--ink-600)]">
           {terms}
         </p>
       </div>

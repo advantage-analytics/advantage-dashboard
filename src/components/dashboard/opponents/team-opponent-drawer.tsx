@@ -64,6 +64,7 @@ import {
   scopeRecentLabel,
   scopeStatLabel,
 } from "./team-opponent-scope";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /** A roster player's 18px face — the chip's, the menu row's and the recent row's. */
 const FACE_18 = "size-[18px] text-[8px]";
@@ -73,7 +74,7 @@ const FACE_18 = "size-[18px] text-[8px]";
  * same geometry as Recent matches' "All 2"; the caller adds the colour.
  */
 const TEXT_ACTION_CLS =
-  "cursor-pointer rounded-sm text-[11px] font-medium transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
+  "cursor-pointer rounded-[var(--radius-button)] text-[11px] font-medium transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
 
 /**
  * The team Opponents page's 340px peek drawer — one opponent, read from the
@@ -416,10 +417,7 @@ export function TeamOpponentDrawer({
                       ? `Change ${firstName}’s team, ${teamName}`
                       : `Add ${firstName}’s team`
                   }
-                  className={cn(
-                    TEXT_ACTION_CLS,
-                    "text-[var(--blue)] hover:text-[var(--blue-hover)]",
-                  )}
+                  className={cn(TEXT_ACTION_CLS, TEXT_LINK_CLASS)}
                 >
                   {action === "add" ? "Add" : "Change"}
                 </button>
@@ -478,7 +476,7 @@ export function TeamOpponentDrawer({
                     }
                     closeTeamSearch(false);
                   }}
-                  className="-mx-2.5 mt-2 flex cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-left transition-colors duration-100 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                  className="-mx-2.5 mt-2 flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-[7px] text-left transition-colors duration-100 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
                 >
                   <UnattachedMark size={26} />
                   <span className="flex min-w-0 flex-col gap-px">
@@ -502,7 +500,7 @@ export function TeamOpponentDrawer({
               {team.kind === "none" ? (
                 <span
                   aria-hidden
-                  className="size-[38px] shrink-0 rounded-[8px] border border-dashed border-[var(--ink-200)]"
+                  className="size-[38px] shrink-0 rounded-[var(--radius-element)] border border-dashed border-[var(--ink-200)]"
                 />
               ) : team.kind === "unattached" ? (
                 <UnattachedMark size={38} />
@@ -654,10 +652,7 @@ export function TeamOpponentDrawer({
               </span>
               {/* "All 0" is a link to nothing. */}
               {scope.played > 0 && (
-                <Link
-                  href={allMatchesHref}
-                  className="rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-                >
+                <Link href={allMatchesHref} className={TEXT_ACTION_CLASS}>
                   All {scope.played}
                 </Link>
               )}
@@ -698,7 +693,7 @@ export function TeamOpponentDrawer({
                     ours played it, the one fact a bare "Match" left out. */}
                   <span className="truncate text-[12px] text-[var(--ink-900)]">
                     {match.event ?? player?.name ?? (
-                      <span style={{ color: "var(--ink-400)" }}>No event</span>
+                      <span style={{ color: "var(--ink-600)" }}>No event</span>
                     )}
                   </span>
                   {sets.length > 0 ? (
@@ -711,7 +706,7 @@ export function TeamOpponentDrawer({
                       <EmptyMark label="No score" />
                     </span>
                   )}
-                  <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-400)]">
+                  <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-600)]">
                     {match.date ? (
                       rowDate(match.date)
                     ) : (
@@ -729,7 +724,7 @@ export function TeamOpponentDrawer({
             {/* The labels the pills would have carried, in a sentence naming
               whose numbers are missing, since the pills are gone. */}
             {!hasStats && (
-              <p className="pt-2 text-[12px] leading-[1.6] text-[var(--ink-500)]">
+              <p className="pt-2 text-[12px] leading-[1.6] text-[var(--ink-600)]">
                 {scopePlaceholder(scope, firstName)}
               </p>
             )}
@@ -775,7 +770,9 @@ function UnattachedMark({ size }: { size: 26 | 38 }) {
       aria-hidden
       className={cn(
         "flex shrink-0 items-center justify-center bg-[var(--surface-subtle)]",
-        size === 38 ? "size-[38px] rounded-[8px]" : "size-[26px] rounded-[7px]",
+        size === 38
+          ? "size-[38px] rounded-[var(--radius-element)]"
+          : "size-[26px] rounded-[var(--radius-element)]",
       )}
     >
       <span
@@ -895,7 +892,7 @@ function FacedByMenuRow({
       aria-checked={chosen}
       onClick={onSelect}
       className={cn(
-        "flex cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-left transition-colors duration-100 focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
+        "flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-[7px] text-left transition-colors duration-100 focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
         // No standing fill on the chosen row — the check alone marks it.
         !chosen && "hover:bg-[var(--surface-subtle)]",
       )}
@@ -904,7 +901,7 @@ function FacedByMenuRow({
       <span className="min-w-0 flex-1 text-[12px] text-[var(--ink-900)]">
         {name}
       </span>
-      <span className="tabular shrink-0 text-[11px] text-[var(--ink-500)]">
+      <span className="tabular shrink-0 text-[11px] text-[var(--ink-600)]">
         {record}
       </span>
       <ChosenCheck chosen={chosen} />

@@ -323,7 +323,7 @@ export function AskComposer({
                       type="button"
                       aria-label={`Remove ${tag.label}`}
                       onClick={() => removeTag(tag)}
-                      className="flex size-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
+                      className="flex size-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
                     >
                       <X
                         className="size-[11px]"

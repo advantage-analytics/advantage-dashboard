@@ -737,7 +737,7 @@ export function OpponentPopup({
             <span
               className={cn(
                 "min-w-0 flex-1 truncate text-[14px]",
-                resolved ? "text-[var(--ink-900)]" : "text-[var(--ink-400)]",
+                resolved ? "text-[var(--ink-900)]" : "text-[var(--ink-600)]",
               )}
             >
               {resolved ? value : addLabel}
@@ -756,12 +756,12 @@ export function OpponentPopup({
               "min-w-0 truncate",
               noPlayer ? "text-[12px]" : "text-[13px]",
             )}
-            style={{ color: noPlayer ? "var(--ink-500)" : "var(--ink-900)" }}
+            style={{ color: noPlayer ? "var(--ink-600)" : "var(--ink-900)" }}
           >
             {noPlayer ? "No player · We win by forfeit" : value}
           </span>
         ) : (
-          <span className="truncate text-[12px] text-[var(--ink-400)]">
+          <span className="truncate text-[12px] text-[var(--ink-600)]">
             {addLabel}
           </span>
         )}
@@ -895,7 +895,7 @@ export function OpponentPopup({
                       No player
                     </span>
                     <span className="flex-1" />
-                    <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+                    <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
                       Counts as their forfeit
                     </span>
                   </li>
@@ -997,7 +997,7 @@ function OptionCard({
         </span>
       </span>
       {active ? (
-        <span className="mono text-[10px]" style={{ color: "var(--ink-500)" }}>
+        <span className="mono text-[10px]" style={{ color: "var(--ink-600)" }}>
           ↵
         </span>
       ) : (

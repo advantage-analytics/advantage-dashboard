@@ -88,7 +88,7 @@ export function EventHeaderSlot({
             {crumb.href ? (
               <Link
                 href={crumb.href}
-                className="shrink-0 text-[#888888] transition-colors duration-200 hover:text-[#525252]"
+                className="shrink-0 text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[#525252]"
               >
                 {crumb.label}
               </Link>

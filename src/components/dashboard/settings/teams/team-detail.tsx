@@ -206,7 +206,7 @@ export function TeamDetail({
               <div className="text-[12px] text-[var(--danger)]">
                 Delete program
               </div>
-              <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+              <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-600)]">
                 Removes the roster, schedule and every team match. Athlete-owned
                 matches stay with the athlete.
               </div>
@@ -236,7 +236,7 @@ export function TeamDetail({
       )}
 
       {!isStaff && (
-        <p className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+        <p className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
           You play for this team. Identity, policies and ownership are the
           coaching staff&apos;s
           {data.ownerName ? ` — ask ${data.ownerName}, the owner.` : "."}

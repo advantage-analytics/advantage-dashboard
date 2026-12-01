@@ -3,6 +3,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { advButton } from "@/lib/ui/adv-button";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The state a surface is in when it exists in navigation before it exists in
@@ -142,10 +143,7 @@ export function ComingSoon({
               not a control one — and the rail already carries Help Center
               permanently, so this is a convenience, not a second door. */}
           {showHelp && (
-            <Link
-              href="/dashboard/help"
-              className="rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:outline-none"
-            >
+            <Link href="/dashboard/help" className={TEXT_ACTION_CLASS}>
               Visit the help center
             </Link>
           )}

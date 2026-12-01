@@ -160,7 +160,7 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
       <div className="flex-1" />
       <span
         className="text-micro whitespace-nowrap"
-        style={{ color: "var(--ink-400)" }}
+        style={{ color: "var(--ink-600)" }}
       >
         Winners minus {errorNoun}s
       </span>
@@ -196,7 +196,7 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
             />
           </div>
         ))}
-        <p className="text-micro pt-0.5" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro pt-0.5" style={{ color: "var(--ink-600)" }}>
           No point on this match records a winner or an error.
         </p>
       </section>
@@ -300,7 +300,7 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
                   className={`tabular -mx-1.5 cursor-default rounded-[var(--radius-cell)] border-0 px-1.5 text-[13px] transition-colors ${EASE}`}
                   style={{
                     fontWeight: leads ? 500 : 400,
-                    color: leads ? "var(--ink-900)" : "var(--ink-500)",
+                    color: leads ? "var(--ink-900)" : "var(--ink-600)",
                     backgroundColor: figHovered
                       ? "var(--surface-subtle)"
                       : "transparent",
@@ -318,11 +318,11 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
                   <span className="text-[12px] font-medium text-white">
                     Differential · {row.name}
                   </span>
-                  <span className="tabular text-[11px] text-white/[0.64]">
+                  <span className="tabular text-[11px] text-[var(--on-dark)]">
                     {counted(row.winners, "winner")} −{" "}
                     {counted(row.errors, errorNoun)} = {signed(diff)}
                   </span>
-                  <span className="text-[10px] text-white/[0.64]">
+                  <span className="text-[10px] text-[var(--on-dark)]">
                     {diff > 0
                       ? `More winners than ${errorNoun}s`
                       : diff < 0
@@ -356,7 +356,7 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
                 each side is, the legend under both rows says once. */}
             <div
               className="tabular flex gap-0.5 text-[11px]"
-              style={{ color: "var(--ink-500)" }}
+              style={{ color: "var(--ink-600)" }}
             >
               <span
                 className={`min-w-0 flex-1 pr-1.5 text-right transition-opacity ${EASE}`}

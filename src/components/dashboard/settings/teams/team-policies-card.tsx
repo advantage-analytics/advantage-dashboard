@@ -187,7 +187,7 @@ export function TeamPoliciesCard({
         label="Personal uploads stay private"
         description="The team never sees a player's personal matches."
         control={
-          <span className="text-[11px] text-[var(--ink-500)]">fixed</span>
+          <span className="text-[11px] text-[var(--ink-600)]">fixed</span>
         }
       />
     </SettingsCard>

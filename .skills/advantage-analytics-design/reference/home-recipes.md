@@ -134,7 +134,7 @@ _Claims are 14px/300 on Home, evidence 12px/1.7 ink-600 with its figures in
 ink-900_ — Pa2's "quiet body" setting. The claim is a size step over the
 evidence, not display type, so the largest type on the first screen stays the
 KPI numbers; the evidence is something you lean in for. _Shipped:_
-`home/focus-card.tsx` (header + footer shell), `home/home-ai-insight.tsx`,
+`home/focus-card.tsx` (header + footer shell),
 `home/serve-placement-quiet-strip.tsx` (legend, caption from
 `lib/ui/serve-placement-caption.ts` — first serves only, since the played
 serve is the second when there was one).

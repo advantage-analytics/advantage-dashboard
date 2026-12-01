@@ -79,7 +79,7 @@ export function LeaveTeamCard({
         <div className="flex items-center gap-6">
           <div className="min-w-0 flex-1">
             <div className="text-[12px] text-[var(--danger)]">Leave team</div>
-            <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+            <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-600)]">
               {role === "player"
                 ? `You'll lose access to ${programName}'s matches and reports.`
                 : `You'll lose access to ${programName}'s matches, roster and settings.`}{" "}
@@ -125,7 +125,7 @@ export function OwnerLeaveNote({ programName }: { programName: string }) {
   return (
     <SettingsCard className="gap-0 py-4">
       <div className="text-[12px] text-[var(--ink-900)]">Leave team</div>
-      <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+      <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-600)]">
         You own {programName}, so you can&apos;t leave it yet. Use Make owner on
         a coach or staff member under Staff, then leave as a coach.
       </div>
@@ -223,7 +223,7 @@ function LeaveTeamDialog({
         }
         footer={
           <>
-            <span className="text-[11px] text-[var(--ink-500)]">
+            <span className="text-[11px] text-[var(--ink-600)]">
               {otherTeams > 0
                 ? "You'll land on Settings › Teams."
                 : "You'll land on your Profile settings."}
@@ -247,26 +247,26 @@ function LeaveTeamDialog({
                 {programName}
               </span>
               {subline && (
-                <span className="truncate text-[11px] text-[var(--ink-500)]">
+                <span className="truncate text-[11px] text-[var(--ink-600)]">
                   {subline}
                 </span>
               )}
             </div>
-            <span className="text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+            <span className="text-[11px] whitespace-nowrap text-[var(--ink-600)]">
               was {PROGRAM_ROLE_LABEL[role]}
             </span>
             <StatePill outline>Left</StatePill>
           </div>
 
           <div className="flex flex-col">
-            <FactRow
+            <LeaveFactRow
               first
               icon={<EyeOff />}
               label="Team matches, video and reports"
               value="No longer visible to you"
             />
             {result.profileKept && (
-              <FactRow
+              <LeaveFactRow
                 icon={<UserRound />}
                 label="Your player profile and its matches"
                 value={
@@ -276,7 +276,7 @@ function LeaveTeamDialog({
                 }
               />
             )}
-            <FactRow
+            <LeaveFactRow
               icon={<Upload />}
               label="Your personal uploads"
               value="Unchanged"
@@ -366,7 +366,7 @@ function LeaveTeamDialog({
   );
 }
 
-function FactRow({
+function LeaveFactRow({
   icon,
   label,
   value,
@@ -390,7 +390,7 @@ function FactRow({
       <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-900)]">
         {label}
       </span>
-      <span className="text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+      <span className="text-[11px] whitespace-nowrap text-[var(--ink-600)]">
         {value}
       </span>
     </div>

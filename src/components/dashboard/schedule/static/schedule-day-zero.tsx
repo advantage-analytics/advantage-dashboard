@@ -11,6 +11,7 @@ import {
 import { advButton } from "@/lib/ui/adv-button";
 import { Chip } from "./chip";
 import { SCHEDULE_COLUMNS, SCHEDULE_GRID } from "./schedule-table";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Schedule before the season has an event in it.
@@ -123,7 +124,7 @@ export function ScheduleDayZero({
                   {" "}
                   <Link
                     href="/dashboard/matches/new"
-                    className="font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+                    className={`${TEXT_LINK_CLASS} font-medium`}
                   >
                     Add a one-off match
                   </Link>{" "}

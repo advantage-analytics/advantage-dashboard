@@ -306,7 +306,7 @@ function reportMatch(data: { match: Record<string, unknown> }) {
 }
 
 const TEAMMATE_PILL =
-  /Ana Stepanov<\/span><span class="[^"]*text-\[var\(--ink-500\)\][^"]*"[^>]*>Teammate<\/span>/;
+  /Ana Stepanov<\/span><span class="[^"]*text-\[var\(--ink-600\)\][^"]*"[^>]*>Teammate<\/span>/;
 
 // ── The loader ─────────────────────────────────────────────────────────────
 

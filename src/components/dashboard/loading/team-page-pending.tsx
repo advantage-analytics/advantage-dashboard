@@ -128,7 +128,7 @@ function RosterRowsSkeleton() {
                     players > 1 && (
                       <span
                         aria-hidden="true"
-                        className="ml-auto inline-flex shrink-0 items-center gap-1.5 font-sans text-[11px] font-medium tracking-normal text-[var(--blue)] normal-case"
+                        className="ml-auto inline-flex shrink-0 items-center gap-1.5 font-sans text-[12px] font-medium tracking-normal text-[var(--blue)] normal-case"
                       >
                         <GripVertical
                           className="size-3"
@@ -198,7 +198,7 @@ function PlayerRowPending({ spot }: { spot: boolean }) {
         {spot ? (
           <PendingBar className="mx-auto w-3" />
         ) : (
-          <span className="mono block text-center text-[11px] text-[var(--ink-400)]">
+          <span className="mono block text-center text-[11px] text-[var(--ink-600)]">
             —
           </span>
         )}

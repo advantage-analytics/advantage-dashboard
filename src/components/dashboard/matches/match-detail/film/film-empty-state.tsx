@@ -95,7 +95,7 @@ export function FilmEmptyState({
 
           <span
             className="text-micro pt-0.5"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             MP4 up to {MAX_VIDEO_GB} GB · We index the points, you keep the file
           </span>

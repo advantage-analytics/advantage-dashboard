@@ -98,6 +98,7 @@ import {
   roundOptionsFor,
 } from "@/lib/matches/round-options";
 import { SCHEDULE_ENABLED } from "@/lib/schedule/availability";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 type FieldKey = "player1_name" | "player2_name" | "date" | "round";
 
@@ -973,7 +974,7 @@ export function EditMatchDialog({
         {SCHEDULE_ENABLED && (
           <Link
             href={`/dashboard/team/schedule/${event.eventId}`}
-            className="inline-flex items-center gap-0.5 font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+            className={`${TEXT_LINK_CLASS} inline-flex items-center gap-0.5 font-medium`}
           >
             Open
             <ArrowUpRight className="size-3" strokeWidth={2} aria-hidden />
@@ -1001,7 +1002,7 @@ export function EditMatchDialog({
           type="button"
           onClick={startChange}
           disabled={saving}
-          className="cursor-pointer font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+          className={`${TEXT_LINK_CLASS} font-medium`}
         >
           Change
         </button>
@@ -1171,7 +1172,7 @@ export function EditMatchDialog({
                   trigger={
                     <button
                       type="button"
-                      className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                      className={`${TEXT_ACTION_CLASS} shrink-0`}
                     >
                       Something still wrong? Tell us
                     </button>
@@ -1350,7 +1351,7 @@ export function EditMatchDialog({
                   />
                 </div>
               )}
-              <div className="flex flex-col gap-1 text-[12px] leading-[1.5] text-[var(--ink-500)]">
+              <div className="flex flex-col gap-1 text-[12px] leading-[1.5] text-[var(--ink-600)]">
                 {formatSentence && <span>{formatSentence}</span>}
                 {pendingLine ? (
                   <span>
@@ -1586,7 +1587,7 @@ export function EditMatchDialog({
               )}
 
               {formatSentence && (
-                <span className="text-[12px] leading-[1.5] text-[var(--ink-500)]">
+                <span className="text-[12px] leading-[1.5] text-[var(--ink-600)]">
                   {formatSentence}
                 </span>
               )}

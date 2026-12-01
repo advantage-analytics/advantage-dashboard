@@ -55,7 +55,7 @@ const ART_MAX_H = 300;
 const ART_ASPECT = SERVE_COURT.viewBox.w / SERVE_COURT.viewBox.h;
 
 const CARD_CLASS =
-  "flex flex-col rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-200 ease-[var(--ease-primary)] hover:border-[var(--border-medium)] hover:shadow-[var(--shadow-card-emphasis)] focus-visible:shadow-[0_0_0_2px_var(--blue-ring-40)] focus-visible:outline-none motion-reduce:transition-none";
+  "flex flex-col rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:border-[var(--border-medium)] hover:shadow-[var(--shadow-card-emphasis)] motion-reduce:transition-none";
 
 function isPlainLeftClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
@@ -217,7 +217,7 @@ export function WallCard({
           // disagreeing with the count.
           <p
             className="m-0 text-right text-[11px] tabular-nums"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {summary.countNote}
           </p>
@@ -234,7 +234,7 @@ export function WallCard({
           />
         )}
         <div className="mt-[6px] flex flex-wrap gap-x-[14px] gap-y-1">
-          <span className="text-[11px]" style={{ color: "var(--ink-500)" }}>
+          <span className="text-[11px]" style={{ color: "var(--ink-600)" }}>
             {summary.keyLead}
           </span>
           {summary.segments.map((segment, i) => (
@@ -259,7 +259,7 @@ export function WallCard({
           <p
             data-wall-hand-note=""
             className="m-0 text-[11px]"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {summary.handNote}
           </p>
@@ -350,7 +350,7 @@ function SplitBar({
               onPointerLeave={() =>
                 setHovered((current) => (current === i ? null : current))
               }
-              className="block h-full transition-opacity duration-200 motion-reduce:transition-none"
+              className="block h-full transition-opacity duration-[var(--duration-hover)] motion-reduce:transition-none"
               style={{
                 flex: `${segment.count} 1 0`,
                 backgroundColor: SEGMENT_FILLS[i],
@@ -414,11 +414,11 @@ function SegmentReadout({
         className="gap-[2px] px-3 pt-[10px] pb-[11px]"
       >
         <span className="text-[12px] font-medium text-white">{title}</span>
-        <span className="text-[11px] leading-[1.45] text-white/[0.64]">
+        <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
           {line1}
         </span>
         {line2 && (
-          <span className="text-[11px] leading-[1.45] text-white/[0.64]">
+          <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
             {line2}
           </span>
         )}

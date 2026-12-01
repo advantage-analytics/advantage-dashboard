@@ -435,7 +435,7 @@ function successView(
 const MATCHES_HREF = "/dashboard/matches";
 
 const QUIET_LINK =
-  "inline-flex h-9 items-center gap-1.5 text-[13px] text-[var(--ink-700)] transition-colors duration-200 hover:text-[var(--ink-900)] focus-visible:outline-none";
+  "inline-flex h-9 items-center gap-1.5 text-[13px] text-[var(--ink-700)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)] focus-visible:outline-none";
 
 const NOTE = "text-[12px] leading-[1.55] text-[var(--ink-600)]";
 
@@ -522,7 +522,7 @@ function stepBody(
                   : "Video trim"
           }
         />
-        <div className="-mt-1 flex items-baseline justify-between gap-3 text-[11px] text-[var(--ink-400)] tabular-nums">
+        <div className="-mt-1 flex items-baseline justify-between gap-3 text-[11px] text-[var(--ink-600)] tabular-nums">
           <span>
             {!progress
               ? "Starting…"
@@ -836,7 +836,7 @@ function CancelUploadControl({ cancel }: { cancel: () => void }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors duration-200 hover:text-[var(--danger)]"
+        className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--danger)]"
       >
         Cancel
       </button>

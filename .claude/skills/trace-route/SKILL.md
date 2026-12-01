@@ -9,18 +9,15 @@ This project has several components with overlapping names rendering in
 different routes. Picking by filename similarity wastes a full cycle and,
 worse, silently edits a page the user was not looking at.
 
-**Serve placement exists three times:**
+**Serve placement exists twice:**
 
-| File                                                                          | Renders on                          |
-| ----------------------------------------------------------------------------- | ----------------------------------- |
-| `src/components/dashboard/home/serve-placement-home.tsx`                      | `/dashboard`                        |
-| `src/components/dashboard/home/serve-placement-quiet-strip.tsx`               | `/dashboard`, inside the card above |
-| `src/components/dashboard/matches/serve-placement/serve-placement-widget.tsx` | nothing — see below                 |
+| File                                                            | Renders on                          |
+| --------------------------------------------------------------- | ----------------------------------- |
+| `src/components/dashboard/home/serve-placement-home.tsx`        | `/dashboard`                        |
+| `src/components/dashboard/home/serve-placement-quiet-strip.tsx` | `/dashboard`, inside the card above |
 
-The last one is the trap. `ServePlacementWidget` itself has no importer; the
-match detail Shots tab reuses only its exported types, colours and helpers
-(`shots/serve-zones-court.tsx`, `zone-table.tsx`, `use-shot-filters.ts`). Edit
-it expecting a rendered change and nothing moves on screen.
+The match report draws serves in its Shots tab
+(`matches/match-detail/shots/`), not in either file above.
 
 Match cards and score rows have the same problem.
 

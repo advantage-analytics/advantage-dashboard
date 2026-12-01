@@ -1,6 +1,7 @@
 import { Info } from "lucide-react";
 import { SUPPORT_EMAIL } from "@/lib/constants";
 import { noteIconCls, noteStripCls } from "./styles";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * "Still being confirmed" — the grey note a team sees when it picks Advantage
@@ -32,7 +33,7 @@ export function PendingTeamNote({ message }: { message: string }) {
         {rest && ` ${rest}`} Questions?{" "}
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
-          className="font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+          className={`${TEXT_LINK_CLASS} font-medium`}
         >
           {SUPPORT_EMAIL}
         </a>

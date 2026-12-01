@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Filter } from "lucide-react";
 
 import { usePrefersReducedMotion } from "./use-reduced-motion";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The applied-filter strip (v3's Data Table rule 6): the cut stated in
@@ -190,7 +191,7 @@ export function AppliedFilterStrip({
             <Filter
               className="size-[13px] shrink-0"
               strokeWidth={1.5}
-              style={{ color: "var(--ink-500)" }}
+              style={{ color: "var(--ink-600)" }}
               aria-hidden="true"
             />
             <span className="text-[11px]" style={{ color: "var(--ink-700)" }}>
@@ -210,7 +211,7 @@ export function AppliedFilterStrip({
             <button
               type="button"
               onClick={clear}
-              className="cursor-pointer rounded-[var(--radius-element)] text-[11px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+              className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
             >
               {words.action}
             </button>

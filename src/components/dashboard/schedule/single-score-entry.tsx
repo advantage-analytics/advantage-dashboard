@@ -112,7 +112,7 @@ export function SingleScoreEntry({
       </div>
 
       <div className="flex items-center gap-3">
-        <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+        <span className="text-micro" style={{ color: "var(--ink-600)" }}>
           {playerName}&rsquo;s games first · Tiebreak in the small cell
         </span>
         <div className="flex-1" />
@@ -158,7 +158,7 @@ function Cell({
       placeholder={small ? "" : "–"}
       aria-label={small ? "Tiebreak points for the side that lost it" : "Games"}
       onChange={(event) => onChange(event.target.value)}
-      className={`tabular h-[30px] w-[26px] rounded-[6px] border border-[#EAECF0] bg-white text-center outline-none ${
+      className={`tabular h-[30px] w-[26px] rounded-[var(--radius-button)] border border-[#EAECF0] bg-white text-center outline-none ${
         small
           ? "text-[11px] text-[#525252]"
           : "text-[13px] text-[#0D0D0D] placeholder:text-[#CCCCCC]"

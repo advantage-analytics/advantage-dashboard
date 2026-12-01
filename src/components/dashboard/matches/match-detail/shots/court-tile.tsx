@@ -40,7 +40,7 @@ import { courtTileDomId } from "./viz-court-transition";
  */
 
 const CARD_CLASS =
-  "flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-200 ease-[var(--ease-primary)] group-hover:border-[var(--border-medium)] group-hover:shadow-[var(--shadow-card-emphasis)] motion-reduce:transition-none";
+  "flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-hover:border-[var(--border-medium)] group-hover:shadow-[var(--shadow-card-emphasis)] motion-reduce:transition-none";
 
 const PILL_CLASS = `inline-flex h-5 shrink-0 items-center ${VIZ_PILL_RADIUS} border px-[7px] text-[10px] font-medium whitespace-nowrap`;
 const PILL_STYLE = {
@@ -295,7 +295,7 @@ export function CourtTile({
           </span>
           <span
             className="shrink-0 font-mono text-[11px] tabular-nums"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {countLabel}
           </span>

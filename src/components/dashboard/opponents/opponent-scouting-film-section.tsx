@@ -16,6 +16,7 @@ import {
   useScoutingFilm,
   type ScoutingFilmState,
 } from "./opponent-scouting-film";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** The eyebrow, so the drawer and its spec name the group one way. */
 export const SCOUTING_FILM_LABEL = "Scouting film";
@@ -85,10 +86,7 @@ export function ScoutingFilmList({
       <div className="flex items-center pb-2">
         <span className="eyebrow-sm flex-1">{SCOUTING_FILM_LABEL}</span>
         {profileHref && (
-          <Link
-            href={profileHref}
-            className="rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-          >
+          <Link href={profileHref} className={TEXT_ACTION_CLASS}>
             Scouting profile
           </Link>
         )}
@@ -105,12 +103,12 @@ export function ScoutingFilmList({
           ))}
         </PendingRegion>
       ) : state.error !== null ? (
-        <p className="text-[12px] leading-[1.6] text-[var(--ink-500)]">
+        <p className="text-[12px] leading-[1.6] text-[var(--ink-600)]">
           {state.error}
         </p>
       ) : state.rows.length === 0 ? (
         // Every film the page counted was refused on this read.
-        <p className="text-[12px] leading-[1.6] text-[var(--ink-500)]">
+        <p className="text-[12px] leading-[1.6] text-[var(--ink-600)]">
           No scouting film to show.
         </p>
       ) : (
@@ -135,7 +133,7 @@ export function ScoutingFilmList({
                 {film.against
                   ? `vs ${film.against}`
                   : (film.event ?? (
-                      <span style={{ color: "var(--ink-400)" }}>
+                      <span style={{ color: "var(--ink-600)" }}>
                         No opponent named
                       </span>
                     ))}
@@ -150,7 +148,7 @@ export function ScoutingFilmList({
                   <EmptyMark label="No score" />
                 </span>
               )}
-              <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-400)]">
+              <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-600)]">
                 {film.date ? rowDate(film.date) : <EmptyMark label="No date" />}
               </span>
               <ChevronRight

@@ -19,7 +19,7 @@ interface ScoreRowProps {
   playerKey: "player1" | "player2";
 }
 
-function ScoreRow({
+function CardScoreRow({
   playerName,
   isWinner,
   sets,
@@ -29,7 +29,7 @@ function ScoreRow({
 
   return (
     <div
-      className={`flex items-center justify-between rounded-lg px-3 py-2.5 ${
+      className={`flex items-center justify-between rounded-[var(--radius-element)] px-3 py-2.5 ${
         isWinner ? "bg-[#FAFAFA]" : ""
       }`}
     >
@@ -38,7 +38,7 @@ function ScoreRow({
           className={`truncate text-[13px] ${
             isWinner
               ? "font-semibold text-[#0D0D0D]"
-              : "font-normal text-[#888888]"
+              : "font-normal text-[var(--ink-600)]"
           }`}
         >
           {playerName}
@@ -86,7 +86,7 @@ export function MatchCardGallery({
           duration in the corner. A finger has no hover, and shown at rest the
           menu would sit on the duration — so touch drops it: a tap on the card
           opens the report, whose More menu carries the same Edit and Delete. */}
-      <div className="absolute top-3 right-3 z-10 opacity-100 transition-opacity duration-200 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 touch:hidden">
+      <div className="absolute top-3 right-3 z-10 opacity-100 transition-opacity duration-[var(--duration-hover)] md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 touch:hidden">
         {match.canManage !== false && (
           <MatchActionsMenu
             matchId={match.id}
@@ -100,7 +100,7 @@ export function MatchCardGallery({
       <Link
         href={`/dashboard/matches/${match.id}`}
         id={matchCardId(match.id)}
-        className="block w-full overflow-hidden rounded-[14px] border border-[#F3F3F3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[box-shadow,border-color] duration-200 hover:border-[#E5E5EA] hover:shadow-[0px_6px_20px_0px_rgba(0,0,0,0.10)] focus-visible:outline-none"
+        className="block w-full overflow-hidden rounded-[var(--radius-card)] border border-[#F3F3F3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[box-shadow,border-color] duration-[var(--duration-hover)] hover:border-[#E5E5EA] hover:shadow-[0px_6px_20px_0px_rgba(0,0,0,0.10)] focus-visible:outline-none"
       >
         <div className="p-5">
           {scope === "team" && !isScoutingMatch(match) && (
@@ -127,7 +127,7 @@ export function MatchCardGallery({
               )}
             </div>
             {match.duration && (
-              <span className="text-[10px] font-medium text-[#AAAAAA] tabular-nums">
+              <span className="text-[10px] font-medium text-[var(--ink-600)] tabular-nums">
                 {match.duration}
               </span>
             )}
@@ -139,7 +139,7 @@ export function MatchCardGallery({
               {match.score.sets.map((_, idx) => (
                 <span
                   key={idx}
-                  className="w-5 text-center text-[9px] font-medium text-[#AAAAAA] uppercase"
+                  className="w-5 text-center text-[9px] font-medium text-[var(--ink-600)] uppercase"
                 >
                   {idx + 1}
                 </span>
@@ -149,13 +149,13 @@ export function MatchCardGallery({
 
           {/* Scoreboard */}
           <div className="flex flex-col gap-0.5">
-            <ScoreRow
+            <CardScoreRow
               playerName={match.player1.name}
               isWinner={match.score.winner === "player1"}
               sets={match.score.sets}
               playerKey="player1"
             />
-            <ScoreRow
+            <CardScoreRow
               playerName={match.player2.name}
               isWinner={match.score.winner === "player2"}
               sets={match.score.sets}
@@ -174,7 +174,7 @@ export function MatchCardGallery({
                   height={14}
                   aria-hidden="true"
                 />
-                <span className="text-[10px] leading-[16px] font-normal text-[#888888] capitalize">
+                <span className="text-[10px] leading-[16px] font-normal text-[var(--ink-600)] capitalize">
                   {match.courtType}
                 </span>
               </div>
@@ -196,7 +196,7 @@ export function MatchCardGallery({
                     aria-hidden="true"
                   />
                 )}
-                <span className="text-[10px] leading-[16px] font-normal text-[#888888]">
+                <span className="text-[10px] leading-[16px] font-normal text-[var(--ink-600)]">
                   {match.matchType}
                 </span>
               </div>
@@ -208,7 +208,7 @@ export function MatchCardGallery({
                   strokeWidth={1.5}
                   aria-hidden="true"
                 />
-                <span className="text-[10px] leading-[16px] font-normal text-[#888888] tabular-nums">
+                <span className="text-[10px] leading-[16px] font-normal text-[var(--ink-600)] tabular-nums">
                   {match.date}
                 </span>
               </div>

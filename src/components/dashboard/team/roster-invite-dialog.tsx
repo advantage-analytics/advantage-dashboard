@@ -45,6 +45,8 @@ import {
   isOwnAddress,
   type OwnAddressOffer,
 } from "./add-self-dialog";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /**
  * Designs 6b, 7a and 7b — one dialog, not three.
@@ -629,21 +631,23 @@ export function RosterInviteDialog({
                     className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] py-1 pr-1.5 pl-2.5 font-mono text-[11px] text-[var(--ink-700)]"
                   >
                     {address}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${address}`}
-                      onClick={(event) => {
-                        // `SettingsField` is a <label>, so a click in here
-                        // would otherwise also land on the input behind it.
-                        event.preventDefault();
-                        setEmails((current) =>
-                          current.filter((item) => item !== address),
-                        );
-                      }}
-                      className="cursor-pointer rounded-full p-0.5 text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
-                    >
-                      <X className="size-3" strokeWidth={1.5} aria-hidden />
-                    </button>
+                    <ChromeTooltip label="Remove">
+                      <button
+                        type="button"
+                        aria-label={`Remove ${address}`}
+                        onClick={(event) => {
+                          // `SettingsField` is a <label>, so a click in here
+                          // would otherwise also land on the input behind it.
+                          event.preventDefault();
+                          setEmails((current) =>
+                            current.filter((item) => item !== address),
+                          );
+                        }}
+                        className="cursor-pointer rounded-full p-0.5 text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
+                      >
+                        <X className="size-3" strokeWidth={1.5} aria-hidden />
+                      </button>
+                    </ChromeTooltip>
                   </span>
                 ))}
               </span>
@@ -729,7 +733,7 @@ export function RosterInviteDialog({
                 close();
                 onHandOffToAddPlayer(address);
               }}
-              className="-mt-1 cursor-pointer self-start text-left text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+              className={`${TEXT_ACTION_CLASS} -mt-1 self-start text-left`}
             >
               Add a coach-managed profile instead &rarr;
             </button>
@@ -741,7 +745,7 @@ export function RosterInviteDialog({
               <span className="text-[11px] text-[var(--ink-600)]">Role</span>
               <div className="flex items-center gap-2">
                 <RolePill role="player" />
-                <span className="text-[11px] text-[var(--ink-400)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   set by the profile
                 </span>
               </div>
@@ -831,14 +835,14 @@ export function RosterInviteDialog({
                 <button
                   type="button"
                   onClick={() => pick(emailMatch)}
-                  className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+                  className={TEXT_ACTION_CLASS}
                 >
                   Link to {emailMatch.name}
                 </button>
                 <button
                   type="button"
                   onClick={() => setKeptSeparate(normalized)}
-                  className="cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors hover:text-[var(--ink-900)]"
+                  className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors hover:text-[var(--ink-900)]"
                 >
                   Keep separate
                 </button>
@@ -882,7 +886,7 @@ export function RosterInviteDialog({
                       ? pick(unmailed[0])
                       : setPickerOpen(true)
                   }
-                  className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+                  className={TEXT_ACTION_CLASS}
                 >
                   {unmailed.length === 1
                     ? `Link to ${unmailed[0].name}`
@@ -891,7 +895,7 @@ export function RosterInviteDialog({
                 <button
                   type="button"
                   onClick={() => setKeptSeparate(normalized)}
-                  className="cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors hover:text-[var(--ink-900)]"
+                  className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors hover:text-[var(--ink-900)]"
                 >
                   Someone new
                 </button>

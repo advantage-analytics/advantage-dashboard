@@ -10,23 +10,23 @@
 
 ### Type Scale
 
-| Token         | Size                                                           | Weight | Use                                                 |
-| ------------- | -------------------------------------------------------------- | ------ | --------------------------------------------------- |
-| heading-xl    | `text-[30px] font-light tracking-[-0.6px] leading-[36px]`      | 300    | Page greeting/hero                                  |
-| heading-lg    | `text-[28px] font-light tracking-[-0.5px]`                     | 300    | KPI values, large numbers                           |
-| title-lg      | `text-[24px] font-light tracking-[-0.4px] leading-[1.2]`       | 300    | Page/section titles (`.text-title-lg`)              |
-| heading-md    | `text-[16px] font-normal tracking-[-0.4px]`                    | 400    | Event/tournament names                              |
-| body-lg       | `text-[14px] font-normal`                                      | 400    | Match opponent names, primary body                  |
-| body          | `text-[13px]`                                                  | 400    | Standard body text, nav items                       |
-| body-sm       | `text-[12px] font-normal`                                      | 400    | Descriptions, activity messages                     |
-| label-lg      | `text-[11px] font-semibold`                                    | 600    | Stat values, emphasis labels                        |
-| label         | `.eyebrow` — 10px · uppercase · `tracking-[1.5px]` · ink-400   | 400    | Section headers, card headers, KPI labels           |
-| label-sm      | `text-[9px] font-normal`                                       | 400    | Metadata labels                                     |
-| label-xs      | `.eyebrow-sm` — 9px · uppercase · `tracking-[1.5px]` · ink-400 | 400    | Table column headers, in-table group dividers       |
-| field caption | `text-[11px] text-[var(--ink-600)]` (`SettingsField`)          | 400    | Form field labels — sentence case, never an eyebrow |
-| heading-score | `text-[40px] font-bold tracking-[-1px]`                        | 700    | Match result scores (match detail page)             |
-| heading-brand | `text-[56px] font-light tracking-[-1px] leading-[1.05]`        | 300    | Brand panel hero heading (auth pages only)          |
-| caption       | `text-[8px] font-medium`                                       | 500    | Chart labels, minimal text                          |
+| Token         | Size                                                                           | Weight | Use                                                 |
+| ------------- | ------------------------------------------------------------------------------ | ------ | --------------------------------------------------- |
+| heading-xl    | `text-[30px] font-light tracking-[-0.6px] leading-[36px]`                      | 300    | Page greeting/hero                                  |
+| heading-lg    | `text-[28px] font-light tracking-[-0.5px]`                                     | 300    | KPI values, large numbers                           |
+| title-lg      | `text-[24px] font-light tracking-[-0.4px] leading-[1.2]`                       | 300    | Page/section titles (`.text-title-lg`)              |
+| heading-md    | `text-[16px] font-normal tracking-[-0.4px]`                                    | 400    | Event/tournament names                              |
+| body-lg       | `text-[14px] font-normal`                                                      | 400    | Match opponent names, primary body                  |
+| body          | `text-[13px]`                                                                  | 400    | Standard body text, nav items                       |
+| body-sm       | `text-[12px] font-normal`                                                      | 400    | Descriptions, activity messages                     |
+| label-lg      | `text-[11px] font-semibold`                                                    | 600    | Stat values, emphasis labels                        |
+| label         | `.eyebrow` — 10px · uppercase · `tracking-[1.5px]` · ink-400                   | 400    | Section headers, card headers, KPI labels           |
+| label-sm      | `text-[9px] font-normal`                                                       | 400    | Metadata labels                                     |
+| label-xs      | `.eyebrow-sm` — 9px · uppercase · `tracking-[1.5px]` · ink-400                 | 400    | Table column headers, in-table group dividers       |
+| field caption | `text-[11px] text-[var(--ink-600)]` (`SettingsField`)                          | 400    | Form field labels — sentence case, never an eyebrow |
+| heading-score | `.text-score` — `text-[40px] font-light tracking-[-1px]`                       | 300    | Match result scores (match detail page)             |
+| heading-brand | `.text-brand-hero` — `text-[56px] font-light tracking-[-1.5px] leading-[1.02]` | 300    | Brand panel hero heading (auth pages only)          |
+| caption       | `text-[8px] font-medium`                                                       | 500    | Chart labels, minimal text                          |
 
 ### Line Heights
 
@@ -79,24 +79,34 @@ are on, not two palettes.
 
 ### Text Colors
 
-| Token              | Value            | Use                                                                   |
-| ------------------ | ---------------- | --------------------------------------------------------------------- |
-| text-primary       | `text-[#0D0D0D]` | Headings, emphasis, primary content                                   |
-| text-primary-alt   | `text-[#1D1D1F]` | Dialog titles                                                         |
-| text-secondary     | `text-[#525252]` | Descriptions, secondary content                                       |
-| text-tertiary      | `text-[#71717A]` | Scores, metadata                                                      |
-| text-muted         | `text-[#888888]` | Placeholders, disabled text                                           |
-| text-label         | `text-[#AAAAAA]` | Section labels, timestamps                                            |
-| text-disabled      | `text-[#CCCCCC]` | Dividers, minimal text                                                |
-| text-accent        | `text-[#3B82F6]` | Links, active nav, primary actions — the ONLY resting blue for a word |
-| text-accent-hover  | `text-[#2563EB]` | Hover state for accent text, and nothing else                         |
-| text-success       | `text-[#5DB955]` | Wins, positive changes                                                |
-| text-error         | `text-[#E51837]` | Losses, negative changes                                              |
-| text-inverse       | `text-white`     | Text on dark backgrounds                                              |
-| text-muted-alt     | `text-[#71717A]` | Tertiary metadata, match detail timestamps                            |
-| text-muted-dim     | `text-[#777777]` | KPI change labels                                                     |
-| text-inverse-muted | `text-white/50`  | Muted text on dark backgrounds                                        |
+| Token              | Value                   | Use                                                                                            |
+| ------------------ | ----------------------- | ---------------------------------------------------------------------------------------------- |
+| text-primary       | `text-[#0D0D0D]`        | Headings, emphasis, primary content                                                            |
+| text-primary-alt   | `text-[#1D1D1F]`        | Dialog titles                                                                                  |
+| text-secondary     | `text-[#525252]`        | Descriptions, secondary content                                                                |
+| text-tertiary      | `--ink-600` (`#71717A`) | The lightest grey a reader may be asked to read: metadata, timestamps, captions, losing scores |
+| text-muted         | `--ink-500` (`#888888`) | Icons and decoration only. 3.54:1, so never a word that is read                                |
+| text-label         | `--ink-400` (`#AAAAAA`) | Eyebrows, placeholders, the em dash, resting icons                                             |
+| text-disabled      | `text-[#CCCCCC]`        | Dividers, minimal text                                                                         |
+| text-accent        | `text-[#3B82F6]`        | Links, active nav, primary actions — the ONLY resting blue for a word                          |
+| text-accent-hover  | `text-[#2563EB]`        | Hover state for accent text, and nothing else                                                  |
+| text-success       | `text-[#5DB955]`        | Wins, positive changes                                                                         |
+| text-error         | `text-[#E51837]`        | Losses, negative changes                                                                       |
+| text-inverse       | `text-white`            | Text on dark backgrounds                                                                       |
+| text-muted-alt     | `text-[#71717A]`        | Tertiary metadata, match detail timestamps                                                     |
+| text-muted-dim     | `text-[#777777]`        | KPI change labels                                                                              |
+| text-inverse-muted | `text-white/50`         | Muted text on dark backgrounds                                                                 |
 
+> **A grey that is read is `--ink-600` or darker** (2026-11-30). 600 is 4.83:1;
+> 500 is 3.54:1 and 400 is 2.32:1. 500 and 400 are for icons, placeholders,
+> the em dash and the two eyebrow classes, which keep 400 by decision.
+> `.text-micro` is 600. Form errors keep `--error` (3.41:1), also by decision.
+>
+> **On a dark ground there are three text steps**: `--on-dark-strong` (90%,
+> titles and controls), `--on-dark` (64%, body) and `--on-dark-muted` (50%,
+> labels and disabled). Plain `text-white` is the fourth and means full
+> strength. Never on the brand gradient, where white under 80% is not legible.
+>
 > **A blue word rests on `--blue` and hovers to `--blue-hover`.** Same pair
 > as a filled button, so a link and a button read as one accent. Never a
 > darker blue at rest: `--blue-text` (#2563EB as a resting colour, added for
@@ -107,7 +117,10 @@ are on, not two palettes.
 > reach for it. The pattern, in full:
 >
 > ```
-> text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]
+> TEXT_ACTION_CLASS        // an action: 12px medium, ring with room
+> TEXT_ACTION_BOXED_CLASS  // the same, in a chip with its own padding
+> TEXT_LINK_CLASS          // inside a sentence: the sentence's size
+> // all three from lib/ui/text-action.ts; never restate the classes
 > ```
 >
 > Grey text that hovers to blue (filter chips) is a different thing and stays.
@@ -144,12 +157,12 @@ the auth mesh and the sparkline's area fill (stroke colour 18%→0, chart-only).
 
 ### Border Colors
 
-| Token         | Value              | Use                     |
-| ------------- | ------------------ | ----------------------- |
-| border-subtle | `border-[#F3F3F3]` | Card borders, dividers  |
-| border-medium | `border-[#E5E5EA]` | Dropdown/modal borders  |
-| border-scroll | `border-[#EBEBEB]` | Header scroll indicator |
-| border-field  | `border-[#EAECF0]` | Button/input borders    |
+| Token         | Value                        | Use                     |
+| ------------- | ---------------------------- | ----------------------- |
+| border-subtle | `border-[#F3F3F3]`           | Card borders, dividers  |
+| border-medium | `border-[#E5E5EA]`           | Dropdown/modal borders  |
+| border-scroll | `border-[#EBEBEB]`           | Header scroll indicator |
+| border-field  | `--border-field` (`#E5E5EA`) | Button/input borders    |
 
 ### Heatmap Gradient
 
@@ -164,9 +177,8 @@ the auth mesh and the sparkline's area fill (stroke colour 18%→0, chart-only).
 - First serve dot: `rgba(59,130,246,0.5)`
 - Second serve dot: `rgba(129,140,248,0.5)` — **retired (v3).** Second
   serves wear `--viz-you-mid` (`#60A5FA`) everywhere, matching the you/opp
-  role-based palette instead of a one-off violet. Done: `serve-placement-widget.tsx`
-  imports `VIZ_BLUE` / `VIZ_BLUE_MID` for the first/second pair. The one
-  unreachable file that still carried the old value has been deleted. See
+  role-based palette instead of a one-off violet. Done; every file that carried the
+  old value has been deleted. See
   "Match Detail Colors" below.
 
 ### Match Detail Colors
@@ -255,18 +267,24 @@ above changed — these are new, additive names for the icon-rail chrome.
 
 ## Border Radius
 
-| Token             | Value                | Use                                                                        |
-| ----------------- | -------------------- | -------------------------------------------------------------------------- |
-| radius-card       | `rounded-[14px]`     | Cards (primary)                                                            |
-| radius-modal      | `rounded-2xl` (16px) | Modals, large cards                                                        |
-| radius-dropdown   | `rounded-xl` (12px)  | Dropdowns, smaller modals                                                  |
-| radius-element    | `rounded-lg` (8px)   | Nav items, sidebar items, rows                                             |
-| radius-button     | `rounded-[6px]`      | All action buttons and CTAs (primary, secondary, outline, danger)          |
-| radius-input      | `rounded-[6px]`      | Form inputs, selects, textareas (matches button radius)                    |
-| radius-badge      | `rounded-[6px]`      | Change badges, small tags                                                  |
-| radius-cell       | `rounded-[4px]`      | Heatmap cells, tiny elements                                               |
-| radius-score-card | `rounded-[10px]`     | Score cards, upload modal panels, video section                            |
-| radius-pill       | `rounded-full`       | Filter pills, tab pill containers, avatars, dots, indicators (NOT buttons) |
+**Write the token, never the Tailwind name.** `globals.css` rebases Tailwind's
+radius scale on `--radius: 0.625rem`, so here `rounded-sm/md/lg/xl` are
+6/8/10/14px. `check-design-drift.mjs` check 11 fails on them, and on any
+literal from 4px up, in the dashboard and `ui/`. 1–3px stays literal: skeleton
+bars and chart marks are smaller than any step.
+
+| Token             | Value                                     | Use                                                                        |
+| ----------------- | ----------------------------------------- | -------------------------------------------------------------------------- |
+| radius-card       | `rounded-[14px]`                          | Cards (primary)                                                            |
+| radius-modal      | `rounded-[var(--radius-card)]` (14px)     | Modals, large cards                                                        |
+| radius-dropdown   | `rounded-[var(--radius-dropdown)]` (12px) | Every menu, the calendar, popovers, smaller modals                         |
+| radius-element    | `rounded-[var(--radius-element)]` (8px)   | Nav items, menu rows, sidebar items, rows                                  |
+| radius-button     | `rounded-[6px]`                           | All action buttons and CTAs (primary, secondary, outline, danger)          |
+| radius-input      | `rounded-[6px]`                           | Form inputs, selects, textareas (matches button radius)                    |
+| radius-badge      | `rounded-[6px]`                           | Change badges, small tags                                                  |
+| radius-cell       | `rounded-[4px]`                           | Heatmap cells, tiny elements                                               |
+| radius-score-card | `rounded-[var(--radius-dropdown)]` (12px) | Score cards, upload modal panels, video section                            |
+| radius-pill       | `rounded-full`                            | Filter pills, tab pill containers, avatars, dots, indicators (NOT buttons) |
 
 ---
 

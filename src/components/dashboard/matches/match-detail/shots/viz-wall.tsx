@@ -190,7 +190,7 @@ function EmptyWall() {
         backgroundColor: "var(--surface-card)",
       }}
     >
-      <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+      <p className="text-[12px]" style={{ color: "var(--ink-600)" }}>
         No serves, returns, or rallies recorded yet.
       </p>
     </div>

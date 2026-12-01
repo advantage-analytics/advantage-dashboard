@@ -31,6 +31,8 @@ const STORAGE_KEY = "sidebar:pinned";
 const AUTO_COLLAPSE_BELOW = 1280;
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
+/** Numbers, because table layout does arithmetic on them. They are `--rail-width`
+ *  and `--panel-width` in `spacing.css`; change both. */
 export const RAIL_WIDTH = 64;
 export const PANEL_WIDTH = 232;
 

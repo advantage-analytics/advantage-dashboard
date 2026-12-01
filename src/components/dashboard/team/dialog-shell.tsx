@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import type { SeatUsage } from "@/lib/data/team-roster-server";
 import { useDescribedBody } from "@/hooks/use-described-body";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /**
  * Deliberately loose. The database and the mail server are the real checks.
@@ -115,14 +116,19 @@ export function RosterDialog({
                 {description}
               </DialogDescription>
             </div>
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={() => onOpenChange(false)}
-              className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+            <ChromeTooltip
+              label="Close"
+              onEscapeKeyDown={() => onOpenChange(false)}
             >
-              <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-            </button>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => onOpenChange(false)}
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+              >
+                <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+              </button>
+            </ChromeTooltip>
           </div>
 
           {children}
@@ -292,7 +298,7 @@ export function SeatNote({
             {readout}
           </span>
         </span>
-        {footnote && <span className="text-[var(--ink-500)]">{footnote}</span>}
+        {footnote && <span className="text-[var(--ink-600)]">{footnote}</span>}
       </span>
     </div>
   );
@@ -365,7 +371,7 @@ export function RoleCard({
       aria-checked={checked}
       onClick={onSelect}
       className={cn(
-        "flex h-full cursor-pointer flex-col gap-1 rounded-[var(--radius-element)] border px-3 py-2.5 text-left transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        "flex h-full cursor-pointer flex-col gap-1 rounded-[var(--radius-element)] border px-3 py-2.5 text-left transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         checked
           ? "border-[var(--blue)] bg-[var(--blue-tint-08)]"
           : "border-[var(--border-field)] hover:bg-[var(--surface-subtle)]",
@@ -455,7 +461,7 @@ export function MethodPills<T extends string>({
             data-method={option.value}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              "flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-200",
+              "flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)]",
               !isActive && "hover:bg-[var(--surface-subtle)]",
             )}
             style={{

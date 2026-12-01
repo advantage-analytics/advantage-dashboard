@@ -27,14 +27,14 @@ export function EventCell({
       ) : practice ? (
         <span className="min-w-0 truncate">Practice</span>
       ) : (
-        <span className="min-w-0 truncate" style={{ color: "var(--ink-400)" }}>
+        <span className="min-w-0 truncate" style={{ color: "var(--ink-600)" }}>
           No event
         </span>
       )}
       {round && (
         <span
           className="mono shrink-0 text-[11px]"
-          style={{ color: "var(--ink-400)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           · {round}
         </span>

@@ -111,7 +111,7 @@ const OUTCOME_WORD = /aria-label="(Won|Lost|Level)"|>(Won|Lost|Level)</;
 const OUTLINE = /box-shadow:inset 0 0 0 1px var\(--ink-200\)/g;
 const pill = (word: string) =>
   new RegExp(
-    `<span class="[^"]*text-\\[var\\(--ink-500\\)\\][^"]*" style="box-shadow:inset 0 0 0 1px var\\(--ink-200\\)">${word}</span>`,
+    `<span class="[^"]*text-\\[var\\(--ink-600\\)\\][^"]*" style="box-shadow:inset 0 0 0 1px var\\(--ink-200\\)">${word}</span>`,
   );
 
 const render = (

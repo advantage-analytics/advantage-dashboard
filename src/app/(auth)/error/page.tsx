@@ -17,13 +17,13 @@ function ErrorContent() {
       <AccentLine />
 
       {/* Error icon */}
-      <div className="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--color-error-bg)]">
+      <div className="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--error-bg)]">
         <svg
           width="24"
           height="24"
           viewBox="0 0 24 24"
           fill="none"
-          stroke="var(--color-error)"
+          stroke="var(--error)"
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -36,18 +36,16 @@ function ErrorContent() {
 
       {/* Header */}
       <div className="flex flex-col gap-[8px]">
-        <h2 className="text-[28px] leading-[1.1] font-light tracking-[-0.5px] text-[var(--color-text-primary)]">
+        <h2 className="text-[28px] leading-[1.1] font-light tracking-[-0.5px] text-[var(--ink-900)]">
           Something Went Wrong.
         </h2>
         {error ? (
-          <p className="text-[13px] leading-[1.6] text-[var(--color-text-secondary)]">
+          <p className="text-[13px] leading-[1.6] text-[var(--ink-600)]">
             Error:{" "}
-            <span className="font-medium text-[var(--color-text-primary)]">
-              {error}
-            </span>
+            <span className="font-medium text-[var(--ink-900)]">{error}</span>
           </p>
         ) : (
-          <p className="text-[13px] leading-[1.6] text-[var(--color-text-secondary)]">
+          <p className="text-[13px] leading-[1.6] text-[var(--ink-600)]">
             An unspecified error occurred. Please try again or contact support
             if the problem persists.
           </p>
@@ -58,7 +56,7 @@ function ErrorContent() {
       <div className="flex flex-col items-center gap-[18px]">
         <Link
           href="/login"
-          className="flex h-[44px] w-full items-center justify-center rounded-[6px] bg-[var(--color-accent-blue)] text-[13px] font-medium tracking-[1px] text-white transition-all duration-200 hover:bg-[var(--color-accent-blue-hover)] hover:shadow-[0_0_20px_var(--color-accent-blue-glow)] active:scale-[0.97]"
+          className="flex h-[44px] w-full items-center justify-center rounded-[6px] bg-[var(--blue)] text-[13px] font-medium tracking-[1px] text-white transition-all duration-200 hover:bg-[var(--blue-hover)] hover:shadow-[0_0_20px_var(--blue-glow)] active:scale-[0.97]"
         >
           Back to Sign In
         </Link>

@@ -120,7 +120,7 @@ function WizardChrome({
           <div className={`${CONTENT_CLS} flex h-16 items-center gap-4`}>
             {footerStart}
             <div className="flex-1" />
-            <PendingBar className="h-9 w-[92px] rounded-[6px]" />
+            <PendingBar className="h-9 w-[92px] rounded-[var(--radius-button)]" />
           </div>
         </div>
       </div>
@@ -158,7 +158,7 @@ export function EventChooserPending() {
             className="flex flex-col gap-3.5 rounded-[var(--radius-card)] border border-[var(--border-field)] px-[26px] pt-7 pb-[22px]"
           >
             <span className="flex items-center justify-between">
-              <PendingBar className="size-[22px] rounded-[5px]" />
+              <PendingBar className="size-[22px] rounded-[var(--radius-cell)]" />
               <span className="size-3.5 rounded-full border border-[var(--ink-200)]" />
             </span>
             <span className="flex flex-col gap-2.5">
@@ -222,8 +222,8 @@ export function NewDualPending() {
       </div>
 
       <div className="mt-5 flex items-center gap-2">
-        <PendingBar className="h-[30px] w-[104px] rounded-[6px]" />
-        <PendingBar className="h-[30px] w-[196px] rounded-[6px]" />
+        <PendingBar className="h-[30px] w-[104px] rounded-[var(--radius-button)]" />
+        <PendingBar className="h-[30px] w-[196px] rounded-[var(--radius-button)]" />
       </div>
 
       <div className="pt-[22px] pb-2.5">
@@ -235,7 +235,7 @@ export function NewDualPending() {
             key={i}
             className="grid grid-cols-[32px_minmax(0,1fr)_96px_13px] items-center gap-4 py-2.5"
           >
-            <PendingBar className="size-8 rounded-[6px]" />
+            <PendingBar className="size-8 rounded-[var(--radius-button)]" />
             <span className="flex min-w-0 flex-col gap-2">
               <PendingBar className={cn("h-3", width)} />
               <PendingBar className="h-2.5 w-56" />
@@ -329,7 +329,7 @@ export function EditEventPending() {
           <div className={`${CONTENT_CLS} flex h-16 items-center gap-4`}>
             <PendingBar className="h-3 w-12" />
             <div className="flex-1" />
-            <PendingBar className="h-9 w-[112px] rounded-[6px]" />
+            <PendingBar className="h-9 w-[112px] rounded-[var(--radius-button)]" />
           </div>
         </div>
       </div>

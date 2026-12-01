@@ -26,7 +26,7 @@ import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 export const CHROME_TOOLTIP_DELAY_MS = 400;
 
 const SURFACE =
-  "flex flex-col items-start gap-0.5 rounded-[12px] border-0 bg-[var(--ink-900)] px-2.5 py-[7px] " +
+  "flex flex-col items-start gap-0.5 rounded-[var(--radius-dropdown)] border-0 bg-[var(--ink-900)] px-2.5 py-[7px] " +
   "text-[12px] font-medium text-white shadow-[var(--shadow-dropdown)]";
 
 export function ChromeTooltip({
@@ -86,7 +86,18 @@ export function ChromeTooltip({
       delayDuration={CHROME_TOOLTIP_DELAY_MS}
       open={coarse && hidden ? false : undefined}
     >
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      {/* Focus opens it only when the keyboard put it there. A dialog focuses its
+          first control as it opens, often its Close, and a tooltip over a
+          button nobody reached for reads as a stuck label. */}
+      <TooltipTrigger
+        asChild
+        onFocus={(event) => {
+          if (!event.currentTarget.matches(":focus-visible"))
+            event.preventDefault();
+        }}
+      >
+        {children}
+      </TooltipTrigger>
       <TooltipContent
         side={side}
         align={align}
@@ -105,7 +116,7 @@ export function ChromeTooltip({
         >
           {label}
           {shortcut && (
-            <span className="font-mono text-[11px] font-normal text-white/[0.64]">
+            <span className="font-mono text-[11px] font-normal text-[var(--on-dark)]">
               {shortcut}
             </span>
           )}
@@ -115,8 +126,8 @@ export function ChromeTooltip({
             key={i}
             className={
               wrap
-                ? "block max-w-[280px] text-[11px] font-normal whitespace-normal text-white/[0.64]"
-                : "text-[11px] font-normal whitespace-nowrap text-white/[0.64]"
+                ? "block max-w-[280px] text-[11px] font-normal whitespace-normal text-[var(--on-dark)]"
+                : "text-[11px] font-normal whitespace-nowrap text-[var(--on-dark)]"
             }
           >
             {line}

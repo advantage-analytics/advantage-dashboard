@@ -2,6 +2,7 @@ import {
   FILM_ROW_ACTION_TRANSITION,
   FILM_ROW_SLIDE_TRANSITION,
 } from "./film-row-reveal";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The point list's paint, per tone — the class tables `point-list.tsx` draws
@@ -37,18 +38,17 @@ export const LIST_TONE = {
     rootStyle: undefined,
     header:
       "flex items-center gap-2 px-2.5 pt-[11px] pb-2 shadow-[inset_0_-1px_0_var(--border-hairline)]",
-    clear:
-      "inline-flex h-[22px] shrink-0 cursor-pointer items-center text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+    clear: `${TEXT_ACTION_CLASS} inline-flex h-[22px] shrink-0 items-center`,
     count:
-      "mono tabular pr-1 text-[10px] whitespace-nowrap text-[var(--ink-400)]",
+      "mono tabular pr-1 text-[10px] whitespace-nowrap text-[var(--ink-600)]",
     countSlash: "var(--ink-300)",
     collapse:
-      "inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+      "inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
     collapseIcon: "h-3.5 w-3.5 text-[var(--ink-500)]",
     gameHeader: "flex items-center px-[14px] pt-[13px] pb-[5px]",
     gameLabel:
       "mono text-[9px] tracking-[1.4px] text-[var(--ink-400)] uppercase",
-    gameMeta: "mono tabular text-[10px] text-[var(--ink-400)]",
+    gameMeta: "mono tabular text-[10px] text-[var(--ink-600)]",
   },
   dark: {
     // No card: the drawer (R3) draws the 320px surface, its left hairline and
@@ -62,15 +62,17 @@ export const LIST_TONE = {
     header:
       "flex items-center gap-2 px-2.5 pt-[13px] pb-[3px] shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)]",
     clear:
-      "mb-[7px] inline-flex h-[22px] shrink-0 cursor-pointer items-center text-[11px] font-medium text-white/70 transition-colors duration-200 hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-    count: "mono tabular mb-[7px] text-[10px] whitespace-nowrap text-white/45",
+      "mb-[7px] inline-flex h-[22px] shrink-0 cursor-pointer items-center text-[11px] font-medium text-[var(--on-dark)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+    count:
+      "mono tabular mb-[7px] text-[10px] whitespace-nowrap text-[var(--on-dark-muted)]",
     countSlash: "rgba(255,255,255,0.25)",
     collapse:
-      "mb-[7px] inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-200 hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-    collapseIcon: "h-3.5 w-3.5 text-white/70",
+      "mb-[7px] inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+    collapseIcon: "h-3.5 w-3.5 text-[var(--on-dark)]",
     gameHeader: "flex items-center px-[14px] pt-[13px] pb-[5px]",
-    gameLabel: "mono text-[9px] tracking-[1.4px] text-white/45 uppercase",
-    gameMeta: "mono tabular text-[10px] text-white/40",
+    gameLabel:
+      "mono text-[9px] tracking-[1.4px] text-[var(--on-dark-muted)] uppercase",
+    gameMeta: "mono tabular text-[10px] text-[var(--on-dark-muted)]",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
 
@@ -85,7 +87,7 @@ export const ROW_TONE = {
     // fades in, the score slides 26px left and the bookmark fades in where it
     // was — one motion vocabulary for the same row in the tab and in the room.
     // Full-bleed on 14px sides, no radius — the room's row in light inks.
-    root: "group/row relative flex min-h-[52px] items-center gap-3 px-[14px] py-1.5 transition-colors duration-200",
+    root: "group/row relative flex min-h-[52px] items-center gap-3 px-[14px] py-1.5 transition-colors duration-[var(--duration-hover)]",
     seekable:
       "cursor-pointer hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
     playing: "bg-[var(--surface-subtle)]",
@@ -105,25 +107,25 @@ export const ROW_TONE = {
     // Frame R3: full-bleed rows on the drawer's own 14px side padding, so the
     // T7 shots well can run edge to edge under the playing one. No radius —
     // a rounded row inside a 320px drawer would read as a card.
-    root: "group/row relative flex min-h-[52px] items-center gap-3 px-[14px] py-1.5 transition-colors duration-200",
+    root: "group/row relative flex min-h-[52px] items-center gap-3 px-[14px] py-1.5 transition-colors duration-[var(--duration-hover)]",
     seekable:
       "cursor-pointer hover:bg-white/[0.06] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
     playing: "bg-white/[0.08]",
-    mark: "flex h-[30px] w-[30px] items-center justify-center rounded-[var(--radius-button)] bg-white/[0.14] text-[11px] font-medium tracking-[0.3px] text-white/90",
+    mark: "flex h-[30px] w-[30px] items-center justify-center rounded-[var(--radius-button)] bg-white/[0.14] text-[11px] font-medium tracking-[0.3px] text-[var(--on-dark-strong)]",
     title: "truncate text-[12px] font-medium text-white",
     // `.text-micro` would win on colour here (unlayered DS class), so the dark
     // detail spells its own 11px and takes the ink inline.
     detail: "truncate text-[11px]",
-    detailStyle: { color: "rgba(255,255,255,0.45)" } as const,
+    detailStyle: { color: "var(--on-dark-muted)" } as const,
     // Same story for `.text-scoreboard-sm`: the room's score is mono, not the
     // scoreboard face, so the dark branch does not borrow the class at all.
     score: `mono tabular inline-block min-w-[52px] text-right ${FILM_ROW_SLIDE_TRANSITION}`,
-    scoreStyle: { fontSize: "11px", color: "rgba(255,255,255,0.85)" } as const,
+    scoreStyle: { fontSize: "11px", color: "var(--on-dark-strong)" } as const,
     save: `absolute right-[14px] inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-cell)] p-0.5 ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
     // Saving is the room's one filled glyph (R9) — white, not blue: blue on
     // the dark scope is reserved for the progress rule and the serve dot.
     savedInk: "rgba(255,255,255,1)",
-    restingInk: "rgba(255,255,255,0.75)",
+    restingInk: "var(--on-dark)",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
 

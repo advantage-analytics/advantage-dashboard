@@ -1,4 +1,4 @@
-import { Input, Label } from "advantage-analytics-ds";
+import { Input } from "advantage-analytics-ds";
 
 const col = {
   display: "flex",
@@ -11,7 +11,9 @@ const col = {
 export function WithLabel() {
   return (
     <div style={col}>
-      <Label htmlFor="opp">Opponent</Label>
+      <label style={{ fontSize: 11, color: "var(--ink-600)" }} htmlFor="opp">
+        Opponent
+      </label>
       <Input id="opp" defaultValue="Elena Vargas" />
     </div>
   );
@@ -20,7 +22,9 @@ export function WithLabel() {
 export function Placeholder() {
   return (
     <div style={col}>
-      <Label htmlFor="school">School</Label>
+      <label style={{ fontSize: 11, color: "var(--ink-600)" }} htmlFor="school">
+        School
+      </label>
       <Input id="school" placeholder="Meridian State" />
     </div>
   );
@@ -30,7 +34,9 @@ export function Placeholder() {
 export function Invalid() {
   return (
     <div style={col}>
-      <Label htmlFor="email">Email</Label>
+      <label style={{ fontSize: 11, color: "var(--ink-600)" }} htmlFor="email">
+        Email
+      </label>
       <Input
         id="email"
         type="email"
@@ -47,7 +53,9 @@ export function Invalid() {
 export function Disabled() {
   return (
     <div style={col}>
-      <Label htmlFor="pid">Player id</Label>
+      <label style={{ fontSize: 11, color: "var(--ink-600)" }} htmlFor="pid">
+        Player id
+      </label>
       <Input id="pid" defaultValue="pl_8f2c1a" disabled />
     </div>
   );

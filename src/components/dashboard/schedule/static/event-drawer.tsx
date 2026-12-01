@@ -233,7 +233,7 @@ export function EventDrawer({
                 </span>
                 <span
                   className="mono tabular text-[11px]"
-                  style={{ color: "var(--ink-400)" }}
+                  style={{ color: "var(--ink-600)" }}
                 >
                   {index + 1} / {total}
                 </span>
@@ -304,7 +304,9 @@ export function EventDrawer({
 
             {/* Always drawn for a dual: nine slots, ghosts until decided, so
               the board's size reads before any line is played. */}
-            {isDual ? <ScoreRow singles={singles} doubles={doubles} /> : null}
+            {isDual ? (
+              <DrawerScoreRow singles={singles} doubles={doubles} />
+            ) : null}
             {isDual ? (
               <>
                 {/* A dual is saved with all nine lines set, so both groups are
@@ -391,7 +393,7 @@ export function EventDrawer({
  * ink-900 and the other in ink-500; before anything is on the board both are
  * ink-300, because a 0–0 in full ink reads as a result.
  */
-function ScoreRow({
+function DrawerScoreRow({
   singles,
   doubles,
 }: {
@@ -404,12 +406,12 @@ function ScoreRow({
     ? "var(--ink-300)"
     : score.us >= score.them
       ? "var(--ink-900)"
-      : "var(--ink-500)";
+      : "var(--ink-600)";
   const themColor = nothingYet
     ? "var(--ink-300)"
     : score.them > score.us
       ? "var(--ink-900)"
-      : "var(--ink-500)";
+      : "var(--ink-600)";
 
   return (
     <div className="flex shrink-0 items-center justify-between gap-3.5 border-y border-[var(--border-hairline)] py-3.5">
@@ -653,7 +655,7 @@ function AwaitingResult() {
     <>
       <span
         className="text-right text-[11px]"
-        style={{ color: "var(--ink-400)" }}
+        style={{ color: "var(--ink-600)" }}
       >
         No result
       </span>
@@ -673,7 +675,7 @@ function AwaitingResult() {
 /** The roster drawer's empty sentence: what will arrive, in one line. */
 function EmptyNote({ children }: { children: React.ReactNode }) {
   return (
-    <p className="shrink-0 text-[12px] leading-[1.6] text-[var(--ink-500)]">
+    <p className="shrink-0 text-[12px] leading-[1.6] text-[var(--ink-600)]">
       {children}
     </p>
   );
@@ -681,7 +683,7 @@ function EmptyNote({ children }: { children: React.ReactNode }) {
 
 function Slot({ children }: { children: React.ReactNode }) {
   return (
-    <span className="mono text-[11px]" style={{ color: "var(--ink-500)" }}>
+    <span className="mono text-[11px]" style={{ color: "var(--ink-600)" }}>
       {children}
     </span>
   );

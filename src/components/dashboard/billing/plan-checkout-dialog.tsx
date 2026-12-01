@@ -60,6 +60,8 @@ import {
 } from "@/lib/billing/unsettled-checkout";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /** Stripe's fields, fetched only once Continue is pressed. */
 const CheckoutPaymentForm = dynamic(
@@ -264,7 +266,7 @@ export function CheckoutProblemLine({
             href={portalUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+            className={TEXT_LINK_CLASS}
           >
             Open billing
             <OutArrow />
@@ -753,7 +755,7 @@ function PlanCheckoutContent({
         if (busy) event.preventDefault();
       }}
       className={cn(
-        "fixed left-1/2 z-[51] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-[var(--radius-card)] bg-[var(--surface-card)] outline-none data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0",
+        "fixed left-1/2 z-[51] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-[var(--radius-card)] bg-[var(--surface-card)] outline-none data-[state=open]:animate-in data-[state=open]:duration-[var(--duration-enter)] data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0",
         // The panel is a column of its own from 960px. Below that it is the
         // top band and the whole dialog scrolls, Pay staying at the foot. Its
         // height is the form's with every address field open from the start:
@@ -897,7 +899,7 @@ function PlanCheckoutContent({
                         <button
                           type="button"
                           onClick={() => void openCardPortal()}
-                          className="cursor-pointer text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                          className={TEXT_LINK_CLASS}
                         >
                           Update card
                           <OutArrow />
@@ -911,7 +913,7 @@ function PlanCheckoutContent({
                           href="/dashboard/matches/sample"
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                          className={TEXT_LINK_CLASS}
                         >
                           See a sample report
                         </a>
@@ -938,12 +940,12 @@ function PlanCheckoutContent({
                       onOpenChange(false);
                       onShortenTrim();
                     }}
-                    className="cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                    className={TEXT_ACTION_CLASS}
                   >
                     Shorten the trim instead
                   </button>
                 ) : (
-                  <DialogPrimitive.Close className="cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]">
+                  <DialogPrimitive.Close className={TEXT_ACTION_CLASS}>
                     Not now
                   </DialogPrimitive.Close>
                 )}
@@ -992,7 +994,7 @@ function PlanCheckoutContent({
                         type="button"
                         disabled={checking}
                         onClick={() => void checkAgain()}
-                        className="mr-auto cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)] disabled:cursor-default disabled:opacity-60"
+                        className={`${TEXT_ACTION_CLASS} mr-auto disabled:cursor-default`}
                       >
                         {checking ? "Checking…" : "Check again"}
                       </button>
@@ -1038,7 +1040,7 @@ function Band({
   return (
     <div
       className={cn(
-        "brand-mesh-gradient relative overflow-hidden px-7 text-white",
+        "focus-on-mesh brand-mesh-gradient relative overflow-hidden px-7 text-white",
         compact ? "pt-5 pb-4" : "pt-6 pb-6",
       )}
     >
@@ -1052,13 +1054,15 @@ function Band({
           className="h-[18px] w-auto brightness-0 invert"
         />
         <span className="flex-1" />
-        <DialogPrimitive.Close
-          aria-label="Close"
-          hidden={closeHidden}
-          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:shadow-[0_0_0_2px_rgba(255,255,255,0.7)] focus-visible:outline-none touch:hit-area"
-        >
-          <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-        </DialogPrimitive.Close>
+        <ChromeTooltip label="Close">
+          <DialogPrimitive.Close
+            aria-label="Close"
+            hidden={closeHidden}
+            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area"
+          >
+            <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+          </DialogPrimitive.Close>
+        </ChromeTooltip>
       </div>
       <DialogPrimitive.Title
         className={cn(
@@ -1132,7 +1136,7 @@ function Receipt({ receipt }: { receipt: ReceiptView | "pending" }) {
           <span className="min-w-0">
             {line.label}
             {line.detail && (
-              <span className="block text-[12px] leading-[18px] text-[var(--ink-500)]">
+              <span className="block text-[12px] leading-[18px] text-[var(--ink-600)]">
                 {line.detail}
               </span>
             )}

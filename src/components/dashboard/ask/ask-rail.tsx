@@ -306,7 +306,7 @@ function AskRailPanel({
           ASK_RAIL,
           open ? ASK_RAIL_OPEN : ASK_RAIL_CLOSED,
           toggled &&
-            "transition-[width] duration-200 ease-[var(--ease-primary)] motion-reduce:transition-none",
+            "transition-[width] duration-[var(--duration-hover)] ease-[var(--ease-primary)] motion-reduce:transition-none",
         )}
       >
         {open ? (
@@ -441,7 +441,7 @@ function AskRailBar({
                 {RAIL_COPY.landmark}
                 {/* A count in the words, never a badge: zero prints nothing. */}
                 {count > 0 && (
-                  <span className="text-[var(--ink-500)] tabular-nums">
+                  <span className="text-[var(--ink-600)] tabular-nums">
                     {" · "}
                     {count}
                   </span>
@@ -462,7 +462,7 @@ function AskRailBar({
                 type="button"
                 aria-label={RAIL_COPY.close}
                 onClick={() => setSheetOpen(false)}
-                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] touch:hit-area"
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] touch:hit-area"
               >
                 <X className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
               </button>
@@ -562,14 +562,16 @@ function AskRailBody({
             className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)]"
           />
           {query !== "" && (
-            <button
-              type="button"
-              aria-label="Clear filter"
-              onClick={() => setQuery("")}
-              className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)] touch:hit-area"
-            >
-              <X className="size-3" strokeWidth={1.5} aria-hidden="true" />
-            </button>
+            <ChromeTooltip label="Clear filter">
+              <button
+                type="button"
+                aria-label="Clear filter"
+                onClick={() => setQuery("")}
+                className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)] touch:hit-area"
+              >
+                <X className="size-3" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            </ChromeTooltip>
           )}
         </label>
       )}
@@ -686,7 +688,7 @@ function AskLimit({ quota }: { quota: AskQuotaView }) {
         <p
           data-ask-count=""
           aria-hidden="true"
-          className="font-mono text-[10px] text-[var(--ink-500)] tabular-nums"
+          className="font-mono text-[10px] text-[var(--ink-600)] tabular-nums"
         >
           {count(used)} / {count(cap)}
         </p>
@@ -721,7 +723,7 @@ function AskLimit({ quota }: { quota: AskQuotaView }) {
           ))}
         </span>
       )}
-      <p className="text-[11px] text-[var(--ink-500)]">
+      <p className="text-[11px] text-[var(--ink-600)]">
         {team ? "Shared by the team · Resets on the 1st" : "Resets on the 1st"}
       </p>
     </div>
@@ -742,7 +744,7 @@ function AskFairUse() {
       <p data-ask-left="" className="text-[12px] text-[var(--ink-900)]">
         Fair-use limit reached
       </p>
-      <p className="text-[11px] text-[var(--ink-500)]">Resets on the 1st</p>
+      <p className="text-[11px] text-[var(--ink-600)]">Resets on the 1st</p>
     </div>
   );
 }
@@ -761,7 +763,7 @@ function AskUnlimited({ used }: { used: number }) {
       <p data-ask-left="" className="text-[12px] text-[var(--ink-900)]">
         Unlimited questions
       </p>
-      <p className="text-[11px] text-[var(--ink-500)] tabular-nums">
+      <p className="text-[11px] text-[var(--ink-600)] tabular-nums">
         {Math.max(used, 0)} asked this month
       </p>
     </div>
@@ -1059,7 +1061,7 @@ function AskEarlierRow({
                 dateTime={conversation.updatedAt}
                 className={cn(
                   dated
-                    ? "pr-1 font-mono text-[10px] whitespace-nowrap text-[var(--ink-500)] tabular-nums transition-opacity duration-200 group-focus-within:opacity-0 group-hover:opacity-0 touch:opacity-0"
+                    ? "pr-1 font-mono text-[10px] whitespace-nowrap text-[var(--ink-600)] tabular-nums transition-opacity duration-[var(--duration-hover)] group-focus-within:opacity-0 group-hover:opacity-0 touch:opacity-0"
                     : "sr-only",
                   dated && menuOpen && "opacity-0",
                 )}
@@ -1083,7 +1085,7 @@ function AskEarlierRow({
                       aria-expanded={menuOpen}
                       disabled={actionsDisabled}
                       className={cn(
-                        "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] opacity-0 transition-[opacity,color,background-color] duration-200 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] disabled:cursor-default disabled:text-[var(--text-disabled)] disabled:hover:bg-transparent touch:hit-area touch:opacity-100",
+                        "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] opacity-0 transition-[opacity,color,background-color] duration-[var(--duration-hover)] group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] disabled:cursor-default disabled:text-[var(--text-disabled)] disabled:hover:bg-transparent touch:hit-area touch:opacity-100",
                         menuOpen && "opacity-100",
                       )}
                     >

@@ -498,7 +498,7 @@ function SeasonWall({
             className={cn(
               "flex flex-col",
               stale &&
-                "pointer-events-none opacity-40 motion-safe:transition-opacity motion-safe:duration-200",
+                "pointer-events-none opacity-40 motion-safe:transition-opacity motion-safe:duration-[var(--duration-hover)]",
             )}
           >
             {analyzed === 0 ? (
@@ -752,7 +752,7 @@ function EmptyWall({ children }: { children: ReactNode }) {
     >
       <p
         className="max-w-[56ch] text-[12px] leading-[1.6]"
-        style={{ color: "var(--ink-500)" }}
+        style={{ color: "var(--ink-600)" }}
       >
         {children}
       </p>

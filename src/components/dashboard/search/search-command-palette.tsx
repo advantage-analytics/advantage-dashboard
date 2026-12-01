@@ -71,6 +71,7 @@ import {
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { SCHEDULE_ENABLED } from "@/lib/schedule/availability";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /**
  * ⌘K. Finds things, and — since it is already the fastest surface in the
@@ -469,7 +470,7 @@ function GroupLabel({ children }: { children: React.ReactNode }) {
 }
 
 const ROW_CLASS =
-  "flex w-full items-center gap-3 rounded-[8px] px-2 py-[9px] text-left transition-colors duration-150";
+  "flex w-full items-center gap-3 rounded-[var(--radius-element)] px-2 py-[9px] text-left transition-colors duration-[var(--duration-fast)]";
 
 // --- Component ---
 
@@ -1116,7 +1117,7 @@ export function SearchCommandPalette({
           two menus this opens beside now draw the same one. The shadow is the
           token, not a copy of its value. */}
       <DialogContent
-        className="overflow-hidden border border-[var(--border-hairline)] p-0 shadow-[var(--shadow-dropdown)] sm:top-[20%] sm:max-w-[480px] sm:translate-y-0 sm:rounded-[14px]"
+        className="overflow-hidden border border-[var(--border-hairline)] p-0 shadow-[var(--shadow-dropdown)] sm:top-[20%] sm:max-w-[480px] sm:translate-y-0 sm:rounded-[var(--radius-card)]"
         hideCloseButton
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
@@ -1137,7 +1138,7 @@ export function SearchCommandPalette({
 
           {/* What you are looking for. */}
           {mode && (
-            <span className="flex h-5 shrink-0 items-center gap-1 rounded-[6px] bg-[var(--blue-soft)] px-[7px] text-[11px] font-medium text-[var(--blue)]">
+            <span className="flex h-5 shrink-0 items-center gap-1 rounded-[var(--radius-button)] bg-[var(--blue-soft)] px-[7px] text-[11px] font-medium text-[var(--blue)]">
               <span className="font-mono">{mode}</span>
               {MODES[mode].label}
             </span>
@@ -1162,18 +1163,20 @@ export function SearchCommandPalette({
             className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)]"
           />
           {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="shrink-0 cursor-pointer rounded-[6px] p-1 transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
-              aria-label="Clear search"
-            >
-              <X
-                className="size-3.5 text-[var(--ink-400)]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </button>
+            <ChromeTooltip label="Clear search">
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="shrink-0 cursor-pointer rounded-[var(--radius-button)] p-1 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
+                aria-label="Clear search"
+              >
+                <X
+                  className="size-3.5 text-[var(--ink-400)]"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
           ) : (
             <Kbd size="xs" variant="flat">
               esc
@@ -1221,7 +1224,7 @@ export function SearchCommandPalette({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15, ease: EASE_CURVE }}
-                className="px-4 py-5 text-[12px] text-[var(--ink-500)]"
+                className="px-4 py-5 text-[12px] text-[var(--ink-600)]"
               >
                 {modeHint}
               </motion.p>
@@ -1241,13 +1244,13 @@ export function SearchCommandPalette({
                   {hasScope &&
                     !allWorkspaces &&
                     !(mode && MODES[mode].local) && (
-                      <span className="font-normal text-[var(--ink-500)]">
+                      <span className="font-normal text-[var(--ink-600)]">
                         {" "}
                         in {active.name}
                       </span>
                     )}
                 </p>
-                <p className="text-[12px] leading-[1.6] text-[var(--ink-500)]">
+                <p className="text-[12px] leading-[1.6] text-[var(--ink-600)]">
                   {mode === ">"
                     ? "No command by that name"
                     : mode === "/"
@@ -1366,7 +1369,7 @@ function FooterHint({
   children: React.ReactNode;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-400)]">
+    <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-600)]">
       <Kbd size="xs" variant="flat" mono={mono}>
         {keycap}
       </Kbd>
@@ -1382,13 +1385,13 @@ export function ResultRow({ item }: { item: FlatItem }) {
       const Icon = item.data.icon;
       return (
         <>
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
+          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[var(--radius-element)] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
             <Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.label}
           </span>
-          <span className="shrink-0 text-[11px] text-[var(--ink-400)]">
+          <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
             {hintFor(item.data.href)}
           </span>
         </>
@@ -1398,14 +1401,14 @@ export function ResultRow({ item }: { item: FlatItem }) {
       const Icon = item.data.icon;
       return (
         <>
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
+          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[var(--radius-element)] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
             <Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.label}
           </span>
           {item.hint && (
-            <span className="shrink-0 text-[11px] text-[var(--ink-400)]">
+            <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
               {item.hint}
             </span>
           )}
@@ -1424,7 +1427,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate text-[13px] text-[var(--ink-900)]">
                 {item.data.playerName}{" "}
-                <span className="text-[var(--ink-500)]">vs.</span>{" "}
+                <span className="text-[var(--ink-600)]">vs.</span>{" "}
                 {item.data.opponentName}
               </span>
               {/* The one outcome register — see `ResultMark`. Nothing for an
@@ -1434,7 +1437,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
                 <ResultMark won={item.data.outcome} className="shrink-0" />
               )}
             </span>
-            <span className="text-[12px] text-[var(--ink-500)]">
+            <span className="text-[12px] text-[var(--ink-600)]">
               {/* No event, no segment — the line starts at the score. */}
               {item.data.tournamentName && (
                 <>
@@ -1460,7 +1463,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.label}
           </span>
-          <span className="shrink-0 text-[11px] text-[var(--ink-400)]">
+          <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
             Ask
           </span>
         </>
@@ -1476,7 +1479,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.name}
           </span>
-          <span className="shrink-0 text-[12px] text-[var(--ink-500)]">
+          <span className="shrink-0 text-[12px] text-[var(--ink-600)]">
             {item.data.spot ? `Roster · ${item.data.spot}` : "Roster"}
           </span>
         </>
@@ -1494,7 +1497,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.name}
           </span>
-          <span className="shrink-0 text-[12px] text-[var(--ink-500)] tabular-nums">
+          <span className="shrink-0 text-[12px] text-[var(--ink-600)] tabular-nums">
             {pluralize(item.data.matchCount, "match", "matches")}
           </span>
         </>

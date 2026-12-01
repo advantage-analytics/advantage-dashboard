@@ -17,11 +17,24 @@ table below). You add a focus class to nothing, and a hand-rolled `<input>` is
 covered as-is. Two families of field opt out of even this ring entirely — see
 "The wrapper-ring pattern" and "The underline opt-out" below.
 
-The two shipped rings, defined in `effects.css`:
+The ring is **solid** (2026-11-30). The 40% band it replaced measured 1.62:1 on
+white against WCAG 1.4.11's 3:1; solid `--blue` is 3.68:1 on the same 2px.
+
+**A surface changes its ring by changing the token**, with a class on the surface
+(`focus.css`, Scopes), never with a `focus-visible:` utility on a control:
+
+| Class            | Put it on                                                                                 | Ring                                  |
+| ---------------- | ----------------------------------------------------------------------------------------- | ------------------------------------- |
+| `.focus-filled`  | one blue or red filled control (`advButton` primary and danger-solid already carry it)    | 2px gap, then blue                    |
+| `.focus-on-dark` | film, dark menus, the ready toast                                                         | white at 90%                          |
+| `.focus-on-mesh` | the brand gradient; its controls add `focus-visible:bg-white/20 focus-visible:text-white` | 1.5px white (3.0:1 or less, accepted) |
+| `.focus-room`    | a bare word that acts; the `lib/ui/text-action.ts` classes carry it                       | the ring, 8px out each side           |
+
+The two base rings, defined in `effects.css`:
 
 | Token                | Value                                                         |
 | -------------------- | ------------------------------------------------------------- |
-| `--focus-ring`       | `0 0 0 2px var(--blue-ring-40)`                               |
+| `--focus-ring`       | `0 0 0 2px var(--blue)`                                       |
 | `--focus-ring-field` | `0 0 0 1px var(--field-ring), 0 0 0 2px var(--field-ring-30)` |
 
 `--field-ring` aliases straight to `--blue-ring-*` (`colors.css`) as of

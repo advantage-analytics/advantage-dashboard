@@ -47,7 +47,7 @@ const TONE_INKS: Record<RailScoreboardTone, ToneInks> = {
     ink: "var(--ink-900)",
     muted: "var(--ink-600)",
     faint: "var(--ink-400)",
-    label: "var(--ink-500)",
+    label: "var(--ink-600)",
     clock: "var(--blue)",
     caret: "var(--ink-600)",
     rule: "var(--border-hairline)",
@@ -56,11 +56,11 @@ const TONE_INKS: Record<RailScoreboardTone, ToneInks> = {
   // and the dark ramp's blue (#60A5FA), which holds its contrast on black.
   dark: {
     ink: "#FFFFFF",
-    muted: "rgba(255,255,255,0.6)",
-    faint: "rgba(255,255,255,0.4)",
-    label: "rgba(255,255,255,0.55)",
+    muted: "var(--on-dark)",
+    faint: "var(--on-dark-muted)",
+    label: "var(--on-dark-muted)",
     clock: "#60A5FA",
-    caret: "rgba(255,255,255,0.6)",
+    caret: "var(--on-dark)",
     rule: "rgba(255,255,255,0.16)",
   },
 };
@@ -167,7 +167,7 @@ export function RailScoreboard({
 
         <div className="flex flex-col gap-[11px]">
           {players.map((player) => (
-            <ScoreRow
+            <RailScoreRow
               key={player.id}
               player={player}
               status={status}
@@ -188,7 +188,7 @@ export function RailScoreboard({
   );
 }
 
-function ScoreRow({
+function RailScoreRow({
   player,
   status,
   muted,

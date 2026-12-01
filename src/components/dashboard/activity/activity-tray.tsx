@@ -105,15 +105,15 @@ import { cn } from "@/lib/utils";
  */
 
 /** The one row measure. Every row — div, link or button — draws from it. */
-const ROW_CLASS = "flex gap-3 rounded-[9px] px-2.5 py-3";
+const ROW_CLASS = "flex gap-3 rounded-[var(--radius-element)] px-2.5 py-3";
 
 /** The interactive rows' hover and focus, on top of `ROW_CLASS`. */
 const ROW_INTERACTIVE_CLASS =
-  "transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
+  "transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
 
 /** Grey text link beside a blue action. */
 const TEXT_LINK_CLASS =
-  "text-[12px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)] focus-visible:outline-none focus-visible:underline";
+  "text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)] focus-visible:outline-none focus-visible:underline";
 
 /**
  * The 14px leading column. One definition, so the x every row's text starts
@@ -175,7 +175,7 @@ function InFlightRow({ item }: { item: ActivityItem }) {
             side="top"
             align="end"
           >
-            <span className="shrink-0 text-[11px] text-[var(--ink-500)] tabular-nums">
+            <span className="shrink-0 text-[11px] text-[var(--ink-600)] tabular-nums">
               {trayStartedDay(item.at, now)}
             </span>
           </ChromeTooltip>
@@ -235,7 +235,7 @@ function FailedRow({ item }: { item: ActivityItem }) {
         <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
           {item.title}
         </span>
-        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-500)]">
+        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-600)]">
           {trayFailureReason(item.analysis)}
         </span>
       </span>
@@ -248,7 +248,7 @@ function FailedRow({ item }: { item: ActivityItem }) {
 function RowAction({ label }: { label: string }) {
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-150 group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
+      <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
         {label}
       </span>
       <ChevronRight
@@ -307,7 +307,7 @@ function StoppedUploadRow({
             side="top"
             align="end"
           >
-            <span className="shrink-0 text-[11px] text-[var(--ink-500)] tabular-nums">
+            <span className="shrink-0 text-[11px] text-[var(--ink-600)] tabular-nums">
               {trayStartedDay(item.at, now)}
             </span>
           </ChromeTooltip>
@@ -318,7 +318,7 @@ function StoppedUploadRow({
           label={`${reason}: ${item.title}`}
         />
         <span className="flex items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-[11px] text-[var(--ink-500)] tabular-nums">
+          <span className="min-w-0 truncate text-[11px] text-[var(--ink-600)] tabular-nums">
             {reason}
           </span>
           <RowAction label={action.label} />
@@ -406,7 +406,7 @@ function InviteRow({
             </>
           )}
         </span>
-        <span className="mt-[3px] text-[11px] text-[var(--ink-500)]">
+        <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
           Join {inviteSubtitle(invite)}
         </span>
 
@@ -506,7 +506,7 @@ function SupportNoteRow({
           Note from <b className="font-medium">{from}</b>
           {unread && <span className="sr-only">, unread</span>}
         </span>
-        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-500)]">
+        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-600)]">
           {note.preview}
         </span>
 
@@ -570,7 +570,7 @@ function JoinRow({ join, onOpen }: { join: MemberJoin; onOpen: () => void }) {
           <b className="font-medium">{join.name}</b> joined the team
         </span>
         {detail && (
-          <span className="mt-[3px] text-[11px] text-[var(--ink-500)]">
+          <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
             {detail}
           </span>
         )}
@@ -671,7 +671,7 @@ export function SetupSection({
         {steps.map((step) => (
           <li key={step.key}>
             {step.done ? (
-              <div className="flex items-center gap-3 rounded-[9px] px-2.5 py-2">
+              <div className="flex items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-2">
                 <Lead>
                   <Check
                     className="size-[14px] text-[var(--ink-400)]"
@@ -689,7 +689,7 @@ export function SetupSection({
                 href={step.href}
                 onClick={onOpen}
                 className={cn(
-                  "group flex items-center gap-3 rounded-[9px] px-2.5 py-2",
+                  "group flex items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-2",
                   ROW_INTERACTIVE_CLASS,
                 )}
               >
@@ -704,7 +704,7 @@ export function SetupSection({
                   {step.label}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-150 group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
+                  <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
                     {step.action}
                   </span>
                   <ChevronRight
@@ -846,7 +846,7 @@ export function ActivityTray({
             data-tour="activity-tray"
             aria-label={`Activity, ${detail}`}
             className={cn(
-              "group relative flex size-7 cursor-pointer items-center justify-center rounded-[8px] transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:outline-none touch:hit-area",
+              "group relative flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none touch:hit-area",
               isOpen && "bg-[var(--surface-subtle)]",
             )}
           >
@@ -854,7 +854,7 @@ export function ActivityTray({
               className={cn(
                 // The DS `.adv-tray-btn` darkens the glyph only while open;
                 // hover is the surface wash alone.
-                "size-[15px] transition-colors duration-150",
+                "size-[15px] transition-colors duration-[var(--duration-fast)]",
                 isOpen ? "text-[var(--ink-900)]" : "text-[var(--ink-700)]",
               )}
               strokeWidth={1.5}
@@ -943,7 +943,7 @@ export function ActivityTray({
               ))}
             </>
           ) : (
-            <p className="px-2.5 py-4 text-[12px] text-[var(--ink-500)]">
+            <p className="px-2.5 py-4 text-[12px] text-[var(--ink-600)]">
               Nothing running here.
             </p>
           )}
@@ -965,7 +965,7 @@ export function ActivityTray({
         <Link
           href="/dashboard/matches"
           onClick={() => setIsOpen(false)}
-          className="flex items-center justify-between border-t border-[var(--border-hairline)] px-4 py-2.5 text-[11px] text-[var(--ink-600)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
+          className="flex items-center justify-between border-t border-[var(--border-hairline)] px-4 py-2.5 text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
         >
           Everything that finished
           <ChevronRight

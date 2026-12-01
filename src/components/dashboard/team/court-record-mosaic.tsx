@@ -130,7 +130,7 @@ export function CourtRecordMosaic({ record }: { record: CourtRecord }) {
             <span
               key={column.eventId}
               role="columnheader"
-              className="tabular text-center text-[9px] whitespace-nowrap text-[var(--ink-400)]"
+              className="tabular text-center text-[9px] whitespace-nowrap text-[var(--ink-600)]"
               aria-label={`${column.opponent}, ${column.date}`}
             >
               {column.date}
@@ -154,7 +154,7 @@ export function CourtRecordMosaic({ record }: { record: CourtRecord }) {
             >
               <span
                 role="rowheader"
-                className="text-[11px] text-[var(--ink-500)]"
+                className="text-[11px] text-[var(--ink-600)]"
               >
                 {row.slot}
               </span>
@@ -204,9 +204,9 @@ export function CourtRecordMosaic({ record }: { record: CourtRecord }) {
         >
           <span className="text-[12px] font-medium text-white">
             {active.ours}
-            <span className="text-white/[0.64]"> vs {active.theirs}</span>
+            <span className="text-[var(--on-dark)]"> vs {active.theirs}</span>
           </span>
-          <span className="tabular text-[11px] text-white/[0.64]">
+          <span className="tabular text-[11px] text-[var(--on-dark)]">
             {activeColumn.opponent} · {activeColumn.date}
           </span>
           <span className="flex items-baseline gap-2 pt-0.5">
@@ -272,7 +272,7 @@ function Cell({
       <Link
         href={href}
         aria-label={label}
-        className={`${square} transition-[box-shadow] duration-[var(--duration-fast)] hover:shadow-[0_0_0_2px_var(--blue-ring-30)] focus-visible:shadow-[0_0_0_2px_var(--blue-ring-40)] focus-visible:outline-none`}
+        className={`${square} transition-[box-shadow] duration-[var(--duration-fast)] hover:shadow-[0_0_0_2px_var(--blue-ring-30)]`}
         style={fill}
         onMouseEnter={(e) => onShow(e.currentTarget)}
         onMouseLeave={onHide}

@@ -64,6 +64,7 @@ import {
   EMPTY_VIZ_FILTERS,
   type PlayerFilter,
 } from "./viz-model";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** An open view's ask (`SavedViewAction`), numbered so each runs once. */
 export type SavedViewRequest = SavedViewAction & { n: number };
@@ -889,7 +890,7 @@ export function SavedViewsBand({
             type="button"
             ref={doneButtonRef}
             onClick={toggleManageMode}
-            className="shrink-0 cursor-pointer text-[11px] font-medium whitespace-nowrap text-[var(--blue)] hover:text-[var(--blue-hover)]"
+            className={`${TEXT_ACTION_CLASS} shrink-0 whitespace-nowrap`}
           >
             Done
           </button>
@@ -951,7 +952,7 @@ export function SavedViewsBand({
               backgroundColor: "var(--surface-card)",
             }}
           >
-            <p className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+            <p className="text-[12px]" style={{ color: "var(--ink-600)" }}>
               {player === "you"
                 ? "No saved views of your shots yet."
                 : "No saved views of the opponent's shots yet."}
@@ -968,7 +969,7 @@ export function SharedGlyph() {
     <Users
       className="size-3 shrink-0"
       strokeWidth={1.5}
-      style={{ color: "var(--ink-500)" }}
+      style={{ color: "var(--ink-600)" }}
       aria-label="Shared with team"
       role="img"
     />
@@ -1002,7 +1003,7 @@ function NewViewTile({
   return (
     <Link
       href={href}
-      className="relative flex h-full flex-col overflow-hidden rounded-[var(--radius-card)] border border-dashed border-[var(--border-medium)] bg-[var(--surface-card)] transition-colors duration-200 ease-[var(--ease-primary)] hover:border-[var(--blue)] motion-reduce:transition-none"
+      className="relative flex h-full flex-col overflow-hidden rounded-[var(--radius-card)] border border-dashed border-[var(--border-medium)] bg-[var(--surface-card)] transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:border-[var(--blue)] motion-reduce:transition-none"
     >
       {/* A wall card's own box — its court, then its label block — so the
           dashed card is a card's size when it stands alone in a row. */}

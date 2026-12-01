@@ -170,7 +170,7 @@ export function YourNumbers({
                           ? "var(--viz-good)"
                           : rounded < 0
                             ? "var(--viz-bad)"
-                            : "var(--ink-500)",
+                            : "var(--ink-600)",
                     }}
                   >
                     {rounded > 0 ? "↑" : rounded < 0 ? "↓" : "→"}

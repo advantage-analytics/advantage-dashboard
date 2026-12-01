@@ -371,7 +371,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
            The bottom edge is the hairline the frames draw, and it stays that
            hairline on scroll — firming it up to a darker rule once the column
            moved read as the bar changing colour under the reader. */
-        className="sticky top-0 z-30 flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-white px-6 max-md:gap-2 max-md:px-4"
+        className="sticky top-0 z-30 flex h-[var(--header-h)] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-white px-6 max-md:gap-2 max-md:px-4"
       >
         {/* Left: the workspace title, or breadcrumbs — one or the other, never
             both. The collapse toggle moved into the sidebar's bottom group,
@@ -426,19 +426,19 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
               label="breadcrumb"
               innerClassName="flex items-center gap-1.5"
             >
-              <PendingBar className="h-3 w-14 rounded" />
+              <PendingBar className="h-3 w-14 rounded-[var(--radius-cell)]" />
               <ChevronRight
                 className="h-3 w-3 shrink-0 text-[#CCCCCC]"
                 strokeWidth={1.5}
                 aria-hidden="true"
               />
-              <PendingBar className="h-3 w-24 rounded" />
+              <PendingBar className="h-3 w-24 rounded-[var(--radius-cell)]" />
               <ChevronRight
                 className="h-3 w-3 shrink-0 text-[#CCCCCC]"
                 strokeWidth={1.5}
                 aria-hidden="true"
               />
-              <PendingBar className="h-3 w-32 rounded" />
+              <PendingBar className="h-3 w-32 rounded-[var(--radius-cell)]" />
             </PendingRegion>
           )}
 
@@ -463,7 +463,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                         onClick={(event) =>
                           guardLeave(event, crumb.href!, crumb.label)
                         }
-                        className="shrink-0 text-[#888888] transition-colors duration-200 hover:text-[#525252]"
+                        className="shrink-0 text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[#525252]"
                       >
                         {crumb.label}
                       </Link>
@@ -473,7 +473,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                           "truncate",
                           i === breadcrumbs.length - 1
                             ? "text-[#0D0D0D]"
-                            : "text-[#888888]",
+                            : "text-[var(--ink-600)]",
                         )}
                       >
                         {crumb.label}
@@ -495,7 +495,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
             {/* Whatever the current page wants said up here — the upload wizard's
                 "Draft saved", and nothing else so far. */}
             {headerStatus && (
-              <span className="mr-1.5 text-[11px] text-[var(--ink-400)]">
+              <span className="mr-1.5 text-[11px] text-[var(--ink-600)]">
                 {headerStatus}
               </span>
             )}
@@ -516,7 +516,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
             >
               <button
                 onClick={() => setIsSearchOpen(true)}
-                className="group flex h-7 cursor-pointer items-center gap-[7px] rounded-[8px] px-2 text-[var(--ink-500)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)] focus-visible:outline-none active:scale-[0.97] touch:hit-area"
+                className="group flex h-7 cursor-pointer items-center gap-[7px] rounded-[var(--radius-element)] px-2 text-[var(--ink-500)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)] focus-visible:outline-none active:scale-[0.97] touch:hit-area"
               >
                 <Search
                   className="h-[14px] w-[14px]"
@@ -525,7 +525,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                 />
                 {/* Read, not drawn, under 768px: the magnifier carries it
                     there, and the bar has no room for the word. */}
-                <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-150 group-hover:text-[var(--ink-700)] max-md:sr-only">
+                <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] group-hover:text-[var(--ink-700)] max-md:sr-only">
                   Search
                 </span>
               </button>
@@ -551,7 +551,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
               <PopoverTrigger asChild>
                 <button
                   className={cn(
-                    "flex cursor-pointer items-center gap-[5px] rounded-full py-[3px] pr-1.5 pl-[3px] transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:outline-none active:scale-[0.97] touch:hit-area",
+                    "flex cursor-pointer items-center gap-[5px] rounded-full py-[3px] pr-1.5 pl-[3px] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none active:scale-[0.97] touch:hit-area",
                     isProfileOpen && "bg-[var(--surface-subtle)]",
                   )}
                   aria-label="Account menu"
@@ -563,7 +563,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                   />
                   <ChevronDown
                     className={cn(
-                      "size-3 transition-transform duration-200",
+                      "size-3 transition-transform duration-[var(--duration-hover)]",
                       isProfileOpen
                         ? "rotate-180 text-[var(--ink-600)]"
                         : "text-[var(--ink-400)]",
@@ -610,7 +610,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                         {capitalize(viewer.plan)}
                       </StatePill>
                     </div>
-                    <span className="truncate text-[11px] text-[var(--ink-500)]">
+                    <span className="truncate text-[11px] text-[var(--ink-600)]">
                       {viewer.email}
                     </span>
                   </div>

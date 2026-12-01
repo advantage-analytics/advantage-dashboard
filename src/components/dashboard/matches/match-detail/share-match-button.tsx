@@ -729,7 +729,7 @@ export function SharePopoverPanel({
       <FloatMenuDivider className="mx-2.5 bg-[var(--border-medium)]" />
       <p
         aria-live="polite"
-        className="text-micro flex items-center gap-2 px-2.5 pt-1.5 pb-2 leading-[15px] text-[var(--ink-500)]"
+        className="text-micro flex items-center gap-2 px-2.5 pt-1.5 pb-2 leading-[15px] text-[var(--ink-600)]"
       >
         {note}
       </p>
@@ -806,7 +806,7 @@ function TeamFaces({
       {rest > 0 && (
         <span
           aria-hidden="true"
-          className="text-micro text-[var(--ink-500)] tabular-nums"
+          className="text-micro text-[var(--ink-600)] tabular-nums"
         >
           +{rest}
         </span>

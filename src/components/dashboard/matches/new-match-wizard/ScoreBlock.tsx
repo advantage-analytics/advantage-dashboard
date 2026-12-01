@@ -47,7 +47,7 @@ export function isTiebreakSet(
 // The score
 
 export const CELL_CLS =
-  "tabular inline-flex size-10 items-center justify-center rounded-[var(--radius-cell)] border border-[var(--border-medium)] bg-white text-center text-[16px] text-[var(--ink-900)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[1.5px] focus:border-[var(--blue)] focus:shadow-[0_0_0_2px_var(--blue-tint-12)]";
+  "tabular inline-flex size-10 items-center justify-center rounded-[var(--radius-cell)] border border-[var(--border-medium)] bg-white text-center text-[16px] text-[var(--ink-900)] outline-none transition-[border-color,box-shadow] duration-[var(--duration-fast)] focus:border-[1.5px] focus:border-[var(--blue)] focus:shadow-[0_0_0_2px_var(--blue-tint-12)]";
 
 export const ScoreInput = ({
   value,
@@ -570,11 +570,11 @@ export function ScoreBlock({
       <div className="flex justify-end gap-3 pr-0.5">
         {Array.from({ length: displayed }, (_, i) => (
           <span key={i} className="flex gap-3">
-            <span className="w-10 text-center text-[11px] text-[var(--ink-500)]">
+            <span className="w-10 text-center text-[11px] text-[var(--ink-600)]">
               {i + 1}
             </span>
             {tie(i) && (
-              <span className="w-10 text-center text-[11px] text-[var(--ink-500)]">
+              <span className="w-10 text-center text-[11px] text-[var(--ink-600)]">
                 TB
               </span>
             )}

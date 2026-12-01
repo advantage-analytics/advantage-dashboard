@@ -133,7 +133,7 @@ export function PeekDrawerFrame({
             </ChromeTooltip>
             <span className="ml-1 inline-flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
               <span className="text-[12px] text-[var(--ink-600)]">{kind}</span>
-              <span className="mono tabular text-[11px] text-[var(--ink-400)]">
+              <span className="mono tabular text-[11px] text-[var(--ink-600)]">
                 {index + 1} / {total}
               </span>
             </span>

@@ -17,10 +17,10 @@ import {
 } from "@/lib/data/match-verification";
 import { cn } from "@/lib/utils";
 import { TellUsDialog } from "./tell-us-dialog";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** The text link the popover ends on. */
-const TEXT_ACTION =
-  "cursor-pointer self-start rounded-[var(--radius-cell)] text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50";
+const TEXT_ACTION = `${TEXT_ACTION_CLASS} self-start disabled:pointer-events-none`;
 
 /**
  * The last fact of the report's details line on a match Verified by
@@ -90,7 +90,7 @@ export function VerifiedFact({
             <button
               type="button"
               className={cn(
-                "-mx-1.5 -my-1 inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-1.5 text-[11px] leading-[1.4] whitespace-nowrap text-[var(--ink-700)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+                "-mx-1.5 -my-1 inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] px-1.5 text-[11px] leading-[1.4] whitespace-nowrap text-[var(--ink-700)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
                 (open || telling) && "bg-[var(--surface-subtle)]",
               )}
             >
@@ -101,7 +101,7 @@ export function VerifiedFact({
         </PopoverTrigger>
         <PopoverContent
           aria-label={VERIFIED_BY_ADVANTAGE}
-          className="flex w-[230px] flex-col gap-1.5 rounded-[12px] border-[var(--border-medium)] bg-[var(--surface-card)] px-4 pt-3.5 pb-3 shadow-[var(--shadow-dropdown)]"
+          className="flex w-[230px] flex-col gap-1.5 rounded-[var(--radius-dropdown)] border-[var(--border-medium)] bg-[var(--surface-card)] px-4 pt-3.5 pb-3 shadow-[var(--shadow-dropdown)]"
         >
           <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--ink-900)]">
             <VerifiedMark />

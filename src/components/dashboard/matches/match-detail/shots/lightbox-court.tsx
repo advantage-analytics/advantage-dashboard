@@ -1045,7 +1045,7 @@ export function LightboxCourt({
             {zoneReadout.lines.map((line, index) => (
               <span
                 key={index}
-                className="text-[11px] leading-[1.45] text-white/[0.64]"
+                className="text-[11px] leading-[1.45] text-[var(--on-dark)]"
               >
                 {line}
               </span>
@@ -1363,7 +1363,7 @@ function MarkPill({
         {readout.title}
       </span>
       {readout.score !== null && (
-        <span className="shrink-0 text-[11px] leading-[1.35] text-white/[0.64] tabular-nums">
+        <span className="shrink-0 text-[11px] leading-[1.35] text-[var(--on-dark)] tabular-nums">
           {readout.score}
         </span>
       )}
@@ -1446,7 +1446,7 @@ function MarkCard({
           {readout.title}
         </span>
         {readout.score !== null && (
-          <span className="ml-auto shrink-0 text-[11px] leading-[1.35] text-white/[0.64] tabular-nums">
+          <span className="ml-auto shrink-0 text-[11px] leading-[1.35] text-[var(--on-dark)] tabular-nums">
             {readout.score}
           </span>
         )}
@@ -1454,7 +1454,7 @@ function MarkCard({
       {readout.where !== null && (
         <span
           data-viz-readout-where=""
-          className="text-[11px] leading-[1.45] text-white/[0.64]"
+          className="text-[11px] leading-[1.45] text-[var(--on-dark)]"
         >
           {readout.where}
         </span>
@@ -1462,7 +1462,7 @@ function MarkCard({
       {readout.match !== null && (
         <span
           data-viz-readout-match=""
-          className="text-[11px] leading-[1.45] text-white/[0.64]"
+          className="text-[11px] leading-[1.45] text-[var(--on-dark)]"
         >
           {readout.match}
         </span>
@@ -1476,7 +1476,7 @@ function MarkCard({
               className="flex items-center gap-2 text-[11px] leading-[1.45]"
             >
               <EndGlyph fill={fill} />
-              <span className="w-[60px] shrink-0 text-white/[0.64]">
+              <span className="w-[60px] shrink-0 text-[var(--on-dark)]">
                 {row.label}
               </span>
               <span
@@ -1494,14 +1494,14 @@ function MarkCard({
       )}
       <span
         data-viz-readout-action=""
-        className="mt-2 border-t border-[rgba(255,255,255,0.12)] pt-2"
+        className="focus-on-dark mt-2 border-t border-[rgba(255,255,255,0.12)] pt-2"
       >
         {readout.watch ? (
           <button
             type="button"
             data-viz-readout-watch=""
             onClick={onWatch}
-            className="-mx-1 flex items-center gap-1.5 rounded-[6px] px-1 text-[12px] leading-[1.35] font-medium text-white outline-none hover:text-white/80 focus-visible:ring-2 focus-visible:ring-white/70"
+            className="-mx-1 flex items-center gap-1.5 rounded-[var(--radius-button)] px-1 text-[12px] leading-[1.35] font-medium text-white hover:text-[var(--on-dark-strong)]"
           >
             <PlayGlyph size={9} fill="#fff" />
             {WATCH_POINT_LABEL}
@@ -1509,7 +1509,7 @@ function MarkCard({
         ) : (
           <span
             data-viz-readout-no-video=""
-            className="text-[11px] leading-[1.45] text-white/[0.64]"
+            className="text-[11px] leading-[1.45] text-[var(--on-dark)]"
           >
             {NO_VIDEO_LABEL}
           </span>

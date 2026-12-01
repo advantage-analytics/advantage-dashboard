@@ -4,7 +4,11 @@ import { START_ART } from "./start-cards";
 
 /** The box, and the pixels the image inside it is laid out at. */
 const SIZES = {
-  row: { box: "h-[44px] w-[78px] rounded-[6px]", width: 78, height: 44 },
+  row: {
+    box: "h-[44px] w-[78px] rounded-[var(--radius-button)]",
+    width: 78,
+    height: 44,
+  },
 } as const;
 
 /**

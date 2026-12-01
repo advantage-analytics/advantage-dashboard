@@ -81,123 +81,15 @@
   --shadow-tooltip: 0px 4px 12px 0px rgba(0, 0, 0, 0.12);
 }
 
-/* Tokens consumed via Tailwind arbitrary values like `border-[var(--color-border-card)]`.
-   They live in a non-inline @theme so Tailwind v4 tracks them and emits their :root
-   definitions — Turbopack dev mode strips unreferenced/loose :root --color-* vars. */
-@theme {
-  --color-border-card: #f3f3f3;
-  --color-surface-card: #ffffff;
-  --color-surface-muted: #fafafa;
-  --color-text-body: #525252;
-  --color-success: #5db955;
-  --color-error-strong: #e51837;
-  --color-radar-grid: #efefef;
-  --color-accent-blue-ring: rgba(59, 130, 246, 0.4);
-  --color-player-1: #3b82f6;
-  --color-player-1-bar-tint: #bfd5fb;
-  --color-player-2: #64748b;
-  --color-player-2-bar-tint: #cbd5e1;
-
-  /* Ink scale — neutral text/border ramp used across settings + dashboard */
-  --color-ink-900: #0d0d0d;
-  --color-ink-700: #525252;
-  --color-ink-500: #888888;
-  --color-ink-400: #aaaaaa;
-  --color-ink-300: #cccccc;
-  --color-ink-200: #e5e5ea;
-  --color-ink-100: #f3f3f3;
-  --color-ink-border: #eaecf0;
-
-  /* Accent blue + tints */
-  --color-blue: #3b82f6;
-  --color-blue-hover: #2563eb;
-  --color-blue-tint-04: rgba(59, 130, 246, 0.04);
-  --color-blue-tint-08: rgba(59, 130, 246, 0.08);
-  --color-blue-tint-12: rgba(59, 130, 246, 0.12);
-  --color-blue-ring-30: rgba(59, 130, 246, 0.3);
-  --color-blue-ring-40: rgba(59, 130, 246, 0.4);
-
-  /* Success tints */
-  --color-success-hover: #4ea84a;
-  --color-success-tint-04: rgba(93, 185, 85, 0.04);
-  --color-success-tint-12: rgba(115, 230, 104, 0.12);
-  --color-success-tint-20: rgba(93, 185, 85, 0.2);
-
-  /* Danger tints */
-  --color-danger-hover: #c41530;
-  --color-danger-tint-15: rgba(229, 24, 55, 0.15);
-  --color-danger-tint-70: rgba(229, 24, 55, 0.7);
-
-  /* Selected card elevation — same shadow as default; selection signaled via border-2 */
-  --shadow-selected: 0px 2px 8px 0px rgba(0, 0, 0, 0.06);
-
-  /* Raised surface — chips, kbd keycaps, active pills. One step above surface-card. */
-  --color-surface-raised: #ffffff;
-
-  /* Subtle bottom-edge shadow for keycap-style elements. */
-  --color-shadow-keycap: rgba(15, 23, 42, 0.04);
-}
-
-/* Dark-mode ink + surface overrides — tokens consumed by settings + dashboard.
-   Uses the same token names; only the values flip when `.dark` is on the root. */
+/* Colour lives in one file: src/styles/design-system/colors.css, light and dark.
+   A second `--color-*` copy of it stood here until 2026-11-30, two of whose
+   values had drifted from the originals. Only the dark card shadow remains,
+   because `--shadow-card` is declared in this file. */
 .dark {
-  /* Inverted ink scale, lower rungs lightened for WCAG AA on #0E0E10 surface.
-     Contrast ratios: 900=18.6, 700=9.2, 500=5.4, 400=5.0 (AA), 300=3.6 (AA Large /
-     decorative only — never use for body copy). */
-  --color-ink-900: #f5f5f5;
-  --color-ink-700: #b5b5b5;
-  --color-ink-500: #8a8a8a;
-  --color-ink-400: #828282;
-  --color-ink-300: #6a6a6a;
-  --color-ink-200: #2e2e2e;
-  --color-ink-100: #1f1f1f;
-  --color-ink-border: #2a2a2a;
-
-  /* Lighter error red so danger copy clears AA on dark surfaces */
-  --color-error-strong: #ff6478;
-  --color-danger-hover: #ff8294;
-  --color-danger-tint-15: rgba(255, 100, 120, 0.18);
-  --color-danger-tint-70: rgba(255, 100, 120, 0.7);
-
-  /* Success holds — #5DB955 already clears 8:1 on dark */
-
-  --color-surface-card: #0e0e10;
-  --color-surface-muted: #161618;
-  --color-surface-raised: #1f1f1f;
-  --color-border-card: #1f1f1f;
-  --color-text-body: #b5b5b5;
-  --color-shadow-keycap: rgba(0, 0, 0, 0.45);
-
-  /* Blues lighten slightly so they read on dark surfaces */
-  --color-blue: #60a5fa;
-  --color-blue-hover: #93c5fd;
-  --color-blue-tint-04: rgba(96, 165, 250, 0.06);
-  --color-blue-tint-08: rgba(96, 165, 250, 0.1);
-  --color-blue-tint-12: rgba(96, 165, 250, 0.16);
-  --color-blue-ring-30: rgba(96, 165, 250, 0.3);
-  --color-blue-ring-40: rgba(96, 165, 250, 0.4);
-
   --shadow-card: 0px 2px 8px 0px rgba(0, 0, 0, 0.45);
-  --shadow-selected: 0px 2px 8px 0px rgba(0, 0, 0, 0.45);
 }
 
 :root {
-  /* Auth design tokens */
-  --color-bg-dark: #fafafa;
-  --color-bg-panel: #ffffff;
-  --color-accent-blue: #3b82f6;
-  --color-accent-blue-hover: #2563eb;
-  --color-text-primary: #0d0d0d;
-  --color-text-secondary: #71717a;
-  --color-text-muted: #888888;
-  --color-text-dim: #aaaaaa;
-  --color-text-faint: #bbbbbb;
-  --color-border-subtle: rgba(0, 0, 0, 0.1);
-  --color-border-faint: rgba(0, 0, 0, 0.05);
-  --color-error: #ff453a;
-  --color-error-bg: rgba(255, 69, 58, 0.08);
-  --color-accent-blue-glow: rgba(59, 130, 246, 0.15);
-
   --radius: 0.625rem;
 }
 
@@ -217,6 +109,13 @@
     background-color: var(--surface-page);
     color: var(--ink-900);
     font-family: var(--font-inter) !important;
+  }
+  /* The no-bounce rule sits on the root only. `body` used to carry it too, with
+     an overflow of its own: that made `body` a scroll container with nothing to
+     scroll, and current Chrome does not chain a wheel past
+     `overscroll-behavior: none` — so every page that scrolls the document
+     (onboarding, claim, terms, /design) ignored the wheel. */
+  html {
     overscroll-behavior: none;
     overflow-x: hidden;
   }
@@ -224,7 +123,6 @@
     /* dvh, not vh: Safari's 100vh is the height with its toolbar hidden, so
        a 100vh page runs under the toolbar on an iPad. */
     min-height: 100dvh;
-    overflow-y: auto;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -250,22 +148,22 @@
    dev pipeline. Wrapping them in @layer components keeps them in the output. */
 @layer components {
   .surface-card {
-    background-color: var(--color-surface-card);
-    border: 1px solid var(--color-border-card);
+    background-color: var(--surface-card);
+    border: 1px solid var(--border-card);
     border-radius: 14px;
     box-shadow: var(--shadow-card);
   }
 
   .surface-card-elevated {
-    background-color: var(--color-surface-card);
-    border: 1px solid var(--color-border-card);
+    background-color: var(--surface-card);
+    border: 1px solid var(--border-card);
     border-radius: 14px;
     box-shadow: var(--shadow-card-elevated);
   }
 
   .surface-card-ghost {
-    background-color: var(--color-surface-muted);
-    border: 1px solid var(--color-border-card);
+    background-color: var(--surface-muted);
+    border: 1px solid var(--border-card);
     border-radius: 14px;
   }
 }
@@ -583,12 +481,12 @@
 }
 
 .settings-skeleton-bar {
-  background-color: var(--color-ink-100);
+  background-color: var(--ink-100);
   background-image: linear-gradient(
     90deg,
     transparent 0%,
     transparent 35%,
-    var(--color-ink-200) 50%,
+    var(--ink-200) 50%,
     transparent 65%,
     transparent 100%
   );
@@ -603,7 +501,7 @@
   .settings-skeleton-bar {
     animation: none;
     background-image: none;
-    background-color: var(--color-ink-100);
+    background-color: var(--ink-100);
   }
 }
 

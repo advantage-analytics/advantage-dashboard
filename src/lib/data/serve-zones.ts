@@ -3,11 +3,9 @@
  * service-box coordinates the dots plot in, which zone a dot fell in, and the
  * per-zone tallies under a serve map.
  *
- * No React and no `"use client"`, on purpose. `serve-placement-widget.tsx`
- * is a client module, and a server loader (`player-profile-server.ts`)
- * cannot call a client module's functions at all — Next refuses at runtime.
- * The widget re-exports everything here, so its callers are unchanged; this
- * file is simply where the arithmetic lives now.
+ * No React and no `"use client"`, on purpose: a server loader
+ * (`player-profile-server.ts`) cannot call a client module's functions at all —
+ * Next refuses at runtime.
  *
  * ── Whose serves ────────────────────────────────────────────────────────────
  * Nothing here decides whose point a row is. `serverIsPlayer1` arrives on

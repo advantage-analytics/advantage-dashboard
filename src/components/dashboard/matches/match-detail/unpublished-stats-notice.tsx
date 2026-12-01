@@ -41,11 +41,11 @@ export function UnpublishedStatsNotice({
           strokeWidth={1.5}
         />
         <div className="flex min-w-0 flex-col gap-1.5">
-          <p className="text-[13px] leading-[19.5px] font-medium text-[var(--color-text-primary)]">
+          <p className="text-[13px] leading-[19.5px] font-medium text-[var(--ink-900)]">
             Point-by-point analysis is ready. Match statistics aren&apos;t
             published for this match.
           </p>
-          <p className="text-[12px] leading-[19.8px] font-normal text-[var(--color-text-body)]">
+          <p className="text-[12px] leading-[19.8px] font-normal text-[var(--text-body)]">
             {!foldUnreconciled && (
               <>
                 Every point below has been checked against the final score you

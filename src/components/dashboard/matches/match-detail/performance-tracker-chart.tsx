@@ -306,7 +306,7 @@ export function PerformanceTrackerChart() {
         {/* The KPI tiles' grey placeholder curve, at the plot's size: a
             line lands here once there are points to draw it from. */}
         <PlaceholderMomentum height={PLOT_H} />
-        <p className="text-micro" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro" style={{ color: "var(--ink-600)" }}>
           Momentum is drawn once at least two points are tagged.
         </p>
       </section>
@@ -638,9 +638,8 @@ export function PerformanceTrackerChart() {
           const breakWatchId = watchableId(points[i]);
           const hitProps = {
             className: cn(
-              "absolute inset-y-0 z-[4] -translate-x-1/2 rounded-[6px] border-0 bg-transparent p-0",
-              breakWatchId &&
-                "cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--blue)]",
+              "absolute inset-y-0 z-[4] -translate-x-1/2 rounded-[var(--radius-button)] border-0 bg-transparent p-0",
+              breakWatchId && "cursor-pointer",
             ),
             style: {
               left: `${(geometry.coords[i][0] / CHART_W) * 100}%`,
@@ -704,14 +703,14 @@ export function PerformanceTrackerChart() {
             <span className="text-[12px] font-medium text-white">
               {eventLine}
             </span>
-            <span className="tabular text-[11px] text-white/[0.64]">
+            <span className="tabular text-[11px] text-[var(--on-dark)]">
               {marginLine}
             </span>
-            <span className="mono tabular pt-px text-[10px] text-white/[0.64]">
+            <span className="mono tabular pt-px text-[10px] text-[var(--on-dark)]">
               {monoLine}
             </span>
             {readoutWatchable && (
-              <span className="text-[10px] text-white/[0.64]">
+              <span className="text-[10px] text-[var(--on-dark)]">
                 {coarse
                   ? "Tap again to watch in Video"
                   : "Click to watch in Video"}
@@ -730,7 +729,7 @@ export function PerformanceTrackerChart() {
           >
             <span
               className="tabular text-[10px] whitespace-nowrap"
-              style={{ color: "var(--ink-400)" }}
+              style={{ color: "var(--ink-600)" }}
             >
               Set {s.setNumber}
             </span>

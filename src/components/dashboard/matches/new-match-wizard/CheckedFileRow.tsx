@@ -69,7 +69,7 @@ export function VideoFileLead({
         <VideoStill file={file} durationSeconds={durationSeconds} />
       ) : (
         <Film
-          className="size-4 text-white/70"
+          className="size-4 text-[var(--on-dark)]"
           strokeWidth={1.5}
           aria-hidden="true"
         />

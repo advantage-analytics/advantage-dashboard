@@ -43,6 +43,7 @@ import { MATCHES_PAGE_SIZE, matchesListShape } from "./match-list-layout";
 import { rememberMatchesShape } from "./matches-shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { foldDrafts, matchIdsWithJob } from "@/lib/wizard/draft-target";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 function providerName(id: string): string {
   return providers.find((p) => p.id === id)?.name ?? id;
@@ -987,7 +988,7 @@ export function MatchesPageContent({
             <button
               type="button"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+              className={TEXT_ACTION_CLASS}
             >
               Newer matches
             </button>
@@ -1003,7 +1004,7 @@ export function MatchesPageContent({
             <button
               type="button"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+              className={TEXT_ACTION_CLASS}
             >
               Older matches
             </button>

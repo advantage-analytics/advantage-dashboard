@@ -29,6 +29,7 @@ import {
   RESTING_OPPONENT_CUT,
   type OpponentCut,
 } from "./opponents-views";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The populated personal Opponents page: title row, toolbar, the table card
@@ -192,7 +193,7 @@ export function OpponentsPageContent({
           <div className="flex-1" />
           <Link
             href="/dashboard/statistics"
-            className="rounded-sm text-[11px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
           >
             Open Statistics
           </Link>

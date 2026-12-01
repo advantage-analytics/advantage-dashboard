@@ -396,7 +396,7 @@ function LinePicker({
                   </span>
                   <span
                     className="text-micro text-right"
-                    style={{ color: "var(--ink-500)" }}
+                    style={{ color: "var(--ink-600)" }}
                   >
                     {supportsVideo(entry) ? "" : "import only"}
                   </span>

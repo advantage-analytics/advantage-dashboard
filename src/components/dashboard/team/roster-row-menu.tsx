@@ -135,7 +135,7 @@ export function RosterRowMenu({
                   <span className="block text-[12px] font-medium text-[var(--ink-900)]">
                     Can send video
                   </span>
-                  <span className="block text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                  <span className="block text-[11px] leading-[1.5] text-[var(--ink-600)]">
                     Spends the program&apos;s analysis time
                   </span>
                 </span>
@@ -164,7 +164,7 @@ export function RosterRowMenu({
             </div>
           ) : (
             playerOnly && (
-              <p className="px-2 py-2 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+              <p className="px-2 py-2 text-[11px] leading-[1.5] text-[var(--ink-600)]">
                 No login yet, so there is no analysis time to grant.
               </p>
             )
@@ -193,7 +193,7 @@ export function RosterRowMenu({
                 <span className="block text-[12px] text-[var(--ink-700)]">
                   Invite to claim
                 </span>
-                <span className="block text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                <span className="block text-[11px] leading-[1.5] text-[var(--ink-600)]">
                   Every match stays, and no new seat is used.
                 </span>
               </span>
@@ -241,7 +241,7 @@ export function RosterRowMenu({
                   Remove from roster
                 </span>
                 {member.profileId && (
-                  <span className="block text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                  <span className="block text-[11px] leading-[1.5] text-[var(--ink-600)]">
                     {member.staffRole !== null
                       ? `Only ${isViewer ? "your" : "the"} player profile goes. ${isViewer ? "Your" : "Their"} ${PROGRAM_ROLE_LABEL[member.staffRole].toLowerCase()} role and ${isViewer ? "your" : "their"} matches stay.`
                       : "Their matches stay. Adding them again offers to restore this profile."}

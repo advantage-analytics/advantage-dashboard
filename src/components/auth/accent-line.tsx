@@ -1,3 +1,3 @@
 export default function AccentLine() {
-  return <div className="h-[1px] w-[28px] bg-[var(--color-accent-blue)]" />;
+  return <div className="h-[1px] w-[28px] bg-[var(--blue)]" />;
 }

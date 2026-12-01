@@ -29,6 +29,7 @@ import {
   singlesFormatLabel,
 } from "@/lib/schedule/format";
 import type { EventFormat, EventSite } from "@/lib/schedule/types";
+import { TEXT_ACTION_BOXED_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The bracket mark for a tournament, drawn the same way `BracketMark` in
@@ -173,7 +174,7 @@ export function PinnedEventBar({
         {name}
       </span>
       {subline ? (
-        <span className="min-w-0 truncate text-[12px] text-[var(--ink-500)]">
+        <span className="min-w-0 truncate text-[12px] text-[var(--ink-600)]">
           {subline}
         </span>
       ) : null}
@@ -200,7 +201,7 @@ export function PinnedEventBar({
           type="button"
           onClick={onChange}
           className={cn(
-            "inline-flex h-[22px] shrink-0 cursor-pointer items-center rounded-[var(--radius-button)] px-2 text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:bg-white hover:text-[var(--blue-hover)]",
+            `${TEXT_ACTION_BOXED_CLASS} inline-flex h-[22px] shrink-0 items-center rounded-[var(--radius-button)] px-2 hover:bg-white`,
             "focus-visible:outline-none",
           )}
         >

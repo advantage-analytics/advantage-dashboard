@@ -4,6 +4,8 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { Check, Copy, LucideIcon } from "lucide-react";
 import { ReactNode, useState } from "react";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { advButton } from "@/lib/ui/adv-button";
 
 const EASE_CURVE = [0.25, 0.46, 0.45, 0.94] as const;
 
@@ -49,13 +51,17 @@ export function ErrorState({
         {...anim}
         className="flex max-w-[420px] flex-col items-center text-center"
       >
-        <Icon className="size-6 text-[#AAAAAA]" strokeWidth={1.5} aria-hidden />
+        <Icon
+          className="size-6 text-[var(--ink-400)]"
+          strokeWidth={1.5}
+          aria-hidden
+        />
 
-        <h1 className="mt-5 text-[28px] leading-[34px] font-light tracking-[-0.5px] text-[#0D0D0D]">
+        <h1 className="mt-5 text-[28px] leading-[34px] font-light tracking-[-0.5px] text-[var(--ink-900)]">
           {title}
         </h1>
 
-        <p className="mt-3 text-[13px] leading-[1.6] font-normal text-[#888888]">
+        <p className="mt-3 text-[13px] leading-[1.6] font-normal text-[var(--ink-600)]">
           {description}
         </p>
 
@@ -64,15 +70,12 @@ export function ErrorState({
             <button
               onClick={primaryAction.onClick}
               disabled={primaryAction.loading}
-              className="rounded-[6px] bg-[#3B82F6] px-5 py-2 text-[13px] font-medium text-white transition-colors duration-200 hover:bg-[#2563EB] focus-visible:outline-none active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
+              className={advButton("primary")}
             >
               {primaryAction.loading ? "Retrying…" : primaryAction.label}
             </button>
           ) : (
-            <Link
-              href={primaryAction.href}
-              className="rounded-[6px] bg-[#3B82F6] px-5 py-2 text-[13px] font-medium text-white transition-colors duration-200 hover:bg-[#2563EB] focus-visible:outline-none active:scale-[0.97]"
-            >
+            <Link href={primaryAction.href} className={advButton("primary")}>
               {primaryAction.label}
             </Link>
           )}
@@ -80,7 +83,7 @@ export function ErrorState({
           {secondaryAction ? (
             <Link
               href={secondaryAction.href}
-              className="text-[12px] font-medium text-[#888888] underline-offset-4 transition-colors duration-200 hover:text-[#525252] focus-visible:underline focus-visible:outline-none"
+              className="focus-room text-[12px] font-medium text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
             >
               {secondaryAction.label}
             </Link>
@@ -98,7 +101,7 @@ export function ErrorState({
         {helpLink ? (
           <Link
             href={helpLink.href}
-            className="mt-5 text-[12px] font-normal text-[#888888] underline-offset-4 transition-colors duration-200 hover:text-[#525252] focus-visible:underline focus-visible:outline-none"
+            className="focus-room mt-5 text-[12px] font-normal text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
           >
             {helpLink.label} →
           </Link>
@@ -115,7 +118,7 @@ function MetaRow({ item }: { item: MetaItem }) {
     return (
       <div className="flex items-center justify-center gap-2 text-[11px]">
         <dt className="eyebrow">{item.label}</dt>
-        <dd className="tracking-[0.3px] text-[#525252] tabular-nums select-all">
+        <dd className="tracking-[0.3px] text-[var(--ink-700)] tabular-nums select-all">
           {item.value}
         </dd>
       </div>
@@ -135,21 +138,25 @@ function MetaRow({ item }: { item: MetaItem }) {
   return (
     <div className="flex items-center justify-center gap-2 text-[11px]">
       <dt className="eyebrow">{item.label}</dt>
-      <dd className="tracking-[0.3px] text-[#525252] tabular-nums select-all">
+      <dd className="tracking-[0.3px] text-[var(--ink-700)] tabular-nums select-all">
         {item.value}
       </dd>
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={copied ? "Copied" : `Copy ${item.label.toLowerCase()}`}
-        className="ml-0.5 rounded-[4px] p-1 text-[#AAAAAA] transition-colors duration-150 hover:bg-[#F5F5F5] hover:text-[#525252] focus-visible:outline-none"
+      <ChromeTooltip
+        label={copied ? "Copied" : `Copy ${item.label.toLowerCase()}`}
       >
-        {copied ? (
-          <Check className="size-3" strokeWidth={2} />
-        ) : (
-          <Copy className="size-3" strokeWidth={1.75} />
-        )}
-      </button>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label={copied ? "Copied" : `Copy ${item.label.toLowerCase()}`}
+          className="ml-0.5 rounded-[var(--radius-cell)] p-1 text-[var(--ink-400)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
+        >
+          {copied ? (
+            <Check className="size-3" strokeWidth={2} />
+          ) : (
+            <Copy className="size-3" strokeWidth={1.5} />
+          )}
+        </button>
+      </ChromeTooltip>
     </div>
   );
 }

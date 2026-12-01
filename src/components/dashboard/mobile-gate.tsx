@@ -89,7 +89,7 @@ export function MobileGate({
           className="max-w-[320px]"
         >
           {/* Focal: where the dashboard belongs */}
-          <div className="flex size-14 items-center justify-center rounded-2xl border border-[#F3F3F3] bg-white shadow-[0px_2px_8px_0px_rgba(0,0,0,0.06)]">
+          <div className="flex size-14 items-center justify-center rounded-[var(--radius-card)] border border-[#F3F3F3] bg-white shadow-[0px_2px_8px_0px_rgba(0,0,0,0.06)]">
             <Monitor
               className="size-6 text-[#0D0D0D]"
               strokeWidth={1.5}
@@ -143,7 +143,7 @@ export function MobileGate({
 
       {/* Precision footnote */}
       <div className="px-7 pb-9">
-        <p className="text-[11px] text-[#AAAAAA] tabular-nums">
+        <p className="text-[11px] text-[var(--ink-600)] tabular-nums">
           Optimized for screens 768px and wider
         </p>
       </div>
