@@ -150,8 +150,8 @@ async function readSharedLabelPending(
  * A link carries the Statistics view always and the Visualizations view when
  * its maker left that on (`include_visualizations`); the shot rows the court
  * charts read are sent only then. The match video is on it only when someone
- * allowed to (`can_share_match_video`: staff, or players where the program
- * lets them) ticked `include_video` — and only while `sharedVideoAllowed`
+ * allowed to (`can_share_match_video`: staff, a platform admin on a match of
+ * their own, or players where the program lets them) ticked `include_video` — and only while `sharedVideoAllowed`
  * still holds for that person (`video_shared_by`), asked again on every read.
  *
  * What the public page does NOT get: point bookmarks (they carry teammates'
@@ -244,8 +244,8 @@ export interface MatchShareState {
   /**
    * May this viewer put the match's video on its public link? The database's
    * rule (`can_share_match_video`), asked rather than re-derived: on a team
-   * match that is the program's staff, and its players only where the program
-   * allows it. Taking the video off again is anyone's who `canShare`.
+   * match that is the program's staff, a platform admin on a match of their
+   * own, and its players only where the program allows it. Taking the video off again is anyone's who `canShare`.
    */
   canShareVideo: boolean;
   audience: ShareAudience;
@@ -598,7 +598,7 @@ interface SharedVideoSubject {
   sharerId: string | null;
   match: Pick<
     DbMatch,
-    "created_by" | "player1_id" | "player2_id" | "program_id"
+    "created_by" | "player1_id" | "player2_id" | "program_id" | "scouting"
   >;
 }
 
@@ -618,7 +618,7 @@ async function videoStillAllowed(
 ): Promise<boolean> {
   if (!sharerId) return false;
   const programId = match.program_id;
-  const [profiles, member, program] = await Promise.all([
+  const [profiles, member, program, account] = await Promise.all([
     admin
       .from("program_players")
       .select("id")
@@ -639,8 +639,12 @@ async function videoStillAllowed(
           .eq("id", programId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    programId
+      ? admin.from("users").select("is_admin").eq("id", sharerId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
-  const failed = profiles.error ?? member.error ?? program.error;
+  const failed =
+    profiles.error ?? member.error ?? program.error ?? account.error;
   if (failed) {
     logShareError("read who may share the video", failed, { programId });
     return false;
@@ -658,6 +662,8 @@ async function videoStillAllowed(
       (match.player1_id !== null && playerIds.has(match.player1_id)) ||
       (match.player2_id !== null && playerIds.has(match.player2_id)),
     playersCanShareVideo: program.data?.players_can_share_video === true,
+    sharerIsAdmin: account.data?.is_admin === true,
+    scouting: isScoutingMatch(match),
   });
 }
 
