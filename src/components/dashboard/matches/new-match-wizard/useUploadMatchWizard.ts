@@ -140,8 +140,13 @@ import {
   saveMatchDraft,
 } from "@/lib/wizard/actions";
 import { draftTargetMatchId } from "@/lib/wizard/draft-target";
-import { playedSets, scoreSetsFrom } from "@/lib/ui/score-format";
-import type { CreatedMatch } from "./upload-progress";
+import {
+  playedSets,
+  scoreSetsFrom,
+  setsResult,
+  type RawMatchScore,
+} from "@/lib/ui/score-format";
+import { announceUploadFailure, type CreatedMatch } from "./upload-progress";
 import {
   determineWinner,
   buildMatchData,
@@ -4290,6 +4295,10 @@ export function useUploadMatchWizard({
                       ...opponentTeam,
                       bestOf: Number(formData.bestOf),
                       score: adminVideoScore(formData),
+                      ...(formData.eventName.trim()
+                        ? { tournamentName: formData.eventName.trim() }
+                        : {}),
+                      ...(formData.round ? { round: formData.round } : {}),
                     }),
                 startSeconds: formData.videoStartSeconds,
                 endSeconds: formData.videoEndSeconds,
@@ -4377,12 +4386,15 @@ export function useUploadMatchWizard({
             throw new Error(
               "The server did not return the reserved job. Administrator review is required.",
             );
+          const sets = playedSets(
+            scoreSetsFrom(adminVideoScore(formData) as RawMatchScore),
+          );
           onCreated?.({
             matchId: result.matchId,
             playerName: formData.playerName,
             opponentName: formData.opponentName,
-            sets: [],
-            won: null,
+            sets,
+            won: setsResult(sets),
             follows: "video",
           });
           void uploadAndSubmitVideo({
@@ -4400,7 +4412,7 @@ export function useUploadMatchWizard({
               fixedCamera: formData.fixedCamera,
             },
             onEvent: (event) => onVideoUpload?.(event),
-            onTransferFailed: () => {},
+            onTransferFailed: announceUploadFailure(result.matchId),
           });
           return;
         }

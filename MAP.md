@@ -41,6 +41,7 @@ markers is hand-written — edit it as things move.
 | `/admin/teams` | [`src/app/admin/teams/(list)/page.tsx`](src/app/admin/teams/(list)/page.tsx) |
 | `/admin/teams/[programId]` | [`src/app/admin/teams/(team)/[programId]/page.tsx`](src/app/admin/teams/(team)/[programId]/page.tsx) |
 | `/admin/uploads` | [`src/app/admin/uploads/(redirect)/page.tsx`](src/app/admin/uploads/(redirect)/page.tsx) |
+| `/admin/uploads/[matchId]/resume` | [`src/app/admin/uploads/[matchId]/resume/page.tsx`](src/app/admin/uploads/[matchId]/resume/page.tsx) |
 | `/admin/uploads/new` | [`src/app/admin/uploads/new/page.tsx`](src/app/admin/uploads/new/page.tsx) |
 | `/claim/[programKey]/object` | [`src/app/claim/[programKey]/object/page.tsx`](src/app/claim/[programKey]/object/page.tsx) |
 | `/claim/[programKey]` | [`src/app/claim/[programKey]/page.tsx`](src/app/claim/[programKey]/page.tsx) |
@@ -99,6 +100,7 @@ markers is hand-written — edit it as things move.
 | `/dashboard/team/settings` | [`src/app/dashboard/team/settings/page.tsx`](src/app/dashboard/team/settings/page.tsx) |
 | `/dashboard/team/statistics` | [`src/app/dashboard/team/statistics/page.tsx`](src/app/dashboard/team/statistics/page.tsx) |
 | `/dashboard/team/upload` | [`src/app/dashboard/team/upload/page.tsx`](src/app/dashboard/team/upload/page.tsx) |
+| `/design/admin-upload` | [`src/app/design/admin-upload/page.tsx`](src/app/design/admin-upload/page.tsx) |
 | `/design/ask-limits` | [`src/app/design/ask-limits/page.tsx`](src/app/design/ask-limits/page.tsx) |
 | `/design/ask/answers` | [`src/app/design/ask/answers/page.tsx`](src/app/design/ask/answers/page.tsx) |
 | `/design/ask` | [`src/app/design/ask/page.tsx`](src/app/design/ask/page.tsx) |

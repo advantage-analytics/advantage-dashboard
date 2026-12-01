@@ -16,6 +16,7 @@ import * as courtOptions from "@/components/dashboard/matches/new-match-wizard/c
 import { buildMatchData } from "@/components/dashboard/matches/new-match-wizard/utils";
 import { createLoader } from "./vm-modules";
 import * as scoreFormat from "@/lib/ui/score-format";
+import * as uploadProgress from "@/components/dashboard/matches/new-match-wizard/upload-progress";
 import * as adminApproval from "@/lib/admin/uploads/approval";
 import * as quota from "@/lib/services/splitstep/quota";
 import * as draftTarget from "@/lib/wizard/draft-target";
@@ -507,6 +508,7 @@ export function uploadWizardHarness(
     "@/lib/admin/uploads/approval": adminApproval,
     // Pure, and only read to describe the saved match to the success screen.
     "@/lib/ui/score-format": scoreFormat,
+    "./upload-progress": uploadProgress,
     "@/lib/wizard/actions": {
       saveMatchDraft: async (draft: { id: string }) => {
         draftSaves.push(draft);
