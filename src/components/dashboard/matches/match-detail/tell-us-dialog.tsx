@@ -185,7 +185,10 @@ export function TellUsDialog({
             <span className="min-w-0 truncate text-[var(--ink-600)]">
               {point.reading}
             </span>
-            <ChromeTooltip label="Remove the point">
+            <ChromeTooltip
+              label="Remove the point"
+              onEscapeKeyDown={() => changeOpen(false)}
+            >
               <button
                 type="button"
                 aria-label="Remove the point"

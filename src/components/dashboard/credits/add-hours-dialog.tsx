@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import Image from "next/image";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import dynamic from "next/dynamic";
 import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
@@ -22,7 +22,7 @@ import { formatPilotEnd } from "@/lib/services/splitstep/config";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
-import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { DialogClose } from "@/components/dashboard/shared/dialog-close";
 
 /** Stripe's checkout, fetched only once Pay is pressed. */
 const EmbeddedCreditsCheckout = dynamic(
@@ -298,16 +298,11 @@ function AddHoursContent({
             Beta
           </span>
           <span className="flex-1" />
-          <ChromeTooltip label="Close">
-            <DialogPrimitive.Close
-              aria-label="Close"
-              // Not while the purchase is being recorded: the hours are paid for.
-              hidden={phase.kind === "recording"}
-              className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area"
-            >
-              <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-            </DialogPrimitive.Close>
-          </ChromeTooltip>
+          <DialogClose
+            // Not while the purchase is being recorded: the hours are paid for.
+            hidden={phase.kind === "recording"}
+            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area"
+          />
         </div>
 
         <DialogPrimitive.Title className="relative mt-9 text-[40px] leading-[1.02] font-light tracking-[-1px]">

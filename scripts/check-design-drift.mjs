@@ -65,13 +65,6 @@ const CSS_TOKEN_DEFINITIONS = [
   "src/styles/design-system/typography.css",
 ];
 
-// ── Unreachable code ────────────────────────────────────────────────────────
-// Check 9 counts components no route can reach. This list used to say "every
-// file the checker reads is reachable" and nothing checked it: 33 files had
-// become unreachable by 2026-11-30, holding half the dashboard's hex literals.
-// The seed is the ones kept on purpose, so a new one fails the gate.
-const UNREACHABLE = [];
-
 // ── Allowlist: third-party brand colour, which we do not get to choose ──────
 const ALLOWED_HEX = {
   // Google's sign-in mark and its mandated button chrome. Google's brand
@@ -221,7 +214,6 @@ const stripNonUtilities = (text) =>
 const norm = (h) => h.toUpperCase();
 const hexesIn = async (file) =>
   new Set(((await readFile(file, "utf8")).match(HEX_RE) ?? []).map(norm));
-const isUnreachable = (file) => UNREACHABLE.some((p) => file.startsWith(p));
 
 // ── Check 9 — a component no route reaches ─────────────────────────────────
 // Follows imports (static and dynamic, `@/` and relative) from every file Next
@@ -370,7 +362,7 @@ for (const file of ALL_FILES) {
 }
 
 for (const file of ALL_FILES) {
-  if (SKIP.has(file) || isUnreachable(file)) continue;
+  if (SKIP.has(file)) continue;
   const text = await readFile(file, "utf8");
   // Comment-stripped once, reused by checks 1, 3 and 7 below — a hex quoted in
   // prose (explaining why a colour was retired, or naming the DS spec) is

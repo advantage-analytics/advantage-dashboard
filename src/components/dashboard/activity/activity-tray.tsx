@@ -112,8 +112,8 @@ const ROW_INTERACTIVE_CLASS =
   "transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
 
 /** Grey text link beside a blue action. */
-const TEXT_LINK_CLASS =
-  "text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)] focus-visible:outline-none focus-visible:underline";
+const GREY_LINK_CLASS =
+  "focus-room text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]";
 
 /**
  * The 14px leading column. One definition, so the x every row's text starts
@@ -428,7 +428,7 @@ function InviteRow({
                 type="button"
                 onClick={() => setConfirming(false)}
                 disabled={isPending}
-                className={cn(TEXT_LINK_CLASS, "cursor-pointer")}
+                className={cn(GREY_LINK_CLASS, "cursor-pointer")}
               >
                 Cancel
               </button>
@@ -444,7 +444,7 @@ function InviteRow({
               </button>
               <Link
                 href={invitationHref(invite.id)}
-                className={TEXT_LINK_CLASS}
+                className={GREY_LINK_CLASS}
               >
                 Details
               </Link>
@@ -528,7 +528,7 @@ function SupportNoteRow({
             <Link
               href={`/dashboard/matches/${note.matchId}`}
               onClick={onOpen}
-              className={TEXT_LINK_CLASS}
+              className={GREY_LINK_CLASS}
             >
               Open match
             </Link>

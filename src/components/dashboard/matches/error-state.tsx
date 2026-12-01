@@ -113,6 +113,7 @@ export function ErrorState({
 
 function MetaRow({ item }: { item: MetaItem }) {
   const [copied, setCopied] = useState(false);
+  const copyLabel = copied ? "Copied" : `Copy ${item.label.toLowerCase()}`;
 
   if (!item.copyable) {
     return (
@@ -141,13 +142,11 @@ function MetaRow({ item }: { item: MetaItem }) {
       <dd className="tracking-[0.3px] text-[var(--ink-700)] tabular-nums select-all">
         {item.value}
       </dd>
-      <ChromeTooltip
-        label={copied ? "Copied" : `Copy ${item.label.toLowerCase()}`}
-      >
+      <ChromeTooltip label={copyLabel}>
         <button
           type="button"
           onClick={copy}
-          aria-label={copied ? "Copied" : `Copy ${item.label.toLowerCase()}`}
+          aria-label={copyLabel}
           className="ml-0.5 rounded-[var(--radius-cell)] p-1 text-[var(--ink-400)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
         >
           {copied ? (

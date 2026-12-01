@@ -28,9 +28,8 @@ function useFloatMenuTone(): FloatMenuTone {
 
 /**
  * Pure so a test can assert on it without rendering: the surface classes
- * `FloatMenu`'s `PopoverContent` wears for each tone. Light is byte-for-byte
- * what this file always shipped (`rounded-[var(--radius-dropdown)] p-[5px] shadow-[...]`);
- * dark is the f4b-report P2d/P2e/P2f/P2g/P2h surface — `rgba(13,13,13,.88)`,
+ * `FloatMenu`'s `PopoverContent` wears for each tone. Light is the plain
+ * dropdown radius with a 5px inset and a soft shadow; dark is the f4b-report P2d/P2e/P2f/P2g/P2h surface — `rgba(13,13,13,.88)`,
  * 10px blur, a 10%-white hairline, `--shadow-dropdown`.
  */
 export function floatMenuToneClasses(tone: FloatMenuTone = "light"): string {

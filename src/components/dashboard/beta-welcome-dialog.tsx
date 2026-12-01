@@ -4,7 +4,7 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
@@ -20,7 +20,7 @@ import { plansApplyTo } from "@/lib/billing/plan-copy";
 import { plansBeginMonth } from "@/lib/billing/plans";
 import { workspaceTier } from "@/lib/user/plan";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
-import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { DialogClose } from "@/components/dashboard/shared/dialog-close";
 
 /**
  * One flag per account, not per browser. A single browser-wide key meant a
@@ -121,14 +121,7 @@ export function BetaWelcomeDialog({
                 {tier === "pilot" ? "Pilot" : "Beta"}
               </span>
               <span className="flex-1" />
-              <ChromeTooltip label="Close">
-                <DialogPrimitive.Close
-                  aria-label="Close"
-                  className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area"
-                >
-                  <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-                </DialogPrimitive.Close>
-              </ChromeTooltip>
+              <DialogClose className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area" />
             </div>
 
             <DialogPrimitive.Title className="relative mt-9 text-[40px] leading-[1.02] font-light tracking-[-1px]">

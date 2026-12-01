@@ -1163,7 +1163,10 @@ export function SearchCommandPalette({
             className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)]"
           />
           {query ? (
-            <ChromeTooltip label="Clear search">
+            <ChromeTooltip
+              label="Clear search"
+              onEscapeKeyDown={() => onOpenChange(false)}
+            >
               <button
                 type="button"
                 onClick={() => setQuery("")}

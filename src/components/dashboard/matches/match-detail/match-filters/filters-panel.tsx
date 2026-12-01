@@ -28,7 +28,7 @@ import {
   type PanelGroup,
   type PanelSection,
 } from "./panel-draft";
-import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The shared match filters panel — Score / Serve / Return / Result / Custom /
@@ -227,7 +227,7 @@ export function FiltersPanel({
             "shrink-0 cursor-pointer text-[12px] font-medium whitespace-nowrap transition-colors duration-[var(--duration-hover)]",
             tone === "dark"
               ? "text-[var(--on-dark)] hover:text-white"
-              : TEXT_LINK_CLASS,
+              : TEXT_ACTION_CLASS,
           )}
         >
           Clear all

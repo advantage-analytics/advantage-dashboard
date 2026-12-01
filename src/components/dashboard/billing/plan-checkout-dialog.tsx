@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { CheckoutFormPending } from "@/components/dashboard/billing/checkout-form-pending";
 import { CheckoutPanel } from "@/components/dashboard/billing/checkout-panel";
 import {
@@ -61,7 +61,7 @@ import {
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
-import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { DialogClose } from "@/components/dashboard/shared/dialog-close";
 
 /** Stripe's fields, fetched only once Continue is pressed. */
 const CheckoutPaymentForm = dynamic(
@@ -1054,15 +1054,10 @@ function Band({
           className="h-[18px] w-auto brightness-0 invert"
         />
         <span className="flex-1" />
-        <ChromeTooltip label="Close">
-          <DialogPrimitive.Close
-            aria-label="Close"
-            hidden={closeHidden}
-            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area"
-          >
-            <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-          </DialogPrimitive.Close>
-        </ChromeTooltip>
+        <DialogClose
+          hidden={closeHidden}
+          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area"
+        />
       </div>
       <DialogPrimitive.Title
         className={cn(

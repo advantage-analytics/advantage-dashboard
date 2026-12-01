@@ -24,5 +24,9 @@ export const TEXT_ACTION_BOXED_CLASS = `cursor-pointer text-[12px] font-medium $
  */
 export const TEXT_ACTION_CLASS = `focus-room ${TEXT_ACTION_BOXED_CLASS}`;
 
-/** A blue link inside a sentence: the sentence's own size and weight. */
-export const TEXT_LINK_CLASS = `focus-room cursor-pointer ${BLUE_WORD}`;
+/**
+ * A blue link inside a sentence: the sentence's own size and weight. No
+ * `focus-room`: it would cover the words beside it, and its one pseudo-element
+ * cannot follow a link that wraps. The normal ring does both.
+ */
+export const TEXT_LINK_CLASS = `cursor-pointer rounded-[var(--radius-cell)] ${BLUE_WORD}`;

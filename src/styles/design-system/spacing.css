@@ -1,6 +1,6 @@
-/* Advantage DS v2 — spacing + radii. Spacing is two-tier (review P2):
-   the 4px-grid steps are LAYOUT spacing; half-steps 2/6/10 are fenced as
-   component-internal only (label→input, toggle→label) — never between
+/* Advantage DS v2 — radii and chrome dimensions. Spacing itself is Tailwind's
+   4px grid; the half-steps 2/6/10 (`gap-0.5`, `1.5`, `2.5`) are
+   component-internal only (label→input, toggle→label), never between
    elements on a page.
 
    IMPORTED VERBATIM. No name here collides with globals.css.

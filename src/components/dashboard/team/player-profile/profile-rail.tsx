@@ -137,7 +137,7 @@ function RailRow({
 }) {
   if (!linked || !href) {
     return (
-      <span className={cn(RAIL_ROW, "text-[var(--ink-600)]")}>
+      <span className={cn(RAIL_ROW, "text-[var(--nav-fg)]")}>
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <span className="tabular text-[12px]">{href ? 0 : count}</span>
       </span>
@@ -152,7 +152,7 @@ function RailRow({
       )}
     >
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span className="tabular text-[12px] text-[var(--ink-600)]">{count}</span>
+      <span className="tabular text-[12px] text-[var(--nav-fg)]">{count}</span>
       <ChevronRight
         className="size-3 text-[var(--ink-300)]"
         strokeWidth={1.5}

@@ -631,7 +631,7 @@ export function RosterInviteDialog({
                     className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] py-1 pr-1.5 pl-2.5 font-mono text-[11px] text-[var(--ink-700)]"
                   >
                     {address}
-                    <ChromeTooltip label="Remove">
+                    <ChromeTooltip label="Remove" onEscapeKeyDown={close}>
                       <button
                         type="button"
                         aria-label={`Remove ${address}`}

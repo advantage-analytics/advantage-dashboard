@@ -482,7 +482,7 @@ export function MatchesDraftFooter({
         type="button"
         onClick={() => d.setDraft(draftFrom(undefined))}
         disabled={!d.narrowed}
-        className={`${TEXT_ACTION_CLASS} shrink-0 whitespace-nowrap disabled:cursor-default disabled:text-[var(--ink-300)]`}
+        className={`${TEXT_ACTION_CLASS} shrink-0 whitespace-nowrap disabled:cursor-default`}
       >
         Clear all
       </button>
