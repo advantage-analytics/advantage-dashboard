@@ -211,7 +211,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
           .from("matches")
           .select("tournament_name, player1_name, player2_name")
           .eq("id", matchId)
-          .single();
+          .maybeSingle();
         if (data) {
           setMatchCrumb({
             tournamentName: data.tournament_name,

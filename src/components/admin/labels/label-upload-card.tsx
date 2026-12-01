@@ -9,7 +9,14 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
-import { ArrowUpDown, Check, ChevronDown, Minus, Plus } from "lucide-react";
+import {
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  Minus,
+  Plus,
+  VideoOff,
+} from "lucide-react";
 import { COURT_OPTIONS } from "@/components/dashboard/matches/new-match-wizard/court-options";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateField } from "@/components/ui/date-field";
@@ -95,7 +102,6 @@ export interface LabelUploadCardProps {
   ) => Promise<LabelUploadWriteResult>;
 }
 
-const INK_500 = { color: "var(--ink-500)" } as const;
 const INK_600 = { color: "var(--ink-600)" } as const;
 const INK_900 = { color: "var(--ink-900)" } as const;
 
@@ -191,7 +197,7 @@ export function LabelUploadCard(props: LabelUploadCardProps) {
           <h2 className="text-title" style={INK_900}>
             Entered at upload
           </h2>
-          <p className="text-body" style={INK_500}>
+          <p className="text-body" style={INK_600}>
             The upload’s inputs could not be read.
           </p>
         </>
@@ -639,7 +645,19 @@ function FirstFrame({ video, at }: { video: LabelVideo | null; at: number }) {
           playsInline
           onLoadedMetadata={seek}
         />
-      ) : null}
+      ) : (
+        // The console's own words for it (`label-video.tsx`).
+        <div className="flex size-full flex-col items-center justify-center gap-3 text-center">
+          <VideoOff
+            className="size-8 text-white/50"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <span className="text-[13px] text-white/70">
+            No video for this job
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -670,11 +688,11 @@ function ReadValue({
 }) {
   return (
     <span className="flex min-w-0 items-baseline gap-2">
-      <span className="truncate" style={children ? INK_900 : INK_500}>
+      <span className="truncate" style={children ? INK_900 : INK_600}>
         {children || "Not entered"}
       </span>
       {note ? (
-        <span className="shrink-0 text-[11px]" style={INK_500}>
+        <span className="shrink-0 text-[11px]" style={INK_600}>
           {note}
         </span>
       ) : null}
@@ -828,7 +846,7 @@ function EditorValue({
           )}
         >
           <span
-            className={cn("tabular truncate", !text && "text-[var(--ink-500)]")}
+            className={cn("tabular truncate", !text && "text-[var(--ink-600)]")}
           >
             {text ?? "Not entered"}
           </span>
@@ -842,7 +860,7 @@ function EditorValue({
       <PopoverContent
         aria-label={label}
         collisionPadding={16}
-        className="rounded-[10px] border-[var(--border-card)] bg-[var(--surface-card)] p-3.5 shadow-[var(--shadow-dropdown)]"
+        className="rounded-[var(--radius-dropdown)] border-[var(--border-card)] bg-[var(--surface-card)] p-3.5 shadow-[var(--shadow-dropdown)]"
       >
         {children}
       </PopoverContent>
@@ -913,7 +931,14 @@ function Player({
       data-upload-end={end.toLowerCase() || undefined}
       className="grid min-h-10 grid-cols-[40px_minmax(0,1fr)_72px_112px] items-center gap-x-4 text-[13px]"
     >
-      <span style={INK_600}>{end}</span>
+      <span style={INK_600}>
+        {end || (
+          <>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">Court end not answered</span>
+          </>
+        )}
+      </span>
       <span className="truncate text-[14px] font-medium" style={INK_900}>
         {names[side]}
       </span>
@@ -1430,7 +1455,12 @@ function WindowEditor({
         onSave={() => {
           if (problem !== null) return;
           setOpen(false);
-          onSave({ start: a, end: b });
+          // The boxes show whole seconds: an untouched one keeps its fraction.
+          const changed = {
+            ...(from === formatClock(start ?? 0) ? {} : { start: a }),
+            ...(end !== null && to === formatClock(end) ? {} : { end: b }),
+          };
+          if (Object.keys(changed).length > 0) onSave(changed);
         }}
       />
     </EditorValue>

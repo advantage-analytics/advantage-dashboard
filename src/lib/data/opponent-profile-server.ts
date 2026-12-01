@@ -236,18 +236,30 @@ export const getOpponentProfile = cache(async function getOpponentProfile(
   };
 });
 
-/** The Statistics body's season. A request calls this or the courts, not both. */
-export const getOpponentSeason = cache(async function getOpponentSeason(
+/** What either season fold reads: the profile's sides, the client and the cache. */
+async function seasonInputs(
   programId: string,
   viewerId: string,
   profileId: string,
-): Promise<PlayerSeason | null> {
+) {
   const profile = await getOpponentProfile(programId, viewerId, profileId);
   if (!profile) return null;
   const [supabase, caching] = await Promise.all([
     createClient(),
     requestCaching(programId),
   ]);
+  return { profile, supabase, caching };
+}
+
+/** The Statistics body's season. A request calls this or the courts, not both. */
+export const getOpponentSeason = cache(async function getOpponentSeason(
+  programId: string,
+  viewerId: string,
+  profileId: string,
+): Promise<PlayerSeason | null> {
+  const inputs = await seasonInputs(programId, viewerId, profileId);
+  if (!inputs) return null;
+  const { profile, supabase, caching } = inputs;
   return {
     ...(await loadScoutedSeason(supabase, profile.sides, caching)),
     opponentsCount: profile.opponentsCount,
@@ -261,12 +273,12 @@ export const getOpponentSeasonCourts = cache(
     viewerId: string,
     profileId: string,
   ): Promise<PlayerSeasonCourts | null> {
-    const profile = await getOpponentProfile(programId, viewerId, profileId);
-    if (!profile) return null;
-    const [supabase, caching] = await Promise.all([
-      createClient(),
-      requestCaching(programId),
-    ]);
-    return loadScoutedSeasonCourts(supabase, profile.sides, caching);
+    const inputs = await seasonInputs(programId, viewerId, profileId);
+    if (!inputs) return null;
+    return loadScoutedSeasonCourts(
+      inputs.supabase,
+      inputs.profile.sides,
+      inputs.caching,
+    );
   },
 );
