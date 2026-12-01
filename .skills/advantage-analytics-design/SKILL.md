@@ -63,7 +63,8 @@ that decides which of two conflicting patterns wins.
 > `DESIGN.md` disagree on anything v3 did not touch, `DESIGN.md` is newer.
 > The supersessions so far: nav active is a neutral wash; the Matches column
 > order is Date-first; event rows peek in a drawer and carry no chevron,
-> while match and player rows open their page and carry one (2026-11-17);
+> while match, player and team opponent rows open their page and carry one
+> (2026-11-17, opponents 2026-11-29);
 > status pills
 > carry no counts; the page title is the first thing in the scroll body with
 > no eyebrow above it; the selected-row check is Signal Blue site-wide; what

@@ -23,6 +23,8 @@ export interface SwitcherPlayer {
   id: string;
   name: string;
   lineupSpot: number | null;
+  /** Where the row goes; the roster's player page when it names none. */
+  href?: string;
 }
 
 /**
@@ -39,9 +41,9 @@ export interface SwitcherPlayer {
  * from the other side. The **You** pill on the identity row still marks
  * whose page it is.
  *
- * `root` is the first crumb, the roster's by default. The scouting profile
- * passes Opponents and no players: a scouted player is not in a squad to
- * walk, so it gets the trail and the name with no switcher.
+ * `root` is the first crumb, the roster's by default. The opponent profile
+ * passes Opponents, and the opponents list as the walk: each row carries its
+ * own `href`, since an opponent's page is not the roster's.
  *
  * Renders nothing itself; the header draws what this publishes.
  */
@@ -137,7 +139,7 @@ function Trail({
                 onSelect={() => {
                   setOpen(false);
                   if (player.id !== playerId)
-                    router.push(profileHref(player.id));
+                    router.push(player.href ?? profileHref(player.id));
                 }}
               />
             ))}

@@ -1,5 +1,5 @@
 /**
- * "No team · Add their team" on the team opponent drawer — who may press it,
+ * "Edit team" on the opponent profile — who may press it,
  * what the line under the search says it will touch, what a pick saves as, and
  * the two ways it is written. No JSX, so a spec can import all of it.
  *
@@ -59,7 +59,7 @@ export function teamWriteMode(
 }
 
 /**
- * What the drawer's "Plays for" offers this viewer: "add" over no team,
+ * What the profile's "Edit team" offers this viewer: "add" over no team,
  * "change" over one, or nothing.
  *
  * Adding reaches whatever the viewer can write — every match for staff, the
@@ -120,7 +120,7 @@ export function describeApplies(
 }
 
 /**
- * What the drawer can write: the picker's answer, or "unattached" — no school
+ * What the profile can write: the picker's answer, or "unattached" — no school
  * or club, said on purpose. The wizard never offers the third, so it lives
  * here rather than in `OpponentTeamChange`.
  */
@@ -133,7 +133,7 @@ export const UNATTACHED_CHOICE: TeamChoice = {
   source: "unattached",
 };
 
-/** The three `matches` columns a drawer pick writes. */
+/** The three `matches` columns a pick writes. */
 export interface TeamPatch extends OpponentTeamColumns {
   opponent_unattached: boolean;
 }

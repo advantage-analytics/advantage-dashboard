@@ -17,7 +17,7 @@ import {
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
- * "Edit lineup" on the scouting profile (`/dashboard/opponents/[playerId]`):
+ * "Edit lineup" on the opponent profile (`/dashboard/opponents/[playerId]`):
  * the ⋯ menu in the title row, its one-field dialog, and the write behind
  * Save. Offline: the real component files through `createLoader()`, a fake
  * Supabase client, no session.
@@ -35,7 +35,8 @@ import { createLoader } from "./fixtures/vm-modules";
 
 const PLAYER = "11111111-1111-4111-8111-111111111111";
 const DIR = "src/components/dashboard/team/player-profile";
-const ACTIONS = readFileSync(`${DIR}/scouted-profile-actions.tsx`, "utf8");
+const ACTIONS = readFileSync(`${DIR}/opponent-profile-actions.tsx`, "utf8");
+const DIALOG = readFileSync(`${DIR}/edit-scouted-lineup-dialog.tsx`, "utf8");
 const SERVER_ACTION = readFileSync(
   "src/lib/data/scouted-lineup-actions.ts",
   "utf8",
@@ -164,6 +165,8 @@ interface Harness {
   refreshed: number;
   /** Fake `useState` cells, in call order. */
   state: unknown[];
+  /** The viewer's role in the active team. */
+  role: string;
 }
 
 function load(h: Harness, react: unknown = React) {
@@ -273,11 +276,34 @@ function load(h: Harness, react: unknown = React) {
       "@/components/dashboard/team/player-profile/profile-actions": {
         ICON_BUTTON: "profile-icon-button",
       },
+      "@/components/dashboard/team/player-profile/edit-opponent-team-dialog": {
+        EditOpponentTeamDialog: () => null,
+      },
+      "@/components/dashboard/workspace-provider": {
+        useWorkspace: () => ({
+          active: { id: "prog-1", kind: "team", role: h.role },
+        }),
+      },
+      "next/link": {
+        __esModule: true,
+        default: ({
+          href,
+          children,
+          ...rest
+        }: {
+          href: string;
+          children?: React.ReactNode;
+        }) => React.createElement("a", { href, ...rest }, children),
+      },
     },
   });
-  return loader.load(`${DIR}/scouted-profile-actions.tsx`) as {
-    ScoutedProfileActions: React.FC<Props>;
-    EditScoutedLineupDialog: (props: Props) => El;
+  return {
+    ...(loader.load(`${DIR}/edit-scouted-lineup-dialog.tsx`) as {
+      EditScoutedLineupDialog: (props: Props) => El;
+    }),
+    ...(loader.load(`${DIR}/opponent-profile-actions.tsx`) as {
+      OpponentProfileActions: React.FC<Props>;
+    }),
   };
 }
 
@@ -286,6 +312,7 @@ const harness = (): Harness => ({
   answer: { ok: true },
   refreshed: 0,
   state: [],
+  role: "coach",
 });
 
 const PROPS = {
@@ -294,47 +321,85 @@ const PROPS = {
   lineupSpot: 2,
 };
 
-test("staff get the ⋯ button with its tooltip, and one row: Edit lineup", () => {
-  const { ScoutedProfileActions } = load(harness());
-  const html = renderToStaticMarkup(
-    React.createElement(ScoutedProfileActions, {
-      ...PROPS,
-      canSetLineup: true,
+/** An opponent met twice, one of the meetings recorded by the viewer. */
+const TEAM = {
+  program: null,
+  school: "Rival College",
+  unattached: false,
+  matchIds: ["m1", "m2"],
+  editableMatchIds: ["m1"],
+};
+
+const actions = (h: Harness, over: Props = {}) =>
+  renderToStaticMarkup(
+    React.createElement(load(h).OpponentProfileActions, {
+      name: "Jake Sterling",
+      firstName: "Jake",
+      askHref: "/dashboard/team/ask?opponent=jake",
+      team: null,
+      scouted: null,
+      ...over,
     }),
   );
+
+const rowsOf = (html: string) =>
+  [...html.matchAll(/role="menuitem">([^<]+)</g)].map((m) => m[1]);
+
+test("staff get Ask and the roster's own ⋯, with Edit lineup for a recorded player", () => {
+  const html = actions(harness(), {
+    scouted: { playerId: PLAYER, lineupSpot: 2, canSetLineup: true },
+  });
+  expect(html).toContain('data-tooltip="Ask about Jake"');
   // The roster profile's own control: its class, its name, its tooltip.
   expect(html).toContain('data-tooltip="More"');
   expect(html).toMatch(
     /<button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="false" class="profile-icon-button">/,
   );
-  expect(html.match(/role="menuitem"/g)).toHaveLength(1);
-  expect(html).toContain(">Edit lineup</button>");
+  expect(rowsOf(html)).toEqual(["Edit lineup"]);
   // Closed until the row is chosen.
   expect(html).not.toContain('role="dialog"');
 });
 
-test("a viewer who may not set the lineup gets nothing at all", () => {
-  const { ScoutedProfileActions } = load(harness());
+test("Edit team is offered exactly where a write would reach a match", () => {
+  // Staff over any meeting, and beside Edit lineup when both apply.
+  expect(rowsOf(actions(harness(), { team: TEAM }))).toEqual(["Edit team"]);
   expect(
-    renderToStaticMarkup(
-      React.createElement(ScoutedProfileActions, {
-        ...PROPS,
-        canSetLineup: false,
+    rowsOf(
+      actions(harness(), {
+        team: TEAM,
+        scouted: { playerId: PLAYER, lineupSpot: null, canSetLineup: true },
       }),
     ),
-  ).toBe("");
+  ).toEqual(["Edit team", "Edit lineup"]);
+  // Nobody met: nothing to write on.
+  const film = { ...TEAM, matchIds: [], editableMatchIds: [] };
+  expect(actions(harness(), { team: film })).not.toContain('"More"');
+  // A player changes a set team only when they recorded every meeting.
+  const player = { ...harness(), role: "player" };
+  expect(actions(player, { team: TEAM })).not.toContain('"More"');
+  expect(
+    rowsOf(
+      actions(player, { team: { ...TEAM, editableMatchIds: ["m1", "m2"] } }),
+    ),
+  ).toEqual(["Edit team"]);
 });
 
-test("the page hands the menu scouted_player()'s own answer, and a player never reaches the page", () => {
+test("a viewer who may change nothing gets Ask and no ⋯", () => {
+  const html = actions(
+    { ...harness(), role: "player" },
+    { scouted: { playerId: PLAYER, lineupSpot: 2, canSetLineup: false } },
+  );
+  expect(html).toContain("Ask about Jake");
+  expect(html).not.toContain('aria-label="More"');
+});
+
+test("the page hands the menu scouted_player()'s own answer", () => {
   const page = readFileSync(
     "src/app/dashboard/opponents/[playerId]/page.tsx",
     "utf8",
   );
-  expect(page).toMatch(
-    /<MatchReportTitleActions>\s*<ScoutedProfileActions\s+playerId=\{player\.playerId\}\s+playerName=\{player\.name\}\s+lineupSpot=\{player\.lineupSpot\}\s+canSetLineup=\{player\.canSetLineup\}\s*\/>\s*<\/MatchReportTitleActions>/,
-  );
-  // A player on the program gets no row from scouted_player(), so no page.
-  expect(page).toMatch(/if \(!player\) notFound\(\);/);
+  expect(page).toContain("canSetLineup: profile.scouted.canSetLineup");
+  expect(page).toMatch(/if \(!profile\) notFound\(\);/);
 });
 
 test("it is the roster profile's button and menu, and it is not on the roster profile", () => {
@@ -348,7 +413,9 @@ test("it is the roster profile's button and menu, and it is not on the roster pr
   );
   const rosterActions = readFileSync(`${DIR}/profile-actions.tsx`, "utf8");
   for (const source of [rosterPage, rosterActions]) {
-    expect(source).not.toMatch(/ScoutedProfileActions|scouted-profile-actions/);
+    expect(source).not.toMatch(
+      /OpponentProfileActions|opponent-profile-actions/,
+    );
     expect(source).not.toContain("Edit lineup");
     expect(source).not.toMatch(/set_scouted_lineup|setScoutedLineup/);
   }
@@ -511,10 +578,10 @@ test("Cancel closes without saving", async () => {
 test("while a save is in flight the spinner rides in Save and nothing else can be pressed", () => {
   // `busy` is `useTransition`'s flag: it disables the select and both
   // buttons, and holds the X and Esc (`onOpenChange` ignores a close).
-  expect(ACTIONS).toMatch(/const \[busy, start\] = useTransition\(\);/);
-  expect(ACTIONS.match(/disabled=\{busy\}/g)).toHaveLength(3);
-  expect(ACTIONS).toMatch(/if \(!open && !busy\) onClose\(\);/);
-  expect(ACTIONS).toMatch(
+  expect(DIALOG).toMatch(/const \[busy, start\] = useTransition\(\);/);
+  expect(DIALOG.match(/disabled=\{busy\}/g)).toHaveLength(3);
+  expect(DIALOG).toMatch(/if \(!open && !busy\) onClose\(\);/);
+  expect(DIALOG).toMatch(
     /\{busy && <Loader2 className="size-3\.5 animate-spin" aria-hidden \/>\}\s*Save/,
   );
 });

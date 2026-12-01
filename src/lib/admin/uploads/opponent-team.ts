@@ -89,7 +89,7 @@ export async function adminOpponentProgramExists(
  * no program and that player as creator — so it can only land on a match of
  * the target the operation was admitted for, and only while both columns are
  * still null — the RPCs answer a replay with the same match, and a replay
- * must not undo a team set through Edit Match or the opponent drawer since.
+ * must not undo a team set through Edit Match or the opponent profile since.
  *
  * Returns false on an error, and the caller answers
  * `OPPONENT_TEAM_NOT_SAVED_MESSAGE` instead of a success: the match is already

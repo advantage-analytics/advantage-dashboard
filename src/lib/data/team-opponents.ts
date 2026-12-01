@@ -64,7 +64,7 @@ import { isScoutingMatch } from "@/lib/matches/match-type";
  * pooled public-record loaders, live elsewhere and keyed by program.
  */
 
-/** The opponent's program, as the table's Program cell and the drawer draw it. */
+/** The opponent's program, as the table's Program cell and the profile draw it. */
 export interface TeamOpponentProgram {
   id: string;
   schoolName: string;
@@ -165,7 +165,7 @@ export interface TeamOpponentFacedBy {
   form: PersonalOpponentForm[];
   /** Their meetings, newest first, at most six. */
   recent: TeamOpponentRecentMatch[];
-  /** The four drawer measures over their meetings alone. */
+  /** The four measures over their meetings alone. */
   measures: PersonalOpponentMeasure[];
 }
 
@@ -205,8 +205,8 @@ export interface TeamOpponent extends Omit<PersonalOpponent, "recent"> {
   scoutingMatchIds: string[];
   /**
    * Which seat of each of those films is this opponent, keyed by match id:
-   * 1 for `player1_name`'s side, 2 for `player2_name`'s. What the drawer's
-   * "Scouting film" group turns each score by.
+   * 1 for `player1_name`'s side, 2 for `player2_name`'s. The seat the profile
+   * reads their film from.
    */
   scoutingSeats: Record<string, 1 | 2>;
   /**
@@ -791,7 +791,15 @@ export function groupTeamOpponents(
       }
       continue;
     }
-    Object.assign(row, filmOf(claims.flatMap((claim) => claim.seats)));
+    const seats = claims
+      .flatMap((claim) => claim.seats)
+      .sort((a, b) => byDateDescending(a.date, b.date));
+    Object.assign(row, filmOf(seats));
+    // How they play is a fact about the person, not a figure: where no meeting
+    // said it, the newest film that does fills it, so the row and the profile
+    // it opens cannot differ. A meeting's own answer always stands.
+    row.hand ??= seats.find((seat) => seat.hand)?.hand ?? null;
+    row.backhand ??= seats.find((seat) => seat.backhand)?.backhand ?? null;
   }
   const opponents =
     scoutingOnly.length === 0

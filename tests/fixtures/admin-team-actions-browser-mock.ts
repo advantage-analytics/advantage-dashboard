@@ -134,7 +134,12 @@ export async function loadProgramUsage(
 }
 
 // The labeller board's Claim on /label, for `tests/label-board-claim.spec.ts`.
+// `window.__claimRefusal` makes it answer the way the server refuses a claim.
 export async function claimLabelMatchAction(_jobId: string) {
   await answer();
+  const refusal = (
+    window as unknown as { __claimRefusal?: { error: string; code: string } }
+  ).__claimRefusal;
+  if (refusal) return refusal;
   return { sessionId: "33333333-3333-4333-8333-333333333333" };
 }

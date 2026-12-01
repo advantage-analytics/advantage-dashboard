@@ -8,15 +8,15 @@ import {
   personalOpponentsGrid,
   TEAM_OPPONENTS_COLUMNS,
   TEAM_OPPONENTS_GRID_COLS,
-  teamOpponentsGrid,
 } from "./opponents-table-layout";
 
 /**
  * The header row of an Opponents table — shared by the table, the skeleton
  * and the day-zero ghost, on either page (`scope`).
  *
- * Only the live tables pass `compact`, the drawer being open beside them; the
- * skeletons and ghosts never sit beside a drawer and keep the resting tracks.
+ * Only the live personal table passes `compact`, its drawer being open beside
+ * it; the team table has no drawer, and skeletons and ghosts keep the resting
+ * tracks.
  */
 export function OpponentsTableHeader(props: {
   scope?: "personal" | "team";
@@ -24,11 +24,9 @@ export function OpponentsTableHeader(props: {
 }) {
   const team = props.scope === "team";
   const grid =
-    props.compact === undefined
+    team || props.compact === undefined
       ? null
-      : team
-        ? teamOpponentsGrid(props.compact)
-        : personalOpponentsGrid(props.compact);
+      : personalOpponentsGrid(props.compact);
   const resting = team ? TEAM_OPPONENTS_GRID_COLS : OPPONENTS_GRID_COLS;
   const columns = team ? TEAM_OPPONENTS_COLUMNS : OPPONENTS_COLUMNS;
   return (

@@ -308,6 +308,50 @@ export async function loadTeamOpponents(
   avatarUrls: ReadonlyMap<string, string>,
   now: Date = new Date(),
 ): Promise<TeamOpponentsData> {
+  const { data } = await readTeamOpponents(
+    supabase,
+    programId,
+    viewerId,
+    avatarUrls,
+    now,
+    null,
+  );
+  return data;
+}
+
+/**
+ * Who a program's opponents are, which matches are theirs, and those matches'
+ * rows: the same read and grouping as the page's, with no statistics and no
+ * photos, so it is one wave. Each row also carries `columns`, which is how one
+ * read serves both the list and the opponent profile's fold
+ * (`opponent-profile-server.ts`). Newest first, undated last.
+ */
+export async function loadTeamOpponentRows<T>(
+  supabase: SupabaseClient,
+  programId: string,
+  viewerId: string,
+  columns: string,
+): Promise<{ opponents: TeamOpponent[]; rows: T[] }> {
+  const { data, rows } = await readTeamOpponents(
+    supabase,
+    programId,
+    viewerId,
+    new Map(),
+    new Date(),
+    columns,
+  );
+  return { opponents: data.opponents, rows: rows as unknown as T[] };
+}
+
+/** `extraColumns` null reads each meeting's measures; a string reads none. */
+async function readTeamOpponents(
+  supabase: SupabaseClient,
+  programId: string,
+  viewerId: string,
+  avatarUrls: ReadonlyMap<string, string>,
+  now: Date,
+  extraColumns: string | null,
+): Promise<{ data: TeamOpponentsData; rows: DbTeamOpponentMatch[] }> {
   const season = currentSeason(now);
 
   const [
@@ -316,7 +360,11 @@ export async function loadTeamOpponents(
   ] = await Promise.all([
     supabase
       .from("matches")
-      .select(TEAM_MATCH_COLUMNS)
+      .select(
+        extraColumns === null
+          ? TEAM_MATCH_COLUMNS
+          : `${TEAM_MATCH_COLUMNS}, ${extraColumns}`,
+      )
       .eq("program_id", programId)
       .order("date", { ascending: false, nullsFirst: false }),
     supabase.rpc(
@@ -338,7 +386,10 @@ export async function loadTeamOpponents(
     (matchRows ?? []) as unknown as DbTeamOpponentMatch[],
   );
   if (matches.length === 0) {
-    return { opponents: [], totals: teamOpponentTotals([]), season };
+    return {
+      data: { opponents: [], totals: teamOpponentTotals([]), season },
+      rows: [],
+    };
   }
 
   // Statistics for the meetings only: a scouting match's figures belong to
@@ -347,7 +398,7 @@ export async function loadTeamOpponents(
     .filter((m) => !isScoutingMatch(m))
     .map((m) => m.id);
   const valuesBySide =
-    meetingIds.length === 0
+    meetingIds.length === 0 || extraColumns !== null
       ? new Map<string, Record<string, number | null>>()
       : await readStatValues(
           supabase,
@@ -429,7 +480,10 @@ export async function loadTeamOpponents(
   });
 
   return {
-    ...groupTeamOpponents(inputs, roster, season, viewerId, programId),
-    season,
+    data: {
+      ...groupTeamOpponents(inputs, roster, season, viewerId, programId),
+      season,
+    },
+    rows: matches,
   };
 }

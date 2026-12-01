@@ -5,11 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   TEAM_OPPONENTS_COLUMNS,
   TEAM_OPPONENTS_GRID_TEMPLATE,
-  TEAM_OPPONENTS_GRID_TEMPLATE_COMPACT,
   TEAM_OPPONENTS_MIN_WIDTH,
-  TEAM_OPPONENTS_MIN_WIDTH_COMPACT,
 } from "@/components/dashboard/opponents/opponents-table-layout";
-import { opponentPlaysShort } from "@/components/dashboard/opponents/opponent-style";
+import { opponentProfileHref } from "@/lib/data/opponent-profile";
+import { opponentPlaysLabel } from "@/components/dashboard/opponents/opponent-style";
 import { PANEL_WIDTH } from "@/components/dashboard/sidebar/sidebar-state";
 import {
   groupTeamOpponents,
@@ -22,8 +21,8 @@ import {
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
- * The team Opponents table "2a‴": tracks that fit a 1280 laptop, Plays as the
- * "R · 2H" shorthand, full school names that truncate, and a date-only "Last
+ * The team Opponents table "2a‴": tracks that fit a 1280 laptop, Plays spelled
+ * out, full school names that truncate, and a date-only "Last
  * played" column. Geometry is arithmetic on the shared template; the cells are
  * rendered offline from the real `team-opponents-table.tsx` with only
  * `next/link`, the tooltip, the crest and the Faced-by stack stubbed.
@@ -35,14 +34,17 @@ import { createLoader } from "./fixtures/vm-modules";
 const PAGE_COLUMN_PADDING = 56;
 /** `OPPONENTS_CARD_PADDING`'s 24px sides. */
 const CARD_INSET = 24;
+/** `.surface-card`'s hairline, inside its border box. */
+const CARD_BORDER = 1;
 /** `OPPONENTS_ROW_FRAME`'s `gap-x-4`. */
 const COLUMN_GAP = 16;
-/** The opponent drawer's width beside the table. */
-const DRAWER_WIDTH = 340;
 
-function contentWidth(viewport: number, drawer = 0) {
+function contentWidth(viewport: number) {
   return (
-    viewport - PANEL_WIDTH - drawer - 2 * PAGE_COLUMN_PADDING - 2 * CARD_INSET
+    viewport -
+    PANEL_WIDTH -
+    2 * PAGE_COLUMN_PADDING -
+    2 * (CARD_INSET + CARD_BORDER)
   );
 }
 
@@ -65,33 +67,33 @@ function rowFloor(template: string): number {
 }
 
 test.describe("the team tracks fit a 1280 laptop", () => {
-  test("the card holds 888px inside at 1280 with the sidebar pinned", () => {
-    expect(contentWidth(1280)).toBe(888);
+  test("the card holds 886px inside at 1280 with the sidebar pinned", () => {
+    expect(contentWidth(1280)).toBe(886);
   });
 
-  test("six tracks and their gaps sum to no more than that", () => {
-    expect(trackFloors(TEAM_OPPONENTS_GRID_TEMPLATE)).toHaveLength(6);
-    expect(rowFloor(TEAM_OPPONENTS_GRID_TEMPLATE)).toBe(870);
+  test("six labelled tracks, the chevron's and their gaps sum to no more than that", () => {
+    expect(trackFloors(TEAM_OPPONENTS_GRID_TEMPLATE)).toHaveLength(
+      TEAM_OPPONENTS_COLUMNS.length + 1,
+    );
+    expect(rowFloor(TEAM_OPPONENTS_GRID_TEMPLATE)).toBe(884);
     expect(rowFloor(TEAM_OPPONENTS_GRID_TEMPLATE)).toBeLessThanOrEqual(
       contentWidth(1280),
     );
   });
 
-  test("beside the open drawer the compact tracks fit too", () => {
-    expect(trackFloors(TEAM_OPPONENTS_GRID_TEMPLATE_COMPACT)).toHaveLength(6);
-    expect(rowFloor(TEAM_OPPONENTS_GRID_TEMPLATE_COMPACT)).toBeLessThanOrEqual(
-      contentWidth(1280, DRAWER_WIDTH),
+  test("spare width is shared: every labelled track grows, Program the most", () => {
+    const shares = [
+      ...TEAM_OPPONENTS_GRID_TEMPLATE.matchAll(/minmax\(\d+px,([\d.]+)fr\)/g),
+    ].map((m) => Number(m[1]));
+    expect(shares).toHaveLength(TEAM_OPPONENTS_COLUMNS.length);
+    expect(Math.max(...shares)).toBe(
+      shares[TEAM_OPPONENTS_COLUMNS.indexOf("Program")],
     );
   });
 
   test("the scroll floor is the tracks' own sum, not a stale number", () => {
     expect(TEAM_OPPONENTS_MIN_WIDTH).toBe(
       `min-w-[${rowFloor(TEAM_OPPONENTS_GRID_TEMPLATE)}px]`,
-    );
-    expect(TEAM_OPPONENTS_MIN_WIDTH_COMPACT).toBe(
-      `${TEAM_OPPONENTS_MIN_WIDTH} lg:min-w-[${rowFloor(
-        TEAM_OPPONENTS_GRID_TEMPLATE_COMPACT,
-      )}px]`,
     );
   });
 
@@ -107,24 +109,17 @@ test.describe("the team tracks fit a 1280 laptop", () => {
   });
 });
 
-/* ── Plays shorthand ─────────────────────────────────────────────────────── */
+/* ── Plays ───────────────────────────────────────────────────────────────── */
 
-test.describe("Plays shorthand", () => {
-  test("hand initial and backhand as 1H / 2H, full words for the hover", () => {
-    expect(opponentPlaysShort("right", "two-handed")).toEqual({
-      label: "R · 2H",
-      title: "Right-handed · Two-handed backhand",
-    });
-    expect(opponentPlaysShort("Left", "1-handed")).toEqual({
-      label: "L · 1H",
-      title: "Left-handed · One-handed backhand",
-    });
-  });
-
-  test("either half alone is the whole cell; neither is null", () => {
-    expect(opponentPlaysShort("left", null)?.label).toBe("L");
-    expect(opponentPlaysShort(null, "one-handed")?.label).toBe("1H");
-    expect(opponentPlaysShort("ambidextrous?", "")).toBeNull();
+test.describe("Plays", () => {
+  test("hand and backhand in words; either half alone is the whole cell", () => {
+    expect(opponentPlaysLabel("right", "two-handed")).toBe(
+      "Right · Two-handed",
+    );
+    expect(opponentPlaysLabel("Left", "1-handed")).toBe("Left · One-handed");
+    expect(opponentPlaysLabel("left", null)).toBe("Left");
+    expect(opponentPlaysLabel(null, "one-handed")).toBe("One-handed");
+    expect(opponentPlaysLabel("ambidextrous?", "")).toBeNull();
   });
 });
 
@@ -181,8 +176,7 @@ const table = createLoader({
 }).load("src/components/dashboard/opponents/team-opponents-table.tsx") as {
   TeamOpponentsTable: React.ComponentType<{
     opponents: readonly TeamOpponent[];
-    selectedKey: string | null;
-    onToggle: (key: string, viaKeyboard: boolean) => void;
+    onOpen: (href: string, newTab: boolean) => void;
   }>;
 };
 
@@ -226,8 +220,7 @@ function render(opponents: readonly TeamOpponent[]): string {
   return renderToStaticMarkup(
     React.createElement(table.TeamOpponentsTable, {
       opponents,
-      selectedKey: null,
-      onToggle: () => {},
+      onOpen: () => {},
     }),
   );
 }
@@ -256,12 +249,9 @@ test.describe("the team table's rows", () => {
   );
   const html = render(opponents);
 
-  test("Plays draws the shorthand, with the full words on hover", () => {
-    expect(html).toContain(
-      '<span data-tooltip="Right-handed · Two-handed backhand"><span class="tabular min-w-0 truncate',
-    );
-    expect(html).toContain('<span aria-hidden="true">R · 2H</span>');
-    expect(html).not.toContain("Right · Two-handed");
+  test("Plays is spelled out, as the profile words it", () => {
+    expect(html).toContain("Right · Two-handed");
+    expect(html).not.toContain("2H");
     // No native title anywhere in the row (the repo's lint bans it).
     expect(html).not.toContain(" title=");
   });
@@ -279,24 +269,22 @@ test.describe("the team table's rows", () => {
 
   test("Last played is a date on every row, with no result mark or score", () => {
     expect(opponents).toHaveLength(2);
-    // Each Last played link's whole text: the screen-reader lead, then the
-    // date and nothing else. Read as calendar days, so a midnight-UTC
-    // timestamp never prints the day before; a day from an earlier year than
-    // today's carries its year.
-    const cells = [
-      ...html.matchAll(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/g),
-    ].filter(([, , inner]) => inner.includes("Open last match:"));
-    const texts = cells.map(([, href, inner]) => [
-      href,
-      inner.replace(/<[^>]+>/g, ""),
-    ]);
-    expect(texts).toHaveLength(2);
-    expect(texts[0][0]).toBe("/dashboard/matches/castillo-new");
-    expect(texts[0][1]).toMatch(/^Open last match:Sep 12(, 2026)?$/);
-    expect(texts[1]).toEqual([
-      "/dashboard/matches/reyes",
-      "Open last match:Mar 8, 2025",
-    ]);
+    // Read as calendar days, so a midnight-UTC timestamp never prints the day
+    // before; a day from an earlier year than today's carries its year.
+    const text = html.replace(/<[^>]+>/g, "|");
+    expect(text).toMatch(/\|Sep 12(, 2026)?\|/);
+    expect(text).toContain("|Mar 8, 2025|");
+    // Plain text: the row is the link.
+    expect(html).not.toContain("Open last match:");
+  });
+
+  test("every row opens a profile, its name is plain text, and it carries the chevron", () => {
+    const hrefs = [...html.matchAll(/data-row-href="([^"]+)"/g)].map(
+      (m) => m[1],
+    );
+    expect(hrefs).toEqual(opponents.map(opponentProfileHref));
+    expect(html.match(/lucide-chevron-right/g)).toHaveLength(2);
+    expect(html).not.toContain("/dashboard/matches?q=");
   });
 
   test("the form strip keeps its empty ticks", () => {

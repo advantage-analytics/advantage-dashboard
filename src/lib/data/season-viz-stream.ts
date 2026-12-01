@@ -3,7 +3,7 @@ import type { SeasonVizMatch } from "@/lib/data/player-season-viz";
 
 /**
  * The season's points as a promise prop, packed on a timer so the answer that
- * carries it goes out first. One place for the roster and scouting profiles.
+ * carries it goes out first. One place for the roster and opponent profiles.
  */
 export function streamSeason(
   perMatch: readonly SeasonVizMatch[],

@@ -35,6 +35,8 @@ import {
   MatchReportPending,
   VisualizationsPanePending,
 } from "@/components/dashboard/loading/match-report-pending";
+import { AdminUploadActions } from "@/components/admin/uploads/admin-upload-actions";
+import { getAdminUploadRecovery } from "@/lib/data/admin-upload-recovery-server";
 import { getAdminMatchReport } from "@/lib/data/admin-matches-server";
 import { isStatsUnavailable, matchPageKind } from "@/lib/data/match-analysis";
 import { getSharedMatchVideo } from "@/lib/data/match-video-server";
@@ -61,9 +63,11 @@ import { matchLineResult } from "@/components/dashboard/matches/match-line";
  * The analysing short-circuit stands (guardrails §3.3): a match still in
  * flight, or failed, renders the analysis steps — never a report of zeroes —
  * decided by the same `matchPageKind` the dashboard page uses. The admin
- * cannot cancel or resend from here (`canAct` false).
+ * cannot cancel or resend from here (`canAct` false). The exception is a video
+ * the console itself is uploading: until it has uploaded, the step offers to
+ * pick the video again or to cancel (`AdminUploadActions`).
  *
- * Nothing here writes: no reap, no vendor reconcile, no "report seen" stamp.
+ * Rendering writes nothing: no reap, no vendor reconcile, no "report seen" stamp.
  */
 export const dynamic = "force-dynamic";
 
@@ -138,6 +142,7 @@ export default async function AdminMatchReportPage({
   );
 
   if (isAwaitingAnalysis) {
+    const recovery = await getAdminUploadRecovery(match.id);
     return (
       <div className={ADMIN_REPORT_BOX}>
         {strip}
@@ -145,6 +150,12 @@ export default async function AdminMatchReportPage({
           <AnalysisSteps
             analysis={analysis}
             canAct={false}
+            uploadActions={
+              recovery ? (
+                <AdminUploadActions matchId={match.id} recovery={recovery} />
+              ) : undefined
+            }
+            ownsUpload={recovery?.retryRefusal === null}
             matchId={match.id}
             match={{
               player: sides.you.name,
