@@ -96,7 +96,7 @@ export const ROW_TONE = {
     // `.text-micro` is unlayered and would win on colour, so the detail spells
     // its own 11px and takes the ink inline, as the dark branch does.
     detail: "truncate text-[11px]",
-    detailStyle: { color: "var(--ink-500)" } as const,
+    detailStyle: { color: "var(--ink-600)" } as const,
     score: `mono tabular inline-block min-w-[52px] text-right ${FILM_ROW_SLIDE_TRANSITION}`,
     scoreStyle: { fontSize: "11px", color: "var(--ink-700)" } as const,
     save: `absolute right-[14px] inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-cell)] p-0.5 ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,

@@ -212,6 +212,12 @@ const stripNonUtilities = (text) =>
     .replace(/--[a-z0-9-]+/g, blank);
 
 const norm = (h) => h.toUpperCase();
+// Checks 9, 10 and the main walk each read every src file; read each once.
+const sources = new Map();
+const readSrc = (file) => {
+  if (!sources.has(file)) sources.set(file, readFile(file, "utf8"));
+  return sources.get(file);
+};
 const hexesIn = async (file) =>
   new Set(((await readFile(file, "utf8")).match(HEX_RE) ?? []).map(norm));
 
@@ -241,7 +247,7 @@ async function unreachableComponents(all) {
     const file = stack.pop();
     if (seen.has(file)) continue;
     seen.add(file);
-    for (const m of (await readFile(file, "utf8")).matchAll(IMPORT_RE)) {
+    for (const m of (await readSrc(file)).matchAll(IMPORT_RE)) {
       const hit = resolveImport(file, m[1], files);
       if (hit) stack.push(hit);
     }
@@ -342,7 +348,7 @@ const HEX_CHECK_EXEMPT = new Set([...HEX_EXEMPT, ...CSS_TOKEN_DEFINITIONS]);
 
 // Check 5 — the transcriptions must agree with the authority.
 for (const file of TRANSCRIPTIONS) {
-  const text = blankComments(await readFile(file, "utf8"));
+  const text = blankComments(await readSrc(file));
   for (const m of text.matchAll(HEX_RE)) {
     const hex = norm(m[0]);
     if (palette.has(hex)) continue;
@@ -356,14 +362,14 @@ findings.unreachable.push(...(await unreachableComponents(ALL_FILES)));
 
 const declared = new Set();
 for (const file of ALL_FILES) {
-  const text = blankComments(await readFile(file, "utf8"));
+  const text = blankComments(await readSrc(file));
   for (const re of [VAR_DEF_RE, VAR_NEXT_FONT_RE])
     for (const m of text.matchAll(re)) declared.add(m[1]);
 }
 
 for (const file of ALL_FILES) {
   if (SKIP.has(file)) continue;
-  const text = await readFile(file, "utf8");
+  const text = await readSrc(file);
   // Comment-stripped once, reused by checks 1, 3 and 7 below — a hex quoted in
   // prose (explaining why a colour was retired, or naming the DS spec) is
   // documentation, not drift. blankComments preserves length and newlines,

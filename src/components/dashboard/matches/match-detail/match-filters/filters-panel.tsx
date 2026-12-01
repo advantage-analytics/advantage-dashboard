@@ -305,7 +305,7 @@ function FilterSection({
         <span
           data-summary=""
           className="min-w-0 flex-1 truncate text-right text-[11px]"
-          style={{ color: summary ? "var(--ink-500)" : "var(--ink-400)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {open ? "" : (summary ?? "Any")}
         </span>

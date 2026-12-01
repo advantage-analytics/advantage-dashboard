@@ -65,7 +65,7 @@ export function Hours({ seconds }: { seconds: number }) {
   return (
     <span className="text-[14px] font-medium whitespace-nowrap text-[var(--ink-900)] tabular-nums">
       {hours(seconds)}{" "}
-      <span className="font-normal text-[var(--ink-500)]">h</span>
+      <span className="font-normal text-[var(--ink-600)]">h</span>
     </span>
   );
 }
@@ -79,7 +79,7 @@ export function DueText({ dueAt, now }: { dueAt: string; now: number }) {
         "text-[12px] whitespace-nowrap tabular-nums",
         overdue
           ? "font-semibold text-[var(--ink-900)]"
-          : "text-[var(--ink-500)]",
+          : "text-[var(--ink-600)]",
       )}
     >
       {labelDueText(dueAt, now)}

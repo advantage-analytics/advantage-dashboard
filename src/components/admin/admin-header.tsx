@@ -98,7 +98,7 @@ export function AdminHeader({
           aria-hidden="true"
           className="h-[14px] w-px shrink-0 bg-[var(--border-medium)]"
         />
-        <span className="text-[12px] whitespace-nowrap text-[var(--ink-500)]">
+        <span className="text-[12px] whitespace-nowrap text-[var(--ink-600)]">
           Admin
         </span>
       </div>

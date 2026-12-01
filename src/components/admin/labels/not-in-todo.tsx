@@ -182,7 +182,7 @@ export function NotInTodoList({ rows }: { rows: readonly TodoCandidate[] }) {
               role="row"
               className={cn(
                 GRID,
-                "h-9 px-4 text-[12px] font-medium text-[var(--ink-500)]",
+                "h-9 px-4 text-[12px] font-medium text-[var(--ink-600)]",
               )}
             >
               <span role="columnheader">
