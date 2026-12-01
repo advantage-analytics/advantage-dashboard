@@ -2002,8 +2002,8 @@ test("the lightbox's Filters takes the float-menu surface, and its Advanced filt
   await trigger.click();
   const panel = page.getByRole("dialog", { name: "Filter the court" });
   await expect(panel).toBeVisible();
-  // FloatMenu geometry: 10px radius, 5px inset.
-  await expect(panel).toHaveCSS("border-top-left-radius", "10px");
+  // FloatMenu geometry: --radius-dropdown, 5px inset.
+  await expect(panel).toHaveCSS("border-top-left-radius", "12px");
   await expect(panel).toHaveCSS("padding-top", "5px");
 
   // The row sits at the foot, above the footer, with a quiet summary.

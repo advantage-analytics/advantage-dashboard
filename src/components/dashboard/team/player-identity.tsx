@@ -151,7 +151,7 @@ export function PlayerIdentity({
             <>
               {`#${lineupSpot} singles`}
               {asOf && (
-                <span className="text-[var(--ink-500)]"> · As of {asOf}</span>
+                <span className="text-[var(--ink-600)]"> · As of {asOf}</span>
               )}
             </>
           ) : (
@@ -175,7 +175,7 @@ export function PlayerIdentity({
  */
 function CrestBadge({ school }: { school: PlayerIdentitySchool }) {
   const frame =
-    "absolute -right-1 -bottom-1 size-[18px] rounded-[4px] ring-2 ring-[var(--surface-card)]";
+    "absolute -right-1 -bottom-1 size-[18px] rounded-[var(--radius-cell)] ring-2 ring-[var(--surface-card)]";
   if (school.crestUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- a small crest from a public bucket; next/image has no host allow-listed

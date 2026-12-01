@@ -196,7 +196,7 @@ export function NetGameBody({
       <div className="flex-1" />
       <span
         className="text-micro whitespace-nowrap"
-        style={{ color: "var(--ink-400)" }}
+        style={{ color: "var(--ink-600)" }}
       >
         Estimated from movement
       </span>
@@ -253,7 +253,7 @@ export function NetGameBody({
           </div>
         ))}
         {legend}
-        <p className="text-micro" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro" style={{ color: "var(--ink-600)" }}>
           {emptySentence}
         </p>
       </section>
@@ -379,7 +379,7 @@ export function NetGameBody({
                 {row.name}
               </span>
               <div className="flex-1" />
-              <span className="mono tabular text-[10px] text-[var(--ink-400)]">
+              <span className="mono tabular text-[10px] text-[var(--ink-600)]">
                 {row.own.total}
               </span>
             </div>
@@ -429,7 +429,7 @@ export function NetGameBody({
                 </div>
                 <span
                   className="tabular text-[11px]"
-                  style={{ color: "var(--ink-500)" }}
+                  style={{ color: "var(--ink-600)" }}
                 >
                   {cameInByLine(row.own.entries)}
                 </span>

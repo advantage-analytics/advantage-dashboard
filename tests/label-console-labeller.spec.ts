@@ -254,7 +254,7 @@ test.describe("viewerKind=admin", () => {
     `<h1 class="text-display truncate">Jordan Lee vs Elena Vargas`,
     `</h1>`,
     `<p class="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--ink-600)]">`,
-    `<span aria-hidden="true" class="size-[26px] rounded-[8px] text-[9px] font-medium tracking-[0.2px] text-[var(--ink-600)] flex flex-none items-center justify-center overflow-hidden bg-[var(--surface-subtle)] leading-none whitespace-nowrap">DW`,
+    `<span aria-hidden="true" class="size-[26px] rounded-[var(--radius-element)] text-[9px] font-medium tracking-[0.2px] text-[var(--ink-600)] flex flex-none items-center justify-center overflow-hidden bg-[var(--surface-subtle)] leading-none whitespace-nowrap">DW`,
     `</span>`,
     `<span>Dartmouth College · Women’s`,
     `</span>`,

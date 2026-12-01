@@ -86,7 +86,8 @@
   font-size: 11px;
   font-weight: 400;
   line-height: 1.4;
-  color: var(--ink-500);
+  /* ink-600, not 500: it is read, and 500 measures 3.54:1 (2026-11-30). */
+  color: var(--ink-600);
 }
 /* Eyebrows — the ONE uppercase label style. Card and section titles, kickers,
    KPI labels (.eyebrow); table column headers and in-table group dividers

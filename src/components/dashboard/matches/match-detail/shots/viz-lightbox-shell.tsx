@@ -118,6 +118,7 @@ import {
   type VizStats,
   courtEndsFor,
 } from "./viz-model";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** What the Points column draws, handed to the host's `render`. */
 export interface LightboxPointListArgs {
@@ -1185,7 +1186,7 @@ export function VizLightboxShell({
                   {titleTag && !pending && (
                     <span
                       data-lightbox-title-tag=""
-                      className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ink-500)]"
+                      className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ink-600)]"
                     >
                       <Users
                         className="size-3"
@@ -1342,7 +1343,7 @@ export function VizLightboxShell({
                     ref={setStageEl}
                     data-court-stage=""
                     className={cn(
-                      "relative h-[420px] shrink-0 overflow-hidden rounded-[10px] select-none md:h-auto md:min-h-[360px] md:flex-1 md:shrink",
+                      "relative h-[420px] shrink-0 overflow-hidden rounded-[var(--radius-dropdown)] select-none md:h-auto md:min-h-[360px] md:flex-1 md:shrink",
                       editing
                         ? "cursor-default"
                         : "cursor-grab active:cursor-grabbing",
@@ -1441,7 +1442,7 @@ export function VizLightboxShell({
                         <button
                           type="button"
                           onClick={draft.onChooseView}
-                          className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                          className={TEXT_ACTION_CLASS}
                         >
                           Choose a view
                         </button>
@@ -1455,7 +1456,7 @@ export function VizLightboxShell({
                           <button
                             type="button"
                             onClick={clearFilters}
-                            className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                            className={TEXT_ACTION_CLASS}
                           >
                             Clear
                           </button>
@@ -1485,7 +1486,7 @@ export function VizLightboxShell({
                     {activeEditor !== null && bands !== null ? (
                       <div
                         data-chrome=""
-                        className="absolute right-3 bottom-3 left-3 h-12 overflow-hidden rounded-[12px] backdrop-blur-[8px]"
+                        className="focus-on-dark absolute right-3 bottom-3 left-3 h-12 overflow-hidden rounded-[var(--radius-dropdown)] backdrop-blur-[8px]"
                         style={{ background: "rgba(13,13,13,0.72)" }}
                       >
                         <VizBandsEditorSlab
@@ -1610,7 +1611,7 @@ export function VizLightboxShell({
                             {contactLine !== null && (
                               <p
                                 data-viz-contact-recorded=""
-                                className="m-0 text-[11px] leading-6 text-[var(--ink-500)] tabular-nums"
+                                className="m-0 text-[11px] leading-6 text-[var(--ink-600)] tabular-nums"
                               >
                                 {contactLine}
                               </p>
@@ -1656,7 +1657,7 @@ export function VizLightboxShell({
                     <span className="flex-1" />
                     {pane === "points" && pointList && !isDraft && (
                       <span
-                        className="mono tabular text-[10px] text-[var(--ink-400)]"
+                        className="mono tabular text-[10px] text-[var(--ink-600)]"
                         aria-label={draftCountLine(
                           matched.length,
                           pointList.total,
@@ -1833,12 +1834,12 @@ function ZoomControls({
   onEscape: () => void;
 }) {
   const button =
-    "flex size-7 cursor-pointer items-center justify-center rounded-[8px] text-[var(--ink-700)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
+    "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-700)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
   return (
     <>
       <div
         data-chrome=""
-        className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-[10px] bg-[var(--surface-card)] p-[3px] shadow-[var(--shadow-dropdown)]"
+        className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-[var(--radius-dropdown)] bg-[var(--surface-card)] p-[3px] shadow-[var(--shadow-dropdown)]"
       >
         {courtEnds && (
           <>
@@ -1928,7 +1929,7 @@ function ZoomControls({
       {!atHome && (
         <span
           data-chrome=""
-          className="pointer-events-none absolute bottom-3 left-3 inline-flex h-[26px] items-center rounded-[8px] bg-[var(--surface-card)] px-2.5 text-[11px] text-[var(--ink-700)] tabular-nums shadow-[var(--shadow-dropdown)]"
+          className="pointer-events-none absolute bottom-3 left-3 inline-flex h-[26px] items-center rounded-[var(--radius-element)] bg-[var(--surface-card)] px-2.5 text-[11px] text-[var(--ink-700)] tabular-nums shadow-[var(--shadow-dropdown)]"
         >
           {Math.round(relative * 100)}% · Drag to move around
         </span>
@@ -2017,7 +2018,7 @@ function CourtEndsSwitch({
               }}
               onKeyDown={(e) => onKeyDown(e, index)}
               className={cn(
-                "flex size-7 cursor-pointer items-center justify-center rounded-[8px] transition-colors duration-200 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+                "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
                 checked
                   ? "bg-[var(--surface-subtle)] text-[var(--ink-900)]"
                   : "text-[var(--ink-700)]",

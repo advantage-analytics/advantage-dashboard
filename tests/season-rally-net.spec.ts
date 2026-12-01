@@ -269,7 +269,7 @@ test.describe("SeasonRallyLengthCard", () => {
 
     // The counts under the bar are the bands', and add up to the total.
     const counts = [
-      ...html.matchAll(/text-\[10px\] text-\[var\(--ink-400\)\]">(\d+)</g),
+      ...html.matchAll(/text-\[10px\] text-\[var\(--ink-600\)\]">(\d+)</g),
     ].map((m) => Number(m[1]));
     expect(counts).toEqual([3, 1, 1]);
     expect(counts.reduce((sum, c) => sum + c, 0)).toBe(rallyBands.total);

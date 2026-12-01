@@ -21,6 +21,7 @@ import type { ProgramUsage } from "@/lib/data/usage-server";
 import { SUPPORT_EMAIL } from "@/lib/constants";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Plan & hours — the first card on a team's own page from January 1, 2027,
@@ -60,7 +61,7 @@ export function PlanHoursCard({
       <SettingsCard className="gap-3 bg-[var(--surface-card)]">
         <SettingsCardTitle
           trailing={
-            <span className="text-[11px] text-[var(--ink-500)]">
+            <span className="text-[11px] text-[var(--ink-600)]">
               {view.trailing}
             </span>
           }
@@ -82,13 +83,13 @@ export function PlanHoursCard({
             >
               See plans
             </button>
-            <span className="text-[12px] text-[var(--ink-500)]">
+            <span className="text-[12px] text-[var(--ink-600)]">
               or{" "}
               <a
                 href={walkthroughUrl()}
                 target="_blank"
                 rel="noreferrer"
-                className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                className={TEXT_LINK_CLASS}
               >
                 book a call
                 <OutArrow />
@@ -118,19 +119,19 @@ export function PlanHoursCard({
         <span className="text-title-lg text-[var(--ink-900)]">
           {view.figure}
         </span>
-        <span className="text-[12px] text-[var(--ink-500)]">{view.sub}</span>
+        <span className="text-[12px] text-[var(--ink-600)]">{view.sub}</span>
       </div>
       <TwoBucketMeter balance={view.balance} />
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex cursor-pointer items-center gap-1 self-start text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)] focus-visible:outline-none"
+        className={`${TEXT_ACTION_CLASS} inline-flex items-center gap-1 self-start`}
       >
         {open ? "Hide breakdown" : "Breakdown by person"}
         <ChevronRight
           className={cn(
-            "size-3 transition-transform duration-200",
+            "size-3 transition-transform duration-[var(--duration-hover)]",
             open && "rotate-90",
           )}
           strokeWidth={1.75}
@@ -149,10 +150,7 @@ export function PlanHoursCard({
       )}
       <SettingsCardFootnote>
         {view.footnoteLead}
-        <a
-          href={`mailto:${SUPPORT_EMAIL}`}
-          className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
-        >
+        <a href={`mailto:${SUPPORT_EMAIL}`} className={TEXT_LINK_CLASS}>
           {SUPPORT_EMAIL}
         </a>
         .

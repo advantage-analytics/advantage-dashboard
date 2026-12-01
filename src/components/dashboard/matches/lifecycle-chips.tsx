@@ -35,7 +35,7 @@ export function LifecycleChips({
             type="button"
             aria-pressed={isActive}
             onClick={() => onSelect(chip.value)}
-            className={`flex h-[26px] items-center rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-200 ${
+            className={`flex h-[26px] items-center rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)] ${
               isActive ? "" : "hover:bg-[var(--surface-subtle)]"
             }`}
             style={{

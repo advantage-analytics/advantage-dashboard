@@ -246,11 +246,11 @@ export function EditMatchScore({
         <span className="flex gap-3" aria-hidden="true">
           {Array.from({ length: sets }, (_, i) => (
             <span key={i} className="flex gap-3">
-              <span className="tabular w-10 text-center text-[11px] text-[var(--ink-500)]">
+              <span className="tabular w-10 text-center text-[11px] text-[var(--ink-600)]">
                 {i + 1}
               </span>
               {tie(i) && (
-                <span className="w-10 text-center text-[11px] text-[var(--ink-500)]">
+                <span className="w-10 text-center text-[11px] text-[var(--ink-600)]">
                   TB
                 </span>
               )}
@@ -268,7 +268,7 @@ export function EditMatchScore({
           Set {invalid.index + 1}: {invalid.message}
         </p>
       ) : result ? (
-        <p className="text-[11px] text-[var(--ink-500)]">{result}</p>
+        <p className="text-[11px] text-[var(--ink-600)]">{result}</p>
       ) : null}
     </section>
   );

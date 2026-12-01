@@ -24,6 +24,7 @@ import {
   type SeasonFilters,
 } from "@/components/dashboard/matches/match-detail/shots/viz-url";
 import { cn } from "@/lib/utils";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /** The page counts matches, so every row adds one to "Show N matches". */
 const MATCH_NOUN = { one: "match", many: "matches" };
@@ -151,7 +152,7 @@ function MatchScopeDraft({
         <h2 className="m-0 text-[13px] font-medium text-[var(--ink-900)]">
           Matches
         </h2>
-        <p className="m-0 mt-0.5 text-[11px] text-[var(--ink-500)]">
+        <p className="m-0 mt-0.5 text-[11px] text-[var(--ink-600)]">
           For Statistics and Visualizations
         </p>
       </div>
@@ -177,7 +178,7 @@ export function MatchScopeShowAll() {
     <button
       type="button"
       onClick={() => writeScope(undefined)}
-      className="ml-1.5 cursor-pointer font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+      className={`${TEXT_LINK_CLASS} ml-1.5 font-medium`}
     >
       Show all
     </button>

@@ -583,7 +583,7 @@ function LineTableRow({
       onToggle={onToggle}
       label={`${slot} · ${ours} vs ${theirs || "no opponent yet"}`}
     >
-      <span className="mono text-[11px]" style={{ color: "var(--ink-500)" }}>
+      <span className="mono text-[11px]" style={{ color: "var(--ink-600)" }}>
         {slot}
       </span>
 
@@ -598,7 +598,7 @@ function LineTableRow({
         <span
           className={
             noPlayer
-              ? "truncate text-[13px] text-[var(--ink-500)]"
+              ? "truncate text-[13px] text-[var(--ink-600)]"
               : "truncate text-[13px] font-medium text-[var(--ink-900)]"
           }
         >
@@ -613,12 +613,12 @@ function LineTableRow({
         {theirs ? (
           <span className="truncate">{theirs}</span>
         ) : forfeitSide === "theirs" ? (
-          <span className="truncate text-[var(--ink-500)]">
+          <span className="truncate text-[var(--ink-600)]">
             No player · We win by forfeit
           </span>
         ) : noPlayer ? (
           // The lineup's own words for our forfeit, so the two screens agree.
-          <span className="truncate text-[var(--ink-500)]">
+          <span className="truncate text-[var(--ink-600)]">
             They win by forfeit
           </span>
         ) : (
@@ -651,7 +651,7 @@ function LineTableRow({
             />
             {stopped ? (
               // How a stopped match ended rides on its score.
-              <span className="text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+              <span className="text-[11px] whitespace-nowrap text-[var(--ink-600)]">
                 {stopped}
               </span>
             ) : null}
@@ -665,7 +665,7 @@ function LineTableRow({
         {entry.discipline === "doubles" ? (
           <span
             className="text-[11px] leading-none"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             Score only
           </span>
@@ -716,7 +716,7 @@ function DualContextRow({
       onSelect={() => onSelect(entry.id)}
       score={
         outcome ? (
-          <span className="text-[var(--ink-500)]">{outcome.label}</span>
+          <span className="text-[var(--ink-600)]">{outcome.label}</span>
         ) : sets.length > 0 ? (
           <ScoreLine sets={sets} />
         ) : (

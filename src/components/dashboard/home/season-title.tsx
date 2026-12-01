@@ -4,6 +4,7 @@ import { advButton } from "@/lib/ui/adv-button";
 import { formatHoursShort, isUnlimitedCap } from "@/lib/data/usage-format";
 import { PLAN_HREF } from "@/lib/services/credits/packs";
 import type { PersonalUsage } from "@/lib/data/usage-server";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The personal Home's title row — Platform Audit Pa2.
@@ -65,10 +66,7 @@ export function SeasonTitle({
   ) : (
     <>
       Out of video hours ·{" "}
-      <Link
-        href={PLAN_HREF}
-        className="text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
-      >
+      <Link href={PLAN_HREF} className={TEXT_LINK_CLASS}>
         Add hours
       </Link>
     </>

@@ -112,13 +112,13 @@ export function ProgramUsageCard({
         <span className="flex min-w-0 items-center gap-3">
           <WorkspaceMark
             workspace={program}
-            className="size-8 rounded-[8px] text-[13px]"
+            className="size-8 rounded-[var(--radius-element)] text-[13px]"
           />
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-[13px] font-medium text-[var(--ink-900)]">
               {program.name}
             </span>
-            <span className="truncate text-[11px] font-normal text-[var(--ink-500)]">
+            <span className="truncate text-[11px] font-normal text-[var(--ink-600)]">
               {squad ? `${squad} · Shared hours` : "Shared hours"}
             </span>
           </span>
@@ -134,7 +134,7 @@ export function ProgramUsageCard({
       <div className="flex items-center gap-3">
         <div className="h-1.5 flex-1 overflow-hidden rounded-[3px] bg-[var(--ink-100)]">
           <div
-            className="h-1.5 rounded-[3px] bg-[var(--blue)] transition-[width] duration-300"
+            className="h-1.5 rounded-[3px] bg-[var(--blue)] transition-[width] duration-[var(--duration-enter)]"
             style={{ width: `${fraction * 100}%` }}
           />
         </div>
@@ -147,7 +147,7 @@ export function ProgramUsageCard({
       {/* Part of the total above, never added to it. 6px under the meter,
           inside the card's 12px gap. */}
       {showScouting && (
-        <p className="tabular -mt-1.5 text-right text-[11px] text-[var(--ink-500)]">
+        <p className="tabular -mt-1.5 text-right text-[11px] text-[var(--ink-600)]">
           Scouting film · {formatAnalysisTime(scoutingSeconds)} of{" "}
           {formatAnalysisTime(usage.usedSeconds)}
         </p>
@@ -155,7 +155,7 @@ export function ProgramUsageCard({
 
       <div className="mt-0.5 flex flex-col">
         {usage.lines.length === 0 ? (
-          <p className="py-2 text-[12px] text-[var(--ink-500)]">
+          <p className="py-2 text-[12px] text-[var(--ink-600)]">
             No analysis hours used this month.
           </p>
         ) : (
@@ -167,7 +167,7 @@ export function ProgramUsageCard({
               <span className="text-[12px] text-[var(--ink-900)]">
                 {line.name}
               </span>
-              <span className="ml-2 text-[11px] text-[var(--ink-500)]">
+              <span className="ml-2 text-[11px] text-[var(--ink-600)]">
                 {line.matchCount} {line.matchCount === 1 ? "match" : "matches"}
               </span>
               <span className="mono ml-auto text-[11px] text-[var(--ink-700)]">

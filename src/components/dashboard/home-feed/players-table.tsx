@@ -123,7 +123,7 @@ export function PlayersTable({
                         </span>
                       </>
                     ) : (
-                      <span className="text-[var(--ink-400)]">
+                      <span className="text-[var(--ink-600)]">
                         No change to show yet
                       </span>
                     )}

@@ -259,9 +259,9 @@ export function KpiTile({
   const baseClass =
     "flex-1 flex flex-col gap-3 px-5 py-5 min-w-0 overflow-hidden";
   const linkClass = href
-    ? "cursor-pointer hover:bg-[#FAFAFA] transition-colors duration-200 focus-visible:outline-none"
+    ? "cursor-pointer hover:bg-[#FAFAFA] transition-colors duration-[var(--duration-hover)] focus-visible:outline-none"
     : hasDetail
-      ? "hover:bg-[#FAFAFA] transition-colors duration-200"
+      ? "hover:bg-[#FAFAFA] transition-colors duration-[var(--duration-hover)]"
       : "";
 
   const content = (
@@ -277,7 +277,7 @@ export function KpiTile({
       <div className="flex items-end overflow-hidden">
         <ValueTransition
           valueKey={value}
-          className="inline-block text-[28px] leading-none font-light tracking-[-0.5px] text-[var(--color-text-primary)] tabular-nums"
+          className="inline-block text-[28px] leading-none font-light tracking-[-0.5px] text-[var(--ink-900)] tabular-nums"
         >
           {value}
         </ValueTransition>
@@ -315,16 +315,16 @@ export function KpiTile({
           >
             {Math.abs(trend.change)}
           </ValueTransition>
-          <span className="text-[10px] font-normal text-[var(--color-text-muted)]">
+          <span className="text-[10px] font-normal text-[var(--ink-600)]">
             {trend.changeLabel}
           </span>
         </div>
       ) : subtext ? (
-        <p className="truncate text-[10px] font-normal text-[var(--color-text-muted)] tabular-nums">
+        <p className="truncate text-[10px] font-normal text-[var(--ink-600)] tabular-nums">
           {subtext}
         </p>
       ) : hintText ? (
-        <p className="text-[10px] font-normal text-[var(--color-text-dim)]">
+        <p className="text-[10px] font-normal text-[var(--ink-600)]">
           {hintText}
         </p>
       ) : (
@@ -437,7 +437,7 @@ export function KpiTileStrip({
       // `adv-kpi-strip` and `bg-white` apart (82e7bf6a) — the strip lost its
       // white card and never collapsed, with nothing looking broken in code.
       className={cn(
-        "overflow-hidden rounded-[14px] border border-[#F3F3F3] bg-white shadow-card",
+        "overflow-hidden rounded-[var(--radius-card)] border border-[#F3F3F3] bg-white shadow-card",
         collapse && "adv-kpi-strip",
       )}
     >

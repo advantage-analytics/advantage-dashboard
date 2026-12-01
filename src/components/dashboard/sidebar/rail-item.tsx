@@ -66,7 +66,7 @@ export function RailItem({
     <>
       {/* The fixed 40px column. Its width never changes, at either sidebar
           width, which is the entire reason icons do not shift. */}
-      <span className="flex size-10 shrink-0 items-center justify-center">
+      <span className="flex size-[var(--rail-icon-col)] shrink-0 items-center justify-center">
         <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
       </span>
       {/* Readable in session replays: the only caller passes the
@@ -85,7 +85,7 @@ export function RailItem({
         <span
           aria-hidden="true"
           className={cn(
-            "mr-2.5 shrink-0 font-mono text-[10px] text-[var(--ink-400)] transition-opacity ease-[var(--ease-primary)]",
+            "mr-2.5 shrink-0 font-mono text-[10px] text-[var(--ink-600)] transition-opacity ease-[var(--ease-primary)]",
             "group-hover/row:text-[var(--ink-600)]",
             fade,
           )}
@@ -97,7 +97,7 @@ export function RailItem({
   );
 
   const className = cn(
-    "group/row flex h-10 w-full cursor-pointer items-center overflow-hidden rounded-[8px] text-left transition-colors duration-200 ease-[var(--ease-primary)] focus-visible:outline-none",
+    "group/row flex h-[var(--rail-row)] w-full cursor-pointer items-center overflow-hidden rounded-[var(--radius-element)] text-left transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)] focus-visible:outline-none",
     // The press is the only transform in this component, and it sits out
     // under reduced motion.
     "active:scale-[0.998] motion-reduce:active:scale-100",

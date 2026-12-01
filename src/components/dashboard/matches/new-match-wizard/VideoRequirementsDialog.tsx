@@ -30,6 +30,7 @@ import {
 import { RosterDialog } from "@/components/dashboard/team/dialog-shell";
 import { advButton } from "@/lib/ui/adv-button";
 import { CourtFrame } from "./CourtFrame";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 interface Requirement {
   icon: LucideIcon;
@@ -156,7 +157,7 @@ export function VideoRequirementsDialog({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="cursor-pointer text-[12px] leading-4 text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+        className={`${TEXT_ACTION_CLASS} leading-4`}
       >
         View all requirements
       </button>
@@ -170,7 +171,7 @@ export function VideoRequirementsDialog({
           <>
             <Link
               href="/dashboard/help#advantage-intelligence"
-              className="mr-auto inline-flex items-center gap-1 text-[12px] text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+              className={`${TEXT_ACTION_CLASS} mr-auto inline-flex items-center gap-1`}
             >
               Help center
               <ArrowUpRight

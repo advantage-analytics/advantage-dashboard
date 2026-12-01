@@ -197,7 +197,7 @@ export function SummaryCell({
       >
         {value}
         {trailing ? (
-          <span className="text-[12px]" style={{ color: "var(--ink-500)" }}>
+          <span className="text-[12px]" style={{ color: "var(--ink-600)" }}>
             {trailing}
           </span>
         ) : null}
@@ -437,7 +437,7 @@ export function EventGroupHead({
       {trailing ? (
         <span
           className="text-[11px] leading-none"
-          style={{ color: "var(--ink-500)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {trailing}
         </span>

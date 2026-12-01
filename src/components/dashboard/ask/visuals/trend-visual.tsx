@@ -283,7 +283,7 @@ export function TrendVisual({
         </div>
         <div
           aria-hidden="true"
-          className="flex justify-between gap-4 text-[10px] text-[var(--ink-500)] tabular-nums"
+          className="flex justify-between gap-4 text-[10px] text-[var(--ink-600)] tabular-nums"
           style={{
             paddingLeft: percent(TREND_BOX.left, TREND_BOX.width),
             paddingRight: percent(TREND_BOX.right, TREND_BOX.width),

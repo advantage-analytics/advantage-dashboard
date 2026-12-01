@@ -125,7 +125,7 @@ export function AskFeedbackControl({
           {said && (
             <span
               style={{
-                color: said === "failed" ? "var(--danger)" : "var(--ink-500)",
+                color: said === "failed" ? "var(--danger)" : "var(--ink-600)",
               }}
             >
               {ASK_FEEDBACK_COPY[said]}
@@ -186,7 +186,7 @@ export function AskFeedbackControl({
             onChange={(event) => setNote(event.target.value)}
             className="w-full resize-none rounded-[var(--radius-button)] border border-[var(--border-field)] bg-[var(--surface-card)] px-3 py-2 text-[13px] text-[var(--ink-900)] placeholder:text-[var(--ink-400)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           />
-          <p className="text-micro" style={{ color: "var(--ink-500)" }}>
+          <p className="text-micro" style={{ color: "var(--ink-600)" }}>
             {ASK_FEEDBACK_KEPT}
           </p>
           <div>

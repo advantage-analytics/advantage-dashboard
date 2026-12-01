@@ -69,7 +69,7 @@ import { cn } from "@/lib/utils";
  * on, not a ring.
  *
  * The calendar popover is NOT a `FloatMenu`, though it looks like one. It
- * agrees with `ui/float-menu.tsx` by value — `rounded-[10px]`, the hairline
+ * agrees with `ui/float-menu.tsx` by value — `--radius-dropdown`, the hairline
  * border, white, `--shadow-dropdown` — so a date picker and a select on the
  * same page are visibly one family. It does not import it because `FloatMenu`
  * wraps its children in `role="menu"`, and a menu cannot contain a grid: the
@@ -246,7 +246,7 @@ export function DateField({
       <Group
         ref={groupRef}
         className={cn(
-          "flex items-center gap-1 transition-colors duration-150",
+          "flex items-center gap-1 transition-colors duration-[var(--duration-fast)]",
           "data-[disabled]:cursor-not-allowed data-[disabled]:opacity-60",
           variant === "underline" &&
             // 34px, the underline family's one height (`SettingsUnderlineInput`,
@@ -264,7 +264,7 @@ export function DateField({
             ),
           variant === "boxed" &&
             cn(
-              "h-[30px] rounded-[6px] border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5",
+              "h-[30px] rounded-[var(--radius-button)] border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5",
               "data-[invalid]:border-[var(--error)]",
             ),
           // A form field among `advField("boxed")` inputs: their height,
@@ -299,7 +299,7 @@ export function DateField({
         </DateInput>
         <Button
           className={cn(
-            "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-400)] transition-colors duration-150",
+            "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-400)] transition-colors duration-[var(--duration-fast)]",
             "hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]",
             "data-[disabled]:cursor-not-allowed",
           )}
@@ -318,7 +318,7 @@ export function DateField({
         className={cn(
           // The FloatMenu surface, by value — see the header for why it is
           // not the component.
-          "rounded-[10px] border border-[var(--border-hairline)] bg-white p-[10px] shadow-[var(--shadow-dropdown)]",
+          "rounded-[var(--radius-dropdown)] border border-[var(--border-hairline)] bg-white p-[10px] shadow-[var(--shadow-dropdown)]",
           // The popover portals to `document.body`, and a Radix `Dialog` puts
           // `pointer-events: none` on `body` for as long as it is open — so
           // inside a dialog (the match-edit one) every day cell inherited
@@ -340,7 +340,7 @@ export function DateField({
             <header className="mb-1.5 flex items-center justify-between">
               <Button
                 slot="previous"
-                className="flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-500)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
               >
                 <ChevronLeft
                   className="size-[14px]"
@@ -360,7 +360,7 @@ export function DateField({
               )}
               <Button
                 slot="next"
-                className="flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-500)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
               >
                 <ChevronRight
                   className="size-[14px]"
@@ -382,7 +382,7 @@ export function DateField({
               >
                 <CalendarGridHeader>
                   {(day) => (
-                    <CalendarHeaderCell className="h-[22px] w-[30px] text-center text-[10px] font-medium text-[var(--ink-400)] uppercase">
+                    <CalendarHeaderCell className="h-[22px] w-[30px] text-center text-[10px] font-medium text-[var(--ink-600)] uppercase">
                       {day}
                     </CalendarHeaderCell>
                   )}
@@ -392,7 +392,7 @@ export function DateField({
                     <CalendarCell
                       date={date}
                       className={cn(
-                        "relative flex size-[30px] cursor-pointer items-center justify-center rounded-[7px] text-[12px] text-[var(--ink-900)] tabular-nums select-none",
+                        "relative flex size-[30px] cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[12px] text-[var(--ink-900)] tabular-nums select-none",
                         "data-[hovered]:bg-[var(--surface-subtle)]",
                         "data-[outside-month]:opacity-[0.35]",
                         "data-[disabled]:cursor-default data-[disabled]:text-[var(--ink-400)] data-[disabled]:data-[hovered]:bg-transparent",

@@ -72,7 +72,11 @@ export function FilmDarkMenu({
 /** Sentence-case section label, 11px at 45%. */
 export function FilmDarkMenuLabel({ children }: { children: React.ReactNode }) {
   // Restored: the dark tone lifts the label to 50% white.
-  return <FloatMenuLabel className="text-white/45">{children}</FloatMenuLabel>;
+  return (
+    <FloatMenuLabel className="text-[var(--on-dark-muted)]">
+      {children}
+    </FloatMenuLabel>
+  );
 }
 
 export function FilmDarkMenuItem({
@@ -103,9 +107,9 @@ export function FilmDarkMenuItem({
   // and on the description line, which `className` cannot reach:
   //   ink `white/45` [`white/50`] · gap 1px [`mt-0.5`, 2px]
   const rowClassName =
-    "items-center rounded-[6px] hover:bg-white/[0.07] focus-visible:bg-white/[0.07]" +
+    "items-center rounded-[var(--radius-button)] hover:bg-white/[0.07] focus-visible:bg-white/[0.07]" +
     (chosen ? " bg-white/[0.07]" : "");
-  const descriptionClassName = "mt-px text-white/45";
+  const descriptionClassName = "mt-px text-[var(--on-dark-muted)]";
 
   if (trailing !== undefined) {
     return (
@@ -141,7 +145,7 @@ export function FilmDarkMenuNote({ children }: { children: React.ReactNode }) {
   // [`pt-[6px] pb-[7px]`], and the divider above it at 10% [12%].
   return (
     <FloatMenuNote
-      className="pt-[7px] pb-2 text-white/40"
+      className="pt-[7px] pb-2 text-[var(--on-dark-muted)]"
       dividerClassName="bg-white/10"
     >
       {children}

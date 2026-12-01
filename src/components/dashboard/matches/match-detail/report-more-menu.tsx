@@ -104,7 +104,7 @@ function MoreMenu({ matchId }: { matchId: string }) {
                 aria-label="More"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--nav-fg)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]"
+                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--nav-fg)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]"
               >
                 <MoreHorizontal
                   className="size-[15px]"

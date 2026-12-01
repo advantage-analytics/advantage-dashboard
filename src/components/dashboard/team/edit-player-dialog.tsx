@@ -405,7 +405,7 @@ export function EditPlayerDialog({
       ) : fields === null ? (
         /* Nothing to fill in yet, and deliberately no placeholder values: the
            row on screen is not this form's source. */
-        <p className="flex items-center gap-2 py-2 text-[12px] text-[var(--ink-500)]">
+        <p className="flex items-center gap-2 py-2 text-[12px] text-[var(--ink-600)]">
           <Loader2 className="size-3.5 animate-spin" aria-hidden />
           Reading {member.name}&apos;s details…
         </p>

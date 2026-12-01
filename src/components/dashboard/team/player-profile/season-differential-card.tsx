@@ -145,7 +145,7 @@ export function SeasonDifferentialCard({
       <div className="flex-1" />
       <span
         className="text-micro whitespace-nowrap"
-        style={{ color: "var(--ink-400)" }}
+        style={{ color: "var(--ink-600)" }}
       >
         Winners minus {errorNoun}, per match
       </span>
@@ -182,7 +182,7 @@ export function SeasonDifferentialCard({
             />
           </div>
         ))}
-        <p className="text-micro pt-0.5" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro pt-0.5" style={{ color: "var(--ink-600)" }}>
           {analyzed === 0
             ? `Winners and errors add up here once one of ${name}'s matches ${matchReadiness(scopeEmpty)}.`
             : "No point in these matches records a winner or an error."}
@@ -274,7 +274,7 @@ export function SeasonDifferentialCard({
                   className={`tabular -mx-1.5 cursor-default rounded-[var(--radius-cell)] border-0 px-1.5 text-[13px] transition-colors ${EASE}`}
                   style={{
                     fontWeight: leads ? 500 : 400,
-                    color: leads ? "var(--ink-900)" : "var(--ink-500)",
+                    color: leads ? "var(--ink-900)" : "var(--ink-600)",
                     backgroundColor: figHovered
                       ? "var(--surface-subtle)"
                       : "transparent",
@@ -292,11 +292,11 @@ export function SeasonDifferentialCard({
                   <span className="text-[12px] font-medium text-white">
                     Differential · {row.name}
                   </span>
-                  <span className="tabular text-[11px] text-white/[0.64]">
+                  <span className="tabular text-[11px] text-[var(--on-dark)]">
                     {row.winners.toFixed(1)} winners − {row.errors.toFixed(1)}{" "}
                     {errorNoun} = {signedPerMatch(diff)}
                   </span>
-                  <span className="text-[10px] text-white/[0.64]">
+                  <span className="text-[10px] text-[var(--on-dark)]">
                     Per match, over {analyzed}{" "}
                     {analyzed === 1 ? "match" : "matches"}
                   </span>
@@ -312,7 +312,7 @@ export function SeasonDifferentialCard({
             <div
               aria-hidden="true"
               className="tabular flex gap-0.5 text-[11px]"
-              style={{ color: "var(--ink-500)" }}
+              style={{ color: "var(--ink-600)" }}
             >
               <span
                 className={`min-w-0 flex-1 pr-1.5 text-right transition-opacity ${EASE}`}

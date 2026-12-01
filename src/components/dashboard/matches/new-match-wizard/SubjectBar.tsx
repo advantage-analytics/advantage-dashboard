@@ -32,10 +32,11 @@ import { workspaceLabel } from "./RosterMenu";
 import type { MatchSubject } from "./subject-eligibility";
 import { focusRingCls } from "./styles";
 import { subjectFirstNameOf } from "./wizard-view";
+import { TEXT_ACTION_BOXED_CLASS } from "@/lib/ui/text-action";
 
 /** "Not Marcus?" / "Not scouting?" — the quiet way back to step 1's For field. */
 const NOT_SUBJECT_CLS = cn(
-  "inline-flex h-[22px] shrink-0 cursor-pointer items-center rounded-[var(--radius-button)] px-2 text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]",
+  `${TEXT_ACTION_BOXED_CLASS} inline-flex h-[22px] shrink-0 items-center rounded-[var(--radius-button)] px-2`,
   focusRingCls,
 );
 
@@ -60,14 +61,14 @@ export function SubjectBar({
   asAdmin?: boolean;
 }) {
   const adminNote = asAdmin && (
-    <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+    <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
       Uploading as admin
     </span>
   );
   if (personalName)
     return (
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)] px-[18px]">
-        <span className="text-[11px] text-[var(--ink-500)]">For</span>
+        <span className="text-[11px] text-[var(--ink-600)]">For</span>
         <span className="min-w-0 truncate text-[12px] font-medium text-[var(--ink-900)]">
           {personalName}
         </span>
@@ -85,7 +86,7 @@ export function SubjectBar({
   if (subject?.kind === "scouting")
     return (
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)] px-[18px]">
-        <span className="text-[11px] text-[var(--ink-500)]">For</span>
+        <span className="text-[11px] text-[var(--ink-600)]">For</span>
         <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-[var(--ink-900)]">
           <Binoculars
             className="size-[13px] shrink-0 text-[var(--ink-500)]"
@@ -135,7 +136,7 @@ export function SubjectBar({
 
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)] px-[18px]">
-      <span className="text-[11px] text-[var(--ink-500)]">For</span>
+      <span className="text-[11px] text-[var(--ink-600)]">For</span>
       <span className="min-w-0 truncate text-[12px] font-medium text-[var(--ink-900)]">
         {subject.name}
       </span>

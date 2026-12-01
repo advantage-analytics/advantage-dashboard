@@ -40,7 +40,7 @@ export function HeaderGreeting({ workspaceName }: { workspaceName: string }) {
       </span>
       <span
         className={cn(
-          "text-micro tabular transition-opacity duration-300",
+          "text-micro tabular transition-opacity duration-[var(--duration-enter)]",
           dateText ? "opacity-100" : "opacity-0",
         )}
       >

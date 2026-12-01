@@ -37,6 +37,7 @@ import { requestPlanEnding } from "@/lib/billing/cancel-client";
 import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 const USAGE_HREF = "/dashboard/settings/usage";
 
@@ -216,7 +217,7 @@ export function PlanSettings({
         <button
           type="button"
           onClick={mode ? () => setDialog(mode) : undefined}
-          className="cursor-pointer text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
+          className={TEXT_ACTION_CLASS}
         >
           {action.label}
         </button>
@@ -266,10 +267,7 @@ export function PlanSettings({
       <SettingsCard className="gap-2 bg-[var(--surface-card)]">
         <SettingsCardTitle
           trailing={
-            <Link
-              href={USAGE_HREF}
-              className="text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
-            >
+            <Link href={USAGE_HREF} className={TEXT_ACTION_CLASS}>
               See usage
               <OutArrow />
             </Link>
@@ -282,7 +280,7 @@ export function PlanSettings({
             {view.hours.figure}
           </span>
           {view.hours.unit && (
-            <span className="text-[12px] text-[var(--ink-500)]">
+            <span className="text-[12px] text-[var(--ink-600)]">
               {view.hours.unit}
             </span>
           )}

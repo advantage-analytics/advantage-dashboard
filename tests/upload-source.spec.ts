@@ -28,6 +28,7 @@ import {
   stepBusyLabel,
 } from "@/components/dashboard/matches/new-match-wizard/wizard-view";
 import { SUPPORT_EMAIL } from "@/lib/constants";
+import * as textAction from "@/lib/ui/text-action";
 
 /**
  * Step 1's three selects — Workspace, For, Source — rendered for real.
@@ -270,6 +271,7 @@ const stepModule = (() => {
       if (id === "@/lib/services/upload") return { providerKindOrNull };
       if (id === "@/lib/workspace/types")
         return { canUploadForProgram, explainVideoRefusal };
+      if (id === "@/lib/ui/text-action") return textAction;
       if (id === "./styles")
         return { noteStripCls, noteIconCls, errorStripCls };
       // The pending-team note is rendered for real: its copy and email link
@@ -293,6 +295,7 @@ const stepModule = (() => {
               if (dep === "react/jsx-runtime") return jsx;
               if (dep === "lucide-react") return icons;
               if (dep === "@/lib/constants") return { SUPPORT_EMAIL };
+              if (dep === "@/lib/ui/text-action") return textAction;
               if (dep === "./styles") return { noteIconCls, noteStripCls };
               throw new Error(`unexpected import in the pending note: ${dep}`);
             },

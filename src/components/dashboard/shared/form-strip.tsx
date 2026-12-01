@@ -127,7 +127,7 @@ export function FormStrip({
               <TooltipContent
                 side="top"
                 showArrow={false}
-                className="flex flex-col items-start gap-0.5 rounded-[12px] border-0 px-3 py-2.5"
+                className="flex flex-col items-start gap-0.5 rounded-[var(--radius-dropdown)] border-0 px-3 py-2.5"
               >
                 <FormBarReadout match={bar.match} />
               </TooltipContent>
@@ -166,12 +166,12 @@ function FormBarReadout({ match }: { match: FormBarMatch }) {
         </span>
       )}
       {when ? (
-        <span className="text-[11px] font-normal whitespace-nowrap text-white/64">
+        <span className="text-[11px] font-normal whitespace-nowrap text-[var(--on-dark)]">
           {when}
         </span>
       ) : null}
       {match.person ? (
-        <span className="text-[11px] font-normal whitespace-nowrap text-white/64">
+        <span className="text-[11px] font-normal whitespace-nowrap text-[var(--on-dark)]">
           {match.person}
         </span>
       ) : null}

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { HomeFeed } from "@/lib/data/home-feed-server";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 const matchWord = (n: number) => (n === 1 ? "match" : "matches");
 
@@ -120,8 +121,7 @@ export function SectionHead({
 }
 
 /** The 11px blue link a section heading carries. */
-export const HEAD_LINK =
-  "rounded-[var(--radius-cell)] text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
+export const HEAD_LINK = TEXT_ACTION_CLASS;
 
 const BAND =
   "relative mt-1.5 flex items-center gap-4 px-3 pt-4 pb-3.5 before:absolute before:inset-x-3 before:top-0 before:border-t before:border-[var(--border-hairline)]";

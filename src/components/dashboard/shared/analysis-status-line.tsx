@@ -19,10 +19,10 @@ const INK: Record<StepState, string> = {
   now: "var(--ink-900)",
   wait: "var(--ink-600)",
   later: "var(--ink-600)",
-  done: "var(--ink-500)",
+  done: "var(--ink-600)",
   fail: "var(--ink-900)",
-  stopped: "var(--ink-500)",
-  none: "var(--ink-500)",
+  stopped: "var(--ink-600)",
+  none: "var(--ink-600)",
 };
 
 export function AnalysisStatusLine({

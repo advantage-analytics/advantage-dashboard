@@ -84,6 +84,7 @@ import {
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
 import type { Discipline } from "@/lib/schedule/types";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 export interface SourceStepContentProps {
   selectedProvider: ProviderId | null;
@@ -298,7 +299,7 @@ function DisciplineMark({
  * Signal Blue while the field is the one being worked. The rule is an inset
  * shadow rather than a border so the 1px→2px change moves nothing.
  */
-function Field({
+function SourceField({
   label,
   tag,
   active,
@@ -318,7 +319,7 @@ function Field({
       <FieldCaption label={label} tag={tag} />
       <div
         className={cn(
-          "flex items-center gap-4 pb-4 transition-shadow duration-200 ease-[var(--ease-primary)]",
+          "flex items-center gap-4 pb-4 transition-shadow duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
           active
             ? "shadow-[inset_0_-2px_0_var(--blue)]"
             : "shadow-[inset_0_-1px_0_var(--border-hairline)]",
@@ -346,7 +347,7 @@ function FieldText({
       <span
         className={cn(
           "inline-flex items-center gap-2 text-[14px] leading-5",
-          muted ? "text-[var(--ink-500)]" : "text-[var(--ink-900)]",
+          muted ? "text-[var(--ink-600)]" : "text-[var(--ink-900)]",
         )}
       >
         {value}
@@ -364,7 +365,7 @@ const ROW_TRIGGER_CLS =
 const MENU_CLS =
   "w-[var(--radix-popover-trigger-width)] rounded-[var(--radius-dropdown)] border-[var(--border-hairline)] bg-white p-1.5 shadow-[var(--shadow-dropdown)] flex flex-col";
 
-const MENU_LABEL_CLS = "px-2.5 pb-1 pt-2 text-[11px] text-[var(--ink-400)]";
+const MENU_LABEL_CLS = "px-2.5 pb-1 pt-2 text-[11px] text-[var(--ink-600)]";
 
 const NOTE_CLS = noteStripCls;
 
@@ -585,7 +586,7 @@ function SourceStepContentImpl({
           clips, no video review, and no hours spent. Singles only for now.{" "}
           <Link
             href="/dashboard/help#swingvision"
-            className="font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+            className={`${TEXT_LINK_CLASS} font-medium`}
           >
             What an export includes
           </Link>
@@ -622,7 +623,7 @@ function SourceStepContentImpl({
   return (
     <div className="flex flex-col gap-9">
       {/* Workspace */}
-      <Field
+      <SourceField
         label="Workspace"
         tag={admin ? "Any account · Admin" : undefined}
         active={activeField === "workspace"}
@@ -654,7 +655,7 @@ function SourceStepContentImpl({
                       switchWorkspace(workspace, false);
                     }}
                     className={cn(
-                      "flex h-[38px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60",
+                      "flex h-[38px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left transition-colors duration-[var(--duration-fast)] disabled:cursor-not-allowed disabled:opacity-60",
                       "focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
                       !isActive && "hover:bg-[var(--surface-subtle)]",
                     )}
@@ -666,7 +667,7 @@ function SourceStepContentImpl({
                     <span className="text-[12px] font-medium text-[var(--ink-900)]">
                       {workspaceLabel(workspace)}
                     </span>
-                    <span className="min-w-0 truncate text-[11px] text-[var(--ink-500)]">
+                    <span className="min-w-0 truncate text-[11px] text-[var(--ink-600)]">
                       {workspaceSubline(workspace)}
                     </span>
                     <span className="flex-1" />
@@ -686,12 +687,12 @@ function SourceStepContentImpl({
         ) : (
           workspaceRow
         )}
-      </Field>
+      </SourceField>
 
       {admin?.billing}
 
       {/* For */}
-      <Field label="For" active={activeField === "for"}>
+      <SourceField label="For" active={activeField === "for"}>
         {!isTeam ? (
           <>
             {forLead}
@@ -710,7 +711,7 @@ function SourceStepContentImpl({
                     setOpenMenu("workspace");
                   }
                 }}
-                className="cursor-pointer text-[11px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+                className={`${TEXT_ACTION_CLASS} whitespace-nowrap disabled:cursor-not-allowed`}
               >
                 {switchingTo ? "Switching…" : "Upload for a teammate"}
               </button>
@@ -733,7 +734,7 @@ function SourceStepContentImpl({
                 {forText}
                 <ChevronDown
                   className={cn(
-                    "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-200 ease-[var(--ease-primary)]",
+                    "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
                     openMenu === "for" && "rotate-180",
                   )}
                   strokeWidth={1.5}
@@ -761,7 +762,7 @@ function SourceStepContentImpl({
                       setOpenMenu(null);
                       addSelf.onOpen();
                     }}
-                    className="flex h-[38px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
+                    className="flex h-[38px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
                   >
                     {/* Their own face, solid — the same mark the personal For
                         field draws. The dashed ring means "invited, not here
@@ -777,7 +778,7 @@ function SourceStepContentImpl({
                       {uploaderName}
                     </span>
                     <YouPill className="shrink-0" />
-                    <span className="min-w-0 truncate text-[11px] text-[var(--ink-500)]">
+                    <span className="min-w-0 truncate text-[11px] text-[var(--ink-600)]">
                       {addSelf.roleLabel} · Not on the roster yet
                     </span>
                     <span className="flex-1" />
@@ -793,7 +794,7 @@ function SourceStepContentImpl({
                   lives on the roster page; the match waits for them there. */}
               <Link
                 href="/dashboard/team/roster"
-                className="flex h-[38px] items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
+                className="flex h-[38px] items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
               >
                 <span
                   aria-hidden="true"
@@ -807,7 +808,7 @@ function SourceStepContentImpl({
                 <span className="text-[12px] font-medium text-[var(--ink-900)]">
                   Someone new
                 </span>
-                <span className="min-w-0 truncate text-[11px] text-[var(--ink-500)]">
+                <span className="min-w-0 truncate text-[11px] text-[var(--ink-600)]">
                   Invite by email · They claim the match when they join
                 </span>
               </Link>
@@ -851,10 +852,10 @@ function SourceStepContentImpl({
             </PopoverContent>
           </Popover>
         )}
-      </Field>
+      </SourceField>
 
       {/* Source */}
-      <Field
+      <SourceField
         label="Source"
         active={activeField === "source"}
         below={sourceNote}
@@ -891,14 +892,14 @@ function SourceStepContentImpl({
                 />
               )}
               {current && sourceCopy(current).types && (
-                <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+                <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-600)]">
                   {sourceCopy(current).types}
                   {teamHours}
                 </span>
               )}
               <ChevronDown
                 className={cn(
-                  "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-200 ease-[var(--ease-primary)]",
+                  "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
                   openMenu === "source" && "rotate-180",
                 )}
                 strokeWidth={1.5}
@@ -928,7 +929,7 @@ function SourceStepContentImpl({
                     setOpenMenu(null);
                   }}
                   className={cn(
-                    "flex w-full cursor-pointer items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-[9px] text-left transition-colors duration-150 focus-visible:outline-none",
+                    "flex w-full cursor-pointer items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-[9px] text-left transition-colors duration-[var(--duration-fast)] focus-visible:outline-none",
                     "focus-visible:bg-[var(--surface-subtle)]",
                     !isCurrent && "hover:bg-[var(--surface-subtle)]",
                   )}
@@ -938,12 +939,12 @@ function SourceStepContentImpl({
                     <span className="truncate text-[13px] font-medium text-[var(--ink-900)]">
                       {copy.label}
                     </span>
-                    <span className="truncate text-[11px] text-[var(--ink-500)]">
+                    <span className="truncate text-[11px] text-[var(--ink-600)]">
                       {copy.menuSubline}
                     </span>
                   </span>
                   {copy.types && (
-                    <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+                    <span className="mono tabular text-[11px] whitespace-nowrap text-[var(--ink-600)]">
                       {copy.types}
                     </span>
                   )}
@@ -953,10 +954,10 @@ function SourceStepContentImpl({
             })}
           </PopoverContent>
         </Popover>
-      </Field>
+      </SourceField>
 
       {/* Format */}
-      <Field
+      <SourceField
         label="Format"
         active={activeField === "format"}
         below={
@@ -990,7 +991,7 @@ function SourceStepContentImpl({
               />
               <ChevronDown
                 className={cn(
-                  "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-200 ease-[var(--ease-primary)]",
+                  "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
                   openMenu === "format" && "rotate-180",
                 )}
                 strokeWidth={1.5}
@@ -1023,7 +1024,7 @@ function SourceStepContentImpl({
                     setOpenMenu(null);
                   }}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-[9px] text-left transition-colors duration-150 focus-visible:outline-none",
+                    "flex w-full items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-[9px] text-left transition-colors duration-[var(--duration-fast)] focus-visible:outline-none",
                     "focus-visible:bg-[var(--surface-subtle)]",
                     soon ? "cursor-not-allowed opacity-60" : "cursor-pointer",
                     !isCurrent && !soon && "hover:bg-[var(--surface-subtle)]",
@@ -1034,14 +1035,14 @@ function SourceStepContentImpl({
                     <span className="truncate text-[13px] font-medium text-[var(--ink-900)]">
                       {option === "doubles" ? "Doubles" : "Singles"}
                     </span>
-                    <span className="truncate text-[11px] text-[var(--ink-500)]">
+                    <span className="truncate text-[11px] text-[var(--ink-600)]">
                       {option === "doubles"
                         ? "Two players each side"
                         : "One player each side"}
                     </span>
                   </span>
                   {soon ? (
-                    <span className="shrink-0 text-[11px] font-medium whitespace-nowrap text-[var(--ink-500)]">
+                    <span className="shrink-0 text-[11px] font-medium whitespace-nowrap text-[var(--ink-600)]">
                       Coming soon
                     </span>
                   ) : (
@@ -1052,7 +1053,7 @@ function SourceStepContentImpl({
             })}
           </PopoverContent>
         </Popover>
-      </Field>
+      </SourceField>
     </div>
   );
 }

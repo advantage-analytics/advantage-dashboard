@@ -233,7 +233,7 @@ export function HeadToHeadPending() {
       {H2H_GROUP_SHAPE.map(({ title, rows }) => (
         <div key={title} className="flex flex-col">
           <div className="flex items-baseline pt-3 pb-0.5">
-            <span className="eyebrow-sm" style={{ color: "var(--ink-400)" }}>
+            <span className="eyebrow-sm" style={{ color: "var(--ink-600)" }}>
               {title}
             </span>
           </div>
@@ -756,8 +756,8 @@ export function FilmPanePending() {
           <div className="flex h-7 items-center gap-2">
             <span className="eyebrow">This point</span>
             <div className="flex-1" />
-            <PendingBar className="size-4 rounded-[4px]" />
-            <PendingBar className="size-4 rounded-[4px]" />
+            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
+            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
             <PendingBar className="ml-2 h-2.5 w-14" />
           </div>
           {/* Summary: the winner's 30px mark, the outcome and its line. */}

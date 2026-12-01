@@ -110,7 +110,7 @@ export function InviteTargetPicker({
             <span className="sr-only">Coach-managed</span>
           </>
         ) : (
-          <span className="text-[13px] text-[var(--ink-400)]">
+          <span className="text-[13px] text-[var(--ink-600)]">
             {players.length > 0
               ? "Choose who this invite is for"
               : "Someone new"}
@@ -162,7 +162,7 @@ export function InviteTargetPicker({
             <span className="text-[12px] text-[var(--ink-900)]">
               Someone new
             </span>
-            <span className="text-[11px] text-[var(--ink-500)]">
+            <span className="text-[11px] text-[var(--ink-600)]">
               creates a profile when they accept
             </span>
           </li>
@@ -175,7 +175,7 @@ export function InviteTargetPicker({
               />
               <li
                 aria-hidden
-                className="px-2.5 pt-0.5 pb-1.5 text-[11px] text-[var(--ink-400)]"
+                className="px-2.5 pt-0.5 pb-1.5 text-[11px] text-[var(--ink-600)]"
               >
                 On your roster · No login yet
               </li>
@@ -207,7 +207,7 @@ export function InviteTargetPicker({
                 <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
                   {player.name}
                 </span>
-                <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+                <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
                   added {player.addedOn} ·{" "}
                   {player.matchesPlayed === 0
                     ? "no matches yet"

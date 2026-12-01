@@ -110,7 +110,7 @@ export function SavedViewTitleMenu({
                 aria-expanded={menuOpen}
                 // The dialog's own chrome icon button (the close's shape): a
                 // rounded square, never a circle.
-                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none aria-expanded:bg-[var(--surface-subtle)] aria-expanded:text-[var(--ink-900)] touch:hit-area"
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none aria-expanded:bg-[var(--surface-subtle)] aria-expanded:text-[var(--ink-900)] touch:hit-area"
               >
                 <MoreHorizontal
                   className="size-3.5"

@@ -82,7 +82,7 @@ export function WorkspaceOptionList({
             >
               {workspace.name}
               {squad && (
-                <span className="text-[var(--ink-500)]"> · {squad}</span>
+                <span className="text-[var(--ink-600)]"> · {squad}</span>
               )}
             </span>
 

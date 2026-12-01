@@ -205,10 +205,10 @@ test.describe("SeasonPointEndingsCard", () => {
       doubleFaults: 1,
     });
     expect(html).toMatch(
-      />Chen<\/span><div class="flex-1"><\/div><span class="mono tabular text-\[10px\] text-\[var\(--ink-400\)\]">6</,
+      />Chen<\/span><div class="flex-1"><\/div><span class="mono tabular text-\[10px\] text-\[var\(--ink-600\)\]">6</,
     );
     expect(html).toMatch(
-      />Opponents<\/span><div class="flex-1"><\/div><span class="mono tabular text-\[10px\] text-\[var\(--ink-400\)\]">3</,
+      />Opponents<\/span><div class="flex-1"><\/div><span class="mono tabular text-\[10px\] text-\[var\(--ink-600\)\]">3</,
     );
     // One segment per non-zero bucket: four for Chen, three against.
     expect(count(html, "cursor-default")).toBe(7);

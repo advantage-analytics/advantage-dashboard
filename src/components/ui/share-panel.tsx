@@ -21,7 +21,7 @@ export const SECONDARY_BUTTON = cn(
   "inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-button)] px-2.5 text-[12px] font-medium",
   "border border-[var(--border-medium)] bg-[var(--surface-card)] text-[var(--ink-700)]",
   "hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] active:bg-[var(--ink-200)]",
-  "transition-[background-color,transform,color] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100",
+  "transition-[background-color,transform,color] duration-[var(--duration-fast)] ease-out active:scale-[0.97] motion-reduce:active:scale-100",
 );
 
 /**
@@ -90,7 +90,7 @@ export function AccessOption({
       <span
         aria-hidden="true"
         className={cn(
-          "mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
+          "mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border transition-colors duration-[var(--duration-fast)]",
           chosen
             ? "border-[var(--blue)] bg-[var(--blue)]"
             : locked
@@ -108,13 +108,13 @@ export function AccessOption({
           className={cn(
             "text-[13px] leading-[18px]",
             locked && !chosen
-              ? "text-[var(--ink-500)]"
+              ? "text-[var(--ink-600)]"
               : "text-[var(--ink-900)]",
           )}
         >
           {label}
         </span>
-        <span className="text-micro leading-[15px] text-[var(--ink-500)]">
+        <span className="text-micro leading-[15px] text-[var(--ink-600)]">
           {description}
         </span>
       </span>

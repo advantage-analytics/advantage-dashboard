@@ -18,6 +18,7 @@ import type {
   DualTally,
   WeekendDual,
 } from "@/lib/data/team-home-server";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Platform Audit Ta3 — this weekend's dual, as a card.
@@ -54,7 +55,7 @@ const VISIBLE_LINES = 4;
  * (~95px) with room, so no cell ever wraps a row taller.
  */
 const ROW =
-  "group grid items-center gap-3 rounded-[var(--radius-element)] px-3 py-[11px] -mx-3 transition-colors duration-150 hover:bg-[var(--surface-muted)] has-[:focus-visible]:bg-[var(--surface-muted)] sm:grid-cols-[26px_14px_minmax(112px,1.2fr)_minmax(104px,1fr)_106px_128px_13px]";
+  "group grid items-center gap-3 rounded-[var(--radius-element)] px-3 py-[11px] -mx-3 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-muted)] has-[:focus-visible]:bg-[var(--surface-muted)] sm:grid-cols-[26px_14px_minmax(112px,1.2fr)_minmax(104px,1fr)_106px_128px_13px]";
 
 export function DualSheet({ dual }: { dual: WeekendDual }) {
   const lines = visibleLines(dual.lines);
@@ -77,7 +78,7 @@ export function DualSheet({ dual }: { dual: WeekendDual }) {
         <div className="flex-1" />
         <Link
           href={`/dashboard/team/schedule/${dual.id}`}
-          className="text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+          className={TEXT_ACTION_CLASS}
         >
           Full dual sheet
         </Link>
@@ -254,7 +255,7 @@ function Row({ line, eventId }: { line: DualSheetLine; eventId: string }) {
 
   return (
     <Link href={href} className={ROW}>
-      <span className="text-[11px] text-[var(--ink-500)]">{line.slot}</span>
+      <span className="text-[11px] text-[var(--ink-600)]">{line.slot}</span>
       <span className="flex w-3.5 justify-center">
         {line.won === null ? null : <ResultMark won={line.won} />}
       </span>
@@ -309,7 +310,7 @@ function Trailing({ line }: { line: DualSheetLine }) {
   // about this line. A hand-entered or imported result names its source.
   if (line.sets.length > 0) {
     return (
-      <span className="text-[11px] text-[var(--ink-500)]">Score only</span>
+      <span className="text-[11px] text-[var(--ink-600)]">Score only</span>
     );
   }
 

@@ -19,7 +19,7 @@
 // The second half is what keeps a burn-down honest: a seed that is merely an
 // upper bound rots upward as people fix things without lowering it.
 import { readdir, readFile } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 
 // T12 closed the blind spot documented above (git-blame this comment for the
 // original wording): the walk now covers .css too, so a utility class reached
@@ -64,15 +64,6 @@ const CSS_TOKEN_DEFINITIONS = [
   "src/styles/design-system/spacing.css",
   "src/styles/design-system/typography.css",
 ];
-
-// ── Unreachable code ────────────────────────────────────────────────────────
-// Empty, and that is the intended state. This held the statistics subtree and
-// court-visualization.tsx — code behind a `ComingSoonPage` or with no importer
-// at all, skipped so the checker did not report drift nobody could see. All of
-// it has since been deleted rather than maintained, so every file the checker
-// reads is reachable. Add an entry only for code that is provably unreachable
-// AND being kept on purpose; deleting it is the better answer.
-const UNREACHABLE = [];
 
 // ── Allowlist: third-party brand colour, which we do not get to choose ──────
 const ALLOWED_HEX = {
@@ -223,7 +214,70 @@ const stripNonUtilities = (text) =>
 const norm = (h) => h.toUpperCase();
 const hexesIn = async (file) =>
   new Set(((await readFile(file, "utf8")).match(HEX_RE) ?? []).map(norm));
-const isUnreachable = (file) => UNREACHABLE.some((p) => file.startsWith(p));
+
+// ── Check 9 — a component no route reaches ─────────────────────────────────
+// Follows imports (static and dynamic, `@/` and relative) from every file Next
+// treats as an entry. A type-only import counts as reaching, so this can miss a
+// file kept alive by its types, but it never reports a live one.
+const ENTRY_RE =
+  /^src\/(?:app\/.*(?:page|layout|route|loading|error|not-found|template|default|global-error|opengraph-image|sitemap|robots|icon|manifest)\.tsx?|proxy\.ts|instrumentation[^/]*\.ts)$/;
+const IMPORT_RE = /(?:from|import)\s*\(?\s*["']([^"']+)["']/g;
+function resolveImport(from, spec, files) {
+  const base = spec.startsWith("@/")
+    ? join(SRC, spec.slice(2))
+    : spec.startsWith(".")
+      ? join(dirname(from), spec)
+      : null;
+  if (!base) return null;
+  for (const end of ["", ".tsx", ".ts", "/index.tsx", "/index.ts"])
+    if (files.has(base + end)) return base + end;
+  return null;
+}
+async function unreachableComponents(all) {
+  const files = new Set(all);
+  const seen = new Set();
+  const stack = all.filter((f) => ENTRY_RE.test(f));
+  while (stack.length) {
+    const file = stack.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    for (const m of (await readFile(file, "utf8")).matchAll(IMPORT_RE)) {
+      const hit = resolveImport(file, m[1], files);
+      if (hit) stack.push(hit);
+    }
+  }
+  return all.filter(
+    (f) =>
+      f.startsWith("src/components/") && f.endsWith(".tsx") && !seen.has(f),
+  );
+}
+
+// ── Check 10 — var() of a token nothing declares ────────────────────────────
+// The declaration is dropped silently: admin outreach read `--ink-800`, which
+// has never existed, in seven places.
+const VAR_USE_RE = /var\(\s*(--[a-z][a-z0-9-]*)\s*\)/g;
+const VAR_DEF_RE = /(--[a-z][a-z0-9-]*)\s*["'`\]]?\s*[:,]/g;
+const VAR_NEXT_FONT_RE = /variable:\s*["'](--[a-z-]+)/g;
+
+// ── Check 11 — a corner off the radius scale (dashboard and ui only) ───────
+// `rounded-lg` and friends resolve through globals.css's own `--radius`, so
+// here they are 10px and 14px, not the 8 and 12 the scale names. 1–3px stays:
+// skeleton bars and chart marks are smaller than any step. Kbd's 3px and 5px
+// are its specced geometry.
+const RADIUS_SCOPE = [
+  "src/app/dashboard/",
+  "src/components/dashboard/",
+  "src/components/ui/",
+];
+const RADIUS_RE =
+  /(?<![\w-])rounded(?:-[trblse]{1,2})?-(?:\[(?:[4-9]|\d{2,})px\]|(?:sm|md|lg|xl|2xl)(?=[\s"'`]))/g;
+const RADIUS_EXEMPT = new Set(["src/components/ui/kbd.tsx"]);
+
+// ── Check 12 — a focus utility focus.css discards ──────────────────────────
+// focus.css is unlayered, so these never paint. A shadow of the `--focus-ring` token
+// agrees with it by value and is left alone.
+const DEAD_FOCUS_RE =
+  /(?<![\w-])focus-visible:(?:ring(?:-[^\s"'`]+)?|outline-(?!none)[^\s"'`]+|shadow-\[(?!var\(--focus-ring)[^\s"'`]+)/g;
 
 async function walk(dir, out = []) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -273,6 +327,10 @@ const findings = {
   defaultPalette: [],
   youMarker: [],
   middotLower: [],
+  unreachable: [],
+  undefinedVar: [],
+  radius: [],
+  deadFocus: [],
 };
 const SKIP = new Set([AUTHORITY, ...TRANSCRIPTIONS]);
 // Hex-literal checks (1 and 3) only — NOT the full per-file SKIP above, which
@@ -293,8 +351,18 @@ for (const file of TRANSCRIPTIONS) {
   }
 }
 
-for (const file of (await walk(SRC)).sort()) {
-  if (SKIP.has(file) || isUnreachable(file)) continue;
+const ALL_FILES = (await walk(SRC)).sort();
+findings.unreachable.push(...(await unreachableComponents(ALL_FILES)));
+
+const declared = new Set();
+for (const file of ALL_FILES) {
+  const text = blankComments(await readFile(file, "utf8"));
+  for (const re of [VAR_DEF_RE, VAR_NEXT_FONT_RE])
+    for (const m of text.matchAll(re)) declared.add(m[1]);
+}
+
+for (const file of ALL_FILES) {
+  if (SKIP.has(file)) continue;
   const text = await readFile(file, "utf8");
   // Comment-stripped once, reused by checks 1, 3 and 7 below — a hex quoted in
   // prose (explaining why a colour was retired, or naming the DS spec) is
@@ -345,6 +413,23 @@ for (const file of (await walk(SRC)).sort()) {
   for (const m of stripped.matchAll(DEFAULT_PALETTE_RE))
     findings.defaultPalette.push(`${file}:${lineOf(m.index)}  ${m[0]}`);
 
+  for (const m of hexText.matchAll(VAR_USE_RE))
+    if (
+      !declared.has(m[1]) &&
+      !/^--(?:tw|radix|color-white|color-black)/.test(m[1])
+    )
+      findings.undefinedVar.push(`${file}:${lineOf(m.index)}  ${m[1]}`);
+
+  if (
+    RADIUS_SCOPE.some((dir) => file.startsWith(dir)) &&
+    !RADIUS_EXEMPT.has(file)
+  )
+    for (const m of hexText.matchAll(RADIUS_RE))
+      findings.radius.push(`${file}:${lineOf(m.index)}  ${m[0]}`);
+
+  for (const m of hexText.matchAll(DEAD_FOCUS_RE))
+    findings.deadFocus.push(`${file}:${lineOf(m.index)}  ${m[0]}`);
+
   if (extname(file) === ".tsx" && !YOU_MARKER_EXEMPT.has(file))
     for (const m of hexText.matchAll(YOU_MARKER_RE))
       findings.youMarker.push(`${file}:${lineOf(m.index)}  ${m[0].trim()}`);
@@ -383,7 +468,7 @@ const CHECKS = [
   },
   {
     key: "viz",
-    seed: 1,
+    seed: 0,
     label: "inlined viz hue",
     fix: "import the named export from lib/design/data-viz.ts (see its header)",
   },
@@ -421,6 +506,33 @@ const CHECKS = [
     seed: 2,
     label: "lower-case middot segment",
     fix: "capitalise the first letter after the middot (sentence case per segment)",
+  },
+  {
+    key: "unreachable",
+    // Kept on purpose: court-tile.tsx (drawn by two browser specs),
+    // dual-sheet.tsx (the schedule, held behind SCHEDULE_ENABLED), and three
+    // admin files outside the 2026-11-30 audit.
+    seed: 5,
+    label: "component no route reaches",
+    fix: "delete it, or import it where it belongs",
+  },
+  {
+    key: "undefinedVar",
+    seed: 0,
+    label: "var() of an undeclared token",
+    fix: "name a token that exists in src/styles/design-system/",
+  },
+  {
+    key: "radius",
+    seed: 0,
+    label: "corner off the radius scale",
+    fix: "use a --radius-* token: cell, button, element, dropdown or card",
+  },
+  {
+    key: "deadFocus",
+    seed: 0,
+    label: "focus utility focus.css discards",
+    fix: "change the ring through --focus-ring (focus.css, Scopes)",
   },
 ];
 

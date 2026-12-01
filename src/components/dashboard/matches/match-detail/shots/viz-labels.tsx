@@ -94,14 +94,14 @@ const ACE_ITEM: LegendItem = {
 const FOREHAND_ITEM: LegendItem = {
   key: "forehand",
   glyph: "circle",
-  color: "var(--ink-500)",
+  color: "var(--ink-600)",
   label: "Forehand",
   outline: true,
 };
 const BACKHAND_ITEM: LegendItem = {
   key: "backhand",
   glyph: "triangle",
-  color: "var(--ink-500)",
+  color: "var(--ink-600)",
   label: "Backhand",
   outline: true,
 };
@@ -109,7 +109,7 @@ const BACKHAND_ITEM: LegendItem = {
 const OTHER_STROKE_ITEM: LegendItem = {
   key: "other-stroke",
   glyph: "circle",
-  color: "var(--ink-500)",
+  color: "var(--ink-600)",
   label: "Forehand, serve or other",
   outline: true,
 };
@@ -376,7 +376,7 @@ export function VizMenuTrigger({
       aria-haspopup={haspopup}
       aria-expanded={open}
       className={cn(
-        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12px] font-medium transition-colors duration-200",
+        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12px] font-medium transition-colors duration-[var(--duration-hover)]",
         dark
           ? cn(
               "text-white",
@@ -395,7 +395,7 @@ export function VizMenuTrigger({
       <Icon
         className={cn(
           "size-[13px] shrink-0",
-          dark ? "text-white/70" : "text-[var(--ink-400)]",
+          dark ? "text-[var(--on-dark)]" : "text-[var(--ink-400)]",
         )}
         strokeWidth={1.5}
         aria-hidden="true"
@@ -405,7 +405,7 @@ export function VizMenuTrigger({
       <Chevron
         className={cn(
           "size-3 shrink-0",
-          dark ? "text-white/70" : "text-[var(--ink-400)]",
+          dark ? "text-[var(--on-dark)]" : "text-[var(--ink-400)]",
         )}
         strokeWidth={1.5}
         aria-hidden="true"

@@ -26,7 +26,7 @@ const rowsOf = (section: EditMatchSection) =>
   EDIT_MATCH_FIELD_ROWS.filter((row) => row.section === section);
 
 /** A caption and an underline field's value, as `SettingsField` stacks them. */
-function Field({ captioned = true }: { captioned?: boolean }) {
+function EditFieldPending({ captioned = true }: { captioned?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {captioned && <PendingBar className="h-2.5 w-16" />}
@@ -37,7 +37,7 @@ function Field({ captioned = true }: { captioned?: boolean }) {
   );
 }
 
-function ScoreRow({ row }: { row: EditMatchFieldRow }) {
+function ScoreRowPending({ row }: { row: EditMatchFieldRow }) {
   return (
     <div data-pending-row={row.fields[0]} className="flex items-center gap-4">
       <span className="min-w-0 flex-1">
@@ -63,7 +63,7 @@ export function EditMatchPending() {
         <PendingBar className="h-2.5 w-10" />
         <div className="flex flex-col gap-2.5">
           {rowsOf("Score").map((row) => (
-            <ScoreRow key={row.fields[0]} row={row} />
+            <ScoreRowPending key={row.fields[0]} row={row} />
           ))}
         </div>
       </section>
@@ -76,7 +76,7 @@ export function EditMatchPending() {
             className={PLAYERS_GRID}
           >
             {row.fields.map((field, cell) => (
-              <Field key={field} captioned={i === 0 || cell === 0} />
+              <EditFieldPending key={field} captioned={i === 0 || cell === 0} />
             ))}
           </div>
         ))}
@@ -85,7 +85,7 @@ export function EditMatchPending() {
       <section className="flex flex-col gap-3.5">
         {event && (
           <div data-pending-row={event.fields[0]} className="flex flex-col">
-            <Field />
+            <EditFieldPending />
           </div>
         )}
         {grid.map((row) => (
@@ -95,7 +95,7 @@ export function EditMatchPending() {
             className="grid grid-cols-2 gap-x-4"
           >
             {row.fields.map((field) => (
-              <Field key={field} />
+              <EditFieldPending key={field} />
             ))}
           </div>
         ))}

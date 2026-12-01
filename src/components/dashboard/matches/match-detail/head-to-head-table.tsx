@@ -69,7 +69,8 @@ export function columnWidth(youName: string, oppName: string): number {
   );
 }
 
-export const EASE = "duration-200 ease-[var(--ease-primary)]";
+export const EASE =
+  "duration-[var(--duration-hover)] ease-[var(--ease-primary)]";
 
 /**
  * The figure's box, and its wash. On a target it is the button itself, so the
@@ -199,7 +200,7 @@ function ValueCell({
   if (value.display) {
     const style: CSSProperties = {
       fontWeight: emphasised ? 500 : 400,
-      color: emphasised ? "var(--ink-900)" : "var(--ink-500)",
+      color: emphasised ? "var(--ink-900)" : "var(--ink-600)",
       backgroundColor: washed ? "var(--surface-subtle)" : "transparent",
     };
     if (target) {
@@ -248,7 +249,7 @@ function ValueCell({
           <span
             tabIndex={0}
             aria-label="No data recorded for this stat"
-            className="tabular relative z-[1] cursor-help text-[13px] font-light text-[var(--color-text-muted)] italic"
+            className="tabular relative z-[1] cursor-help text-[13px] font-light text-[var(--ink-600)] italic"
           >
             —
           </span>
@@ -319,7 +320,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
         <div className="flex-1" />
         <span
           className="text-micro tabular whitespace-nowrap"
-          style={{ color: "var(--ink-400)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {caption}
         </span>
@@ -351,7 +352,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
       {groups.map((group) => (
         <div key={group.title} className="flex flex-col">
           <div className="flex items-baseline pt-3 pb-0.5">
-            <span className="eyebrow-sm" style={{ color: "var(--ink-400)" }}>
+            <span className="eyebrow-sm" style={{ color: "var(--ink-600)" }}>
               {group.title}
             </span>
           </div>

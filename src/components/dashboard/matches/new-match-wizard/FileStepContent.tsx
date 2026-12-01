@@ -55,6 +55,8 @@ import { formatResolution, formatTimecode, getNumberOfSets } from "./utils";
 import { VideoRequirements } from "./VideoRequirements";
 import { controlName } from "@/lib/ui/control-name";
 import { formatProbeFps } from "@/lib/services/upload/validators/splitstep-validator";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 export interface FileStepContentProps {
   kind: ProviderKind;
@@ -276,7 +278,7 @@ function FoundInExport({ formData }: { formData: FormData }) {
               className="mx-1 h-5 w-px bg-[var(--border-medium)]"
               aria-hidden="true"
             />
-            <span className="mono tabular shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+            <span className="mono tabular shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
               {formatTimecode(durationSeconds)}
             </span>
           </>
@@ -389,7 +391,7 @@ function FileStepContentImpl({
             onDragLeave={onDragLeave}
             onDrop={onDrop}
             aria-label={`Drop ${whose} ${noun} here, or browse`}
-            className={`flex h-[280px] cursor-pointer flex-col items-center justify-center gap-3.5 rounded-[var(--radius-card)] border border-dashed transition-colors duration-200 ease-[var(--ease-primary)] ${
+            className={`flex h-[280px] cursor-pointer flex-col items-center justify-center gap-3.5 rounded-[var(--radius-card)] border border-dashed transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)] ${
               isOver
                 ? "border-[var(--blue)] bg-[var(--blue-tint-08)]"
                 : "border-[var(--border-medium)] bg-[var(--surface-page)] hover:border-[var(--ink-300)]"
@@ -519,23 +521,25 @@ function FileStepContentImpl({
               type="button"
               onClick={browse}
               {...controlName("wizard_replace_file")}
-              className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+              className={TEXT_ACTION_CLASS}
             >
               Replace
             </button>
-            <button
-              type="button"
-              onClick={onRemove}
-              aria-label={isVideo ? "Remove video" : "Remove export"}
-              {...controlName("wizard_remove_file")}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] touch:hit-area"
-            >
-              <X
-                className="size-3.5 text-[var(--ink-500)]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </button>
+            <ChromeTooltip label={isVideo ? "Remove video" : "Remove export"}>
+              <button
+                type="button"
+                onClick={onRemove}
+                aria-label={isVideo ? "Remove video" : "Remove export"}
+                {...controlName("wizard_remove_file")}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] touch:hit-area"
+              >
+                <X
+                  className="size-3.5 text-[var(--ink-500)]"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
             {input}
           </CheckedFileRow>
 

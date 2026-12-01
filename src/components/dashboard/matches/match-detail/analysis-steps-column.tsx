@@ -237,7 +237,7 @@ export function AnalysisSteps({
         {showSampleLink && canAct && view.waiting && (
           <Link
             href="/dashboard/matches/sample?tour=1"
-            className="mt-8 self-start rounded-[4px] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+            className="mt-8 self-start rounded-[var(--radius-cell)] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--blue-hover)]"
           >
             While you wait, see a sample report
           </Link>
@@ -291,7 +291,7 @@ function StepBody({
           {/* Derived from elapsed time against percent moved — absent until
               there is enough of the transfer to project from. */}
           {body.eta && (
-            <p className="-mt-1 text-[11px] text-[var(--ink-400)] tabular-nums">
+            <p className="-mt-1 text-[11px] text-[var(--ink-600)] tabular-nums">
               {body.eta}
             </p>
           )}
@@ -342,7 +342,7 @@ function StepBody({
           <div className="flex flex-col gap-2">
             <p className={NOTE}>{body.text}</p>
             {body.meta && (
-              <p className="text-[11px] leading-4 text-[var(--ink-400)] tabular-nums">
+              <p className="text-[11px] leading-4 text-[var(--ink-600)] tabular-nums">
                 {body.meta}
               </p>
             )}
@@ -489,7 +489,7 @@ function QuietAction({
         aria-busy={pending || undefined}
         aria-describedby={consequence ? id : undefined}
         className={cn(
-          "cursor-pointer rounded-[4px] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-150",
+          "cursor-pointer rounded-[var(--radius-cell)] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-[var(--duration-fast)]",
           tone === "danger"
             ? "hover:text-[var(--danger)]"
             : "hover:text-[var(--blue-hover)]",
@@ -500,7 +500,7 @@ function QuietAction({
       {consequence && (
         <p
           id={id}
-          className="text-[11px] leading-4 text-[var(--ink-400)] tabular-nums"
+          className="text-[11px] leading-4 text-[var(--ink-600)] tabular-nums"
         >
           {consequence}
         </p>

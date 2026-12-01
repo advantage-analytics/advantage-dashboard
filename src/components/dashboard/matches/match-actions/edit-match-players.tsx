@@ -130,7 +130,7 @@ function RosterPicker({
           </span>
           <ChevronDown
             className={cn(
-              "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-200 ease-[var(--ease-primary)]",
+              "size-[13px] shrink-0 text-[var(--ink-400)] transition-transform duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
               open && "rotate-180",
             )}
             strokeWidth={1.5}
@@ -281,7 +281,7 @@ export function EditMatchPlayers({
     text ? (
       <span
         className={cn(
-          "-mt-2 text-[11px] leading-[1.4] text-[var(--ink-500)]",
+          "-mt-2 text-[11px] leading-[1.4] text-[var(--ink-600)]",
           className,
         )}
       >
@@ -296,7 +296,7 @@ export function EditMatchPlayers({
         <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-700)]">
           {player.name}
         </span>
-        <span className="shrink-0 text-[11px] text-[var(--ink-400)]">
+        <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
           {playerLock === "lineup" ? "from the lineup" : "analyzed for them"}
         </span>
       </div>
@@ -349,11 +349,11 @@ export function EditMatchPlayers({
           <span className="text-[11px] leading-[1.4] text-[var(--danger)]">
             {errors.player}
           </span>
-          <span className="col-span-2 text-[11px] leading-[1.4] text-[var(--ink-500)]">
+          <span className="col-span-2 text-[11px] leading-[1.4] text-[var(--ink-600)]">
             {playerNote}
           </span>
           {playerChanged && !errors.player && (
-            <span className="col-span-3 row-start-2 pt-0.5 text-[11px] leading-[1.4] text-[var(--ink-500)]">
+            <span className="col-span-3 row-start-2 pt-0.5 text-[11px] leading-[1.4] text-[var(--ink-600)]">
               Stats on this match will count for {player.name}.
             </span>
           )}

@@ -151,7 +151,7 @@ export function EditOpponentTeamDialog({
         />
         Unattached: not with a school or club
       </label>
-      <p className="text-[11px] leading-[1.6] text-[var(--ink-500)]">
+      <p className="text-[11px] leading-[1.6] text-[var(--ink-600)]">
         {describeApplies(
           mode,
           team.editableMatchIds.length,

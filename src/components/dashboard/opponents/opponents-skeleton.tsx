@@ -60,7 +60,7 @@ export function OpponentsSkeleton({
           <div>
             <h1 className="text-display">Opponents</h1>
             <div className="mt-[9px] flex h-[18px] items-center">
-              <PendingBar className="h-3 w-52 rounded" />
+              <PendingBar className="h-3 w-52 rounded-[var(--radius-cell)]" />
             </div>
           </div>
         </div>
@@ -166,7 +166,7 @@ function TeamPendingCells() {
     <>
       <PendingBar className="h-3 w-32" />
       <span className="flex items-center gap-2.5">
-        <PendingBar className="size-[26px] rounded-[8px]" />
+        <PendingBar className="size-[26px] rounded-[var(--radius-element)]" />
         <PendingBar className="h-3 w-20" />
       </span>
       <span className="flex items-center gap-2">

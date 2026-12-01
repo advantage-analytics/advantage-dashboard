@@ -46,7 +46,7 @@ export function DrawerScrim({
       tabIndex={-1}
       onClick={onClose}
       className={cn(
-        "fixed inset-x-0 top-11 bottom-0 z-[45] cursor-default touch-none bg-black/20 transition-opacity duration-200 ease-[var(--ease-primary)] motion-reduce:transition-none lg:hidden starting:opacity-0",
+        "fixed inset-x-0 top-11 bottom-0 z-[45] cursor-default touch-none bg-black/20 transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] motion-reduce:transition-none lg:hidden starting:opacity-0",
         closing && "pointer-events-none opacity-0",
       )}
     />

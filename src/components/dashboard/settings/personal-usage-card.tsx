@@ -8,6 +8,7 @@ import {
 import { TwoBucketMeter } from "@/components/dashboard/credits/two-bucket-meter";
 import type { UsageCardView } from "@/lib/billing/plan-copy";
 import { formatAnalysisTime } from "@/lib/data/usage-format";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Settings › Usage's personal card once plans apply to the player
@@ -24,7 +25,7 @@ export function PersonalUsageCard({ view }: { view: UsageCardView }) {
     <SettingsCard className="gap-3 py-5">
       <SettingsCardTitle
         trailing={
-          <span className="mono text-[11px] text-[var(--ink-500)]">
+          <span className="mono text-[11px] text-[var(--ink-600)]">
             {view.trailing}
           </span>
         }
@@ -34,12 +35,12 @@ export function PersonalUsageCard({ view }: { view: UsageCardView }) {
 
       {view.balance && <TwoBucketMeter balance={view.balance} />}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink-500)]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink-600)]">
         <span>{view.line}</span>
         <span className="flex-1" />
         <Link
           href={view.link.href}
-          className="inline-flex items-center gap-1 text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)]"
+          className={`${TEXT_LINK_CLASS} inline-flex items-center gap-1`}
         >
           {view.link.label}
           <ArrowRight className="size-3" strokeWidth={1.75} aria-hidden />
@@ -51,7 +52,7 @@ export function PersonalUsageCard({ view }: { view: UsageCardView }) {
           <span className="text-[12px] font-medium text-[var(--ink-900)]">
             This month
           </span>
-          <span className="text-[11px] text-[var(--ink-500)]">
+          <span className="text-[11px] text-[var(--ink-600)]">
             {view.thisMonth.summary}
           </span>
         </div>
@@ -64,7 +65,7 @@ export function PersonalUsageCard({ view }: { view: UsageCardView }) {
               {row.name}
             </span>
             {row.date && (
-              <span className="ml-2 shrink-0 text-[11px] text-[var(--ink-500)]">
+              <span className="ml-2 shrink-0 text-[11px] text-[var(--ink-600)]">
                 {row.date}
               </span>
             )}

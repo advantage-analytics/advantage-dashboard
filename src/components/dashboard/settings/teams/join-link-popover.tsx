@@ -550,7 +550,7 @@ export function JoinLinkPanel({
       <FloatMenuDivider className="mx-2.5 bg-[var(--border-medium)]" />
       <div
         aria-live="polite"
-        className="text-micro flex items-center gap-2 px-2.5 pt-1.5 pb-2 leading-[15px] text-[var(--ink-500)]"
+        className="text-micro flex items-center gap-2 px-2.5 pt-1.5 pb-2 leading-[15px] text-[var(--ink-600)]"
       >
         {note}
       </div>

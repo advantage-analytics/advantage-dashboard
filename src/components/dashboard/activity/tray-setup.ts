@@ -70,8 +70,7 @@ export function personalSetupSteps(facts: PersonalSetupFacts): SetupStep[] {
 
 /**
  * While the Schedule is a coming-soon page there is nowhere to add a dual, so
- * the step is dropped and the section counts two — the same rule Team Home's
- * own line follows (`team-setup-line.tsx`).
+ * the step is dropped and the section counts two.
  */
 export function teamSetupSteps(
   facts: TeamSetupFacts,

@@ -615,14 +615,14 @@ function LegendKey({
       disabled={count === 0 && !on}
       onClick={onClick}
       className={cn(
-        "-mx-0.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-[11px] leading-[1.4] transition-[background-color,color,opacity] duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent",
+        "-mx-0.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] px-2 text-[11px] leading-[1.4] transition-[background-color,color,opacity] duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent",
         on ? "font-medium text-[var(--ink-900)]" : "text-[var(--ink-600)]",
         dimmed && "opacity-35",
       )}
     >
       <LegendMark item={item} glyphOnly />
       {item.label}
-      <span className="font-normal text-[var(--ink-400)] tabular-nums">
+      <span className="font-normal text-[var(--ink-600)] tabular-nums">
         {count}
       </span>
     </button>

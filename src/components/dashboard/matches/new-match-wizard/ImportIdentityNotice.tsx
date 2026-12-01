@@ -261,7 +261,7 @@ export function SettledNotice({
       <button
         type="button"
         onClick={onChange}
-        className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)]"
+        className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
       >
         {actionLabel}
       </button>
@@ -325,11 +325,11 @@ export function Answer({
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-button)] px-2.5 py-1.5 text-left text-[11px] text-[var(--warning-text)] transition-[background-color,transform] duration-150 ease-out hover:bg-[var(--warning-border)]/60 active:scale-[0.99] active:bg-[var(--warning-border)] motion-reduce:active:scale-100"
+      className="group flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-button)] px-2.5 py-1.5 text-left text-[11px] text-[var(--warning-text)] transition-[background-color,transform] duration-[var(--duration-fast)] ease-out hover:bg-[var(--warning-border)]/60 active:scale-[0.99] active:bg-[var(--warning-border)] motion-reduce:active:scale-100"
     >
       <span
         aria-hidden="true"
-        className="size-3 shrink-0 rounded-full border-[1.5px] border-[var(--warning-text)]/35 transition-colors duration-150 group-hover:border-[var(--warning-text)]"
+        className="size-3 shrink-0 rounded-full border-[1.5px] border-[var(--warning-text)]/35 transition-colors duration-[var(--duration-fast)] group-hover:border-[var(--warning-text)]"
       />
       {children}
     </button>
@@ -347,7 +347,7 @@ function Strong({
     <button
       type="button"
       onClick={onClick}
-      className="cursor-pointer text-[11px] font-medium whitespace-nowrap text-[var(--warning-text)] underline decoration-[var(--warning-border)] underline-offset-[3px] transition-colors duration-150 hover:decoration-[var(--warning-text)]"
+      className="cursor-pointer text-[11px] font-medium whitespace-nowrap text-[var(--warning-text)] underline decoration-[var(--warning-border)] underline-offset-[3px] transition-colors duration-[var(--duration-fast)] hover:decoration-[var(--warning-text)]"
     >
       {children}
     </button>
@@ -365,7 +365,7 @@ function Quiet({
     <button
       type="button"
       onClick={onClick}
-      className="cursor-pointer text-[11px] whitespace-nowrap text-[var(--warning-text)] opacity-70 transition-opacity duration-150 hover:opacity-100"
+      className="cursor-pointer text-[11px] whitespace-nowrap text-[var(--warning-text)] opacity-70 transition-opacity duration-[var(--duration-fast)] hover:opacity-100"
     >
       {children}
     </button>

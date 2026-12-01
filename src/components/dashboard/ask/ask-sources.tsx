@@ -9,6 +9,7 @@ import { EmptyMark } from "@/components/ui/empty-mark";
 import type { AskSourceMatch } from "@/lib/services/ask/events";
 import type { ScoreLineSet } from "@/lib/ui/score-format";
 import { askMatchPlayers } from "./ask-tag-menu";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** How many matches show before "All N" is pressed. */
 export const ASK_SOURCES_SHOWN = 2;
@@ -36,7 +37,7 @@ export function askSourceNoteLabel(
 }
 
 const SOURCE_NOTE =
-  "cursor-pointer rounded-sm text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]";
+  "cursor-pointer rounded-[var(--radius-button)] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]";
 
 /**
  * What the answer was computed from, inside its signature line rather than
@@ -200,7 +201,7 @@ function SourceRow({
           </span>
         )}
         {date ? (
-          <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-400)]">
+          <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-600)]">
             {date}
           </span>
         ) : (
@@ -257,7 +258,7 @@ export function AskSources({ matches }: AskSourcesProps) {
             aria-expanded={open}
             aria-controls={listId}
             onClick={() => setOpen((current) => !current)}
-            className="cursor-pointer rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)]"
+            className={TEXT_ACTION_CLASS}
           >
             {open ? `First ${ASK_SOURCES_SHOWN}` : `All ${count}`}
           </button>

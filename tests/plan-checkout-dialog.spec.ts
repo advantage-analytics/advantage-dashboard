@@ -15,6 +15,7 @@ import {
 } from "@/lib/billing/portal-client";
 import { quoteUpgrade } from "@/lib/billing/upgrade";
 import { createLoader } from "./fixtures/vm-modules";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * `PlanCheckoutDialog` drawn offline, once per entry point. Radix portals
@@ -520,9 +521,7 @@ test.describe("Update card when the browser will not open a tab", () => {
     expect(link[0]).toContain('target="_blank"');
     expect(link[0]).toContain('rel="noopener noreferrer"');
     // The quiet link "Update card" is drawn with, in the line it stood in.
-    expect(link[0]).toContain(
-      'class="text-[var(--blue)] hover:text-[var(--blue-hover)]"',
-    );
+    expect(link[0]).toContain(`class="${TEXT_LINK_CLASS}"`);
   });
 
   test("any other problem is the sentence alone", () => {

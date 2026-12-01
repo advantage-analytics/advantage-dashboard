@@ -360,7 +360,7 @@ function Readout({
               key={line.name}
               className={cn(
                 "tabular flex justify-between gap-6 text-[11px] leading-[15px]",
-                line.muted ? "text-white/[0.78]" : "text-white",
+                line.muted ? "text-[var(--on-dark-strong)]" : "text-white",
               )}
             >
               <span>{line.name}</span>
@@ -370,7 +370,7 @@ function Readout({
         </span>
       )}
       {note && (
-        <span className="text-[11px] leading-[15px] text-white/[0.64]">
+        <span className="text-[11px] leading-[15px] text-[var(--on-dark)]">
           {note}
         </span>
       )}
@@ -378,7 +378,9 @@ function Readout({
         <span
           className={cn(
             "tabular flex items-center gap-1.5 text-[11px] leading-[15px]",
-            footer.kind === "watch" ? "text-white/[0.86]" : "text-white/[0.64]",
+            footer.kind === "watch"
+              ? "text-[var(--on-dark-strong)]"
+              : "text-[var(--on-dark)]",
             // The hairline divides evidence from the action; with no evidence
             // (a count row) there is nothing to divide it from.
             hasEvidence && "mt-[5px] border-t border-white/10 pt-[7px]",

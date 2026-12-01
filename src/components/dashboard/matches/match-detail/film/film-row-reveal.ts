@@ -13,7 +13,7 @@
 
 /** The score's transition — the slide's duration and curve. */
 export const FILM_ROW_SLIDE_TRANSITION =
-  "transition-transform duration-200 ease-[var(--ease-primary)]";
+  "transition-transform duration-[var(--duration-hover)] ease-[var(--ease-primary)]";
 
 /** The score, slid aside for good: the action is lit at rest. */
 export const FILM_ROW_SLIDE_HELD = "-translate-x-[26px]";
@@ -25,7 +25,7 @@ export const FILM_ROW_SLIDE_ON_REACH =
 
 /** The action's transition, and its own keyboard focus showing it. */
 export const FILM_ROW_ACTION_TRANSITION =
-  "transition-opacity duration-200 focus-visible:opacity-100";
+  "transition-opacity duration-[var(--duration-hover)] focus-visible:opacity-100";
 
 /** The action, lit at rest. */
 export const FILM_ROW_ACTION_HELD = "opacity-100";

@@ -157,6 +157,7 @@ import {
 } from "./roster-table-layout";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { mayRemoveStaffProfile } from "@/components/dashboard/team/add-self-dialog";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Horizontal padding belongs to the card; each row pulls 16px of it back so a
@@ -296,7 +297,7 @@ function LastMatchCell({
     return (
       <span className={cn(cell, "flex items-center gap-2.5")}>
         <MarkSlot>
-          <span aria-hidden className="text-[11px] text-[var(--ink-400)]">
+          <span aria-hidden className="text-[11px] text-[var(--ink-600)]">
             –
           </span>
           <span className="sr-only">Result unrecorded against</span>
@@ -358,7 +359,7 @@ function SpotCell({
         {!lifted && (
           <span
             aria-hidden
-            className="mono tabular absolute text-[11px] text-[var(--ink-500)] transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
+            className="mono tabular absolute text-[11px] text-[var(--ink-600)] transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
           >
             {spot ?? "—"}
           </span>
@@ -371,8 +372,7 @@ function SpotCell({
     <span
       className={cn(
         COL.spot,
-        "mono tabular text-center text-[11px]",
-        spot === null ? "text-[var(--ink-400)]" : "text-[var(--ink-500)]",
+        "mono tabular text-center text-[11px] text-[var(--ink-600)]",
       )}
     >
       {spot ?? "—"}
@@ -788,7 +788,7 @@ export function RosterTable({
                   <button
                     type="button"
                     onClick={onStartLineup}
-                    className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-cell)] font-sans text-[11px] font-medium tracking-normal text-[var(--blue)] normal-case transition-colors hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                    className={`${TEXT_ACTION_CLASS} ml-auto inline-flex shrink-0 items-center gap-1.5 font-sans tracking-normal normal-case`}
                   >
                     <GripVertical
                       className="size-3"
@@ -857,11 +857,11 @@ export function RosterTable({
                       <>
                         <span
                           aria-hidden="true"
-                          className="text-[11px] text-[var(--ink-400)]"
+                          className="text-[11px] text-[var(--ink-600)]"
                         >
                           —
                         </span>
-                        <span className="text-[11px] text-[var(--ink-400)]">
+                        <span className="text-[11px] text-[var(--ink-600)]">
                           <span className="sr-only">: </span>
                           Drag a row below this line to bench them
                         </span>
@@ -916,7 +916,7 @@ export function RosterTable({
             <li className="flex items-center gap-2.5 pt-[15px] pb-1.5">
               <span className="eyebrow-sm">Invited</span>
               {lineup && (
-                <span className="text-[11px] text-[var(--ink-400)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   — not part of a lineup
                 </span>
               )}
@@ -930,7 +930,7 @@ export function RosterTable({
               <span
                 className={cn(
                   COL.spot,
-                  "mono text-center text-[11px] text-[var(--ink-400)]",
+                  "mono text-center text-[11px] text-[var(--ink-600)]",
                 )}
               >
                 —
@@ -939,11 +939,11 @@ export function RosterTable({
                 className={cn(COL.player, "flex min-w-0 items-center gap-2.5")}
               >
                 <InviteRing />
-                <span className="min-w-0 truncate text-[12px] text-[var(--ink-500)]">
+                <span className="min-w-0 truncate text-[12px] text-[var(--ink-600)]">
                   {invite.email}
                 </span>
               </span>
-              <span className="ml-4 truncate text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+              <span className="ml-4 truncate text-[11px] whitespace-nowrap text-[var(--ink-600)]">
                 <InvitedLine
                   invitedOn={invite.invitedOn}
                   role={invite.role}
@@ -969,7 +969,7 @@ export function RosterTable({
                     type="button"
                     disabled={pending}
                     onClick={() => run(() => revokeInvite(invite.id))}
-                    className="text-[11px] text-[var(--ink-500)] transition-colors hover:text-[var(--danger)] disabled:opacity-50"
+                    className="text-[11px] text-[var(--ink-600)] transition-colors hover:text-[var(--danger)] disabled:opacity-50"
                   >
                     {REVOKE_LABEL}
                   </button>

@@ -99,7 +99,7 @@ test("the offer renders under the email field, on exactly three conditions", () 
 
   // Quiet blue text, not a button — the DS's footer-left register.
   expect(INVITE).toMatch(
-    /text-\[11px\] font-medium text-\[var\(--blue\)\][\s\S]{0,80}\n\s*>\n\s*Add a coach-managed profile instead/,
+    /\$\{TEXT_ACTION_CLASS\}[\s\S]{0,80}\n\s*>\n\s*Add a coach-managed profile instead/,
   );
   expect(INVITE).not.toMatch(
     /advButton\([^)]*\)[\s\S]{0,200}Add a coach-managed profile/,

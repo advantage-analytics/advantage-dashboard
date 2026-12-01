@@ -41,6 +41,7 @@ import {
 import type { CreditLot } from "@/lib/data/credits-server";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Settings › Plan in a personal workspace — the page that owns hours and
@@ -147,7 +148,7 @@ export function PersonalPlan({
       <HistoryCard lots={lots} />
 
       {legacyPro && (
-        <p className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+        <p className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
           Your early Pro purchase stays with your account.
         </p>
       )}
@@ -217,7 +218,7 @@ function HoursCard({
     <SettingsCard className="gap-3.5 bg-[var(--surface-card)]">
       <SettingsCardTitle
         trailing={
-          <span className="text-[11px] text-[var(--ink-500)]">
+          <span className="text-[11px] text-[var(--ink-600)]">
             {resetsOn
               ? `Free hours reset ${resetsOn}`
               : `Free hours end ${freeEnds}`}
@@ -232,7 +233,7 @@ function HoursCard({
           <span className="text-title-lg" style={{ color: figureColor }}>
             {severity === "spent" ? "0h" : formatHoursLong(free + credits)}
           </span>
-          <span className="text-[12px] text-[var(--ink-500)]">left</span>
+          <span className="text-[12px] text-[var(--ink-600)]">left</span>
           {severity !== "ok" && (
             <span
               className="ml-1 flex items-center gap-1.5 text-[11px]"
@@ -352,7 +353,7 @@ function PacksLine({ onSeePacks }: { onSeePacks: () => void }) {
         <button
           type="button"
           onClick={onSeePacks}
-          className="inline-flex cursor-pointer items-center gap-1 text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
+          className={`${TEXT_ACTION_CLASS} inline-flex items-center gap-1`}
         >
           See packs
           <ArrowRight className="size-3" strokeWidth={1.75} aria-hidden />
@@ -367,7 +368,7 @@ function HistoryCard({ lots }: { lots: CreditLot[] }) {
     <SettingsCard className="bg-[var(--surface-card)]">
       <SettingsCardTitle className="mb-3">Credit history</SettingsCardTitle>
       {lots.length === 0 ? (
-        <p className="border-t border-[var(--border-hairline)] pt-3 text-[11px] text-[var(--ink-500)]">
+        <p className="border-t border-[var(--border-hairline)] pt-3 text-[11px] text-[var(--ink-600)]">
           No credits bought yet.
         </p>
       ) : (

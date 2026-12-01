@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The one way out of an empty cut: a button that changes the cut, or a link
@@ -10,8 +11,7 @@ export type TableEmptyAction =
   | { label: string; onClick: () => void; href?: never }
   | { label: string; href: string; onClick?: never };
 
-const ACTION_CLASS =
-  "mt-1.5 cursor-pointer text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]";
+const ACTION_CLASS = `${TEXT_ACTION_CLASS} mt-1.5`;
 
 /**
  * The body of a list table whose pills or filters leave no rows.
@@ -72,7 +72,7 @@ export function TableEmptyBody({
       {description ? (
         <p
           className="mt-1 max-w-[46ch] text-[12px] text-balance"
-          style={{ color: "var(--ink-500)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {description}
         </p>

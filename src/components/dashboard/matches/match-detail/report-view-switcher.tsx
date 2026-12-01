@@ -24,7 +24,7 @@ export const VIEW_ICONS: Record<ReportView, LucideIcon> = {
 export function viewRowClass(isActive: boolean): string {
   return cn(
     "flex h-10 cursor-pointer items-center rounded-[var(--radius-element)] text-[13px]",
-    "transition-colors duration-200 ease-[var(--ease-primary)]",
+    "transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
     isActive
       ? "bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]"
       : "text-[var(--nav-fg)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]",

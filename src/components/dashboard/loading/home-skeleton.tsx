@@ -89,7 +89,7 @@ export function HomeTitlePending() {
   return (
     <SeasonTitleFrame>
       <PendingRegion label="season summary">
-        <PendingBar className="h-3 w-56 rounded" />
+        <PendingBar className="h-3 w-56 rounded-[var(--radius-cell)]" />
       </PendingRegion>
     </SeasonTitleFrame>
   );

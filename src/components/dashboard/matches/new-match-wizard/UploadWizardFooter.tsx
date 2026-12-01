@@ -156,7 +156,7 @@ export function WizardFooterStatus() {
 
   if (stepBusy) {
     return (
-      <span className="text-[11px] text-[var(--ink-500)]">{stepBusy}</span>
+      <span className="text-[11px] text-[var(--ink-600)]">{stepBusy}</span>
     );
   }
 
@@ -182,7 +182,7 @@ export function WizardFooterStatus() {
         <span
           tabIndex={0}
           className={cn(
-            "flex min-w-0 cursor-default items-baseline gap-1 border-l border-[var(--border-medium)] pl-4 text-[11px] whitespace-nowrap text-[var(--ink-500)]",
+            "flex min-w-0 cursor-default items-baseline gap-1 border-l border-[var(--border-medium)] pl-4 text-[11px] whitespace-nowrap text-[var(--ink-600)]",
             focusRingCls,
           )}
         >
@@ -214,7 +214,7 @@ export function SaveDraftButton() {
       disabled={draftSaving || doubles}
       {...controlName("wizard_save_draft")}
       {...replayUnmask()}
-      className="shrink-0 cursor-pointer text-[11px] whitespace-nowrap text-[var(--ink-500)] transition-colors duration-150 hover:text-[var(--ink-900)] disabled:cursor-default disabled:opacity-50 disabled:hover:text-[var(--ink-500)]"
+      className="shrink-0 cursor-pointer text-[11px] whitespace-nowrap text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)] disabled:cursor-default disabled:opacity-50 disabled:hover:text-[var(--ink-600)]"
     >
       {draftSaving ? "Saving…" : "Save draft"}
     </button>

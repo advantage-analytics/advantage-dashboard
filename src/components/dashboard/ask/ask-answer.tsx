@@ -15,6 +15,7 @@ import { AskSourceNote, AskSources } from "./ask-sources";
 import { AskShowMe } from "./ask-show";
 import type { AskAnswerState, AskFigure } from "./use-ask-stream";
 import { AskVisualBlock } from "./visuals/ask-visual";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 export interface AskAnswerProps {
   /**
@@ -505,7 +506,9 @@ function part(index: number): CSSProperties {
 function ProseDisclosure({ children }: { children: ReactNode }) {
   return (
     <details data-ask-prose="" className="group">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-[var(--radius-button)] text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] [&::-webkit-details-marker]:hidden">
+      <summary
+        className={`${TEXT_ACTION_CLASS} flex w-fit list-none items-center gap-1 [&::-webkit-details-marker]:hidden`}
+      >
         <ChevronRight
           aria-hidden="true"
           className="size-3 transition-transform duration-[var(--duration-hover)] group-open:rotate-90"

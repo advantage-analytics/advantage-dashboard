@@ -233,7 +233,7 @@ export function LightboxStats({
                     {tipContent.title}
                   </span>
                   {tipContent.value !== null && (
-                    <span className="ml-auto pl-3.5 text-[11px] leading-[1.35] text-white/[0.64] tabular-nums">
+                    <span className="ml-auto pl-3.5 text-[11px] leading-[1.35] text-[var(--on-dark)] tabular-nums">
                       {tipContent.value}
                     </span>
                   )}
@@ -241,12 +241,12 @@ export function LightboxStats({
                 {tipContent.lines.map((line) => (
                   <span
                     key={line}
-                    className="text-[11px] leading-[1.45] text-white/[0.64] tabular-nums"
+                    className="text-[11px] leading-[1.45] text-[var(--on-dark)] tabular-nums"
                   >
                     {line}
                   </span>
                 ))}
-                <span className="mt-1 border-t border-[rgba(255,255,255,0.12)] pt-1.5 text-[11px] leading-[1.45] text-white/[0.64]">
+                <span className="mt-1 border-t border-[rgba(255,255,255,0.12)] pt-1.5 text-[11px] leading-[1.45] text-[var(--on-dark)]">
                   {tipContent.hint}
                 </span>
               </span>
@@ -438,7 +438,7 @@ function StatRowButton({
       onFocus={(e) => onHover(e.currentTarget)}
       onBlur={() => onHover(null)}
       className={cn(
-        "group -mx-2 flex w-[calc(100%+16px)] cursor-pointer flex-col items-stretch gap-[5px] rounded-[8px] px-2 pt-1.5 pb-2 text-left transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
+        "group -mx-2 flex w-[calc(100%+16px)] cursor-pointer flex-col items-stretch gap-[5px] rounded-[var(--radius-element)] px-2 pt-1.5 pb-2 text-left transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
         pressed
           ? "bg-[var(--surface-subtle)]"
           : highlighted
@@ -452,7 +452,7 @@ function StatRowButton({
       >
         <span
           className={cn(
-            "truncate text-[12px] transition-colors duration-200",
+            "truncate text-[12px] transition-colors duration-[var(--duration-hover)]",
             pressed || highlighted
               ? "text-[var(--ink-900)]"
               : "text-[var(--ink-600)] group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]",
@@ -469,7 +469,7 @@ function StatRowButton({
             FIGURE,
             best
               ? "font-medium text-[var(--ink-900)]"
-              : "text-[var(--ink-500)]",
+              : "text-[var(--ink-600)]",
           )}
         >
           {shownPct === null ? "—" : `${shownPct}%`}

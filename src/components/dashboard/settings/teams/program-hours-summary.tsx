@@ -16,6 +16,7 @@ import {
 } from "@/lib/data/usage-format";
 import { formatPilotEnd } from "@/lib/services/splitstep/config";
 import { capitalize, cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The program's shared hours, as a summary — not the ledger.
@@ -76,7 +77,7 @@ export function HoursMeter({
       aria-label={label}
     >
       <div
-        className="h-1.5 rounded-[3px] transition-[width] duration-300"
+        className="h-1.5 rounded-[3px] transition-[width] duration-[var(--duration-enter)]"
         style={{ width: `${fraction * 100}%`, background: fill }}
       />
     </div>
@@ -129,7 +130,7 @@ export function ProgramHoursSummary({
         </span>
         <span className="flex-1" />
         {resetDate && (
-          <span className="text-[11px] text-[var(--ink-500)]">
+          <span className="text-[11px] text-[var(--ink-600)]">
             Resets {resetDate} · in {days} {days === 1 ? "day" : "days"}
           </span>
         )}
@@ -141,7 +142,7 @@ export function ProgramHoursSummary({
         <span className="text-title-lg" style={{ color: figureColor }}>
           {formatHoursLong(left)}
         </span>
-        <span className="text-[12px] text-[var(--ink-500)]">
+        <span className="text-[12px] text-[var(--ink-600)]">
           left of {formatHoursLong(usage.capSeconds)}
         </span>
         {severity !== "ok" && (
@@ -172,7 +173,7 @@ export function ProgramHoursSummary({
       />
 
       <div className="flex items-center gap-2.5">
-        <span className="text-[11px] text-[var(--ink-500)]">
+        <span className="text-[11px] text-[var(--ink-600)]">
           {formatHoursLong(usage.usedSeconds)} used · {matches}{" "}
           {matches === 1 ? "match" : "matches"} · {people}{" "}
           {people === 1 ? "person" : "people"}
@@ -182,12 +183,12 @@ export function ProgramHoursSummary({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)] focus-visible:outline-none"
+          className={`${TEXT_ACTION_CLASS} flex items-center gap-1`}
         >
           {open ? "Hide breakdown" : "Breakdown by person"}
           <ChevronRight
             className={cn(
-              "size-[11px] transition-transform duration-200",
+              "size-[11px] transition-transform duration-[var(--duration-hover)]",
               open && "rotate-90",
             )}
             strokeWidth={1.75}
@@ -242,7 +243,7 @@ export function HoursBreakdown({
   return (
     <div className="flex flex-col border-t border-[var(--border-hairline)] pt-1">
       {usage.lines.length === 0 ? (
-        <p className="py-2 text-[12px] text-[var(--ink-500)]">
+        <p className="py-2 text-[12px] text-[var(--ink-600)]">
           No analysis hours used {period}.
         </p>
       ) : (
@@ -260,13 +261,13 @@ export function HoursBreakdown({
                   {line.name}
                 </span>
                 {role && (
-                  <span className="text-[11px] text-[var(--ink-500)]">
+                  <span className="text-[11px] text-[var(--ink-600)]">
                     {capitalize(role)}
                   </span>
                 )}
                 {line.userId === viewerId && <YouPill />}
               </span>
-              <span className="text-[11px] text-[var(--ink-500)]">
+              <span className="text-[11px] text-[var(--ink-600)]">
                 {line.matchCount} {line.matchCount === 1 ? "match" : "matches"}
               </span>
               <span
@@ -292,14 +293,14 @@ export function HoursBreakdown({
 
       {pendingSeconds > 0 && (
         <div className="flex items-center gap-3 py-[9px]">
-          <span className="min-w-0 flex-1 text-[11px] text-[var(--ink-500)]">
+          <span className="min-w-0 flex-1 text-[11px] text-[var(--ink-600)]">
             Includes {formatHoursLong(pendingSeconds)} reserved by jobs still
             running
           </span>
         </div>
       )}
 
-      <span className="border-t border-[var(--border-hairline)] pt-3 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+      <span className="border-t border-[var(--border-hairline)] pt-3 text-[11px] leading-[1.5] text-[var(--ink-600)]">
         {closing}
       </span>
     </div>

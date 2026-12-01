@@ -101,7 +101,7 @@ function CrestSlot({
       <span
         aria-hidden="true"
         data-crest-slot="empty"
-        className="size-[20px] shrink-0 rounded-[4px] border border-dashed border-[var(--ink-300)]"
+        className="size-[20px] shrink-0 rounded-[var(--radius-cell)] border border-dashed border-[var(--ink-300)]"
       />
     );
   }
