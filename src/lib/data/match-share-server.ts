@@ -150,8 +150,8 @@ async function readSharedLabelPending(
  * A link carries the Statistics view always and the Visualizations view when
  * its maker left that on (`include_visualizations`); the shot rows the court
  * charts read are sent only then. The match video is on it only when someone
- * allowed to (`can_share_match_video`: staff, or players where the program
- * lets them) ticked `include_video` — and only while `sharedVideoAllowed`
+ * allowed to (`can_share_match_video`: staff, a platform admin on a match of
+ * their own, or players where the program lets them) ticked `include_video` — and only while `sharedVideoAllowed`
  * still holds for that person (`video_shared_by`), asked again on every read.
  *
  * What the public page does NOT get: point bookmarks (they carry teammates'
@@ -244,8 +244,8 @@ export interface MatchShareState {
   /**
    * May this viewer put the match's video on its public link? The database's
    * rule (`can_share_match_video`), asked rather than re-derived: on a team
-   * match that is the program's staff, and its players only where the program
-   * allows it. Taking the video off again is anyone's who `canShare`.
+   * match that is the program's staff, a platform admin on a match of their
+   * own, and its players only where the program allows it. Taking the video off again is anyone's who `canShare`.
    */
   canShareVideo: boolean;
   audience: ShareAudience;
@@ -606,9 +606,6 @@ interface SharedVideoSubject {
  * `sharedVideoAllowed` over the live rows, on the service role: the
  * service-role spelling of `can_share_match_video` for an explicit user,
  * since that function reads `auth.uid()` and an anonymous request has none.
- * It allows one case more: a platform admin who uploaded the match without
- * being a member of its program (`sharedVideoAllowed`). That decides whether
- * video already on a link is shown; putting it on is still the function's.
  * It asks about whoever ADDED the video — their seat on the match (their
  * login or a roster profile they claimed, as `my_player_ids()` names them),
  * their role on the match's program, and the program's own setting. A failed
