@@ -240,7 +240,7 @@ export function KpiTile({
       : trend.change >= 0
     : true;
   const trendColor = isNeutral
-    ? "text-[#888888]"
+    ? "text-[var(--ink-600)]"
     : isGood
       ? "text-[#5DB955]"
       : "text-[#E51837]";

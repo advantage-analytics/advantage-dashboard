@@ -503,7 +503,7 @@ function PublishedTimeliness({
       data-label-published-late={late ? "true" : "false"}
       className={cn(
         "text-[12px] whitespace-nowrap tabular-nums",
-        late ? "font-semibold text-[var(--ink-900)]" : "text-[var(--ink-500)]",
+        late ? "font-semibold text-[var(--ink-900)]" : "text-[var(--ink-600)]",
       )}
     >
       {text}
@@ -697,7 +697,7 @@ export function AdminLaneRow({
         <span className="flex w-full items-center justify-between gap-3">
           <span className="min-w-0 truncate text-[12px] text-[var(--ink-900)]">
             {players}{" "}
-            <span className="text-[var(--ink-500)]">· {row.programName}</span>
+            <span className="text-[var(--ink-600)]">· {row.programName}</span>
           </span>
           <ChevronRight
             className="size-[13px] shrink-0 text-[var(--ink-300)] transition-colors duration-200 group-hover:text-[var(--ink-900)]"
@@ -726,7 +726,7 @@ export function AdminLaneRow({
               />
             </div>
           ) : null}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--ink-500)] tabular-nums">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--ink-600)] tabular-nums">
             {assignable && row.sessionId ? (
               <span className="flex min-w-0 flex-col items-start">
                 <AssignMenu
@@ -786,7 +786,7 @@ export function AdminLaneRow({
 
       {toCheck ? (
         <div className="flex flex-col gap-2 px-3 pt-0.5 pb-3">
-          <p className="min-w-0 truncate text-[12px] text-[var(--ink-500)] tabular-nums">
+          <p className="min-w-0 truncate text-[12px] text-[var(--ink-600)] tabular-nums">
             {row.labellerName ?? "No labeller"}
             {row.publishedAt
               ? ` · published ${agoText(row.publishedAt, now)}`

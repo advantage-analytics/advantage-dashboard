@@ -416,7 +416,7 @@ export function SeasonGameProfileCard({
                   Math.abs(dx) < 4 ? "middle" : dx > 0 ? "start" : "end"
                 }
                 fontSize={11}
-                fill={open === i ? "var(--ink-900)" : "var(--ink-500)"}
+                fill={open === i ? "var(--ink-900)" : "var(--ink-600)"}
                 className="tabular"
                 aria-hidden={empty ? undefined : true}
               >

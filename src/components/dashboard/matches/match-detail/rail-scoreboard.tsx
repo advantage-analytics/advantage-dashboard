@@ -158,7 +158,12 @@ export function RailScoreboard({
           <span
             className="mono tabular text-[10px] font-medium"
             style={{
-              color: status === "live" && clock ? inks.clock : inks.faint,
+              // A duration is read; the dash that stands for none is not.
+              color: !clock
+                ? inks.faint
+                : status === "live"
+                  ? inks.clock
+                  : inks.muted,
             }}
           >
             {clock ?? <Dash label="No time" />}

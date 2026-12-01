@@ -113,6 +113,7 @@ export async function generateMetadata({
   params,
 }: Pick<PageProps, "params">): Promise<Metadata> {
   const { matchId } = await params;
+  if (!isUuid(matchId)) return { title: "Match" };
   // A transient read error must not take the page down for the sake of a tab
   // label: the layout and page own that failure and route it to `error.tsx`.
   const data = await getMatchDetailData(matchId).catch(() => null);
