@@ -18,6 +18,7 @@
  * handed, so an action left out here is simply absent for the labeller.
  */
 
+import { revalidatePath } from "next/cache";
 import {
   editLabelPoint,
   editLabelShot,
@@ -126,6 +127,12 @@ import {
   type ClaimLabelMatchResult,
 } from "@/lib/services/labels/claim-session";
 import { labellerShotPatchError } from "@/lib/services/labels/edit";
+import {
+  readLabelPlayersSwitched,
+  saveLabelUploadEdits,
+  switchLabelSessionPlayers,
+  type LabelUploadWriteResult,
+} from "@/lib/services/labels/upload-edits-session";
 import { withLabelOp } from "@/lib/supabase/op-context";
 import type { LabelGame } from "@/lib/services/labels/operations";
 import type { LabelGameType, LabelSide } from "@/lib/services/labels/session";
@@ -536,6 +543,38 @@ export async function switchLabelPointsPlayersAction(
   return withLabelOp("Switch players by court end", () =>
     switchLabelPointsPlayers(pointIds, undefined, onlyIfContradicts === true),
   );
+}
+
+/**
+ * The overview card's whole-match switch: every point's server, winner and
+ * strokes, in one database call, with the undo journal emptied
+ * (upload-edits-session.ts). `to` is the state asked for, so a second click
+ * changes nothing. The page is read again for the flipped rows and marks.
+ */
+export async function switchLabelSessionPlayersAction(
+  sessionId: string,
+  to: boolean,
+): Promise<LabelUploadWriteResult> {
+  const result = await switchLabelSessionPlayers(sessionId, to);
+  if ("ok" in result) revalidatePath(`/label/${sessionId}`);
+  return result;
+}
+
+/** Whether a console open since before a switch is out of date. */
+export async function readLabelPlayersSwitchedAction(
+  sessionId: string,
+): Promise<boolean | null> {
+  return readLabelPlayersSwitched(sessionId);
+}
+
+/** The card's corrections kept with the session (upload-edits.ts). */
+export async function saveLabelUploadEditsAction(
+  sessionId: string,
+  patch: Record<string, unknown>,
+): Promise<LabelUploadWriteResult> {
+  const result = await saveLabelUploadEdits(sessionId, patch);
+  if ("ok" in result) revalidatePath(`/label/${sessionId}`);
+  return result;
 }
 
 /**

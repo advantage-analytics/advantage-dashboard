@@ -15,6 +15,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import type { LabelUploadWriteResult } from "@/lib/services/labels/upload-edits-session";
 import {
   labelProgress,
   isLetServe,
@@ -3119,6 +3120,9 @@ export function LabelConsole({
   }
 
   const operable = editable && operations !== undefined;
+  // The overview card's writes (label-upload-card.tsx).
+  const { switchSessionPlayers, saveUploadEdits, saveMatchFields } =
+    operations ?? {};
 
   /** A confirm's second way out ("Mark errors", "Only this shot"). */
   function confirmAlternative(question: LabelConfirm) {
@@ -4717,11 +4721,6 @@ export function LabelConsole({
             // rally, never the people in it (labeller-view.ts).
             <div className="flex min-w-0 flex-col gap-1.5">
               <h1 className="text-display truncate">Label match</h1>
-              <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--ink-600)]">
-                <span className="tabular">
-                  {checked} of {total} points checked
-                </span>
-              </p>
             </div>
           ) : (
             <div className="flex min-w-0 items-center gap-4">
@@ -4917,9 +4916,34 @@ export function LabelConsole({
           onMarkErrors={operable ? startMarkingErrors : undefined}
           complete={status === "complete"}
           upload={upload}
-          onAdScoringChange={
-            operable
-              ? (next) => void updateSessionFields({ ad_scoring: next })
+          playerNames={{ p1: session.player1Name, p2: session.player2Name }}
+          video={video}
+          onSessionFields={
+            operable ? (patch) => void updateSessionFields(patch) : undefined
+          }
+          onSwitchPlayers={
+            // Only once the rows are known to be one way round.
+            operable &&
+            !practice &&
+            session.playersSwitched !== undefined &&
+            switchSessionPlayers
+              ? (to) =>
+                  // An edit in flight carries the players as they were.
+                  saveStatus.pending > 0
+                    ? Promise.resolve({
+                        error: "A change is still saving. Try again.",
+                      })
+                    : switchSessionPlayers(session.id, to)
+              : undefined
+          }
+          onSaveEdits={
+            operable && saveUploadEdits
+              ? (patch) => saveUploadEdits(session.id, patch)
+              : undefined
+          }
+          onSaveMatch={
+            operable && !practice && saveMatchFields
+              ? (patch) => saveMatchFields(session.id, patch)
               : undefined
           }
           onOpen={(pointId) => {
@@ -5138,6 +5162,21 @@ export interface LabelConsoleOperations {
     sessionId: string,
     patch: LabelSessionFieldsPatch,
   ) => Promise<LabelSessionFieldsResult>;
+  /** The whole match's players, switched to the state asked for. */
+  switchSessionPlayers?: (
+    sessionId: string,
+    to: boolean,
+  ) => Promise<LabelUploadWriteResult>;
+  /** The overview card's corrections, kept with the session. */
+  saveUploadEdits?: (
+    sessionId: string,
+    patch: Record<string, unknown>,
+  ) => Promise<LabelUploadWriteResult>;
+  /** The card's match-record fields. Absent for a labeller. */
+  saveMatchFields?: (
+    sessionId: string,
+    patch: Record<string, unknown>,
+  ) => Promise<LabelUploadWriteResult>;
   /** `label_sessions.status` to `complete`. Absent: no admin "Publish". */
   completeSession?: (sessionId: string) => Promise<LabelSessionStatusResult>;
   /**

@@ -1357,6 +1357,19 @@ selected window, so the answer must describe the window start — the trim step 
 asks it that way. An upload that could not be cut still goes up whole with the
 window as `StartTime`; the vendor's reading of that case remains unconfirmed.
 
+**When #1 was answered wrong (November 2026).** The label console's "Entered at
+upload" card switches the whole match: `switch_label_session_players()` flips
+every server, winner, hitter and frozen seed of the session in one call and sets
+`label_sessions.players_switched`. The job's `initial_top_player_is_player1` is
+never rewritten, because it describes the results the labels were cut from. So
+anything that reads the vendor's file beside those rows must be turned to match
+(`switchTranscript`, for the marks and practice copies), and a resend sends the
+other answer for that job alone (`readJobUploadState`): the new job carries it on
+its own row, and turning it twice puts the players back. The report changes only
+when the session is published. A camera or window corrected on the card is kept in
+`label_sessions.upload_edits` for the next analysis; never write it to the job,
+whose `start_time_seconds` is what every label is timed against.
+
 **Scouting uploads (November 2026) have no roster seat.** A scouting match
 (`matches.scouting`) is film of two opponent players, so neither seat is "you"
 and `matches_scouting_shape` keeps `player1_id`, `player2_id` and
