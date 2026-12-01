@@ -22,7 +22,8 @@
  *   per match.
  * - The function drops an observer text that breaks its rules, so a match is
  *   asked for up to three times. If no answer gains one, or every answer lost
- *   a summary, the old value is put back.
+ *   a summary, the old value is put back. A value this run did not write is
+ *   never replaced by that: the put-back names the value it expects to find.
  * - A match with a blank player name is listed and never touched.
  * - Safe to re-run: only matches still missing an observer text are read.
  *
@@ -32,47 +33,33 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 
 import { createClient } from "@supabase/supabase-js";
 
 import { loadEnvLocal } from "./lib/env";
 import {
-  bestInsights,
+  backfillMatch,
   blankNames,
-  losesSummary,
+  FAILED_CALL_WAIT_S,
+  isPermanent,
   missingSeats,
+  parseOptions,
+  type Answer,
+  type BackfillResult,
   type Insights,
   type MatchRow,
 } from "./lib/observer-backfill";
 
 loadEnvLocal();
 
-const args = process.argv.slice(2);
-const KNOWN = new Set(["--apply", "--shared", "--match", "--limit", "--delay"]);
-for (const arg of args) {
-  if (arg.startsWith("--") && !KNOWN.has(arg)) {
-    throw new Error(`Unknown option ${arg}`);
-  }
-}
-function option(name: string): string | null {
-  const at = args.indexOf(name);
-  if (at < 0) return null;
-  const value = args[at + 1];
-  if (!value || value.startsWith("--"))
-    throw new Error(`${name} needs a value`);
-  return value;
-}
-const APPLY = args.includes("--apply");
-const SHARED_ONLY = args.includes("--shared");
-const ONLY_MATCH = option("--match");
-const LIMIT = Number(option("--limit") ?? Infinity);
-const DELAY_S = Number(option("--delay") ?? 20);
-if (!(LIMIT > 0)) throw new Error("--limit needs a positive number");
-if (!(DELAY_S >= 5)) throw new Error("--delay needs at least 5 seconds");
+const {
+  apply: APPLY,
+  sharedOnly: SHARED_ONLY,
+  match: ONLY_MATCH,
+  limit: LIMIT,
+  delaySeconds: DELAY_S,
+} = parseOptions(process.argv.slice(2));
 
-const ATTEMPTS = 3;
-const FAILED_CALL_WAIT_S = 60;
 const STOP_AFTER_FAILURES = 3;
 const IN_FLIGHT = [
   "pending",
@@ -129,97 +116,68 @@ async function readMatch(id: string): Promise<Row> {
 }
 
 /** The HTTP body's own message where there is one, so a refusal is legible. */
-async function callFunction(matchId: string): Promise<string | null> {
-  const { error } = await db.functions.invoke("generate-insights", {
+async function generate(matchId: string): Promise<Answer> {
+  const { data, error } = await db.functions.invoke("generate-insights", {
     body: { matchId },
   });
-  if (!error) return null;
+  if (!error) return { insights: data.insights as Insights };
   const response = (error as { context?: unknown }).context;
   if (response instanceof Response) {
     const body = (await response.text().catch(() => "")).slice(0, 300);
-    return `HTTP ${response.status} ${body}`;
+    return {
+      error: `HTTP ${response.status} ${body}`,
+      permanent: isPermanent(response.status),
+    };
   }
-  return error instanceof Error ? error.message : String(error);
+  return {
+    error: error instanceof Error ? error.message : String(error),
+    permanent: false,
+  };
 }
 
-type Result = {
-  matchId: string;
-  result:
-    "written" | "partial" | "restored" | "unchanged" | "skipped" | "error";
-  attempts: number;
-  stillMissing?: string[];
-  detail?: string;
-};
+async function inFlight(matchId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from("processing_jobs")
+    .select("id")
+    .eq("match_id", matchId)
+    .in("status", IN_FLIGHT)
+    .limit(1);
+  if (error) throw new Error(`could not read the jobs: ${error.message}`);
+  return data.length > 0;
+}
 
-async function backfill(target: Row, outDir: string): Promise<Result> {
-  const matchId = target.id;
-  const start = await readMatch(matchId);
-  if (missingSeats(start.insights).length === 0) {
-    return { matchId, result: "skipped", attempts: 0, detail: "already done" };
-  }
-  if (blankNames(start).length > 0) {
-    return { matchId, result: "skipped", attempts: 0, detail: "blank name" };
-  }
-  const before = start.insights;
-  writeFileSync(
-    join(outDir, `${matchId}.json`),
-    JSON.stringify({ matchId, insights: before }, null, 2),
+/** The old value is in the WHERE clause, so a change in between is kept. */
+async function swap(
+  matchId: string,
+  from: Insights,
+  to: Insights,
+): Promise<boolean> {
+  const { data, error } = await db
+    .from("matches")
+    .update({ insights: to })
+    .eq("id", matchId)
+    .eq("insights", JSON.stringify(from))
+    .select("id");
+  if (error) throw new Error(`could not write: ${error.message}`);
+  return data.length === 1;
+}
+
+function backfill(matchId: string, outDir: string): Promise<BackfillResult> {
+  return backfillMatch(
+    {
+      read: () => readMatch(matchId),
+      inFlight: () => inFlight(matchId),
+      backup: (insights) => {
+        const file = join(outDir, `${matchId}.json`);
+        writeFileSync(file, JSON.stringify({ matchId, insights }, null, 2));
+        return file;
+      },
+      generate: () => generate(matchId),
+      swap: (from, to) => swap(matchId, from, to),
+      wait: sleep,
+    },
+    DELAY_S,
   );
-
-  const answers: Insights[] = [];
-  const errors: string[] = [];
-  let last = before;
-  let attempts = 0;
-  while (attempts < ATTEMPTS) {
-    attempts += 1;
-    const error = await callFunction(matchId);
-    if (error) errors.push(error);
-    // The row is the truth, not the response: a call that timed out on our
-    // side may still have written.
-    const now = (await readMatch(matchId)).insights;
-    if (!isDeepStrictEqual(now, last)) {
-      answers.push(now);
-      last = now;
-      if (missingSeats(now).length === 0 && !losesSummary(before, now)) break;
-    }
-    if (attempts < ATTEMPTS) await sleep(error ? FAILED_CALL_WAIT_S : DELAY_S);
-  }
-
-  const keep = bestInsights(before, answers);
-  if (!isDeepStrictEqual(keep, last)) {
-    const current = (await readMatch(matchId)).insights;
-    if (!isDeepStrictEqual(current, last)) {
-      throw new Error("something else wrote this match's insights; left as is");
-    }
-    const { data, error } = await db
-      .from("matches")
-      .update({ insights: keep })
-      .eq("id", matchId)
-      .select("id");
-    if (error || data?.length !== 1) {
-      throw new Error(
-        `could not put a value back: ${error?.message ?? "no row"}`,
-      );
-    }
-  }
-
-  const stillMissing = missingSeats(keep);
-  const gained = !isDeepStrictEqual(keep, before);
-  return {
-    matchId,
-    result: gained
-      ? stillMissing.length === 0
-        ? "written"
-        : "partial"
-      : answers.length > 0
-        ? "restored"
-        : errors.length > 0
-          ? "error"
-          : "unchanged",
-    attempts,
-    ...(stillMissing.length > 0 && { stillMissing }),
-    ...(errors.length > 0 && { detail: errors.join(" | ") }),
-  };
 }
 
 async function main() {
@@ -239,7 +197,7 @@ async function main() {
       .order("token")
       .range(from, to),
   );
-  const inFlight = await all<{ match_id: string | null }>((from, to) =>
+  const jobs = await all<{ match_id: string | null }>((from, to) =>
     db
       .from("processing_jobs")
       .select("match_id")
@@ -248,7 +206,7 @@ async function main() {
       .range(from, to),
   );
   const shared = new Set(links.map((link) => link.match_id));
-  const busy = new Set(inFlight.map((job) => job.match_id));
+  const busy = new Set(jobs.map((job) => job.match_id));
 
   const missing = matches.filter((m) => missingSeats(m.insights).length > 0);
   const unnamed = matches.filter((m) => blankNames(m).length > 0);
@@ -298,12 +256,11 @@ async function main() {
   const tally: Record<string, number> = {};
   let failuresInARow = 0;
   for (const [index, match] of chosen.entries()) {
-    let result: Result;
+    let result: BackfillResult;
     try {
-      result = await backfill(match, outDir);
+      result = await backfill(match.id, outDir);
     } catch (err) {
       result = {
-        matchId: match.id,
         result: "error",
         attempts: 0,
         detail: err instanceof Error ? err.message : String(err),
@@ -311,10 +268,10 @@ async function main() {
     }
     appendFileSync(
       join(outDir, "log.jsonl"),
-      `${JSON.stringify({ at: new Date().toISOString(), ...result })}\n`,
+      `${JSON.stringify({ at: new Date().toISOString(), matchId: match.id, ...result })}\n`,
     );
     console.log(
-      `${index + 1}/${chosen.length}  ${result.matchId}  ${result.result}  attempts ${result.attempts}${result.stillMissing ? `  missing ${result.stillMissing.join(", ")}` : ""}${result.detail ? `  ${result.detail}` : ""}`,
+      `${index + 1}/${chosen.length}  ${match.id}  ${result.result}  attempts ${result.attempts}${result.stillMissing ? `  missing ${result.stillMissing.join(", ")}` : ""}${result.detail ? `  ${result.detail}` : ""}`,
     );
     tally[result.result] = (tally[result.result] ?? 0) + 1;
 
@@ -327,7 +284,9 @@ async function main() {
       process.exitCode = 1;
       break;
     }
-    if (index < chosen.length - 1 && result.attempts > 0) await sleep(DELAY_S);
+    if (index < chosen.length - 1 && result.result !== "skipped") {
+      await sleep(failed ? FAILED_CALL_WAIT_S : DELAY_S);
+    }
   }
   console.log(`\n${JSON.stringify(tally)}`);
 }
