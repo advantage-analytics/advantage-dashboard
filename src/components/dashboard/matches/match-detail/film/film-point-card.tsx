@@ -43,6 +43,7 @@ import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
 import { rallyNumbering } from "./film-shots";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { useViewerMark } from "./use-viewer-mark";
 
 /**
  * "This point" — the card under the report player (canvas "W-E chat · tags +
@@ -374,7 +375,7 @@ function CopyPointLink({
 function PointSummary({ point }: { point: MatchPoint }) {
   const sides = useMatchSides();
   const { context: filterContext } = useMatchFilters();
-  const workspace = useOptionalWorkspace()?.active ?? null;
+  const workspace = useViewerMark();
   const youIsPlayer1 = sides.you.isPlayer1;
   const isYou = point.wonByPlayer1 === youIsPlayer1;
   const winner = isYou ? sides.you : sides.opp;

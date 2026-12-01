@@ -48,7 +48,7 @@ function Shortcuts() {
                     {shortcut.action}
                   </span>
                   {shortcut.note ? (
-                    <span className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                    <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                       {shortcut.note}
                     </span>
                   ) : null}

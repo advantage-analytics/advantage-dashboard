@@ -111,7 +111,7 @@ export function Lane({
         className="flex items-baseline justify-between gap-3 px-3 text-[13px] font-semibold text-[var(--ink-900)]"
       >
         <span>{title}</span>
-        <span className="text-[12px] font-normal text-[var(--ink-500)] tabular-nums">
+        <span className="text-[12px] font-normal text-[var(--ink-600)] tabular-nums">
           {count}
         </span>
       </h2>
@@ -122,7 +122,7 @@ export function Lane({
 
 export function LaneEmpty({ children }: { children: React.ReactNode }) {
   return (
-    <p className="flex min-h-[44px] items-center rounded-[var(--radius-element)] border border-dashed border-[var(--border-field)] px-3 text-[12px] text-[var(--ink-500)]">
+    <p className="flex min-h-[44px] items-center rounded-[var(--radius-element)] border border-dashed border-[var(--border-field)] px-3 text-[12px] text-[var(--ink-600)]">
       {children}
     </p>
   );
@@ -184,7 +184,7 @@ function TodoLane({
             aria-hidden="true"
             className={cn(
               ROW_GRID,
-              "px-3 pb-0.5 text-[11px] text-[var(--ink-500)]",
+              "px-3 pb-0.5 text-[11px] text-[var(--ink-600)]",
             )}
           >
             <span>Video</span>
@@ -311,7 +311,7 @@ function MineCard({ row, now }: { row: LabellerSessionRow; now: number }) {
       {row.flags ? (
         <div
           className={cn(
-            "flex flex-col text-[12px] text-[var(--ink-500)] tabular-nums",
+            "flex flex-col text-[12px] text-[var(--ink-600)] tabular-nums",
             hasBar ? "gap-2" : "gap-0",
           )}
         >
@@ -386,7 +386,7 @@ function SentBackCard({
           </p>
         ) : null}
       </div>
-      <p className="text-[12px] text-[var(--ink-500)]">
+      <p className="text-[12px] text-[var(--ink-600)]">
         Your first version is still published. Publishing again replaces it.
       </p>
       {row.sessionId ? (
@@ -423,7 +423,7 @@ function PublishedRow({ row, now }: { row: LabellerSessionRow; now: number }) {
     >
       <Hours seconds={row.videoSeconds} />
       <UrgencyMark level={row.urgency} />
-      <span className="min-w-0 truncate text-right text-[12px] text-[var(--ink-500)] tabular-nums">
+      <span className="min-w-0 truncate text-right text-[12px] text-[var(--ink-600)] tabular-nums">
         {text}
       </span>
       <span className="flex pl-2">
@@ -450,7 +450,7 @@ function SessionRow({ row }: { row: LabellerSessionRow }) {
     >
       <Hours seconds={row.videoSeconds} />
       <UrgencyMark level={row.urgency} />
-      <span className="flex min-w-0 items-center justify-end gap-1.5 text-[12px] text-[var(--ink-500)]">
+      <span className="flex min-w-0 items-center justify-end gap-1.5 text-[12px] text-[var(--ink-600)]">
         <span className="truncate">{name ?? "Unassigned"}</span>
         {row.mine ? <YouPill /> : null}
       </span>
@@ -583,7 +583,7 @@ export function LabelBoard({
             </Lane>
           ) : null}
         </div>
-        <p className="text-[12px] text-[var(--ink-500)]">
+        <p className="text-[12px] text-[var(--ink-600)]">
           Publishing puts a match in front of the player straight away. It can
           still be sent back to you.
         </p>

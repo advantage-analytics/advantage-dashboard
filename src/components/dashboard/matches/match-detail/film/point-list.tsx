@@ -31,7 +31,6 @@ import type { Hand } from "@/components/dashboard/matches/match-detail/match-fil
 import type { MatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
-import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { useFilmReadOnly } from "./film-read-only";
 import { cn } from "@/lib/utils";
 import { pointScoreLabel } from "@/lib/ui/score-format";
@@ -80,6 +79,7 @@ import {
   type FilmListTone,
 } from "./point-list-tone";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { useViewerMark } from "./use-viewer-mark";
 
 // The keep-in-view and hold-intent constants moved with their effects into
 // `use-follow-scroll.ts`; re-exported so the specs that read them here still do.
@@ -426,7 +426,7 @@ export const PointList = memo(function PointList({
   // as yours at a glance; the opponent's rows lead with their team's crest,
   // or their initials without one. Null on the public share page, which has no
   // workspace: the viewer's rows then read like the opponent's.
-  const workspace = useOptionalWorkspace()?.active ?? null;
+  const workspace = useViewerMark();
   // A row's words are the filters' own: an unreturned serve is named "Ace"
   // on a derived match (`pointResultLabel`), as the head-to-head Aces row
   // that opens it counts it, and its direction reads Inside Out / Inside In

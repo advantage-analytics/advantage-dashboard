@@ -1350,7 +1350,7 @@ export function SearchCommandPalette({
             pages
           </FooterHint>
           {hasScope && (
-            <span className="ml-auto">
+            <span className="ml-auto flex">
               <FooterHint keycap="⇧↵">
                 {allWorkspaces ? "this workspace" : "all workspaces"}
               </FooterHint>

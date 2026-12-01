@@ -406,7 +406,7 @@ export default function HelpCenterPage() {
                 </Link>
                 <Link
                   href="/dashboard/matches/sample"
-                  className={`text-[12px] ${linkClass}`}
+                  className={`text-[12px] font-medium ${linkClass}`}
                 >
                   See a sample report
                 </Link>

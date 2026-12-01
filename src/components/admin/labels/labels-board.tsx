@@ -190,7 +190,7 @@ export function LabelsBoard({
                 />
               )}
               {foot ? (
-                <p className="px-3 pb-2 text-[12px] leading-[1.5] text-[var(--ink-500)]">
+                <p className="px-3 pb-2 text-[12px] leading-[1.5] text-[var(--ink-600)]">
                   {foot}
                 </p>
               ) : null}
@@ -254,7 +254,7 @@ export function LabelsPageSkeleton() {
                   ))}
                 </div>
                 {foot ? (
-                  <p className="px-3 pb-2 text-[12px] leading-[1.5] text-[var(--ink-500)]">
+                  <p className="px-3 pb-2 text-[12px] leading-[1.5] text-[var(--ink-600)]">
                     {foot}
                   </p>
                 ) : null}

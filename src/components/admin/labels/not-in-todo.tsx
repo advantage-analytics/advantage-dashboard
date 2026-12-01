@@ -271,7 +271,7 @@ export function NotInTodoList({ rows }: { rows: readonly TodoCandidate[] }) {
         </button>
       ) : null}
 
-      <p className="text-[12px] text-[var(--ink-500)]">
+      <p className="text-[12px] text-[var(--ink-600)]">
         A match you add is due 36 h from when you add it. Remove on a To do row
         puts it back here; once someone is labelling it, it stays theirs.
       </p>

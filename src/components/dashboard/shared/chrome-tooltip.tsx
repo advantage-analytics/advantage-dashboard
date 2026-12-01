@@ -86,13 +86,19 @@ export function ChromeTooltip({
       delayDuration={CHROME_TOOLTIP_DELAY_MS}
       open={coarse && hidden ? false : undefined}
     >
-      {/* Focus opens it only when the keyboard put it there. A dialog focuses its
+      {/* Focus opens it only when the keyboard moved there. A dialog focuses its
           first control as it opens, often its Close, and a tooltip over a
-          button nobody reached for reads as a stuck label. */}
+          button nobody reached for reads as a stuck label. That focus comes
+          from outside the dialog; a Tab comes from inside it. */}
       <TooltipTrigger
         asChild
         onFocus={(event) => {
-          if (!event.currentTarget.matches(":focus-visible"))
+          const dialog = event.currentTarget.closest(
+            '[role="dialog"], [role="alertdialog"]',
+          );
+          const arrived =
+            dialog !== null && !dialog.contains(event.relatedTarget);
+          if (arrived || !event.currentTarget.matches(":focus-visible"))
             event.preventDefault();
         }}
       >

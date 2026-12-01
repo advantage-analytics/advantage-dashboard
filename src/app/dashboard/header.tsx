@@ -51,6 +51,7 @@ import {
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { useConfirmLeave } from "@/components/dashboard/leave-guard-context";
+import { isUuid } from "@/lib/admin/validation";
 
 interface MatchCrumb {
   tournamentName: string | null;
@@ -196,7 +197,8 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
 
   // Fetch match breadcrumb data
   useEffect(() => {
-    if (!matchId) {
+    // The sample match, or a mistyped address: no row to name the crumb from.
+    if (!matchId || !isUuid(matchId)) {
       setMatchCrumb(null);
       setMatchCrumbLoading(false);
       return;

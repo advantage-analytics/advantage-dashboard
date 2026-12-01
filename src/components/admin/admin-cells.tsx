@@ -71,7 +71,7 @@ export function NewLabel() {
   return (
     <span
       aria-hidden="true"
-      className="ml-0.5 shrink-0 text-[11px] font-medium text-[var(--blue-hover)]"
+      className="ml-0.5 shrink-0 text-[11px] font-medium text-[var(--blue)]"
     >
       New
     </span>
