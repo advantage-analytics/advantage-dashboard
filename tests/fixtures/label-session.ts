@@ -422,7 +422,7 @@ export interface FakeLabelCall {
   isNull?: string[];
 }
 
-type FakeLabelAnswer = {
+export type FakeLabelAnswer = {
   data: unknown;
   error: { message: string; code?: string } | null;
 };

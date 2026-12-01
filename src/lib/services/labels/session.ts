@@ -532,6 +532,12 @@ export interface LabelSession {
    * `getLabelSession` (fixtures, scripts, the publish), which reads as null.
    */
   startOpenCounts?: FlagCounts | null;
+  /**
+   * The whole match's players were switched (`label_sessions.players_switched`,
+   * upload-edits-session.ts): the rows read the other way round from the
+   * upload's far-side answer. Absent reads as not switched.
+   */
+  playersSwitched?: boolean;
   /** In `point_index` order. */
   points: LabelPoint[];
 }

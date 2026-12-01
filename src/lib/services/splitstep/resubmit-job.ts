@@ -151,6 +151,7 @@ import {
 } from "@/lib/data/match-analysis";
 import { byClass } from "@/components/dashboard/matches/analysis-failure-copy";
 import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
+import { readJobUploadState } from "@/lib/services/labels/upload-edits-session";
 
 // Defined in match-analysis.ts so client code can classify with them (this
 // file pulls in @azure/storage-blob); re-exported so the webhook route, the
@@ -622,7 +623,7 @@ export async function resubmitJob(params: {
   // the Azure blob existence check, and the match metadata. This is the
   // manual "Retry analysis" button's response time; three round trips
   // (two Postgres, one Azure HEAD) run as one wait instead of three.
-  const [liveResult, blobResult, matchResult, correctedResult] =
+  const [liveResult, blobResult, matchResult, correctedResult, uploadState] =
     await Promise.all([
       supabase
         .from("processing_jobs")
@@ -646,6 +647,7 @@ export async function resubmitJob(params: {
         .eq("id", parent.match_id)
         .maybeSingle(),
       readCorrectedAdScoring(supabase, parent.match_id),
+      readJobUploadState(supabase, parent.id),
     ]);
 
   // 3. No concurrent duplicates: nothing non-terminal may exist for this
@@ -725,20 +727,51 @@ export async function resubmitJob(params: {
     };
   }
 
+  // Refused rather than sent as the upload had it: a session whose players
+  // were switched would come back the wrong way round again.
+  if (uploadState.error !== null) {
+    console.error(`${LOG} could not read the label corrections`, {
+      jobId,
+      message: uploadState.error,
+    });
+    return {
+      ok: false,
+      reason: "submit_failed",
+      message: "Could not read this match's corrections. Try again later.",
+    };
+  }
+  const corrected = uploadState.data;
+
   // Job row first, match row second — same fallback order as the submit
   // route, minus the request body no caller here has. The parent's columns
   // are what the failed attempt actually sent, which is exactly what a retry
-  // must send again. Ad scoring alone can have been corrected since
-  // (`retryAdScoring`).
-  const effectiveTopPlayer =
+  // must send again — unless someone has since corrected them: the scoring
+  // (`retryAdScoring`), or, on the label console's "Entered at upload" card,
+  // who started on the far side, the camera and the analysed window. The
+  // corrections are this parent's own (`readJobUploadState`); the child
+  // carries them on its row, so they are never applied twice.
+  const answeredTopPlayer =
     parent.initial_top_player_is_player1 ?? match.initial_top_player_is_player1;
+  const effectiveTopPlayer =
+    typeof answeredTopPlayer === "boolean" && corrected.playersSwitched
+      ? !answeredTopPlayer
+      : answeredTopPlayer;
+  const startTimeSeconds = Number(
+    corrected.edits.nextAnalysis?.start ?? parent.start_time_seconds,
+  );
+  const endTimeSeconds = Number(
+    corrected.edits.nextAnalysis?.end ?? parent.end_time_seconds,
+  );
   const effectiveAdScoring = retryAdScoring({
     corrected: correctedResult.data,
     parent: parent.ad_scoring,
     format: match.format?.ad_scoring,
     onLine: match.event_entry_id !== null,
   });
-  const effectiveFixedCamera = parent.fixed_camera ?? match.fixed_camera;
+  const effectiveFixedCamera =
+    corrected.edits.nextAnalysis?.fixedCamera ??
+    parent.fixed_camera ??
+    match.fixed_camera;
 
   if (typeof effectiveTopPlayer !== "boolean") {
     // Refused rather than defaulted — a default is a coin flip on which player
@@ -760,8 +793,8 @@ export async function resubmitJob(params: {
     player1Name: match.player1_name,
     player2Name: match.player2_name,
     initialTopPlayerIsPlayer1: effectiveTopPlayer,
-    startTimeSeconds: Number(parent.start_time_seconds),
-    endTimeSeconds: Number(parent.end_time_seconds),
+    startTimeSeconds,
+    endTimeSeconds,
     player1Scores: match.score?.player1 ?? [],
     player2Scores: match.score?.player2 ?? [],
     adScoring: effectiveAdScoring ?? undefined,
@@ -857,8 +890,8 @@ export async function resubmitJob(params: {
       provider: "splitstep",
       status: "uploaded",
       video_object_key: parent.video_object_key,
-      start_time_seconds: parent.start_time_seconds,
-      end_time_seconds: parent.end_time_seconds,
+      start_time_seconds: startTimeSeconds,
+      end_time_seconds: endTimeSeconds,
       initial_top_player_is_player1: effectiveTopPlayer,
       ad_scoring: vendorRequest.Ad,
       fixed_camera: vendorRequest.FixedCamera,
