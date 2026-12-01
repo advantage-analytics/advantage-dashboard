@@ -1080,7 +1080,7 @@ function ScoreEditor({
       inputMode="numeric"
       value={cells[index][key][side]}
       onChange={(event) => set(index, key, side, event.target.value)}
-      className="tabular size-10 rounded-[var(--radius-cell)] border border-[var(--border-field)] text-center text-[16px] text-[var(--ink-900)] focus-visible:border-[var(--blue)] focus-visible:shadow-[0_0_0_2px_var(--blue-tint-12)] focus-visible:outline-none"
+      className="tabular size-10 rounded-[var(--radius-cell)] border border-[var(--border-field)] text-center text-[16px] text-[var(--ink-900)] focus-visible:border-[var(--blue)] focus-visible:outline-none"
     />
   );
   return (
