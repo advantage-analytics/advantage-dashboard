@@ -331,7 +331,9 @@ function toQueueJob(
   };
 }
 
-function programNameOf(match: QueueMatchRow | undefined): string {
+function programNameOf(
+  match: Pick<QueueMatchRow, "programs"> | undefined,
+): string {
   const program = Array.isArray(match?.programs)
     ? (match.programs[0] ?? null)
     : (match?.programs ?? null);
@@ -1007,8 +1009,8 @@ export interface AdminLabelsDependencies {
 const labelsDefaults: AdminLabelsDependencies = {
   // A failed read hides the panel rather than the page: the board and Not
   // in To do still work (and before its migration is applied, they must).
-  readAutoTodo: (db, source) =>
-    readAutoTodoPanel(db, source).catch((error: unknown) => {
+  readAutoTodo: (db) =>
+    readAutoTodoPanel(db).catch((error: unknown) => {
       console.error("[labels:auto-todo] panel not readable", {
         reason: error instanceof Error ? error.message : String(error),
       });
@@ -1087,7 +1089,6 @@ function personName(
  */
 export async function readAutoTodoPanel(
   db: AdminClient,
-  source: Omit<LabelQueueSource, "photoUrl">,
 ): Promise<AutoTodoPanel> {
   const [setting, exclusions] = await Promise.all([
     db
@@ -1127,7 +1128,7 @@ export async function readAutoTodoPanel(
       row.program_id
         ? {
             key: `program:${row.program_id}`,
-            name: programNameOf({ programs: row.programs } as QueueMatchRow),
+            name: programNameOf(row),
             kind: "team" as const,
           }
         : {
@@ -1170,7 +1171,7 @@ export async function readAutoTodoPanel(
     if (taken.has(key) || options.has(key)) continue;
     options.set(key, {
       key,
-      name: programNameOf({ programs: member.programs } as QueueMatchRow),
+      name: programNameOf(member),
       kind: "team",
     });
   }

@@ -16,12 +16,12 @@
  * admin's Add, and a failed add or email must not fail either.
  */
 
+import { after } from "next/server";
 import {
   buildTodoCandidates,
   readTodoSource,
 } from "@/lib/data/label-queue-server";
 import { labelTodoEmail, sendEmail } from "@/lib/services/email";
-import { after } from "next/server";
 import { claimSend } from "@/lib/services/notifications/should-notify";
 import { isTestAccountEmail } from "@/lib/services/notifications/test-account";
 import { jobVideoSeconds, type JobVideoSpan } from "./video-seconds";
@@ -327,7 +327,8 @@ export async function notifyLabellersOfTodo(
         ? programDisplayName(program.school_name, program.team)
         : "Personal";
       for (const user of recipients) {
-        if (!(await claimSend(`label_todo:${job.id}:${user.id}`))) continue;
+        const dedupeKey = `label_todo:${job.id}:${user.id}`;
+        if (!(await claimSend(dedupeKey))) continue;
         const sent = await sendEmail(
           labelTodoEmail({
             to: user.email as string,
@@ -344,7 +345,7 @@ export async function notifyLabellersOfTodo(
             error: sent.error,
           });
           // Give the key back, so the next add or re-run can try again.
-          await releaseSend(db, `label_todo:${job.id}:${user.id}`);
+          await releaseSend(db, dedupeKey);
         }
       }
     }
