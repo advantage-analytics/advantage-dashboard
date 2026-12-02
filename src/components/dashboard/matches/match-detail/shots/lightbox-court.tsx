@@ -776,7 +776,9 @@ export function LightboxCourt({
   // A picked approach-to row outlines its lane (the host cannot: which third
   // is a forehand depends on the hand, read here).
   const pickedLane =
-    cut === "approaches" && pickedRow?.group === "approach-to"
+    cut === "approaches" &&
+    endsDrawn !== "contact" &&
+    pickedRow?.group === "approach-to"
       ? ((["left", "middle", "right"] as const).find(
           (lane) => laneWing(lane, leftIsForehand) === pickedRow.row,
         ) ?? null)
@@ -809,7 +811,11 @@ export function LightboxCourt({
     panning || active !== null
       ? null
       : (outlineOf(hoveredPin) ??
-        (hoveredZone !== null && zoneStats !== null && !editing
+        // A zone with no serves has nothing to pick: no lines on hover.
+        (hoveredZone !== null &&
+        zoneStats !== null &&
+        zoneStats[hoveredZone].count > 0 &&
+        !editing
           ? { kind: "zone", key: hoveredZone }
           : null));
   // What the pointer is on outranks what is kept: a section hovered on the

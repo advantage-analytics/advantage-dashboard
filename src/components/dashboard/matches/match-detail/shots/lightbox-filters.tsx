@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   MatchesFilterPanel,
   type FilterPanelSection,
@@ -11,11 +11,10 @@ import {
   type MatchFilters,
 } from "../match-filters/model";
 import type { CountNoun } from "../match-filters/panel-draft";
-import { cn } from "@/lib/utils";
 import { isReturnCut, marksAreShots } from "./cut-kinds";
 import { LegendMark } from "./legend-mark";
 import { LifecycleChip } from "./lifecycle-chip";
-import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { LegendKey, TooltipChip } from "./lightbox-filter-keys";
 import type { LegendPick, StrokePick } from "./lightbox-points";
 import type { LegendItem } from "./viz-labels";
 import {
@@ -441,31 +440,26 @@ function FilterChips<K extends "ball" | "rally" | "entry">({
   return (
     <div className="flex gap-1.5" role="group" aria-label={label}>
       {options.map((option) => {
-        const chip = (
-          <LifecycleChip
+        const pressed = current === option.value;
+        const pick = () =>
+          setFilters({
+            ...filters,
+            [filterKey]: option.value === null ? [] : [option.value],
+          });
+        return option.tooltip ? (
+          <TooltipChip
             key={option.label}
-            pressed={current === option.value}
-            onClick={() =>
-              setFilters({
-                ...filters,
-                [filterKey]: option.value === null ? [] : [option.value],
-              })
-            }
+            pressed={pressed}
+            onClick={pick}
+            tooltip={option.tooltip}
+            onTooltipEscape={onTooltipEscape}
           >
             {option.label}
-          </LifecycleChip>
-        );
-        return option.tooltip ? (
-          <ChromeTooltip
-            key={option.label}
-            label={option.tooltip.label}
-            detail={option.tooltip.detail}
-            onEscapeKeyDown={onTooltipEscape}
-          >
-            {chip}
-          </ChromeTooltip>
+          </TooltipChip>
         ) : (
-          chip
+          <LifecycleChip key={option.label} pressed={pressed} onClick={pick}>
+            {option.label}
+          </LifecycleChip>
         );
       })}
     </div>
@@ -638,54 +632,6 @@ const STROKE_FOR_ITEM: Record<string, StrokePick> = {
   "other-stroke": "other",
   backhand: "backhand",
 };
-
-/** One legend key as a filter: its glyph, its word and its count. */
-function LegendKey({
-  item,
-  count,
-  on,
-  dimmed,
-  onClick,
-}: {
-  item: LegendItem;
-  count: number;
-  on: boolean;
-  /** Another key of its group is chosen. */
-  dimmed: boolean;
-  onClick: () => void;
-}) {
-  // Renamed since first paint (the player chips swapped whose win this key
-  // names): the word and count re-mount on each rename and settle in
-  // (globals.css `[data-legend-swap]`). Never on first paint, and a count
-  // that moves under another filter keeps its word and does not animate.
-  const [firstLabel] = useState(item.label);
-  const renamed = item.label !== firstLabel;
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      disabled={count === 0 && !on}
-      onClick={onClick}
-      className={cn(
-        "-mx-0.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] px-2 text-[11px] leading-[1.4] transition-[background-color,color,opacity] duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent",
-        on ? "font-medium text-[var(--ink-900)]" : "text-[var(--ink-600)]",
-        dimmed && "opacity-35",
-      )}
-    >
-      <LegendMark item={item} glyphOnly />
-      <span
-        key={item.label}
-        data-legend-swap={renamed ? "" : undefined}
-        className="inline-flex items-center gap-1.5"
-      >
-        {item.label}
-        <span className="font-normal text-[var(--ink-600)] tabular-nums">
-          {count}
-        </span>
-      </span>
-    </button>
-  );
-}
 
 /**
  * The court's legend (canvas S06/S07) as two single-choice filters, each key

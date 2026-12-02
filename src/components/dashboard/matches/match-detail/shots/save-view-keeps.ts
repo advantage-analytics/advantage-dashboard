@@ -1,5 +1,6 @@
 import type { WorkspaceKind } from "@/lib/workspace/types";
 import {
+  drawnCut,
   storedCourtEnds,
   type Chart,
   type CourtEnds,
@@ -62,12 +63,15 @@ export function saveViewKeeps({
   matches: SaveViewMatches;
   workspaceKind: WorkspaceKind;
 }): SaveViewKeepsRow[] {
-  // The chart, then the court's ends when the view keeps one away from the
-  // cut's default (Returns in Contact), then the kind.
+  // The chart by the view on screen ("Return contact" for Returns in
+  // Contact, as the dialog's title says), then the court's ends when the
+  // view keeps one away from the cut's default and that name does not
+  // already say it (Both), then the kind.
   const ends = storedCourtEnds(cut, filters.ends);
+  const shown = drawnCut(cut, filters);
   const chartValue = [
-    CUT_LABEL[cut],
-    ...(ends ? [ENDS_LABEL[ends]] : []),
+    CUT_LABEL[shown],
+    ...(ends && shown === cut ? [ENDS_LABEL[ends]] : []),
     CHART_LABEL[chart],
   ].join(" · ");
 

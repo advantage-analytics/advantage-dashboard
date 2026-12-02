@@ -1,3 +1,4 @@
+import { suggestedViewName } from "@/components/dashboard/matches/match-detail/shots/save-view-dialog";
 import { expect, test } from "@playwright/test";
 import { saveViewKeeps } from "@/components/dashboard/matches/match-detail/shots/save-view-keeps";
 import {
@@ -956,7 +957,7 @@ test("saveViewKeeps lists what a saved view keeps: chart and kind, the applied f
   });
 });
 
-test("saveViewKeeps names Returns' Contact or Both, and the cut's noun when no filter is on", () => {
+test("saveViewKeeps names Returns by the view shown (Return contact) and Both, and the cut's noun when no filter is on", () => {
   const rows = (filters: typeof EMPTY_VIZ_FILTERS, chart: "scatter" | "heat") =>
     saveViewKeeps({
       cut: "returnPlacement",
@@ -966,15 +967,15 @@ test("saveViewKeeps names Returns' Contact or Both, and the cut's noun when no f
       workspaceKind: "personal",
     });
   const placement = rows(EMPTY_VIZ_FILTERS, "scatter");
-  expect(placement[0].value).toBe("Returns · Scatter");
+  expect(placement[0].value).toBe("Return placement · Scatter");
   expect(placement[1].value).toBe("All returns");
   // A personal workspace has no player profiles.
   expect(placement[3].value).toBe("Every match");
   expect(
     rows({ ...EMPTY_VIZ_FILTERS, ends: "contact" }, "scatter")[0].value,
-  ).toBe("Returns · Contact · Scatter");
+  ).toBe("Return contact · Scatter");
   expect(rows({ ...EMPTY_VIZ_FILTERS, ends: "both" }, "heat")[0].value).toBe(
-    "Returns · Both · Heat",
+    "Return placement · Both · Heat",
   );
 });
 
@@ -1022,4 +1023,16 @@ test("the menu offers Share on a private view, Make private on a shared one, Del
     expect(rows).not.toContain(shared ? "share" : "unshare");
     expect(rows.at(-1)).toBe("delete");
   }
+});
+
+test("suggestedViewName names Returns in Contact for the view on screen", () => {
+  expect(
+    suggestedViewName("returnPlacement", {
+      ...EMPTY_VIZ_FILTERS,
+      ends: "contact",
+    }),
+  ).toBe("Return contact");
+  expect(suggestedViewName("returnPlacement", EMPTY_VIZ_FILTERS)).toBe(
+    "Return placement",
+  );
 });

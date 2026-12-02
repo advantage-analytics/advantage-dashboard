@@ -458,12 +458,12 @@ export function VizLightbox({
         : baseline.name
       : savedView !== null
         ? nameOf(savedView)
-        : CUT_LABEL[cut ?? state.cut!];
+        : CUT_LABEL[cut];
   const subjectWord =
     state.filters.player === "you" ? chipLabels.you : chipLabels.opponent;
   const subtitle = isDraft
     ? "Pick a chart and filters, then save it to reuse on any match."
-    : `${CUT_LABEL[cut ?? state.cut!]} · ${subjectWord} · ${lightboxCountLine(
+    : `${CUT_LABEL[cut]} · ${subjectWord} · ${lightboxCountLine(
         cut,
         result,
         stats,

@@ -2655,11 +2655,24 @@ export function computeVizStats(
   // out a group nothing in its pool has (three "0 of 0" rows would read as
   // "struck nowhere"). The court says so too ("Contact recorded for 0 of N").
   if (contact.rows.every((r) => r.count === 0)) return stats;
-  const groups =
-    ends === "contact" && cut === "rallyPlacement"
-      ? [...stats.groups.filter((g) => g.key !== "depth"), contact]
-      : [...stats.groups, contact];
-  return { ...stats, groups };
+  if (ends === "contact" && cut === "rallyPlacement") {
+    // Counted where they were struck, so the header says so: no "landed
+    // in" over rows that are not landings.
+    const struck = contact.rows.reduce((n, r) => n + r.count, 0);
+    const groups = [...stats.groups.filter((g) => g.key !== "depth"), contact];
+    return {
+      ...stats,
+      title: "Where rally shots were struck",
+      subtitle:
+        struck === result.count
+          ? `Points won by contact point · ${struck} shots`
+          : `Points won by contact point · ${struck} of ${result.count} shots with a contact recorded`,
+      groups,
+      sentence: buildSentence(groups, "shots"),
+      landed: undefined,
+    };
+  }
+  return { ...stats, groups: [...stats.groups, contact] };
 }
 
 /** The Statistics group of a placement chart's contact bands. */

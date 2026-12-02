@@ -1785,6 +1785,10 @@ test("Rally shots in Contact list Contact rows in place of landing Depth", async
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Statistics" }).click();
   await expect(dialog.locator("section h3")).toHaveText(["Contact"]);
+  // Counted where the shots were struck: never "0 of N in".
+  const subtitle = dialog.locator("#viz-lightbox-subtitle");
+  await expect(subtitle).not.toContainText(" in");
+  await expect(subtitle).toContainText(/\d+ shots?, \d+ of those \d+ won/);
 });
 
 test("hovering a band or a serve zone on the court draws the dashed line parting it from its neighbour; moving off lets it go", async ({
@@ -1857,6 +1861,17 @@ test("motion: a section's lines fade in, and a legend key renamed by the player 
     await expect
       .poll(() => outcome.getByRole("button").allTextContents())
       .not.toEqual(before);
+    expect(await swapped.count()).toBeGreaterThan(0);
+    expect(
+      await swapped.first().evaluate((n) => getComputedStyle(n).animationName),
+    ).toBe(reduce ? "none" : "fadeIn");
+
+    // And back: every rename settles in, not only the first.
+    const after = await outcome.getByRole("button").allTextContents();
+    await dialog.getByRole("button", { name: "You", exact: true }).click();
+    await expect
+      .poll(() => outcome.getByRole("button").allTextContents())
+      .not.toEqual(after);
     expect(await swapped.count()).toBeGreaterThan(0);
     expect(
       await swapped.first().evaluate((n) => getComputedStyle(n).animationName),
