@@ -18,7 +18,7 @@ import type { LabelPoint, LabelStartScore } from "./session";
 import { enteredScore, type LabelScoreMismatch } from "./set-scores";
 import { gameOverflow, gameUnderflow } from "./game-shift";
 import { setBreakLabel, setBreakSuspects } from "./set-break";
-import { tiebreakFolds } from "./tiebreak-fold";
+import { tiebreakFolds, tiebreakFoldTitle } from "./tiebreak-fold";
 import { tiebreakServeOrders, type TiebreakServeOrder } from "./tiebreak-serve";
 import { foldedPointIds, gameServeRepeats } from "./game-serve-order";
 import { sessionCourtEndSwaps } from "./court-end";
@@ -271,14 +271,7 @@ export function slotStops(
           `Game ${game.gameInSet} isn’t finished at ${game.score}`,
         ),
     ),
-    ...folds.flatMap((fold) =>
-      stop(
-        fold.pointIds[0],
-        fold.type === "match_tiebreak"
-          ? "Match tiebreak?"
-          : `Tiebreak at ${fold.level}–${fold.level}?`,
-      ),
-    ),
+    ...folds.flatMap((fold) => stop(fold.pointIds[0], tiebreakFoldTitle(fold))),
     ...tiebreakServeStops(tiebreakServeOrders(points)),
     ...repeats.flatMap((repeat) =>
       stop(repeat.pointId, "Same server two games in a row"),

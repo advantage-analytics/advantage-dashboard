@@ -73,6 +73,13 @@ export interface TiebreakFold {
 
 type FoldPoint = ScorablePoint & { id: string; pointIndex: number };
 
+/** The slot's question for a fold: "Match tiebreak?" or "Tiebreak at 7–7?". */
+export function tiebreakFoldTitle(fold: TiebreakFold): string {
+  return fold.type === "match_tiebreak"
+    ? "Match tiebreak?"
+    : `Tiebreak at ${fold.level}–${fold.level}?`;
+}
+
 /**
  * Each set that has reached its tiebreak level (6–6, or what `entered` puts it
  * at: `setTiebreakGames`) with its next game still an ordinary one, and

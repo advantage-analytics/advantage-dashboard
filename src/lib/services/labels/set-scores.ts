@@ -140,7 +140,7 @@ export function enteredScore(
 }
 
 /** The games each player has when an ordinary set goes to its tiebreak. */
-export const SET_TIEBREAK_GAMES = 6;
+const SET_TIEBREAK_GAMES = 6;
 
 /**
  * The games all at which set `setNumber` goes to a tiebreak, read off its
