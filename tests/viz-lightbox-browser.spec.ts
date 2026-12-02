@@ -1787,6 +1787,124 @@ test("Rally shots in Contact list Contact rows in place of landing Depth", async
   await expect(dialog.locator("section h3")).toHaveText(["Contact"]);
 });
 
+test("hovering a band or a serve zone on the court draws the dashed line parting it from its neighbour; moving off lets it go", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  for (const [query, hit, kind] of [
+    ["cut=rallyPlacement", "[data-viz-band-hit]", "band"],
+    ["cut=serve", "[data-serve-zone]", "zone"],
+  ] as const) {
+    await page.goto(`${origin}/?tab=shots&${query}`);
+    const stage = page.getByRole("dialog").locator("[data-court-stage]");
+    const outline = stage.locator("[data-viz-outline]");
+    await expect(outline).toHaveCount(0);
+    const target = stage.locator(hit).first();
+    const box = (await target.boundingBox())!;
+    const stageBox = (await stage.boundingBox())!;
+    const top = Math.max(box.y, stageBox.y);
+    const bottom = Math.min(box.y + box.height, stageBox.y + stageBox.height);
+    await page.mouse.move(
+      kind === "band" ? stageBox.x + 24 : box.x + 4,
+      kind === "band" ? (top + bottom) / 2 : box.y + 4,
+    );
+    await expect(outline).toHaveCount(1);
+    await expect(outline).toHaveAttribute("data-viz-outline", kind);
+    // Not a box: the one line that parts this section from its neighbour
+    // (Deep from Mid, Deuce wide from Deuce body).
+    await expect(outline.locator("line")).toHaveCount(1);
+    await expect(outline.locator("rect")).toHaveCount(0);
+    await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y - 40);
+    await expect(outline).toHaveCount(0);
+  }
+});
+
+test("motion: a section's lines fade in, and a legend key renamed by the player chips settles in; neither under reduced motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  for (const reduce of [false, true]) {
+    await page.emulateMedia({
+      reducedMotion: reduce ? "reduce" : "no-preference",
+    });
+    await page.goto(`${origin}/?tab=shots&cut=rallyPlacement`);
+    const dialog = page.getByRole("dialog");
+    const stage = dialog.locator("[data-court-stage]");
+    const outcome = dialog.getByRole("group", { name: "Filter by outcome" });
+    const swapped = outcome.locator("[data-legend-swap]");
+    // First paint: the legend does not animate.
+    await expect(outcome.getByRole("button").first()).toBeVisible();
+    await expect(swapped).toHaveCount(0);
+
+    const hit = stage.locator("[data-viz-band-hit]").first();
+    const band = (await hit.boundingBox())!;
+    const box = (await stage.boundingBox())!;
+    await page.mouse.move(
+      box.x + 24,
+      (Math.max(band.y, box.y) +
+        Math.min(band.y + band.height, box.y + box.height)) /
+        2,
+    );
+    const outline = stage.locator("[data-viz-outline]");
+    await expect(outline).toHaveCount(1);
+    expect(
+      await outline.evaluate((n) => getComputedStyle(n).animationName),
+    ).toBe(reduce ? "none" : "fadeIn");
+
+    // The other player's court: "won" keys are named for the other winner.
+    const before = await outcome.getByRole("button").allTextContents();
+    await dialog.getByRole("button", { name: "Rivera", exact: true }).click();
+    await expect
+      .poll(() => outcome.getByRole("button").allTextContents())
+      .not.toEqual(before);
+    expect(await swapped.count()).toBeGreaterThan(0);
+    expect(
+      await swapped.first().evaluate((n) => getComputedStyle(n).animationName),
+    ).toBe(reduce ? "none" : "fadeIn");
+  }
+});
+
+test("moving from one serve zone to the next keeps the lines up: the same element moves, it never drops out between zones", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}/?tab=shots&cut=serve`);
+  const stage = page.getByRole("dialog").locator("[data-court-stage]");
+  const outline = stage.locator("[data-viz-outline]");
+  const wide = (await stage
+    .locator('[data-serve-zone="deuce-wide"]')
+    .boundingBox())!;
+  const body = (await stage
+    .locator('[data-serve-zone="deuce-body"]')
+    .boundingBox())!;
+  const y = wide.y + 6;
+  await page.mouse.move(wide.x + 4, y);
+  await expect(outline).toHaveCount(1);
+  // Count every time the lines leave the page while the pointer crosses.
+  await outline.evaluate((node) => {
+    const w = window as unknown as { __drops: number };
+    w.__drops = 0;
+    (node as unknown as { __tag: boolean }).__tag = true;
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.removedNodes)
+          if ((n as Element).matches?.("[data-viz-outline]")) w.__drops++;
+    }).observe(node.parentNode!, { childList: true });
+  });
+  await page.mouse.move(body.x + body.width / 2, y, { steps: 12 });
+  await expect(outline.locator("line")).toHaveCount(2);
+  expect(
+    await outline.evaluate(
+      (node) => (node as unknown as { __tag?: boolean }).__tag === true,
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __drops: number }).__drops,
+    ),
+  ).toBe(0);
+});
+
 test("a click on a serve zone picks its Statistics row, as the row does; a second click lets it go", async ({
   page,
 }) => {

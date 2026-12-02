@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import {
   MatchesFilterPanel,
   type FilterPanelSection,
@@ -654,6 +654,12 @@ function LegendKey({
   dimmed: boolean;
   onClick: () => void;
 }) {
+  // Renamed since first paint (the player chips swapped whose win this key
+  // names): the word and count re-mount on each rename and settle in
+  // (globals.css `[data-legend-swap]`). Never on first paint, and a count
+  // that moves under another filter keeps its word and does not animate.
+  const [firstLabel] = useState(item.label);
+  const renamed = item.label !== firstLabel;
   return (
     <button
       type="button"
@@ -667,9 +673,15 @@ function LegendKey({
       )}
     >
       <LegendMark item={item} glyphOnly />
-      {item.label}
-      <span className="font-normal text-[var(--ink-600)] tabular-nums">
-        {count}
+      <span
+        key={item.label}
+        data-legend-swap={renamed ? "" : undefined}
+        className="inline-flex items-center gap-1.5"
+      >
+        {item.label}
+        <span className="font-normal text-[var(--ink-600)] tabular-nums">
+          {count}
+        </span>
       </span>
     </button>
   );
