@@ -73,6 +73,7 @@ import { bandKindFor, isPlacementCut } from "./cut-kinds";
 import type { Hand } from "../match-filters/shot-geometry";
 import type { ApproachLane, ApproachWing } from "../match-filters/approach";
 import {
+  CONTACT_GROUP_KEY,
   defaultCourtEnds,
   type Chart,
   type CourtEnds,
@@ -137,6 +138,12 @@ export type CourtOutline =
 export interface CourtPinnedRow {
   group: string;
   row: string;
+}
+
+/** Where a court click landed, so the host can tell a click from a drag. */
+export interface CourtClick {
+  clientX: number;
+  clientY: number;
 }
 
 /** What a click on the court pinned: a band (by its `BandRow.key`) or an
@@ -462,6 +469,8 @@ export function LightboxCourt({
   opponentHand,
   outline = null,
   onPinRow,
+  onPickRow,
+  pickedRow = null,
   onReadoutEnter,
   onReadoutLeave,
   editing = false,
@@ -548,6 +557,18 @@ export function LightboxCourt({
    * Pass a stable function. Pinning never filters.
    */
   onPinRow?: (row: CourtPinnedRow | null) => void;
+  /**
+   * A click on a band, serve zone or lane picks its Statistics row, as a
+   * click on that row does: the court filters to its shots. Returns whether
+   * the host took the click (a pick, a toggle off, or the end of a drag it
+   * ignores); `false` — the section has no row, or the row has no shots —
+   * pins the section instead. A serve zone's row is looked up by its key
+   * alone (`group: "serve"`); the host finds its court side.
+   */
+  onPickRow?: (row: CourtPinnedRow, at: CourtClick) => boolean;
+  /** The Statistics row picked now, so a lane can outline itself: the
+   *  host outlines a picked band or zone itself (`outline`). */
+  pickedRow?: CourtPinnedRow | null;
   onReadoutEnter?: () => void;
   onReadoutLeave?: () => void;
   /**
@@ -670,6 +691,12 @@ export function LightboxCourt({
   const [pinnedZone, setPinnedZone] = useState<ZoneKey | null>(null);
   const unpinZone = useCallback(() => setPinnedZone(null), []);
   useDismissOnNextPress(pinnedZone !== null, unpinZone);
+  // A click picks the zone's Statistics row when it has one with shots in
+  // it; otherwise it pins the readout as before.
+  const clickZone = (zone: ZoneKey, at: CourtClick) => {
+    if (onPickRow?.({ group: "serve", row: zone }, at)) return;
+    setPinnedZone(zone);
+  };
   const activeZone =
     panning || editing || active !== null || zoneStats === null
       ? null
@@ -681,9 +708,11 @@ export function LightboxCourt({
       ? buildZoneReadout(shownZone, activeZoneStats, { subject: subjectName })
       : null;
 
-  // Plan §8: a band or an approach lane pins on a click, as a zone does —
-  // its outline held until the next press anywhere, its Statistics row lit.
-  // It outlines and nothing more: no filter, no URL.
+  // A band or an approach lane picks its Statistics row on a click, as the
+  // row itself does: the court filters to its shots (the host outlines it
+  // and lights the row). One with no row to pick — a placement chart's
+  // contact bands, a lane whose wing is unknown, an empty row — pins
+  // instead (plan §8): its outline held until the next press anywhere.
   const leftIsForehand =
     cut === "approaches"
       ? opponentHand !== undefined
@@ -696,17 +725,29 @@ export function LightboxCourt({
     onPinRow?.(null);
   }, [onPinRow]);
   useDismissOnNextPress(pinned !== null, unpin);
-  const pinBand = (band: "depth" | "contact", key: string) => {
+  const pinBand = (band: "depth" | "contact", key: string, at: CourtClick) => {
+    // The chart's own bands are its Depth rows; a placement chart's contact
+    // bands (Contact and Both) are its Contact rows.
+    const row = courtBandRow(cut, band, key);
+    if (row !== null && onPickRow?.(row, at)) return;
     setPinned({ kind: "band", band, key });
-    // The Statistics panel lists the chart's own bands; another kind drawn
-    // beside them (a placement chart's contact bands) has no row to light.
-    onPinRow?.(band === bandKindFor(cut) ? { group: "depth", row: key } : null);
+    onPinRow?.(row);
   };
-  const pinLane = (lane: ApproachLane) => {
-    setPinned({ kind: "lane", lane });
+  const pinLane = (lane: ApproachLane, at: CourtClick) => {
     const wing = laneWing(lane, leftIsForehand);
-    onPinRow?.(wing !== null ? { group: "approach-to", row: wing } : null);
+    const row = wing !== null ? { group: "approach-to", row: wing } : null;
+    if (row !== null && onPickRow?.(row, at)) return;
+    setPinned({ kind: "lane", lane });
+    onPinRow?.(row);
   };
+  // A picked approach-to row outlines its lane (the host cannot: which third
+  // is a forehand depends on the hand, read here).
+  const pickedLane =
+    cut === "approaches" && pickedRow?.group === "approach-to"
+      ? ((["left", "middle", "right"] as const).find(
+          (lane) => laneWing(lane, leftIsForehand) === pickedRow.row,
+        ) ?? null)
+      : null;
   // Read against the bands drawn NOW: a pin whose band has gone (the bands
   // changed, or the editor's draft is up) outlines nothing.
   const bandLayers = [bands, nearBands].filter((b) => b !== null);
@@ -735,7 +776,12 @@ export function LightboxCourt({
             }
           : null;
   // A hovered Statistics row outranks the pin while the pointer is on it.
-  const drawnOutline = outline ?? pinnedOutline;
+  const drawnOutline =
+    outline ??
+    pinnedOutline ??
+    (pickedLane !== null && !editing
+      ? { kind: "lane" as const, lane: pickedLane }
+      : null);
 
   const shownReadout = markReadout ?? zoneReadout;
   let readoutStyle: React.CSSProperties | null = null;
@@ -875,7 +921,7 @@ export function LightboxCourt({
                   vectorEffect="non-scaling-stroke"
                   onMouseEnter={() => setHoveredZone(zone.key)}
                   onMouseLeave={() => setHoveredZone(null)}
-                  onClick={() => setPinnedZone(zone.key)}
+                  onClick={(event) => clickZone(zone.key, event)}
                 />
               );
             })}
@@ -940,7 +986,7 @@ export function LightboxCourt({
               subjectName={subjectName}
               cellsDrawn={zoneCells !== null}
               onZoneHover={setHoveredZone}
-              onZonePin={setPinnedZone}
+              onZonePin={clickZone}
             />
           )}
 
@@ -959,14 +1005,18 @@ export function LightboxCourt({
               pinnedKey={
                 pinned?.kind === "band" && pinned.band === layer.kind
                   ? pinned.key
-                  : null
+                  : pickedRow !== null &&
+                      courtBandRow(cut, layer.kind, pickedRow.row)?.group ===
+                        pickedRow.group
+                    ? pickedRow.row
+                    : null
               }
-              onPin={(key) => pinBand(layer.kind, key)}
+              onPin={(key, at) => pinBand(layer.kind, key, at)}
             />
           ))}
           {cut === "approaches" && endsDrawn !== "contact" && !editing && (
             <LaneHitAreas
-              pinned={pinned?.kind === "lane" ? pinned.lane : null}
+              pinned={pinned?.kind === "lane" ? pinned.lane : pickedLane}
               onPin={pinLane}
             />
           )}
@@ -1202,7 +1252,7 @@ function BandHitAreas({
   dividersFt: number[];
   rows: VizBandsOverlayProps["rows"];
   pinnedKey: string | null;
-  onPin: (key: string) => void;
+  onPin: (key: string, at: CourtClick) => void;
 }) {
   const edges = viewerBandEdges(kind, dividersFt);
   if (rows.length !== edges.length - 1) return null;
@@ -1224,7 +1274,7 @@ function BandHitAreas({
             width={width}
             height={height}
             fill="transparent"
-            onClick={() => onPin(row.key)}
+            onClick={(event) => onPin(row.key, event)}
           />
         );
       })}
@@ -1242,7 +1292,7 @@ function LaneHitAreas({
   onPin,
 }: {
   pinned: ApproachLane | null;
-  onPin: (lane: ApproachLane) => void;
+  onPin: (lane: ApproachLane, at: CourtClick) => void;
 }) {
   const top =
     APPROACH_LANE_Y - APRON_FONT_ASCENT * COURT_LABEL_SIZE - LANE_HIT_PAD;
@@ -1260,12 +1310,26 @@ function LaneHitAreas({
             width={x.x2 - x.x1}
             height={VIEWER_COURT.netY - top}
             fill="transparent"
-            onClick={() => onPin(lane)}
+            onClick={(event) => onPin(lane, event)}
           />
         );
       })}
     </g>
   );
+}
+
+/** The Statistics row a band on `cut`'s court stands for: the chart's own
+ *  bands are its Depth rows, a placement chart's contact bands its Contact
+ *  rows (`CONTACT_GROUP_KEY`). */
+function courtBandRow(
+  cut: Cut,
+  band: "depth" | "contact",
+  key: string,
+): CourtPinnedRow | null {
+  if (band === bandKindFor(cut)) return { group: "depth", row: key };
+  if (band === "contact" && bandKindFor(cut) === "depth")
+    return { group: CONTACT_GROUP_KEY, row: key };
+  return null;
 }
 
 /** A lane's third of the singles court, left to right (`laneOf`). */
@@ -2167,7 +2231,7 @@ function ServeBoxLabels({
   /** The Zones chart's own cells are drawn and answer the pointer. */
   cellsDrawn: boolean;
   onZoneHover: (zone: ZoneKey | null) => void;
-  onZonePin: (zone: ZoneKey) => void;
+  onZonePin: (zone: ZoneKey, at: CourtClick) => void;
 }) {
   return (
     <>
@@ -2230,7 +2294,7 @@ function ServeBoxLabels({
                 fill="transparent"
                 onMouseEnter={() => onZoneHover(zone.key)}
                 onMouseLeave={() => onZoneHover(null)}
-                onClick={() => onZonePin(zone.key)}
+                onClick={(event) => onZonePin(zone.key, event)}
               />
             );
           })}

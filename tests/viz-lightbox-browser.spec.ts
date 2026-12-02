@@ -1617,13 +1617,15 @@ test("the Bands menu beside the legend carries the depth rows a placement cut ha
   ).toHaveAttribute("aria-disabled", "true");
 });
 
-/* ── Plan 2026-11-25 §8: a band pins on a click ───────────────────────── */
+/* ── A band click picks its Statistics row (2026-12-01) ────────────────── */
+// Was plan 2026-11-25 §8's pin, which outlined and filtered nothing: a band
+// on the court and its Statistics row are one choice in two places.
 
 for (const [cut, kind, drawn] of [
   ["rallyPlacement", "depth", "band"],
   ["rallyPosition", "contact", "contact"],
 ] as const) {
-  test(`a click on a ${kind} band pins its outline and lights its Statistics row until the next press, and changes no filter`, async ({
+  test(`a click on a ${kind} band picks its Statistics row: the court filters to it, and a second click lets it go`, async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -1638,53 +1640,200 @@ for (const [cut, kind, drawn] of [
     const all = await marks.count();
     expect(all).toBeGreaterThan(0);
     const outline = stage.locator("[data-viz-outline]");
-    const lit = dialog.locator("button[data-highlighted]");
+    const strip = dialog.locator("[data-viz-filter-strip]");
     await expect(outline).toHaveCount(0);
-    await expect(lit).toHaveCount(0);
+    await expect(strip).toHaveCount(0);
 
-    const hit = stage.locator("[data-viz-band-hit]").first();
-    const key = (await hit.getAttribute("data-viz-band-hit"))!;
-    const name = (await stage
-      .locator(`[data-viz-band="${key}"] [data-viz-band-label]`)
-      .textContent())!;
-    const before = page.url();
+    // The first band whose row has shots in it.
+    const hits = stage.locator("[data-viz-band-hit]");
+    let hit = hits.first();
+    let row = dialog.getByRole("button", { name: /^$/ });
+    let name = "";
+    for (const candidate of await hits.all()) {
+      const key = (await candidate.getAttribute("data-viz-band-hit"))!;
+      const label = (await stage
+        .locator(`[data-viz-band="${key}"] [data-viz-band-label]`)
+        .textContent())!.trim();
+      const button = dialog.getByRole("button", {
+        name: new RegExp(`^${label}:`, "i"),
+      });
+      if (await button.isEnabled()) {
+        hit = candidate;
+        row = button;
+        name = label;
+        break;
+      }
+    }
+    expect(name).not.toBe("");
+    await expect(row).toHaveAttribute("aria-pressed", "false");
+
     // On the apron at the stage's left edge, mid-band: clear of every mark,
     // and the band's own words there are deaf to the pointer.
     const band = (await hit.boundingBox())!;
     const box = (await stage.boundingBox())!;
     const top = Math.max(band.y, box.y);
     const bottom = Math.min(band.y + band.height, box.y + box.height);
-    await page.mouse.click(box.x + 24, (top + bottom) / 2);
+    const at = { x: box.x + 24, y: (top + bottom) / 2 };
 
-    // Pinned: the band's dashed outline, held once the pointer has left.
+    // A drag that starts on the band pans and picks nothing.
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 60, at.y + 10, { steps: 6 });
+    await page.mouse.up();
+    await expect(row).toHaveAttribute("aria-pressed", "false");
+    await expect(strip).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Reset view" }).click();
+
+    await page.mouse.click(at.x, at.y);
+    // Picked, as a click on its row picks it: the row pressed, the strip
+    // naming it, the court down to its shots and outlined.
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await expect(strip).toContainText(new RegExp(name, "i"));
     await expect(hit).toHaveAttribute("data-pinned", "");
     await page.mouse.move(box.x + box.width / 2, box.y - 40);
     await expect(outline).toHaveCount(1);
     await expect(outline).toHaveAttribute("data-viz-outline", drawn);
+    expect(await marks.count()).toBeLessThanOrEqual(all);
     await page.screenshot({
-      path: test.info().outputPath(`band-pinned-${kind}.png`),
+      path: test.info().outputPath(`band-picked-${kind}.png`),
     });
-    // Its Statistics row wears its hover look, and only it.
-    await expect(lit).toHaveCount(1);
-    await expect(lit).toHaveAttribute(
-      "aria-label",
-      new RegExp(`^${name.trim()}:`, "i"),
-    );
-    await expect(lit).toHaveAttribute("aria-pressed", "false");
-    // Not a filter: the same URL, every mark still drawn, no strip.
-    expect(page.url()).toBe(before);
-    await expect(marks).toHaveCount(all);
-    await expect(dialog.locator("[data-viz-filter-strip]")).toHaveCount(0);
-
-    // The next press anywhere lets it go.
+    // A press elsewhere keeps it: a pick is let go, not dismissed.
     await dialog.getByRole("heading").first().click();
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+
+    // A second click on the band lets it go, as a second click on the row —
+    // aimed afresh: the strip that came in above the court moved it down.
+    const bandNow = (await hit.boundingBox())!;
+    const boxNow = (await stage.boundingBox())!;
+    await page.mouse.click(
+      boxNow.x + 24,
+      (Math.max(bandNow.y, boxNow.y) +
+        Math.min(bandNow.y + bandNow.height, boxNow.y + boxNow.height)) /
+        2,
+    );
+    await expect(row).toHaveAttribute("aria-pressed", "false");
+    await expect(strip).toHaveCount(0);
+    await page.mouse.move(box.x + box.width / 2, box.y - 40);
     await expect(outline).toHaveCount(0);
-    await expect(lit).toHaveCount(0);
-    await expect(hit).not.toHaveAttribute("data-pinned", /.*/);
-    expect(page.url()).toBe(before);
+    await expect(marks).toHaveCount(all);
     expect(errors).toEqual([]);
   });
 }
+
+test("Rally shots in Both: the contact bands have Contact rows, and a click on one picks it like the depth bands", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}/?tab=shots&cut=rallyPlacement&vends=both`);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Statistics" }).click();
+  await expect(dialog.locator("section h3")).toHaveText(["Depth", "Contact"]);
+  const stage = dialog.locator("[data-court-stage]");
+  const strip = dialog.locator("[data-viz-filter-strip]");
+
+  // The contact band whose row has shots in it.
+  const hits = stage.locator('[data-viz-band-hits="contact"] rect');
+  const contact = dialog
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Contact" }) });
+  let hit = hits.first();
+  let row = contact.getByRole("button").first();
+  for (const candidate of await hits.all()) {
+    const key = (await candidate.getAttribute("data-viz-band-hit"))!;
+    const label = (await stage
+      .locator(`[data-viz-band="${key}"] [data-viz-band-label]`)
+      .last()
+      .textContent())!.trim();
+    const button = contact.getByRole("button", {
+      name: new RegExp(`^${label}:`, "i"),
+    });
+    if ((await button.count()) === 1 && (await button.isEnabled())) {
+      hit = candidate;
+      row = button;
+      break;
+    }
+  }
+  await expect(row).toBeEnabled();
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+
+  const band = (await hit.boundingBox())!;
+  const box = (await stage.boundingBox())!;
+  const top = Math.max(band.y, box.y);
+  const bottom = Math.min(band.y + band.height, box.y + box.height);
+  await page.mouse.click(box.x + 24, (top + bottom) / 2);
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(strip).toHaveCount(1);
+  await page.mouse.move(box.x + box.width / 2, box.y - 40);
+  await expect(stage.locator("[data-viz-outline]")).toHaveAttribute(
+    "data-viz-outline",
+    "contact",
+  );
+
+  // And the row's own click lets it go.
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+  await expect(strip).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("Rally shots in Contact list Contact rows in place of landing Depth", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/?tab=shots&cut=rallyPlacement&vends=contact`);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Statistics" }).click();
+  await expect(dialog.locator("section h3")).toHaveText(["Contact"]);
+});
+
+test("a click on a serve zone picks its Statistics row, as the row does; a second click lets it go", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}/?tab=shots&cut=serve`);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Statistics" }).click();
+  const stage = dialog.locator("[data-court-stage]");
+  const marks = stage.locator("[data-viz-mark]");
+  const all = await marks.count();
+  const zone = stage.locator("[data-serve-zone]").first();
+  const key = (await zone.getAttribute("data-serve-zone"))!;
+  const [side, part] = key.split("-");
+  const row = dialog.getByRole("button", {
+    name: new RegExp(
+      `^${side === "deuce" ? "Deuce" : "Ad"} ${part === "t" ? "T" : part}:`,
+    ),
+  });
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+  const strip = dialog.locator("[data-viz-filter-strip]");
+
+  // Inside the zone's top corner, clear of its marks.
+  const cell = (await zone.boundingBox())!;
+  await page.mouse.click(cell.x + 4, cell.y + 4);
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(strip).toHaveCount(1);
+  expect(await marks.count()).toBeLessThanOrEqual(all);
+
+  // Aimed afresh once the court has settled: the strip that came in above
+  // it slides it down.
+  let again = (await zone.boundingBox())!;
+  await expect
+    .poll(async () => {
+      const now = (await zone.boundingBox())!;
+      const still = Math.abs(now.y - again.y) < 0.5;
+      again = now;
+      return still;
+    })
+    .toBe(true);
+  await page.mouse.click(again.x + 4, again.y + 4);
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+  await expect(strip).toHaveCount(0);
+  await expect(marks).toHaveCount(all);
+  expect(errors).toEqual([]);
+});
 
 /* ── Plan 2026-11-25 §6: Returns is one chart ─────────────────────────── */
 

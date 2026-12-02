@@ -739,13 +739,14 @@ test("the Points pane of a player with no approaches says what the stage says: n
   expect(errors).toEqual([]);
 });
 
-/* ── Plan 2026-11-25 §8: an approach lane pins on a click ─────────────── */
+/* ── A lane click picks its Statistics row (2026-12-01) ────────────────── */
+// Was plan 2026-11-25 §8's pin, which outlined and filtered nothing.
 
 for (const [lane, word, row] of [
   ["middle", "Middle", "Middle"],
   ["left", "Their FH", "Their forehand"],
 ] as const) {
-  test(`a click on the ${lane} lane pins its outline and lights "${row}" under Approach to until the next press, and changes no filter`, async ({
+  test(`a click on the ${lane} lane picks "${row}" under Approach to: the court filters to it, and a second click lets it go`, async ({
     page,
   }) => {
     const { dialog, errors } = await openApproaches(page, "&hand=known");
@@ -755,39 +756,47 @@ for (const [lane, word, row] of [
     const all = await marks.count();
     expect(all).toBeGreaterThan(0);
     const outline = court.locator("[data-viz-outline]");
-    const lit = dialog.locator("button[data-highlighted]");
+    const strip = dialog.locator("[data-viz-filter-strip]");
+    const rowButton = dialog
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Approach to" }) })
+      .getByRole("button", { name: new RegExp(`^${row}:`) });
     await expect(outline).toHaveCount(0);
-    const before = page.url();
+    await expect(rowButton).toHaveAttribute("aria-pressed", "false");
 
     // The lane's wing word on the apron: the words are deaf to the pointer,
     // so the press lands on the lane's own hit area beneath them.
     const label = court.locator(`[data-approach-lane="${lane}"]`);
     await expect(label).toHaveText(word);
     const box = (await label.boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.click(at.x, at.y);
 
     const hit = court.locator(`[data-approach-lane-hit="${lane}"]`);
     await expect(hit).toHaveAttribute("data-pinned", "");
+    await expect(rowButton).toHaveAttribute("aria-pressed", "true");
+    await expect(strip).toContainText(row);
     const stageBox = (await court.boundingBox())!;
     await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y - 40);
     await expect(outline).toHaveCount(1);
     await expect(outline).toHaveAttribute("data-viz-outline", "lane");
+    expect(await marks.count()).toBeLessThanOrEqual(all);
     await page.screenshot({
-      path: test.info().outputPath(`lane-pinned-${lane}.png`),
+      path: test.info().outputPath(`lane-picked-${lane}.png`),
     });
-    // "Approach to"'s row for that wing, and no other row.
-    await expect(lit).toHaveCount(1);
-    await expect(lit).toHaveAttribute("aria-label", new RegExp(`^${row}:`));
-    await expect(lit).toHaveAttribute("aria-pressed", "false");
-    // Not a filter: the same URL and every mark still drawn.
-    expect(page.url()).toBe(before);
-    await expect(marks).toHaveCount(all);
 
-    // The next press anywhere lets it go.
-    await dialog.getByRole("heading").first().click();
+    // A second click on the lane lets it go — aimed afresh: the strip that
+    // came in above the court moved it down.
+    const again = (await label.boundingBox())!;
+    await page.mouse.click(
+      again.x + again.width / 2,
+      again.y + again.height / 2,
+    );
+    await expect(rowButton).toHaveAttribute("aria-pressed", "false");
+    await expect(strip).toHaveCount(0);
+    await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y - 40);
     await expect(outline).toHaveCount(0);
-    await expect(lit).toHaveCount(0);
-    expect(page.url()).toBe(before);
+    await expect(marks).toHaveCount(all);
     expect(errors).toEqual([]);
   });
 }

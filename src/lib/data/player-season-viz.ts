@@ -292,6 +292,7 @@ function computeSeasonPart(
     bands,
     unit,
     ctx,
+    chart,
   );
   if (cut !== "approaches")
     return { points, ctx, subjectIsPlayer1, result, stats };

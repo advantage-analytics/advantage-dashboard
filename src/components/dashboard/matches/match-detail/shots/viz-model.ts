@@ -2263,6 +2263,8 @@ const APPROACH_GROUP_KEYS = [
 ] as const;
 const FIXED_ORDER_GROUPS: ReadonlySet<string> = new Set([
   "depth",
+  // A placement chart's contact bands (`CONTACT_GROUP_KEY`), near to far.
+  "contact",
   ...APPROACH_GROUP_KEYS,
 ]);
 
@@ -2627,10 +2629,98 @@ export function computeVizStats(
   unit: DistanceUnit,
   /** For the fallback `computeViz` only — see that function's `matchCtx`. */
   matchCtx?: MatchFilterContext,
+  /** The chart shown: only Scatter draws a shot's contact (Heat and Zones
+   *  read each shot at its landing), so only Scatter adds Contact rows. */
+  chart: Chart = "scatter",
 ): VizStats {
   const result =
     precomputed ??
     computeViz(points, cut, filters, subjectIsPlayer1, "scatter", matchCtx);
+  const stats = cutStats(
+    points,
+    cut,
+    filters,
+    result,
+    bands,
+    unit,
+    subjectIsPlayer1,
+    matchCtx,
+  );
+  const ends = chart === "scatter" ? courtEndsFor(cut, filters) : null;
+  if (bandKindFor(cut) !== "depth" || (ends !== "contact" && ends !== "both"))
+    return stats;
+  // A placement chart drawing where its shots were struck: its contact
+  // bands get rows of their own, so each band on the court has a row to
+  // pick. In Contact, Rally shots' landing Depth rows describe nothing on
+  // the court, so Contact takes their place; Returns in Contact is the
+  // contact court itself (`drawnCut`) and never reaches here.
+  const contact = contactGroupOf(result, bands, unit);
+  // No shot with a recorded contact: no rows to show, as Approaches leaves
+  // out a group nothing in its pool has (three "0 of 0" rows would read as
+  // "struck nowhere"). The court says so too ("Contact recorded for 0 of N").
+  if (contact.rows.every((r) => r.count === 0)) return stats;
+  const groups =
+    ends === "contact" && cut === "rallyPlacement"
+      ? [...stats.groups.filter((g) => g.key !== "depth"), contact]
+      : [...stats.groups, contact];
+  return { ...stats, groups };
+}
+
+/** The Statistics group of a placement chart's contact bands. */
+export const CONTACT_GROUP_KEY = "contact";
+
+/**
+ * Contact rows for a placement chart: its shots by where they were struck
+ * (`VizDot.pair`), in the contact bands the court draws in the near half
+ * (`contactBandRows`, as Rally position and Return contact bucket theirs). A
+ * shot with no recorded contact is in no row.
+ */
+function contactGroupOf(
+  result: VizResult,
+  bands: BandSettings,
+  unit: DistanceUnit,
+): StatGroup {
+  const rows = contactBandRows(bands, unit);
+  const acc = bandRowAccumulator(rows);
+  const bucket = makeContactBucketer(bands);
+  for (const d of result.dots) {
+    if (d.pair === undefined) continue;
+    const key = rows[bucket(d.pair.depthM)].key;
+    acc[key].count++;
+    if (d.outcome === "won") acc[key].won++;
+  }
+  return {
+    key: CONTACT_GROUP_KEY,
+    label: "Contact",
+    rows: rows.map((r) =>
+      makeRow(r.key, r.label, acc[r.key].count, acc[r.key].won),
+    ),
+  };
+}
+
+/** The contact row a placement chart's shot counts toward, or `null` when
+ *  its contact was not recorded — `contactGroupOf`'s rule, per mark. */
+export function contactRowKeyOf(
+  dot: VizMark,
+  bands: BandSettings,
+): string | null {
+  const pair = (dot as Partial<VizDot>).pair;
+  if (pair === undefined) return null;
+  const rows = contactBandRows(bands, "ft");
+  return rows[makeContactBucketer(bands)(pair.depthM)].key;
+}
+
+/** `computeVizStats` for each cut's own groups, before any Contact rows. */
+function cutStats(
+  points: MatchPoint[],
+  cut: Cut,
+  filters: VizFilters,
+  result: VizResult,
+  bands: BandSettings,
+  unit: DistanceUnit,
+  subjectIsPlayer1: boolean,
+  matchCtx: MatchFilterContext | undefined,
+): VizStats {
   const total = result.count;
 
   if (cut === "serve") {
@@ -2808,6 +2898,7 @@ export function statRowKeyOf(
   point: MatchPoint | undefined,
   bands: BandSettings,
 ): string | null {
+  if (groupKey === CONTACT_GROUP_KEY) return contactRowKeyOf(dot, bands);
   if (cut === "errors") {
     if (groupKey === "miss") return errorMissKey(dot);
     if (groupKey === "stroke")

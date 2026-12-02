@@ -89,7 +89,7 @@ import {
   LIGHTBOX_CLOSE_CLASS,
   LIGHTBOX_OVERLAY_CLASS,
 } from "./lightbox-frame";
-import { LightboxStats } from "./lightbox-stats";
+import { LightboxStats, displayGroups } from "./lightbox-stats";
 import { GLIDE_MIN_RELATIVE_ZOOM, KEY_PAN_PX } from "./pan-zoom";
 import type { StatPick } from "./stat-cut";
 import { usePanZoom } from "./use-pan-zoom";
@@ -107,6 +107,7 @@ import { notDrawnNote } from "./wall-summary";
 import {
   approachNoun,
   bandStatRowsForDots,
+  CONTACT_GROUP_KEY,
   type Chart,
   type CourtEnds,
   type Cut,
@@ -723,6 +724,50 @@ export function VizLightboxShell({
   // The press that may end in a click on the empty court: a press that
   // moved past the pan's dead zone was a drag, and does not deselect.
   const pressRef = useRef<{ x: number; y: number } | null>(null);
+  /** The press that ended at `at` moved past the pan's dead zone. */
+  function wasDrag(at: { clientX: number; clientY: number }) {
+    const press = pressRef.current;
+    return (
+      press !== null &&
+      Math.abs(at.clientX - press.x) + Math.abs(at.clientY - press.y) > 4
+    );
+  }
+
+  // A click on a band, serve zone or lane does what a click on its
+  // Statistics row does: picks it (the court filters to its shots, the row
+  // lights, the strip names it), or lets it go when it is the row picked.
+  // Not taken — so the court pins it instead — when the section has no row
+  // or its row has no shots (a row the panel shows disabled). A drag is
+  // taken and ignored, and so is the click that lets go of a selected mark
+  // (the stage's own click deselects it).
+  function pickCourtRow(
+    want: { group: string; row: string },
+    at: { clientX: number; clientY: number },
+  ): boolean {
+    if (editing || isDraft) return false;
+    if (wasDrag(at) || drawnSelectedMarkId !== null) return true;
+    const group = displayGroups(stats, cut).find(
+      (g) =>
+        (cut === "serve" || g.key === want.group) &&
+        g.rows.some((r) => r.key === want.row && r.count > 0),
+    );
+    const row = group?.rows.find((r) => r.key === want.row);
+    if (group === undefined || row === undefined) return false;
+    setSelectedMarkId(null);
+    const same =
+      activeStatPick !== null &&
+      activeStatPick.group === group.key &&
+      activeStatPick.row === row.key;
+    setStatPick(
+      same
+        ? null
+        : {
+            stamp: courtStamp,
+            pick: { group: group.key, row: row.key, label: row.label },
+          },
+    );
+    return true;
+  }
 
   // A resize re-fits the court while the editor is open: re-fit the draft to
   // the new zoom during render, the way a stale editor is dropped above.
@@ -1124,6 +1169,20 @@ export function VizLightboxShell({
         dividersFt: savedBandZones.dividersFt,
         index: savedBandZones.rows.findIndex((r) => r.key === outlinePick.row),
       };
+    } else if (
+      outlinePick.group === CONTACT_GROUP_KEY &&
+      contactBandZones !== null &&
+      contactBandZones.rows.some((r) => r.key === outlinePick.row)
+    ) {
+      // A placement chart's contact band, wherever the view draws it.
+      outline = {
+        kind: "band",
+        band: "contact",
+        dividersFt: contactBandZones.dividersFt,
+        index: contactBandZones.rows.findIndex(
+          (r) => r.key === outlinePick.row,
+        ),
+      };
     }
   }
 
@@ -1375,13 +1434,8 @@ export function VizLightboxShell({
                         dropActiveMark();
                         // A click on the empty court lets go of the
                         // selection — but not the end of a drag.
-                        const press = pressRef.current;
-                        const dragged =
-                          press !== null &&
-                          Math.abs(event.clientX - press.x) +
-                            Math.abs(event.clientY - press.y) >
-                            4;
-                        if (!dragged && !editing) setSelectedMarkId(null);
+                        if (!wasDrag(event) && !editing)
+                          setSelectedMarkId(null);
                       }
                     }}
                   >
@@ -1415,6 +1469,8 @@ export function VizLightboxShell({
                       focusIds={statHover !== null ? hoverIds : null}
                       outline={outline}
                       onPinRow={setCourtPin}
+                      onPickRow={pickCourtRow}
+                      pickedRow={activeStatPick}
                       onReadoutEnter={holdReadout}
                       onReadoutLeave={releaseReadout}
                       editing={editing}

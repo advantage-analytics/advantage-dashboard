@@ -161,6 +161,7 @@ export function useVizView(): VizView {
             // The Approaches rail reads hands and lob keys off it, as the
             // court does (`computeViz` above).
             context,
+            state.chart,
           )
         : null,
     [
@@ -172,6 +173,7 @@ export function useVizView(): VizView {
       bands,
       unit,
       context,
+      state.chart,
     ],
   );
 
