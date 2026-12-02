@@ -4,8 +4,9 @@ import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * A scouting match in ⌘K: film of two opponents, with no seat for the viewer.
- * The palette reads it as stored (player 1 v player 2, score unswapped), draws
- * no won/lost mark, and leaves both players out of the Opponents group. Loads
+ * The palette reads it as stored (player 1 v player 2, score unswapped), marks
+ * seat one's result like any other row, and leaves both players out of the
+ * Opponents group. Loads
  * the real helpers offline, with `youSeat` deciding the seat as the palette
  * does.
  */
@@ -64,22 +65,28 @@ const SCOUTED: Row = {
   player2_id: null,
   player1_name: "Riley Chen",
   player2_name: "Jordan Park",
-  score: { player1: [6, 2], player2: [4, 6] },
+  score: { player1: [6, 6], player2: [4, 2] },
   scouting: true,
 };
 
 const games = (sides: Sides) => sides.score.map((s) => [s.player1, s.player2]);
 
-test("a scouting match reads player 1 v player 2 as stored, with no mark", () => {
+test("a scouting match reads player 1 v player 2 as stored, with seat one's mark", () => {
   const sides = rows.paletteMatchSides(SCOUTED, isP1Row(SCOUTED));
   expect(sides.playerName).toBe("Riley Chen");
   expect(sides.opponentName).toBe("Jordan Park");
   expect(games(sides)).toEqual([
     [6, 4],
-    [2, 6],
+    [6, 2],
   ]);
-  expect(sides.outcome).toBeNull();
-  expect(sides.marksResult).toBe(false);
+  expect(sides.outcome).toBe(true);
+  expect(sides.marksResult).toBe(true);
+
+  const lost = rows.paletteMatchSides(
+    { ...SCOUTED, score: { player1: [2, 3], player2: [6, 6] } },
+    isP1Row(SCOUTED),
+  );
+  expect(lost.outcome).toBe(false);
 });
 
 test("the viewer's own match still turns to their side and marks the result", () => {

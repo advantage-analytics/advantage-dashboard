@@ -115,13 +115,8 @@ export default async function AdminMatchReportPage({
   // The single attribution point (guardrails §4), as on the dashboard page.
   const sides = getMatchSides(match, statsResult);
   const lineSets = playedSets(sides.sets);
-  // A score whose played sets are level decides nobody: no result mark. Nor
-  // does scouting film, whose two players are both somebody else's.
-  const lineWon = matchLineResult({
-    sets: lineSets,
-    won: match.won,
-    scouting: match.isScouting === true,
-  });
+  // A score whose played sets are level decides nobody: no result mark.
+  const lineWon = matchLineResult({ sets: lineSets, won: match.won });
 
   const isAwaitingAnalysis = matchPageKind(analysis) === "steps";
   if (detail.points === null && !isAwaitingAnalysis) {

@@ -14,8 +14,8 @@ import { createLoader, marker } from "./fixtures/vm-modules";
  * and `MatchesTitleRow` render offline through `fixtures/vm-modules`.
  *
  * A scouting row carries the binoculars in the Draft pill's slot (Draft
- * wins while it is a draft), its Result cell is the em dash with no outcome
- * glyph, and the title line counts scouting apart: "· N scouting".
+ * wins while it is a draft), its Result cell reads from seat one like any
+ * other row, and the title line counts scouting apart: "· N scouting".
  */
 
 const ROW: DbMatch = {
@@ -180,11 +180,11 @@ test.describe("Scouting mark", () => {
 });
 
 test.describe("Result cell", () => {
-  test("a scouting row draws the em dash and no ResultMark", () => {
+  test("a scouting row draws seat one's ResultMark, not the em dash", () => {
     const html = render(match());
-    expect(html).toMatch(/<span aria-hidden="true"[^>]*>—<\/span>/);
-    expect(html).toContain("Scouting, no result");
-    expect(html).not.toMatch(OUTCOME_WORD);
+    expect(html).toMatch(OUTCOME_WORD);
+    expect(html).not.toContain("Scouting, no result");
+    expect(html).not.toContain(">—<");
   });
 
   test("the same row, not scouting, keeps its ResultMark", () => {

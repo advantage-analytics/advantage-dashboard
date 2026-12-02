@@ -382,11 +382,7 @@ export default async function MatchDetailPage({
         match={{
           player: sides.you.name,
           opponent: sides.opp.name,
-          won: matchLineResult({
-            sets: lineSets,
-            won: match.won,
-            scouting: match.isScouting === true,
-          }),
+          won: matchLineResult({ sets: lineSets, won: match.won }),
           sets: lineSets,
         }}
       />
