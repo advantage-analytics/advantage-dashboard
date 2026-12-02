@@ -139,6 +139,27 @@ export function enteredScore(
   return null;
 }
 
+/** The games each player has when an ordinary set goes to its tiebreak. */
+export const SET_TIEBREAK_GAMES = 6;
+
+/**
+ * The games all at which set `setNumber` goes to a tiebreak, read off its
+ * entered pair (`enteredScore`): 6 for a set to six games, and one short of
+ * the winner's games for a longer one — an 8-game pro set entered 8–7 went
+ * to its tiebreak at 7–7, not 6–6. A set entered at 7 games or fewer, or
+ * not entered at all, keeps 6–6. Nothing says which format was played but
+ * the score, so a set that never went past six games reads as an ordinary
+ * one.
+ */
+export function setTiebreakGames(
+  entered: readonly (readonly number[])[] | null,
+  setNumber: number,
+): number {
+  const pair = entered?.[setNumber - 1];
+  const most = pair ? Math.max(pair[0] ?? 0, pair[1] ?? 0) : 0;
+  return Math.max(SET_TIEBREAK_GAMES, most - 1);
+}
+
 /**
  * The fewest points the winner of a match tiebreak can have entered: first
  * to 10 under the rules, but 7 is the floor here, since a 7-point match

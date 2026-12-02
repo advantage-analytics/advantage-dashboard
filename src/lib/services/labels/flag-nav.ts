@@ -15,7 +15,7 @@ import {
   type ReviewItem,
 } from "./marks-state";
 import type { LabelPoint, LabelStartScore } from "./session";
-import type { LabelScoreMismatch } from "./set-scores";
+import { enteredScore, type LabelScoreMismatch } from "./set-scores";
 import { gameOverflow, gameUnderflow } from "./game-shift";
 import { setBreakLabel, setBreakSuspects } from "./set-break";
 import { tiebreakFolds } from "./tiebreak-fold";
@@ -146,8 +146,16 @@ export function slotParts(
   adScoring: boolean,
   matchTiebreakSet: number | null = null,
   start: LabelStartScore | null = null,
+  /** `enteredScore(finalScore, matchScore)`: where each set's tiebreak comes. */
+  entered: readonly (readonly number[])[] | null = null,
 ): SlotParts {
-  const folds = tiebreakFolds(points, adScoring, matchTiebreakSet, start);
+  const folds = tiebreakFolds(
+    points,
+    adScoring,
+    matchTiebreakSet,
+    start,
+    entered,
+  );
   return { folds, repeats: gameServeRepeats(points, foldedPointIds(folds)) };
 }
 
@@ -159,11 +167,13 @@ export function consoleSlotStops(
   input: Parameters<typeof courtEndStops>[0],
   switchPlayers: boolean,
 ): ScoreStop[] {
+  const entered = enteredScore(input.finalScore, input.matchScore);
   const parts = slotParts(
     input.points,
     input.adScoring,
     input.matchTiebreakSet,
     input.startScore,
+    entered,
   );
   return [
     ...slotStops(
@@ -171,6 +181,7 @@ export function consoleSlotStops(
       input.adScoring,
       input.matchTiebreakSet,
       input.startScore,
+      entered,
       parts,
     ),
     ...(switchPlayers ? courtEndStops(input, parts) : []),
@@ -195,6 +206,7 @@ export function courtEndStops(
     input.adScoring,
     input.matchTiebreakSet,
     input.startScore,
+    enteredScore(input.finalScore, input.matchScore),
   ),
 ): { pointId: string; pointNumber: number; label: string }[] {
   const {
@@ -230,8 +242,16 @@ export function slotStops(
   matchTiebreakSet: number | null = null,
   /** Where the video starts in the match; null: at the beginning. */
   start: LabelStartScore | null = null,
+  /** `enteredScore(finalScore, matchScore)`: where each set's tiebreak comes. */
+  entered: readonly (readonly number[])[] | null = null,
   /** `slotParts` for the same rows, when the caller has them already. */
-  parts: SlotParts = slotParts(points, adScoring, matchTiebreakSet, start),
+  parts: SlotParts = slotParts(
+    points,
+    adScoring,
+    matchTiebreakSet,
+    start,
+    entered,
+  ),
 ): ScoreStop[] {
   const numberOf = new Map(points.map((p) => [p.id, p.pointIndex + 1]));
   const stop = (pointId: string | undefined, label: string): ScoreStop[] =>
@@ -254,7 +274,9 @@ export function slotStops(
     ...folds.flatMap((fold) =>
       stop(
         fold.pointIds[0],
-        fold.type === "match_tiebreak" ? "Match tiebreak?" : "Tiebreak at 6–6?",
+        fold.type === "match_tiebreak"
+          ? "Match tiebreak?"
+          : `Tiebreak at ${fold.level}–${fold.level}?`,
       ),
     ),
     ...tiebreakServeStops(tiebreakServeOrders(points)),

@@ -4,9 +4,11 @@
  * tiebreak into several. The console offers to put that right in one go
  * (`tiebreakFolds`, then `planTiebreakFold`), in two shapes:
  *
- * - **the tiebreak at 6–6** (`tiebreak`): once a set's labelled games reach
- *   6–6, the game after it becomes a tiebreak and the points after it are
- *   folded in, game after game, until a player is first to 7 and two clear;
+ * - **the set tiebreak** (`tiebreak`): once a set's labelled games reach
+ *   6–6 — or the level its entered score puts the tiebreak at, 7–7 for an
+ *   8-game pro set entered 8–7 (set-scores.ts `setTiebreakGames`) — the game
+ *   after it becomes a tiebreak and the points after it are folded in, game
+ *   after game, until a player is first to 7 and two clear;
  * - **the match tiebreak** (`match_tiebreak`): the deciding set the entered
  *   score spells as a 10-point match tiebreak (set-scores.ts
  *   `matchTiebreakSet` — a 1–0 / 0–1 set with its tiebreak points entered,
@@ -46,15 +48,18 @@ import {
   type ScorablePoint,
 } from "./score";
 import type { LabelGameType, LabelSide, LabelStartScore } from "./session";
+import { setTiebreakGames } from "./set-scores";
 
 /** The two tiebreaks a fold can make. */
 export type TiebreakFoldType = Exclude<LabelGameType, "game">;
 
 export interface TiebreakFold {
-  /** A tiebreak at 6–6, or the deciding set's match tiebreak. */
+  /** A set's tiebreak, or the deciding set's match tiebreak. */
   type: TiebreakFoldType;
   setNumber: number;
-  /** The game the tiebreak takes: the first one after 6–6, or the set's first. */
+  /** The games all a set tiebreak comes at (6, or 7 in an 8-game pro set); 0 for a match tiebreak. */
+  level: number;
+  /** The game the tiebreak takes: the first one after `level`-all, or the set's first. */
   game: LabelGame;
   /** Every game it folds, in order, the tiebreak's own first. */
   games: LabelGame[];
@@ -69,7 +74,8 @@ export interface TiebreakFold {
 type FoldPoint = ScorablePoint & { id: string; pointIndex: number };
 
 /**
- * Each set that has reached 6–6 with its next game still an ordinary one, and
+ * Each set that has reached its tiebreak level (6–6, or what `entered` puts it
+ * at: `setTiebreakGames`) with its next game still an ordinary one, and
  * the tiebreak the points after it make — plus, with `matchTiebreakSet`, the
  * deciding set the entered score spells as a match tiebreak while its games
  * are all still ordinary ones, folded whole. A set whose next game is already
@@ -83,6 +89,8 @@ export function tiebreakFolds(
   adScoring: boolean,
   matchTiebreakSet: number | null = null,
   start: LabelStartScore | null = null,
+  /** `enteredScore(finalScore, matchScore)`: where each set's tiebreak comes. */
+  entered: readonly (readonly number[])[] | null = null,
 ): TiebreakFold[] {
   const { games } = labelScores(points, adScoring, start);
   const folds: TiebreakFold[] = [];
@@ -92,7 +100,7 @@ export function tiebreakFolds(
     if (setNumber === matchTiebreakSet) {
       if (inSet.every((game) => game.gameType === "game")) {
         folds.push(
-          foldFrom(points, setNumber, inSet[0].gameNumber, "match_tiebreak"),
+          foldFrom(points, setNumber, inSet[0].gameNumber, "match_tiebreak", 0),
         );
       }
       continue;
@@ -101,13 +109,16 @@ export function tiebreakFolds(
       start !== null && setNumber === games[0]?.setNumber
         ? { p1: start.games[0], p2: start.games[1] }
         : { p1: 0, p2: 0 };
+    const level = setTiebreakGames(entered, setNumber);
     for (let i = 0; i < inSet.length; i += 1) {
       const { outcome } = inSet[i];
       if (outcome.kind !== "unfinished") won[outcome.winner] += 1;
-      if (won.p1 !== 6 || won.p2 !== 6) continue;
+      if (won.p1 !== level || won.p2 !== level) continue;
       const next = inSet[i + 1];
       if (next && next.gameType === "game") {
-        folds.push(foldFrom(points, setNumber, next.gameNumber, "tiebreak"));
+        folds.push(
+          foldFrom(points, setNumber, next.gameNumber, "tiebreak", level),
+        );
       }
       break;
     }
@@ -121,6 +132,7 @@ function foldFrom(
   setNumber: number,
   gameNumber: number,
   type: TiebreakFoldType,
+  level: number,
 ): TiebreakFold {
   // From the game's first row on, in row order: a game number is a key, not
   // an order (a game started mid-set takes the highest number plus one), so
@@ -162,6 +174,7 @@ function foldFrom(
   return {
     type,
     setNumber,
+    level,
     game: { setNumber, gameNumber },
     games,
     pointIds: folded.map((point) => point.id),
