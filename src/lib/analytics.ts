@@ -272,6 +272,45 @@ export interface AnalyticsEvents {
     field: AuthErrorField;
     reason: SignUpRefusalReason;
   };
+
+  // The "Built for the bigger screen" gate (`MobileGate`), once per mount
+  // when it actually covers the screen: a phone at any width, or a window
+  // under 768px. Never while it sits CSS-hidden at desktop widths. A share
+  // link's reader is anonymous, so this is often the only event of the visit.
+  mobile_gate_shown: {
+    surface: MobileGateSurface;
+    /** The path with every id and token collapsed (`mobileGateRoute`). */
+    route: string;
+    /** A phone at any width (`usePhoneDevice`), not a narrow desktop window. */
+    is_phone: boolean;
+  };
+}
+
+export type MobileGateSurface = "share" | "dashboard" | "admin" | "label";
+
+/** Which area the gate covered, from the path it mounted on. */
+export function mobileGateSurface(pathname: string): MobileGateSurface {
+  if (pathname.startsWith("/m/")) return "share";
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) return "admin";
+  if (pathname === "/label" || pathname.startsWith("/label/")) return "label";
+  return "dashboard";
+}
+
+/**
+ * A path safe to send: the share token becomes `[token]`, and every segment
+ * that is not a plain lowercase route word (a UUID, a session id, anything
+ * with a digit or a capital) becomes `[id]`. `/dashboard/matches/9f…/` →
+ * `/dashboard/matches/[id]`. Never a query string.
+ */
+export function mobileGateRoute(pathname: string): string {
+  const segments = pathname.split("?")[0].split("/").filter(Boolean);
+  if (segments[0] === "m") return "/m/[token]";
+  const kept = segments.map((segment) =>
+    /^[a-z]+(-[a-z]+)*$/.test(segment) && segment.length <= 40
+      ? segment
+      : "[id]",
+  );
+  return `/${kept.join("/")}`;
 }
 
 /**
