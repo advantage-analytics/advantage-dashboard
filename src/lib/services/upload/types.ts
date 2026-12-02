@@ -26,10 +26,11 @@ export type ProviderKind = "import" | "processing";
  *
  * `error` is the sentence the person reads and changes whenever the copy does;
  * this is what `upload_failed` reports as `failure_reason`, so a PostHog
- * breakdown keeps working across copy edits. `frame_rate` is the browser's
- * sample under the floor (no container average to judge by);
- * `frame_rate_variable` is a whole-track average under
- * `MIN_CONTAINER_AVERAGE_FPS` — a file that opens at 30 and drifts.
+ * breakdown keeps working across copy edits. `frame_rate` is a file recorded
+ * under the floor at a steady rate: the browser's sample under it with no
+ * container average to judge by, or a standard sub-30 average (24, 25) the
+ * sample agrees with; `frame_rate_variable` is any other whole-track average
+ * under `MIN_CONTAINER_AVERAGE_FPS` — a file that opens at 30 and drifts.
  */
 export type VideoRejectionReason =
   | "resolution"
