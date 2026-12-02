@@ -4,7 +4,6 @@ import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
-import { EmptyMark } from "@/components/ui/empty-mark";
 import { cn } from "@/lib/utils";
 import {
   EmptyBand,
@@ -27,9 +26,8 @@ import { MatchStatus } from "./match-status";
 /** The verb between the two names, the same in both workspaces. */
 function resultVerb(match: DisplayMatch): string {
   // A level score decided nothing, so the row says who played, not who won.
-  // Scouting film has no side of ours to win or lose (`match-card-list.tsx`).
-  if (isScoutingMatch(match) || isPracticeMatch(match.matchType) || match.level)
-    return "vs";
+  // Scouting film reads from seat one, like any other row: "A lost to B".
+  if (isPracticeMatch(match.matchType) || match.level) return "vs";
   return match.score.winner === "player1" ? "def." : "lost to";
 }
 
@@ -87,8 +85,8 @@ export function LatestMatches({
           matches.map((match) => {
             const practice = isPracticeMatch(match.matchType);
             // Film of two players who are both somebody else's: both names,
-            // in either scope, neither of them the row's own and neither
-            // marked as the winner.
+            // in either scope, neither of them the row's own, so neither is
+            // bold. The verb and the mark still read from seat one.
             const scouting = isScoutingMatch(match);
             return (
               <Link
@@ -142,20 +140,11 @@ export function LatestMatches({
                   {/* A score that names no winner gets the no-result mark,
                       never a loss: its `score.winner` is only the transform's
                       default. */}
-                  {scouting ? (
-                    // The Matches table's own answer for film: the dash,
-                    // never a win or a loss. In the result mark's 14px box,
-                    // so the score keeps the x every other row gives it.
-                    <EmptyMark
-                      label="Scouting, no result"
-                      className="inline-block w-3.5 text-center"
-                    />
-                  ) : (
-                    <ResultMark
-                      won={match.score.winner === "player1"}
-                      noResult={match.level === true}
-                    />
-                  )}
+                  {/* Scouting film too: seat one's result, as its verb. */}
+                  <ResultMark
+                    won={match.score.winner === "player1"}
+                    noResult={match.level === true}
+                  />
                   <ScoreLine
                     sets={match.score.sets}
                     className="tabular text-[13px] whitespace-nowrap text-[var(--ink-900)]"
