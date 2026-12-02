@@ -115,6 +115,8 @@ export interface QueueMatchRow {
   player2_name: string | null;
   /** The match's owner (`users.id`). */
   created_by: string | null;
+  /** The team's program; null on a personal match. Absent reads as null. */
+  program_id?: string | null;
   /** Verified by Advantage; a verified match is never offered for To do. */
   verified?: boolean | null;
   programs: QueueProgramRow | QueueProgramRow[] | null;
@@ -746,7 +748,7 @@ async function readQueueMatches(
       const { data, error } = await db
         .from("matches")
         .select(
-          "id, player1_name, player2_name, created_by, verified, programs!matches_program_id_fkey(school_name, team)",
+          "id, player1_name, player2_name, created_by, program_id, verified, programs!matches_program_id_fkey(school_name, team)",
         )
         .in("id", ids)
         .returns<QueueMatchRow[]>();
@@ -995,8 +997,22 @@ export interface AdminLabelsDependencies {
     db: AdminClient,
     source: Omit<LabelQueueSource, "photoUrl">,
   ) => Promise<LabelQueueEntry[]>;
+  /** Automatic To do's panel, from the same read. Absent or null: no panel. */
+  readAutoTodo?: (
+    db: AdminClient,
+    source: Omit<LabelQueueSource, "photoUrl">,
+  ) => Promise<AutoTodoPanel | null>;
 }
 const labelsDefaults: AdminLabelsDependencies = {
+  // A failed read hides the panel rather than the page: the board and Not
+  // in To do still work (and before its migration is applied, they must).
+  readAutoTodo: (db, source) =>
+    readAutoTodoPanel(db, source).catch((error: unknown) => {
+      console.error("[labels:auto-todo] panel not readable", {
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }),
   requireAdmin: () => requireAdminOrNotFound(),
   createAdminClient,
   readSource: (db) => readTodoSource(db),
@@ -1010,13 +1026,154 @@ const labelsDefaults: AdminLabelsDependencies = {
  */
 export async function loadAdminLabels(
   deps: AdminLabelsDependencies = labelsDefaults,
-): Promise<{ board: AdminLabelBoard; candidates: TodoCandidate[] }> {
+): Promise<{
+  board: AdminLabelBoard;
+  candidates: TodoCandidate[];
+  autoTodo: AutoTodoPanel | null;
+}> {
   await deps.requireAdmin();
   const db = deps.createAdminClient();
   const source = await deps.readSource(db);
-  const entries = await deps.readQueue(db, source);
+  const [entries, autoTodo] = await Promise.all([
+    deps.readQueue(db, source),
+    deps.readAutoTodo ? deps.readAutoTodo(db, source) : null,
+  ]);
   return {
     board: toAdminLabelBoard(entries),
     candidates: buildTodoCandidates(source),
+    autoTodo,
+  };
+}
+
+/* -------------------------------------------------------------------------
+ * Automatic To do's panel
+ * ---------------------------------------------------------------------- */
+
+/** A team or a player's personal workspace, as the panel names it. */
+export interface AutoTodoPanelWorkspace {
+  /** `program:<id>` or `user:<id>` (`auto-todo.ts`'s `WorkspaceKey`). */
+  key: string;
+  name: string;
+  kind: "team" | "personal";
+}
+
+/** The switch, who is left out, and who could be. */
+export interface AutoTodoPanel {
+  enabled: boolean;
+  exclusions: AutoTodoPanelWorkspace[];
+  /** Workspaces with an analysed match, not yet left out, by name. */
+  options: AutoTodoPanelWorkspace[];
+}
+
+function personName(
+  user: {
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
+  } | null,
+): string {
+  const name = [user?.first_name, user?.last_name]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ");
+  return name || user?.email || "Unnamed player";
+}
+
+/**
+ * The panel: the switch, each excluded workspace by name, and, for the
+ * picker, every workspace with an analysed match (from the board's own
+ * read) that is not left out yet. Throws on a failed read.
+ */
+export async function readAutoTodoPanel(
+  db: AdminClient,
+  source: Omit<LabelQueueSource, "photoUrl">,
+): Promise<AutoTodoPanel> {
+  const [setting, exclusions] = await Promise.all([
+    db
+      .from("label_auto_todo")
+      .select("enabled")
+      .eq("id", true)
+      .maybeSingle<{ enabled: boolean }>(),
+    db
+      .from("label_auto_todo_exclusions")
+      .select(
+        "program_id, user_id, programs(school_name, team), users!label_auto_todo_exclusions_user_id_fkey(first_name, last_name, email)",
+      )
+      .returns<
+        {
+          program_id: string | null;
+          user_id: string | null;
+          programs: QueueProgramRow | QueueProgramRow[] | null;
+          users: {
+            first_name: string | null;
+            last_name: string | null;
+            email: string | null;
+          } | null;
+        }[]
+      >(),
+  ]);
+  if (setting.error) {
+    throw new Error(`Could not read Automatic To do: ${setting.error.message}`);
+  }
+  if (exclusions.error) {
+    throw new Error(
+      `Could not read Automatic To do exclusions: ${exclusions.error.message}`,
+    );
+  }
+
+  const excluded: AutoTodoPanelWorkspace[] = (exclusions.data ?? []).map(
+    (row) =>
+      row.program_id
+        ? {
+            key: `program:${row.program_id}`,
+            name: programNameOf({ programs: row.programs } as QueueMatchRow),
+            kind: "team" as const,
+          }
+        : {
+            key: `user:${row.user_id}`,
+            name: personName(row.users),
+            kind: "personal" as const,
+          },
+  );
+  const taken = new Set(excluded.map((row) => row.key));
+
+  const options = new Map<string, AutoTodoPanelWorkspace>();
+  const personalOwners = new Set<string>();
+  for (const match of source.matches) {
+    if (match.program_id) {
+      const key = `program:${match.program_id}`;
+      if (!taken.has(key)) {
+        options.set(key, { key, name: programNameOf(match), kind: "team" });
+      }
+    } else if (match.created_by && !taken.has(`user:${match.created_by}`)) {
+      personalOwners.add(match.created_by);
+    }
+  }
+  if (personalOwners.size > 0) {
+    const { data, error } = await db
+      .from("users")
+      .select("id, first_name, last_name, email")
+      .in("id", [...personalOwners])
+      .returns<
+        {
+          id: string;
+          first_name: string | null;
+          last_name: string | null;
+          email: string | null;
+        }[]
+      >();
+    if (error) throw new Error(`Could not read players: ${error.message}`);
+    for (const user of data ?? []) {
+      const key = `user:${user.id}`;
+      options.set(key, { key, name: personName(user), kind: "personal" });
+    }
+  }
+
+  const byName = (a: AutoTodoPanelWorkspace, b: AutoTodoPanelWorkspace) =>
+    a.name.localeCompare(b.name);
+  return {
+    enabled: setting.data?.enabled === true,
+    exclusions: excluded.sort(byName),
+    options: [...options.values()].sort(byName),
   };
 }

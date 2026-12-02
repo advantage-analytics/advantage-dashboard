@@ -211,7 +211,11 @@ export async function notifyAnalysisOutcome(params: {
                 playedSets(scoreSetsFrom(match.score as RawMatchScore | null)),
               ) || "Score not entered",
             ask,
-            verificationPending: readyVerificationPending(job),
+            verificationPending: readyVerificationPending(
+              job,
+              new Date(),
+              await inLabelTodo(supabase, jobId),
+            ),
           })
         : analysisFailedEmail({
             to,
@@ -244,23 +248,44 @@ export async function notifyAnalysisOutcome(params: {
 /**
  * Whether the ready mail may say "Verification pending": the report's own
  * rule (`verificationPendingFor`), fed from the job that just completed. No
- * labeller holds a match whose results landed seconds ago, and an admin adds
- * a match to the labellers' To do only after it is analysed, so `labelling`
- * is false and the mail never promises a check nobody has chosen to do. Kept
- * on the shared rule so the mail and the report cannot disagree if that ever
- * changes. `results_at` is the job's `completed_at`, or now when the row has
- * not been stamped yet (`deriveAndPublish` writes `completed` just before
- * this).
+ * labeller holds a match whose results landed seconds ago, so `labelling` is
+ * whether the job is in the labellers' To do — true only when Automatic To do
+ * (`autoAddToLabelTodo`, run just before this) added it. The mail never
+ * promises a check nobody has chosen to do. Kept on the shared rule so the
+ * mail and the report cannot disagree. `results_at` is the job's
+ * `completed_at`, or now when the row has not been stamped yet
+ * (`deriveAndPublish` writes `completed` just before this).
  */
 export function readyVerificationPending(
   job: JobVideoSpan & { completed_at: string | null },
   now: Date = new Date(),
+  labelling = false,
 ): boolean {
   return verificationPendingFor({
     results_at: job.completed_at ?? now.toISOString(),
     has_video: jobVideoSeconds(job) > 0,
-    labelling: false,
+    labelling,
   });
+}
+
+/** Whether the job has a `label_todo` row. False on any failed read. */
+async function inLabelTodo(
+  supabase: SupabaseClient,
+  jobId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("label_todo")
+    .select("job_id")
+    .eq("job_id", jobId)
+    .maybeSingle();
+  if (error) {
+    console.warn(`${LOG} label_todo not readable; no check promised`, {
+      jobId,
+      error: error.message,
+    });
+    return false;
+  }
+  return Boolean(data);
 }
 
 /**

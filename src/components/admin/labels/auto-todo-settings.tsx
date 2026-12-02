@@ -1,5 +1,14 @@
 "use client";
 
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  excludeAutoTodoWorkspaceAction,
+  includeAutoTodoWorkspaceAction,
+  setAutoTodoEnabledAction,
+} from "@/app/admin/labels/actions";
+import type { AutoTodoPanel as AutoTodoPanelData } from "@/lib/data/label-queue-server";
+import { actionRejected } from "@/lib/ui/action-rejected";
 import { AdvSwitch } from "@/components/ui/adv-switch";
 import { LaneEmpty } from "@/components/label/label-board";
 import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
@@ -8,8 +17,9 @@ import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
  * Admin › Labels, above "Not in To do": whether analysed matches go into the
  * labellers' To do by themselves, and which workspaces never do.
  *
- * DESIGN ONLY — rendered on `/design/labels-auto`, wired to nothing yet. The
- * page owns the state and passes it in; nothing here reads or writes.
+ * `AutoTodoSettings` draws it from props (also on `/design/labels-auto`);
+ * `AutoTodoPanel` is the live one, saving through the admin's actions
+ * (`auto-todo-session.ts`) and refreshing the page.
  *
  * With the switch on, a match enters To do when its results land, under the
  * same rules an admin's Add already follows (video to label, not a test
@@ -26,6 +36,54 @@ export interface AutoTodoExclusion {
 }
 
 const PICK = "__pick";
+
+/** The live panel on Admin › Labels: the settings card, saved as it changes. */
+export function AutoTodoPanel({ panel }: { panel: AutoTodoPanelData }) {
+  const router = useRouter();
+  const [enabled, setEnabled] = useState(panel.enabled);
+  const [error, setError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
+  function save(
+    write: () => Promise<{ ok: true } | { error: string }>,
+    undo?: () => void,
+  ) {
+    setError(null);
+    startTransition(async () => {
+      const result = await write().catch(actionRejected);
+      if ("error" in result) {
+        undo?.();
+        setError(result.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <AutoTodoSettings
+        enabled={enabled}
+        onEnabledChange={(next) => {
+          setEnabled(next);
+          save(
+            () => setAutoTodoEnabledAction(next),
+            () => setEnabled(!next),
+          );
+        }}
+        exclusions={panel.exclusions}
+        candidates={panel.options}
+        onExclude={(key) => save(() => excludeAutoTodoWorkspaceAction(key))}
+        onInclude={(key) => save(() => includeAutoTodoWorkspaceAction(key))}
+      />
+      {error ? (
+        <p role="alert" className="text-[12px] text-[var(--danger)]">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export function AutoTodoSettings({
   enabled,
@@ -146,9 +204,10 @@ export function AutoTodoSettings({
       </div>
 
       <p className="text-[12px] text-[var(--ink-600)]">
-        Test accounts are always left out. From January 1, only matches analysed
-        on a paid plan are added. Labellers can claim a match only once its
-        results are in.
+        Turning it on adds matches analysed from then on; older ones stay below.
+        Test accounts are always left out, and from January 1 only matches
+        analysed on a paid plan are added. Labellers can claim a match only once
+        its results are in.
       </p>
     </section>
   );

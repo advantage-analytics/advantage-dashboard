@@ -7,9 +7,10 @@ import type { EmailMessage } from "../send";
  * "A match is in To do" — to each labeller, one email per match, when a match
  * enters the labellers' To do (automatically, or by an admin's Add).
  *
- * DESIGN ONLY — rendered on `/design/labels-auto`, sent by nothing yet.
+ * Sent by `notifyLabellersOfTodo()` (`src/lib/services/labels/auto-todo.ts`),
+ * deduped per job and labeller; previewed on `/design/labels-auto`.
  *
- * Signed by Cj and sent under his name, the way outreach is: the labellers are
+ * Signed by Cj and sent under Cj's name, the way outreach is: the labellers are
  * a handful of people who know him, and a note from a person reads as a
  * request, where a system notice reads as noise. It still goes through the
  * shell and `sendEmail()` (one sender, one look), and `replyTo` is the team

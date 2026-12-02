@@ -14,6 +14,7 @@ import {
 } from "@/lib/data/label-overview-server";
 import { loadAdminLabels } from "@/lib/data/label-queue-server";
 import { NotInTodoList } from "@/components/admin/labels/not-in-todo";
+import { AutoTodoPanel } from "@/components/admin/labels/auto-todo-settings";
 import { listLabelJobs, type LabelJobRow } from "@/lib/data/labels-server";
 import { listLabellers } from "@/lib/services/labels/assign-session";
 import type { FlagCounts } from "@/lib/services/labels/job-groups";
@@ -99,16 +100,19 @@ async function readReviewJobs(
 
 export default async function AdminLabelsPage() {
   const admin = await requireAdminOrNotFound();
-  const [{ board, candidates }, seen, reviews, labellers] = await Promise.all([
-    // The board and Not in To do, from one read of the queue.
-    loadAdminLabels(),
-    // Records this look, which clears the nav's "Labels · N".
-    lookAtSurface(admin.id, "labels"),
-    getLabelReviewRequests().catch(() => new Map<string, LabelReviewRequest>()),
-    // Never throws; a failed read leaves the Assign menu with "Unassigned"
-    // only, and each row still shows who it is assigned to.
-    listLabellers(),
-  ]);
+  const [{ board, candidates, autoTodo }, seen, reviews, labellers] =
+    await Promise.all([
+      // The board and Not in To do, from one read of the queue.
+      loadAdminLabels(),
+      // Records this look, which clears the nav's "Labels · N".
+      lookAtSurface(admin.id, "labels"),
+      getLabelReviewRequests().catch(
+        () => new Map<string, LabelReviewRequest>(),
+      ),
+      // Never throws; a failed read leaves the Assign menu with "Unassigned"
+      // only, and each row still shows who it is assigned to.
+      listLabellers(),
+    ]);
   const review = await readReviewJobs(reviews);
   const freshJobIds = review.rows
     .filter((row) => isFresh(seen, labelJobSeenKey(row.jobId), row.completedAt))
@@ -145,7 +149,8 @@ export default async function AdminLabelsPage() {
       {/* Its own section, one step further from the lanes than they are
           from each other: the lanes are the labellers' work, this is the
           admin's choice of what feeds them. */}
-      <div className="mt-6">
+      <div className="mt-6 flex flex-col gap-10">
+        {autoTodo ? <AutoTodoPanel panel={autoTodo} /> : null}
         <NotInTodoList rows={candidates} />
       </div>
     </AdminPage>

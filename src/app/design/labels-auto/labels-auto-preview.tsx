@@ -46,9 +46,9 @@ export function LabelsAutoPreview({
       <header className="flex flex-col gap-2">
         <h1 className="text-display">Automatic To do</h1>
         <p className="max-w-[72ch] text-[13px] leading-[1.6] text-[var(--ink-600)]">
-          Proposed, not built. Every analysed match goes into the labellers’ To
-          do by itself, each labeller gets an email, and the player’s emails say
-          a check is coming. Nothing here reads or writes.
+          With Automatic To do on, every analysed match goes into the labellers’
+          To do by itself, each labeller gets an email, and the player’s emails
+          say a check is coming. Nothing here reads or writes.
         </p>
       </header>
 
@@ -72,7 +72,7 @@ export function LabelsAutoPreview({
       <Section
         id="labeller"
         title="2. Email to each labeller"
-        note="New. One per match, sent when its results land and it enters To do. Signed by Cj and sent under his name; replies go to the team inbox."
+        note="New. One per match, sent when its results land and it enters To do. Signed by Cj and sent under Cj's name; replies go to the team inbox."
       >
         <EmailCard email={emails.labeller} />
       </Section>

@@ -23,6 +23,7 @@ import {
   waitForInsights,
 } from "./request-insights";
 import { notifyAnalysisOutcome } from "@/lib/services/notifications/analysis-mail";
+import { autoAddToLabelTodo } from "@/lib/services/labels/auto-todo";
 import { trackServer } from "@/lib/analytics-server";
 import type { AskArrivalAnswer } from "@/lib/services/ask/arrival";
 import { stalledScoreStream, type Transcript } from "./derivation";
@@ -326,6 +327,10 @@ export async function deriveAndPublish(params: {
     // CLI announces itself the same way. Deduped per job; never throws.
     // With the first answer's headline when Ask wrote one in time.
     const ask = await arrival;
+    // Automatic To do, when an admin has it on: before the player's email,
+    // so that email can say a check is coming. Not on a rebuild, which
+    // republishes a match that already went through this. Never throws.
+    if (!rebuild) await autoAddToLabelTodo(supabase, jobId);
     await notifyAnalysisOutcome({ supabase, jobId, outcome: "ready", ask });
 
     // `analysis_ready`, attributed to the uploader. Not on a rebuild: that

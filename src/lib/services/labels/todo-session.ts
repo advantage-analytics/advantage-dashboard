@@ -31,6 +31,7 @@ import {
 } from "./edit-session";
 import { NO_SESSION } from "./label-actor";
 import { isOpenToClaim } from "./queue";
+import { notifyLabellersOfTodo } from "./auto-todo";
 
 const LOG = "[labels:todo]";
 
@@ -51,6 +52,8 @@ export type TodoRemoveResult = { ok: true } | { error: string };
 export interface TodoDependencies extends LabelWriteDependencies {
   readSource?: (db: AdminClient) => Promise<Omit<LabelQueueSource, "photoUrl">>;
   readQueue?: (db: AdminClient) => Promise<LabelQueueEntry[]>;
+  /** Emails the labellers about what was added (`notifyLabellersOfTodo`). */
+  notify?: (db: AdminClient, jobIds: string[]) => Promise<void>;
 }
 
 /** The distinct, lower-cased ids, or the sentence that refuses them. */
@@ -94,7 +97,11 @@ export async function addToLabelTodo(
       .upsert(rows, { onConflict: "job_id", ignoreDuplicates: true })
       .select("job_id");
     if (error) return { error: `Could not add to To do: ${error.message}` };
-    return { ok: true, added: data?.length ?? 0 };
+    // Each labeller hears about every match that enters To do, chosen here
+    // or added automatically (`auto-todo.ts`). Never throws.
+    const added = (data ?? []).map((row) => row.job_id as string);
+    await (deps.notify ?? notifyLabellersOfTodo)(db, added);
+    return { ok: true, added: added.length };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`${LOG} add threw`, { message });
