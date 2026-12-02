@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Binoculars } from "lucide-react";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
@@ -101,7 +102,19 @@ export function LatestMatches({
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className={ROW_TITLE}>
                     {scouting ? (
-                      <span>{match.player1.name} </span>
+                      <span>
+                        {match.player1.name}{" "}
+                        {/* The Matches table's mark for film, so a film row
+                            beside a ✓ is not read as the team's own win. */}
+                        <span data-scouting-mark>
+                          <Binoculars
+                            aria-hidden="true"
+                            strokeWidth={1.5}
+                            className="mr-1 inline-block size-[13px] align-[-2px] text-[var(--ink-400)]"
+                          />
+                          <span className="sr-only">Scouting</span>
+                        </span>{" "}
+                      </span>
                     ) : scope === "team" ? (
                       <b className="font-medium">{match.player1.name} </b>
                     ) : null}
