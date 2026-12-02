@@ -1907,9 +1907,10 @@ export function LabelConsole({
   }
 
   /**
-   * The tiebreak at 6–6 (`tiebreak-fold.ts`): the game after it becomes a
-   * tiebreak, the vendor's split games fold into it, and its serve order is
-   * set — planned here on the rows as they stand, written by the server.
+   * A set's tiebreak (`tiebreak-fold.ts`) — at 6–6, or where the entered score
+   * puts it: the game after it becomes a tiebreak, the vendor's split games
+   * fold into it, and its serve order is set — planned here on the rows as
+   * they stand, written by the server.
    */
   function foldTiebreak(setNumber: number) {
     if (!operations?.foldTiebreak) return;
@@ -1918,10 +1919,11 @@ export function LabelConsole({
       adScoring,
       matchTiebreakSetNumber,
       startScore,
+      enteredScore(sessionFields.finalScore, session.matchScore),
     ).find((f) => f.setNumber === setNumber);
     if (!fold) {
       return refuse(
-        "That set is not at 6–6 before an ordinary game, and the entered score does not make it a match tiebreak.",
+        "That set is not level at its tiebreak before an ordinary game, and the entered score does not make it a match tiebreak.",
       );
     }
     const plan = planTiebreakFold(points, fold);

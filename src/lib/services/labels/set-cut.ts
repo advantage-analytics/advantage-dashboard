@@ -79,13 +79,14 @@ export function setCut(
   const sets = [...new Set(games.map((band) => band.setNumber))].sort(
     (a, b) => a - b,
   );
-  // A set still to be folded at 6–6 has its tiebreak cut into ordinary games
-  // by the vendor: a piece of it can read as the game that makes 7–6.
+  // A set still to be folded at its tiebreak (6–6, or 7–7 in an 8-game pro
+  // set) has its tiebreak cut into ordinary games by the vendor: a piece of
+  // it can read as the game that wins the set.
   // Read only once a set reaches its score: most passes find no cut at all.
   let folding: Set<number> | null = null;
   const toFold = (setNumber: number) => {
     folding ??= new Set(
-      tiebreakFolds(points, adScoring, matchTiebreakSet, start).map(
+      tiebreakFolds(points, adScoring, matchTiebreakSet, start, entered).map(
         (fold) => fold.setNumber,
       ),
     );
@@ -154,7 +155,13 @@ export function setJoin(
     // was never seeded, and a set short for that reason is left alone:
     // taking the next set's first game there would shift every set after.
     if (!lostSeededGame(points, setNumber)) continue;
-    const folding = tiebreakFolds(points, adScoring, matchTiebreakSet, start);
+    const folding = tiebreakFolds(
+      points,
+      adScoring,
+      matchTiebreakSet,
+      start,
+      entered,
+    );
     if (folding.some((fold) => fold.setNumber === setNumber)) continue;
     return { setNumber, gameKeys: [gameKey(first)], join: true };
   }
