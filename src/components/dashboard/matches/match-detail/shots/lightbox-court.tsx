@@ -1,6 +1,13 @@
 "use client";
 
-import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useDismissOnNextPress } from "@/hooks/use-long-press";
 import { cn } from "@/lib/utils";
 import { ZONES, type ZoneKey, type ZoneStats } from "@/lib/data/serve-zones";
@@ -193,7 +200,7 @@ const LANE_HIT_PAD = 2.4;
  * "Placement" and the far baseline. In the band names' type and size.
  */
 const END_WORD_INSET = 5.5;
-/** The words' edge, in court units: solid behind the letters, so a word set
+/** How far the marks are cut back round a word, in court units, so a word set
  *  over a crowd of marks still reads. */
 const END_WORD_HALO = 5;
 const NEAR_FRAME_BOTTOM = VIEWER_NEAR_FRAME.minY + VIEWER_NEAR_FRAME.h;
@@ -564,6 +571,13 @@ export function LightboxCourt({
   const vb = VIEWER_COURT.viewBox;
   const z = transform.z;
   const endsDrawn = courtEndsDrawn(cut, ends);
+  // Both names its two ends; a court of one end is not named: its framing
+  // (and its bands, where its chart has any) says which it is. Heat and Zones
+  // draw no contact marks, so only Approaches, whose whole-length frame they
+  // keep, names its ends there.
+  const endWordsShown =
+    endsDrawn === "both" && (showMarks || cut === "approaches");
+  const endWordsMaskId = useId();
   const labelBottom =
     frame === "approaches"
       ? BOTH_FRAME_BOTTOM
@@ -957,10 +971,18 @@ export function LightboxCourt({
             />
           )}
 
+          {endWordsShown && !editing && (
+            <defs>
+              <CourtEndWordsKnockout id={endWordsMaskId} />
+            </defs>
+          )}
           <g
             opacity={editing ? EDITING_ART_OPACITY : undefined}
             style={editing ? { pointerEvents: "none" } : undefined}
             aria-hidden={editing || undefined}
+            mask={
+              endWordsShown && !editing ? `url(#${endWordsMaskId})` : undefined
+            }
           >
             {heat && (
               // Deaf to the pointer: a blob over a band would otherwise
@@ -997,15 +1019,12 @@ export function LightboxCourt({
             )}
           </g>
 
-          {/* Both names its two ends; a court of one end is not named: its
-            framing (and its bands, where its chart has any) says which it is.
-            Heat and Zones draw no contact marks, so only Approaches, whose
-            whole-length frame they keep, names its ends there. Over the
-            marks: the words are centred where the long landings and the deep
-            contacts gather, and under them they could not be read. */}
-          {endsDrawn === "both" &&
-            (showMarks || cut === "approaches") &&
-            !editing && <CourtEndWords halo={apron} />}
+          {/* Over the marks: the words are centred where the long landings
+            and the deep contacts gather. The marks are cut away under each
+            word (`CourtEndWordsKnockout`), so a word reads over a crowd of
+            marks yet sits straight on whatever is beneath: the apron, or a
+            lighter band. */}
+          {endWordsShown && !editing && <CourtEndWords />}
         </svg>
 
         {editorLayer}
@@ -1056,40 +1075,77 @@ export function LightboxCourt({
   );
 }
 
+/** The words of Both, at their places, in the court's one label type. */
+function CourtEndWordTexts({ withOpacity }: { withOpacity: boolean }) {
+  return (["placement", "contact"] as const).map((word) => (
+    <text
+      key={word}
+      data-court-end-label={withOpacity ? word : undefined}
+      x={VIEWER_COURT.centreX}
+      y={word === "placement" ? PLACEMENT_WORD_Y : CONTACT_WORD_Y}
+      textAnchor="middle"
+      fontSize={COURT_LABEL_SIZE}
+      fillOpacity={withOpacity ? COURT_LABEL_OPACITY : undefined}
+    >
+      {word === "placement" ? "Placement" : "Contact"}
+    </text>
+  ));
+}
+
+const END_WORD_TYPE = {
+  fontFamily: "var(--font-mono)",
+  letterSpacing: COURT_LABEL_TRACKING,
+  style: { textTransform: "uppercase" },
+} as const;
+
 /**
  * The words that name a court's two ends in Both — "Placement" and "Contact",
- * one layout for every chart — in the court's one label
- * type. Edged in the apron's colour so they read over a mark, and deaf to the
- * pointer, so no word takes a mark's hover or click.
+ * one layout for every chart — in the court's one label type. No edge of
+ * their own: an edge in the apron's colour showed as a dark box on a lighter
+ * band. Deaf to the pointer, so no word takes a mark's hover or click.
  */
-function CourtEndWords({ halo }: { halo: string }) {
+function CourtEndWords() {
   return (
     <g
       data-court-end-labels=""
       aria-hidden="true"
       fill={LINE_COLOR}
-      stroke={halo}
-      strokeWidth={END_WORD_HALO}
-      strokeLinejoin="round"
-      paintOrder="stroke"
-      fontFamily="var(--font-mono)"
-      letterSpacing={COURT_LABEL_TRACKING}
-      style={{ textTransform: "uppercase", pointerEvents: "none" }}
+      {...END_WORD_TYPE}
+      style={{ ...END_WORD_TYPE.style, pointerEvents: "none" }}
     >
-      {(["placement", "contact"] as const).map((word) => (
-        <text
-          key={word}
-          data-court-end-label={word}
-          x={VIEWER_COURT.centreX}
-          y={word === "placement" ? PLACEMENT_WORD_Y : CONTACT_WORD_Y}
-          textAnchor="middle"
-          fontSize={COURT_LABEL_SIZE}
-          fillOpacity={COURT_LABEL_OPACITY}
-        >
-          {word === "placement" ? "Placement" : "Contact"}
-        </text>
-      ))}
+      <CourtEndWordTexts withOpacity />
     </g>
+  );
+}
+
+/**
+ * The mask on the marks while Both's words show: everything, less each word
+ * grown by `END_WORD_HALO`, so no mark runs through a letter and what shows
+ * round the letters is the court's own apron or band. A mask does not take
+ * part in hit-testing, so a mark half under a word keeps its hover.
+ */
+function CourtEndWordsKnockout({ id }: { id: string }) {
+  const far = 1e4;
+  return (
+    <mask
+      id={id}
+      maskUnits="userSpaceOnUse"
+      x={-far}
+      y={-far}
+      width={2 * far}
+      height={2 * far}
+    >
+      <rect x={-far} y={-far} width={2 * far} height={2 * far} fill="white" />
+      <g
+        fill="black"
+        stroke="black"
+        strokeWidth={END_WORD_HALO}
+        strokeLinejoin="round"
+        {...END_WORD_TYPE}
+      >
+        <CourtEndWordTexts withOpacity={false} />
+      </g>
+    </mask>
   );
 }
 
