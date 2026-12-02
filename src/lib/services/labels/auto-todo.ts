@@ -38,12 +38,6 @@ const LOG = "[labels:auto-todo]";
 /** `program:<id>` for a team's match, `user:<id>` for a personal one. */
 export type WorkspaceKey = `program:${string}` | `user:${string}`;
 
-export interface AutoTodoWorkspace {
-  key: WorkspaceKey;
-  name: string;
-  kind: "team" | "personal";
-}
-
 /** The workspace a match belongs to: its program, else its owner. */
 export function workspaceKeyOf(match: {
   program_id: string | null;
@@ -52,6 +46,11 @@ export function workspaceKeyOf(match: {
   if (match.program_id) return `program:${match.program_id}`;
   if (match.created_by) return `user:${match.created_by}`;
   return null;
+}
+
+/** A to-one embed, which PostgREST types as an object or a one-item array. */
+function one<T>(value: T | T[] | null): T | null {
+  return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -159,7 +158,7 @@ export async function autoAddToLabelTodo(
       });
       return false;
     }
-    const match = Array.isArray(job.matches) ? job.matches[0] : job.matches;
+    const match = one(job.matches);
     const key = match ? workspaceKeyOf(match) : null;
     if (key && settings.excluded.has(key)) {
       console.log(`${LOG} workspace excluded, not added`, { jobId });
@@ -238,10 +237,6 @@ interface TodoMatch {
 interface TodoProgram {
   school_name: string | null;
   team: string | null;
-}
-
-function one<T>(value: T | T[] | null): T | null {
-  return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
 /**
