@@ -22,6 +22,7 @@ import {
 import {
   classifyPointResult,
   ZONES,
+  ZONE_NAME,
   type ServeDot,
   type ServePointInput,
   type ZoneKey,
@@ -2187,14 +2188,9 @@ export function statsAreEmpty(stats: VizStats): boolean {
   return stats.groups.every((g) => g.rows.every((r) => r.count === 0));
 }
 
-const ZONE_ROWS: { key: ZoneKey; label: string }[] = [
-  { key: "deuce-wide", label: "Deuce wide" },
-  { key: "deuce-body", label: "Deuce body" },
-  { key: "deuce-t", label: "Deuce T" },
-  { key: "ad-t", label: "Ad T" },
-  { key: "ad-body", label: "Ad body" },
-  { key: "ad-wide", label: "Ad wide" },
-];
+const ZONE_ROWS: { key: ZoneKey; label: string }[] = (
+  Object.keys(ZONE_NAME) as ZoneKey[]
+).map((key) => ({ key, label: ZONE_NAME[key] }));
 
 // Singles court is 8.23m wide — 4.115m either side of the center line. Same
 // value `court-geometry.ts`'s `SINGLES_HALF_WIDTH_M` uses for the drawn

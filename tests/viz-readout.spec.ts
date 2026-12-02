@@ -226,7 +226,7 @@ test("a zone readout names the subject, the zone and its record", () => {
       NAMES,
     ),
   ).toEqual({
-    title: "Reid — deuce wide",
+    title: "Reid — Deuce wide",
     lines: ["67% of 12 points won"],
     monoLine: -1,
   });

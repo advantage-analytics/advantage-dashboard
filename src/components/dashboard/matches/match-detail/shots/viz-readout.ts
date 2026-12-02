@@ -4,6 +4,7 @@ import { pointScoreLabel } from "@/lib/ui/score-format";
 import {
   REAL_HALF_SINGLES,
   REAL_NET_Y,
+  ZONE_NAME,
   type ZoneKey,
   type ZoneStats,
 } from "@/lib/data/serve-zones";
@@ -347,7 +348,7 @@ export function buildZoneReadout(
   names: ReadoutNames,
 ): Readout {
   return {
-    title: `${names.subject} — ${zone.replace("-", " ")}`,
+    title: `${names.subject} — ${ZONE_NAME[zone]}`,
     lines: [`${stats.winPct}% of ${stats.count} points won`],
     monoLine: -1,
   };

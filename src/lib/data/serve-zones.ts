@@ -189,6 +189,17 @@ export const ZONES: { key: ZoneKey; label: string; x1: number; x2: number }[] =
     { key: "ad-wide", label: "Wide", x1: ZONE_LINES_X[3], x2: SINGLES_RIGHT },
   ];
 
+/** A zone's name in sentence case, side first: "Deuce wide", "Ad T" — the
+ *  Statistics rows', the strip's and the court readout's one wording. */
+export const ZONE_NAME: Record<ZoneKey, string> = {
+  "deuce-wide": "Deuce wide",
+  "deuce-body": "Deuce body",
+  "deuce-t": "Deuce T",
+  "ad-t": "Ad T",
+  "ad-body": "Ad body",
+  "ad-wide": "Ad wide",
+};
+
 export function classifyZone(x: number): ZoneKey {
   // Six equal thirds in normalized singles width. Snap floating-point noise
   // at exact third boundaries before flooring; keep near-line faults in the
