@@ -9,6 +9,7 @@ import { GalleryHorizontalEnd } from "lucide-react";
 import { AppliedFilterStrip } from "@/components/dashboard/shared/applied-filter-strip";
 import { EmptyMatches } from "./empty-matches";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
+import { ScoutingEmptyBody } from "@/components/dashboard/shared/scouting-empty-body";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import type { DraftRowData } from "./draft-row";
 import {
@@ -46,6 +47,7 @@ import { LifecycleChips, type LifecycleValue } from "./lifecycle-chips";
 import { MATCHES_PAGE_SIZE, matchesListShape } from "./match-list-layout";
 import { rememberMatchesShape } from "./matches-shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
+import { isProgramStaff } from "@/lib/workspace/types";
 import { foldDrafts, matchIdsWithJob } from "@/lib/wizard/draft-target";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
@@ -346,10 +348,15 @@ function draftCount(count: number): string {
   return `${count} ${count === 1 ? "draft" : "drafts"}`;
 }
 
+/** The Scouting pill's empty line, on a program with no film yet. */
+const MATCHES_SCOUTING_LINE =
+  "Upload a match between two players you'll face. The film lands here, and both players get a profile under Opponents.";
+
 /** The chip's own name, as a heading reads it. */
 const LIFECYCLE_NOUN: Record<Exclude<LifecycleValue, "all">, string> = {
   new: "new matches",
   "in-progress": "matches in progress",
+  scouting: "scouting film",
 };
 
 /**
@@ -427,7 +434,10 @@ export function MatchesPageContent({
 }: MatchesPageContentProps): React.JSX.Element {
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const workspaceId = useWorkspace().active.id;
+  const { active } = useWorkspace();
+  const workspaceId = active.id;
+  // Scouting film is read by program staff alone, so only they get its pill.
+  const canScout = isProgramStaff(active);
 
   // Live job state, merged over what the server rendered. Without this the bar
   // is a snapshot from page load — a long upload appears frozen, and a job that
@@ -546,6 +556,7 @@ export function MatchesPageContent({
   });
   const [lifecycle, setLifecycle] = useState<LifecycleValue>(() => {
     const v = searchParams.get("lifecycle");
+    if (v === "scouting") return canScout ? v : "all";
     return v === "new" || v === "in-progress" ? v : "all";
   });
   const readyMatchIds = useMemo(
@@ -646,6 +657,8 @@ export function MatchesPageContent({
       result = result.filter(
         (m) => !!m.analysis && isInFlight(m.analysis.status),
       );
+    } else if (lifecycle === "scouting") {
+      result = result.filter((m) => isScoutingMatch(m));
     }
 
     return result;
@@ -933,7 +946,11 @@ export function MatchesPageContent({
       {/* Toolbar — the view pills left; Filters and the sort right. Nothing
           else lives in this row (19g). Wraps on medium screens. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <LifecycleChips active={lifecycle} onSelect={setLifecycle} />
+        <LifecycleChips
+          active={lifecycle}
+          onSelect={setLifecycle}
+          showScouting={canScout}
+        />
 
         <div className="flex items-center gap-2">
           <MatchesFilterPanel
@@ -993,22 +1010,29 @@ export function MatchesPageContent({
         // A cut that leaves nothing keeps the table — headers and card — and
         // says so in its body (see `TableEmptyBody`).
         empty={
-          <TableEmptyBody
-            icon={GalleryHorizontalEnd}
-            {...emptyCutCopy({
-              lifecycle,
-              query: search.trim(),
-              hasFilters:
-                filters.length > 0 ||
-                rosterPlayer !== null ||
-                opponentCut !== null,
-              clearCut,
-              showAll: () => {
-                clearCut();
-                setLifecycle("all");
-              },
-            })}
-          />
+          // The Scouting pill on a program with no film at all is a feature
+          // not used yet, not an empty cut: say what film is for and offer
+          // the upload, as Opponents › Source › Scouting does.
+          lifecycle === "scouting" && !matches.some(isScoutingMatch) ? (
+            <ScoutingEmptyBody description={MATCHES_SCOUTING_LINE} />
+          ) : (
+            <TableEmptyBody
+              icon={GalleryHorizontalEnd}
+              {...emptyCutCopy({
+                lifecycle,
+                query: search.trim(),
+                hasFilters:
+                  filters.length > 0 ||
+                  rosterPlayer !== null ||
+                  opponentCut !== null,
+                clearCut,
+                showAll: () => {
+                  clearCut();
+                  setLifecycle("all");
+                },
+              })}
+            />
+          )
         }
       />
 

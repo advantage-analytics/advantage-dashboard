@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Binoculars, Brain } from "lucide-react";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
+import { ScoutingEmptyBody } from "@/components/dashboard/shared/scouting-empty-body";
 import type { TeamOpponentsGrouping } from "@/lib/data/team-opponents";
 import { SCOUTING_UPLOAD_HREF } from "@/lib/matches/new-match-visit";
 import { cn } from "@/lib/utils";
@@ -187,20 +188,5 @@ export function TeamOpponentsPageContent({
   );
 }
 
-/**
- * Source set to Scouting, and no scouting film yet (design frame 2c): the
- * table's own `TableEmptyBody` under the column headers — the binoculars at
- * 16px in ink-300, a 13px title, one ink-500 line on what scouting is for and
- * the blue link that opens the wizard with For set to Scouting. The applied
- * strip above still reads "Scouting only · 0 of N" and keeps Clear filter.
- */
-export function ScoutingEmptyBody() {
-  return (
-    <TableEmptyBody
-      icon={Binoculars}
-      title="No scouting film yet"
-      description="Upload a match between two players you'll face, and both show up here with their stats."
-      action={{ label: "Upload scouting film", href: SCOUTING_UPLOAD_HREF }}
-    />
-  );
-}
+/** Source set to Scouting with no film yet: see `shared/scouting-empty-body`. */
+export { ScoutingEmptyBody };
