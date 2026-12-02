@@ -32,13 +32,12 @@ export function paletteMatchSides(
   outcome: boolean | null;
   marksResult: boolean;
 } {
-  const scouting = isScoutingMatch(m);
   return {
     playerName: isP1 ? m.player1_name : m.player2_name,
     opponentName: isP1 ? m.player2_name : m.player1_name,
     score: scoreSetsFrom(m.score, { swap: !isP1 }),
-    outcome: scouting ? null : matchOutcome(m.score, isP1),
-    marksResult: !scouting && setTally(m.score) !== null,
+    outcome: matchOutcome(m.score, isP1),
+    marksResult: setTally(m.score) !== null,
   };
 }
 

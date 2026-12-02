@@ -33,7 +33,9 @@
  *   - under `MIN_CONTAINER_AVERAGE_FPS` (29.5)          → refused before a byte
  *     uploads. The variable-rate case: a file opens at 30 to a 20-frame
  *     sample and averages far lower over the whole track. Why 29.5 is in
- *     config.ts, next to the constant.
+ *     config.ts, next to the constant. A steady 24 or 25 fps recording lands
+ *     here too and is refused as `frame_rate`, not as variable: a constant-30
+ *     export would only duplicate its frames.
  *   - 29.5 up to `RECOMMENDED_CONTAINER_AVERAGE_FPS` (29.97) → accepted with one
  *     warning. The vendor's hard gate is 25 fps (Q14 in
  *     docs/splitstep-vendor-questions.md, answered 2026-09-28), so nothing here
@@ -60,6 +62,7 @@
 import {
   probeVideo,
   snapToStandardFps,
+  STANDARD_FPS,
   type VideoProbe,
 } from "@/lib/video/probe";
 import {
@@ -155,6 +158,29 @@ function averageBelow(
 /** An average to at most two decimals, without trailing zeros: 29.94, 24. */
 function formatAverage(averageFps: number): string {
   return `${Number(averageFps.toFixed(2))} fps`;
+}
+
+/**
+ * A refusal for a file recorded under the floor at a steady rate. "Export at
+ * 30" can't fix a 25 fps event stream — re-encoding doesn't add frames — so
+ * the fix named is the original recording.
+ */
+function constantRateRefusal(fps: number): string {
+  return `This video is ${fps} fps. We need ${MIN_VIDEO_FPS} fps or higher. Record at ${MIN_VIDEO_FPS} or ${RECOMMENDED_VIDEO_FPS} fps. Event and broadcast streams are often 25 fps, so ask for the original recording.`;
+}
+
+/**
+ * The steady rate of a file whose container average is a standard rate under
+ * `MIN_VIDEO_FPS` (24, 25) and whose sample, when there is one, snaps to the
+ * same rate. Null when the two disagree or the average is no standard rate:
+ * that is a variable-rate file, which a constant-30 export does fix.
+ */
+function constantRateUnderFloor(probe: ProbeWithAverage): number | null {
+  const average = snapToStandardFps(probe.averageFps);
+  if (average >= MIN_VIDEO_FPS || !STANDARD_FPS.includes(average)) return null;
+  if (probe.fps !== null && snapToStandardFps(probe.fps) !== average)
+    return null;
+  return average;
 }
 
 /**
@@ -260,9 +286,7 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
     return {
       success: false,
       reason: "frame_rate",
-      // "Export at 30" can't fix a 25 fps event stream — re-encoding doesn't
-      // add frames — so the fix named is the original recording.
-      error: `This video is ${probe.fps} fps. We need ${MIN_VIDEO_FPS} fps or higher. Record at ${MIN_VIDEO_FPS} or ${RECOMMENDED_VIDEO_FPS} fps. Event and broadcast streams are often 25 fps, so ask for the original recording.`,
+      error: constantRateRefusal(probe.fps),
       details,
     };
   }
@@ -271,6 +295,18 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
   // at 30 (what the sample sees) and average well under it (what the vendor
   // measures), or open at 29.2 and average 29.94.
   if (averageBelow(probe, MIN_CONTAINER_AVERAGE_FPS)) {
+    // A file recorded at a constant 24 or 25 also averages under the floor,
+    // but it is not variable: "export at a constant 30" only duplicates
+    // frames. It gets the first check's reason and fix instead.
+    const constantRate = constantRateUnderFloor(probe);
+    if (constantRate !== null) {
+      return {
+        success: false,
+        reason: "frame_rate",
+        error: constantRateRefusal(constantRate),
+        details,
+      };
+    }
     return {
       success: false,
       reason: "frame_rate_variable",

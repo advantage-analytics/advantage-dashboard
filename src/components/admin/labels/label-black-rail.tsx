@@ -76,6 +76,7 @@ import {
 } from "@/lib/services/labels/court-end";
 import {
   mismatchGameKey,
+  enteredScore,
   scoreMismatchSentence,
   sessionScoreMismatch,
   scoreReasonText,
@@ -635,14 +636,29 @@ export function LabelBlackRail({
     () => openPointSuggestions(points, marks),
     [points, marks],
   );
-  // The tiebreak at 6–6 and the entered match tiebreak, by the first point
-  // each folds: on editable sessions.
+  // Each set's tiebreak (6–6, or where the entered score puts it) and the
+  // entered match tiebreak, by the first point each folds: on editable
+  // sessions.
   const folds = useMemo(
     () =>
       editable
-        ? tiebreakFolds(points, adScoring, matchTiebreakSet, startScore)
+        ? tiebreakFolds(
+            points,
+            adScoring,
+            matchTiebreakSet,
+            startScore,
+            enteredScore(finalScore, matchScore),
+          )
         : [],
-    [editable, points, adScoring, matchTiebreakSet, startScore],
+    [
+      editable,
+      points,
+      adScoring,
+      matchTiebreakSet,
+      startScore,
+      finalScore,
+      matchScore,
+    ],
   );
   const foldBefore = useMemo(
     () => new Map(folds.map((fold) => [fold.pointIds[0], fold])),

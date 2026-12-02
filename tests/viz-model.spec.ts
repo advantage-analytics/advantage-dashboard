@@ -3525,10 +3525,12 @@ test.describe("computeVizStats — approaches cut", () => {
 
   test("Approach to: their backhand, middle and their forehand, won x of n and %", () => {
     const { stats: s } = stats();
+    // Approaches opens in Both, so its contact bands have rows too.
     expect(s.groups.map((g) => g.label)).toEqual([
       "Approach to",
       "Direction",
       "How it ended",
+      "Contact",
     ]);
     expect(wonRows(s, "approach-to")).toEqual([
       "Their backhand: 1 of 2 50",
@@ -3551,6 +3553,7 @@ test.describe("computeVizStats — approaches cut", () => {
     expect(sv.groups.map((g) => g.key)).toEqual([
       "approach-to",
       "approach-ended",
+      "contact",
     ]);
 
     const all = stats().stats;

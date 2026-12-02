@@ -121,7 +121,8 @@ export function MatchCardList({
   // A practice session records no result: its Result cell is the em dash, its
   // empty Event cell reads "Practice".
   const isPractice = isPracticeMatch(match.matchType);
-  // A scouting match has no "our" seat, so it records no result either.
+  // Film of two players who are both somebody else's: it carries the
+  // binoculars, and its result reads from seat one like any other row.
   const isScouting = isScoutingMatch(match);
   // Both seats resolve to this roster (`withRosterProfiles`, team scope only):
   // the opponent is a teammate, not a rival. A folded draft's "Draft" pill wins:
@@ -244,12 +245,10 @@ export function MatchCardList({
       </span>
 
       {/* Result — the outcome glyph, flush left under its heading, ahead of
-          the score it belongs to. A practice session decides nothing, and a
-          scouting match has no side of ours to win or lose, so each draws the
-          draft row's dash instead. */}
-      {isScouting ? (
-        <EmptyMark label="Scouting, no result" />
-      ) : isPractice ? (
+          the score it belongs to. A practice session decides nothing, so it
+          draws the draft row's dash instead. Scouting film reads from seat
+          one, like the row's names. */}
+      {isPractice ? (
         <EmptyMark label="Practice, no result" />
       ) : (
         <ResultMark won={isWin} className="justify-self-start" />

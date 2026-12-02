@@ -69,6 +69,83 @@ test("a Statistics row's filter keeps exactly the marks the row counted", () => 
   expect(checked).toBeGreaterThan(10);
 });
 
+test("a placement chart drawing contact has Contact rows (in place of landing Depth on Rally shots in Contact), and each keeps exactly its marks", () => {
+  const groupsOf = (
+    cut: Cut,
+    ends: "placement" | "contact" | "both",
+    chart: "scatter" | "heat" = "scatter",
+  ) =>
+    computeVizStats(
+      POINTS,
+      cut,
+      { ...EMPTY_VIZ_FILTERS, ends },
+      true,
+      undefined,
+      DEFAULT_BANDS,
+      "ft",
+      undefined,
+      chart,
+    ).groups.map((g) => g.key);
+  expect(groupsOf("rallyPlacement", "placement")).toEqual(["depth"]);
+  expect(groupsOf("rallyPlacement", "contact")).toEqual(["contact"]);
+  expect(groupsOf("rallyPlacement", "both")).toEqual(["depth", "contact"]);
+  // Heat reads every shot at its landing: no Contact rows.
+  expect(groupsOf("rallyPlacement", "both", "heat")).toEqual(["depth"]);
+  // No shot with a recorded contact (these returns have none): no group.
+  expect(
+    computeVizStats(
+      POINTS,
+      "returnPlacement",
+      { ...EMPTY_VIZ_FILTERS, ends: "both" },
+      true,
+      undefined,
+      DEFAULT_BANDS,
+      "ft",
+    ).groups.map((g) => g.key),
+  ).toEqual(["direction", "depth"]);
+  // Errors has no bands, so no Contact rows either.
+  expect(groupsOf("errors", "both")).not.toContain("contact");
+
+  let checked = 0;
+  for (const bands of [DEFAULT_BANDS, THIRDS])
+    for (const cut of ["rallyPlacement", "returnPlacement"] as const)
+      for (const ends of ["contact", "both"] as const)
+        for (const isPlayer1 of [true, false]) {
+          const filters = { ...EMPTY_VIZ_FILTERS, ends };
+          const result = computeViz(POINTS, cut, filters, isPlayer1);
+          const stats = computeVizStats(
+            POINTS,
+            cut,
+            filters,
+            isPlayer1,
+            result,
+            bands,
+            "ft",
+          );
+          const contact = stats.groups.find((g) => g.key === "contact");
+          if (!contact) continue;
+          for (const row of contact.rows) {
+            const ids = statPickDotIds(
+              POINTS,
+              cut,
+              filters,
+              isPlayer1,
+              undefined,
+              result.dots,
+              { group: "contact", row: row.key, label: row.label },
+              bands,
+            );
+            expect(ids.size, `${cut} ${ends} contact:${row.key}`).toBe(
+              row.count,
+            );
+            for (const id of ids)
+              expect(result.dots.find((d) => d.id === id)?.pair).toBeDefined();
+            if (row.count > 0) checked++;
+          }
+        }
+  expect(checked).toBeGreaterThan(3);
+});
+
 test("the serve rows precomputed for hovering are the row filter's own marks, row by row", () => {
   for (const isPlayer1 of [true, false])
     for (const filters of [

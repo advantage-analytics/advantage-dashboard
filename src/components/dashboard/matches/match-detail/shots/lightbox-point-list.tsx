@@ -8,7 +8,7 @@ import {
   type MatchFilterContext,
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
-import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
+import { useViewerMark } from "../film/use-viewer-mark";
 import {
   PointRow,
   groupPointsByGame,
@@ -67,7 +67,7 @@ export const LightboxPointList = memo(function LightboxPointList({
   // The view's own context: an approach row reads the lob keys the court
   // drew with, so a lobbed mark is never a "Passed or lobbed" row.
   const labelContext = useVizFilterContext();
-  const workspace = useOptionalWorkspace()?.active ?? null;
+  const workspace = useViewerMark();
   const t = LIST_TONE.light;
   const youIsPlayer1 = sides.you.isPlayer1;
   const { state: vizState } = useVizState();

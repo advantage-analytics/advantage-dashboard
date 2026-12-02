@@ -8,6 +8,7 @@ import { tiebreakHitterHalf } from "@/components/admin/labels/court-placement";
 import { slotStops } from "@/lib/services/labels/flag-nav";
 import { gameOverflow, gameUnderflow } from "@/lib/services/labels/game-shift";
 import type { LabelSide } from "@/lib/services/labels/session";
+import { setTiebreakGames } from "@/lib/services/labels/set-scores";
 
 /**
  * The tiebreak at 6–6 (tiebreak-fold.ts): twelve games split 6–6, then the
@@ -97,6 +98,55 @@ test("short of 7 the estimate runs to the end of the set; before 6–6, or with 
     row.gameNumber === 13 ? { ...row, gameType: "tiebreak" as const } : row,
   );
   expect(tiebreakFolds(already as never, true)).toEqual([]);
+});
+
+test.describe("an 8-game pro set", () => {
+  // 6–6, then Lee and Vargas hold once more each (7–7), then the tiebreak the
+  // vendor cut into games 15, 16 and 17 — entered 8–7.
+  const PRO_SET: { game: number; winner: LabelSide }[] = [
+    ...Array.from({ length: 4 }, () => ({ game: 13, winner: "p1" as const })),
+    ...Array.from({ length: 4 }, () => ({ game: 14, winner: "p2" as const })),
+    ...SEVEN_FIVE.map((point) => ({ ...point, game: point.game + 2 })),
+  ];
+  const entered = [[8, 7]];
+
+  test("the tiebreak level is one short of the winner's games past seven, else 6", () => {
+    expect(setTiebreakGames(entered, 1)).toBe(7);
+    expect(setTiebreakGames([[7, 6]], 1)).toBe(6);
+    expect(setTiebreakGames([[7, 5]], 1)).toBe(6);
+    expect(setTiebreakGames([[6, 4]], 1)).toBe(6);
+    expect(setTiebreakGames([[9, 8]], 1)).toBe(8);
+    expect(setTiebreakGames(entered, 2)).toBe(6);
+    expect(setTiebreakGames(null, 1)).toBe(6);
+  });
+
+  test("entered 8–7, 6–6 is not a tiebreak: the game after 7–7 is", () => {
+    const rows = set(PRO_SET);
+    const [fold, ...rest] = tiebreakFolds(rows, true, null, null, entered);
+    expect(rest).toEqual([]);
+    expect(fold.level).toBe(7);
+    expect(fold.game).toEqual({ setNumber: 1, gameNumber: 15 });
+    expect(fold.games.map((g) => g.gameNumber)).toEqual([15, 16, 17]);
+    expect(fold.points).toEqual({ p1: 7, p2: 5 });
+    // With no entered score the set reads as one to six games, as before.
+    expect(tiebreakFolds(rows, true)[0].game.gameNumber).toBe(13);
+  });
+
+  test("the slot stop names the level, and a tiebreak already set at 7–7 is not offered", () => {
+    const rows = set(PRO_SET);
+    const labels = slotStops(rows as never, true, null, null, entered).map(
+      (stop) => stop.label,
+    );
+    expect(labels).toContain("Tiebreak at 7–7?");
+    expect(labels).not.toContain("Tiebreak at 6–6?");
+
+    const already = rows.map((row) =>
+      row.gameNumber >= 15 ? { ...row, gameType: "tiebreak" as const } : row,
+    );
+    expect(tiebreakFolds(already as never, true, null, null, entered)).toEqual(
+      [],
+    );
+  });
 });
 
 test("the fold's writes: one game, a tiebreak, and the 1-2-2 serve order from its first server", () => {

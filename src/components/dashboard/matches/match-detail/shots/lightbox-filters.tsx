@@ -11,10 +11,10 @@ import {
   type MatchFilters,
 } from "../match-filters/model";
 import type { CountNoun } from "../match-filters/panel-draft";
-import { cn } from "@/lib/utils";
 import { isReturnCut, marksAreShots } from "./cut-kinds";
 import { LegendMark } from "./legend-mark";
 import { LifecycleChip } from "./lifecycle-chip";
+import { LegendKey, TooltipChip } from "./lightbox-filter-keys";
 import type { LegendPick, StrokePick } from "./lightbox-points";
 import type { LegendItem } from "./viz-labels";
 import {
@@ -46,11 +46,27 @@ type PanelKey =
   | "approachTo"
   | "approachDir";
 
-/** Rally length's segments and what each one counts (board Final-03). */
+/** Rally length's segments and what each one counts (board Final-03).
+ *  `name` heads a chip's tooltip, which says the chip is a rally length. */
 const RALLY_SEGMENTS = [
-  { value: "short", label: "Short", tooltip: "1–4 shots" },
-  { value: "medium", label: "Medium", tooltip: "5–8 shots" },
-  { value: "long", label: "Long", tooltip: "9 or more shots" },
+  {
+    value: "short",
+    label: "Short",
+    name: "Short rallies",
+    tooltip: "1–4 shots",
+  },
+  {
+    value: "medium",
+    label: "Medium",
+    name: "Medium rallies",
+    tooltip: "5–8 shots",
+  },
+  {
+    value: "long",
+    label: "Long",
+    name: "Long rallies",
+    tooltip: "9 or more shots",
+  },
 ] as const;
 
 const PRESSURE_VALUES: PressureValue[] = ["pressure", "break", "setMatch"];
@@ -385,8 +401,13 @@ export function LightboxFilterPanel({
 
 /* ── Toolbar chips ─────────────────────────────────────────────────────── */
 
-/** One chip group's options: `null` is "All", which empties the key. */
-type ChipOption<V extends string> = { value: V | null; label: string };
+/** One chip group's options: `null` is "All", which empties the key. A
+ *  `tooltip` names what a bare word means ("Short" is a rally length). */
+type ChipOption<V extends string> = {
+  value: V | null;
+  label: string;
+  tooltip?: { label: string; detail: string };
+};
 
 /**
  * A toolbar's lead chips (board Final-04): one key's options as
@@ -400,12 +421,14 @@ function FilterChips<K extends "ball" | "rally" | "entry">({
   options,
   filters,
   setFilters,
+  onTooltipEscape,
 }: {
   label: string;
   filterKey: K;
   options: readonly ChipOption<VizFilters[K][number]>[];
   filters: VizFilters;
   setFilters: (next: VizFilters) => void;
+  onTooltipEscape?: () => void;
 }) {
   const values = filters[filterKey] as readonly string[];
   const current =
@@ -416,20 +439,29 @@ function FilterChips<K extends "ball" | "rally" | "entry">({
         : MIXED_SEGMENT;
   return (
     <div className="flex gap-1.5" role="group" aria-label={label}>
-      {options.map((option) => (
-        <LifecycleChip
-          key={option.label}
-          pressed={current === option.value}
-          onClick={() =>
-            setFilters({
-              ...filters,
-              [filterKey]: option.value === null ? [] : [option.value],
-            })
-          }
-        >
-          {option.label}
-        </LifecycleChip>
-      ))}
+      {options.map((option) => {
+        const pressed = current === option.value;
+        const pick = () =>
+          setFilters({
+            ...filters,
+            [filterKey]: option.value === null ? [] : [option.value],
+          });
+        return option.tooltip ? (
+          <TooltipChip
+            key={option.label}
+            pressed={pressed}
+            onClick={pick}
+            tooltip={option.tooltip}
+            onTooltipEscape={onTooltipEscape}
+          >
+            {option.label}
+          </TooltipChip>
+        ) : (
+          <LifecycleChip key={option.label} pressed={pressed} onClick={pick}>
+            {option.label}
+          </LifecycleChip>
+        );
+      })}
     </div>
   );
 }
@@ -448,7 +480,11 @@ const SERVE_CHIPS = [
 
 const RALLY_CHIPS = [
   { value: null, label: "All" },
-  ...RALLY_SEGMENTS.map(({ value, label }) => ({ value, label })),
+  ...RALLY_SEGMENTS.map(({ value, label, name, tooltip }) => ({
+    value,
+    label,
+    tooltip: { label: name, detail: tooltip },
+  })),
 ] as const;
 
 const ENTRY_CHIPS = [
@@ -471,11 +507,14 @@ export function toolbarChipsFor({
   filters,
   setFilters,
   errorSplitJudged,
+  onTooltipEscape,
 }: {
   cut: Cut;
   filters: VizFilters;
   setFilters: (next: VizFilters) => void;
   errorSplitJudged: boolean;
+  /** A chip tooltip's Esc, forwarded to the lightbox (`escapeFromTooltip`). */
+  onTooltipEscape?: () => void;
 }): ReactNode {
   if (cut === "errors")
     return (
@@ -510,6 +549,7 @@ export function toolbarChipsFor({
         label="Rally length"
         filterKey="rally"
         options={RALLY_CHIPS}
+        onTooltipEscape={onTooltipEscape}
         {...chipProps}
       />
     );
@@ -592,42 +632,6 @@ const STROKE_FOR_ITEM: Record<string, StrokePick> = {
   "other-stroke": "other",
   backhand: "backhand",
 };
-
-/** One legend key as a filter: its glyph, its word and its count. */
-function LegendKey({
-  item,
-  count,
-  on,
-  dimmed,
-  onClick,
-}: {
-  item: LegendItem;
-  count: number;
-  on: boolean;
-  /** Another key of its group is chosen. */
-  dimmed: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      disabled={count === 0 && !on}
-      onClick={onClick}
-      className={cn(
-        "-mx-0.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] px-2 text-[11px] leading-[1.4] transition-[background-color,color,opacity] duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent",
-        on ? "font-medium text-[var(--ink-900)]" : "text-[var(--ink-600)]",
-        dimmed && "opacity-35",
-      )}
-    >
-      <LegendMark item={item} glyphOnly />
-      {item.label}
-      <span className="font-normal text-[var(--ink-600)] tabular-nums">
-        {count}
-      </span>
-    </button>
-  );
-}
 
 /**
  * The court's legend (canvas S06/S07) as two single-choice filters, each key

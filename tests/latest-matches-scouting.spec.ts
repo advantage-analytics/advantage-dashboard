@@ -10,9 +10,9 @@ import { createLoader, marker } from "./fixtures/vm-modules";
  * Home's "Latest matches" list on a scouting row (`home-feed/latest-matches.tsx`),
  * rendered offline from the real file.
  *
- * Scouting film is two players who are both somebody else's: the row says who
- * played ("A vs B"), marks neither as the winner and draws the Matches
- * table's dash where a result mark would be (`match-card-list.tsx`). An
+ * Scouting film is two players who are both somebody else's: neither name is
+ * bold, but the verb and the result mark read from seat one, like any other
+ * row ("A lost to B" beside a loss). A level score still reads "A vs B". An
  * ordinary row beside it is unchanged.
  */
 
@@ -85,28 +85,46 @@ const words = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-test("a scouting row reads 'A vs B', with no result and no winner in bold", () => {
-  const html = draw([FILM]);
-  const text = words(html);
-
-  expect(text).toContain("Lucia Ortega vs Elin Lindqvist");
-  expect(text).not.toMatch(/def\.|lost to/);
-  // Neither a win nor a loss, to the eye or to a screen reader.
-  expect(html).not.toMatch(/lucide-circle-(check|x)/);
-  expect(text).not.toMatch(/\b(Won|Lost)\b/);
-  expect(text).toContain("Scouting, no result");
+test("a scouting row reads from seat one, with no name in bold", () => {
+  const won = draw([FILM]);
+  expect(words(won)).toContain("Lucia Ortega Scouting def. Elin Lindqvist");
+  expect(won).toMatch(/lucide-circle-check/);
+  expect(words(won)).toContain("Won");
+  expect(won).not.toContain("Scouting, no result");
   // Neither name is the row's own: no bold seat one.
-  expect(html).not.toContain("<b");
-  expect(html).toContain(
-    '<span>Lucia Ortega </span><span class="text-[var(--ink-600)]">vs </span><span>Elin Lindqvist</span>',
-  );
+  expect(won).not.toContain("<b");
+  // The Matches table's binoculars, so the ✓ is not read as the team's win.
+  expect(won).toContain("data-scouting-mark");
+  expect(won).toMatch(/lucide-binoculars/);
   // The score is still there, seat one first.
-  expect(text).toContain("6-4");
+  expect(words(won)).toContain("6-4");
+
+  const lost = draw([
+    {
+      ...FILM,
+      score: {
+        sets: [
+          { player1: 2, player2: 6 },
+          { player1: 4, player2: 6 },
+        ],
+        winner: "player2",
+      },
+    } as DisplayMatch,
+  ]);
+  expect(words(lost)).toContain("Lucia Ortega Scouting lost to Elin Lindqvist");
+  expect(lost).toMatch(/lucide-circle-x/);
+  expect(words(lost)).toContain("Lost");
+});
+
+test("a level scouting score still reads 'A vs B' with the no-result mark", () => {
+  const html = draw([{ ...FILM, level: true } as DisplayMatch]);
+  expect(words(html)).toContain("Lucia Ortega Scouting vs Elin Lindqvist");
+  expect(html).not.toMatch(/lucide-circle-(check|x)/);
 });
 
 test("a scouting row names both players on a personal list too", () => {
   expect(words(draw([FILM], "personal"))).toContain(
-    "Lucia Ortega vs Elin Lindqvist",
+    "Lucia Ortega Scouting def. Elin Lindqvist",
   );
 });
 
@@ -117,6 +135,7 @@ test("an ordinary row is what it was: the verb, the bold player, the mark", () =
   expect(won).toMatch(/lucide-circle-check/);
   expect(words(won)).toContain("Won");
   expect(won).not.toContain("Scouting");
+  expect(won).not.toContain("data-scouting-mark");
 
   const lost = draw([
     displayMatch({

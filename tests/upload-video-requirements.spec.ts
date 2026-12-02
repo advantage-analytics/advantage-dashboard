@@ -418,6 +418,43 @@ test.describe("frame-rate boundary", () => {
     expect(result.error).toContain("24 fps");
   });
 
+  test("a constant 24 or 25 fps file is refused as recorded too low, not as variable", () => {
+    // 2026-12-02: a 25 fps recording (sample 25, average 25) was told to
+    // "export at a constant 30 fps", which only duplicates frames. A steady
+    // sub-30 rate gets the first check's reason and fix.
+    const cases: Array<[Partial<VideoProbe>, string]> = [
+      [{ fps: 25, averageFps: 25 }, "25 fps"],
+      [{ fps: 24, averageFps: 24 }, "24 fps"],
+      [{ fps: 23.976, averageFps: 23.98 }, "24 fps"],
+      [{ fps: null, averageFps: 25 }, "25 fps"],
+    ];
+    for (const [overrides, shown] of cases) {
+      const result = evaluateVideoProbe(probe(overrides));
+      const label = JSON.stringify(overrides);
+      expect(result.success, label).toBe(false);
+      expect(result.reason, label).toBe("frame_rate");
+      expect(result.error, label).toContain(`This video is ${shown}.`);
+      expect(result.error, label).toContain("ask for the original recording");
+      expect(result.error, label).not.toContain("constant 30 fps");
+    }
+  });
+
+  test("a variable-rate file under the floor keeps the export-at-constant-30 fix", () => {
+    const cases: Array<Partial<VideoProbe>> = [
+      { fps: 30, averageFps: 25 },
+      { fps: 30, averageFps: 24 },
+      { fps: 25, averageFps: 27.3 },
+      { fps: null, averageFps: 27.3 },
+    ];
+    for (const overrides of cases) {
+      const result = evaluateVideoProbe(probe(overrides));
+      const label = JSON.stringify(overrides);
+      expect(result.success, label).toBe(false);
+      expect(result.reason, label).toBe("frame_rate_variable");
+      expect(result.error, label).toContain("constant 30 fps");
+    }
+  });
+
   test("with no sampled rate, a constant 29.97 average passes and reads as 30", () => {
     const p = probe({ fps: null, averageFps: 29.97 });
     const result = evaluateVideoProbe(p);

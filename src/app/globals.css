@@ -676,6 +676,31 @@
 [data-viz-mark][data-active] [data-viz-mark-glyph] {
   transform: scale(1.4);
 }
+
+/* The court's section lines (`OutlineRect`, lightbox-court.tsx): fade in
+   when a section's lines first appear — as fast as micro-feedback — and
+   leave at once, never lingering on a section the pointer has left. Moving
+   from one section to the next keeps the element, so the lines move with
+   the pointer and do not fade (or flash) again. */
+[data-viz-outline] {
+  animation: fadeIn var(--duration-fast) var(--ease-out-expo);
+}
+
+/* A legend key renamed by the player chips ("You won" ↔ the opponent's
+   name, `LegendKey` in lightbox-filters.tsx) fades in exactly as the marks
+   it names do (`[data-viz-mark]`: fadeIn, `--duration-hover`,
+   `--ease-chart`), so the key and its marks arrive together. Only on a
+   rename, never on first paint. */
+[data-legend-swap] {
+  animation: fadeIn var(--duration-hover) var(--ease-chart);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-viz-outline],
+  [data-legend-swap] {
+    animation: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   [data-viz-mark-glyph] {
     transition: none;

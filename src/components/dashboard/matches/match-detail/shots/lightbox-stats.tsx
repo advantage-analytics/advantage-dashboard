@@ -21,7 +21,7 @@ const SERVE_ZONE_ORDER = ["t", "body", "wide"] as const;
  * T · Body · Wide (as the shipped stats card drew them); every other cut's
  * groups are `computeVizStats`' own.
  */
-function displayGroups(stats: VizStats, cut: Cut): StatGroup[] {
+export function displayGroups(stats: VizStats, cut: Cut): StatGroup[] {
   if (cut !== "serve") return stats.groups;
   const rows = stats.groups.flatMap((group) => group.rows);
   return (["deuce", "ad"] as const).map((side) => ({
