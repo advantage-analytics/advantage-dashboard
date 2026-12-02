@@ -300,10 +300,10 @@ export function mobileGateSurface(pathname: string): MobileGateSurface {
  * A path safe to send: the share token becomes `[token]`, and every segment
  * that is not a plain lowercase route word (a UUID, a session id, anything
  * with a digit or a capital) becomes `[id]`. `/dashboard/matches/9f…/` →
- * `/dashboard/matches/[id]`. Never a query string.
+ * `/dashboard/matches/[id]`. A `usePathname()` value carries no query.
  */
 export function mobileGateRoute(pathname: string): string {
-  const segments = pathname.split("?")[0].split("/").filter(Boolean);
+  const segments = pathname.split("/").filter(Boolean);
   if (segments[0] === "m") return "/m/[token]";
   const kept = segments.map((segment) =>
     /^[a-z]+(-[a-z]+)*$/.test(segment) && segment.length <= 40
