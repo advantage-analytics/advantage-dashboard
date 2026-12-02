@@ -204,7 +204,8 @@ interface ConsentCall {
   fetch?: typeof fetch;
 }
 
-const UNAVAILABLE =
+/** A request that could not be read for any other reason. */
+export const UNREADABLE_AUTHORIZATION_ERROR =
   "This connection request could not be read. Start again from the app you are connecting.";
 
 /** A request Supabase no longer knows: an id that expired, was used, or never was. */
@@ -247,7 +248,7 @@ async function failure(
     // Not JSON: judged on the status alone.
   }
   const status = response.status;
-  let message = UNAVAILABLE;
+  let message = UNREADABLE_AUTHORIZATION_ERROR;
   if (status >= 500 || /disabled|not enabled/.test(said)) {
     message = OAUTH_UNAVAILABLE_ERROR;
   } else if (status === 400 || status === 404 || status === 410) {
@@ -268,7 +269,7 @@ export async function getOAuthAuthorizationDetails(
   const details = parseAuthorizationDetails(await response.json());
   return details
     ? { ok: true, value: details }
-    : { ok: false, status: 502, message: UNAVAILABLE };
+    : { ok: false, status: 502, message: UNREADABLE_AUTHORIZATION_ERROR };
 }
 
 export async function decideOAuthAuthorization(
@@ -286,5 +287,5 @@ export async function decideOAuthAuthorization(
   const redirectUrl = stringOrNull(body.redirect_url);
   return redirectUrl
     ? { ok: true, value: { redirectUrl } }
-    : { ok: false, status: 502, message: UNAVAILABLE };
+    : { ok: false, status: 502, message: UNREADABLE_AUTHORIZATION_ERROR };
 }

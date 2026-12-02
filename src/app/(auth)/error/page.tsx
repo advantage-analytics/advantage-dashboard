@@ -1,13 +1,19 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import AuthButton from "@/components/auth/auth-button";
 import AccentLine from "@/components/auth/accent-line";
+import { track } from "@/lib/analytics";
+import { authErrorPageReason } from "@/lib/auth/auth-error-reason";
 
 function ErrorContent() {
   const searchParams = useSearchParams();
   const error = searchParams.get("error")?.trim();
+
+  useEffect(() => {
+    track("auth_error_shown", { reason: authErrorPageReason(error) });
+  }, [error]);
 
   return (
     <div
