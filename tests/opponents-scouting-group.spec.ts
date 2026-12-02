@@ -75,7 +75,7 @@ const { TeamOpponentsTable } = loader.load(
 };
 
 const { ScoutingEmptyBody } = loader.load(
-  "src/components/dashboard/opponents/team-opponents-page-content.tsx",
+  "src/components/dashboard/shared/scouting-empty-body.tsx",
 ) as { ScoutingEmptyBody: React.ComponentType };
 
 function opponent(

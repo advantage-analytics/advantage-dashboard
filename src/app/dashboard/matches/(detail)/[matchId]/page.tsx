@@ -363,9 +363,9 @@ export default async function MatchDetailPage({
     // result from the viewer's seat. `match.won` is what the scoreboard shows;
     // a score whose played sets are level decides nobody — a stopped or
     // unfinished match — and gets no result word, as the wizard's own line.
-    // Scouting film gets none either (`matchLineResult`): `sides` pins it to
-    // seat one, so the line reads "A vs B · 6-4, 6-3" in the stored order,
-    // names and games alike, and "Won" would be said of nobody's own match.
+    // Scouting film reads from seat one like any other match: `sides` pins it
+    // there, so the line reads "A vs B · Won 6-4, 6-3" in the stored order,
+    // as Home, the Matches table and Search say it.
     const lineSets = playedSets(sides.sets);
     // Cancel and resend belong to whoever submitted the job: their routes
     // answer everyone else "Job not found", so no one else is offered them.

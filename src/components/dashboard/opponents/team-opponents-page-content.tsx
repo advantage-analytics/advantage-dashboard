@@ -3,11 +3,10 @@
 import { trackOpponentCutChange } from "./opponents-analytics";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Binoculars, Brain } from "lucide-react";
+import { Brain } from "lucide-react";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import { ScoutingEmptyBody } from "@/components/dashboard/shared/scouting-empty-body";
 import type { TeamOpponentsGrouping } from "@/lib/data/team-opponents";
-import { SCOUTING_UPLOAD_HREF } from "@/lib/matches/new-match-visit";
 import { cn } from "@/lib/utils";
 import { OpponentsFilterStrip } from "./opponents-filter-strip";
 import {
@@ -187,6 +186,3 @@ export function TeamOpponentsPageContent({
     </div>
   );
 }
-
-/** Source set to Scouting with no film yet: see `shared/scouting-empty-body`. */
-export { ScoutingEmptyBody };
