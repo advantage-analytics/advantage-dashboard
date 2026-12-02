@@ -154,36 +154,28 @@ test.describe("workspace keys", () => {
 test.describe("autoAddToLabelTodo", () => {
   test("off: nothing is read or written", async () => {
     const { db, upserts } = fakeDb({ program_id: PROGRAM, created_by: OWNER });
-    let notified = false;
     expect(
       await autoAddToLabelTodo(db, JOB, {
         readSettings: settings(false),
         readSource: async () => source(),
-        notify: async () => {
-          notified = true;
-        },
       }),
     ).toBe(false);
     expect(upserts).toEqual([]);
-    expect(notified).toBe(false);
   });
 
-  test("on: adds the job nobody chose and emails the labellers", async () => {
+  test("on: adds the job nobody chose, and sends nothing itself", async () => {
+    // The fake answers only processing_jobs and label_todo: a send (users,
+    // notification_sends) would fail the table check in `fakeDb`.
     const { db, upserts } = fakeDb({ program_id: PROGRAM, created_by: OWNER });
-    const notified: string[][] = [];
     expect(
       await autoAddToLabelTodo(db, JOB, {
         readSettings: settings(true),
         readSource: async () => source(),
-        notify: async (_db, ids) => {
-          notified.push(ids);
-        },
       }),
     ).toBe(true);
     expect(upserts).toEqual([
       { job_id: JOB, match_id: "match-1", added_by: null },
     ]);
-    expect(notified).toEqual([[JOB]]);
   });
 
   test("an excluded team or player is never added", async () => {
@@ -196,7 +188,6 @@ test.describe("autoAddToLabelTodo", () => {
         await autoAddToLabelTodo(db, JOB, {
           readSettings: settings(true, [key]),
           readSource: async () => source(),
-          notify: async () => {},
         }),
       ).toBe(false);
       expect(upserts).toEqual([]);
@@ -210,7 +201,6 @@ test.describe("autoAddToLabelTodo", () => {
         readSettings: settings(true),
         readSource: async () =>
           source({ ownerEmails: new Map([[OWNER, "player@example.com"]]) }),
-        notify: async () => {},
       }),
     ).toBe(false);
     expect(upserts).toEqual([]);
@@ -223,7 +213,6 @@ test.describe("autoAddToLabelTodo", () => {
         readSettings: settings(true),
         readSource: async () =>
           source({ matches: [queueMatch({ verified: true })] }),
-        notify: async () => {},
       }),
     ).toBe(false);
     expect(upserts).toEqual([]);
@@ -367,4 +356,19 @@ test("the migration keeps both tables server-only and starts off", () => {
   expect(sql).toMatch(/enabled boolean not null default false/);
   expect(sql).toContain("values (true, false)");
   expect(sql).not.toMatch(/create policy/i);
+});
+
+test("publish adds to To do, then mails the player, then the labellers", () => {
+  // Order matters twice: the player's email reads the add to say a check is
+  // coming, and the labellers' sends must never spend the time it needs.
+  const src = readFileSync(
+    resolve(__dirname, "../src/lib/services/splitstep/derive-and-publish.ts"),
+    "utf8",
+  );
+  const add = src.indexOf("await autoAddToLabelTodo(");
+  const player = src.indexOf('outcome: "ready", ask');
+  const labellers = src.indexOf("await notifyLabellersOfTodo(");
+  expect(add).toBeGreaterThan(-1);
+  expect(player).toBeGreaterThan(add);
+  expect(labellers).toBeGreaterThan(player);
 });

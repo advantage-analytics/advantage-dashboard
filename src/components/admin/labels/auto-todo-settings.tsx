@@ -35,12 +35,17 @@ export interface AutoTodoExclusion {
   kind: "team" | "personal";
 }
 
-const PICK = "__pick";
-
 /** The live panel on Admin › Labels: the settings card, saved as it changes. */
 export function AutoTodoPanel({ panel }: { panel: AutoTodoPanelData }) {
   const router = useRouter();
   const [enabled, setEnabled] = useState(panel.enabled);
+  // Follow the server's value when a refresh brings a different one (another
+  // admin's change), the render-time way rather than in an effect.
+  const [shown, setShown] = useState(panel.enabled);
+  if (panel.enabled !== shown) {
+    setShown(panel.enabled);
+    setEnabled(panel.enabled);
+  }
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -159,9 +164,7 @@ export function AutoTodoSettings({
               value={undefined}
               placeholder="Leave a workspace out"
               options={options}
-              onChange={(key) => {
-                if (key !== PICK) onExclude(key);
-              }}
+              onChange={onExclude}
               disabled={options.length === 0}
               align="end"
               scroll

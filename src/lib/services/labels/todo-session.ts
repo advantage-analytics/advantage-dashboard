@@ -31,7 +31,7 @@ import {
 } from "./edit-session";
 import { NO_SESSION } from "./label-actor";
 import { isOpenToClaim } from "./queue";
-import { notifyLabellersOfTodo } from "./auto-todo";
+import { notifyLabellersAfterResponse } from "./auto-todo";
 
 const LOG = "[labels:todo]";
 
@@ -52,7 +52,7 @@ export type TodoRemoveResult = { ok: true } | { error: string };
 export interface TodoDependencies extends LabelWriteDependencies {
   readSource?: (db: AdminClient) => Promise<Omit<LabelQueueSource, "photoUrl">>;
   readQueue?: (db: AdminClient) => Promise<LabelQueueEntry[]>;
-  /** Emails the labellers about what was added (`notifyLabellersOfTodo`). */
+  /** Emails the labellers about what was added, after the response. */
   notify?: (db: AdminClient, jobIds: string[]) => Promise<void>;
 }
 
@@ -100,7 +100,7 @@ export async function addToLabelTodo(
     // Each labeller hears about every match that enters To do, chosen here
     // or added automatically (`auto-todo.ts`). Never throws.
     const added = (data ?? []).map((row) => row.job_id as string);
-    await (deps.notify ?? notifyLabellersOfTodo)(db, added);
+    await (deps.notify ?? notifyLabellersAfterResponse)(db, added);
     return { ok: true, added: added.length };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

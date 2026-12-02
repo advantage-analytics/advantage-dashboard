@@ -21,6 +21,7 @@ import {
   readTodoSource,
 } from "@/lib/data/label-queue-server";
 import { labelTodoEmail, sendEmail } from "@/lib/services/email";
+import { after } from "next/server";
 import { claimSend } from "@/lib/services/notifications/should-notify";
 import { isTestAccountEmail } from "@/lib/services/notifications/test-account";
 import { jobVideoSeconds, type JobVideoSpan } from "./video-seconds";
@@ -123,13 +124,16 @@ export async function readAutoTodoSettings(
 export interface AutoAddDependencies {
   readSettings?: (db: AdminClient) => Promise<AutoTodoSettingsState>;
   readSource?: typeof readTodoSource;
-  notify?: (db: AdminClient, jobIds: string[]) => Promise<void>;
 }
 
 /**
  * Put one job that just completed into To do, when the switch is on, its
  * workspace is not excluded and an admin's Add would offer it. Answers
  * whether it was added. Never throws.
+ *
+ * It sends nothing: the caller emails the labellers (`notifyLabellersOfTodo`)
+ * only after the player's own analysis email, so the labellers' sends can
+ * never use up the time that email needs.
  */
 export async function autoAddToLabelTodo(
   db: AdminClient,
@@ -187,10 +191,7 @@ export async function autoAddToLabelTodo(
       return false;
     }
     const added = (data?.length ?? 0) > 0;
-    if (added) {
-      console.log(`${LOG} added`, { jobId });
-      await (deps.notify ?? notifyLabellersOfTodo)(db, [jobId]);
-    }
+    if (added) console.log(`${LOG} added`, { jobId });
     return added;
   } catch (error) {
     console.error(`${LOG} threw`, {
@@ -204,6 +205,38 @@ export async function autoAddToLabelTodo(
 /* -------------------------------------------------------------------------
  * The labellers' email
  * ---------------------------------------------------------------------- */
+
+/** Undo a `claimSend` whose email did not go out. Logged, never thrown. */
+async function releaseSend(db: AdminClient, dedupeKey: string): Promise<void> {
+  const { error } = await db
+    .from("notification_sends")
+    .delete()
+    .eq("dedupe_key", dedupeKey);
+  if (error) {
+    console.warn(`${LOG} could not release a failed send`, {
+      dedupeKey,
+      error: error.message,
+    });
+  }
+}
+
+/**
+ * `notifyLabellersOfTodo`, sent once the response has gone out (`after()`),
+ * for an admin's Add: emailing every labeller about every chosen match would
+ * otherwise hold the action open for each send in turn. Outside a request
+ * (a script, a test) it sends in place.
+ */
+export async function notifyLabellersAfterResponse(
+  db: AdminClient,
+  jobIds: string[],
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  try {
+    after(() => notifyLabellersOfTodo(db, jobIds));
+  } catch {
+    await notifyLabellersOfTodo(db, jobIds);
+  }
+}
 
 /**
  * The due moment as the email prints it: "Thu, Dec 3 at 9:40 PM ET". In
@@ -310,6 +343,8 @@ export async function notifyLabellersOfTodo(
             jobId: job.id,
             error: sent.error,
           });
+          // Give the key back, so the next add or re-run can try again.
+          await releaseSend(db, `label_todo:${job.id}:${user.id}`);
         }
       }
     }

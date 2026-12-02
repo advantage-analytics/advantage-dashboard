@@ -21,6 +21,7 @@
  */
 
 import { readAllPages } from "@/lib/data/admin-range-read";
+import { isTestAccountEmail } from "@/lib/services/notifications/test-account";
 import { avatarUrlFor } from "@/lib/data/admin-pilots-server";
 import {
   countLabelWorkMinutes,
@@ -1061,7 +1062,7 @@ export interface AutoTodoPanelWorkspace {
 export interface AutoTodoPanel {
   enabled: boolean;
   exclusions: AutoTodoPanelWorkspace[];
-  /** Workspaces with an analysed match, not yet left out, by name. */
+  /** Every team with members and every player, not yet left out, by name. */
   options: AutoTodoPanelWorkspace[];
 }
 
@@ -1081,8 +1082,8 @@ function personName(
 
 /**
  * The panel: the switch, each excluded workspace by name, and, for the
- * picker, every workspace with an analysed match (from the board's own
- * read) that is not left out yet. Throws on a failed read.
+ * picker, every team with members and every account's personal workspace
+ * not left out yet. Throws on a failed read.
  */
 export async function readAutoTodoPanel(
   db: AdminClient,
@@ -1137,36 +1138,46 @@ export async function readAutoTodoPanel(
   );
   const taken = new Set(excluded.map((row) => row.key));
 
+  // Every team that has members and every account, not only those with an
+  // analysed match: a workspace must be excludable before its first upload,
+  // or that upload is added (and emailed) before the admin can say no.
+  const [members, users] = await Promise.all([
+    readAllPages<{
+      program_id: string;
+      programs: QueueProgramRow | QueueProgramRow[] | null;
+    }>(
+      db
+        .from("program_members")
+        .select("program_id, programs(school_name, team)")
+        .order("program_id")
+        .order("user_id"),
+      "Could not read teams",
+    ),
+    readAllPages<{
+      id: string;
+      first_name: string | null;
+      last_name: string | null;
+      email: string | null;
+    }>(
+      db.from("users").select("id, first_name, last_name, email").order("id"),
+      "Could not read players",
+    ),
+  ]);
+
   const options = new Map<string, AutoTodoPanelWorkspace>();
-  const personalOwners = new Set<string>();
-  for (const match of source.matches) {
-    if (match.program_id) {
-      const key = `program:${match.program_id}`;
-      if (!taken.has(key)) {
-        options.set(key, { key, name: programNameOf(match), kind: "team" });
-      }
-    } else if (match.created_by && !taken.has(`user:${match.created_by}`)) {
-      personalOwners.add(match.created_by);
-    }
+  for (const member of members) {
+    const key = `program:${member.program_id}`;
+    if (taken.has(key) || options.has(key)) continue;
+    options.set(key, {
+      key,
+      name: programNameOf({ programs: member.programs } as QueueMatchRow),
+      kind: "team",
+    });
   }
-  if (personalOwners.size > 0) {
-    const { data, error } = await db
-      .from("users")
-      .select("id, first_name, last_name, email")
-      .in("id", [...personalOwners])
-      .returns<
-        {
-          id: string;
-          first_name: string | null;
-          last_name: string | null;
-          email: string | null;
-        }[]
-      >();
-    if (error) throw new Error(`Could not read players: ${error.message}`);
-    for (const user of data ?? []) {
-      const key = `user:${user.id}`;
-      options.set(key, { key, name: personName(user), kind: "personal" });
-    }
+  for (const user of users) {
+    const key = `user:${user.id}`;
+    if (taken.has(key) || isTestAccountEmail(user.email)) continue;
+    options.set(key, { key, name: personName(user), kind: "personal" });
   }
 
   const byName = (a: AutoTodoPanelWorkspace, b: AutoTodoPanelWorkspace) =>
