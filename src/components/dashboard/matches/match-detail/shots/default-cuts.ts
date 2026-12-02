@@ -45,7 +45,7 @@ export const DEFAULT_CUTS: DefaultCut[] = [
   {
     cut: "returnPlacement",
     chart: "scatter",
-    name: "Returns",
+    name: "Return placement",
     filters: {},
     pills: ["All strokes", "Deuce + Ad"],
   },

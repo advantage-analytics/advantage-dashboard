@@ -237,8 +237,10 @@ export function VizLightbox({
     baseViewId !== null
       ? (meta.savedViews.find((v) => v.id === baseViewId) ?? null)
       : null;
+  // The card for the court drawn (`cut`): Returns in Contact is the Return
+  // contact card, so its name is the title.
   const defaultCut = defaultCutsFor(errorsJudgedIn(matchCtx)).find(
-    (c) => c.cut === state.cut,
+    (c) => c.cut === cut,
   );
   // The court's baseline: a saved view's own filters, else the wall card's
   // ("First serves" is first serves), always for the player on court. While
@@ -456,12 +458,12 @@ export function VizLightbox({
         : baseline.name
       : savedView !== null
         ? nameOf(savedView)
-        : CUT_LABEL[state.cut ?? cut];
+        : CUT_LABEL[cut];
   const subjectWord =
     state.filters.player === "you" ? chipLabels.you : chipLabels.opponent;
   const subtitle = isDraft
     ? "Pick a chart and filters, then save it to reuse on any match."
-    : `${CUT_LABEL[state.cut ?? cut]} · ${subjectWord} · ${lightboxCountLine(
+    : `${CUT_LABEL[cut]} · ${subjectWord} · ${lightboxCountLine(
         cut,
         result,
         stats,

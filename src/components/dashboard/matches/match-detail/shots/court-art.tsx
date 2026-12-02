@@ -1,7 +1,12 @@
 import { cn } from "@/lib/utils";
 import { CourtBandZones } from "./viz-bands-overlay";
 import { useId, useMemo, type ReactNode } from "react";
-import { ZONES, type ZoneKey, type ZoneStats } from "@/lib/data/serve-zones";
+import {
+  ZONES,
+  ZONE_NAME,
+  type ZoneKey,
+  type ZoneStats,
+} from "@/lib/data/serve-zones";
 import {
   SERVE_COURT,
   SERVE_BACKGROUND_PATH,
@@ -1114,7 +1119,7 @@ export function CourtArt({
                     {...(zoneInteraction
                       ? {
                           role: "img",
-                          "aria-label": `${z.key.replace("-", " ")}: ${zs.count} serves, ${zs.winPct}% points won`,
+                          "aria-label": `${ZONE_NAME[z.key]}: ${zs.count} serves, ${zs.winPct}% points won`,
                           onMouseEnter: (
                             event: React.MouseEvent<SVGGElement>,
                           ) =>

@@ -18,8 +18,9 @@ import { cn } from "@/lib/utils";
 
 export const CUT_LABEL: Record<Cut, string> = {
   serve: "Serve placement",
-  // One Returns chart; Placement / Contact is its view (`VizFilters.ends`).
-  returnPlacement: "Returns",
+  // One Returns chart; Placement / Contact is its view (`VizFilters.ends`),
+  // each titled by its own name.
+  returnPlacement: "Return placement",
   returnContact: "Return contact",
   rallyPosition: "Rally position",
   rallyPlacement: "Rally placement",

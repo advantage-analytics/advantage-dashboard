@@ -15,6 +15,8 @@ import type { BandSettings } from "@/lib/data/viz-bands";
 import type { MatchFilterContext } from "../match-filters/model";
 import {
   approachRowKeyOf,
+  CONTACT_GROUP_KEY,
+  contactRowKeyOf,
   computeViz,
   statRowKeyOf,
   type CourtSideValue,
@@ -48,6 +50,15 @@ export function statPickDotIds(
    *  Approach to and Direction cannot (no wing, no direction). */
   undrawn: readonly VizMark[] = [],
 ): Set<string> {
+  // A placement chart's Contact rows: by where each shot was struck, the
+  // same rule on every chart that has them (Approaches included).
+  if (pick.group === CONTACT_GROUP_KEY) {
+    return new Set(
+      dots
+        .filter((d) => contactRowKeyOf(d, bands) === pick.row)
+        .map((d) => d.id),
+    );
+  }
   if (cut === "approaches") {
     return new Set(
       [...dots, ...undrawn]

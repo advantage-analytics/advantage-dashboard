@@ -26,6 +26,7 @@
 
 import type { BandRow } from "@/lib/data/viz-bands";
 import {
+  CONTACT_GROUP_KEY,
   HAND_ASSUMED_NOTE,
   type Cut,
   type StatRow,
@@ -182,6 +183,9 @@ export function wallSummaryFor(
   let keyLead: string;
   let unit: string;
   let share = false;
+  // Rally shots counted where they were struck: a count of shots, never
+  // "in" — a shot is struck whether or not it lands in.
+  let struck = false;
 
   if (cut === "approaches") {
     // The Approach to group: one row per wing, only approaches with a
@@ -251,12 +255,20 @@ export function wallSummaryFor(
     unit = "errors";
     share = true;
   } else {
-    // rallyPlacement (and any other cut handed in): the Depth group.
-    segments = inOrder(
-      groupRows(stats, "depth"),
-      depthRows.map((r) => r.key),
-    ).map(segmentOf);
-    keyLead = "Landed";
+    // rallyPlacement (and any other cut handed in): the Depth group — or,
+    // in the Contact view, which lists Contact rows in its place
+    // (`computeVizStats`), where the shots were struck. Read as the landing
+    // rows there, the bar and the header said "0 of N in".
+    const landed = groupRows(stats, "depth");
+    const struckRows = groupRows(stats, CONTACT_GROUP_KEY);
+    struck = landed.length === 0 && struckRows.length > 0;
+    segments = struck
+      ? inOrder(struckRows, CONTACT_ORDER).map(segmentOf)
+      : inOrder(
+          landed,
+          depthRows.map((r) => r.key),
+        ).map(segmentOf);
+    keyLead = struck ? "Struck" : "Landed";
     unit = "shots";
   }
 
@@ -264,7 +276,9 @@ export function wallSummaryFor(
   const won = segments.reduce((n, s) => n + s.won, 0);
 
   return {
-    countLabel: wallCountLabel(cut, count, total),
+    countLabel: struck
+      ? `${count} ${count === 1 ? "shot" : "shots"}`
+      : wallCountLabel(cut, count, total),
     count,
     total,
     keyLead,

@@ -1,9 +1,23 @@
 "use client";
 
-import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useDismissOnNextPress } from "@/hooks/use-long-press";
 import { cn } from "@/lib/utils";
-import { ZONES, type ZoneKey, type ZoneStats } from "@/lib/data/serve-zones";
+import {
+  ZONES,
+  ZONE_NAME,
+  type ZoneKey,
+  type ZoneStats,
+} from "@/lib/data/serve-zones";
 import {
   DARK_READOUT_CLASS,
   DARK_READOUT_STYLE,
@@ -66,6 +80,7 @@ import { bandKindFor, isPlacementCut } from "./cut-kinds";
 import type { Hand } from "../match-filters/shot-geometry";
 import type { ApproachLane, ApproachWing } from "../match-filters/approach";
 import {
+  CONTACT_GROUP_KEY,
   defaultCourtEnds,
   type Chart,
   type CourtEnds,
@@ -132,6 +147,12 @@ export interface CourtPinnedRow {
   row: string;
 }
 
+/** Where a court click landed, so the host can tell a click from a drag. */
+export interface CourtClick {
+  clientX: number;
+  clientY: number;
+}
+
 /** What a click on the court pinned: a band (by its `BandRow.key`) or an
  *  approach lane. Never a filter — it outlines, and nothing else. */
 type CourtPin =
@@ -193,7 +214,7 @@ const LANE_HIT_PAD = 2.4;
  * "Placement" and the far baseline. In the band names' type and size.
  */
 const END_WORD_INSET = 5.5;
-/** The words' edge, in court units: solid behind the letters, so a word set
+/** How far the marks are cut back round a word, in court units, so a word set
  *  over a crowd of marks still reads. */
 const END_WORD_HALO = 5;
 const NEAR_FRAME_BOTTOM = VIEWER_NEAR_FRAME.minY + VIEWER_NEAR_FRAME.h;
@@ -455,6 +476,8 @@ export function LightboxCourt({
   opponentHand,
   outline = null,
   onPinRow,
+  onPickRow,
+  pickedRow = null,
   onReadoutEnter,
   onReadoutLeave,
   editing = false,
@@ -541,6 +564,18 @@ export function LightboxCourt({
    * Pass a stable function. Pinning never filters.
    */
   onPinRow?: (row: CourtPinnedRow | null) => void;
+  /**
+   * A click on a band, serve zone or lane picks its Statistics row, as a
+   * click on that row does: the court filters to its shots. Returns whether
+   * the host took the click (a pick, a toggle off, or the end of a drag it
+   * ignores); `false` — the section has no row, or the row has no shots —
+   * pins the section instead. A serve zone's row is looked up by its key
+   * alone (`group: "serve"`); the host finds its court side.
+   */
+  onPickRow?: (row: CourtPinnedRow, at: CourtClick) => boolean;
+  /** The Statistics row picked now, so a lane can outline itself: the
+   *  host outlines a picked band or zone itself (`outline`). */
+  pickedRow?: CourtPinnedRow | null;
   onReadoutEnter?: () => void;
   onReadoutLeave?: () => void;
   /**
@@ -564,6 +599,13 @@ export function LightboxCourt({
   const vb = VIEWER_COURT.viewBox;
   const z = transform.z;
   const endsDrawn = courtEndsDrawn(cut, ends);
+  // Both names its two ends; a court of one end is not named: its framing
+  // (and its bands, where its chart has any) says which it is. Heat and Zones
+  // draw no contact marks, so only Approaches, whose whole-length frame they
+  // keep, names its ends there.
+  const endWordsShown =
+    endsDrawn === "both" && (showMarks || cut === "approaches");
+  const endWordsMaskId = useId();
   const labelBottom =
     frame === "approaches"
       ? BOTH_FRAME_BOTTOM
@@ -652,10 +694,42 @@ export function LightboxCourt({
 
   // A serve zone answers hover and a tap the way a mark does: the tap pins it
   // until the next press anywhere.
-  const [hoveredZone, setHoveredZone] = useState<ZoneKey | null>(null);
+  const [hoveredZone, setHoveredZoneNow] = useState<ZoneKey | null>(null);
+  const [hoveredPin, setHoveredPinNow] = useState<CourtPin | null>(null);
+  // Leaving a section clears its hover a frame later, and entering the next
+  // one cancels that: the pointer leaves one section and enters its
+  // neighbour as two events, and clearing in between dropped the lines for a
+  // frame — a flash on every step from Wide to Body.
+  const hoverClear = useRef<number | null>(null);
+  const cancelHoverClear = () => {
+    if (hoverClear.current !== null) cancelAnimationFrame(hoverClear.current);
+    hoverClear.current = null;
+  };
+  const hoverSection = (pin: CourtPin | null, zone: ZoneKey | null) => {
+    cancelHoverClear();
+    if (pin === null && zone === null) {
+      hoverClear.current = requestAnimationFrame(() => {
+        hoverClear.current = null;
+        setHoveredPinNow(null);
+        setHoveredZoneNow(null);
+      });
+      return;
+    }
+    setHoveredPinNow(pin);
+    setHoveredZoneNow(zone);
+  };
+  useEffect(() => cancelHoverClear, []);
+  const setHoveredZone = (zone: ZoneKey | null) => hoverSection(null, zone);
+  const setHoveredPin = (pin: CourtPin | null) => hoverSection(pin, null);
   const [pinnedZone, setPinnedZone] = useState<ZoneKey | null>(null);
   const unpinZone = useCallback(() => setPinnedZone(null), []);
   useDismissOnNextPress(pinnedZone !== null, unpinZone);
+  // A click picks the zone's Statistics row when it has one with shots in
+  // it; otherwise it pins the readout as before.
+  const clickZone = (zone: ZoneKey, at: CourtClick) => {
+    if (onPickRow?.({ group: "serve", row: zone }, at)) return;
+    setPinnedZone(zone);
+  };
   const activeZone =
     panning || editing || active !== null || zoneStats === null
       ? null
@@ -667,9 +741,11 @@ export function LightboxCourt({
       ? buildZoneReadout(shownZone, activeZoneStats, { subject: subjectName })
       : null;
 
-  // Plan §8: a band or an approach lane pins on a click, as a zone does —
-  // its outline held until the next press anywhere, its Statistics row lit.
-  // It outlines and nothing more: no filter, no URL.
+  // A band or an approach lane picks its Statistics row on a click, as the
+  // row itself does: the court filters to its shots (the host outlines it
+  // and lights the row). One with no row to pick — a placement chart's
+  // contact bands, a lane whose wing is unknown, an empty row — pins
+  // instead (plan §8): its outline held until the next press anywhere.
   const leftIsForehand =
     cut === "approaches"
       ? opponentHand !== undefined
@@ -682,46 +758,76 @@ export function LightboxCourt({
     onPinRow?.(null);
   }, [onPinRow]);
   useDismissOnNextPress(pinned !== null, unpin);
-  const pinBand = (band: "depth" | "contact", key: string) => {
+  const pinBand = (band: "depth" | "contact", key: string, at: CourtClick) => {
+    // The chart's own bands are its Depth rows; a placement chart's contact
+    // bands (Contact and Both) are its Contact rows.
+    const row = courtBandRow(cut, band, key);
+    if (row !== null && onPickRow?.(row, at)) return;
     setPinned({ kind: "band", band, key });
-    // The Statistics panel lists the chart's own bands; another kind drawn
-    // beside them (a placement chart's contact bands) has no row to light.
-    onPinRow?.(band === bandKindFor(cut) ? { group: "depth", row: key } : null);
+    onPinRow?.(row);
   };
-  const pinLane = (lane: ApproachLane) => {
-    setPinned({ kind: "lane", lane });
+  const pinLane = (lane: ApproachLane, at: CourtClick) => {
     const wing = laneWing(lane, leftIsForehand);
-    onPinRow?.(wing !== null ? { group: "approach-to", row: wing } : null);
+    const row = wing !== null ? { group: "approach-to", row: wing } : null;
+    if (row !== null && onPickRow?.(row, at)) return;
+    setPinned({ kind: "lane", lane });
+    onPinRow?.(row);
   };
+  // A picked approach-to row outlines its lane (the host cannot: which third
+  // is a forehand depends on the hand, read here).
+  const pickedLane =
+    cut === "approaches" &&
+    endsDrawn !== "contact" &&
+    pickedRow?.group === "approach-to"
+      ? ((["left", "middle", "right"] as const).find(
+          (lane) => laneWing(lane, leftIsForehand) === pickedRow.row,
+        ) ?? null)
+      : null;
   // Read against the bands drawn NOW: a pin whose band has gone (the bands
   // changed, or the editor's draft is up) outlines nothing.
   const bandLayers = [bands, nearBands].filter((b) => b !== null);
   const hitLayers = editing ? [] : bandLayers.filter((b) => !b.editing);
-  const pinnedLayer =
-    pinned?.kind === "band"
-      ? (hitLayers.find((b) => b.kind === pinned.band) ?? null)
+  // A band's or lane's outline, read against the bands drawn now.
+  const outlineOf = (pin: CourtPin | null): CourtOutline | null => {
+    if (pin === null || editing) return null;
+    if (pin.kind === "lane")
+      return cut === "approaches" ? { kind: "lane", lane: pin.lane } : null;
+    const layer = hitLayers.find((b) => b.kind === pin.band) ?? null;
+    const index = layer?.rows.findIndex((r) => r.key === pin.key) ?? -1;
+    return layer !== null && index >= 0
+      ? {
+          kind: "band",
+          band: layer.kind,
+          dividersFt: layer.dividersFt,
+          index,
+        }
       : null;
-  const pinnedIndex =
-    pinned?.kind === "band" && pinnedLayer !== null
-      ? pinnedLayer.rows.findIndex((r) => r.key === pinned.key)
-      : -1;
-  const pinnedOutline: CourtOutline | null =
-    pinned === null || editing
+  };
+  const pinnedOutline = outlineOf(pinned);
+  // The section under the pointer outlines itself, as its Statistics row's
+  // hover outlines it, and a click keeps it (a pick, or the pin). Not while
+  // the court pans or a mark is active: the mark's readout is the answer.
+  const hoverOutline: CourtOutline | null =
+    panning || active !== null
       ? null
-      : pinned.kind === "lane"
-        ? cut === "approaches"
-          ? { kind: "lane", lane: pinned.lane }
-          : null
-        : pinnedIndex >= 0 && pinnedLayer !== null
-          ? {
-              kind: "band",
-              band: pinnedLayer.kind,
-              dividersFt: pinnedLayer.dividersFt,
-              index: pinnedIndex,
-            }
-          : null;
-  // A hovered Statistics row outranks the pin while the pointer is on it.
-  const drawnOutline = outline ?? pinnedOutline;
+      : (outlineOf(hoveredPin) ??
+        // A zone with no serves has nothing to pick: no lines on hover.
+        (hoveredZone !== null &&
+        zoneStats !== null &&
+        zoneStats[hoveredZone].count > 0 &&
+        !editing
+          ? { kind: "zone", key: hoveredZone }
+          : null));
+  // What the pointer is on outranks what is kept: a section hovered on the
+  // court, then a hovered (or picked) Statistics row, then a pin or a
+  // picked lane.
+  const drawnOutline =
+    hoverOutline ??
+    outline ??
+    pinnedOutline ??
+    (pickedLane !== null && !editing
+      ? { kind: "lane" as const, lane: pickedLane }
+      : null);
 
   const shownReadout = markReadout ?? zoneReadout;
   let readoutStyle: React.CSSProperties | null = null;
@@ -861,7 +967,7 @@ export function LightboxCourt({
                   vectorEffect="non-scaling-stroke"
                   onMouseEnter={() => setHoveredZone(zone.key)}
                   onMouseLeave={() => setHoveredZone(null)}
-                  onClick={() => setPinnedZone(zone.key)}
+                  onClick={(event) => clickZone(zone.key, event)}
                 />
               );
             })}
@@ -898,6 +1004,10 @@ export function LightboxCourt({
           ))}
 
           <CourtLines />
+          {/* One element for as long as any section is marked: its lines fade
+            in when they first appear (globals.css `[data-viz-outline]`) and
+            then move from section to section with the pointer, without
+            fading again. */}
           {drawnOutline !== null && <OutlineRect outline={drawnOutline} />}
           {chart === "zones" && cut !== "serve" && bands === null && (
             <text
@@ -926,7 +1036,7 @@ export function LightboxCourt({
               subjectName={subjectName}
               cellsDrawn={zoneCells !== null}
               onZoneHover={setHoveredZone}
-              onZonePin={setPinnedZone}
+              onZonePin={clickZone}
             />
           )}
 
@@ -945,22 +1055,42 @@ export function LightboxCourt({
               pinnedKey={
                 pinned?.kind === "band" && pinned.band === layer.kind
                   ? pinned.key
-                  : null
+                  : pickedRow !== null &&
+                      courtBandRow(cut, layer.kind, pickedRow.row)?.group ===
+                        pickedRow.group
+                    ? pickedRow.row
+                    : null
               }
-              onPin={(key) => pinBand(layer.kind, key)}
+              onPin={(key, at) => pinBand(layer.kind, key, at)}
+              onHover={(key) =>
+                setHoveredPin(
+                  key === null ? null : { kind: "band", band: layer.kind, key },
+                )
+              }
             />
           ))}
           {cut === "approaches" && endsDrawn !== "contact" && !editing && (
             <LaneHitAreas
-              pinned={pinned?.kind === "lane" ? pinned.lane : null}
+              pinned={pinned?.kind === "lane" ? pinned.lane : pickedLane}
               onPin={pinLane}
+              onHover={(lane) =>
+                setHoveredPin(lane === null ? null : { kind: "lane", lane })
+              }
             />
           )}
 
+          {endWordsShown && !editing && (
+            <defs>
+              <CourtEndWordsKnockout id={endWordsMaskId} />
+            </defs>
+          )}
           <g
             opacity={editing ? EDITING_ART_OPACITY : undefined}
             style={editing ? { pointerEvents: "none" } : undefined}
             aria-hidden={editing || undefined}
+            mask={
+              endWordsShown && !editing ? `url(#${endWordsMaskId})` : undefined
+            }
           >
             {heat && (
               // Deaf to the pointer: a blob over a band would otherwise
@@ -997,15 +1127,12 @@ export function LightboxCourt({
             )}
           </g>
 
-          {/* Both names its two ends; a court of one end is not named: its
-            framing (and its bands, where its chart has any) says which it is.
-            Heat and Zones draw no contact marks, so only Approaches, whose
-            whole-length frame they keep, names its ends there. Over the
-            marks: the words are centred where the long landings and the deep
-            contacts gather, and under them they could not be read. */}
-          {endsDrawn === "both" &&
-            (showMarks || cut === "approaches") &&
-            !editing && <CourtEndWords halo={apron} />}
+          {/* Over the marks: the words are centred where the long landings
+            and the deep contacts gather. The marks are cut away under each
+            word (`CourtEndWordsKnockout`), so a word reads over a crowd of
+            marks yet sits straight on whatever is beneath: the apron, or a
+            lighter band. */}
+          {endWordsShown && !editing && <CourtEndWords />}
         </svg>
 
         {editorLayer}
@@ -1056,40 +1183,77 @@ export function LightboxCourt({
   );
 }
 
+/** The words of Both, at their places, in the court's one label type. */
+function CourtEndWordTexts({ withOpacity }: { withOpacity: boolean }) {
+  return (["placement", "contact"] as const).map((word) => (
+    <text
+      key={word}
+      data-court-end-label={withOpacity ? word : undefined}
+      x={VIEWER_COURT.centreX}
+      y={word === "placement" ? PLACEMENT_WORD_Y : CONTACT_WORD_Y}
+      textAnchor="middle"
+      fontSize={COURT_LABEL_SIZE}
+      fillOpacity={withOpacity ? COURT_LABEL_OPACITY : undefined}
+    >
+      {word === "placement" ? "Placement" : "Contact"}
+    </text>
+  ));
+}
+
+const END_WORD_TYPE = {
+  fontFamily: "var(--font-mono)",
+  letterSpacing: COURT_LABEL_TRACKING,
+  style: { textTransform: "uppercase" },
+} as const;
+
 /**
  * The words that name a court's two ends in Both — "Placement" and "Contact",
- * one layout for every chart — in the court's one label
- * type. Edged in the apron's colour so they read over a mark, and deaf to the
- * pointer, so no word takes a mark's hover or click.
+ * one layout for every chart — in the court's one label type. No edge of
+ * their own: an edge in the apron's colour showed as a dark box on a lighter
+ * band. Deaf to the pointer, so no word takes a mark's hover or click.
  */
-function CourtEndWords({ halo }: { halo: string }) {
+function CourtEndWords() {
   return (
     <g
       data-court-end-labels=""
       aria-hidden="true"
       fill={LINE_COLOR}
-      stroke={halo}
-      strokeWidth={END_WORD_HALO}
-      strokeLinejoin="round"
-      paintOrder="stroke"
-      fontFamily="var(--font-mono)"
-      letterSpacing={COURT_LABEL_TRACKING}
-      style={{ textTransform: "uppercase", pointerEvents: "none" }}
+      {...END_WORD_TYPE}
+      style={{ ...END_WORD_TYPE.style, pointerEvents: "none" }}
     >
-      {(["placement", "contact"] as const).map((word) => (
-        <text
-          key={word}
-          data-court-end-label={word}
-          x={VIEWER_COURT.centreX}
-          y={word === "placement" ? PLACEMENT_WORD_Y : CONTACT_WORD_Y}
-          textAnchor="middle"
-          fontSize={COURT_LABEL_SIZE}
-          fillOpacity={COURT_LABEL_OPACITY}
-        >
-          {word === "placement" ? "Placement" : "Contact"}
-        </text>
-      ))}
+      <CourtEndWordTexts withOpacity />
     </g>
+  );
+}
+
+/**
+ * The mask on the marks while Both's words show: everything, less each word
+ * grown by `END_WORD_HALO`, so no mark runs through a letter and what shows
+ * round the letters is the court's own apron or band. A mask does not take
+ * part in hit-testing, so a mark half under a word keeps its hover.
+ */
+function CourtEndWordsKnockout({ id }: { id: string }) {
+  const far = 1e4;
+  return (
+    <mask
+      id={id}
+      maskUnits="userSpaceOnUse"
+      x={-far}
+      y={-far}
+      width={2 * far}
+      height={2 * far}
+    >
+      <rect x={-far} y={-far} width={2 * far} height={2 * far} fill="white" />
+      <g
+        fill="black"
+        stroke="black"
+        strokeWidth={END_WORD_HALO}
+        strokeLinejoin="round"
+        {...END_WORD_TYPE}
+      >
+        <CourtEndWordTexts withOpacity={false} />
+      </g>
+    </mask>
   );
 }
 
@@ -1141,12 +1305,14 @@ function BandHitAreas({
   rows,
   pinnedKey,
   onPin,
+  onHover,
 }: {
   kind: "depth" | "contact";
   dividersFt: number[];
   rows: VizBandsOverlayProps["rows"];
   pinnedKey: string | null;
-  onPin: (key: string) => void;
+  onPin: (key: string, at: CourtClick) => void;
+  onHover: (key: string | null) => void;
 }) {
   const edges = viewerBandEdges(kind, dividersFt);
   if (rows.length !== edges.length - 1) return null;
@@ -1168,7 +1334,9 @@ function BandHitAreas({
             width={width}
             height={height}
             fill="transparent"
-            onClick={() => onPin(row.key)}
+            onClick={(event) => onPin(row.key, event)}
+            onMouseEnter={() => onHover(row.key)}
+            onMouseLeave={() => onHover(null)}
           />
         );
       })}
@@ -1184,9 +1352,11 @@ function BandHitAreas({
 function LaneHitAreas({
   pinned,
   onPin,
+  onHover,
 }: {
   pinned: ApproachLane | null;
-  onPin: (lane: ApproachLane) => void;
+  onPin: (lane: ApproachLane, at: CourtClick) => void;
+  onHover: (lane: ApproachLane | null) => void;
 }) {
   const top =
     APPROACH_LANE_Y - APRON_FONT_ASCENT * COURT_LABEL_SIZE - LANE_HIT_PAD;
@@ -1204,12 +1374,28 @@ function LaneHitAreas({
             width={x.x2 - x.x1}
             height={VIEWER_COURT.netY - top}
             fill="transparent"
-            onClick={() => onPin(lane)}
+            onClick={(event) => onPin(lane, event)}
+            onMouseEnter={() => onHover(lane)}
+            onMouseLeave={() => onHover(null)}
           />
         );
       })}
     </g>
   );
+}
+
+/** The Statistics row a band on `cut`'s court stands for: the chart's own
+ *  bands are its Depth rows, a placement chart's contact bands its Contact
+ *  rows (`CONTACT_GROUP_KEY`). */
+function courtBandRow(
+  cut: Cut,
+  band: "depth" | "contact",
+  key: string,
+): CourtPinnedRow | null {
+  if (band === bandKindFor(cut)) return { group: "depth", row: key };
+  if (band === "contact" && bandKindFor(cut) === "depth")
+    return { group: CONTACT_GROUP_KEY, row: key };
+  return null;
 }
 
 /** A lane's third of the singles court, left to right (`laneOf`). */
@@ -1231,74 +1417,74 @@ const OUTLINE_STROKE = {
 } as const;
 
 /**
- * The dashed white outline of a Statistics row's place on the court.
+ * A hovered, picked or pinned section's place on the court, marked by the
+ * dashed line or two that part it from its neighbours — never a box. The
+ * court's own lines already draw a section's outer edges (a zone's service
+ * line, net and sideline, Deep's baseline), so only the edges it shares with
+ * another section are drawn, where they really are: Deuce wide gets the line
+ * between it and Body, Body the lines either side, Deep the one above Mid.
  *
- * A serve zone is a box, and a landing depth is a slice of the court, so
- * both are boxed where the court lines put them. A CONTACT band is neither:
- * it is how far behind the baseline the ball was met, a depth with no sides.
- * It runs the full width of the stage (`viz-bands-overlay.tsx`,
- * `BAND_BLEED`) and its marks run with it — a return is met wherever the
- * ball is, outside the singles lines as often as inside. Boxing it at those
- * lines drew sides the band does not have, through the middle of the
- * returns it was meant to contain. So a contact band is marked by the two
- * edges it does have, each ruled from one side of the stage to the other.
+ * - **Serve zone:** the edges shared with a zone of the same service box,
+ *   from the service line to the net.
+ * - **Lane:** the edges shared with another third, from the far baseline to
+ *   the net.
+ * - **Depth band:** the edges shared with another band, across the singles
+ *   court.
+ * - **Contact band:** the same edges, but ruled across the whole stage. A
+ *   contact band is how far behind the baseline the ball was met, a depth
+ *   with no sides, and its marks run past the singles lines
+ *   (`viz-bands-overlay.tsx`, `BAND_BLEED`).
  */
 function OutlineRect({ outline }: { outline: CourtOutline }) {
-  if (outline.kind === "band" && outline.band === "contact") {
-    const edges = viewerBandEdges(outline.band, outline.dividersFt);
-    const left = VIEWER_COURT.viewBox.minX - BAND_BLEED;
-    const right =
-      VIEWER_COURT.viewBox.minX + VIEWER_COURT.viewBox.w + BAND_BLEED;
-    return (
-      <g data-viz-outline="contact" pointerEvents="none">
-        {[edges[outline.index], edges[outline.index + 1]].map((y, index) => (
-          <line
-            key={index}
-            x1={left}
-            x2={right}
-            y1={y}
-            y2={y}
-            {...OUTLINE_STROKE}
-          />
-        ))}
-      </g>
-    );
-  }
-
-  let x: number;
-  let y: number;
-  let w: number;
-  let h: number;
+  const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
   if (outline.kind === "zone") {
-    const cell = zoneCellX(ZONES.findIndex((z) => z.key === outline.key));
-    x = cell.x1;
-    w = cell.x2 - cell.x1;
-    y = VIEWER_COURT.farServiceY;
-    h = VIEWER_COURT.netY - VIEWER_COURT.farServiceY;
+    const index = ZONES.findIndex((z) => z.key === outline.key);
+    const cell = zoneCellX(index);
+    const y1 = VIEWER_COURT.farServiceY;
+    const y2 = VIEWER_COURT.netY;
+    // Three zones to a box: 0–2 deuce, 3–5 ad.
+    if (index % 3 !== 0) lines.push({ x1: cell.x1, x2: cell.x1, y1, y2 });
+    if (index % 3 !== 2) lines.push({ x1: cell.x2, x2: cell.x2, y1, y2 });
   } else if (outline.kind === "lane") {
-    // The third of the far court the lane's approaches land in.
     const lane = laneX(outline.lane);
-    x = lane.x1;
-    w = lane.x2 - lane.x1;
-    y = VIEWER_COURT.farBaselineY;
-    h = VIEWER_COURT.netY - VIEWER_COURT.farBaselineY;
+    const y1 = VIEWER_COURT.farBaselineY;
+    const y2 = VIEWER_COURT.netY;
+    if (outline.lane !== "left")
+      lines.push({ x1: lane.x1, x2: lane.x1, y1, y2 });
+    if (outline.lane !== "right")
+      lines.push({ x1: lane.x2, x2: lane.x2, y1, y2 });
   } else {
     const edges = viewerBandEdges(outline.band, outline.dividersFt);
-    x = VIEWER_COURT.singlesLeft;
-    w = VIEWER_COURT.singlesRight - VIEWER_COURT.singlesLeft;
-    y = edges[outline.index];
-    h = edges[outline.index + 1] - edges[outline.index];
+    const wide = outline.band === "contact";
+    const x1 = wide
+      ? VIEWER_COURT.viewBox.minX - BAND_BLEED
+      : VIEWER_COURT.singlesLeft;
+    const x2 = wide
+      ? VIEWER_COURT.viewBox.minX + VIEWER_COURT.viewBox.w + BAND_BLEED
+      : VIEWER_COURT.singlesRight;
+    const last = edges.length - 2;
+    if (outline.index > 0) {
+      const y = edges[outline.index];
+      lines.push({ x1, x2, y1: y, y2: y });
+    }
+    if (outline.index < last) {
+      const y = edges[outline.index + 1];
+      lines.push({ x1, x2, y1: y, y2: y });
+    }
   }
   return (
-    <rect
-      data-viz-outline={outline.kind}
-      x={x}
-      y={y}
-      width={w}
-      height={Math.max(0, h)}
-      {...OUTLINE_STROKE}
+    <g
+      data-viz-outline={
+        outline.kind === "band" && outline.band === "contact"
+          ? "contact"
+          : outline.kind
+      }
       pointerEvents="none"
-    />
+    >
+      {lines.map((line, index) => (
+        <line key={index} {...line} {...OUTLINE_STROKE} />
+      ))}
+    </g>
   );
 }
 
@@ -2111,7 +2297,7 @@ function ServeBoxLabels({
   /** The Zones chart's own cells are drawn and answer the pointer. */
   cellsDrawn: boolean;
   onZoneHover: (zone: ZoneKey | null) => void;
-  onZonePin: (zone: ZoneKey) => void;
+  onZonePin: (zone: ZoneKey, at: CourtClick) => void;
 }) {
   return (
     <>
@@ -2166,7 +2352,7 @@ function ServeBoxLabels({
                 key={zone.key}
                 data-serve-zone={zone.key}
                 role="img"
-                aria-label={`${subjectName} — ${zone.key.replace("-", " ")}: ${stats.winPct}% of ${stats.count} points won`}
+                aria-label={`${subjectName} — ${ZONE_NAME[zone.key]}: ${stats.winPct}% of ${stats.count} points won`}
                 x={cell.x1}
                 y={VIEWER_COURT.farServiceY}
                 width={cell.x2 - cell.x1}
@@ -2174,7 +2360,7 @@ function ServeBoxLabels({
                 fill="transparent"
                 onMouseEnter={() => onZoneHover(zone.key)}
                 onMouseLeave={() => onZoneHover(null)}
-                onClick={() => onZonePin(zone.key)}
+                onClick={(event) => onZonePin(zone.key, event)}
               />
             );
           })}

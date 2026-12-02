@@ -50,7 +50,7 @@ const BANDS = { bands: DEFAULT_BANDS, unit: "ft" as const };
 test("the wall has six cuts, in order, one per card", () => {
   expect(DEFAULT_CUTS.map((c) => [c.cut, c.name])).toEqual([
     ["serve", "All serves"],
-    ["returnPlacement", "Returns"],
+    ["returnPlacement", "Return placement"],
     ["returnContact", "Return contact"],
     ["rallyPlacement", "Rally shots"],
     ["approaches", "Approaches"],
@@ -58,7 +58,7 @@ test("the wall has six cuts, in order, one per card", () => {
   ]);
   expect(defaultCutsFor(false).map((c) => [c.cut, c.name])).toEqual([
     ["serve", "All serves"],
-    ["returnPlacement", "Returns"],
+    ["returnPlacement", "Return placement"],
     ["returnContact", "Return contact"],
     ["rallyPlacement", "Rally shots"],
     ["approaches", "Approaches"],
@@ -127,7 +127,7 @@ test("the Return contact card opens Returns in Contact, the Returns card in Plac
     expect(drawnCut(opened.cut!, opened.filters)).toBe("returnContact");
 
     const returns = tiles.find((t) => t.key === `${subject}:returnPlacement`)!;
-    expect(returns.name).toBe("Returns");
+    expect(returns.name).toBe("Return placement");
     expect(returns.state).toEqual({
       cut: "returnPlacement",
       chart: "scatter",
@@ -658,4 +658,51 @@ test("no card but approaches ever carries the hand note", () => {
     wallSummaryFor("approaches", { count: 0 }, statsOf("approach-to", []), [])
       .handNote,
   ).toBeNull();
+});
+
+test("Rally shots in Contact count where the shots were struck: never '0 of N in' over Contact rows", () => {
+  const filters = { ...EMPTY_VIZ_FILTERS, ends: "contact" as const };
+  const result = computeViz(POINTS, "rallyPlacement", filters, true);
+  const stats = computeVizStats(
+    POINTS,
+    "rallyPlacement",
+    filters,
+    true,
+    result,
+    DEFAULT_BANDS,
+    "ft",
+  );
+  expect(stats.groups.map((g) => g.key)).toEqual(["contact"]);
+  expect(stats.landed).toBeUndefined();
+  expect(stats.subtitle).toMatch(/^Points won by contact point/);
+  const rows = depthBandRows(DEFAULT_BANDS, "ft");
+  const summary = wallSummaryFor("rallyPlacement", result, stats, rows);
+  const struck = stats.groups[0].rows.reduce((n, r) => n + r.count, 0);
+  expect(struck).toBeGreaterThan(0);
+  expect(summary.keyLead).toBe("Struck");
+  expect(summary.count).toBe(struck);
+  expect(summary.countLabel).toBe(
+    `${struck} ${struck === 1 ? "shot" : "shots"}`,
+  );
+  const line = lightboxCountLine("rallyPlacement", result, stats, rows);
+  expect(line).not.toMatch(/\bin\b/);
+  expect(line).toMatch(
+    new RegExp(`^${struck} shots?, \\d+ of those ${struck} won$`),
+  );
+
+  // Heat reads landings, so a Heat card keeps its landing rows.
+  const heat = computeVizStats(
+    POINTS,
+    "rallyPlacement",
+    filters,
+    true,
+    result,
+    DEFAULT_BANDS,
+    "ft",
+    undefined,
+    "heat",
+  );
+  expect(wallSummaryFor("rallyPlacement", result, heat, rows).keyLead).toBe(
+    "Landed",
+  );
 });

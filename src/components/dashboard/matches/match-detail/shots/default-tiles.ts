@@ -137,6 +137,7 @@ export function buildDefaultTiles(
                 bands.bands,
                 bands.unit,
                 matchCtx,
+                cut.chart,
               ),
               depthBandRows(bands.bands, bands.unit),
             )

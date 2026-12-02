@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 
 /** The tab's lifecycle-chip switch — the wall's `Default | Saved` and
  *  `You | Opponent`, the lightbox's `You | Opponent` and `Points |
@@ -8,13 +8,20 @@ export function LifecycleChip({
   pressed,
   onClick,
   children,
+  ...rest
 }: {
   pressed: boolean;
   onClick: () => void;
   children: ReactNode;
-}) {
+} & Omit<
+  ComponentPropsWithRef<"button">,
+  "onClick" | "children" | "className" | "style" | "type" | "aria-pressed"
+>) {
+  // `rest` is what a wrapping trigger hands it (a tooltip's ref, pointer
+  // and focus handlers, `data-state`), so a chip can sit in a tooltip.
   return (
     <button
+      {...rest}
       type="button"
       aria-pressed={pressed}
       onClick={onClick}

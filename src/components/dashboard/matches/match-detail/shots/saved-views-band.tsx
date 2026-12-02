@@ -266,6 +266,7 @@ export function SavedViewsBand({
           bands,
           unit,
           matchCtx,
+          view.chart,
         ),
         depthBandRows(bands, unit),
       ),

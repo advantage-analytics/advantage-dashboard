@@ -23,7 +23,7 @@ import {
 import { createSavedView } from "@/app/dashboard/matches/(detail)/[matchId]/saved-views-actions";
 import type { SavedView, SavedViewRow } from "@/lib/data/saved-views-server";
 import type { WorkspaceKind } from "@/lib/workspace/types";
-import type { Cut, Chart, VizFilters } from "./viz-model";
+import { drawnCut, type Cut, type Chart, type VizFilters } from "./viz-model";
 import { activeFilterEntries } from "./viz-url";
 import type { PhraseNames } from "../match-filters/applied-words";
 import { useErrorSplitJudged } from "../match-filters/provider";
@@ -78,7 +78,10 @@ export function suggestedViewName(
     names,
     { errorSplitJudged },
   )[0];
-  return first ? `${CUT_LABEL[cut]} · ${first.label}` : CUT_LABEL[cut];
+  // Named for the view on screen: Returns in Contact is "Return contact", as
+  // the dialog's title and the Keeps row (`saveViewKeeps`) say.
+  const name = CUT_LABEL[drawnCut(cut, filters)];
+  return first ? `${name} · ${first.label}` : name;
 }
 
 export function SaveViewDialog({

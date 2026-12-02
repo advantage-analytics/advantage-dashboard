@@ -292,6 +292,7 @@ function computeSeasonPart(
     bands,
     unit,
     ctx,
+    chart,
   );
   if (cut !== "approaches")
     return { points, ctx, subjectIsPlayer1, result, stats };
@@ -730,7 +731,7 @@ export function buildSeasonViewCards(
  */
 export const SEASON_CUT_LABEL: Record<Cut, string> = {
   serve: "Serve placement",
-  returnPlacement: "Returns",
+  returnPlacement: "Return placement",
   returnContact: "Return contact",
   rallyPosition: "Rally position",
   rallyPlacement: "Rally placement",
@@ -1452,7 +1453,9 @@ export function buildSeasonLightbox(
     baseViewId !== null
       ? (views.find((v) => v.id === baseViewId) ?? null)
       : null;
-  const defaultCut = defaultCutsFor(judged).find((c) => c.cut === chartCut);
+  // The card for the court drawn: Returns in Contact is the Return contact
+  // card, so its name is the title.
+  const defaultCut = defaultCutsFor(judged).find((c) => c.cut === cut);
   let baseline: {
     name: string;
     filters: VizFilters;
@@ -1573,9 +1576,8 @@ export function buildSeasonLightbox(
       activeFilterEntries(state).some(
         (entry) => entry.key !== "player" && !floorHeld(entry.key),
       ),
-    title:
-      baseline !== null && onCard ? baseline.name : SEASON_CUT_LABEL[chartCut],
-    subtitle: `${SEASON_CUT_LABEL[chartCut]} · ${subjectWord} · ${matches} ${matches === 1 ? "match" : "matches"} · ${lightboxCountLine(
+    title: baseline !== null && onCard ? baseline.name : SEASON_CUT_LABEL[cut],
+    subtitle: `${SEASON_CUT_LABEL[cut]} · ${subjectWord} · ${matches} ${matches === 1 ? "match" : "matches"} · ${lightboxCountLine(
       cut,
       result,
       stats,

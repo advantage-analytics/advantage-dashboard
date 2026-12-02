@@ -147,10 +147,10 @@ test("Serve placement → Zones renders six cells and agrees with scatter, playe
   await expect(fullscreen.locator("[data-serve-zone] title")).toHaveCount(0);
   await expect(zone).toHaveAttribute(
     "aria-label",
-    "Selected player — deuce wide: 17% of 6 points won",
+    "Selected player — Deuce wide: 17% of 6 points won",
   );
   await fullscreen.locator('[data-serve-zone-cell="deuce-wide"]').hover();
-  await expect(zoneReadout).toContainText("Selected player — deuce wide");
+  await expect(zoneReadout).toContainText("Selected player — Deuce wide");
   await expect(zoneReadout).toContainText("17% of 6 points won");
   await fullscreen.locator('[data-serve-zone-cell="deuce-wide"]').click();
   await page.mouse.move(0, 0);
@@ -187,10 +187,10 @@ test("on Scatter the lightbox court names its zones without figures, and a zone 
   const box = (await zone.boundingBox())!;
   // A corner of the cell, clear of the marks clustered at its middle.
   await page.mouse.move(box.x + 2, box.y + 2);
-  await expect(readout).toContainText("deuce wide");
+  await expect(readout).toContainText("Deuce wide");
   await page.mouse.click(box.x + 2, box.y + 2);
   await page.mouse.move(0, 0);
-  await expect(readout).toContainText("deuce wide");
+  await expect(readout).toContainText("Deuce wide");
   expect(errors).toEqual([]);
 });
 
@@ -209,7 +209,7 @@ test("a mark pinned on Scatter does not stop the fullscreen zones answering on Z
   await expect(fullscreen.locator("[data-viz-mark]")).toHaveCount(0);
   await expect(readout).toHaveCount(0);
   await fullscreen.locator('[data-serve-zone-cell="deuce-wide"]').hover();
-  await expect(readout).toContainText("deuce wide");
+  await expect(readout).toContainText("Deuce wide");
 });
 
 test("Zones with only faults keeps the six empty cells instead of falling back to scatter", async ({
