@@ -50,7 +50,7 @@ const BANDS = { bands: DEFAULT_BANDS, unit: "ft" as const };
 test("the wall has six cuts, in order, one per card", () => {
   expect(DEFAULT_CUTS.map((c) => [c.cut, c.name])).toEqual([
     ["serve", "All serves"],
-    ["returnPlacement", "Returns"],
+    ["returnPlacement", "Return placement"],
     ["returnContact", "Return contact"],
     ["rallyPlacement", "Rally shots"],
     ["approaches", "Approaches"],
@@ -58,7 +58,7 @@ test("the wall has six cuts, in order, one per card", () => {
   ]);
   expect(defaultCutsFor(false).map((c) => [c.cut, c.name])).toEqual([
     ["serve", "All serves"],
-    ["returnPlacement", "Returns"],
+    ["returnPlacement", "Return placement"],
     ["returnContact", "Return contact"],
     ["rallyPlacement", "Rally shots"],
     ["approaches", "Approaches"],
@@ -127,7 +127,7 @@ test("the Return contact card opens Returns in Contact, the Returns card in Plac
     expect(drawnCut(opened.cut!, opened.filters)).toBe("returnContact");
 
     const returns = tiles.find((t) => t.key === `${subject}:returnPlacement`)!;
-    expect(returns.name).toBe("Returns");
+    expect(returns.name).toBe("Return placement");
     expect(returns.state).toEqual({
       cut: "returnPlacement",
       chart: "scatter",

@@ -1665,7 +1665,7 @@ for (const [cut, kind, drawn] of [
 
 /* ── Plan 2026-11-25 §6: Returns is one chart ─────────────────────────── */
 
-test("Returns is one chart: the old contact link and vends=contact both open Returns on the contact court, a bare link on the placement court", async ({
+test("Returns is one chart: the old contact link and vends=contact both open Returns on the contact court, titled Return contact; a bare link on the placement court", async ({
   page,
 }) => {
   for (const query of [
@@ -1673,16 +1673,18 @@ test("Returns is one chart: the old contact link and vends=contact both open Ret
     "cut=returnPlacement&vends=contact",
   ]) {
     await page.goto(`${origin}/?tab=shots&${query}`);
-    const dialog = page.getByRole("dialog", { name: "Returns" });
+    const dialog = page.getByRole("dialog", { name: "Return contact" });
     await expect(
-      dialog.getByRole("heading", { name: "Returns" }),
+      dialog.getByRole("heading", { name: "Return contact", exact: true }),
     ).toBeVisible();
     await expect(dialog.locator('[data-viz-bands="contact"]')).toHaveCount(1);
     await expect(dialog.locator('[data-viz-bands="depth"]')).toHaveCount(0);
   }
   await page.goto(`${origin}/?tab=shots&cut=returnPlacement`);
-  const dialog = page.getByRole("dialog", { name: "Returns" });
-  await expect(dialog.getByRole("heading", { name: "Returns" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Return placement" });
+  await expect(
+    dialog.getByRole("heading", { name: "Return placement", exact: true }),
+  ).toBeVisible();
   await expect(dialog.locator('[data-viz-bands="depth"]')).toHaveCount(1);
   await expect(dialog.locator('[data-viz-bands="contact"]')).toHaveCount(0);
 });
@@ -1827,7 +1829,7 @@ test("Contact recorded for X of Y shows only while contact is drawn and some sho
   await page.goto(
     `${origin}/?tab=shots&fixture=returns&cut=returnPlacement&vends=both`,
   );
-  const returns = page.getByRole("dialog", { name: "Returns" });
+  const returns = page.getByRole("dialog", { name: "Return placement" });
   await expect(
     returns.locator("[data-court-stage] [data-viz-mark]").first(),
   ).toBeVisible();

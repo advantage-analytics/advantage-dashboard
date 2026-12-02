@@ -563,7 +563,12 @@ export function SeasonVizLightbox({
 
   return (
     <Suspense
-      fallback={<LightboxChunkPending label={CUT_LABEL[cut]} onClose={close} />}
+      fallback={
+        <LightboxChunkPending
+          label={CUT_LABEL[drawnCut(cut, state.filters)]}
+          onClose={close}
+        />
+      }
     >
       <Shell
         // One dialog per opening: the same mount from pending to landed and
