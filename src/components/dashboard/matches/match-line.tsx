@@ -24,22 +24,18 @@ export interface MatchLineProps {
  * scoreboard says about it.
  *
  * No word when the played sets are level — a stopped or unfinished match
- * decides nobody — and never one on scouting film: the first name there is
- * seat one, somebody else's player, and "Won" would read as the team's own
- * result. The score still prints, in the order the two names do.
+ * decides nobody. Scouting film reads like any other match, from seat one,
+ * the first name: "Rowan vs Jordan · Won 6-4, 4-6, 6-3", as Home, the
+ * Matches table and Search say it.
  */
 export function matchLineResult({
   sets,
   won,
-  scouting,
 }: {
   /** Played sets only, oriented to the first-named side. */
   sets: readonly ScoreLineSet[];
   won: boolean;
-  /** `matches.scouting` (`isScoutingMatch`). */
-  scouting: boolean;
 }): boolean | null {
-  if (scouting) return null;
   const first = sets.filter((s) => s.player1 > s.player2).length;
   const second = sets.filter((s) => s.player2 > s.player1).length;
   return first === second ? null : won;

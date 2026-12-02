@@ -194,17 +194,14 @@ export function labelJobIdFor(
 }
 
 /**
- * A list row's result, from its "Player" seat, or null for none: a score
- * that decides nobody, and every scouting match. Film is two players from
- * outside the team — seat one is its "Player" only because some seat has to
- * be named first — so "Won 6-3, 6-2" beside it would read as a result of the
- * team's own, here as on the dashboard.
+ * A list row's result, from its "Player" seat, or null for a score that
+ * decides nobody. Scouting film reads from seat one like any other row, as
+ * it does on the dashboard.
  */
 export function adminRowWon(
   winner: "player1" | "player2" | null,
   seat: "player1" | "player2",
-  scouting: boolean,
 ): boolean | null {
-  if (scouting || winner === null) return null;
+  if (winner === null) return null;
   return winner === seat;
 }

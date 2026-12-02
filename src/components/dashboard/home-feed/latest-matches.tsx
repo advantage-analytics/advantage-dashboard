@@ -1,10 +1,10 @@
 import Link from "next/link";
+import { Binoculars } from "lucide-react";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
-import { EmptyMark } from "@/components/ui/empty-mark";
 import { cn } from "@/lib/utils";
 import {
   EmptyBand,
@@ -27,9 +27,8 @@ import { MatchStatus } from "./match-status";
 /** The verb between the two names, the same in both workspaces. */
 function resultVerb(match: DisplayMatch): string {
   // A level score decided nothing, so the row says who played, not who won.
-  // Scouting film has no side of ours to win or lose (`match-card-list.tsx`).
-  if (isScoutingMatch(match) || isPracticeMatch(match.matchType) || match.level)
-    return "vs";
+  // Scouting film reads from seat one, like any other row: "A lost to B".
+  if (isPracticeMatch(match.matchType) || match.level) return "vs";
   return match.score.winner === "player1" ? "def." : "lost to";
 }
 
@@ -87,8 +86,8 @@ export function LatestMatches({
           matches.map((match) => {
             const practice = isPracticeMatch(match.matchType);
             // Film of two players who are both somebody else's: both names,
-            // in either scope, neither of them the row's own and neither
-            // marked as the winner.
+            // in either scope, neither of them the row's own, so neither is
+            // bold. The verb and the mark still read from seat one.
             const scouting = isScoutingMatch(match);
             return (
               <Link
@@ -103,7 +102,19 @@ export function LatestMatches({
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className={ROW_TITLE}>
                     {scouting ? (
-                      <span>{match.player1.name} </span>
+                      <span>
+                        {match.player1.name}{" "}
+                        {/* The Matches table's mark for film, so a film row
+                            beside a ✓ is not read as the team's own win. */}
+                        <span data-scouting-mark>
+                          <Binoculars
+                            aria-hidden="true"
+                            strokeWidth={1.5}
+                            className="mr-1 inline-block size-[13px] align-[-2px] text-[var(--ink-400)]"
+                          />
+                          <span className="sr-only">Scouting</span>
+                        </span>{" "}
+                      </span>
                     ) : scope === "team" ? (
                       <b className="font-medium">{match.player1.name} </b>
                     ) : null}
@@ -142,20 +153,11 @@ export function LatestMatches({
                   {/* A score that names no winner gets the no-result mark,
                       never a loss: its `score.winner` is only the transform's
                       default. */}
-                  {scouting ? (
-                    // The Matches table's own answer for film: the dash,
-                    // never a win or a loss. In the result mark's 14px box,
-                    // so the score keeps the x every other row gives it.
-                    <EmptyMark
-                      label="Scouting, no result"
-                      className="inline-block w-3.5 text-center"
-                    />
-                  ) : (
-                    <ResultMark
-                      won={match.score.winner === "player1"}
-                      noResult={match.level === true}
-                    />
-                  )}
+                  {/* Scouting film too: seat one's result, as its verb. */}
+                  <ResultMark
+                    won={match.score.winner === "player1"}
+                    noResult={match.level === true}
+                  />
                   <ScoreLine
                     sets={match.score.sets}
                     className="tabular text-[13px] whitespace-nowrap text-[var(--ink-900)]"
