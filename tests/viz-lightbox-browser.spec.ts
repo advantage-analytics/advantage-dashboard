@@ -506,6 +506,29 @@ test("Rally shots and Rally position lead with Rally length chips (All · Short 
     await group.getByRole("button", { name: "All" }).click();
     await expect(page).not.toHaveURL(/rally=/);
   }
+  // A bare "Short" could be a shot's depth: each length's tooltip says it is
+  // a rally length and what it counts, as the Filters menu's segments do.
+  await page.goto(`${origin}/?tab=shots&cut=rallyPlacement`);
+  const group = page
+    .getByRole("dialog")
+    .first()
+    .getByRole("group", { name: "Rally length" });
+  for (const [chip, title, detail] of [
+    ["Short", "Short rallies", "1–4 shots"],
+    ["Medium", "Medium rallies", "5–8 shots"],
+    ["Long", "Long rallies", "9 or more shots"],
+  ] as const) {
+    await group.getByRole("button", { name: chip }).hover();
+    await expectTwoLineTooltip(page, title, detail);
+    await page.mouse.move(10, 10, { steps: 5 });
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+  }
+  // Esc from a chip's tooltip still closes the lightbox in one press.
+  await group.getByRole("button", { name: "Short" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
   // Serves keeps Rally length in its Filters menu and has no such chips.
   await page.goto(`${origin}/?tab=shots&cut=serve`);
   await expect(

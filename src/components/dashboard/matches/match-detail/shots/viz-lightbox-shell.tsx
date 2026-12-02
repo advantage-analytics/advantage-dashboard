@@ -850,6 +850,7 @@ export function VizLightboxShell({
       filters,
       setFilters: filterPanel.onChange,
       errorSplitJudged: filterPanel.errorSplitJudged,
+      onTooltipEscape: escapeFromTooltip,
     });
   const seasonFilters = filterPanel?.season;
   const drawerShown =
