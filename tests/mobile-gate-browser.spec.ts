@@ -23,6 +23,11 @@ test.beforeAll(async () => {
     {
       alias: {
         "next/image$": resolve("tests/fixtures/next-image-browser-mock.tsx"),
+        // PostHog on, with each capture recorded on `window.capturedEvents`.
+        "@/lib/posthog-client$": resolve(
+          "tests/fixtures/posthog-client-browser-mock.ts",
+        ),
+        "posthog-js$": resolve("tests/fixtures/posthog-browser-mock.ts"),
       },
     },
   ));
@@ -180,5 +185,96 @@ test.describe("mounted only while shown (/admin, /label)", () => {
         "/admin?only=1",
       ),
     ).toBe(false);
+  });
+});
+
+// `mobile_gate_shown` (UX report 2026-12-02): phone readers of a share link
+// and a new sign-up on the wizard saw only this screen and left, and nothing
+// said so. One event per mount, only when the gate really covers the screen,
+// with the area and the path's ids collapsed.
+test.describe("mobile_gate_shown", () => {
+  async function capturedAt(
+    browser: Browser,
+    options: {
+      viewport: { width: number; height: number };
+      screen?: { width: number; height: number };
+      hasTouch: boolean;
+      isMobile: boolean;
+    },
+    path: string,
+  ) {
+    const context = await browser.newContext({
+      screen: options.viewport,
+      ...options,
+    });
+    const page = await context.newPage();
+    await page.goto(`${origin}${path}`);
+    await expect(page.getByText("Match report behind the gate")).toBeAttached();
+    await page.waitForTimeout(200);
+    const events = await page.evaluate(() =>
+      (
+        (window as unknown as { capturedEvents?: { event: string }[] })
+          .capturedEvents ?? []
+      ).filter((e) => e.event === "mobile_gate_shown"),
+    );
+    await context.close();
+    return events;
+  }
+
+  const phone = {
+    viewport: { width: 390, height: 844 },
+    screen: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  };
+
+  test("a phone on a share link sends it once, token collapsed", async ({
+    browser,
+  }) => {
+    expect(await capturedAt(browser, phone, "/m/Xk3pQ9zTokenAbc")).toEqual([
+      {
+        event: "mobile_gate_shown",
+        properties: { surface: "share", route: "/m/[token]", is_phone: true },
+      },
+    ]);
+  });
+
+  test("a phone on the dashboard sends it with the match id collapsed", async ({
+    browser,
+  }) => {
+    expect(
+      await capturedAt(
+        browser,
+        phone,
+        "/dashboard/matches/9f2c1e4a-6b7d-4c3e-8a1f-2d3e4f5a6b7c",
+      ),
+    ).toEqual([
+      {
+        event: "mobile_gate_shown",
+        properties: {
+          surface: "dashboard",
+          route: "/dashboard/matches/[id]",
+          is_phone: true,
+        },
+      },
+    ]);
+  });
+
+  test("a desktop sends nothing", async ({ browser }) => {
+    expect(
+      await capturedAt(
+        browser,
+        {
+          viewport: { width: 1440, height: 900 },
+          hasTouch: false,
+          isMobile: false,
+        },
+        "/m/Xk3pQ9zTokenAbc",
+      ),
+    ).toEqual([]);
+  });
+
+  test("Ask on a phone sends nothing", async ({ browser }) => {
+    expect(await capturedAt(browser, phone, "/dashboard/ask")).toEqual([]);
   });
 });

@@ -1,11 +1,13 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { Monitor, Tablet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useNarrowViewport, usePhoneDevice } from "@/hooks/use-phone-device";
+import { mobileGateRoute, mobileGateSurface, track } from "@/lib/analytics";
 
 /**
  * MobileGate
@@ -52,9 +54,23 @@ export function MobileGate({
   // Ask is built for a phone (its rail folds into a sheet and the composer
   // sits at the foot below 768px — ask-frame.tsx), so it is the one
   // dashboard page the gate lets through.
-  if (pathname === "/dashboard/ask" || pathname === "/dashboard/team/ask") {
-    return null;
-  }
+  const isAsk =
+    pathname === "/dashboard/ask" || pathname === "/dashboard/team/ask";
+  // Covering the screen: the markup's own test (`md:hidden` unless a phone)
+  // in JavaScript. Both hooks are false until hydration, so a desktop never
+  // reports it.
+  const shown = !isAsk && (isPhone || isNarrow);
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!shown || reported.current) return;
+    reported.current = true;
+    track("mobile_gate_shown", {
+      surface: mobileGateSurface(pathname),
+      route: mobileGateRoute(pathname),
+      is_phone: isPhone,
+    });
+  }, [shown, pathname, isPhone]);
+  if (isAsk) return null;
   if (mountOnlyWhenShown && !isPhone && !isNarrow) return null;
 
   return (
