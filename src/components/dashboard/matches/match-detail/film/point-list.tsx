@@ -1088,10 +1088,10 @@ export const PointRow = memo(function PointRow({
    *  it takes the wash without the 2px progress rule. */
   showProgress?: boolean;
   /**
-   * The lightbox's list too: the row sits 8px in from the column's edges
-   * with the DS's rounded hover wash (8px, as the Statistics rows beside
-   * it), its content still on the 14px line. The Video tab keeps the room's
-   * full-bleed row.
+   * The lightbox's list too: the row's content stays on the 14px line and
+   * its rounded hover wash reaches 8px past it, as the Statistics rows'
+   * beside it do (`-mx-2 px-2`), so the two columns' washes and their right
+   * edges read as one grid. The Video tab keeps the room's full-bleed row.
    */
   inset?: boolean;
 }) {
@@ -1101,6 +1101,10 @@ export const PointRow = memo(function PointRow({
   // A point with no `videoTime` has nowhere to seek to. It still reads, it
   // just cannot be clicked — imports predating video timing are full of them.
   const seekable = selectable || point.videoTime != null;
+  // The bookmark is drawn only where saving is possible: not on a read-only
+  // report, and not in the Visualizations lightbox's list, which passes no
+  // `onToggleSaved`. Without it the score has nothing to make room for.
+  const canSave = !readOnly && onToggleSaved !== undefined;
 
   return (
     <div
@@ -1148,8 +1152,12 @@ export const PointRow = memo(function PointRow({
       }}
       className={cn(
         t.root,
-        inset && "mx-2 rounded-[var(--radius-element)] px-[6px]",
+        inset && "mx-[6px] rounded-[var(--radius-element)] px-2",
         seekable ? t.seekable : "cursor-default opacity-45",
+        // The lightbox's rows wash as the Statistics rows beside them do:
+        // `--surface-page` on hover, the deeper `--surface-subtle` kept for
+        // the selected row (`t.playing`), so one hover reads in both panes.
+        inset && seekable && !isActive && "hover:bg-[var(--surface-page)]",
         isActive && t.playing,
       )}
     >
@@ -1195,7 +1203,8 @@ export const PointRow = memo(function PointRow({
             t.score,
             // A saved point's bookmark stays lit, so its score stays aside
             // for it rather than sliding back under it when the hover ends.
-            point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH,
+            canSave &&
+              (point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH),
           )}
           style={t.scoreStyle}
         >
@@ -1211,7 +1220,7 @@ export const PointRow = memo(function PointRow({
         </span>
       )}
 
-      {!readOnly && onToggleSaved && (
+      {canSave && (
         <ChromeTooltip
           label={point.saved ? "Remove bookmark" : "Bookmark this point"}
         >
