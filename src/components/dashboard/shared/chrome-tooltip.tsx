@@ -1,6 +1,19 @@
 "use client";
 
 import {
+  ArrowBigUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronUp,
+  Command,
+  CornerDownLeft,
+  Option,
+  type LucideIcon,
+} from "lucide-react";
+
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -29,6 +42,81 @@ const SURFACE =
   "flex flex-col items-start gap-0.5 rounded-[var(--radius-dropdown)] border-0 bg-[var(--ink-900)] px-2.5 py-[7px] " +
   "text-[12px] font-medium text-white shadow-[var(--shadow-dropdown)]";
 
+/**
+ * Keys drawn as glyphs, each with the name a screen reader says instead.
+ * The Unicode arrows sat low and thin beside the letters; lucide's sit on the
+ * same centre line as a capital, so a combo reads as keys, not a squiggle.
+ */
+const KEY_GLYPHS: Record<string, { icon: LucideIcon; name: string }> = {
+  "←": { icon: ArrowLeft, name: "Left arrow" },
+  "→": { icon: ArrowRight, name: "Right arrow" },
+  "↑": { icon: ArrowUp, name: "Up arrow" },
+  "↓": { icon: ArrowDown, name: "Down arrow" },
+  "⇧": { icon: ArrowBigUp, name: "Shift" },
+  "⌘": { icon: Command, name: "Command" },
+  "⌥": { icon: Option, name: "Option" },
+  "⌃": { icon: ChevronUp, name: "Control" },
+  "↵": { icon: CornerDownLeft, name: "Return" },
+};
+
+const MODIFIERS = new Set(["⇧", "⌘", "⌥", "⌃"]);
+
+/**
+ * One shortcut string → its keys. Words separated by spaces are keys already
+ * (`Ctrl Shift O`); otherwise leading modifier glyphs come off one at a time
+ * and whatever is left is the key (`⇧⌘Z` → ⇧ · ⌘ · Z, `Esc`, `space`, `]`).
+ */
+export function shortcutKeys(shortcut: string): string[] {
+  const trimmed = shortcut.trim();
+  if (trimmed === "") return [];
+  if (/\s/.test(trimmed)) return trimmed.split(/\s+/);
+  const keys: string[] = [];
+  let rest = trimmed;
+  while (rest.length > 1 && MODIFIERS.has(rest[0])) {
+    keys.push(rest[0]);
+    rest = rest.slice(1);
+  }
+  keys.push(rest);
+  return keys;
+}
+
+/**
+ * A key per cap: a 16px chip, white at 10% on the tooltip's ink with a hairline
+ * edge, so the keys read second to the label and never compete with it. Caps
+ * sit 3px apart — one combo — and 10px from the label — a different thing.
+ */
+function ShortcutKeys({ shortcut }: { shortcut: string }) {
+  const keys = shortcutKeys(shortcut);
+  if (keys.length === 0) return null;
+  return (
+    <kbd className="flex items-center gap-[3px] font-sans">
+      {keys.map((key, i) => {
+        const glyph = KEY_GLYPHS[key];
+        const Icon = glyph?.icon;
+        return (
+          <span
+            key={i}
+            className="inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-white/10 px-1 text-[10px] leading-none font-medium text-[var(--on-dark-strong)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+          >
+            {Icon ? (
+              <>
+                <Icon
+                  className="h-[10px] w-[10px]"
+                  strokeWidth={2.25}
+                  aria-hidden="true"
+                />
+                <span className="sr-only">{glyph.name}</span>
+              </>
+            ) : (
+              key
+            )}
+          </span>
+        );
+      })}
+    </kbd>
+  );
+}
+
 export function ChromeTooltip({
   label,
   detail,
@@ -47,7 +135,10 @@ export function ChromeTooltip({
    * array is one line each — a chip standing for several marks lists them.
    */
   detail?: string | readonly string[];
-  /** Sits beside the label, in mono. */
+  /**
+   * Sits beside the label, one keycap per key. Glyphs (← → ↑ ↓ ⇧ ⌘ ⌥ ⌃ ↵)
+   * draw as icons; anything else is the key's own text.
+   */
   shortcut?: string;
   side?: "top" | "right" | "bottom" | "left";
   align?: "start" | "center" | "end";
@@ -121,11 +212,7 @@ export function ChromeTooltip({
           }
         >
           {label}
-          {shortcut && (
-            <span className="font-mono text-[11px] font-normal text-[var(--on-dark)]">
-              {shortcut}
-            </span>
-          )}
+          {shortcut && <ShortcutKeys shortcut={shortcut} />}
         </span>
         {lines.map((line, i) => (
           <span

@@ -133,6 +133,11 @@ export interface FilmPlayerHandle {
   /** Jump to the previous (-1) or next (1) point in the applied cut. */
   step: (direction: -1 | 1) => void;
   pause: () => void;
+  /** The room's D, L, M and `<` / `>`, so the tab's keys can match it. */
+  toggleSkipDead: () => void;
+  toggleLoop: () => void;
+  toggleMute: () => void;
+  cycleRate: (direction?: 1 | -1) => void;
   /** Where the player is right now — what the fullscreen room opens from. */
   snapshot: () => { time: number; playing: boolean };
   /** The frame's box on screen, for the room's grow and shrink. */
@@ -555,6 +560,32 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
       [stops, seekTo, onStep],
     );
 
+    const toggleMute = useCallback(() => {
+      const el = videoRef.current;
+      if (!el) return;
+      el.muted = !el.muted;
+      setMuted(el.muted);
+    }, []);
+
+    /** One step through the rates, either way — `<` / `>` like the room. */
+    const cycleRate = useCallback(
+      (direction: 1 | -1 = 1) => {
+        const el = videoRef.current;
+        const i = PLAYBACK_RATES.indexOf(
+          rate as (typeof PLAYBACK_RATES)[number],
+        );
+        const next =
+          PLAYBACK_RATES[
+            (i + direction + PLAYBACK_RATES.length) % PLAYBACK_RATES.length
+          ];
+        if (el) el.playbackRate = next;
+        setRate(next);
+      },
+      [rate],
+    );
+
+    const toggleLoop = useCallback(() => setLooping((v) => !v), []);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -564,6 +595,10 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
         play,
         step,
         pause: () => videoRef.current?.pause(),
+        toggleSkipDead,
+        toggleLoop,
+        toggleMute,
+        cycleRate,
         snapshot: () => {
           const el = videoRef.current;
           return {
@@ -582,23 +617,17 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
           return el && el.readyState >= 2 && el.videoWidth > 0 ? el : null;
         },
       }),
-      [seekTo, togglePlay, play, step],
+      [
+        seekTo,
+        togglePlay,
+        play,
+        step,
+        toggleSkipDead,
+        toggleLoop,
+        toggleMute,
+        cycleRate,
+      ],
     );
-
-    const toggleMute = useCallback(() => {
-      const el = videoRef.current;
-      if (!el) return;
-      el.muted = !el.muted;
-      setMuted(el.muted);
-    }, []);
-
-    const cycleRate = useCallback(() => {
-      const el = videoRef.current;
-      const i = PLAYBACK_RATES.indexOf(rate as (typeof PLAYBACK_RATES)[number]);
-      const next = PLAYBACK_RATES[(i + 1) % PLAYBACK_RATES.length];
-      if (el) el.playbackRate = next;
-      setRate(next);
-    }, [rate]);
 
     /**
      * A playhead report, plus what Loop and Skip dead time do with it.
@@ -921,11 +950,11 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
               >
                 <SkipForward {...ICON} fill="currentColor" aria-hidden="true" />
               </Glyph>
-              {/* Touch only, and only where the row has room: J / L have no
-                  other way in without a keyboard. */}
+              {/* Touch only, and only where the row has room: Shift+← / Shift+→
+                  have no other way in without a keyboard. */}
               <Glyph
                 label="Back 5 seconds"
-                shortcut="J"
+                shortcut="⇧←"
                 className="hidden touch:@min-[480px]:block"
                 onClick={() => seekTo((videoRef.current?.currentTime ?? 0) - 5)}
               >
@@ -933,7 +962,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
               </Glyph>
               <Glyph
                 label="Forward 5 seconds"
-                shortcut="L"
+                shortcut="⇧→"
                 className="hidden touch:@min-[480px]:block"
                 onClick={() => seekTo((videoRef.current?.currentTime ?? 0) + 5)}
               >
@@ -949,6 +978,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 label={
                   skipDead ? "Skip dead time — on" : "Skip dead time — off"
                 }
+                shortcut="D"
                 pressed={skipDead}
                 onClick={toggleSkipDead}
                 dataTour="skip-dead-time"
@@ -960,11 +990,11 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 )}
               </Glyph>
 
-              <ChromeTooltip label="Playback speed" side="top">
+              <ChromeTooltip label={`Playback speed, ${rate}×`} side="top">
                 <button
                   type="button"
                   aria-label={`Playback speed, ${rate}×`}
-                  onClick={cycleRate}
+                  onClick={() => cycleRate()}
                   className="mono cursor-pointer rounded-[2px] text-[10px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
                 >
                   {rate}×
@@ -975,8 +1005,9 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 label={
                   looping ? "Loop this point — on" : "Loop this point — off"
                 }
+                shortcut="L"
                 pressed={looping}
-                onClick={() => setLooping((v) => !v)}
+                onClick={toggleLoop}
               >
                 {looping ? (
                   <Repeat {...ICON} aria-hidden="true" />
@@ -987,6 +1018,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
 
               <Glyph
                 label={muted ? "Sound — off" : "Sound — on"}
+                shortcut="M"
                 pressed={!muted}
                 onClick={toggleMute}
               >
