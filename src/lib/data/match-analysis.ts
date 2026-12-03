@@ -1115,11 +1115,24 @@ export function isSubmitStalled(
 
 /**
  * How long an upload may go without a progress write before it reads as
- * paused. The transfer writes at least once a minute, the cut before it too,
- * so twenty minutes of silence is a tab that is closed, a computer that is
- * asleep or a connection that is gone — never a slow upload.
+ * paused on screen. The transfer writes at least once a minute, the cut before
+ * it too (its heartbeat), so five minutes of silence is a tab that is closed,
+ * a computer that is asleep or a connection that is gone — never a slow
+ * upload. It was twenty, which left "Uploading 18%" on a dead upload for that
+ * long; a tab that closes now says so at once (`abandon-upload.ts`), and this
+ * catches what that misses. The email waits longer:
+ * `UPLOAD_PAUSED_MAIL_AFTER_MS`.
  */
-export const UPLOAD_PAUSED_AFTER_MS = 20 * 60 * 1000;
+export const UPLOAD_PAUSED_AFTER_MS = 5 * 60 * 1000;
+
+/**
+ * How long an upload is quiet before its uploader is emailed about it — the
+ * scheduled sweep (`upload-paused-mail.ts`) and the `pg_cron` gate in front of
+ * it, which writes the same twenty minutes in SQL. Longer than the screen's
+ * threshold on purpose: a laptop lid closed for ten minutes deserves the word
+ * "paused" on the page it comes back to, not a message in the inbox.
+ */
+export const UPLOAD_PAUSED_MAIL_AFTER_MS = 20 * 60 * 1000;
 
 /**
  * How long a quiet upload is left before `reap_stalled_uploads()` fails it —

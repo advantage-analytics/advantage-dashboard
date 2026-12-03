@@ -372,7 +372,7 @@ export function analysisStepsView(
       // transfer that has not finished.
       const measured = analysis.uploadPercent;
       const pct = measured === undefined ? undefined : Math.floor(measured);
-      // Twenty minutes with no progress write. Only a clock can say so, and
+      // Five minutes with no progress write. Only a clock can say so, and
       // before its first tick the view reads as uploading — the same rule the
       // stalled hand-off below follows.
       if (now !== null && isUploadPaused(analysis, now)) {

@@ -19,6 +19,7 @@ import {
   prepareVideoForUpload,
 } from "@/lib/video/trim";
 import { reportTrimSkip } from "@/lib/video/trim-telemetry";
+import { pageIsClosing, reportUploadAbandoned } from "./abandon-upload";
 
 // Re-exported so callers (and the spec covering it) can import the
 // submit-refusal → error_code mapping from this file too; see
@@ -261,6 +262,13 @@ export async function uploadAndSubmitVideo({
     return event.returnValue;
   };
   window.addEventListener("beforeunload", handleBeforeUnload);
+  // And when the page does go, say so: the job fails now rather than reading
+  // "uploading" until the paused threshold (`abandon-upload.ts`). On and off
+  // with the unload guard, so it never fires once the bytes are committed.
+  const handlePageHide = (event: PageTransitionEvent) => {
+    if (pageIsClosing(event)) reportUploadAbandoned(jobId);
+  };
+  window.addEventListener("pagehide", handlePageHide);
   // The list-row still, from the picked file. Beside the upload, never part
   // of it: it cannot throw, and nothing below waits on it or reads its answer.
   void saveMatchThumbnail(matchId, pickedFile, {
@@ -322,10 +330,10 @@ export async function uploadAndSubmitVideo({
       //
       // The `.then` is what sends it. A Supabase query builder is lazy — it
       // only goes out when something awaits it — so a bare `void builder`
-      // never left the browser, and a cut longer than fifteen minutes was
-      // reaped as a closed tab (`reap_stalled_uploads`) while it was still
-      // cutting. Only onto a row that is still uploading, like the transfer's
-      // own progress writes.
+      // never left the browser: a long cut read as paused on every screen
+      // while it was still cutting, and — its progress column never set — was
+      // never mailed about either. Only onto a row that is still uploading,
+      // like the transfer's own progress writes.
       const heartbeat = window.setInterval(() => {
         void supabase
           .from("processing_jobs")
@@ -522,6 +530,7 @@ export async function uploadAndSubmitVideo({
     } finally {
       window.removeEventListener("beforeunload", handleBeforeUnload);
       awake.release();
+      window.removeEventListener("pagehide", handlePageHide);
     }
 
     // The bytes are committed in Azure; the local cut has done its job.
@@ -634,6 +643,7 @@ export async function uploadAndSubmitVideo({
   } catch (uploadErr) {
     window.removeEventListener("beforeunload", handleBeforeUnload);
     awake.release();
+    window.removeEventListener("pagehide", handlePageHide);
     if (preparedStorageName) void discardPreparedVideo(preparedStorageName);
 
     const cancelled =
