@@ -319,11 +319,24 @@ export async function uploadAndSubmitVideo({
       // An upload with no progress write for twenty minutes reads as paused,
       // and is mailed about (`isUploadPaused()`). A long cut writes nothing,
       // so keep the heartbeat going at the transfer's 60-second cadence.
+      //
+      // The `.then` is what sends it. A Supabase query builder is lazy — it
+      // only goes out when something awaits it — so a bare `void builder`
+      // never left the browser, and a cut longer than fifteen minutes was
+      // reaped as a closed tab (`reap_stalled_uploads`) while it was still
+      // cutting. Only onto a row that is still uploading, like the transfer's
+      // own progress writes.
       const heartbeat = window.setInterval(() => {
         void supabase
           .from("processing_jobs")
           .update({ upload_progress_percent: 0 })
-          .eq("id", jobId);
+          .eq("id", jobId)
+          .in("status", ["pending", "uploading"])
+          .then(({ error }) => {
+            if (error) {
+              console.warn("Could not record trim heartbeat:", error.message);
+            }
+          });
       }, 60_000);
 
       let lastSentTenth = -1;
