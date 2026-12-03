@@ -36,7 +36,13 @@ export async function billingRouteContext(
     error,
   } = await supabase.auth.getUser();
   const signedIn =
-    error || !user ? null : { id: user.id, email: user.email ?? null };
+    error || !user
+      ? null
+      : {
+          id: user.id,
+          email: user.email ?? null,
+          createdAt: user.created_at ?? null,
+        };
 
   // Signed out is answered before the body is read, by the service.
   if (!options.body || !signedIn) {

@@ -118,7 +118,12 @@ player-pro` (plus the legacy `pro` while the check still allows it), and
   off a plan: it records how the match was paid for. The review gate no
   longer counts it. A subscriber spending extra hours is marked `plan`, so
   they keep review; a match sent before January 1 stays eligible.
-- **First month.** `FIRST_MONTH_DISCOUNT_PERCENT = 30`, and every sentence is
+- **First month.** Since 2026-12-02 a beta thank-you, not a public offer:
+  automatic only for an account made before January 1, 2027
+  (`auth.users.created_at`), checking out by March 31, 2027
+  (`betaFirstMonthOpen()` in `plans.ts`). Anyone else gets 30% only through an
+  affiliate code, and the landing page no longer advertises it.
+  `FIRST_MONTH_DISCOUNT_PERCENT = 30`, and every sentence is
   built from it ("30% off your first month", "$105 today, then $150 a
   month"). The coupon's id carries the percentage,
   `advantage-first-month-30-2027`, so the setup script makes a new coupon; the

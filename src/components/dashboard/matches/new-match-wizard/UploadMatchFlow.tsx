@@ -35,6 +35,7 @@ import { PinnedLineBar } from "./PinnedLineBar";
 import { StartOverDialog } from "./StartOverDialog";
 import { AddHoursDialog } from "@/components/dashboard/credits/add-hours-dialog";
 import { usePlanBilling } from "@/components/dashboard/billing/use-plan-billing";
+import { firstMonthEligible } from "@/lib/billing/plan-fields";
 import { SubjectBar } from "./SubjectBar";
 import { UploadMatchSuccess } from "./UploadMatchSuccess";
 import {
@@ -558,7 +559,7 @@ function UploadWizardPage() {
             extraSeconds: quotaCreditSeconds,
             resetsOn: quotaAllowanceKind === "plan" ? quotaResetsOn : null,
             firstMonthEligible: planBilling
-              ? !planBilling.everSubscribed
+              ? firstMonthEligible(planBilling)
               : false,
             pastDue: quotaPastDue,
           }}
