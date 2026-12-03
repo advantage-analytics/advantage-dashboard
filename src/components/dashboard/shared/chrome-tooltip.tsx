@@ -66,7 +66,7 @@ const MODIFIERS = new Set(["⇧", "⌘", "⌥", "⌃"]);
  * (`Ctrl Shift O`); otherwise leading modifier glyphs come off one at a time
  * and whatever is left is the key (`⇧⌘Z` → ⇧ · ⌘ · Z, `Esc`, `space`, `]`).
  */
-export function shortcutKeys(shortcut: string): string[] {
+function shortcutKeys(shortcut: string): string[] {
   const trimmed = shortcut.trim();
   if (trimmed === "") return [];
   if (/\s/.test(trimmed)) return trimmed.split(/\s+/);
@@ -96,7 +96,7 @@ function ShortcutKeys({ shortcut }: { shortcut: string }) {
         return (
           <span
             key={i}
-            className="inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-white/10 px-1 text-[10px] leading-none font-medium text-[var(--on-dark-strong)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+            className="inline-flex h-4 min-w-4 items-center justify-center rounded-[var(--radius-cell)] bg-white/10 px-1 text-[10px] leading-none font-medium text-[var(--on-dark-strong)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]"
           >
             {Icon ? (
               <>
