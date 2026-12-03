@@ -24,6 +24,7 @@ import {
   isSubmitStalled,
   isUploadPaused,
   UPLOAD_PAUSED_LABEL,
+  UPLOAD_RESTART_AFTER_MS,
   uploadEtaSeconds,
   type MatchAnalysis,
   type RecoveryClass,
@@ -117,6 +118,13 @@ export const STEPPER_COPY = {
    */
   paused: {
     note: "Nothing has uploaded for a while. If the tab you started this from is still open, go back to it and the upload carries on. If you closed it, upload the video again.",
+    /**
+     * The submitter's note before the restart is offered
+     * (`UPLOAD_RESTART_AFTER_MS`): only the way back, since the upload may
+     * still be running in a background tab.
+     */
+    noteEarly:
+      "Nothing has uploaded for a few minutes. If the tab you started this from is still open, go back to it and the upload carries on.",
     /** For a viewer who did not start it, and so cannot restart it. */
     noteViewer:
       "Nothing has uploaded for a while. It carries on once the tab it was started from is open and online again.",
@@ -175,6 +183,13 @@ export type AnalysisStepBody =
        * that has since moved.
        */
       since: string;
+      /**
+       * Quiet long enough to offer "Upload the video again"
+       * (`UPLOAD_RESTART_AFTER_MS`). Before that the page says to go back to
+       * the tab, and offers nothing that would end an upload still cutting
+       * in a throttled background tab.
+       */
+      restartable: boolean;
     }
   /**
    * One quiet line of reassurance; then, on the match page only, the timing
@@ -391,6 +406,9 @@ export function analysisStepsView(
                 percent: measured ?? 0,
                 // Defined: `isUploadPaused()` is false without it.
                 since: analysis.updatedAt ?? "",
+                restartable:
+                  now - Date.parse(analysis.updatedAt ?? "") >
+                  UPLOAD_RESTART_AFTER_MS,
               },
             },
             ANALYSIS_LATER,

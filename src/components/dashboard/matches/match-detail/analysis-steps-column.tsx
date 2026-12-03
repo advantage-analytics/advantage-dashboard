@@ -334,13 +334,15 @@ function StepBody({
             label={STEPPER_COPY.steps.videoPaused}
           />
           <p className={cn(NOTE, "mt-1")}>
-            {canAct || ownsUpload
-              ? STEPPER_COPY.paused.note
-              : STEPPER_COPY.paused.noteViewer}
+            {!(canAct || ownsUpload)
+              ? STEPPER_COPY.paused.noteViewer
+              : body.restartable
+                ? STEPPER_COPY.paused.note
+                : STEPPER_COPY.paused.noteEarly}
           </p>
           {uploadActions}
           {/* Only the person who started it: restarting ends their job. */}
-          {canAct && jobId && (
+          {canAct && jobId && body.restartable && (
             <div className="mt-1 flex">
               <RestartUpload
                 jobId={jobId}

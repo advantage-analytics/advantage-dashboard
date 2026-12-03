@@ -324,9 +324,10 @@ export async function uploadAndSubmitVideo({
     let file = pickedFile;
 
     if (trim) {
-      // An upload with no progress write for twenty minutes reads as paused,
-      // and is mailed about (`isUploadPaused()`). A long cut writes nothing,
-      // so keep the heartbeat going at the transfer's 60-second cadence.
+      // An upload with no progress write for five minutes reads as paused
+      // (`isUploadPaused()`), and twenty gets it mailed about. A long cut
+      // writes nothing, so keep the heartbeat going at the transfer's
+      // 60-second cadence.
       //
       // The `.then` is what sends it. A Supabase query builder is lazy — it
       // only goes out when something awaits it — so a bare `void builder`

@@ -96,7 +96,7 @@ const MATCH: MatchLineProps = {
   ],
 };
 
-function renderColumn(canAct: boolean): string {
+function renderColumn(canAct: boolean, quietMinutes = 30): string {
   const loader = createLoader({
     stubs: {
       "next/link": ({ children }: { children: React.ReactNode }) =>
@@ -115,7 +115,7 @@ function renderColumn(canAct: boolean): string {
   ) as { AnalysisSteps: React.ComponentType<Record<string, unknown>> };
   return renderToStaticMarkup(
     React.createElement(AnalysisSteps, {
-      analysis: uploading(),
+      analysis: uploading({ updatedAt: ago(quietMinutes) }),
       matchId: "m1",
       match: MATCH,
       snapshotAt: NOW,
@@ -298,4 +298,26 @@ test("the tray keeps a paused upload among the running rows, but not looking lik
   expect(moving).toContain("Uploading <b");
   expect(moving).toContain("In progress:");
   expect(moving).toContain("progress-fill-live");
+});
+
+// ─── Restart only once the silence is long ─────────────────────────────────
+// "Upload the video again" fails the job, which stops a tab still cutting in
+// a throttled background tab. Paused shows at five minutes; the restart waits
+// for UPLOAD_RESTART_AFTER_MS (the email's twenty).
+
+test("paused but recent: the view says so, and is not yet restartable", () => {
+  const early = analysisStepsView(uploading({ updatedAt: ago(8) }), NOW);
+  const late = analysisStepsView(uploading({ updatedAt: ago(30) }), NOW);
+  const body = (v: typeof early) =>
+    v.steps.find((step) => step.key === "video")!.body;
+  expect(body(early)).toMatchObject({ kind: "paused", restartable: false });
+  expect(body(late)).toMatchObject({ kind: "paused", restartable: true });
+});
+
+test("the uploader, paused under twenty minutes: back to the tab, and no restart", () => {
+  const html = renderColumn(true, 8);
+  expect(html).toContain("Upload paused");
+  expect(html).toContain(STEPPER_COPY.paused.noteEarly);
+  expect(html).not.toContain(STEPPER_COPY.paused.note);
+  expect(html).not.toContain('data-component="RestartUpload"');
 });
