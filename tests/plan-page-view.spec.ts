@@ -261,7 +261,7 @@ test.describe("Plan rows", () => {
     expect(yearly).toEqual({
       id: "yearly",
       label: "Pay yearly",
-      description: "$1,650 a year. One month free.",
+      description: "$1,650 a year. 1 month free.",
       action: {
         kind: "dialog",
         label: "Switch to yearly",
@@ -283,7 +283,7 @@ test.describe("Plan rows", () => {
       ["cancel", "Cancel plan", "Cancel plan"],
     ]);
     expect(buildPlanPage(pro).rows[1].description).toBe(
-      "$3,300 a year. One month free.",
+      "$3,300 a year. 1 month free.",
     );
     // Nobody already paying yearly, and nobody without a plan.
     for (const input of [

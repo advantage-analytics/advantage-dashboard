@@ -230,7 +230,7 @@ test.describe("Choose a plan", () => {
       FREE,
     );
     expect(v.band.figure).toBe("Player Pro");
-    expect(v.band.offer).toBe("One month free");
+    expect(v.band.offer).toBe("1 month free");
     expect(v.band.offerDetail).toBe("$3,300 a year");
     expect(v.rows.map((r) => [r.was, r.price, r.then, r.selected])).toEqual([
       ["$1,800", "$1,650", "a year", false],

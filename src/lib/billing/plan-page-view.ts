@@ -363,7 +363,7 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
       rows.push({
         id: "yearly",
         label: "Pay yearly",
-        description: `${usd(current.yearly)} a year. One month free.`,
+        description: `${usd(current.yearly)} a year. 1 month free.`,
         action: {
           kind: "dialog",
           label: "Switch to yearly",
