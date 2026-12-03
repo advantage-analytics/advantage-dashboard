@@ -915,6 +915,7 @@ test.describe("small words", () => {
         status: "active",
         periodEnd: "2027-05-14T00:00:00Z",
         everSubscribed: true,
+        accountCreatedAt: "2026-06-01T12:00:00Z",
       },
       allowanceKind: "plan",
       capSeconds: planHoursSeconds("player"),

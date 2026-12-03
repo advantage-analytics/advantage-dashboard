@@ -22,7 +22,7 @@ import {
   planStandingFor,
   plansApplyTo,
 } from "@/lib/billing/plan-copy";
-import { readPlanBilling } from "@/lib/billing/plan-fields";
+import { firstMonthEligible, readPlanBilling } from "@/lib/billing/plan-fields";
 import { utcToday } from "@/lib/data/match-day";
 import { createClient } from "@/lib/supabase/server";
 import { isPaidPlan } from "@/lib/user/plan";
@@ -185,14 +185,14 @@ async function PlanBanner({
   active: Workspace;
   name: string;
 }) {
-  // The first-month line is only for an account that has never subscribed, so
-  // a Free player's card asks; a subscriber's has no such line to decide.
+  // The first-month line is only for a beta account that has never
+  // subscribed, so a Free player's card asks; a subscriber's has no such line.
   const firstMonth = isPaidPlan(active.plan)
     ? Promise.resolve(false)
     : createClient()
         .then((supabase) => readPlanBilling(supabase, active.id))
-        .then((billing) => !billing.everSubscribed);
-  const [{ analyzed }, used, firstMonthEligible] = await Promise.all([
+        .then((billing) => firstMonthEligible(billing));
+  const [{ analyzed }, used, offerFirstMonth] = await Promise.all([
     feed,
     usage,
     firstMonth,
@@ -207,7 +207,7 @@ async function PlanBanner({
         creditSeconds: used.creditSeconds,
         analyzed,
         today: utcToday(),
-        firstMonthEligible,
+        firstMonthEligible: offerFirstMonth,
       })}
     />
   );

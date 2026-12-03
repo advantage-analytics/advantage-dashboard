@@ -26,6 +26,7 @@ const NEVER: PlanBilling = {
   status: null,
   periodEnd: null,
   everSubscribed: false,
+  accountCreatedAt: "2026-06-01T12:00:00Z",
 };
 
 const ACTIVE: PlanBilling = {
@@ -35,6 +36,7 @@ const ACTIVE: PlanBilling = {
   status: "active",
   periodEnd: "2027-02-14T08:00:00Z",
   everSubscribed: true,
+  accountCreatedAt: "2026-06-01T12:00:00Z",
 };
 
 const FREE: PlanPageInput = {

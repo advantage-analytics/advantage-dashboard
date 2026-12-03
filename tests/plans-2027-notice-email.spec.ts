@@ -54,7 +54,7 @@ test.describe("general notice", () => {
     const text = msg().text;
     expect(text.split("\n")[0]).toBe("Free beta hours end December 31");
     expect(text).toContain(
-      "From January 1, analyzing a new match needs a plan or extra hours. Everything you've already uploaded stays: your matches, reports and film. SwingVision imports stay free. Your first month of a monthly plan is 30% off.",
+      "From January 1, analyzing a new match needs a plan or extra hours. Everything you've already uploaded stays: your matches, reports and film. SwingVision imports stay free. As a thank-you for trying the beta, your first month of a monthly plan is 30% off if you choose one by March 31.",
     );
     expect(text).toContain("Player: $150 a month · 5h of match video");
     expect(text).toContain("Player Pro: $300 a month · 10h of match video");

@@ -33,6 +33,7 @@ import {
   type PlanRenewal,
 } from "@/lib/billing/plan-page-view";
 import { PLAN_SETTINGS_PATH } from "@/lib/billing/plan-intent";
+import { firstMonthEligible } from "@/lib/billing/plan-fields";
 import { requestPlanEnding } from "@/lib/billing/cancel-client";
 import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
@@ -135,7 +136,7 @@ export function PlanSettings({
     planLeftSeconds: input.planLeftSeconds,
     extraSeconds: input.extraSeconds,
     resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
-    firstMonthEligible: !input.billing.everSubscribed,
+    firstMonthEligible: firstMonthEligible(input.billing),
     pastDue: input.plan !== "free" && input.billing.status === "past_due",
   };
 

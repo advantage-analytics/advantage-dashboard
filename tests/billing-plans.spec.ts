@@ -27,6 +27,9 @@ import {
   defaultSeasonDates,
   extraHourRate,
   firstMonthOffer,
+  betaFirstMonthOpen,
+  betaOfferLastDay,
+  isBetaAccount,
   isCollegePlanId,
   isPersonalPlanId,
   isPlanTerm,
@@ -541,5 +544,32 @@ test.describe("programPlanFor", () => {
         },
       }),
     ).toBeNull();
+  });
+});
+
+test.describe("beta first-month offer", () => {
+  test("a beta account is one made before January 1, 2027 (US time)", () => {
+    expect(isBetaAccount("2026-02-02T00:00:00Z")).toBe(true);
+    expect(isBetaAccount("2027-01-01T07:30:00Z")).toBe(true);
+    expect(isBetaAccount("2027-01-02T00:00:00Z")).toBe(false);
+    expect(isBetaAccount(null)).toBe(false);
+    expect(isBetaAccount("not a date")).toBe(false);
+  });
+
+  test("open to a beta account through March 31", () => {
+    const beta = "2026-06-01T00:00:00Z";
+    expect(betaFirstMonthOpen(beta, new Date("2027-03-31T23:59:00Z"))).toBe(
+      true,
+    );
+    expect(betaFirstMonthOpen(beta, new Date("2027-04-02T00:00:00Z"))).toBe(
+      false,
+    );
+    expect(
+      betaFirstMonthOpen(
+        "2027-02-01T00:00:00Z",
+        new Date("2027-02-02T00:00:00Z"),
+      ),
+    ).toBe(false);
+    expect(betaOfferLastDay()).toBe("March 31");
   });
 });

@@ -58,7 +58,13 @@ test.afterEach(() => {
   console.error = realError;
 });
 
-const USER = { id: "u1", email: "player@example.com" };
+// A beta account: made before January 1, 2027, so the first-month offer is
+// open to it until March 31.
+const USER = {
+  id: "u1",
+  email: "player@example.com",
+  createdAt: "2026-06-01T12:00:00Z",
+};
 const JANUARY = new Date("2027-01-15T12:00:00Z");
 
 type Seed = Parameters<typeof fakeStripe>[0];
@@ -70,6 +76,7 @@ async function checkout(
     stripe?: Seed;
     now?: Date;
     signedOut?: boolean;
+    createdAt?: string | null;
   } = {},
 ) {
   const db = fakeAdmin({ users: [over.user ?? fakeUser({ id: "u1" })] });
@@ -77,7 +84,11 @@ async function checkout(
   const result = await startCheckout({
     stripe: api.stripe,
     admin: db.admin,
-    user: over.signedOut ? null : USER,
+    user: over.signedOut
+      ? null
+      : over.createdAt === undefined
+        ? USER
+        : { ...USER, createdAt: over.createdAt },
     body,
     now: over.now ?? JANUARY,
   });
@@ -155,6 +166,37 @@ test.describe("a plan checkout", () => {
       { idempotencyKey: "customer:u1" },
     ]);
     expect(db.user("u1")?.stripe_customer_id).toBe("cus_new");
+  });
+
+  test("the discount is a beta thank-you: accounts made before 2027, until March 31", async () => {
+    // Made in January: affiliate codes only, never the automatic offer.
+    for (const createdAt of ["2027-01-02T00:00:00Z", null]) {
+      const { result, session } = await checkout(MONTHLY, { createdAt });
+      expect(
+        result.ok && result.value.firstMonthDiscount,
+        String(createdAt),
+      ).toBe(false);
+      expect(session).not.toHaveProperty("discounts");
+    }
+    // Made on the evening of December 31 in California: still beta.
+    const late = await checkout(MONTHLY, {
+      createdAt: "2027-01-01T07:30:00Z",
+    });
+    expect(late.result.ok && late.result.value.firstMonthDiscount).toBe(true);
+    // A beta account on March 31, then on April 2.
+    const lastDay = await checkout(MONTHLY, {
+      now: new Date("2027-03-31T23:00:00Z"),
+    });
+    expect(lastDay.result.ok && lastDay.result.value.firstMonthDiscount).toBe(
+      true,
+    );
+    const after = await checkout(MONTHLY, {
+      now: new Date("2027-04-02T00:00:00Z"),
+    });
+    expect(after.result.ok && after.result.value.firstMonthDiscount).toBe(
+      false,
+    );
+    expect(after.session).not.toHaveProperty("discounts");
   });
 
   test("yearly never gets the discount, first-time or not", async () => {

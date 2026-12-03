@@ -45,16 +45,64 @@ export const PRIORITY_ADDON_PERCENT = 15;
 export const RUSH_PRIORITY_COMING_SOON = "Rush and Priority: coming soon";
 
 /**
- * The paywall's offer: this much off the first month. Monthly billing only,
- * Player and Player Pro, first-time customers only. Checkout applies it;
- * nobody types a code. Yearly already has a month free and gets no discount.
- * Every sentence that names the offer is built from this number.
+ * The beta thank-you: this much off the first month. Monthly billing only,
+ * Player and Player Pro, first-time customers only, and only for a BETA
+ * account (`isBetaAccount`) checking out by `BETA_OFFER_LAST_DAY`. Checkout
+ * applies it; nobody types a code. Anyone else gets a first-month discount
+ * only through an affiliate code (Cj, 2026-12-02). Yearly already has a month
+ * free and gets no discount. Every sentence that names the offer is built
+ * from this number.
  */
 export const FIRST_MONTH_DISCOUNT_PERCENT = 30;
 
 /** `30% off your first month` — the offer, as every surface names it. */
 export function firstMonthOffer(): string {
   return `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
+}
+
+/**
+ * The beta: an account made before this instant. Noon UTC on January 1, so
+ * an account made on the evening of December 31 anywhere in the US counts.
+ */
+const BETA_ACCOUNTS_BEFORE = Date.parse("2027-01-01T12:00:00Z");
+
+/** The last day a beta account can take the offer, as copy names it. */
+export const BETA_OFFER_LAST_DAY = "2027-03-31";
+
+/** Noon UTC the day after: the end of March 31 anywhere in the US. */
+const BETA_OFFER_ENDS = Date.parse("2027-04-01T12:00:00Z");
+
+/** `March 31` — the offer's last day, as a sentence says it. */
+export function betaOfferLastDay(): string {
+  return new Date(`${BETA_OFFER_LAST_DAY}T00:00:00Z`).toLocaleDateString(
+    "en-US",
+    { month: "long", day: "numeric", timeZone: "UTC" },
+  );
+}
+
+/**
+ * Whether an account made at `createdAt` is a beta account. The instant must
+ * be one the user cannot write: checkout passes `auth.users.created_at`.
+ * `public.users.created_at` is writable by its own row, so it may only steer
+ * what a page SAYS, never what checkout charges. Unknown reads as no.
+ */
+export function isBetaAccount(createdAt: string | null | undefined): boolean {
+  if (!createdAt) return false;
+  const made = Date.parse(createdAt);
+  return Number.isFinite(made) && made < BETA_ACCOUNTS_BEFORE;
+}
+
+/**
+ * Whether the first-month offer is open to an account made at `createdAt`:
+ * a beta account, before the offer ends. Whether this customer has paid us
+ * before is the caller's half (`everSubscribed`, or checkout's own read of
+ * Stripe).
+ */
+export function betaFirstMonthOpen(
+  createdAt: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  return isBetaAccount(createdAt) && now.getTime() < BETA_OFFER_ENDS;
 }
 
 /** The first day plans are enforced, a UTC calendar day. */
