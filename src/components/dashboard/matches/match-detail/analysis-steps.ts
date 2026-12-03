@@ -129,6 +129,14 @@ export const STEPPER_COPY = {
     consequence: (duration: string) =>
       `${duration} goes back to this month's analysis time`,
   },
+  /**
+   * A failed step's way out, for the match's creator: a failed match has no
+   * report, so no ⋯ menu to delete it from. Opens `DeleteMatchDialog`.
+   */
+  delete: {
+    action: "Delete match",
+    consequence: "Removes the match and its details for good.",
+  },
   /** The cancelled step's way back: the action, then what it costs. */
   resend: {
     action: "Send for analysis again",

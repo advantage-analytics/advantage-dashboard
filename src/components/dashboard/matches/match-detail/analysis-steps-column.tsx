@@ -66,6 +66,7 @@ import {
   CancelAnalysisDialog,
   requestResubmit,
 } from "./cancel-analysis-dialog";
+import { DeleteMatchDialog } from "../match-actions/delete-match-dialog";
 import {
   STEPPER_COPY,
   analysisStepsView,
@@ -96,6 +97,7 @@ export function AnalysisSteps({
   match,
   snapshotAt,
   canAct = false,
+  canDelete = false,
   showSampleLink = false,
   onCancel,
   onResend,
@@ -123,6 +125,13 @@ export function AnalysisSteps({
    */
   canAct?: boolean;
   /**
+   * The viewer created the match, so "Delete match" under a failed step is
+   * theirs: `DELETE /api/matches/[id]` takes a match from its creator alone.
+   * A failed match has no report, so its ⋯ menu (the only other Delete on
+   * this page) never draws. Decided by the caller; false by default.
+   */
+  canDelete?: boolean;
+  /**
    * The viewer is a personal player who has never seen a report — the match
    * page decides, from `hasSeenAReport()`. The column adds two gates of its
    * own before drawing "While you wait, see a sample report": `canAct` (only
@@ -147,6 +156,8 @@ export function AnalysisSteps({
   // null until first asked: the dialog (and its router) mounts on the first
   // "Cancel analysis", then stays mounted for the job.
   const [cancelOpen, setCancelOpen] = useState<boolean | null>(null);
+  // The same: the delete dialog (and its router) mounts on first ask.
+  const [deleteOpen, setDeleteOpen] = useState<boolean | null>(null);
 
   // Gated on isLiveUpdating so a match parked at `processed` does not hold a
   // socket open for a row that cannot change until Phase 2 ships. Keyed off the
@@ -226,6 +237,7 @@ export function AnalysisSteps({
                   matchId={matchId}
                   onCancel={onCancel ?? (() => setCancelOpen(true))}
                   onResend={onResend}
+                  onDelete={canDelete ? () => setDeleteOpen(true) : undefined}
                   uploadActions={liveUploadActions}
                   ownsUpload={ownsUpload}
                 />
@@ -255,6 +267,14 @@ export function AnalysisSteps({
           onOpenChange={setCancelOpen}
         />
       )}
+      {canDelete && deleteOpen !== null && (
+        <DeleteMatchDialog
+          matchId={matchId}
+          matchLabel={`${match.player} vs ${match.opponent}`}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+        />
+      )}
     </section>
   );
 }
@@ -266,6 +286,7 @@ function StepBody({
   matchId,
   onCancel,
   onResend,
+  onDelete,
   uploadActions,
   ownsUpload = false,
 }: {
@@ -275,6 +296,8 @@ function StepBody({
   matchId: string;
   onCancel?: () => void;
   onResend?: () => void;
+  /** Set only for the match's creator; drawn under a failed step alone. */
+  onDelete?: () => void;
   uploadActions?: ReactNode;
   /** With `uploadActions`: the viewer's own tab is the one uploading. */
   ownsUpload?: boolean;
@@ -397,6 +420,16 @@ function StepBody({
                 stalled={body.stalled}
               />
             </div>
+          )}
+          {/* A failed match has no report, so no ⋯ menu: this is its one way
+              out. Never under a stalled step, which may still recover. */}
+          {onDelete && !body.stalled && (
+            <QuietAction
+              label={STEPPER_COPY.delete.action}
+              consequence={STEPPER_COPY.delete.consequence}
+              tone="danger"
+              onClick={onDelete}
+            />
           )}
         </div>
       );
