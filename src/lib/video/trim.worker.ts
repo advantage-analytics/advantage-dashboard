@@ -254,6 +254,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       frameRate: sourceVideo?.frameRate ?? null,
       canTranscode: sourceVideo?.canTranscode,
       forceReencode: msg.forceReencode,
+      copyOnly: msg.copyOnly,
     });
     if (decision.kind === "skip" || !root) {
       post({

@@ -128,6 +128,14 @@ export interface TrimInputs {
    * limit: the copy was made and came out over it (`prepareVideoForUpload`).
    */
   forceReencode?: boolean;
+  /**
+   * Never re-encode: cut by copying, or skip. The re-encode was tried and
+   * the browser's decoder or encoder gave up mid-cut (`prepareVideoForUpload`)
+   * — a copy touches neither, and the server's playback copy converts the
+   * cut for the player as it does every upload. A window that still needs
+   * shrinking to fit the limit has no copy that does, so that skips.
+   */
+  copyOnly?: boolean;
 }
 
 export function decideTrim(input: TrimInputs): TrimDecision {
@@ -147,9 +155,9 @@ export function decideTrim(input: TrimInputs): TrimDecision {
   const shrink =
     exceedsUploadLimit(input.fileSizeBytes) &&
     (Boolean(input.forceReencode) || !copyFits);
-  const reencode = Boolean(input.normalise) || shrink;
+  const reencode = !input.copyOnly && (Boolean(input.normalise) || shrink);
 
-  if (shrink && input.canTranscode !== true) {
+  if (shrink && (input.copyOnly || input.canTranscode !== true)) {
     // A copy can't bring it under the limit, so a cut would be refused anyway.
     // Unknown counts as no: a worker that couldn't read the track has nothing
     // to hand an encoder, and would copy the whole file instead.

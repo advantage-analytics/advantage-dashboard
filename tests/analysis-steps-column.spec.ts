@@ -51,6 +51,7 @@ type ColumnProps = {
   match: MatchLineProps;
   snapshotAt?: number;
   canAct?: boolean;
+  canDelete?: boolean;
   showSampleLink?: boolean;
   onCancel?: () => void;
   onResend?: () => void;
@@ -658,4 +659,64 @@ test("the match page offers the line only to a personal player who has never see
   );
   // The tray's own rule (`hasSeenAReport`), not a second copy of it.
   expect(page).toContain("!hasSeenAReport(workspace.viewer)");
+});
+
+// ── Delete under a failed step ──────────────────────────────────────────────
+// A failed match has no report, so no ⋯ menu: the failed step carries the one
+// Delete, for the match's creator alone (`DELETE /api/matches/[id]` takes a
+// match from its creator only). Option A on the 2026-12-03 canvas.
+
+function renderDelete(analysis: MatchAnalysis, canDelete: boolean) {
+  return renderToStaticMarkup(
+    React.createElement(AnalysisSteps, {
+      analysis,
+      matchId: MATCH_ID,
+      match: MATCH,
+      snapshotAt: NOW,
+      canAct: true,
+      canDelete,
+    }),
+  );
+}
+
+const byCase = (id: string) => {
+  const found = CASES.find((c) => c.id === id);
+  if (!found) throw new Error(`no case ${id}`);
+  return found.analysis;
+};
+
+test("failed, for the match's creator: Delete match under the recovery, as a quiet danger action", () => {
+  for (const id of ["failed retry", "failed upload_again"]) {
+    const li =
+      items(renderDelete(byCase(id), true)).find((item) =>
+        item.includes("Delete match"),
+      ) ?? "";
+    const { button, line } = quietAction(li, "Delete match");
+    expect(button, id).toContain("hover:text-[var(--danger)]");
+    expect(line, id).toBe("Removes the match and its details for good.");
+    // After RecoveryAction, never in place of it.
+    expect(li.indexOf("Delete match"), id).toBeGreaterThan(
+      li.indexOf("</a>") > -1 ? li.indexOf("</a>") : li.indexOf("</button>"),
+    );
+  }
+});
+
+test("Delete is never offered to another viewer, under a stalled step, or before a failure", () => {
+  expect(renderDelete(byCase("failed upload_again"), false)).not.toContain(
+    "Delete match",
+  );
+  for (const id of ["stalled retry", "uploading", "processing"]) {
+    expect(renderDelete(byCase(id), true), id).not.toContain("Delete match");
+  }
+});
+
+test("the match page offers Delete to the match's creator, and the dialog mounts only once asked", () => {
+  const page = readFileSync(
+    "src/app/dashboard/matches/(detail)/[matchId]/page.tsx",
+    "utf8",
+  );
+  expect(page).toContain("canDelete={isCreator}");
+  expect(renderDelete(byCase("failed upload_again"), true)).not.toContain(
+    "Delete this match?",
+  );
 });

@@ -320,3 +320,43 @@ test("a copy that came out over the limit is re-encoded on the retry", () => {
       .kind,
   ).toBe("remux");
 });
+
+// ── Copy-only, after the re-encode failed ──────────────────────────────────
+// 2026-12-03: Safari's converter gave up (`codec-error`) on a 2048×1536 HEVC
+// camera file four times and the whole recording went up untrimmed. The
+// retry copies the window instead; the server's playback copy converts it.
+
+test("copyOnly cuts a file that needs converting by copying the window", () => {
+  const camera = {
+    ...base,
+    fileSizeBytes: 800_000_000,
+    normalise: "codec-and-resolution" as const,
+    canTranscode: true,
+    frameRate: 30,
+  };
+  expect(decideTrim(camera).kind).toBe("transcode");
+  expect(decideTrim({ ...camera, copyOnly: true })).toEqual({
+    kind: "remux",
+    startSeconds: 600,
+    endSeconds: 3600,
+  });
+});
+
+test("copyOnly still skips the whole clip: there is nothing to cut", () => {
+  const whole = {
+    ...base,
+    startSeconds: 0,
+    endSeconds: 5400,
+    normalise: "codec" as const,
+    canTranscode: true,
+    copyOnly: true,
+  };
+  expect(decideTrim(whole)).toEqual({ kind: "skip", reason: "whole-clip" });
+});
+
+test("copyOnly never shrinks: a window whose copy is over the limit skips", () => {
+  expect(decideTrim({ ...oversize, copyOnly: true })).toEqual({
+    kind: "skip",
+    reason: "no-encoder",
+  });
+});

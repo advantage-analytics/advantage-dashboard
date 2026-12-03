@@ -377,6 +377,7 @@ export default async function MatchDetailPage({
       <AnalysisSteps
         analysis={analysis}
         canAct={canAct}
+        canDelete={isCreator}
         showSampleLink={workspaceKind === "personal" && neverSeenAReport}
         matchId={matchId}
         match={{
