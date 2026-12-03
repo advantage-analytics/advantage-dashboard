@@ -67,7 +67,7 @@ export function firstMonthOffer(): string {
 const BETA_ACCOUNTS_BEFORE = Date.parse("2027-01-01T12:00:00Z");
 
 /** The last day a beta account can take the offer, as copy names it. */
-export const BETA_OFFER_LAST_DAY = "2027-03-31";
+const BETA_OFFER_LAST_DAY = "2027-03-31";
 
 /** Noon UTC the day after: the end of March 31 anywhere in the US. */
 const BETA_OFFER_ENDS = Date.parse("2027-04-01T12:00:00Z");
