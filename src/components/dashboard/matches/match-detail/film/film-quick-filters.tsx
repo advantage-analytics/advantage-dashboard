@@ -31,9 +31,11 @@ import {
   filmListActive,
   filmListName,
   lastNameOf,
+  QUICK_SHOW_LABEL,
   quickShow,
   withQuickShow,
   type FilmListFilters,
+  type QuickShow,
 } from "./film-list-filters";
 
 /**
@@ -76,7 +78,7 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
   const youName = lastNameOf(sides.you.name);
   const oppName = lastNameOf(sides.opp.name);
 
-  const pickShow = (next: "all" | "break" | "saved") => {
+  const pickShow = (next: QuickShow) => {
     setShared(withQuickShow(shared, next));
     setSavedOnly(next === "saved");
     setOpen(false);
@@ -95,29 +97,21 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
   // Row content shared between the light (FloatMenuItem) and dark
   // (FilmDarkMenuItem) renderings below — same label/chosen/onSelect, a
   // different item component per tone.
-  const showPointsRows = [
-    {
-      label: "All points",
-      chosen: show === "all",
-      onSelect: () => pickShow("all"),
-    },
-    {
-      label: "Break points",
-      description: "Points that could break serve",
-      chosen: show === "break",
-      onSelect: () => pickShow("break"),
-    },
-    // A shared link's reader has no bookmarks (`film-read-only.ts`).
-    ...(readOnly
-      ? []
-      : [
-          {
-            label: "Saved only",
-            chosen: show === "saved",
-            onSelect: () => pickShow("saved"),
-          },
-        ]),
+  // Score moments run common to rare. Each says which points it counts,
+  // since "pressure" and "set & match" are this app's words, not the scorer's.
+  const showChoices: { show: QuickShow; description?: string }[] = [
+    { show: "all" },
+    { show: "pressure", description: "At 30–30, 30–40, 40–30, deuce or ad" },
+    { show: "break", description: "Could break serve" },
+    { show: "setMatch", description: "Could decide a set or the match" },
+    ...(readOnly ? [] : [{ show: "saved" as const }]),
   ];
+  const showPointsRows = showChoices.map(({ show: choice, description }) => ({
+    label: QUICK_SHOW_LABEL[choice],
+    description,
+    chosen: show === choice,
+    onSelect: () => pickShow(choice),
+  }));
   const serveRows = [
     {
       label: "Either",
@@ -214,7 +208,7 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
             />
           </>
         ) : null}
-        <FloatMenuNote>Filters apply to ← → as well as the list.</FloatMenuNote>
+        <FloatMenuNote>← → step through these points only.</FloatMenuNote>
       </FloatMenu>
     );
   }
@@ -276,9 +270,7 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           />
         </>
       ) : null}
-      <FilmDarkMenuNote>
-        Filters apply to ← → as well as the list.
-      </FilmDarkMenuNote>
+      <FilmDarkMenuNote>← → step through these points only.</FilmDarkMenuNote>
     </FilmDarkMenu>
   );
 });

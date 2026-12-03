@@ -621,11 +621,32 @@ test("the quick menu writes the shared filters; Saved only stays Film-only", () 
   const broken = withQuickShow(shared, "break");
   expect(withQuickShow(broken, "all").scoreType).toEqual([]);
   expect(withQuickShow(broken, "saved").scoreType).toEqual([]);
-  // "All points" with no Breakpoint applied leaves the filters as they are.
-  expect(withQuickShow(shared, "all")).toBe(shared);
+  // Pressure is a quick choice too, so "All points" takes it out…
+  expect(withQuickShow(shared, "all").scoreType).toEqual([]);
+  // …while a Score type the menu does not own (Tiebreak) stays.
+  const tiebreak: MatchFilters = { ...shared, scoreType: ["tiebreak"] };
+  expect(withQuickShow(tiebreak, "all")).toBe(tiebreak);
+  expect(withQuickShow(shared, "setMatch").scoreType).toEqual([
+    "setPoint",
+    "matchPoint",
+  ]);
 
   expect(quickShow({ shared: broken, savedOnly: false })).toBe("break");
   expect(quickShow({ shared: broken, savedOnly: true })).toBe("saved");
+  expect(quickShow({ shared, savedOnly: false })).toBe("pressure");
+  expect(
+    quickShow({
+      shared: { ...shared, scoreType: ["matchPoint", "setPoint"] },
+      savedOnly: false,
+    }),
+  ).toBe("setMatch");
+  // Advanced picks no row makes are "custom": no row is checked.
+  expect(
+    quickShow({
+      shared: { ...shared, scoreType: ["pressure", "tiebreak"] },
+      savedOnly: false,
+    }),
+  ).toBe("custom");
 
   const names = { you: "Reid", opponent: "Alvarez" };
   const none = { remainder: null, savedOnly: false };
@@ -651,6 +672,18 @@ test("the quick menu writes the shared filters; Saved only stays Film-only", () 
       names,
     ),
   ).toBe("Saved only");
+  expect(
+    filmListName(
+      {
+        shared: {
+          ...EMPTY_MATCH_FILTERS,
+          scoreType: ["setPoint", "matchPoint"],
+        },
+        ...none,
+      },
+      names,
+    ),
+  ).toBe("Set & match points");
   // A landed cut's remainder, or any group the menu cannot make, is
   // "Filtered".
   expect(

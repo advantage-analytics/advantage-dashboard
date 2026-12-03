@@ -856,7 +856,7 @@ test.describe("collapsing the rail", () => {
 
     await newQuestion(page).hover();
     await expect(page.getByRole("tooltip")).toHaveText(
-      /^New question(⇧⌘O|Ctrl ⇧ O)$/,
+      /^New question(ShiftCommandO|CtrlShiftO)$/,
     );
   });
 

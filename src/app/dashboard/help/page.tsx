@@ -164,8 +164,28 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
         note: "On the Film tab.",
       },
       {
-        keys: ["J", "L"],
+        keys: ["⇧", "←", "→"],
         action: "Back or forward 5 seconds",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["D"],
+        action: "Skip dead time on or off",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["L"],
+        action: "Loop this point",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["M"],
+        action: "Sound on or off",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["<", ">"],
+        action: "Slower or faster",
         note: "On the Film tab.",
       },
       {
