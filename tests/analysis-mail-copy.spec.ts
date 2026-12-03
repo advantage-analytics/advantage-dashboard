@@ -414,7 +414,7 @@ test.describe("analysisReadyEmail copy", () => {
     );
     expect(msg.text).toContain("Verification pending");
     expect(msg.text).toContain(
-      'You\'re getting this because "Email me when analysis is ready" is on',
+      'You\'re getting this because "Email me when analysis is ready or verified" is on',
     );
     expect(msg.tags).toMatchObject({
       type: "analysis_ready",
@@ -472,7 +472,7 @@ test.describe("analysisVerifiedEmail copy", () => {
       `<a href="${emailOrigin()}/dashboard/matches/${MATCH_ID}"`,
     );
     expect(msg.text).toContain(
-      'You\'re getting this because "Email me when analysis is ready" is on',
+      'You\'re getting this because "Email me when analysis is ready or verified" is on',
     );
     // One paragraph and a button: no facts panel.
     expect(msg.text).not.toContain("Where");
@@ -705,7 +705,7 @@ test.describe("notifyAnalysisVerified", () => {
     expect(run.sentTags).toHaveLength(0);
   });
 
-  test("'Email me when analysis is ready' turned off since: nothing", async () => {
+  test("'Email me when analysis is ready or verified' turned off since: nothing", async () => {
     const run = loadNotifyAnalysisVerified({
       sent: ["analysis_ready:job-1"],
       readyPref: false,
