@@ -324,7 +324,7 @@ export async function deriveAndPublish(params: {
       .update({ status: "completed", error_message: null, error_code: null })
       .eq("id", jobId);
 
-    // The uploader's "Email me when analysis is ready". Here and not in the
+    // The uploader's "Email me when analysis is ready or verified". Here and not in the
     // webhook's completed branch, because this write is what makes the report
     // page readable — and here rather than in each caller so a re-run from the
     // CLI announces itself the same way. Deduped per job; never throws.

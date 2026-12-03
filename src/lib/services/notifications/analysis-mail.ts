@@ -308,7 +308,7 @@ async function inLabelTodo(
  *    the player was never told about the automatic numbers, so there is
  *    nothing to correct. Read with `alreadySent`, never claimed: that key is
  *    the ready mail's;
- *  - the same switch as the ready mail, "Email me when analysis is ready",
+ *  - the same switch as the ready mail, "Email me when analysis is ready or verified",
  *    read now: someone who turned it off since gets nothing;
  *  - to that job's uploader, once per job, `analysis_verified:<job_id>`,
  *    claimed after the cheap reads for the same reason `notifyAnalysisOutcome`
