@@ -91,6 +91,11 @@ export default async function NewMatchPage({
       context.active.kind,
     );
     if (target.kind === "redirect") redirect(target.href);
+    // Same element either way, so the refresh after a save keeps the flow
+    // (and its upload screen) mounted rather than swapping it out.
+    if (target.kind === "closed") {
+      return <UploadMatchFlow closedHref={target.href} />;
+    }
     return <UploadMatchFlow preset={target.preset} />;
   }
 

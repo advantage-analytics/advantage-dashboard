@@ -38,6 +38,7 @@ import type { Workspace } from "@/lib/workspace/types";
 import { PAST_DUE_SENTENCE, hoursLeftLabel } from "./checkout-view";
 import {
   ASK_QUESTIONS_PER_MONTH,
+  betaOfferLastDay,
   COLLEGE_PLANS,
   FIRST_MONTH_DISCOUNT_PERCENT,
   HOURS_PER_MATCH,
@@ -446,9 +447,9 @@ function analyzedFact(analyzed: number): HomeCardFact {
   };
 }
 
-/** "Your first month of a plan is 30% off." */
+/** "Beta thank-you: 30% off your first month if you choose a plan by March 31." */
 function firstMonthSentence(): string {
-  return `Your first month of a plan is ${FIRST_MONTH_DISCOUNT_PERCENT}% off.`;
+  return `Beta thank-you: ${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month if you choose a plan by ${betaOfferLastDay()}.`;
 }
 
 export function homeCardView(input: {

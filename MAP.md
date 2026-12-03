@@ -108,6 +108,7 @@ markers is hand-written — edit it as things move.
 | `/design/feedback` | [`src/app/design/feedback/page.tsx`](src/app/design/feedback/page.tsx) |
 | `/design/file-step` | [`src/app/design/file-step/page.tsx`](src/app/design/file-step/page.tsx) |
 | `/design/ipad` | [`src/app/design/ipad/page.tsx`](src/app/design/ipad/page.tsx) |
+| `/design/labels-auto` | [`src/app/design/labels-auto/page.tsx`](src/app/design/labels-auto/page.tsx) |
 | `/design/labels` | [`src/app/design/labels/page.tsx`](src/app/design/labels/page.tsx) |
 | `/design` | [`src/app/design/page.tsx`](src/app/design/page.tsx) |
 | `/design/plans-2027` | [`src/app/design/plans-2027/page.tsx`](src/app/design/plans-2027/page.tsx) |

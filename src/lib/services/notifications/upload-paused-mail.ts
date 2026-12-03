@@ -6,7 +6,7 @@ import {
 } from "@/lib/services/email";
 import {
   UPLOAD_ABANDONED_AFTER,
-  UPLOAD_PAUSED_AFTER_MS,
+  UPLOAD_PAUSED_MAIL_AFTER_MS,
 } from "@/lib/data/match-analysis";
 import { describeContext } from "./analysis-mail";
 import {
@@ -111,7 +111,7 @@ export async function sweepStalledUploads(
     }
 
     const quietSince = new Date(
-      deps.now() - UPLOAD_PAUSED_AFTER_MS,
+      deps.now() - UPLOAD_PAUSED_MAIL_AFTER_MS,
     ).toISOString();
     const { data, error } = await db
       .from("processing_jobs")

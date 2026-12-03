@@ -80,15 +80,19 @@ export function LegendKey({
         dimmed && "opacity-35",
       )}
     >
-      <LegendMark item={item} glyphOnly />
-      <span
-        key={item.label}
-        data-legend-swap={renamed ? "" : undefined}
-        className="inline-flex items-center gap-1.5"
-      >
-        {item.label}
-        <span className="font-normal text-[var(--ink-600)] tabular-nums">
-          {count}
+      {/* One baseline for glyph and word: `LegendMark` sets its glyph on the
+          cap height's middle from the baseline it shares with the label. */}
+      <span className="inline-flex items-baseline gap-1.5">
+        <LegendMark item={item} glyphOnly />
+        <span
+          key={item.label}
+          data-legend-swap={renamed ? "" : undefined}
+          className="inline-flex items-baseline gap-1.5"
+        >
+          {item.label}
+          <span className="font-normal text-[var(--ink-600)] tabular-nums">
+            {count}
+          </span>
         </span>
       </span>
     </button>

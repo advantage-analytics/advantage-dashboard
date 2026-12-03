@@ -322,7 +322,7 @@ test.describe("Home's plan card", () => {
       }),
     );
     expect(text(html)).toBe(
-      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan Choose a plan or buy extra hours to analyze your next match. Your first month of a plan is 30% off. 20 Ask questions a month 4 matches analyzed",
+      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan Choose a plan or buy extra hours to analyze your next match. Beta thank-you: 30% off your first month if you choose a plan by March 31. 20 Ask questions a month 4 matches analyzed",
     );
   });
 });

@@ -1115,11 +1115,35 @@ export function isSubmitStalled(
 
 /**
  * How long an upload may go without a progress write before it reads as
- * paused. The transfer writes at least once a minute, the cut before it too,
- * so twenty minutes of silence is a tab that is closed, a computer that is
- * asleep or a connection that is gone — never a slow upload.
+ * paused on screen. The transfer writes at least once a minute, the cut before
+ * it too (its heartbeat), so five minutes of silence is a tab that is closed,
+ * a computer that is asleep or a connection that is gone — never a slow
+ * upload. It was twenty, which left "Uploading 18%" on a dead upload for that
+ * long; a tab that closes now says so at once (`abandon-upload.ts`), and this
+ * catches what that misses. The email waits longer:
+ * `UPLOAD_PAUSED_MAIL_AFTER_MS`.
  */
-export const UPLOAD_PAUSED_AFTER_MS = 20 * 60 * 1000;
+export const UPLOAD_PAUSED_AFTER_MS = 5 * 60 * 1000;
+
+/**
+ * How long an upload is quiet before its uploader is emailed about it — the
+ * scheduled sweep (`upload-paused-mail.ts`) and the `pg_cron` gate in front of
+ * it, which writes the same twenty minutes in SQL. Longer than the screen's
+ * threshold on purpose: a laptop lid closed for ten minutes deserves the word
+ * "paused" on the page it comes back to, not a message in the inbox.
+ */
+export const UPLOAD_PAUSED_MAIL_AFTER_MS = 20 * 60 * 1000;
+
+/**
+ * How long an upload is quiet before the match page offers "Upload the video
+ * again" — which FAILS the job, and so stops its tab at its next liveness
+ * check. Paused shows at five minutes, but a hidden tab's timers can be
+ * throttled (Safari is the strict one), so a heartbeat may land late on an
+ * upload that is still cutting; offering an action that ends it that early
+ * would let one tap from another device kill a working upload. Twenty, the
+ * email's threshold, because the email is what sends people to that button.
+ */
+export const UPLOAD_RESTART_AFTER_MS = UPLOAD_PAUSED_MAIL_AFTER_MS;
 
 /**
  * How long a quiet upload is left before `reap_stalled_uploads()` fails it —

@@ -832,8 +832,9 @@ function FilmRoom({
   /**
    * The room's keys, on the page while this view is open: ← → step to the
    * previous / next point, ↑ ↓ to the previous / next shot (across points,
-   * over the same cut), J / L move 5 seconds back / forward,
-   * space plays and pauses, S saves the point on screen.
+   * over the same cut), Shift+← / Shift+→ move 5 seconds back / forward,
+   * space plays and pauses, S saves the point on screen, D skip dead time,
+   * L loop, M sound, < / > speed — the same set as the room.
    * Off while the room is open (it has its own), while something is typing
    * (an input, a textarea, anything editable), while a dialog or popover is
    * open (the filters panel wants its own arrows), whenever focus is on a
@@ -897,13 +898,17 @@ function FilmRoom({
           e.preventDefault();
           playerRef.current?.togglePlay();
           break;
+        // The same keys as the fullscreen room (`film-fullscreen.tsx`), so a
+        // viewer learns one set: Shift+arrows seek, L loops.
         case "ArrowRight":
           e.preventDefault();
-          playerRef.current?.step(1);
+          if (e.shiftKey) playerRef.current?.seekBy(5);
+          else playerRef.current?.step(1);
           break;
         case "ArrowLeft":
           e.preventDefault();
-          playerRef.current?.step(-1);
+          if (e.shiftKey) playerRef.current?.seekBy(-5);
+          else playerRef.current?.step(-1);
           break;
         case "ArrowDown":
           e.preventDefault();
@@ -916,12 +921,25 @@ function FilmRoom({
         case "l":
         case "L":
           e.preventDefault();
-          playerRef.current?.seekBy(5);
+          playerRef.current?.toggleLoop();
           break;
-        case "j":
-        case "J":
+        case "d":
+        case "D":
           e.preventDefault();
-          playerRef.current?.seekBy(-5);
+          playerRef.current?.toggleSkipDead();
+          break;
+        case "m":
+        case "M":
+          e.preventDefault();
+          playerRef.current?.toggleMute();
+          break;
+        case ">":
+          e.preventDefault();
+          playerRef.current?.cycleRate(1);
+          break;
+        case "<":
+          e.preventDefault();
+          playerRef.current?.cycleRate(-1);
           break;
         case "s":
         case "S":

@@ -64,6 +64,7 @@ const NEVER: PlanBilling = {
   status: null,
   periodEnd: null,
   everSubscribed: false,
+  accountCreatedAt: "2026-06-01T12:00:00Z",
 };
 
 function subscribed(plan: "player" | "player-pro"): PlanBilling {
@@ -74,6 +75,7 @@ function subscribed(plan: "player" | "player-pro"): PlanBilling {
     status: "active",
     periodEnd: PERIOD_END.toISOString(),
     everSubscribed: true,
+    accountCreatedAt: "2026-06-01T12:00:00Z",
   };
 }
 

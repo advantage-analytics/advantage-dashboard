@@ -51,6 +51,12 @@ import {
   type LabelDismissSuggestionResult,
 } from "@/lib/services/labels/suggestions-session";
 import type { InsertPosition } from "@/lib/services/labels/point-insert";
+import {
+  excludeAutoTodoWorkspace,
+  includeAutoTodoWorkspace,
+  setAutoTodoEnabled,
+  type AutoTodoWriteResult,
+} from "@/lib/services/labels/auto-todo-session";
 import type { GameBoundaryLock } from "@/lib/services/labels/game-boundary";
 import {
   insertLabelPoint,
@@ -749,6 +755,33 @@ export async function addToLabelTodoAction(
     revalidatePath("/admin/labels");
     revalidatePath("/label");
   }
+  return result;
+}
+
+/** Admin › Labels › Automatic To do: the switch. */
+export async function setAutoTodoEnabledAction(
+  enabled: boolean,
+): Promise<AutoTodoWriteResult> {
+  const result = await setAutoTodoEnabled(enabled);
+  if ("ok" in result) revalidatePath("/admin/labels");
+  return result;
+}
+
+/** Automatic To do: never add this team's or player's matches by itself. */
+export async function excludeAutoTodoWorkspaceAction(
+  key: string,
+): Promise<AutoTodoWriteResult> {
+  const result = await excludeAutoTodoWorkspace(key);
+  if ("ok" in result) revalidatePath("/admin/labels");
+  return result;
+}
+
+/** Automatic To do: include a left-out workspace again. */
+export async function includeAutoTodoWorkspaceAction(
+  key: string,
+): Promise<AutoTodoWriteResult> {
+  const result = await includeAutoTodoWorkspace(key);
+  if ("ok" in result) revalidatePath("/admin/labels");
   return result;
 }
 

@@ -148,7 +148,7 @@ export function analysisReadyEmail(input: AnalysisReadyInput): EmailMessage {
           },
         }
       : {}),
-    note: preferenceNote("Email me when analysis is ready"),
+    note: preferenceNote("Email me when analysis is ready or verified"),
   };
 
   return {
@@ -198,7 +198,7 @@ export function analysisVerifiedEmail(
       "We've checked every point of this match against the video: who won and how it ended. Your report has been updated to match, so some statistics may differ from what you saw before.",
     ],
     cta: { label: "Open the report", url: matchUrl(matchId) },
-    note: preferenceNote("Email me when analysis is ready"),
+    note: preferenceNote("Email me when analysis is ready or verified"),
   };
 
   return {

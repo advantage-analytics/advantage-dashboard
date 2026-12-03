@@ -33,6 +33,7 @@ import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  betaFirstMonthOpen,
   EXTRA_HOUR_VALIDITY_MONTHS,
   personalPlan,
   plansOnSale,
@@ -118,7 +119,15 @@ function createSession(
   );
 }
 
-export type CheckoutUser = { id: string; email: string | null };
+export type CheckoutUser = {
+  id: string;
+  email: string | null;
+  /**
+   * `auth.users.created_at`, which the user cannot write. Decides the beta
+   * first-month offer (`betaFirstMonthOpen`); absent reads as not beta.
+   */
+  createdAt?: string | null;
+};
 
 export type CheckoutRequest =
   | { kind: "plan"; plan: PaidPlanId; period: PlanPeriod }
@@ -529,10 +538,14 @@ export async function startCheckout(params: {
     }
 
     // `FIRST_MONTH_DISCOUNT_PERCENT` off the first month, monthly only, first-time
-    // customers only. Yearly already has a month free.
+    // customers only, and only for a beta account until the offer ends.
+    // Yearly already has a month free.
     // The coupon's id is fixed, so it is not looked up: a Stripe account
     // without it answers the session below with "no such coupon".
-    const firstMonth = request.period === "monthly" && history.firstTime;
+    const firstMonth =
+      request.period === "monthly" &&
+      history.firstTime &&
+      betaFirstMonthOpen(user.createdAt, now);
     const coupon = firstMonth ? firstMonthCouponId() : null;
 
     const metadata = {

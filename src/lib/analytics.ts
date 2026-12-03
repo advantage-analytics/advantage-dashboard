@@ -166,6 +166,20 @@ export interface AnalyticsEvents {
     /** `type:codec:reason` (the codec, else the container's id for it) per discarded track, for a flat breakdown. */
     discarded_summary: string | null;
   };
+  /**
+   * The re-encode failed part-way and the trimmed window was cut by copying
+   * instead (`prepareVideoForUpload`): the trim was kept, but the browser's
+   * converter gave up. Separate from `video_cut_skipped`, which is a whole
+   * file going up uncut.
+   */
+  video_cut_fell_back: {
+    surface: "wizard" | "attachment";
+    /** Why the re-encode failed, as a slug. */
+    failure_cause: TrimFailureCause;
+    match_id: string | null;
+    job_id: string | null;
+    file_size_mb: number;
+  };
   match_created: {
     match_id: string | null;
     time_since_upload_started_sec: number | null;

@@ -827,7 +827,7 @@ export function buildCheckoutView(input: {
         body: `${PERSONAL_PLAN_AUDIENCE} ${planHeadline(chosen)}, from ${plan.hours ?? 0} hours of match video.`,
         offer:
           selection.period === "yearly"
-            ? "One month free"
+            ? "1 month free"
             : pricing.wasCents !== null
               ? firstMonthOffer()
               : "Billed monthly",

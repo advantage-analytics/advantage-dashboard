@@ -120,11 +120,11 @@ export function PreferencesForm({
 
         <NotificationGroup label="Your matches" />
         <SettingsCardRow
-          label="Email me when analysis is ready"
-          description="Processing has no fixed turnaround — this is how you'll know."
+          label="Email me when analysis is ready or verified"
+          description="Processing has no fixed turnaround — this is how you'll know. We also email when a match is Verified by Advantage."
           control={
             <SettingsToggle
-              label="Email me when analysis is ready"
+              label="Email me when analysis is ready or verified"
               checked={preferences.notifyAnalysisReady}
               onChange={(value) => update({ notifyAnalysisReady: value })}
             />

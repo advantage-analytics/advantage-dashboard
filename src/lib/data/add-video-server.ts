@@ -37,7 +37,18 @@ import { singleMatchPreset } from "@/lib/schedule/line-choices";
  * resolves to "Myself", which is who a personal match belongs to.
  */
 export type AddVideoTarget =
-  { kind: "wizard"; preset: EventPreset } | { kind: "redirect"; href: string };
+  | { kind: "wizard"; preset: EventPreset }
+  | { kind: "redirect"; href: string }
+  /**
+   * A live job: the match page, but NOT as a server redirect. The wizard
+   * refreshes this page right after it saves, by when the match carries the
+   * job it has just created, and a redirect then moved the tab doing the
+   * upload onto the match page, which cannot show the cut's progress (the
+   * 2026-12-03 Cj v Caleb stalls). Passed to `UploadMatchFlow` as
+   * `closedHref`, which reads it only when the flow first opens — the same
+   * rule as a closed scouting refill (`scoutingRefillProps()`).
+   */
+  | { kind: "closed"; href: string };
 
 export async function getAddVideoTarget(
   matchId: string,
@@ -91,7 +102,7 @@ export async function getAddVideoTarget(
     await loadMatchAnalysis(supabase, [data.id], { reap: true })
   ).get(data.id);
   if (analysis && analysis.status !== "failed") {
-    return backToMatch;
+    return { kind: "closed", href: matchHref };
   }
 
   return {

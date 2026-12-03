@@ -200,6 +200,7 @@ function deps(
   return {
     requireLabelActor: async () => actor,
     createAdminClient: () => db,
+    notify: async () => {},
     ...over,
   };
 }

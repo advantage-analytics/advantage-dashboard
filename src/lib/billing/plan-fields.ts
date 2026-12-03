@@ -26,6 +26,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingTable } from "@/lib/data/season-points-cache";
 import { isMissingColumn } from "@/lib/supabase/missing-function";
 import {
+  betaFirstMonthOpen,
   isCollegePlanId,
   isPlanTerm,
   type PlanPeriod,
@@ -173,6 +174,12 @@ export interface PlanBilling {
    * also asks Stripe, has the last word (`customerHistory()`).
    */
   everSubscribed: boolean;
+  /**
+   * `public.users.created_at`. The row's own user can write it, so it only
+   * decides what a page says about the beta offer; checkout reads
+   * `auth.users.created_at` instead and has the last word.
+   */
+  accountCreatedAt: string | null;
 }
 
 export const NO_PLAN_BILLING: PlanBilling = {
@@ -182,7 +189,22 @@ export const NO_PLAN_BILLING: PlanBilling = {
   status: null,
   periodEnd: null,
   everSubscribed: false,
+  accountCreatedAt: null,
 };
+
+/**
+ * Whether a page should offer this account the first-month discount: it has
+ * never subscribed, and the beta offer is open to it. Checkout decides again
+ * from Stripe and `auth.users`, and the dialog shows checkout's answer.
+ */
+export function firstMonthEligible(
+  billing: PlanBilling,
+  now: Date = new Date(),
+): boolean {
+  return (
+    !billing.everSubscribed && betaFirstMonthOpen(billing.accountCreatedAt, now)
+  );
+}
 
 /**
  * One user's own subscription facts, read under RLS. Never throws, and a
@@ -198,7 +220,7 @@ export async function readPlanBilling(
     const { data, error } = await supabase
       .from("users")
       .select(
-        "plan, plan_period, plan_status, plan_period_start, plan_period_end",
+        "plan, plan_period, plan_status, plan_period_start, plan_period_end, created_at",
       )
       .eq("id", userId)
       .maybeSingle();
@@ -216,6 +238,7 @@ export async function readPlanBilling(
       plan_period?: string | null;
       plan_status?: string | null;
       plan_period_end?: string | null;
+      created_at?: string | null;
     } | null;
     return {
       plan: row?.plan ?? null,
@@ -224,6 +247,7 @@ export async function readPlanBilling(
       status: row?.plan_status ?? null,
       periodEnd: row?.plan_period_end ?? null,
       everSubscribed: (row?.plan_status ?? null) !== null,
+      accountCreatedAt: row?.created_at ?? null,
     };
   } catch (error) {
     console.error("[plans] could not read the plan billing", {

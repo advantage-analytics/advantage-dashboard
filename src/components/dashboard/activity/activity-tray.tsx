@@ -142,7 +142,7 @@ const RING = (
 function InFlightRow({ item }: { item: ActivityItem }) {
   const { analysis, title } = item;
   const now = new Date();
-  // Quiet for twenty minutes. The job is still `uploading`, so the row stays
+  // Quiet for five minutes. The job is still `uploading`, so the row stays
   // here rather than under the failures — but it must not look like progress:
   // the still ring, the words, and a grey bar with no sheen. The match page
   // it opens is where the upload can be started again.

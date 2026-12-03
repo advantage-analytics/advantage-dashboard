@@ -1,4 +1,5 @@
 import {
+  betaOfferLastDay,
   EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
   FIRST_MONTH_DISCOUNT_PERCENT,
@@ -34,7 +35,10 @@ import type { EmailMessage } from "../send";
  * Every plan name, price, hour count and the first-month discount come from
  * `src/lib/billing/plans.ts`; nothing here is typed. (Approved as "Coach /
  * Coach Pro, half off"; the plans were renamed Player / Player Pro and the
- * offer set to 30% before the send, which only swaps those words.)
+ * offer set to 30% before the send, which only swaps those words. On
+ * 2026-12-02 Cj made the 30% a beta thank-you, open to accounts made before
+ * January 1 until March 31, and the sentence says so; every recipient here
+ * already has an account, so every one of them qualifies.)
  */
 
 /** Flip to true only once Cj has approved the pilot wording below. */
@@ -62,10 +66,10 @@ export function plans2027NoticeEmail(
         },
         { text: "Everything you've already uploaded stays", strong: true },
         {
-          text: ": your matches, reports and film. SwingVision imports stay free. Your first month of a monthly plan is ",
+          text: ": your matches, reports and film. SwingVision imports stay free. As a thank-you for trying the beta, your first month of a monthly plan is ",
         },
         { text: `${FIRST_MONTH_DISCOUNT_PERCENT}% off`, strong: true },
-        { text: "." },
+        { text: ` if you choose one by ${betaOfferLastDay()}.` },
       ],
     ],
     facts: planFacts(),

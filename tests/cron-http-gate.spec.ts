@@ -32,7 +32,7 @@ test("both HTTP crons are gated on pending work", () => {
   );
   expect(reap).toContain("and exists (");
   expect(reap).toContain("job.status = 'uploading'");
-  // Same 20 minutes as UPLOAD_PAUSED_AFTER_MS, same key as claimKey().
+  // Same 20 minutes as UPLOAD_PAUSED_MAIL_AFTER_MS, same key as claimKey().
   expect(reap).toContain("interval '20 minutes'");
   expect(reap).toContain("'upload_paused:' || job.id::text");
 
@@ -61,7 +61,7 @@ test("the gate's thresholds still match the sweeps they guard", () => {
     readFileSync(resolve(process.cwd(), path), "utf8");
 
   expect(read("src/lib/data/match-analysis.ts")).toContain(
-    "UPLOAD_PAUSED_AFTER_MS = 20 * 60 * 1000",
+    "UPLOAD_PAUSED_MAIL_AFTER_MS = 20 * 60 * 1000",
   );
   const reconcile = read("src/lib/services/splitstep/reconcile.ts");
   expect(reconcile).toContain("STALE_AFTER_MS = 30 * 60 * 1000");
