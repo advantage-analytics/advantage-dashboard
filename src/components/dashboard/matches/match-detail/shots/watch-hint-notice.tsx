@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
 
 import { prefersReducedMotion } from "@/components/dashboard/shared/use-reduced-motion";
@@ -43,6 +43,29 @@ const LEAVE_MS = 160;
 
 const HINT_SEEN_KEY = "viz:watch-hint-seen";
 
+/** What a reader can Tab to. */
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The first control after `strip` in reading order, within the dialog it sits
+ * in: where Tab would have gone next. Got it hands focus there, because the
+ * button it was on turns inert and then leaves, and focus left on a removed
+ * node falls to the page (or to the dialog's first control) and the reader
+ * loses their place.
+ */
+function nextTabbableAfter(strip: HTMLElement): HTMLElement | null {
+  const scope = strip.closest<HTMLElement>('[role="dialog"]') ?? document.body;
+  for (const el of scope.querySelectorAll<HTMLElement>(TABBABLE)) {
+    if (strip.contains(el)) continue;
+    if (!(strip.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))
+      continue;
+    if (el.closest("[inert]") || el.getClientRects().length === 0) continue;
+    return el;
+  }
+  return null;
+}
+
 function readHintSeen(): boolean {
   try {
     return localStorage.getItem(HINT_SEEN_KEY) === "1";
@@ -65,6 +88,7 @@ export function WatchHintNotice() {
   // first render and there is no server markup to disagree with.
   const [seen, setSeen] = useState(readHintSeen);
   const [leaving, setLeaving] = useState(false);
+  const stripRef = useRef<HTMLDivElement>(null);
   // Unmounted once the fold has run. A timer rather than `transitionend`
   // alone: a hidden tab never runs the transition, and the strip must still
   // go.
@@ -77,6 +101,7 @@ export function WatchHintNotice() {
   if (seen) return null;
   return (
     <div
+      ref={stripRef}
       className="grid transition-[grid-template-rows,opacity] duration-[160ms] ease-[var(--ease-out-expo)]"
       style={{
         gridTemplateRows: leaving ? "0fr" : "1fr",
@@ -111,8 +136,16 @@ export function WatchHintNotice() {
             </p>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
                 writeHintSeen();
+                // Only when Got it held focus (a key press, or a click that
+                // focused it): a pointer that never focused it leaves focus
+                // where it was.
+                if (
+                  document.activeElement === e.currentTarget &&
+                  stripRef.current
+                )
+                  nextTabbableAfter(stripRef.current)?.focus();
                 if (prefersReducedMotion()) setSeen(true);
                 else setLeaving(true);
               }}
