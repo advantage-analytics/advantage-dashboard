@@ -18,7 +18,7 @@ import {
   discardPreparedVideo,
   prepareVideoForUpload,
 } from "@/lib/video/trim";
-import { reportTrimSkip } from "@/lib/video/trim-telemetry";
+import { reportTrimFallback, reportTrimSkip } from "@/lib/video/trim-telemetry";
 import { pageIsClosing, reportUploadAbandoned } from "./abandon-upload";
 
 // Re-exported so callers (and the spec covering it) can import the
@@ -387,6 +387,14 @@ export async function uploadAndSubmitVideo({
 
         if (prepared.trimmed) {
           preparedStorageName = prepared.storageName;
+          if (prepared.fellBackFrom) {
+            reportTrimFallback(prepared.fellBackFrom, {
+              surface: "wizard",
+              matchId,
+              jobId,
+              fileSizeBytes: prepared.file.size,
+            });
+          }
           // The file now starts at the selected moment. The row must say so
           // before `uploaded` is written, or the vendor is told to seek into a
           // file that no longer has those seconds. Fatal if it doesn't land.

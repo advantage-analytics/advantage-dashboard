@@ -12,6 +12,8 @@ export type TrimWorkerRequest =
       outputName: string;
       /** Re-encode even where a copy was estimated to fit; see `TrimInputs`. */
       forceReencode?: boolean;
+      /** Never re-encode: a copy-only cut or nothing; see `TrimInputs`. */
+      copyOnly?: boolean;
     }
   | { type: "cancel" };
 

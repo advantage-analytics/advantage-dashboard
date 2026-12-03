@@ -46,6 +46,11 @@ export type PreparedVideo =
       mode: PreparedMode;
       /** OPFS name, for `discardPreparedVideo`. */
       storageName: string;
+      /**
+       * Set when this is the copy-only cut made after the re-encode failed:
+       * why the re-encode failed. For `reportTrimFallback`.
+       */
+      fellBackFrom?: TrimFailureCause;
     }
   | {
       trimmed: false;
@@ -79,7 +84,27 @@ export async function prepareVideoForUpload(
   file: File,
   options: Parameters<typeof prepareInBrowser>[1],
 ): Promise<PreparedVideo> {
-  let prepared = await prepareInBrowser(file, options);
+  let transcoding = false;
+  let prepared = await prepareInBrowser(file, {
+    ...options,
+    onMode: (mode) => {
+      transcoding = mode === "transcode";
+      options.onMode?.(mode);
+    },
+  });
+  if (!prepared.trimmed && prepared.reason === "failed" && transcoding) {
+    // The re-encode started and the browser gave up part-way — on
+    // 2026-12-03 Safari failed a 2048×1536 HEVC camera file four times with
+    // `codec-error`, and each time the whole 66-minute recording went up
+    // untrimmed. A copy-only cut touches no decoder or encoder (the same
+    // window copied in 0.2 s where the re-encode ran for minutes), so it keeps
+    // the trim; the server's playback copy converts it for the player, as it
+    // does every upload. Skipped when the window needs shrinking to fit, where
+    // no copy can help.
+    const failure = prepared.cause ?? "other";
+    const copied = await prepareInBrowser(file, { ...options, copyOnly: true });
+    prepared = copied.trimmed ? { ...copied, fellBackFrom: failure } : prepared;
+  }
   if (
     prepared.trimmed &&
     prepared.mode === "remux" &&
@@ -117,6 +142,7 @@ async function prepareInBrowser(
     onMode,
     signal,
     forceReencode,
+    copyOnly,
   }: {
     startSeconds: number;
     endSeconds: number;
@@ -127,6 +153,8 @@ async function prepareInBrowser(
     signal?: AbortSignal;
     /** Re-encode even where a copy was estimated to fit; see `TrimInputs`. */
     forceReencode?: boolean;
+    /** Never re-encode; see `TrimInputs`. */
+    copyOnly?: boolean;
   },
 ): Promise<PreparedVideo> {
   if (signal?.aborted) throw new TrimCancelledError();
@@ -180,6 +208,7 @@ async function prepareInBrowser(
       endSeconds,
       outputName: storageName,
       forceReencode,
+      copyOnly,
     } satisfies TrimWorkerRequest);
   });
   worker.terminate();

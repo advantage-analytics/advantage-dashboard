@@ -92,3 +92,34 @@ export function reportTrimSkip(
     // Telemetry never stands between a player and their upload.
   }
 }
+
+/**
+ * Send `video_cut_fell_back`: the re-encode failed and the window was cut by
+ * copying instead. The upload kept its trim, so this is not a skip, but the
+ * failure is the same one a skip would have hidden. `send` is a seam for the
+ * spec.
+ */
+export function reportTrimFallback(
+  failureCause: TrimFailureCause,
+  context: TrimSkipContext,
+  send: (
+    event: "video_cut_fell_back",
+    properties: AnalyticsEvents["video_cut_fell_back"],
+  ) => void = track,
+): void {
+  console.info(
+    "The re-encode failed; uploading a copy-only cut instead:",
+    failureCause,
+  );
+  try {
+    send("video_cut_fell_back", {
+      surface: context.surface,
+      failure_cause: failureCause,
+      match_id: context.matchId,
+      job_id: context.jobId ?? null,
+      file_size_mb: toMb(context.fileSizeBytes),
+    });
+  } catch {
+    // Telemetry never stands between a player and their upload.
+  }
+}
