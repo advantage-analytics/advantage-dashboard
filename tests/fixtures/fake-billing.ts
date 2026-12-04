@@ -215,6 +215,7 @@ export function fakeUser(over: Partial<FakeUser> & { id: string }): FakeUser {
 }
 
 const UNIQUE: Record<string, string[]> = {
+  affiliate_commissions: ["stripe_invoice_id"],
   video_credits: [
     "stripe_checkout_session",
     "stripe_payment_intent",
@@ -228,10 +229,12 @@ export function fakeAdmin(seed: {
   usage?: Row[];
   /** `affiliates` rows, for a saved or typed referral code. */
   affiliates?: Row[];
+  commissions?: Row[];
 }) {
   const tables: Record<string, Row[]> = {
     users: [...(seed.users ?? [])],
     affiliates: [...(seed.affiliates ?? [])],
+    affiliate_commissions: [...(seed.commissions ?? [])],
     video_credits: [...(seed.credits ?? [])],
     processing_usage: [...(seed.usage ?? [])],
   };
@@ -279,6 +282,10 @@ export function fakeAdmin(seed: {
       },
       is(column: string, value: unknown) {
         filters.push((row) => (row[column] ?? null) === value);
+        return chain;
+      },
+      in(column: string, values: unknown[]) {
+        filters.push((row) => values.includes(row[column]));
         return chain;
       },
       /** Exact match ignoring case, after unescaping `\\_`: what an escaped pattern means. */
@@ -520,10 +527,20 @@ type BalanceTransaction = {
 export function fakeStripe(seed: {
   subscriptions?: Stripe.Subscription[];
   sessions?: Stripe.Checkout.Session[];
-  paidInvoices?: Array<{ customer: string; amount_paid: number }>;
+  paidInvoices?: Array<{
+    customer: string;
+    amount_paid: number;
+    id?: string;
+    created?: number;
+    status_transitions?: { paid_at: number | null };
+  }>;
+  /** More paid invoices than one page holds. */
+  paidInvoicesHasMore?: boolean;
   /** Invoices `invoices.retrieve` answers; each one's charge starts unrefunded. */
   invoices?: FakeInvoice[];
   paymentIntents?: Record<string, Record<string, string>>;
+  /** The invoice each payment intent paid, as the pinned API version names it. */
+  paymentIntentInvoices?: Record<string, string>;
   balance?: BalanceTransaction[];
   /** The account's Prices; `TEST_PRICES` when left out. */
   prices?: readonly FakePrice[];
@@ -820,6 +837,7 @@ export function fakeStripe(seed: {
           data: (seed.paidInvoices ?? []).filter(
             (invoice) => invoice.customer === params.customer,
           ),
+          has_more: seed.paidInvoicesHasMore ?? false,
         })),
     },
     prices: {
@@ -916,6 +934,7 @@ export function fakeStripe(seed: {
         call("paymentIntents.retrieve", [id], () => ({
           id,
           metadata: seed.paymentIntents?.[id] ?? {},
+          invoice: seed.paymentIntentInvoices?.[id] ?? null,
         })),
     },
   } as unknown as Stripe;

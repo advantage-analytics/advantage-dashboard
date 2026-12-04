@@ -53,3 +53,19 @@ Only the Settings › Plan dialog gets a code (the upload paywall does not). Spe
 (ten board-2b cases + entry rule), plan-checkout-dialog (strip drawn), billing-checkout-code
 (readCheckoutCode), new plan-checkout-code-browser (needs launchOptions.executablePath
 /opt/pw-browsers/chromium in the cloud session: the repo's Playwright wants chromium-1200).
+
+## 2026-12-04 · T5 · done
+
+src/lib/services/affiliates/commissions.ts, wired in webhook.ts. `invoice.paid` syncs first, then:
+saves a typed code (subscription metadata `affiliate_typed`, billing_reason subscription_create,
+guarded `is null`), then one `affiliate_commissions` row per invoice (insert, 23505 = duplicate).
+Coach: rate on the invoice date (`pending_rate_change` from `starts_at`), higher rate when the
+affiliate's referred users with plan_status 'active' on a paid plan >= threshold (the buyer
+counts), amount = min(amount_paid, total_excluding_tax), window = paid before first paid invoice
+
+- 12 calendar months (paid history from `stripe.invoices.list`, status paid, amount > 0; more
+  than one page = past every window). Creator: bounty by plan on paid invoice #2 only. Refund
+  (amount_refunded > 0) / dispute: invoice via charge.invoice or the payment intent's `invoice`
+  (acacia-pinned client), voids pending/approved rows; a paid-out row is logged and left. The
+  webhook answer adds `commission` only when one was written or was a duplicate.
+  Spec: tests/affiliate-commissions.spec.ts (16).

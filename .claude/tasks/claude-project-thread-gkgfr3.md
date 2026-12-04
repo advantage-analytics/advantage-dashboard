@@ -74,16 +74,16 @@ ready).
 
 ## T5 · Write and void affiliate commissions from the Stripe webhook
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T1, T2
 - **files:** (guess) src/lib/services/billing/webhook.ts, src/lib/services/affiliates/commissions.ts (new), tests/billing-webhook.spec.ts, tests/affiliate-commissions.spec.ts (new), tests/fixtures/fake-billing.ts
 - **done when:**
-  - [ ] `invoice.paid` for a user referred by a coach affiliate writes one `affiliate_commissions` row keyed by `stripe_invoice_id`, with `rate_bps` the rate in effect on the invoice date and `commission_cents` derived from `invoice_amount_cents`; a spec asserts the values
-  - [ ] No row is written for an invoice more than 12 months after the referred user's first payment, and `higher_rate_bps` applies once `higher_rate_threshold` is reached; a spec covers both sides of each edge
-  - [ ] A creator affiliate gets a fixed-fee row (`bounty_player_cents` or `bounty_player_pro_cents` by plan) on the referred user's second paid invoice only; a spec shows none on the first or third
-  - [ ] `charge.refunded` and `charge.dispute.created` set the matching commission to `void` with a `voided_reason`; a spec covers both events
-  - [ ] Delivering any of these events twice leaves row count and values unchanged; a spec replays each
+  - [x] `invoice.paid` for a user referred by a coach affiliate writes one `affiliate_commissions` row keyed by `stripe_invoice_id`, with `rate_bps` the rate in effect on the invoice date and `commission_cents` derived from `invoice_amount_cents`; a spec asserts the values
+  - [x] No row is written for an invoice more than 12 months after the referred user's first payment, and `higher_rate_bps` applies once `higher_rate_threshold` is reached; a spec covers both sides of each edge
+  - [x] A creator affiliate gets a fixed-fee row (`bounty_player_cents` or `bounty_player_pro_cents` by plan) on the referred user's second paid invoice only; a spec shows none on the first or third
+  - [x] `charge.refunded` and `charge.dispute.created` set the matching commission to `void` with a `voided_reason`; a spec covers both events
+  - [x] Delivering any of these events twice leaves row count and values unchanged; a spec replays each
 - **notes:** The webhook already routes `invoice.paid`, `charge.refunded` and `charge.dispute.created`. Decided (Cj, 2026-12-03): `higher_rate_threshold` counts the affiliate's referred users with an active paid subscription when the invoice is paid ("5+ paying"). The pricing branch also edits billing code, so expect a merge in webhook.ts or checkout.ts.
 
 ## T6 · Grant player-invite bonus hours on the first paid invoice
