@@ -84,6 +84,59 @@ export function safeCodecId(id: unknown): string | null {
   return /^[A-Za-z0-9_./-]{1,24}$/.test(trimmed) ? trimmed : null;
 }
 
+/**
+ * An error's name, only when it is shaped like one ("Error", "TypeError",
+ * "QuotaExceededError"). A name is settable, so anything else is dropped.
+ */
+export function safeErrorName(name: unknown): string | null {
+  if (typeof name !== "string") return null;
+  return /^[A-Za-z]{0,40}(Error|Exception)$/.test(name) ? name : null;
+}
+
+/** How much of a reduced error message the event keeps. */
+const ERROR_SIGNATURE_MAX = 100;
+
+/**
+ * The words of an error message, reduced to something that says WHICH failure
+ * it was without anything that could identify the file or the player.
+ *
+ * `failure_cause` is read from the error's type, and most of Mediabunny's
+ * errors are a plain `Error`: Watson Dong v Sean Park (2026-12-04) logged
+ * `other` for "Timestamps cannot be smaller than the largest timestamp of the
+ * previous GOP", and finding that took getting the file and replaying the cut.
+ *
+ * Kept: lowercase letters and spaces. Dropped: anything shaped like a path or
+ * URL, the file's name and every word in it, digits and punctuation. Then cut
+ * to whole words.
+ */
+export function errorSignature(
+  message: string | null | undefined,
+  fileName: string,
+): string | null {
+  if (!message) return null;
+  const nameWords = new Set(
+    fileName
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter((word) => word.length > 0),
+  );
+  const words = message
+    .toLowerCase()
+    // A path or URL names a folder, and a home folder names its owner.
+    .split(/\s+/)
+    .filter((chunk) => !/[/\\:]/.test(chunk))
+    .join(" ")
+    .split(/[^a-z]+/)
+    .filter((word) => word.length > 0 && !nameWords.has(word));
+  let signature = "";
+  for (const word of words) {
+    const next = signature ? `${signature} ${word}` : word;
+    if (next.length > ERROR_SIGNATURE_MAX) break;
+    signature = next;
+  }
+  return signature || null;
+}
+
 /** Never rejects: an id that can't be read must not change the skip. */
 export async function describeDiscardedTrack({
   track,

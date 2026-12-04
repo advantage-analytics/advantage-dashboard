@@ -187,6 +187,17 @@ function transcodeVideoOptions(
   };
 }
 
+/**
+ * What a thrown error says about itself, raw. The main thread reduces both
+ * before anything leaves the browser (`safeErrorName`, `errorSignature`).
+ */
+function errorFacts(error: unknown): { detail: string; errorName?: string } {
+  if (error instanceof Error) {
+    return { detail: error.message, errorName: error.name };
+  }
+  return { detail: String(error) };
+}
+
 scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
   const msg = event.data;
   if (msg.type === "cancel") {
@@ -214,6 +225,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
         type: "skip",
         reason: "unsupported",
         cause: trimFailureCause(error),
+        ...errorFacts(error),
       });
       return;
     }
@@ -411,7 +423,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
         type: "skip",
         reason: "failed",
         cause: trimFailureCause(error),
-        detail: error instanceof Error ? error.message : String(error),
+        ...errorFacts(error),
       });
     }
   } finally {
