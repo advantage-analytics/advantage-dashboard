@@ -23,6 +23,8 @@ export interface AffiliateRow {
   user_id: string | null;
   name: string;
   email: string | null;
+  /** "Rivera Tennis Academy", "YouTube": shown beside the type. */
+  organization: string | null;
   code: string;
   type: AffiliateType;
   rate_bps: number | null;

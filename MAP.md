@@ -25,6 +25,8 @@ markers is hand-written — edit it as things move.
 | `/sign-up` | [`src/app/(auth)/sign-up/page.tsx`](src/app/(auth)/sign-up/page.tsx) |
 | `/update-password` | [`src/app/(auth)/update-password/page.tsx`](src/app/(auth)/update-password/page.tsx) |
 | `/admin` | [`src/app/admin/(today)/page.tsx`](src/app/admin/(today)/page.tsx) |
+| `/admin/affiliates` | [`src/app/admin/affiliates/(list)/page.tsx`](src/app/admin/affiliates/(list)/page.tsx) |
+| `/admin/affiliates/[affiliateId]` | [`src/app/admin/affiliates/[affiliateId]/page.tsx`](src/app/admin/affiliates/[affiliateId]/page.tsx) |
 | `/admin/ask` | [`src/app/admin/ask/page.tsx`](src/app/admin/ask/page.tsx) |
 | `/admin/conferences` | [`src/app/admin/conferences/(list)/page.tsx`](src/app/admin/conferences/(list)/page.tsx) |
 | `/admin/conferences/[conferenceId]` | [`src/app/admin/conferences/[conferenceId]/page.tsx`](src/app/admin/conferences/[conferenceId]/page.tsx) |

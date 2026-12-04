@@ -85,3 +85,15 @@ GET /api/cron/affiliate-approvals (vercel.json, daily 07:00 UTC) → runAffiliat
 → approved (approved_at = now); due pending_rate_change copied onto rate fields and cleared,
 guarded on the same starts_at. cron-http-gate.spec.ts is about pg_cron gating, not this route;
 the route's own checks are in tests/affiliate-approvals.spec.ts.
+
+## 2026-12-04 · T8 · done
+
+/admin/affiliates (list) and /admin/affiliates/[affiliateId] with loading.tsx each; MAP.md
+regenerated. `AdminPage centred` (1192px, mx-auto) is the opt-in; only the two affiliate
+components use it. Affiliates tab added to the admin header (board shows it). Loader
+src/lib/data/admin-affiliates-server.ts (guard + admin client injectable for specs), pure view
+src/lib/data/admin-affiliates-view.ts. Organisation needed a column: new migration
+20261204080000_affiliate_organization.sql (NOT yet applied; the pages read `organization`, so
+apply it with the T3 one before this branch ships). Payout and New affiliate buttons are left off
+the header until T10/T17. The link is `<siteUrl>/sign-up?ref=CODE` (the app's proxy keeps ?ref=;
+the landing site's root may not). Not checked in a browser: admin pages need a signed-in admin.

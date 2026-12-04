@@ -17,7 +17,7 @@ import { AdminSearch } from "@/components/admin/admin-search";
  * divider before the area's name, the ghost Search trigger that says the word
  * "Search", and the 26px account circle at the right edge.
  *
- * Four tabs: Today · Labels · Matches · Teams. Requests, Messages and Ask are
+ * Five tabs: Today · Labels · Matches · Teams · Affiliates. Requests, Messages and Ask are
  * reached from Today's rows; those three plus Conferences, Pilots, Outreach and
  * the Pay report are also in the account menu, so they stay reachable when
  * Today is empty.
@@ -35,6 +35,7 @@ export const ADMIN_TABS = [
   { href: "/admin/labels", label: "Labels", key: "labels" },
   { href: "/admin/matches", label: "Matches", key: "matches" },
   { href: "/admin/teams", label: "Teams", key: "teams" },
+  { href: "/admin/affiliates", label: "Affiliates", key: "affiliates" },
 ] as const;
 
 type TabKey = (typeof ADMIN_TABS)[number]["key"];

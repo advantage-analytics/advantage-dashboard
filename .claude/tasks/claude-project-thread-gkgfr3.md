@@ -112,17 +112,17 @@ ready).
 
 ## T8 · Build admin affiliates list and detail pages
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1
 - **files:** (guess) src/app/admin/affiliates/(list)/page.tsx + loading.tsx (new), src/app/admin/affiliates/[id]/page.tsx + loading.tsx (new), src/lib/data/admin-affiliates-server.ts (new), src/components/admin/affiliates/ (new), src/components/admin/admin-page.tsx, src/components/admin/admin-header.tsx, src/lib/data/admin-nav-server.ts, MAP.md, tests/admin-affiliates.spec.ts (new), tests/admin-routes.spec.ts, tests/admin-loading-routes.spec.ts
 - **routes:** /admin/affiliates, /admin/affiliates/[id]
 - **done when:**
-  - [ ] Both routes sit under src/app/admin/ so the layout's `requireAdminOrNotFound()` gates them, each has a loading.tsx, and MAP.md's generated route table lists both
-  - [ ] Both pages cap their content column at 1192px and centre it through an opt-in the diff adds; no other admin page's markup or classes change
-  - [ ] The list renders one row per coach or creator affiliate (name with type and organisation, code, rate, paying count, earned this month) linking to its detail page; a spec with fixture rows asserts the rendered markup
-  - [ ] The detail page shows the link with Copy, rate, paying count, next payout, paid to date, and the commissions list with status, including void rows; a spec asserts it
-  - [ ] With no affiliates the list renders an empty state; a spec asserts it
+  - [x] Both routes sit under src/app/admin/ so the layout's `requireAdminOrNotFound()` gates them, each has a loading.tsx, and MAP.md's generated route table lists both
+  - [x] Both pages cap their content column at 1192px and centre it through an opt-in the diff adds; no other admin page's markup or classes change
+  - [x] The list renders one row per coach or creator affiliate (name with type and organisation, code, rate, paying count, earned this month) linking to its detail page; a spec with fixture rows asserts the rendered markup
+  - [x] The detail page shows the link with Copy, rate, paying count, next payout, paid to date, and the commissions list with status, including void rows; a spec asserts it
+  - [x] With no affiliates the list renders an empty state; a spec asserts it
 - **notes:** Boards 5a and 5b: docs/plans/affiliate-canvas/AdminList.html and AdminDetail.html. Load the advantage-analytics-design skill first (v3 table laws, row-click law). Run `npm run map` after adding the routes. Only the affiliate pages are centred. The "New affiliate" form is T17.
 
 ## T9 · Add per-affiliate pay editing with delayed rate cuts
