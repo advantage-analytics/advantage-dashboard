@@ -3,6 +3,11 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  createAffiliate,
+  type CreateAffiliateResult,
+  type NewAffiliateInput,
+} from "@/lib/services/affiliates/create";
+import {
   updateAffiliatePay,
   type PayInput,
   type PayUpdateResult,
@@ -30,5 +35,21 @@ export async function saveAffiliatePay(
     input,
   });
   if (result.ok) revalidatePath(`/admin/affiliates/${affiliateId}`);
+  return result;
+}
+
+/** New affiliate (board 5a): a coach or creator row; their code works at once. */
+export async function addAffiliate(
+  input: NewAffiliateInput,
+): Promise<CreateAffiliateResult> {
+  const result = await createAffiliate({
+    isAdmin: async () => (await requireAdmin()) !== null,
+    // Built only once the caller is known to be an admin.
+    get admin() {
+      return createAdminClient();
+    },
+    input,
+  });
+  if (result.ok) revalidatePath("/admin/affiliates");
   return result;
 }

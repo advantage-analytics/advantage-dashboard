@@ -240,14 +240,14 @@ ready).
 
 ## T17 · Add the New affiliate form to the admin list
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T8
 - **files:** (guess) src/app/admin/affiliates/actions.ts, src/components/admin/affiliates/new-affiliate-dialog.tsx (new), src/app/admin/affiliates/(list)/page.tsx, tests/admin-affiliate-create.spec.ts (new)
 - **routes:** /admin/affiliates
 - **done when:**
-  - [ ] A server action creates a coach or creator `affiliates` row from type, name, email and code, re-checks admin itself, and a spec shows a non-admin caller is refused
-  - [ ] Pay fields default to coach 10% / 15% from 5 paying, or creator $50 / $100, and can be changed before saving; a spec asserts the stored defaults for each type
-  - [ ] A code already in use (case-insensitive) is refused with a field error and writes nothing; a spec covers it
-  - [ ] An optional "Their Advantage account" lookup by email sets `user_id` when it matches exactly one user and leaves it null otherwise; a spec covers match and no match
+  - [x] A server action creates a coach or creator `affiliates` row from type, name, email and code, re-checks admin itself, and a spec shows a non-admin caller is refused
+  - [x] Pay fields default to coach 10% / 15% from 5 paying, or creator $50 / $100, and can be changed before saving; a spec asserts the stored defaults for each type
+  - [x] A code already in use (case-insensitive) is refused with a field error and writes nothing; a spec covers it
+  - [x] An optional "Their Advantage account" lookup by email sets `user_id` when it matches exactly one user and leaves it null otherwise; a spec covers match and no match
 - **notes:** Board 5a's dialog: docs/plans/affiliate-canvas/AdminList.html (440px Dialog v3, underline fields, Cancel + "Add affiliate"). Sending the Stripe payout setup email is T12's concern; this task only creates the row.

@@ -3,6 +3,7 @@ import {
   AffiliatesTable,
   AffiliatesTableSkeleton,
 } from "@/components/admin/affiliates/affiliates-table";
+import { NewAffiliateButton } from "@/components/admin/affiliates/new-affiliate-dialog";
 import type { AdminAffiliateRow } from "@/lib/data/admin-affiliates-view";
 
 /**
@@ -10,8 +11,8 @@ import type { AdminAffiliateRow } from "@/lib/data/admin-affiliates-view";
  * table of coaches and creators. Centred at 1192px (`AdminPage centred`), as
  * every affiliate page is and no other admin page.
  *
- * The board's Payout (T10, waiting on Stripe Connect) and New affiliate
- * (T17) join the header when they are built; until then it has no buttons.
+ * New affiliate opens its dialog (`NewAffiliateButton`). The board's Payout
+ * (T10, waiting on Stripe Connect) joins the header when it is built.
  */
 function Header() {
   return (
@@ -22,6 +23,7 @@ function Header() {
           Coaches and creators you&apos;ve added.
         </p>
       </div>
+      <NewAffiliateButton />
     </div>
   );
 }

@@ -157,3 +157,14 @@ to pay out. runAffiliateStatements (services/affiliates/statements.ts) via GET
 date column). Once per affiliate per month via claimSend("affiliate_statement:<id>:<YYYY-MM>").
 Until T12 ships every statement with money owed reads "waiting for your bank details".
 "Earned in March … pays out in May" follows the board. Spec: tests/affiliate-statement-email.spec.ts.
+
+## 2026-12-04 · T17 · done
+
+New affiliate button in the list header → NewAffiliateDialog (PilotDialog, CountPills Coach /
+Creator, underline Fields incl. Organization) → addAffiliate action → createAffiliate
+(services/affiliates/create.ts): admin re-checked before the service role, defaults coach
+10% / 15% from 5, creator $50 / $100 (switching type resets pay), code checked case-insensitively
+with `_` escaped plus the 23505 fallback, account lookup by exact email sets user_id only on one
+match; an account that already has a row (e.g. a player invite) is refused with a field error.
+Opens the new affiliate's page after saving. Board's live "Available" hint not built (checked on
+save). Payout setup email is T12's. Spec: tests/admin-affiliate-create.spec.ts.
