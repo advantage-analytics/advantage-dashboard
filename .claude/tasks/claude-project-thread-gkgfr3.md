@@ -19,7 +19,7 @@ ready).
 
 ## T1 · Add affiliate tables, referral columns and RLS
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **files:** (guess) supabase/migrations/<timestamp>_affiliate_program.sql (new), tests/affiliate-rls.spec.ts (new, on tests/fixtures/live-db.ts), src/lib/services/affiliates/types.ts (new, hand-written row types)
 - **done when:**
@@ -46,7 +46,7 @@ ready).
 
 ## T3 · Add code validation route and the single 30% decision
 
-- **status:** later
+- **status:** todo
 - **model:** fable
 - **needs:** T1, T2
 - **files:** (guess) src/app/api/billing/checkout/code/route.ts (new), src/lib/services/billing/checkout.ts, src/lib/services/billing/http.ts, src/lib/billing/referral.ts, openapi/advantage-api.yaml, tests/billing-checkout.spec.ts, tests/billing-checkout-code.spec.ts (new), tests/fixtures/fake-billing.ts
@@ -60,7 +60,7 @@ ready).
 
 ## T4 · Add "Have a code?" entry to plan checkout
 
-- **status:** later
+- **status:** todo
 - **model:** opus
 - **needs:** T3
 - **files:** (guess) src/components/dashboard/billing/plan-checkout-dialog.tsx, src/components/dashboard/billing/checkout-panel.tsx, src/lib/billing/checkout-view.ts, src/lib/billing/payment-summary.ts, tests/plan-checkout-view.spec.ts, tests/plan-checkout-dialog.spec.ts, tests/fixtures/plan-checkout-harness.tsx
