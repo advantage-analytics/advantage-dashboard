@@ -1,0 +1,44 @@
+# Keeps npm packages and GitHub Actions current.
+#
+# Every Monday Dependabot opens one grouped PR with all patch and minor
+# updates (safe: same API), plus one PR per major update so a breaking change
+# never hides inside the batch. PRs target the default branch
+# (splitstep-integration) and run ci.yml like any other PR.
+#
+# Security fixes are separate: with "Dependabot security updates" on in
+# Settings → Code security, GitHub opens those PRs as soon as an advisory lands.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Los_Angeles
+    open-pull-requests-limit: 5
+    groups:
+      # OpenTelemetry packages must move together.
+      opentelemetry:
+        patterns: ["@opentelemetry/*"]
+      safe-updates:
+        update-types: [minor, patch]
+    ignore:
+      # Server-side Stripe is six majors behind and touches payments and the
+      # webhook: upgrade it as planned work, then delete this entry.
+      - dependency-name: stripe
+        update-types: [version-update:semver-major]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope
