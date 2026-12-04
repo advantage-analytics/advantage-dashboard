@@ -213,15 +213,15 @@ ready).
 
 ## T15 · Send the monthly affiliate statement email
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T5
 - **files:** (guess) src/lib/services/email/templates/affiliate-statement.ts (new), src/lib/services/affiliates/statements.ts (new), src/app/api/cron/affiliate-statements/route.ts (new), vercel.json, tests/affiliate-statement-email.spec.ts (new, modelled on tests/plans-2027-notice-email.spec.ts), tests/cron-http-gate.spec.ts
 - **done when:**
-  - [ ] The statement is built through src/lib/services/email/shell.ts; a spec asserts the rendered HTML carries the month, the amount going to the bank, earned this month and paid so far
-  - [ ] vercel.json has a cron on the 1st of the month for the new route, and the route answers 401 unless `authorizeCronRequest` passes
-  - [ ] The sweep mails only active coach or creator affiliates with at least one commission created, approved, paid or voided in the previous calendar month; a spec covers one with activity and one without
-  - [ ] A second sweep for the same month sends nothing again; a spec asserts it
+  - [x] The statement is built through src/lib/services/email/shell.ts; a spec asserts the rendered HTML carries the month, the amount going to the bank, earned this month and paid so far
+  - [x] vercel.json has a cron on the 1st of the month for the new route, and the route answers 401 unless `authorizeCronRequest` passes
+  - [x] The sweep mails only active coach or creator affiliates with at least one commission created, approved, paid or voided in the previous calendar month; a spec covers one with activity and one without
+  - [x] A second sweep for the same month sends nothing again; a spec asserts it
 - **notes:** Board 6: docs/plans/affiliate-canvas/Email.html (final copy, including the other-month variants). Read docs/email-system.md first. Player-type rows earn hours, not commissions, so they never get a statement.
 
 ## T16 · Close the affiliate test list

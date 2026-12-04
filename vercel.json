@@ -6,6 +6,10 @@
       "schedule": "0 7 * * *"
     },
     {
+      "path": "/api/cron/affiliate-statements",
+      "schedule": "0 8 1 * *"
+    },
+    {
       "path": "/api/cron/archive-vendor-files",
       "schedule": "0 6 * * *"
     },

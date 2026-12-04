@@ -145,3 +145,15 @@ grey, links to Usage, never lights the dot), personal workspace, last 14 days, v
 getReferralNews. Usage: usageCardView({referral}) → "Extra: 1h, from inviting Maya K. · Expires …".
 No toast. Not built: board 4's "strip shows once on the next Plan visit if the webhook lands
 later" (needs a seen-flag). Specs: tests/referral-hours.spec.ts, tests/activity-tray-rows.spec.ts.
+
+## 2026-12-04 · T15 · done
+
+affiliateStatementEmail (email/templates/affiliate-statement.ts, exported + listed in index.ts),
+signed by Cj (OUTREACH_FROM, reply-to team@). Three variants: money going out, waiting for bank
+details (no stripe_account_id → "Set up payouts", links to Settings › Affiliate until T12), nothing
+to pay out. runAffiliateStatements (services/affiliates/statements.ts) via GET
+/api/cron/affiliate-statements, vercel.json "0 8 1 * *" (after the 07:00 approvals run). Activity
+= a commission created, approved or paid last month; void counted only by created_at (no void
+date column). Once per affiliate per month via claimSend("affiliate_statement:<id>:<YYYY-MM>").
+Until T12 ships every statement with money owed reads "waiting for your bank details".
+"Earned in March … pays out in May" follows the board. Spec: tests/affiliate-statement-email.spec.ts.
