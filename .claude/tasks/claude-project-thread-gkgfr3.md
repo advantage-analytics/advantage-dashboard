@@ -185,16 +185,16 @@ ready).
 
 ## T13 · Add the invite card to Settings › Plan
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1, T2
 - **files:** (guess) src/components/dashboard/settings/plan-settings.tsx, src/components/dashboard/settings/invite-card.tsx (new), src/lib/services/affiliates/invite.ts (new), src/lib/billing/plan-page-view.ts, src/app/dashboard/settings/plan/page.tsx, tests/invite-card.spec.ts (new)
 - **routes:** /dashboard/settings/plan
 - **done when:**
-  - [ ] Settings › Plan renders an invite card with the signed-in user's invite link; a spec asserts the link carries their code as `?ref=`
-  - [ ] The player-type `affiliates` row behind the link is created on demand on the server with a unique code, and a second load reuses it; a spec asserts one row after two loads
-  - [ ] The card shows how many invited friends have paid and the hours earned, read from the inviter-side `video_credits` rows; a spec covers zero and one
-  - [ ] The card's copy states one hour each once the friend's first payment clears and mentions no discount
+  - [x] Settings › Plan renders an invite card with the signed-in user's invite link; a spec asserts the link carries their code as `?ref=`
+  - [x] The player-type `affiliates` row behind the link is created on demand on the server with a unique code, and a second load reuses it; a spec asserts one row after two loads
+  - [x] The card shows how many invited friends have paid and the hours earned, read from the inviter-side `video_credits` rows; a spec covers zero and one
+  - [x] The card's copy states one hour each once the friend's first payment clears and mentions no discount
 - **notes:** Board 3: docs/plans/affiliate-canvas/Invite.html (personal workspace only, last card on the page). The on-demand row is a server write (users cannot write `affiliates`). Load the advantage-analytics-design skill and run widget-states on the card.
 
 ## T14 · Show bonus hours on checkout success, Activity tray and Usage

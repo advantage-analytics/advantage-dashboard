@@ -13,6 +13,7 @@ import {
   freeHoursReturnOn,
 } from "@/lib/services/splitstep/config";
 import { readCheckoutCode } from "@/lib/services/billing/checkout-code";
+import { readInviteCard } from "@/lib/data/invite-server";
 import { readPlanRenewal } from "@/lib/services/billing/renewal";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -51,7 +52,7 @@ export default async function PlanPage({
     const query = await searchParams;
     const intent = parsePlanIntent(query.plan, query.period);
     const plan = planFor(context.viewer.plan).id;
-    const [usage, billing, renewal, checkoutCode] = await Promise.all([
+    const [usage, billing, renewal, checkoutCode, invite] = await Promise.all([
       getPersonalUsage(own, currentBillingMonth()),
       readPlanBilling(await createClient(), context.viewer.id),
       // Asks Stripe, so only for someone it could have an answer about. The
@@ -63,6 +64,18 @@ export default async function PlanPage({
       plan === "free"
         ? readCheckoutCode(createAdminClient(), context.viewer.id)
         : null,
+      // The invite card (board 3) is the personal workspace's alone. A
+      // failed read drops the card, never the page.
+      context.active.kind === "personal"
+        ? readInviteCard({
+            userId: context.viewer.id,
+            name: context.viewer.name,
+            firstName: context.viewer.firstName,
+          }).catch((error: unknown) => {
+            console.error("[invite] could not read the invite card", error);
+            return null;
+          })
+        : null,
     ]);
     return (
       <PlanSettings
@@ -70,6 +83,7 @@ export default async function PlanPage({
         billing={billing}
         renewal={renewal}
         checkoutCode={checkoutCode}
+        invite={invite}
         allowanceKind={allowanceFor(own).kind}
         capSeconds={usage.capSeconds}
         planLeftSeconds={secondsLeft(usage.usedSeconds, usage.capSeconds)}

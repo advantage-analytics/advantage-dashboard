@@ -121,3 +121,14 @@ which RLS hides, so new migration 20261204090000_affiliate_referrals_plan.sql ad
 `paying` to my_referrals() (NOT yet applied; affiliate-rls.spec's column list updated). Payouts
 card left for T12; the board's "(terms)" link left out (no affiliate terms page yet). CopyLink is
 shared now (components/dashboard/shared/copy-link.tsx). Spec: tests/settings-affiliate.spec.ts.
+
+## 2026-12-04 · T13 · done
+
+Invite card (components/dashboard/settings/invite-card.tsx) last in PlanSettings, passed only when
+the active workspace is personal (plan/page.tsx; a failed read drops the card). The player-type
+row is made on demand by ensureInviteAffiliate (src/lib/services/affiliates/invite.ts, service
+role): code FIRSTNAME-XXXX from an unambiguous alphabet, retried on 23505, re-read on a race
+(user_id is unique). A coach/creator gets no card. Friends come from `affiliate_referrals` and the
+hours from the viewer's own `ref:%:inviter` video_credits rows (invite-server.ts, cookie client).
+Only shown in the new-plans branch (PlanSettings), not the beta's PersonalPlan. "Referral terms"
+link left out (no page). Spec: tests/invite-card.spec.ts.

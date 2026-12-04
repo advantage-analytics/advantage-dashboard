@@ -40,6 +40,8 @@ import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { InviteCard } from "@/components/dashboard/settings/invite-card";
+import type { InviteCardView } from "@/lib/data/invite-view";
 
 const USAGE_HREF = "/dashboard/settings/usage";
 
@@ -72,8 +74,11 @@ export function PlanSettings({
   preview,
   yearlyPreview,
   checkoutCode = null,
+  invite = null,
   ...page
 }: PlanPageInput & {
+  /** The invite card (board 3): personal workspace only, last on the page. */
+  invite?: InviteCardView | null;
   /** A code for a first plan, saved or to type (boards 2 and 2b). */
   checkoutCode?: CheckoutCodeAccount | null;
   /** The dialog to open on arrival. */
@@ -330,6 +335,8 @@ export function PlanSettings({
           />
         ))}
       </SettingsCard>
+
+      {invite && <InviteCard view={invite} />}
 
       {cancelCopy && (
         <CancelPlanDialog
