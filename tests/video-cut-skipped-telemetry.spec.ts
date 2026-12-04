@@ -247,7 +247,7 @@ test("an error's message travels as words, without the file's name or numbers", 
     `Could not read /Users/someone/Downloads/${fileName} (error 42)`,
     fileName,
   );
-  expect(quoted).toBe("could not read error");
+  expect(quoted).toBe("could not read");
   for (const word of [
     "users",
     "someone",
@@ -258,6 +258,19 @@ test("an error's message travels as words, without the file's name or numbers", 
   ]) {
     expect(quoted).not.toContain(word);
   }
+  // A folder's name with spaces in it: no word of it survives, nor anything
+  // after the path, since no character reliably ends one.
+  const spaced = errorSignature(
+    "Could not open /Volumes/Sean Park Tennis/match.mp4 (O'Neil's copy) twice",
+    fileName,
+  );
+  expect(spaced).toBe("could not open");
+  expect(
+    errorSignature("Failed at C:\\Users\\Jo Ann Smith\\clip.mov", fileName),
+  ).toBe("failed at");
+  expect(
+    errorSignature("Fetch failed for https://example.com/a b c", fileName),
+  ).toBe("fetch failed for");
   expect(errorSignature("", fileName)).toBeNull();
   expect(errorSignature(undefined, fileName)).toBeNull();
   expect(errorSignature("12345 !!!", fileName)).toBeNull();

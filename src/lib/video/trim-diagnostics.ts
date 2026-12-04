@@ -93,6 +93,15 @@ export function safeErrorName(name: unknown): string | null {
   return /^[A-Za-z]{0,40}(Error|Exception)$/.test(name) ? name : null;
 }
 
+/**
+ * Everything from a message's first path separator (or drive letter) to its
+ * end. A folder's name can hold spaces, quotes and brackets, so no closing
+ * character reliably ends a path: the words after one are given up instead,
+ * since losing them costs a little grouping, and keeping a folder's name can
+ * name a player.
+ */
+const FROM_FIRST_PATH = /(?:\b[a-z]:)?[\\/][\s\S]*$/;
+
 /** How much of a reduced error message the event keeps. */
 const ERROR_SIGNATURE_MAX = 100;
 
@@ -122,11 +131,13 @@ export function errorSignature(
   );
   const words = message
     .toLowerCase()
-    // A path or URL names a folder, and a home folder names its owner.
+    // A path or URL names a folder, and a home folder names its owner. A
+    // folder's name can hold spaces ("/Volumes/Sean Park Tennis/match.mp4"),
+    // so the message is cut at the path, not just its slashed chunks dropped.
+    .replace(FROM_FIRST_PATH, " ")
     .split(/\s+/)
     .filter((chunk) => !/[/\\:]/.test(chunk))
-    .join(" ")
-    .split(/[^a-z]+/)
+    .flatMap((chunk) => chunk.split(/[^a-z]+/))
     .filter((word) => word.length > 0 && !nameWords.has(word));
   let signature = "";
   for (const word of words) {
