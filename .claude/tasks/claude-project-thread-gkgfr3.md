@@ -156,17 +156,17 @@ ready).
 
 ## T11 · Build Settings › Affiliate page
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1
 - **files:** (guess) src/app/dashboard/settings/affiliate/page.tsx + loading.tsx (new), src/app/dashboard/settings/layout.tsx, src/components/dashboard/settings/settings-navigation.tsx, src/components/dashboard/settings/affiliate-settings.tsx (new), src/lib/data/affiliate-server.ts (new), MAP.md, tests/settings-affiliate.spec.ts (new)
 - **routes:** /dashboard/settings/affiliate
 - **done when:**
-  - [ ] The Settings navigation shows "Affiliate" only when an active coach or creator `affiliates` row has the signed-in user's id (a player-type invite row never shows it); the diff adds no `is_affiliate` flag; a spec covers shown, hidden and player-row-only
-  - [ ] A direct visit without such a row does not render the page; a spec asserts it
-  - [ ] The page shows the affiliate's link and code and its commission totals by status, read with the cookie-auth client in src/lib/supabase/server.ts and not the service-role client
-  - [ ] Referred people appear as first name and last initial only, through T1's function; a spec asserts no full last name or email is in the rendered markup
-  - [ ] The route has a loading.tsx and an empty state for an affiliate with no commissions; a spec asserts the empty state
+  - [x] The Settings navigation shows "Affiliate" only when an active coach or creator `affiliates` row has the signed-in user's id (a player-type invite row never shows it); the diff adds no `is_affiliate` flag; a spec covers shown, hidden and player-row-only
+  - [x] A direct visit without such a row does not render the page; a spec asserts it
+  - [x] The page shows the affiliate's link and code and its commission totals by status, read with the cookie-auth client in src/lib/supabase/server.ts and not the service-role client
+  - [x] Referred people appear as first name and last initial only, through T1's function; a spec asserts no full last name or email is in the rendered markup
+  - [x] The route has a loading.tsx and an empty state for an affiliate with no commissions; a spec asserts the empty state
 - **notes:** Board 7: docs/plans/affiliate-canvas/AffiliateSettings.html. Decided (Cj, 2026-12-03): coach and creator affiliates only. Run the widget-states skill on the new cards and `npm run map` for the route. Payout buttons come in T12.
 
 ## T12 · Add Stripe Connect Express onboarding for affiliates

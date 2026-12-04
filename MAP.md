@@ -76,6 +76,7 @@ markers is hand-written — edit it as things move.
 | `/dashboard/opponents/[playerId]` | [`src/app/dashboard/opponents/[playerId]/page.tsx`](src/app/dashboard/opponents/[playerId]/page.tsx) |
 | `/dashboard/opponents` | [`src/app/dashboard/opponents/page.tsx`](src/app/dashboard/opponents/page.tsx) |
 | `/dashboard/settings/account` | [`src/app/dashboard/settings/account/page.tsx`](src/app/dashboard/settings/account/page.tsx) |
+| `/dashboard/settings/affiliate` | [`src/app/dashboard/settings/affiliate/page.tsx`](src/app/dashboard/settings/affiliate/page.tsx) |
 | `/dashboard/settings/connections` | [`src/app/dashboard/settings/connections/page.tsx`](src/app/dashboard/settings/connections/page.tsx) |
 | `/dashboard/settings` | [`src/app/dashboard/settings/page.tsx`](src/app/dashboard/settings/page.tsx) |
 | `/dashboard/settings/plan` | [`src/app/dashboard/settings/plan/page.tsx`](src/app/dashboard/settings/plan/page.tsx) |

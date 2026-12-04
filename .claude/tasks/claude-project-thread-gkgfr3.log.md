@@ -108,3 +108,16 @@ raised higher-rate threshold counts as a cut. A new edit replaces any change alr
 PendingRateChange now carries the bounty fields; ratesOn/approvals read every pay field. The Rate
 figure shows the waiting change ("12% from Jan 9"). Not built: board 5d's "they get an email now"
 (belongs with T15's mailer). Spec: tests/admin-affiliate-pay.spec.ts.
+
+## 2026-12-04 · T11 · done
+
+/dashboard/settings/affiliate (page + loading.tsx, MAP.md). settings/layout.tsx is now a server
+component that reads `isSettingsAffiliate()` and renders the old client layout as
+`SettingsShell`; the rail filters through `visibleSettingsSections({hasTeam, isAffiliate})`.
+Reads (src/lib/data/affiliate-server.ts) use the cookie-auth client only: own active coach/creator
+row (filtered on user_id, since an admin session reads every row), own commissions, and
+`affiliate_referrals`. The board's Plan column and "N paying" needed the referred player's plan,
+which RLS hides, so new migration 20261204090000_affiliate_referrals_plan.sql adds `plan` and
+`paying` to my_referrals() (NOT yet applied; affiliate-rls.spec's column list updated). Payouts
+card left for T12; the board's "(terms)" link left out (no affiliate terms page yet). CopyLink is
+shared now (components/dashboard/shared/copy-link.tsx). Spec: tests/settings-affiliate.spec.ts.

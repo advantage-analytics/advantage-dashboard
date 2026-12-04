@@ -16,7 +16,7 @@ import type {
   PendingRateChange,
 } from "@/lib/services/affiliates/types";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
-import { siteUrl } from "@/lib/site-url";
+import { affiliateLink } from "@/lib/services/affiliates/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -109,10 +109,7 @@ function rowOf(
   };
 }
 
-/** The referral link an affiliate shares, without its scheme. */
-export function affiliateLink(code: string, base: string = siteUrl()): string {
-  return `${base.replace(/^https?:\/\//, "")}/sign-up?ref=${encodeURIComponent(code)}`;
-}
+export { affiliateLink };
 
 /** Every coach and creator, for the list. */
 export async function listAdminAffiliates(

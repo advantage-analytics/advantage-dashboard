@@ -273,7 +273,14 @@ test.describe("affiliate tables RLS (live)", () => {
       display_name: "Pat S.",
     });
     expect(Object.keys(read.data![0]).sort()).toEqual(
-      ["affiliate_id", "display_name", "referred_at", "user_id"].sort(),
+      [
+        "affiliate_id",
+        "display_name",
+        "paying",
+        "plan",
+        "referred_at",
+        "user_id",
+      ].sort(),
     );
   });
 

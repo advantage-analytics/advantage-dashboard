@@ -69,6 +69,10 @@ export interface AffiliateReferralRow {
   /** First name + last initial, e.g. "Pat S." */
   display_name: string;
   referred_at: string | null;
+  /** Their plan now: "free", "player", "player-pro". */
+  plan: string;
+  /** On a paid plan whose status is active. */
+  paying: boolean;
 }
 
 /** The referral columns on `public.users`. Server-written, write once. */

@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ReceiptText } from "lucide-react";
 
 import { AdminBackLink } from "@/components/admin/admin-back-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { AffiliatePayDialog } from "@/components/admin/affiliates/affiliate-pay-dialog";
+import { CopyLink } from "@/components/dashboard/shared/copy-link";
 import {
   PendingBar,
   PendingRegion,
@@ -62,36 +63,6 @@ const COLUMNS = [
   { label: "Earned", col: COL.earned },
   { label: "Status", col: COL.status },
 ];
-
-function CopyLink({ link }: { link: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return (
-    <div className="flex items-center gap-2">
-      <span className="mono flex h-[34px] min-w-0 flex-1 items-center truncate rounded-[var(--radius-element)] border border-[var(--border-hairline)] bg-[var(--surface-subtle)] px-3 text-[12px] text-[var(--ink-700)]">
-        {link}
-      </span>
-      <button
-        type="button"
-        aria-live="polite"
-        className={advButton("outline", "sm")}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(`https://${link}`);
-            setCopied(true);
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => setCopied(false), 2000);
-          } catch {
-            // The link is on screen and selectable.
-          }
-        }}
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </div>
-  );
-}
 
 function Figure({
   label,
