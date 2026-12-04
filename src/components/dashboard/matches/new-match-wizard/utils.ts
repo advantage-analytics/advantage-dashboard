@@ -9,6 +9,7 @@ import {
   UploadedFile,
   withoutVideoCheck,
 } from "./types";
+import { storableTiebreaks } from "@/lib/ui/score-format";
 import { opponentTeamColumns } from "./opponent-team";
 import { playerTeamColumns } from "./scouting-seats";
 import { lastEnteredSet, retiredWinner } from "./score-state";
@@ -246,6 +247,12 @@ export function buildMatchData(
   const opponentScoresNum = adjustedOpponentScores
     .slice(0, sets)
     .map((s) => s ?? 0);
+  const tiebreaks = storableTiebreaks(
+    playerScoresNum,
+    opponentScoresNum,
+    adjustedPlayerTiebreaks.slice(0, sets),
+    adjustedOpponentTiebreaks.slice(0, sets),
+  );
 
   const player1Id = playerWon ? winner.id : loser.id;
   // A teammate opponent takes seat two (`MatchMetadata.teammateSeatId`).
@@ -312,8 +319,9 @@ export function buildMatchData(
     score: {
       player1: playerScoresNum,
       player2: opponentScoresNum,
-      player1_tiebreaks: adjustedPlayerTiebreaks.slice(0, sets),
-      player2_tiebreaks: adjustedOpponentTiebreaks.slice(0, sets),
+      // T30: own points in own slot, null where no tiebreak could have been.
+      player1_tiebreaks: tiebreaks.player1,
+      player2_tiebreaks: tiebreaks.player2,
       // Reads the result the caller settled on, so an early-end answer left
       // over from before the score was finished never names a winner.
       ...(formData.result === "Retired" && formData.retiredSide

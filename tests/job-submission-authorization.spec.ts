@@ -16,6 +16,7 @@ import {
 } from "@/lib/workspace/upload-eligibility";
 import {
   NO_BILLING_WORKSPACE_REFUSAL,
+  WORKSPACE_UNRESOLVED_REFUSAL,
   type Workspace,
 } from "@/lib/workspace/types";
 
@@ -582,6 +583,15 @@ test("an older row carrying the claimed player's login id is still that player",
 test("a match on a scheduled line, submitted by staff, submits", async () => {
   const h = harness({ match: match({ event_entry_id: "e-line-1" }) });
   expect((await call(h)).status).toBe(200);
+});
+
+test("an unresolved workspace context → 503, no membership claim (T8)", async () => {
+  // `getWorkspaceContext()` returned null: no personal workspace in the list.
+  const h = harness({ match: match({ program_id: null }), workspaces: [] });
+  const r = await call(h);
+  expect(r.status).toBe(503);
+  expect(r.json.error).toBe(WORKSPACE_UNRESOLVED_REFUSAL);
+  expect(r.json.error).not.toBe(NO_BILLING_WORKSPACE_REFUSAL);
 });
 
 test("a player sending their own match under 'everyone' with the switch on submits", async () => {

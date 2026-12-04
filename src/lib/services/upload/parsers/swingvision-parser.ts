@@ -6,6 +6,8 @@
  * It should only be used in client-side code or API routes.
  */
 
+import { storableTiebreaks } from "@/lib/ui/score-format";
+
 // Dynamic import to prevent SSR bundling issues
 // This function loads exceljs only when needed at runtime
 async function getExcelJS() {
@@ -333,8 +335,15 @@ export class SwingVisionParser implements IFileParser {
     const opponentName = settings.guestTeam || "Opponent";
     const playerScores = sets.map((s) => s.hostScore);
     const opponentScores = sets.map((s) => s.guestScore);
-    const playerTiebreaks = sets.map((s) => s.hostTiebreak);
-    const opponentTiebreaks = sets.map((s) => s.guestTiebreak);
+    // SwingVision writes 0/0 for every set without a tiebreak; that zero-fill
+    // reached `matches.score` (T30). Kept only where a tiebreak could be.
+    const { player1: playerTiebreaks, player2: opponentTiebreaks } =
+      storableTiebreaks(
+        sets.map((s) => s.hostScore ?? 0),
+        sets.map((s) => s.guestScore ?? 0),
+        sets.map((s) => s.hostTiebreak),
+        sets.map((s) => s.guestTiebreak),
+      );
 
     let result: string = "";
     const hostWins = sets.filter((s) => s.winner === "host").length;

@@ -49,20 +49,17 @@ export interface ScoreLineSet {
   /**
    * Tiebreak POINTS, not games.
    *
-   * **Which slot holds what is DISPUTED, and this comment used to state one
-   * side of it as fact.** `single-score-entry.tsx` says "The tiebreak belongs
-   * to whoever LOST the set — the winner took it 7-x", and this file long
-   * repeated that as "the encoding every writer in the app uses". Every real
-   * tiebreak in production contradicts it: all three carry BOTH slots, each
-   * holding that player's own points (see `tiebreakOf` below for the rows).
-   * Either a different writer produced them or the comment describes an input
-   * affordance rather than the storage.
+   * **The storage rule (settled 2026-12-04, T30): each player's own points
+   * in their own slot.** A 7-6 won 7-3 in the tiebreak stores `7` for the
+   * winner and `3` for the loser. Every real tiebreak in production follows
+   * it (31 of 32 sets on 2026-12-04; the odd one, a `1-0` stored `(6,10)`,
+   * is a single bad entry). Every writer now stores it this way, through
+   * `storableTiebreaks()` below. The schedule form used to store only the
+   * loser's points with the winner's slot null; it was hidden behind
+   * `SCHEDULE_ENABLED` and no row in production was written that way.
    *
-   * `tiebreakOf` is correct under both readings, which is why nothing here is
-   * being changed to chase it: under own-points-in-own-slot the loser's slot
-   * still holds the loser's points, which is the digit the notation wants.
-   * Reconciling the writers is its own task — do not "fix" the side selection
-   * on the strength of the census alone.
+   * Readers read only the LOSER's slot (`tiebreakOf`), which holds the
+   * loser's points under either shape, so older rows still print right.
    */
   player1Tiebreak?: number | null;
   player2Tiebreak?: number | null;
@@ -128,6 +125,62 @@ export function tiebreakOf(set: ScoreLineSet): number | null {
   // ternary to remove it would churn the file's most consequential three lines
   // for one dead one.
   return null;
+}
+
+/**
+ * Could this finished set have been decided by a tiebreak?
+ *
+ * Stricter than `tiebreakOf`'s margin-1 guard, for WRITERS: a tiebreak is
+ * played at 6-6 (set won 7-6), as a match tiebreak recorded `1-0`, or at the
+ * end of a pro set (`9-8`). A margin-1 set below 7 games (`5-4`, `6-5`) is a
+ * set that stopped early and had no tiebreak, so a writer must not store one.
+ */
+export function setAllowsTiebreak(player1: number, player2: number): boolean {
+  if (Math.abs(player1 - player2) !== 1) return false;
+  const winner = Math.max(player1, player2);
+  return winner === 1 || winner >= 7;
+}
+
+/**
+ * The tiebreak arrays a writer stores, set by set (T30).
+ *
+ * - A set that cannot have had a tiebreak (`setAllowsTiebreak`) stores null
+ *   in both slots. That ends the zero-fill: SwingVision exports `0`/`0` for
+ *   every set without a tiebreak, and those zeros reached `matches.score`.
+ * - `0`/`0` stores null too: no played tiebreak ends nil-all.
+ * - Otherwise both values are kept as given: each player's own points.
+ */
+export function storableTiebreaks(
+  player1: readonly number[],
+  player2: readonly number[],
+  player1Tiebreaks: readonly (number | null | undefined)[],
+  player2Tiebreaks: readonly (number | null | undefined)[],
+): { player1: (number | null)[]; player2: (number | null)[] } {
+  const out = {
+    player1: [] as (number | null)[],
+    player2: [] as (number | null)[],
+  };
+  for (let i = 0; i < player1.length; i++) {
+    const t1 = player1Tiebreaks[i] ?? null;
+    const t2 = player2Tiebreaks[i] ?? null;
+    const keep =
+      setAllowsTiebreak(player1[i], player2[i] ?? 0) && !(t1 === 0 && t2 === 0);
+    out.player1.push(keep ? t1 : null);
+    out.player2.push(keep ? t2 : null);
+  }
+  return out;
+}
+
+/**
+ * Who won the tiebreak in a set, if one decided it: the set's winner. Reads
+ * the set's shape and whether either slot holds a tiebreak, never which slot
+ * is bigger, so it agrees with `tiebreakOf` under either storage shape.
+ */
+export function tiebreakWinner(
+  set: ScoreLineSet,
+): "player1" | "player2" | null {
+  if (tiebreakOf(set) === null) return null;
+  return set.player1 > set.player2 ? "player1" : "player2";
 }
 
 /**
