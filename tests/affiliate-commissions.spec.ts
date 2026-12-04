@@ -6,6 +6,7 @@ import {
   commissionCents,
   ratesOn,
 } from "@/lib/services/affiliates/commissions";
+import { planPayChange } from "@/lib/services/affiliates/pay-terms";
 import { handleStripeEvent } from "@/lib/services/billing/webhook";
 
 import {
@@ -319,6 +320,49 @@ test.describe("a coach's commission", () => {
       rate_bps: 800,
       commission_cents: 1200,
     });
+  });
+});
+
+test.describe("a lowered rate (Edit pay, 30 days)", () => {
+  test("a lowered rate is not used on day 29 and is used from day 30", async () => {
+    // The admin lowers 10% to 8% on Feb 10 (planPayChange, board 5d): the
+    // field stays, and the cut waits in pending_rate_change for 30 days.
+    const edited = new Date("2027-02-10T12:00:00Z");
+    const terms = {
+      rate_bps: COACH.rate_bps,
+      higher_rate_bps: COACH.higher_rate_bps,
+      higher_rate_threshold: COACH.higher_rate_threshold,
+      bounty_player_cents: null,
+      bounty_player_pro_cents: null,
+    };
+    const plan = planPayChange(terms, { ...terms, rate_bps: 800 }, edited);
+    expect(plan.now).toEqual({});
+    expect(plan.pending).toEqual({
+      rate_bps: 800,
+      starts_at: "2027-03-12T12:00:00.000Z",
+    });
+    const affiliate = { ...COACH, pending_rate_change: plan.pending };
+    const day = (n: number) =>
+      new Date(edited.getTime() + n * 24 * 60 * 60 * 1000).toISOString();
+
+    for (const [n, rate, cents] of [
+      [29, 1000, 1500],
+      [30, 800, 1200],
+    ] as const) {
+      const history: Paid[] = [
+        { id: "in_1", paidAt: FIRST },
+        { id: `in_day_${n}`, paidAt: day(n) },
+      ];
+      const w = world({ affiliate, history });
+      await w.send("invoice.paid", paidInvoice(history[1]));
+      expect(w.rows(), `day ${n}`).toEqual([
+        expect.objectContaining({
+          stripe_invoice_id: `in_day_${n}`,
+          rate_bps: rate,
+          commission_cents: cents,
+        }),
+      ]);
+    }
   });
 });
 

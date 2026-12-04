@@ -168,3 +168,12 @@ with `_` escaped plus the 23505 fallback, account lookup by exact email sets use
 match; an account that already has a row (e.g. a player invite) is refused with a field error.
 Opens the new affiliate's page after saving. Board's live "Available" hint not built (checked on
 save). Payout setup email is T12's. Spec: tests/admin-affiliate-create.spec.ts.
+
+## 2026-12-04 · T16 · done
+
+tests/affiliate-program.spec.ts: the comment table maps every step-10 case to a spec file and
+test title, and two tests check the map (each title still exists in its file, and the table and
+the map agree). "One 30% max with beta + code" is listed as T3 (parked). The one gap was the
+day-29/day-30 case: new "a lowered rate is not used on day 29 and is used from day 30" in
+tests/affiliate-commissions.spec.ts runs planPayChange's pending cut through the webhook on both
+days. All affiliate specs: 109 passed, 9 skipped (live-DB RLS spec).

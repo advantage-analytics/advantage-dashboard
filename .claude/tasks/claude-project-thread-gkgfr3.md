@@ -226,16 +226,16 @@ ready).
 
 ## T16 · Close the affiliate test list
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T2, T5, T6, T7, T9
 - **files:** (guess) tests/affiliate-program.spec.ts (new), plus gaps in tests/referral-attribution.spec.ts, tests/affiliate-commissions.spec.ts, tests/affiliate-invite-hours.spec.ts, tests/affiliate-approvals.spec.ts
 - **done when:**
-  - [ ] A comment table at the top of tests/affiliate-program.spec.ts maps every case in step 10 of docs/plans/affiliate-program.md to a spec file and test title that exists in the tree
-  - [ ] Named tests cover attribution from a link and a dropped self-referral
-  - [ ] Named tests cover commission on a paid invoice, no duplicate on replay and void on refund
-  - [ ] Named tests cover the 12-month cutoff, the higher-rate tier and the creator fee on the second invoice
-  - [ ] Named tests cover bonus hours granted once, and a lowered rate that is not used on day 29 and is used from day 30 for a commission on an invoice of that date
+  - [x] A comment table at the top of tests/affiliate-program.spec.ts maps every case in step 10 of docs/plans/affiliate-program.md to a spec file and test title that exists in the tree
+  - [x] Named tests cover attribution from a link and a dropped self-referral
+  - [x] Named tests cover commission on a paid invoice, no duplicate on replay and void on refund
+  - [x] Named tests cover the 12-month cutoff, the higher-rate tier and the creator fee on the second invoice
+  - [x] Named tests cover bonus hours granted once, and a lowered rate that is not used on day 29 and is used from day 30 for a commission on an invoice of that date
 - **notes:** Each earlier task ships its own specs; this one fills gaps and proves the list is complete. The "one 30% max with beta + code" case is carried by T3, which is `later`; list it in the table as "T3" so this task does not wait on the pricing branch.
 
 ## T17 · Add the New affiliate form to the admin list
