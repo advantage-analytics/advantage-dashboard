@@ -167,22 +167,23 @@ LLM_PROVIDER=anthropic ASK_PLAN_MODEL=claude-opus-5-5 ASK_STANDALONE_QUESTION=0 
 # then ASK_STANDALONE_QUESTION=1 --out team-on.md, and the personal list
 ```
 
-First run each, Claude Opus 5.5 as the plan model:
+Claude Opus 5.5 as the plan model:
 
-|                  | Off | On  |
-| ---------------- | --- | --- |
-| Team (of 52)     | 42  | 44  |
-| Personal (of 24) | 22  | 22  |
+|                  | Off    | On     |
+| ---------------- | ------ | ------ |
+| Team (of 52)     | 42, 43 | 44, 44 |
+| Personal (of 24) | 22     | 22     |
 
-On gains "bad answer" and "Show me all the stats" (both had repeated the
-previous answer) and loses nothing; the personal list fails the same two
-turns either way. "No I meant for only rallies that went up to 4 shots" now
-reaches the plays query narrowed to rallies of 1 to 4 shots, but still fails
-`differs`: the previous turn's "short rallies" is the same band
-(`ASK_SHORT_RALLY`), so the right answer is the same one. That is the
-fixture's expectation, not the planner. Unlike Gemini, Claude already gets
-the personal list's "I meant…" corrections right with the rule off.
-A second pair of runs is needed before the gain counts.
+On fixes "bad answer" and "Show me all the stats" in both runs (both
+repeated the previous answer with it off, in both runs) and loses nothing;
+the personal list fails the same two turns either way. Unlike Gemini,
+Claude already gets the personal list's "I meant…" corrections right with
+the rule off. "No I meant for only rallies that went up to 4 shots" reaches
+the plays query narrowed to rallies of 1 to 4 shots with it on, and failed
+only `differs`: the previous turn's "short rallies" is the same band
+(`ASK_SHORT_RALLY`), so the right answer is the same one. Its fixture no
+longer checks `differs`; it still checks `rally_length`. With that, on is
+45 of 52 in both runs.
 
 ### 4. Let plays answers take filters
 
