@@ -100,15 +100,15 @@ ready).
 
 ## T7 · Add the daily affiliate approval cron
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1
 - **files:** (guess) vercel.json, src/app/api/cron/affiliate-approvals/route.ts (new, modelled on src/app/api/cron/first-upload-nudges/route.ts), src/lib/services/affiliates/approvals.ts (new), tests/affiliate-approvals.spec.ts (new), tests/cron-http-gate.spec.ts
 - **done when:**
-  - [ ] vercel.json has a daily cron for the new route, and the route answers 401 unless `authorizeCronRequest` passes
-  - [ ] `pending` commissions 60 or more days old become `approved` with `approved_at` set, while `void` rows and younger rows are untouched; a spec with an injected clock covers day 59 and day 60
-  - [ ] A `pending_rate_change` whose `starts_at` has passed is copied onto the affiliate's pay fields and cleared, and a future one is left alone; a spec covers both
-  - [ ] A second run with the same clock changes nothing; a spec asserts it
+  - [x] vercel.json has a daily cron for the new route, and the route answers 401 unless `authorizeCronRequest` passes
+  - [x] `pending` commissions 60 or more days old become `approved` with `approved_at` set, while `void` rows and younger rows are untouched; a spec with an injected clock covers day 59 and day 60
+  - [x] A `pending_rate_change` whose `starts_at` has passed is copied onto the affiliate's pay fields and cleared, and a future one is left alone; a spec covers both
+  - [x] A second run with the same clock changes nothing; a spec asserts it
 
 ## T8 · Build admin affiliates list and detail pages
 

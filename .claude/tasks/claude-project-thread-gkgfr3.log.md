@@ -77,3 +77,11 @@ affiliate on the account's first paid invoice (paid history position 1): one-hou
 12 months from the invoice's paid time (`extraHoursExpiry`), keys `ref:<friend>:invitee` /
 `ref:<friend>:inviter`; 23505 = replay, 23503 on the inviter side = account gone. No commission
 row. Webhook answer adds `inviteHours: <new rows>`. Spec: tests/affiliate-invite-hours.spec.ts.
+
+## 2026-12-04 · T7 · done
+
+GET /api/cron/affiliate-approvals (vercel.json, daily 07:00 UTC) → runAffiliateApprovals
+(src/lib/services/affiliates/approvals.ts): pending commissions with created_at <= now − 60 days
+→ approved (approved_at = now); due pending_rate_change copied onto rate fields and cleared,
+guarded on the same starts_at. cron-http-gate.spec.ts is about pg_cron gating, not this route;
+the route's own checks are in tests/affiliate-approvals.spec.ts.
