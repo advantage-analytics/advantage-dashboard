@@ -20,7 +20,8 @@
  *       creator  a fixed fee by plan (`bounty_player_cents`,
  *                `bounty_player_pro_cents`) on the account's SECOND paid
  *                invoice only.
- *       player   nothing here: an invite earns bonus hours (T6).
+ *       player   no commission: an hour each side on the friend's first
+ *                paid invoice (`invite-hours.ts`, T6).
  *
  * `charge.refunded` and `charge.dispute.created` void the invoice's
  * commission (`voided_reason`), unless it has been paid out already.
@@ -35,6 +36,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PersonalPlanId } from "@/lib/billing/plans";
 import { expandableId } from "@/lib/services/credits/checkout";
 
+import { grantInviteHours } from "./invite-hours";
 import type { AffiliateRow, PendingRateChange } from "./types";
 
 /** How long after the first payment a coach earns on an account. */
@@ -47,6 +49,8 @@ const PAYING_STATUSES = ["active"];
 export type CommissionOutcome =
   | { outcome: "written"; affiliateId: string; commissionCents: number }
   | { outcome: "duplicate" }
+  /** A player's invite: the bonus hours newly granted (0 on a replay). */
+  | { outcome: "invite_hours"; granted: number }
   | {
       outcome: "skipped";
       reason:
@@ -283,7 +287,7 @@ export async function recordInvoiceCommission(params: {
   const { data: affiliate, error: affiliateError } = await admin
     .from("affiliates")
     .select(
-      "id, type, rate_bps, higher_rate_bps, higher_rate_threshold, bounty_player_cents, bounty_player_pro_cents, pending_rate_change",
+      "id, type, user_id, rate_bps, higher_rate_bps, higher_rate_threshold, bounty_player_cents, bounty_player_pro_cents, pending_rate_change",
     )
     .eq("id", affiliateId)
     .maybeSingle<
@@ -291,6 +295,7 @@ export async function recordInvoiceCommission(params: {
         AffiliateRow,
         | "id"
         | "type"
+        | "user_id"
         | "rate_bps"
         | "higher_rate_bps"
         | "higher_rate_threshold"
@@ -302,15 +307,24 @@ export async function recordInvoiceCommission(params: {
   if (affiliateError)
     throw new Error(`affiliate read: ${affiliateError.message}`);
   if (!affiliate) return { outcome: "skipped", reason: "affiliate_gone" };
-  if (affiliate.type === "player") {
-    return { outcome: "skipped", reason: "player_invite" };
-  }
   if (plan === "free") return { outcome: "skipped", reason: "free_plan" };
   if (invoice.amountCents <= 0) {
     return { outcome: "skipped", reason: "nothing_paid" };
   }
 
   const history = await paidHistory(stripe, invoice);
+  if (affiliate.type === "player") {
+    if (!history.complete || history.paid[0]?.id !== invoice.id) {
+      return { outcome: "skipped", reason: "player_invite" };
+    }
+    const granted = await grantInviteHours({
+      admin,
+      invitedUserId: userId,
+      inviterUserId: affiliate.user_id,
+      paidAt: invoice.paidAt,
+    });
+    return { outcome: "invite_hours", granted };
+  }
   let rateBps: number | null;
   let cents: number;
   if (affiliate.type === "coach") {

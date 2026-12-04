@@ -69,3 +69,11 @@ counts), amount = min(amount_paid, total_excluding_tax), window = paid before fi
   (acacia-pinned client), voids pending/approved rows; a paid-out row is logged and left. The
   webhook answer adds `commission` only when one was written or was a duplicate.
   Spec: tests/affiliate-commissions.spec.ts (16).
+
+## 2026-12-04 · T6 · done
+
+src/lib/services/affiliates/invite-hours.ts, called from recordInvoiceCommission for a player
+affiliate on the account's first paid invoice (paid history position 1): one-hour `grant` rows,
+12 months from the invoice's paid time (`extraHoursExpiry`), keys `ref:<friend>:invitee` /
+`ref:<friend>:inviter`; 23505 = replay, 23503 on the inviter side = account gone. No commission
+row. Webhook answer adds `inviteHours: <new rows>`. Spec: tests/affiliate-invite-hours.spec.ts.

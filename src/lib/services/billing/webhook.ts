@@ -248,7 +248,9 @@ async function handleInvoicePaid(
       // Said only when there is one, so the sync's own answer reads as before.
       ...(commission.outcome === "skipped"
         ? {}
-        : { commission: commission.outcome }),
+        : commission.outcome === "invite_hours"
+          ? { inviteHours: commission.granted }
+          : { commission: commission.outcome }),
     });
   } catch (error) {
     console.error("[stripe webhook] could not write the commission", {

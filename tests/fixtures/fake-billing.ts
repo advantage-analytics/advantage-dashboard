@@ -217,6 +217,7 @@ export function fakeUser(over: Partial<FakeUser> & { id: string }): FakeUser {
 const UNIQUE: Record<string, string[]> = {
   affiliate_commissions: ["stripe_invoice_id"],
   video_credits: [
+    "referral_grant_key",
     "stripe_checkout_session",
     "stripe_payment_intent",
     "stripe_event_id",

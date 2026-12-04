@@ -88,14 +88,14 @@ ready).
 
 ## T6 · Grant player-invite bonus hours on the first paid invoice
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T5
 - **files:** (guess) src/lib/services/billing/webhook.ts, src/lib/services/affiliates/invite-hours.ts (new), tests/affiliate-invite-hours.spec.ts (new)
 - **done when:**
-  - [ ] The first paid invoice of a user referred by a player-type affiliate inserts two one-hour `video_credits` rows with `source = 'grant'`, one per side, with distinct `referral_grant_key` values of the form `ref:<user_id>:invitee` and `ref:<user_id>:inviter`; a spec asserts both rows
-  - [ ] A second paid invoice, or a replay of the first, grants nothing more and does not fail the webhook; a spec covers both
-  - [ ] A player-type referral writes no `affiliate_commissions` row; a spec asserts it
+  - [x] The first paid invoice of a user referred by a player-type affiliate inserts two one-hour `video_credits` rows with `source = 'grant'`, one per side, with distinct `referral_grant_key` values of the form `ref:<user_id>:invitee` and `ref:<user_id>:inviter`; a spec asserts both rows
+  - [x] A second paid invoice, or a replay of the first, grants nothing more and does not fail the webhook; a spec covers both
+  - [x] A player-type referral writes no `affiliate_commissions` row; a spec asserts it
 - **notes:** Shares the referred-user lookup T5 adds to the `invoice.paid` path. No discount and no toast for player invites. Bonus hours last 12 months like extra hours.
 
 ## T7 · Add the daily affiliate approval cron
