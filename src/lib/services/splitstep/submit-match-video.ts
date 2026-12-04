@@ -285,6 +285,8 @@ export async function uploadAndSubmitVideo({
   // computer slept, or replaced. See `job-liveness.ts`: from then on nothing
   // more may be written to the match's blob, least of all the commit.
   let superseded = false;
+  // Set when /api/splitstep/upload-url answers WORKSPACE_UNRESOLVED (T8).
+  let transientRefusal = false;
   let livenessCheckedAt = Date.now();
   const stopIfSuperseded = async (force: boolean) => {
     if (superseded) return;
@@ -441,6 +443,11 @@ export async function uploadAndSubmitVideo({
     const payload = await res.json().catch(() => null);
 
     if (!res.ok || !payload?.uploadUrl) {
+      // T8: the route could not resolve the caller's workspaces. Not a
+      // refusal of this job, so the catch below leaves the row unfailed.
+      if (res.status === 503 && payload?.code === "WORKSPACE_UNRESOLVED") {
+        transientRefusal = true;
+      }
       throw new Error(
         payload?.error || `Could not get an upload URL (HTTP ${res.status})`,
       );
@@ -679,8 +686,9 @@ export async function uploadAndSubmitVideo({
     );
 
     // A superseded job is already settled, and no longer this tab's row to
-    // write: it was failed by the reaper, or by whoever replaced it.
-    if (!superseded) {
+    // write: it was failed by the reaper, or by whoever replaced it. A
+    // transient refusal (T8) leaves the row as it is: nothing was refused.
+    if (!superseded && !transientRefusal) {
       // Best effort: a failed write here leaves the row for
       // `reap_stalled_uploads()`, which is no worse than before — but say so.
       const { error: failError } = await supabase

@@ -68,6 +68,8 @@ import { adminUploadApproval } from "@/lib/admin/uploads/approval";
 import {
   billingWorkspaceFor,
   NO_BILLING_WORKSPACE_REFUSAL,
+  WORKSPACE_UNRESOLVED_REFUSAL,
+  workspacesUnresolved,
   type Workspace,
 } from "@/lib/workspace/types";
 
@@ -490,9 +492,23 @@ export async function handleSubmitJob(
   // `/api/splitstep/upload-url` asks its permission question about the same
   // workspace this one charges — a check aimed at a different budget is a check
   // that only looks enforced.
+  // T8: an empty list is "could not resolve", not "not a member" — see
+  // `workspacesUnresolved()`. 503 keeps the job retryable.
+  const available = adminVideo?.workspace
+    ? null
+    : await deps.availableWorkspaces();
+  if (available && workspacesUnresolved(available)) {
+    return NextResponse.json(
+      { error: WORKSPACE_UNRESOLVED_REFUSAL, code: "WORKSPACE_UNRESOLVED" },
+      { status: 503 },
+    );
+  }
   const billingWorkspace =
     adminVideo?.workspace ??
-    billingWorkspaceFor(await deps.availableWorkspaces(), match.program_id);
+    billingWorkspaceFor(
+      available ?? [],
+      match.program_id, // NULL = personal upload
+    );
 
   if (!billingWorkspace) {
     return NextResponse.json(

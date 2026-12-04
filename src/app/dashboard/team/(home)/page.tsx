@@ -11,7 +11,7 @@ import { getProgramUsage } from "@/lib/data/usage-server";
 import { getRosterData } from "@/lib/data/team-roster-server";
 import { getAskPins } from "@/lib/data/ask-server";
 import { currentBillingMonth } from "@/lib/services/splitstep/config";
-import { timeOfDayGreeting } from "@/lib/ui/greeting";
+import { timeOfDayGreeting, hourIn } from "@/lib/ui/greeting";
 import { NewMatchAction } from "@/components/dashboard/team/team-season-title";
 import { AskPinCard } from "@/components/dashboard/home/ask-pin-card";
 import { WidgetBoundary } from "@/components/dashboard/loading/widget-boundary";
@@ -145,7 +145,7 @@ export default async function TeamHomePage() {
           art: "ask",
         },
       ];
-  const greeting = timeOfDayGreeting(new Date().getHours());
+  const greeting = timeOfDayGreeting(hourIn(active.timeZone));
   // From January 1 the card is the team's plan and hours: its season, its
   // pilot, or that it has neither. Until then it is the pilot's card.
   const plans = plansApplyTo(active);

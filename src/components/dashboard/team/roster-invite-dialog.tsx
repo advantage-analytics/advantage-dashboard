@@ -37,6 +37,11 @@ import {
   InviteTargetPicker,
   type ManagedPlayer,
 } from "@/components/dashboard/team/invite-target-picker";
+import {
+  inviteRequests,
+  inviteTarget,
+  uniqueAddresses,
+} from "@/components/dashboard/team/roster-invite-plan";
 import { JoinLinkPanel } from "@/components/dashboard/settings/teams/join-link-popover";
 import type { SeatUsage } from "@/lib/data/team-roster-server";
 import type { TeamJoinLink } from "@/lib/data/team-settings-server";
@@ -96,10 +101,11 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
  * to ONE roster row. Going the other way, a linked invitation keeps a plain
  * single-address field, because that is what it is. No mode, no counter.
  *
- * `linked` and `listed` are therefore never both true, and `submit` depends on
- * it: a target belongs to at most one address per run. The refusal path that
- * selects a row on the coach's behalf is held to the same rule — see the
- * comment on it in `submit`, which is where it was once broken.
+ * `linked` and `listed` are never both true, and that is a derivation rather
+ * than a guard: `target` is `inviteTarget(picked, listed)`, null while the
+ * field is a list, so no writer of the pick can bind one profile to a list.
+ * `inviteRequests` builds what the send loop sends; `roster-invite-plan.ts`
+ * holds both and `tests/roster-invite-plan.spec.ts` asserts the rule.
  */
 
 /** Whitespace, commas and semicolons all separate addresses in a pasted list. */
@@ -178,7 +184,11 @@ export function RosterInviteDialog({
   onHandOffToAddPlayer?: (email: string) => void;
   joinLink: TeamJoinLink | null;
 }) {
-  const [target, setTarget] = useState<ManagedPlayer | null>(initialTarget);
+  /**
+   * What the coach last picked (the picker, the tripwire, or a refusal's
+   * `linkTo`). Never read directly: `target` below is derived from it.
+   */
+  const [picked, setPicked] = useState<ManagedPlayer | null>(initialTarget);
   const [pickerOpen, setPickerOpen] = useState(false);
   /**
    * Which way in the dialog is showing. Switching keeps everything typed on
@@ -228,17 +238,16 @@ export function RosterInviteDialog({
   const isOwner = active.role === "owner";
   const canChangeUploadPolicy = isOwner;
 
-  const linked = target !== null;
-
   const draft = email.trim();
   /**
    * Everything this send would invite: the parsed chips plus a finished address
    * still sitting in the field. That last part matters — nobody expects to
    * press a separator key before pressing Send.
    */
-  const addresses = [
-    ...new Set([...emails, ...(LOOKS_LIKE_EMAIL.test(draft) ? [draft] : [])]),
-  ];
+  const addresses = uniqueAddresses([
+    ...emails,
+    ...(LOOKS_LIKE_EMAIL.test(draft) ? [draft] : []),
+  ]);
   /**
    * The field is holding a list rather than an address. This is what turns the
    * single-person questions off, and it goes true at the FIRST chip rather than
@@ -247,6 +256,11 @@ export function RosterInviteDialog({
    * chosen profile across a list.
    */
   const listed = emails.length > 0;
+
+  // Derived, not maintained: a list can carry no target (T26). See
+  // `roster-invite-plan.ts`.
+  const target = inviteTarget(picked, listed);
+  const linked = target !== null;
 
   // Which makes a typed address the only thing the tripwire can ask about.
   const normalized = listed ? "" : draft.toLowerCase();
@@ -279,7 +293,7 @@ export function RosterInviteDialog({
     normalized !== keptSeparate;
 
   function reset() {
-    setTarget(initialTarget);
+    setPicked(initialTarget);
     setPickerOpen(false);
     setMethod("email");
     setEmail(initialTarget?.email ?? initialEmail);
@@ -321,17 +335,19 @@ export function RosterInviteDialog({
     );
 
     if (found.length > 0) {
-      setEmails((current) => [...new Set([...current, ...found])]);
+      setEmails((current) => uniqueAddresses([...current, ...found]));
     }
     setEmail([...rejected, trailing].filter(Boolean).join(" "));
     setEmailEdited(true);
   }
 
   function pick(player: ManagedPlayer | null) {
-    setTarget(player);
+    setPicked(player);
     setError(null);
     setKeptSeparate(null);
-    if (player) {
+    // The field is not ours to rewrite while it holds a list: the pick binds
+    // nothing then (`target` is derived null), so neither does the address.
+    if (player && !listed) {
       // The address comes off the profile. A coach who recorded a school
       // address gets it back rather than typing it again — and it stays
       // editable, because addresses change between August and September.
@@ -378,13 +394,10 @@ export function RosterInviteDialog({
       const delivered: string[] = [];
       const problems: string[] = [];
 
-      for (let i = 0; i < addresses.length; i++) {
-        const address = addresses[i];
-        const result = await inviteMember({
-          email: address,
-          role,
-          playerId: target?.profileId ?? null,
-        });
+      const requests = inviteRequests(addresses, picked, listed);
+      for (let i = 0; i < requests.length; i++) {
+        const { email: address, playerId } = requests[i];
+        const result = await inviteMember({ email: address, role, playerId });
 
         // A refusal is a question to answer, not a hiccup to log, so it stops
         // the run either way. Where it is REPORTED depends on whether anything
@@ -392,27 +405,10 @@ export function RosterInviteDialog({
         if (!result.ok) {
           // The tripwire named the row this should have attached to. Select it
           // and let the coach press send again, rather than making them find it.
-          //
-          // Only where this send is ONE address, though — `!listed` is what
-          // keeps that true. This `pick()` is the only one not already behind
-          // that condition: the picker is unmounted while a list is in the
-          // field and the on-screen tripwire is suppressed with it, so calling
-          // it here on a pasted list is the one way to reach a state the
-          // dialog has no frame for — `linked` and `listed` both true, a
-          // footer offering "Send 12 invites" under a description that says
-          // this invitation binds one login to one profile. Pressing send
-          // there would carry that one `profileId` to all twelve, and nothing
-          // downstream refuses it: `create_program_invite`'s one-open-invite
-          // index is on the ADDRESS, so twelve open invitations may name the
-          // same roster row, and `accept_program_invite` then binds it to
-          // whoever clicks first and answers the other eleven with
-          // `already_claimed` — a wall none of them can do anything about,
-          // holding eleven seats.
-          //
-          // So against a list the refusal stays a refusal, and the coach's
-          // move is to take that address out and invite that player on their
-          // own. Which makes the address the thing the message has to name.
-          if (result.linkTo && !listed) {
+          // Against a list this selects nothing the dialog acts on: `target`
+          // is derived null while chips are in the field (`inviteTarget`), so
+          // the refusal stays a refusal and names its address below.
+          if (result.linkTo) {
             const match = managedPlayers.find(
               (p) => p.profileId === result.linkTo?.profileId,
             );

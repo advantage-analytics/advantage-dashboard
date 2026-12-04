@@ -102,4 +102,14 @@ test.describe("explainVideoRefusal", () => {
       /Can send video/,
     );
   });
+
+  test("names both fixes when the policy and the player's own switch are off", () => {
+    const both = explainVideoRefusal(workspace("player", "staff", false));
+    expect(both).toMatch(/Team settings/);
+    expect(both).toMatch(/Can send video/);
+    // Only the policy off: the roster row is not mentioned.
+    expect(explainVideoRefusal(workspace("player", "staff"))).not.toMatch(
+      /Can send video/,
+    );
+  });
 });
