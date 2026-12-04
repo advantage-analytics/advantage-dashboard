@@ -118,6 +118,7 @@ import {
   rallyLengthOfPlaysSql,
   courtOfPlaysSql,
   playsCourtOf,
+  playsSubjectOfSql,
   winningPlaysSubject,
   losingPlaysSql,
   losingPlaysSubject,
@@ -743,7 +744,7 @@ export function asksPreviousQuestionAgain(
 
 /** "No, I meant…", "not that", "bad answer", "make sure to show…": the opening of a correction. */
 const CORRECTION =
-  /^\s*(?:no(?:pe)?\b|not\s+(?:that|what)\b|i\s+mean(?:t)?\b|that'?s\s+(?:not|wrong)\b|wrong\b|bad\s+answer\b|make\s+sure\b)/i;
+  /^\s*(?:no(?:pe)?(?:[\s,.!]|$)|not\s+(?:that|what)\b|i\s+mean(?:t)?\b|that['’]?s\s+(?:not|wrong)\b|wrong\b|bad\s+answer\b|make\s+sure\b)/i;
 
 /** Whether the question corrects the answer before it rather than asking something new. */
 export function correctsPreviousAnswer(question: string): boolean {
@@ -1348,6 +1349,9 @@ export async function* askQuestion(
       }
       // A correction asking for narrowed plays is routed by its rewrite.
       const routed = routingQuestion(input.question, planState.question);
+      // Whose plays it corrects: the rewrite may name the player ("Rudy's
+      // best plays") where the plays rules read only "his" and "my".
+      const correctedSubject = playsSubjectOfSql(previous?.sql ?? null);
       const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
       // Any other mention of one ("at deuce", the score; "deuce and ad", a
@@ -1367,7 +1371,9 @@ export async function* askQuestion(
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject = losingPlaysSubject(routed, input.tags.prompt, team);
+        const subject =
+          (routed !== input.question ? correctedSubject : null) ??
+          losingPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok
@@ -1390,7 +1396,9 @@ export async function* askQuestion(
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject = winningPlaysSubject(routed, input.tags.prompt, team);
+        const subject =
+          (routed !== input.question ? correctedSubject : null) ??
+          winningPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok
@@ -2613,10 +2621,9 @@ function stepOfReply(
   state: PlanNotes,
 ): PlanStep {
   const parsed = parsePlanReply(reply);
-  if (parsed !== null) {
-    state.value = parsed.state ?? null;
-    state.question = parsed.standalone_question ?? null;
-  }
+  // Each reply's own rewrite, none for one that did not parse.
+  state.question = parsed?.standalone_question ?? null;
+  if (parsed !== null) state.value = parsed.state ?? null;
   if (parsed === null) {
     return {
       ok: false,

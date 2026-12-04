@@ -3421,6 +3421,8 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       "bad answer",
       "Make sure to show the placement",
       "not that, his return",
+      "That’s not what I asked",
+      "no",
     ]) {
       expect(correctsPreviousAnswer(question), question).toBe(true);
     }
@@ -3428,6 +3430,7 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       "Now show me his return",
       "Notice anything about my serve?",
       "How did Avery beat him",
+      "No-ad points: my best plays on the deuce side?",
     ]) {
       expect(correctsPreviousAnswer(question), question).toBe(false);
     }
@@ -3491,6 +3494,55 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       winningPlaysSql("mine", { min: 1, max: 4 }, null),
     );
   });
+});
+
+test("a routed correction keeps the subject of the plays it corrects", async () => {
+  const { db, calls } = fakeDb();
+  const model: AskModel = {
+    configured: true,
+    standaloneQuestion: true,
+    stream: async () => {
+      const reply = replies.shift()!;
+      return (async function* chunks() {
+        yield reply;
+      })();
+    },
+  };
+  const replies = [
+    JSON.stringify({
+      standalone_question:
+        "What are Rudy's best plays in rallies of up to 4 shots?",
+      ...PLAN,
+    }),
+    ANSWER,
+  ];
+  await collect(
+    askQuestion(
+      input({
+        db,
+        model,
+        question: "No I meant for only rallies that went up to 4 shots",
+        conversation: [
+          {
+            role: "user",
+            content: "What are his best plays in short rallies?",
+          },
+          { role: "assistant", content: "Rudy's forehand won most.\n\nBody." },
+        ],
+        previousPlan: {
+          scope_sql: PLAN.scope_sql,
+          sql: winningPlaysSql(
+            "opponent",
+            rallyLengthOf("short rallies"),
+            null,
+          ),
+        },
+      }),
+    ),
+  );
+  expect(calls.find((call) => call.fn === "ask_run_query")?.args?.sql).toBe(
+    winningPlaysSql("opponent", { min: 1, max: 4 }, null),
+  );
 });
 
 test.describe("plays questions narrowed to a side or a rally length", () => {

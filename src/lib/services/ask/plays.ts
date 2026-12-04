@@ -895,3 +895,25 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
   "Serve +1 patterns",
   "Return +1 patterns",
 ] as const;
+
+/**
+ * Whose plays a winning or losing plays query counted, read back from its
+ * sql: the subject whose query, rebuilt with the same rally length and side,
+ * is that sql. Null for any other query. A correction routed by its rewrite
+ * (`routingQuestion()`) keeps the subject of the plays it corrects, since
+ * the rewrite may name the player rather than say "his".
+ */
+export function playsSubjectOfSql(sql: string | null): AskPlaysSubject | null {
+  if (sql === null) return null;
+  const rally = rallyLengthOfPlaysSql(sql);
+  const court = courtOfPlaysSql(sql);
+  for (const subject of ["mine", "opponent"] as const) {
+    if (
+      winningPlaysSql(subject, rally, court) === sql ||
+      losingPlaysSql(subject, rally, court) === sql
+    ) {
+      return subject;
+    }
+  }
+  return null;
+}
