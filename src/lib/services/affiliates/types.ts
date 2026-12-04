@@ -8,11 +8,16 @@ export type AffiliateType = "coach" | "creator" | "player";
 
 export type CommissionStatus = "pending" | "approved" | "paid" | "void";
 
-/** A rate cut waiting out its 30 days; the approval cron applies it. */
+/**
+ * A pay cut waiting out its 30 days (`pay-terms.ts`); only the fields that
+ * change are present. The daily run applies it (`approvals.ts`).
+ */
 export interface PendingRateChange {
   rate_bps?: number | null;
   higher_rate_bps?: number | null;
   higher_rate_threshold?: number | null;
+  bounty_player_cents?: number | null;
+  bounty_player_pro_cents?: number | null;
   /** ISO timestamp the new rates take effect. */
   starts_at: string;
 }

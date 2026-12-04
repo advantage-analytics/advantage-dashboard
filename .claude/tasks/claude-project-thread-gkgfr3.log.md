@@ -97,3 +97,14 @@ src/lib/data/admin-affiliates-view.ts. Organisation needed a column: new migrati
 apply it with the T3 one before this branch ships). Payout and New affiliate buttons are left off
 the header until T10/T17. The link is `<siteUrl>/sign-up?ref=CODE` (the app's proxy keeps ?ref=;
 the landing site's root may not). Not checked in a browser: admin pages need a signed-in admin.
+
+## 2026-12-04 · T9 · done
+
+Edit pay dialog on /admin/affiliates/[affiliateId] (affiliate-pay-dialog.tsx) → server action
+saveAffiliatePay (src/app/admin/affiliates/actions.ts) → updateAffiliatePay in
+src/lib/services/affiliates/pay-terms.ts, which checks admin before touching the service-role
+client. Raises apply at once; a cut waits in pending_rate_change with starts_at 30 days out. A
+raised higher-rate threshold counts as a cut. A new edit replaces any change already waiting.
+PendingRateChange now carries the bounty fields; ratesOn/approvals read every pay field. The Rate
+figure shows the waiting change ("12% from Jan 9"). Not built: board 5d's "they get an email now"
+(belongs with T15's mailer). Spec: tests/admin-affiliate-pay.spec.ts.

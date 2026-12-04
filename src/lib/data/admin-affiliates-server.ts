@@ -11,7 +11,10 @@ import {
   type AffiliatePay,
   type CommissionedType,
 } from "@/lib/data/admin-affiliates-view";
-import type { CommissionStatus } from "@/lib/services/affiliates/types";
+import type {
+  CommissionStatus,
+  PendingRateChange,
+} from "@/lib/services/affiliates/types";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -30,7 +33,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const COMMISSIONS_SHOWN = 20;
 
 const AFFILIATE_COLUMNS =
-  "id, name, email, organization, code, type, active, created_at, rate_bps, higher_rate_bps, higher_rate_threshold, bounty_player_cents, bounty_player_pro_cents, stripe_account_id";
+  "id, name, email, organization, code, type, active, created_at, rate_bps, higher_rate_bps, higher_rate_threshold, bounty_player_cents, bounty_player_pro_cents, stripe_account_id, pending_rate_change";
 
 interface AffiliateRecord extends Omit<AffiliatePay, "type"> {
   id: string;
@@ -42,6 +45,7 @@ interface AffiliateRecord extends Omit<AffiliatePay, "type"> {
   active: boolean;
   created_at: string;
   stripe_account_id: string | null;
+  pending_rate_change: PendingRateChange | null;
 }
 
 interface ReferredRecord {
@@ -264,6 +268,7 @@ export async function readAdminAffiliate(
     firstPaidAt,
     commissionCount: commissions.length,
     pay: payOf(data),
+    pending: data.pending_rate_change,
     commissions: shown.map((row): AdminCommissionRow => ({
       id: row.id,
       paidAt: row.created_at,

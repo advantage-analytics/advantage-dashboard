@@ -134,7 +134,11 @@ export function addMonths(date: Date, months: number): Date {
 
 type Rates = Pick<
   AffiliateRow,
-  "rate_bps" | "higher_rate_bps" | "higher_rate_threshold"
+  | "rate_bps"
+  | "higher_rate_bps"
+  | "higher_rate_threshold"
+  | "bounty_player_cents"
+  | "bounty_player_pro_cents"
 >;
 
 /** The affiliate's rates on `at`: a pending change counts from its start. */
@@ -147,20 +151,29 @@ export function ratesOn(
     rate_bps: affiliate.rate_bps,
     higher_rate_bps: affiliate.higher_rate_bps,
     higher_rate_threshold: affiliate.higher_rate_threshold,
+    bounty_player_cents: affiliate.bounty_player_cents,
+    bounty_player_pro_cents: affiliate.bounty_player_pro_cents,
   };
   if (!change?.starts_at || Date.parse(change.starts_at) > at.getTime()) {
     return base;
   }
+  // A key present in the change wins, null included ("no higher rate").
+  const pick = <K extends keyof Rates>(key: K): Rates[K] =>
+    key in change ? ((change as Rates)[key] ?? null) : base[key];
   return {
-    rate_bps: change.rate_bps ?? base.rate_bps,
-    higher_rate_bps: change.higher_rate_bps ?? base.higher_rate_bps,
-    higher_rate_threshold:
-      change.higher_rate_threshold ?? base.higher_rate_threshold,
+    rate_bps: pick("rate_bps"),
+    higher_rate_bps: pick("higher_rate_bps"),
+    higher_rate_threshold: pick("higher_rate_threshold"),
+    bounty_player_cents: pick("bounty_player_cents"),
+    bounty_player_pro_cents: pick("bounty_player_pro_cents"),
   };
 }
 
 /** The coach's rate for an invoice, given how many referred accounts pay. */
-export function coachRateBps(rates: Rates, paying: number): number | null {
+export function coachRateBps(
+  rates: Pick<Rates, "rate_bps" | "higher_rate_bps" | "higher_rate_threshold">,
+  paying: number,
+): number | null {
   if (
     rates.higher_rate_bps !== null &&
     rates.higher_rate_threshold !== null &&
@@ -348,10 +361,11 @@ export async function recordInvoiceCommission(params: {
       return { outcome: "skipped", reason: "not_second_invoice" };
     }
     rateBps = null;
+    const fees = ratesOn(affiliate, invoice.paidAt);
     const fee =
       plan === "player-pro"
-        ? affiliate.bounty_player_pro_cents
-        : affiliate.bounty_player_cents;
+        ? fees.bounty_player_pro_cents
+        : fees.bounty_player_cents;
     if (!fee) return { outcome: "skipped", reason: "no_rate" };
     cents = fee;
   }

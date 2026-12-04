@@ -15,6 +15,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { PAY_FIELDS } from "./pay-terms";
 import type { AffiliateRow, PendingRateChange } from "./types";
 
 export const APPROVAL_DAYS = 60;
@@ -54,12 +55,8 @@ export async function runAffiliateApprovals(
       continue;
     }
     const fields: Partial<AffiliateRow> = { pending_rate_change: null };
-    if (change.rate_bps !== undefined) fields.rate_bps = change.rate_bps;
-    if (change.higher_rate_bps !== undefined) {
-      fields.higher_rate_bps = change.higher_rate_bps;
-    }
-    if (change.higher_rate_threshold !== undefined) {
-      fields.higher_rate_threshold = change.higher_rate_threshold;
+    for (const field of PAY_FIELDS) {
+      if (field in change) fields[field] = change[field] ?? null;
     }
     const { data: written, error: writeError } = await admin
       .from("affiliates")

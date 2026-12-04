@@ -127,16 +127,16 @@ ready).
 
 ## T9 · Add per-affiliate pay editing with delayed rate cuts
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T8
 - **files:** (guess) src/app/admin/affiliates/actions.ts (new), src/components/admin/affiliates/affiliate-pay-form.tsx (new), src/app/admin/affiliates/[id]/page.tsx, src/lib/services/affiliates/pay-terms.ts (new), tests/admin-affiliate-pay.spec.ts (new)
 - **routes:** /admin/affiliates/[id]
 - **done when:**
-  - [ ] A server action updates `rate_bps`, `higher_rate_bps`, `higher_rate_threshold`, `bounty_player_cents` and `bounty_player_pro_cents` for one affiliate and re-checks admin itself; a spec shows a non-admin caller is refused
-  - [ ] A raise applies at once; lowering any of those fields leaves it unchanged and writes `pending_rate_change` with the new values and a `starts_at` 30 days out; a spec covers both
-  - [ ] After a lowering, the detail page shows the scheduled change and its start date; a spec asserts the rendered markup
-  - [ ] Out-of-range input (negative cents, bps outside 0 to 10000, threshold below 1) is rejected with a field error and writes nothing; a spec covers it
+  - [x] A server action updates `rate_bps`, `higher_rate_bps`, `higher_rate_threshold`, `bounty_player_cents` and `bounty_player_pro_cents` for one affiliate and re-checks admin itself; a spec shows a non-admin caller is refused
+  - [x] A raise applies at once; lowering any of those fields leaves it unchanged and writes `pending_rate_change` with the new values and a `starts_at` 30 days out; a spec covers both
+  - [x] After a lowering, the detail page shows the scheduled change and its start date; a spec asserts the rendered markup
+  - [x] Out-of-range input (negative cents, bps outside 0 to 10000, threshold below 1) is rejected with a field error and writes nothing; a spec covers it
 - **notes:** Board 5d: docs/plans/affiliate-canvas/AdminRates.html. Decided (Cj, 2026-12-03): the 30-day delay covers any pay cut, creator fees included. Affiliate creation is T17.
 
 ## T10 · Build admin payout page with Stripe Connect transfers

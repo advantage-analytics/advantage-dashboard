@@ -6,6 +6,7 @@ import { ReceiptText } from "lucide-react";
 
 import { AdminBackLink } from "@/components/admin/admin-back-link";
 import { AdminPage } from "@/components/admin/admin-page";
+import { AffiliatePayDialog } from "@/components/admin/affiliates/affiliate-pay-dialog";
 import {
   PendingBar,
   PendingRegion,
@@ -21,6 +22,7 @@ import {
   paidSince,
   planName,
   rateDetail,
+  scheduledPayLine,
   shortDate,
   type AdminAffiliateDetail,
 } from "@/lib/data/admin-affiliates-view";
@@ -34,7 +36,8 @@ import { cn } from "@/lib/utils";
  * commissions, newest first, void ones included. Centred at 1192px like
  * every affiliate page.
  *
- * Edit pay (board 5d) arrives with T9.
+ * Edit pay (board 5d) opens `AffiliatePayDialog`; a cut waiting its 30 days
+ * shows under the rate ("12% from Jan 9").
  */
 
 const COL = {
@@ -141,6 +144,12 @@ export function AffiliateDetail({
 }) {
   const at = new Date(now);
   const more = affiliate.commissionCount - affiliate.commissions.length;
+  const [editing, setEditing] = useState(false);
+  const scheduled = scheduledPayLine(
+    affiliate.pay,
+    affiliate.pending,
+    affiliate.paying,
+  );
   return (
     <AdminPage centred>
       <AdminBackLink href="/admin/affiliates" className="self-start">
@@ -162,7 +171,24 @@ export function AffiliateDetail({
               .join(" · ")}
           </p>
         </div>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={editing}
+          className={advButton("outline", "md")}
+          onClick={() => setEditing(true)}
+        >
+          Edit pay
+        </button>
       </div>
+      {editing ? (
+        <AffiliatePayDialog
+          affiliateId={affiliate.id}
+          name={affiliate.name}
+          pay={affiliate.pay}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
 
       <div className={cn(CARD, "mt-6 flex flex-col gap-5 px-6 py-5")}>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -179,7 +205,7 @@ export function AffiliateDetail({
           <Figure
             label="Rate"
             value={affiliate.rate}
-            detail={rateDetail(affiliate.pay, affiliate.paying)}
+            detail={scheduled ?? rateDetail(affiliate.pay, affiliate.paying)}
           />
           <Figure
             label="Paying"

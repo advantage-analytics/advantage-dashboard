@@ -518,6 +518,8 @@ test.describe("the arithmetic", () => {
       rate_bps: 1000,
       higher_rate_bps: 1500,
       higher_rate_threshold: 5,
+      bounty_player_cents: null,
+      bounty_player_pro_cents: null,
       pending_rate_change: {
         higher_rate_bps: 1200,
         starts_at: "2027-03-01T00:00:00Z",
@@ -530,6 +532,8 @@ test.describe("the arithmetic", () => {
       rate_bps: 1000,
       higher_rate_bps: 1200,
       higher_rate_threshold: 5,
+      bounty_player_cents: null,
+      bounty_player_pro_cents: null,
     });
     expect(coachRateBps(rates, 4)).toBe(1000);
     expect(coachRateBps(rates, 5)).toBe(1500);

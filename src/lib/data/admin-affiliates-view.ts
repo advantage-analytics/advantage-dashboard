@@ -9,6 +9,7 @@ import { receiptAmount } from "@/lib/billing/checkout-view";
 import type {
   AffiliateType,
   CommissionStatus,
+  PendingRateChange,
 } from "@/lib/services/affiliates/types";
 import { APPROVAL_DAYS } from "@/lib/services/affiliates/approvals";
 
@@ -75,6 +76,8 @@ export interface AdminAffiliateDetail extends AdminAffiliateRow {
   /** Every commission, when `commissions` holds fewer. */
   commissionCount: number;
   pay: AffiliatePay;
+  /** A pay cut waiting out its 30 days. */
+  pending: PendingRateChange | null;
 }
 
 const MONTHS = [
@@ -236,4 +239,35 @@ export function sortAffiliates(rows: AdminAffiliateRow[]): AdminAffiliateRow[] {
       b.paying - a.paying ||
       a.name.localeCompare(b.name),
   );
+}
+
+/** The pay a waiting change leads to. */
+export function payAfter(
+  pay: AffiliatePay,
+  pending: PendingRateChange,
+): AffiliatePay {
+  const next = { ...pay };
+  for (const field of [
+    "rate_bps",
+    "higher_rate_bps",
+    "higher_rate_threshold",
+    "bounty_player_cents",
+    "bounty_player_pro_cents",
+  ] as const) {
+    if (field in pending) next[field] = pending[field] ?? null;
+  }
+  return next;
+}
+
+/**
+ * The Rate fact's line when a cut is waiting (board 5d): "12% from Jan 9",
+ * or a creator's "$40 / $100 from Jan 9".
+ */
+export function scheduledPayLine(
+  pay: AffiliatePay,
+  pending: PendingRateChange | null,
+  paying: number,
+): string | null {
+  if (!pending) return null;
+  return `${rateLabel(payAfter(pay, pending), paying)} from ${shortDate(pending.starts_at)}`;
 }
