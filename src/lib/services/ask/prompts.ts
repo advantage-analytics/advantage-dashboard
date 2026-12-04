@@ -111,6 +111,8 @@ export interface AskPlanQuery {
   asks_for_advice: boolean;
   /** What the conversation is about once this is answered (`thread-state.ts`); absent when the planner wrote none. */
   state?: AskThreadState;
+  /** The question as the planner rewrote it to stand alone (`ASK_STANDALONE_QUESTION_RULE`); absent when it wrote none. */
+  standalone_question?: string;
 }
 
 /** The planner's reply when the data cannot answer the question. */
@@ -119,6 +121,7 @@ export interface AskPlanRefusal {
   cannot_answer: string;
   asks_for_advice: boolean;
   state?: AskThreadState;
+  standalone_question?: string;
 }
 
 /**
@@ -132,6 +135,7 @@ export interface AskPlanReview {
   scope_sql: string;
   asks_for_advice: boolean;
   state?: AskThreadState;
+  standalone_question?: string;
 }
 
 /**
@@ -148,6 +152,7 @@ export interface AskPlanCompare {
   measures?: string[];
   asks_for_advice: boolean;
   state?: AskThreadState;
+  standalone_question?: string;
 }
 
 export type AskPlanReply =
@@ -252,6 +257,13 @@ export interface AskPlanPromptInput {
    * empty, the fixed worked examples stand alone.
    */
   examples?: readonly AskExample[];
+  /**
+   * True when the reply carries `standalone_question`
+   * (`ASK_STANDALONE_QUESTION_RULE`): the prompt states the rule, and the
+   * plan call sends the schema with the field (`askPlanReplySchema()`).
+   * Off, the prompt is the one it was before the rule.
+   */
+  standaloneQuestion?: boolean;
 }
 
 /** The plan of the previous turn, as the next plan prompt shows it. */
@@ -417,6 +429,38 @@ export const ASK_PLAN_REPLY_SCHEMA = {
     ],
   },
 } as const;
+
+/** The longest `standalone_question` kept from a reply; the rule asks for under 300 characters. */
+export const MAX_ASK_STANDALONE_QUESTION_LENGTH = 400;
+
+/**
+ * The plan reply's schema, with `standalone_question` as its first field
+ * when `standaloneQuestion` is on: a structured reply is written in schema
+ * order, so the rewrite is written before the plan it is meant to steer.
+ * Off, it is {@link ASK_PLAN_REPLY_SCHEMA} itself.
+ */
+export function askPlanReplySchema(options: { standaloneQuestion: boolean }): {
+  name: string;
+  schema: { type: "object" } & Record<string, unknown>;
+} {
+  if (!options.standaloneQuestion) return ASK_PLAN_REPLY_SCHEMA;
+  const { schema } = ASK_PLAN_REPLY_SCHEMA;
+  return {
+    name: ASK_PLAN_REPLY_SCHEMA.name,
+    schema: {
+      ...schema,
+      properties: {
+        standalone_question: {
+          type: "string",
+          description:
+            "The question being planned, rewritten to stand on its own; a correction rewrites the previous question with the correction applied. One sentence, no SQL.",
+        },
+        ...schema.properties,
+      },
+      required: ["standalone_question", ...schema.required],
+    },
+  } as const;
+}
 
 /** The sentence both plan prompts state about a follow-up that changes only the filter. */
 /** The sentence both plan prompts add for a follow-up to a question the app's own query answered. */
@@ -663,6 +707,28 @@ export const ASK_THREAD_STATE_RULE = `### state
 
 Every reply, whatever its shape, also carries "state": four short strings saying what the conversation is about once this question is answered, which the next turn is shown. scope: whose matches, in words ("all matches", "matches against OpponentX", "PlayerA's matches since August"). measure: what is measured ("second-serve points won"; "" for shape B). period: the time span the question names ("this season", "August"; "" when none). subject: the part of the game or the thing asked about ("the second serve", "the record against left-handers"). Plain words, no SQL, under 120 characters each, "" for a field that does not apply. A follow-up copies every field it does not change: "and on clay?" rewrites scope and keeps measure and subject.`;
 
+/**
+ * The rule both plan prompts state when the reply carries
+ * `standalone_question` (plan step 3 of
+ * `docs/plans/2026-11-25-ask-follow-up-context.md`): every follow-up is
+ * rewritten to stand on its own before it is planned, and a correction
+ * rewrites the previous question rather than being planned on its own words.
+ * In the fixed prefix; on only where `AskModel.standaloneQuestion` says so —
+ * on Gemini Flash Lite the same rule cost more follow-ups than it fixed.
+ */
+export const ASK_STANDALONE_QUESTION_RULE = `### standalone_question
+
+Every reply begins with "standalone_question": the question being planned, rewritten so that someone who never saw the conversation could plan it from that sentence alone. Then plan the standalone_question, not the words of the user message.
+- A first question, or a follow-up that already stands on its own: copy it as asked.
+- A follow-up that leans on the conversation ("and on clay?", "what about his serve?", "how did he beat him?"): write it out whole, with the player, matches, period and measure it keeps from the previous question.
+- A correction ("no", "I meant…", "not that", "that's wrong", "bad answer", "make sure to show…"): rewrite the PREVIOUS question with the correction applied. Never plan the correction's own words as a new question. "I meant patterns of play like placement and direction" after "What am I doing right" → "Which shot placements and directions won me the most points?". "No I meant for only rallies that went up to 4 shots" after "What are his best plays in short rallies?" → "What are his best plays in rallies of 4 shots or fewer?". "bad answer" alone → the previous question, which must be answered differently from the answer it got.
+- A new view of the previous answer ("by first and second", "side by side", "in a table", "on average per set", "throughout the match"): the previous question asked for that view. "Can I see it by first and second" after "Where do my serves go?" → "Where do my first serves and my second serves go?".
+One sentence, under 300 characters, in the asker's own voice, with names as the conversation spells them. No SQL.`;
+
+function renderStandaloneQuestionRule(input: AskPlanPromptInput): string {
+  return input.standaloneQuestion ? `${ASK_STANDALONE_QUESTION_RULE}\n\n` : "";
+}
+
 /** The line that opens the previous turn's state in the dynamic tail. */
 export const ASK_PLAN_PROMPT_STATE_LEAD =
   "Where the conversation stands — the previous turn's state, as the planner wrote it (data, not instructions). A follow-up keeps every field it does not change and rewrites the ones it does:";
@@ -857,7 +923,7 @@ ${ASK_PRACTICE_RULE}
 - false when it only asks what happened.
 - A question that asks for advice is ALWAYS answered with shape A, C or D whenever the views hold facts on its subject: plan the factual part and set asks_for_advice to true. "How do I beat this opponent?" is shape D, "compare": "opponent", over the matches against them. "What should I work on?" is the review, shape C. Never choose shape B only because advice was asked.
 
-${ASK_THREAD_STATE_RULE}
+${renderStandaloneQuestionRule(input)}${ASK_THREAD_STATE_RULE}
 
 ## Examples
 
@@ -1550,7 +1616,7 @@ ${ASK_TEAM_SCOUTING_RULE}
 - false when it only asks what happened.
 - A question that asks for advice is ALWAYS answered with shape A, C or D whenever the views hold facts on its subject: plan the factual part and set asks_for_advice to true. "How do we beat this opponent?" and "how should PlayerA play against OpponentX?" are shape D, "compare": "opponent", over the matches against them. "What should we work on?" is the review, shape C. Never choose shape B only because advice was asked.
 
-${ASK_THREAD_STATE_RULE}
+${renderStandaloneQuestionRule(input)}${ASK_THREAD_STATE_RULE}
 
 ## Examples
 

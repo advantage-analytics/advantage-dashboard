@@ -31,6 +31,8 @@ import {
   REPEATS_PREVIOUS_REASON,
   askRowsKey,
   asksPreviousQuestionAgain,
+  correctsPreviousAnswer,
+  routingQuestion,
   droppedPlayerFilter,
   followUpShrank,
   repeatsPreviousPlan,
@@ -63,6 +65,8 @@ import {
   ASK_PLAN_PROMPT_EXAMPLES_HEADING,
   ASK_PLAN_PROMPT_FOCUS_HEADING,
   ASK_PLAN_PROMPT_STATE_LEAD,
+  ASK_PLAN_REPLY_SCHEMA,
+  ASK_STANDALONE_QUESTION_RULE,
   type AskPlanQuery,
 } from "@/lib/services/ask/prompts";
 import { ASK_REVIEW_MEASURES, ASK_REVIEW_SQL } from "@/lib/services/ask/review";
@@ -3338,6 +3342,154 @@ test.describe("a follow-up planned as the previous query", () => {
     );
     expect(last(events).type).toBe("done");
     expect(modelCalls).toHaveLength(2);
+  });
+});
+
+test.describe("the standalone question (follow-up plan, step 3)", () => {
+  /** fakeModel, keeping each call's options too, with the rewrite switched on or off. */
+  const rewritingModel = (replies: string[], on: boolean) => {
+    const calls: {
+      system: string;
+      schema: { name: string; schema: Record<string, unknown> } | undefined;
+    }[] = [];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: on,
+      stream: async (system, _messages, call) => {
+        calls.push({ system, schema: call?.jsonSchema });
+        const reply = replies.shift();
+        if (reply === undefined) throw new Error("no scripted reply left");
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    return { model, calls };
+  };
+  const REWRITE = "How is my second serve across all my matches?";
+
+  test("on: the rule is in the fixed prefix and the schema asks for the rewrite first", async () => {
+    const { db, saves } = fakeDb();
+    const { model, calls } = rewritingModel(
+      [JSON.stringify({ standalone_question: REWRITE, ...PLAN }), ANSWER],
+      true,
+    );
+    const events = await collect(askQuestion(input({ db, model })));
+    expect(last(events).type).toBe("done");
+    expect(calls[0].system).toContain(ASK_STANDALONE_QUESTION_RULE);
+    expect(calls[0].system.indexOf(ASK_STANDALONE_QUESTION_RULE)).toBeLessThan(
+      calls[0].system.indexOf("## This question"),
+    );
+    const schema = calls[0].schema?.schema as {
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+    expect(Object.keys(schema.properties)[0]).toBe("standalone_question");
+    expect(schema.required).toContain("standalone_question");
+    const saved = saves()[0].args?.p_answer as AskSavedAnswer;
+    expect(saved.standaloneQuestion).toBe(REWRITE);
+  });
+
+  test("off: the prompt and the schema are as they were", async () => {
+    const { db, saves } = fakeDb();
+    const { model, calls } = rewritingModel(
+      [JSON.stringify(PLAN), ANSWER],
+      false,
+    );
+    await collect(askQuestion(input({ db, model })));
+    expect(calls[0].system).not.toContain("standalone_question");
+    expect(calls[0].schema).toBe(ASK_PLAN_REPLY_SCHEMA);
+    const saved = saves()[0].args?.p_answer as AskSavedAnswer;
+    expect(saved).not.toHaveProperty("standaloneQuestion");
+  });
+
+  test("the rewrite is read as one line, and a blank one is none", () => {
+    expect(
+      parsePlanReply(
+        JSON.stringify({ ...PLAN, standalone_question: "  Which\n plays  " }),
+      ),
+    ).toMatchObject({ standalone_question: "Which plays" });
+    expect(
+      parsePlanReply(JSON.stringify({ ...PLAN, standalone_question: " " })),
+    ).not.toHaveProperty("standalone_question");
+  });
+
+  test("a correction is told from a new question", () => {
+    for (const question of [
+      "No I meant for only rallies that went up to 4 shots",
+      "I meant patterns of play like placement and direction",
+      "bad answer",
+      "Make sure to show the placement",
+      "not that, his return",
+    ]) {
+      expect(correctsPreviousAnswer(question), question).toBe(true);
+    }
+    for (const question of [
+      "Now show me his return",
+      "Notice anything about my serve?",
+      "How did Avery beat him",
+    ]) {
+      expect(correctsPreviousAnswer(question), question).toBe(false);
+    }
+  });
+
+  test("only a correction whose rewrite asks for narrowed plays is routed by the rewrite", () => {
+    const narrowed = "What are his best plays in rallies of up to 4 shots?";
+    expect(
+      routingQuestion(
+        "No I meant for only rallies that went up to 4 shots",
+        narrowed,
+      ),
+    ).toBe(narrowed);
+    // Plays the fixed answer cannot split: the planner's.
+    expect(
+      routingQuestion(
+        "I meant patterns of play like placement and direction",
+        "Which shot placements and directions won me the most points?",
+      ),
+    ).toBe("I meant patterns of play like placement and direction");
+    // Not a correction: the question as asked, whatever the rewrite says.
+    expect(routingQuestion("And in short rallies?", narrowed)).toBe(
+      "And in short rallies?",
+    );
+    expect(routingQuestion("bad answer", null)).toBe("bad answer");
+  });
+
+  test("a narrowed-plays correction reaches the plays query with the rally length", async () => {
+    const { db, calls } = fakeDb();
+    const { model } = rewritingModel(
+      [
+        JSON.stringify({
+          standalone_question:
+            "What are my best plays in rallies of up to 4 shots?",
+          ...PLAN,
+        }),
+        ANSWER,
+      ],
+      true,
+    );
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: "No I meant for only rallies that went up to 4 shots",
+          conversation: [
+            {
+              role: "user",
+              content: "What are my best plays in short rallies?",
+            },
+            {
+              role: "assistant",
+              content: "Your forehand won the most.\n\nBody.",
+            },
+          ],
+        }),
+      ),
+    );
+    expect(calls.find((call) => call.fn === "ask_run_query")?.args?.sql).toBe(
+      winningPlaysSql("mine", { min: 1, max: 4 }, null),
+    );
   });
 });
 

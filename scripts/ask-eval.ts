@@ -613,6 +613,8 @@ async function main() {
     const adapter = askAdapterModel({ userId: `ask-eval:${viewerId}` });
     const model = {
       configured: true,
+      // The rewrite rule follows the adapter (`ASK_STANDALONE_QUESTION`).
+      standaloneQuestion: adapter.standaloneQuestion,
       async stream(
         system: string,
         messages: { role: "user" | "assistant"; content: string }[],

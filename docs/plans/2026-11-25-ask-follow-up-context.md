@@ -139,6 +139,34 @@ a rewritten correction would route to. The season list's one failure ("What
 are my strengths this season?" drawn as a tree, not a table) fails on step
 2's code too, in both runs: it is not from this step.
 
+**Retried for Claude (2026-12-04), not yet measured.** The rewrite is back
+as its own top-level field, `standalone_question`, first in the plan
+schema so it is written before the plan, with `ASK_STANDALONE_QUESTION_RULE`
+in the fixed prefix. It is on only when the plan stage runs on Claude
+(`askRewritesStandaloneQuestion()`); on Gemini the prompt and schema are
+unchanged. `ASK_STANDALONE_QUESTION=1|0` forces it either way for the eval.
+Agent mode never rewrites (its finish tool has no field for it).
+
+Routing reads the question as asked (variant B above), with one exception:
+a correction (`correctsPreviousAnswer()`) whose rewrite asks for winning or
+losing plays narrowed to a rally length or a side, the filters step 4
+added, is routed by the rewrite (`routingQuestion()`). That is the "No I
+meant for only rallies that went up to 4 shots" turn; a placement
+correction stays the planner's. The rewrite is saved on the answer
+(`AskSavedAnswer.standaloneQuestion`) for the audit; ask_runs is unchanged.
+The examples search still reads the question as asked: it runs before the
+plan, and reading the rewrite would cost a second plan call.
+
+To measure, on a Claude plan model, both lists with the switch off and on,
+two runs each:
+
+```
+LLM_PROVIDER=anthropic ASK_PLAN_MODEL=claude-opus-5-5 ASK_STANDALONE_QUESTION=0 \
+  npx tsx scripts/ask-eval.ts --out team-off.md --program <ZZ Test Program id> \
+  --questions scripts/ask-eval-follow-ups-team.json --sub … (as above)
+# then ASK_STANDALONE_QUESTION=1 --out team-on.md, and the personal list
+```
+
 ### 4. Let plays answers take filters
 
 - `plays.ts`'s query takes the follow-up's filters: rally length, first or
