@@ -8,6 +8,7 @@ import {
 import {
   CODE_REFUSAL_MESSAGES,
   applyCheckoutCode,
+  readCheckoutCode,
 } from "@/lib/services/billing/checkout-code";
 import {
   CODE_REFUSALS_PER_HOUR,
@@ -502,5 +503,49 @@ test.describe("the single first-month decision", () => {
       }),
     );
     expect(result.ok && result.value.firstMonthDiscount).toBe(false);
+  });
+});
+
+test.describe("what the plan dialog is told about codes (T4)", () => {
+  test("neither a code nor a payment: offered the field", async () => {
+    expect(await readCheckoutCode(seed().admin, "u1")).toEqual({
+      kind: "entry",
+    });
+  });
+
+  test("a saved code, never paid: its strip, by the code", async () => {
+    const db = seed({
+      user: fakeUser({ id: "u1", referred_by_affiliate_id: "aff-coach" }),
+    });
+    expect(await readCheckoutCode(db.admin, "u1")).toEqual({
+      kind: "saved",
+      code: "COACHRIVERA",
+      ownerName: "Coach Rivera",
+      affiliateType: "coach",
+    });
+  });
+
+  test("paid before: nothing, with or without a code", async () => {
+    for (const over of [
+      { user: fakeUser({ id: "u1", stripe_subscription_id: "sub_1" }) },
+      { user: fakeUser({ id: "u1", plan_status: "canceled" }) },
+      { credits: [{ id: "c1", user_id: "u1", source: "purchase" }] },
+      {
+        user: fakeUser({
+          id: "u1",
+          referred_by_affiliate_id: "aff-coach",
+          plan_status: "canceled",
+        }),
+      },
+    ]) {
+      expect(await readCheckoutCode(seed(over).admin, "u1")).toBeNull();
+    }
+  });
+
+  test("a saved code that has ended: nothing", async () => {
+    const db = seed({
+      user: fakeUser({ id: "u1", referred_by_affiliate_id: "aff-old" }),
+    });
+    expect(await readCheckoutCode(db.admin, "u1")).toBeNull();
   });
 });

@@ -34,6 +34,7 @@ import {
 } from "@/lib/billing/plan-page-view";
 import { PLAN_SETTINGS_PATH } from "@/lib/billing/plan-intent";
 import { firstMonthEligible } from "@/lib/billing/plan-fields";
+import type { CheckoutCodeAccount } from "@/lib/billing/checkout-code-view";
 import { requestPlanEnding } from "@/lib/billing/cancel-client";
 import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
@@ -70,8 +71,11 @@ export function PlanSettings({
   cleanUrl = false,
   preview,
   yearlyPreview,
+  checkoutCode = null,
   ...page
 }: PlanPageInput & {
+  /** A code for a first plan, saved or to type (boards 2 and 2b). */
+  checkoutCode?: CheckoutCodeAccount | null;
   /** The dialog to open on arrival. */
   initialDialog?: CheckoutMode | null;
   /** The URL carried `?plan=` / `?period=`: drop them once read. */
@@ -137,6 +141,7 @@ export function PlanSettings({
     extraSeconds: input.extraSeconds,
     resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
     firstMonthEligible: firstMonthEligible(input.billing),
+    code: checkoutCode,
     pastDue: input.plan !== "free" && input.billing.status === "past_due",
   };
 

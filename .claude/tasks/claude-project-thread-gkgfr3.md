@@ -60,16 +60,16 @@ ready).
 
 ## T4 · Add "Have a code?" entry to plan checkout
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T3
 - **files:** (guess) src/components/dashboard/billing/plan-checkout-dialog.tsx, src/components/dashboard/billing/checkout-panel.tsx, src/lib/billing/checkout-view.ts, src/lib/billing/payment-summary.ts, tests/plan-checkout-view.spec.ts, tests/plan-checkout-dialog.spec.ts, tests/fixtures/plan-checkout-harness.tsx
 - **routes:** /dashboard/settings/plan
 - **done when:**
-  - [ ] The "Have a code?" entry renders only when the view model says the account has no saved code and has never paid; tests/plan-checkout-view.spec.ts covers has-code, has-paid and neither
-  - [ ] After a valid coach or creator code on a monthly plan, the first-month price shown is the one in the server's checkout answer and is not computed in the component; a spec asserts it
-  - [ ] An invalid code, a yearly plan and a rate-limited answer each show their own message and leave the shown price unchanged; a spec covers all three
-  - [ ] tests/plan-checkout-view.spec.ts has one named case per board-2b state, ten in all, each titled with the state it covers
+  - [x] The "Have a code?" entry renders only when the view model says the account has no saved code and has never paid; tests/plan-checkout-view.spec.ts covers has-code, has-paid and neither
+  - [x] After a valid coach or creator code on a monthly plan, the first-month price shown is the one in the server's checkout answer and is not computed in the component; a spec asserts it
+  - [x] An invalid code, a yearly plan and a rate-limited answer each show their own message and leave the shown price unchanged; a spec covers all three
+  - [x] tests/plan-checkout-view.spec.ts has one named case per board-2b state, ten in all, each titled with the state it covers
 - **notes:** Blocked behind T3 and the pricing branch. Boards 2 and 2b: docs/plans/affiliate-canvas/Checkout.html and CheckoutCode.html (the ten states and their copy). Load the advantage-analytics-design skill before UI work.
 
 ## T5 · Write and void affiliate commissions from the Stripe webhook

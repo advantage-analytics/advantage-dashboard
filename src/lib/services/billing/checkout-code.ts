@@ -30,6 +30,7 @@ import type { CodeAttemptLimiter } from "@/lib/services/affiliates/code-attempts
 import { checkCode } from "@/lib/services/affiliates/code-check";
 import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
 import type { AffiliateType } from "@/lib/services/affiliates/types";
+import type { CheckoutCodeAccount } from "@/lib/billing/checkout-code-view";
 
 import type { CheckoutUser } from "./checkout";
 import {
@@ -89,6 +90,43 @@ const UNAVAILABLE = (detail: string) =>
     detail,
   );
 
+interface BuyerRow {
+  referred_by_affiliate_id?: string | null;
+  plan: string | null;
+  plan_status: string | null;
+  stripe_subscription_id: string | null;
+}
+
+/** The buyer's row and whether they have ever paid. Throws on a failed read. */
+async function readBuyer(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<{ row: BuyerRow; paid: boolean } | null> {
+  const { data: row, error } = await admin
+    .from("users")
+    .select(
+      "referred_by_affiliate_id, plan, plan_status, stripe_subscription_id",
+    )
+    .eq("id", userId)
+    .maybeSingle<BuyerRow>();
+  if (error) throw new Error(`buyer read: ${error.message}`);
+  if (!row) return null;
+  if (
+    row.stripe_subscription_id !== null ||
+    row.plan_status !== null ||
+    isPaidPlanId(row.plan)
+  ) {
+    return { row, paid: true };
+  }
+  const credits = await admin
+    .from("video_credits")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("source", "purchase");
+  if (credits.error) throw new Error(`purchase read: ${credits.error.message}`);
+  return { row, paid: (credits.data?.length ?? 0) > 0 };
+}
+
 /**
  * Whether the account may add a code: none saved, never paid. Throws on a
  * failed read.
@@ -97,35 +135,53 @@ export async function codeEntryAllowed(
   admin: SupabaseClient,
   userId: string,
 ): Promise<"ok" | "has_code" | "has_paid" | "no_user"> {
-  const { data: row, error } = await admin
-    .from("users")
-    .select(
-      "referred_by_affiliate_id, plan, plan_status, stripe_subscription_id",
-    )
-    .eq("id", userId)
-    .maybeSingle<{
-      referred_by_affiliate_id?: string | null;
-      plan: string | null;
-      plan_status: string | null;
-      stripe_subscription_id: string | null;
-    }>();
-  if (error) throw new Error(`buyer read: ${error.message}`);
-  if (!row) return "no_user";
-  if (row.referred_by_affiliate_id) return "has_code";
-  if (
-    row.stripe_subscription_id !== null ||
-    row.plan_status !== null ||
-    isPaidPlanId(row.plan)
-  ) {
-    return "has_paid";
+  const buyer = await readBuyer(admin, userId);
+  if (!buyer) return "no_user";
+  if (buyer.row.referred_by_affiliate_id) return "has_code";
+  return buyer.paid ? "has_paid" : "ok";
+}
+
+/**
+ * What the plan checkout dialog shows about codes (boards 2 and 2b): the
+ * saved code of an account that has never paid, "Have a code?" for one with
+ * none, and nothing for anyone else (a code that has ended included).
+ * Never throws: a failed read shows nothing, and checkout decides anyway.
+ */
+export async function readCheckoutCode(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<CheckoutCodeAccount | null> {
+  try {
+    const buyer = await readBuyer(admin, userId);
+    if (!buyer || buyer.paid) return null;
+    const savedId = buyer.row.referred_by_affiliate_id;
+    if (!savedId) return { kind: "entry" };
+    const { data: affiliate, error: affiliateError } = await admin
+      .from("affiliates")
+      .select("code, name, type, active")
+      .eq("id", savedId)
+      .maybeSingle<{
+        code: string;
+        name: string;
+        type: AffiliateType;
+        active: boolean;
+      }>();
+    if (affiliateError)
+      throw new Error(`affiliate read: ${affiliateError.message}`);
+    if (!affiliate?.active) return null;
+    return {
+      kind: "saved",
+      code: affiliate.code,
+      ownerName: affiliate.name,
+      affiliateType: affiliate.type,
+    };
+  } catch (error) {
+    console.error("[billing] could not read the checkout code", {
+      userId,
+      error: errorMessage(error),
+    });
+    return null;
   }
-  const credits = await admin
-    .from("video_credits")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("source", "purchase");
-  if (credits.error) throw new Error(`purchase read: ${credits.error.message}`);
-  return (credits.data?.length ?? 0) > 0 ? "has_paid" : "ok";
 }
 
 export async function applyCheckoutCode(params: {

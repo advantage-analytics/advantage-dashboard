@@ -41,3 +41,15 @@ the webhook (T5) saves it when the first invoice is paid, so Remove leaves no tr
 malformed 400 / unknown 404 / own 409 / ended 410, each with board copy; 429 after
 CODE_REFUSALS_PER_HOUR=5 refused codes (only refusals recorded). Checkout answer gains
 `referral {affiliateType, ownerName, saved}`.
+
+## 2026-12-04 · T4 · done
+
+"Have a code?" in the plan checkout dialog (board 2b). View model: src/lib/billing/checkout-code-view.ts
+(link / field / strip, the ten states); buildCheckoutView takes `codeEntry`, account gains `code`
+(`entry` | `saved`, from `readCheckoutCode()` on Settings › Plan, Free only). The 30% follows the
+server's `firstMonthGranted`; the pay step follows checkout's `firstMonthDiscount`. A typed code
+rides the plan action to `/api/billing/checkout` as `code`; a refusal there re-opens the field.
+Only the Settings › Plan dialog gets a code (the upload paywall does not). Specs: plan-checkout-view
+(ten board-2b cases + entry rule), plan-checkout-dialog (strip drawn), billing-checkout-code
+(readCheckoutCode), new plan-checkout-code-browser (needs launchOptions.executablePath
+/opt/pw-browsers/chromium in the cloud session: the repo's Playwright wants chromium-1200).

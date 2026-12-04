@@ -12,6 +12,7 @@ import {
   formatPilotEnd,
   freeHoursReturnOn,
 } from "@/lib/services/splitstep/config";
+import { readCheckoutCode } from "@/lib/services/billing/checkout-code";
 import { readPlanRenewal } from "@/lib/services/billing/renewal";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -50,7 +51,7 @@ export default async function PlanPage({
     const query = await searchParams;
     const intent = parsePlanIntent(query.plan, query.period);
     const plan = planFor(context.viewer.plan).id;
-    const [usage, billing, renewal] = await Promise.all([
+    const [usage, billing, renewal, checkoutCode] = await Promise.all([
       getPersonalUsage(own, currentBillingMonth()),
       readPlanBilling(await createClient(), context.viewer.id),
       // Asks Stripe, so only for someone it could have an answer about. The
@@ -58,12 +59,17 @@ export default async function PlanPage({
       plan === "free"
         ? undefined
         : readPlanRenewal(createAdminClient(), context.viewer.id),
+      // A code is for a first plan only (boards 2 and 2b).
+      plan === "free"
+        ? readCheckoutCode(createAdminClient(), context.viewer.id)
+        : null,
     ]);
     return (
       <PlanSettings
         plan={plan}
         billing={billing}
         renewal={renewal}
+        checkoutCode={checkoutCode}
         allowanceKind={allowanceFor(own).kind}
         capSeconds={usage.capSeconds}
         planLeftSeconds={secondsLeft(usage.usedSeconds, usage.capSeconds)}
