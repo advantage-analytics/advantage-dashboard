@@ -2426,6 +2426,102 @@ paths:
         "403":
           $ref: "#/components/responses/AdminForbidden"
 
+  /api/billing/checkout/code:
+    post:
+      tags: [Billing]
+      operationId: applyCheckoutCode
+      summary: Check and save a code typed at checkout
+      description: >-
+        "Have a code?" in plan checkout. Saves an active affiliate's code on
+        the signed-in account, write-once, through the same path as a `?ref=`
+        link (`claimReferral`). Only an account with no saved code that has
+        never paid may add one. The answer never carries a price: the dialog
+        opens checkout again, and the first-month discount there is decided
+        by `firstMonthDiscount()` in `src/lib/services/billing/checkout.ts`.
+        Each account gets `CODE_ATTEMPTS_PER_HOUR` (10) tries per rolling
+        hour, counted in `affiliate_code_attempts`. Same origin only.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  pattern: "^[A-Za-z0-9_-]{2,40}$"
+                  description: The code as typed; matched ignoring case.
+            example:
+              code: COACHKIM
+      responses:
+        "200":
+          description: The code is saved on the account.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [affiliateType, firstMonthGranted]
+                properties:
+                  affiliateType:
+                    type: string
+                    enum: [coach, creator, player]
+                  firstMonthGranted:
+                    type: boolean
+                    description: >-
+                      Whether this code can give the first month at 30% off
+                      (coach and creator codes; never a player's invite).
+              example:
+                affiliateType: coach
+                firstMonthGranted: true
+        "400":
+          description: "`invalid_code`: not a well-formed code."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "`unauthenticated`: not signed in."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "`cross_origin`: not from a page this site served."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: >-
+            `invalid_code`: no active affiliate has this code, or it is the
+            caller's own.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            `code_not_allowed`: the account already has a code
+            (`has_code`), or has paid before (`has_paid`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "`rate_limited`: more than 10 codes tried this hour."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: "`checkout_unavailable`: the code could not be checked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/create-checkout-session:
     post:
       tags: [Billing]

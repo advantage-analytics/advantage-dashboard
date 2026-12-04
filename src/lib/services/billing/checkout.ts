@@ -44,6 +44,11 @@ import { expandableId } from "@/lib/services/credits/checkout";
 import { PROVIDER_DISPLAY_NAME } from "@/lib/services/splitstep/config";
 import { isMissingColumn } from "@/lib/supabase/missing-function";
 import {
+  referralAffiliateType,
+  referralGivesFirstMonth,
+} from "@/lib/services/affiliates/referral";
+import type { AffiliateType } from "@/lib/services/affiliates/types";
+import {
   EXTRA_HOUR_LOOKUP_KEY,
   extraHourPriceId,
   firstMonthCouponId,
@@ -537,15 +542,17 @@ export async function startCheckout(params: {
       );
     }
 
-    // `FIRST_MONTH_DISCOUNT_PERCENT` off the first month, monthly only, first-time
-    // customers only, and only for a beta account until the offer ends.
-    // Yearly already has a month free.
-    // The coupon's id is fixed, so it is not looked up: a Stripe account
-    // without it answers the session below with "no such coupon".
-    const firstMonth =
-      request.period === "monthly" &&
-      history.firstTime &&
-      betaFirstMonthOpen(user.createdAt, now);
+    // The first-month 30%: one decision, `firstMonthDiscount()`. The flag
+    // the dialog shows is `coupon !== null` from this same call, so the two
+    // cannot disagree. The coupon's id is fixed, so it is not looked up: a
+    // Stripe account without it answers the session below with "no such
+    // coupon".
+    const firstMonth = firstMonthDiscount({
+      period: request.period,
+      firstTime: history.firstTime,
+      betaOpen: betaFirstMonthOpen(user.createdAt, now),
+      referral: await readReferralType(admin, user.id),
+    });
     const coupon = firstMonth ? firstMonthCouponId() : null;
 
     const metadata = {
@@ -591,6 +598,43 @@ export async function startCheckout(params: {
     });
     return UNAVAILABLE("stripe_error");
   }
+}
+
+/**
+ * Whether a plan checkout gets `FIRST_MONTH_DISCOUNT_PERCENT` off its first
+ * month — the only place this is decided (docs/plans/affiliate-program.md):
+ *
+ *   (a beta account while the offer is open, OR a coach or creator code on
+ *    the account) AND monthly AND a first-time customer.
+ *
+ * At most one discount: the two reasons are or-ed into one coupon, never
+ * stacked. Yearly never gets it (it already has a month free).
+ */
+export function firstMonthDiscount(input: {
+  period: PlanPeriod;
+  firstTime: boolean;
+  betaOpen: boolean;
+  referral: AffiliateType | null;
+}): boolean {
+  return (
+    input.period === "monthly" &&
+    input.firstTime &&
+    (input.betaOpen || referralGivesFirstMonth(input.referral))
+  );
+}
+
+/** The kind of affiliate the buyer's saved referral names, if active. */
+async function readReferralType(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<AffiliateType | null> {
+  const { data, error } = await admin
+    .from("users")
+    .select("referred_by_affiliate_id")
+    .eq("id", userId)
+    .maybeSingle<{ referred_by_affiliate_id?: string | null }>();
+  if (error) throw new Error(`referral read: ${error.message}`);
+  return referralAffiliateType(admin, data?.referred_by_affiliate_id);
 }
 
 /**

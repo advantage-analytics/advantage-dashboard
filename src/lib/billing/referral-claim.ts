@@ -57,7 +57,16 @@ export async function claimReferral(
   admin: SupabaseClient,
   account: ReferralAccount,
   referral: Referral | null,
+  options: {
+    /**
+     * A code typed at checkout (`/api/billing/checkout/code`): the account
+     * has finished onboarding by then, and the route has already checked it
+     * has never paid, so the onboarding rule does not apply.
+     */
+    typedAtCheckout?: boolean;
+  } = {},
 ): Promise<AffiliateType | null> {
+  const typed = options.typedAtCheckout === true;
   try {
     const user = await admin
       .from("users")
@@ -82,7 +91,7 @@ export async function claimReferral(
       return saved.data?.type ?? null;
     }
 
-    if (!referral || user.data.onboarded_at) return null;
+    if (!referral || (user.data.onboarded_at && !typed)) return null;
 
     const found = await admin
       .from("affiliates")
@@ -99,28 +108,31 @@ export async function claimReferral(
     const affiliate = found.data;
     if (!affiliate) return null;
 
-    const email = account.email ?? user.data.email;
-    if (affiliate.user_id === account.id || sameEmail(affiliate.email, email)) {
+    if (
+      affiliate.user_id === account.id ||
+      sameEmail(affiliate.email, account.email) ||
+      sameEmail(affiliate.email, user.data.email)
+    ) {
       return null;
     }
 
-    const write = await admin
+    const write = admin
       .from("users")
       .update({
         referred_by_affiliate_id: affiliate.id,
         referred_at: new Date().toISOString(),
       })
       .eq("id", account.id)
-      .is("referred_by_affiliate_id", null)
-      .is("onboarded_at", null)
-      .select("id");
-    if (write.error) {
+      .is("referred_by_affiliate_id", null);
+    const guarded = typed ? write : write.is("onboarded_at", null);
+    const written = await guarded.select("id");
+    if (written.error) {
       console.error("[referral] could not save", {
-        message: write.error.message,
+        message: written.error.message,
       });
       return null;
     }
-    return write.data && write.data.length > 0 ? affiliate.type : null;
+    return written.data && written.data.length > 0 ? affiliate.type : null;
   } catch (error) {
     console.error("[referral] claim failed", {
       message: error instanceof Error ? error.message : String(error),

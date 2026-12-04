@@ -21,3 +21,13 @@ accounts; unknown/inactive/self dropped silently). Onboarding lands a coach/crea
 Settings › Plan (Player or Player Pro, monthly) after any landing-site plan intent. Specs:
 referral-attribution, plan-intent (+ callback-login-analytics, confirm-action, live-db-target-guard
 still green). affiliate-rls.spec.ts added to LIVE_DB_SPECS.
+
+## 2026-12-04 · T3 · done (migration pending)
+
+`firstMonthDiscount()` is the one decision (beta OR active coach/creator referral) AND monthly AND
+first-time; startCheckout's flag is `coupon !== null` from it. `POST /api/billing/checkout/code`
+(applyCheckoutCode): 429 past CODE_ATTEMPTS_PER_HOUR=10 via `take_affiliate_code_attempt()`,
+409 has_code/has_paid, 400/404 invalid_code, saves through claimReferral({typedAtCheckout}).
+Spec: billing-checkout-code (11-row table). OpenAPI entry added; `npm run api:lint` needs the
+Postman CLI, not installed in the cloud session; Redocly lint says valid. Migration
+20261204070000_affiliate_code_attempts.sql NOT yet applied to prod (approval asked).

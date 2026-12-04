@@ -226,9 +226,12 @@ export function fakeAdmin(seed: {
   users?: FakeUser[];
   credits?: Row[];
   usage?: Row[];
+  /** `affiliates` rows, for a saved or typed referral code. */
+  affiliates?: Row[];
 }) {
   const tables: Record<string, Row[]> = {
     users: [...(seed.users ?? [])],
+    affiliates: [...(seed.affiliates ?? [])],
     video_credits: [...(seed.credits ?? [])],
     processing_usage: [...(seed.usage ?? [])],
   };
@@ -276,6 +279,12 @@ export function fakeAdmin(seed: {
       },
       is(column: string, value: unknown) {
         filters.push((row) => (row[column] ?? null) === value);
+        return chain;
+      },
+      /** Exact match ignoring case, after unescaping `\\_`: what an escaped pattern means. */
+      ilike(column: string, pattern: string) {
+        const wanted = pattern.replace(/\\(.)/g, "$1").toLowerCase();
+        filters.push((row) => String(row[column]).toLowerCase() === wanted);
         return chain;
       },
       gte(column: string, value: string) {

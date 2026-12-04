@@ -46,7 +46,7 @@ ready).
 
 ## T3 · Add code validation route and the single 30% decision
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T1, T2
 - **files:** (guess) src/app/api/billing/checkout/code/route.ts (new), src/lib/services/billing/checkout.ts, src/lib/services/billing/http.ts, src/lib/billing/referral.ts, openapi/advantage-api.yaml, tests/billing-checkout.spec.ts, tests/billing-checkout-code.spec.ts (new), tests/fixtures/fake-billing.ts
