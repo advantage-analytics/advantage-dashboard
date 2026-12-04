@@ -13,7 +13,8 @@ import type { TrimDiscardedTrack, TrimFailureCause } from "./trim-diagnostics";
  * to explain. Every caller that falls back to the original reports it here.
  *
  * Ids, enums, codecs and a size only — never the file's name, nor the
- * worker's free-text error detail, which can quote it.
+ * worker's free-text error detail, which can quote it. The error travels as
+ * its vetted name and `errorSignature`'s reduction of the message.
  */
 
 export type VideoCutSkippedEvent = AnalyticsEvents["video_cut_skipped"];
@@ -31,6 +32,10 @@ export interface TrimSkip {
   reason: TrimSkipReason;
   discarded?: readonly TrimDiscardedTrack[];
   cause?: TrimFailureCause;
+  /** Already vetted by `safeErrorName`. */
+  errorName?: string;
+  /** Already reduced by `errorSignature`. */
+  errorSignature?: string;
 }
 
 /** The event's properties, or null for a skip that is not worth one. */
@@ -51,6 +56,8 @@ export function trimSkipProperties(
     surface: context.surface,
     reason: skip.reason,
     failure_cause: skip.cause ?? null,
+    error_name: skip.errorName ?? null,
+    error_signature: skip.errorSignature ?? null,
     match_id: context.matchId,
     job_id: context.jobId ?? null,
     file_size_mb: toMb(context.fileSizeBytes),
