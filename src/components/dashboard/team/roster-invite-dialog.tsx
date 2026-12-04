@@ -342,12 +342,14 @@ export function RosterInviteDialog({
   }
 
   function pick(player: ManagedPlayer | null) {
+    // A pick while the field is a list would bind nothing now (`target` is
+    // derived null) but would come back as the target once the chips are
+    // cleared, under an address it was never chosen for. So it is not kept.
+    if (listed) return;
     setPicked(player);
     setError(null);
     setKeptSeparate(null);
-    // The field is not ours to rewrite while it holds a list: the pick binds
-    // nothing then (`target` is derived null), so neither does the address.
-    if (player && !listed) {
+    if (player) {
       // The address comes off the profile. A coach who recorded a school
       // address gets it back rather than typing it again — and it stays
       // editable, because addresses change between August and September.
@@ -405,9 +407,8 @@ export function RosterInviteDialog({
         if (!result.ok) {
           // The tripwire named the row this should have attached to. Select it
           // and let the coach press send again, rather than making them find it.
-          // Against a list this selects nothing the dialog acts on: `target`
-          // is derived null while chips are in the field (`inviteTarget`), so
-          // the refusal stays a refusal and names its address below.
+          // Against a list `pick` keeps nothing (see there), so the refusal
+          // stays a refusal and names its address below.
           if (result.linkTo) {
             const match = managedPlayers.find(
               (p) => p.profileId === result.linkTo?.profileId,

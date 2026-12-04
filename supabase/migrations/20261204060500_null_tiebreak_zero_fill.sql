@@ -8,6 +8,12 @@
 -- nulls what is already stored. Readers already ignored these values
 -- (`tiebreakOf`'s shape guard), so nothing on screen changes.
 --
+-- No trigger on `matches` recomputes anything from `score` (checked
+-- 2026-12-04: only guard triggers fire on UPDATE). `guard_schedule_match`
+-- fires on `score` and refuses a row whose schedule line carries a saved
+-- outcome or legacy forfeit; that would abort the whole migration, which
+-- fails safe. Dry-run it in a rolled-back transaction before applying.
+--
 -- Touches only array slots holding a JSON number 0 in BOTH tiebreak arrays,
 -- or slots on a set whose margin is not 1. Every other value is left as is.
 
@@ -23,6 +29,11 @@ with sets as (
    where jsonb_typeof(m.score->'player1') = 'array'
      and jsonb_typeof(m.score->'player1_tiebreaks') = 'array'
      and jsonb_typeof(m.score->'player2_tiebreaks') = 'array'
+     -- Rebuilt arrays have player1's length, so touch only rows whose arrays
+     -- already do: nothing is padded or truncated.
+     and jsonb_array_length(m.score->'player1_tiebreaks') = jsonb_array_length(m.score->'player1')
+     and jsonb_array_length(m.score->'player2_tiebreaks') = jsonb_array_length(m.score->'player1')
+     and jsonb_array_length(m.score->'player2') = jsonb_array_length(m.score->'player1')
 ),
 fixed as (
   select id,

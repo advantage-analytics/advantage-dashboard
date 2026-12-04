@@ -32,6 +32,7 @@
  *   old one.
  */
 
+import { storableTiebreaks } from "@/lib/ui/score-format";
 import {
   lastEnteredSet,
   playsMatchTiebreak,
@@ -94,15 +95,20 @@ export function scoreForSave(
     player1.push(p);
     player2.push(o);
   }
-  const tiebreaks = (arr: readonly (number | null)[]) =>
-    Array.from({ length: sets }, (_, i) => arr[i] ?? null);
+  // T30: own points in own slot, null where no tiebreak could have been.
+  const tiebreaks = storableTiebreaks(
+    player1,
+    player2,
+    cells.playerTiebreaks,
+    cells.opponentTiebreaks,
+  );
   return {
     ok: true,
     score: {
       player1,
       player2,
-      player1_tiebreaks: tiebreaks(cells.playerTiebreaks),
-      player2_tiebreaks: tiebreaks(cells.opponentTiebreaks),
+      player1_tiebreaks: tiebreaks.player1,
+      player2_tiebreaks: tiebreaks.player2,
     },
   };
 }

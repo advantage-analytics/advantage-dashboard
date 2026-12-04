@@ -44,9 +44,9 @@ export const WAIT_OR_ASK_VARIANTS: Record<
   permission: {
     title: "This match can't be sent for analysis yet",
     cardBody:
-      "Your video is kept, so nothing needs uploading again. Once a coach makes the change above, send it for analysis.",
+      "Your video is kept, so nothing needs uploading again. Send it for analysis once your account can send video again.",
     drawerBody:
-      "Your video is kept. Once a coach makes the change above, send it.",
+      "Your video is kept. Send it once your account can send video again.",
     action: "Send for analysis",
   },
   ceiling: {

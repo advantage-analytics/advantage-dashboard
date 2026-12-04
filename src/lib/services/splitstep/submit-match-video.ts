@@ -285,8 +285,6 @@ export async function uploadAndSubmitVideo({
   // computer slept, or replaced. See `job-liveness.ts`: from then on nothing
   // more may be written to the match's blob, least of all the commit.
   let superseded = false;
-  // Set when /api/splitstep/upload-url answers WORKSPACE_UNRESOLVED (T8).
-  let transientRefusal = false;
   let livenessCheckedAt = Date.now();
   const stopIfSuperseded = async (force: boolean) => {
     if (superseded) return;
@@ -443,11 +441,9 @@ export async function uploadAndSubmitVideo({
     const payload = await res.json().catch(() => null);
 
     if (!res.ok || !payload?.uploadUrl) {
-      // T8: the route could not resolve the caller's workspaces. Not a
-      // refusal of this job, so the catch below leaves the row unfailed.
-      if (res.status === 503 && payload?.code === "WORKSPACE_UNRESOLVED") {
-        transientRefusal = true;
-      }
+      // T8: a 503 WORKSPACE_UNRESOLVED still fails this job below. No bytes
+      // have moved yet, and a live row would block the retry the message
+      // asks for (`processing_jobs_one_live_per_match`).
       throw new Error(
         payload?.error || `Could not get an upload URL (HTTP ${res.status})`,
       );
@@ -586,6 +582,10 @@ export async function uploadAndSubmitVideo({
     // and all) apart from every other refusal (row stays `uploaded`). Stays
     // null on a network-level failure, where there is no response at all.
     let submitStatus: number | null = null;
+    // The route's own `code`, when it sends one. WORKSPACE_UNRESOLVED (T8)
+    // is a 503 like NOT_CONFIGURED but means "try again": it stores no code,
+    // so the row reads as a plain retryable hand-off.
+    let submitCode: string | null = null;
     try {
       const submitRes = await fetch("/api/splitstep/jobs", {
         method: "POST",
@@ -600,6 +600,8 @@ export async function uploadAndSubmitVideo({
       submitStatus = submitRes.status;
 
       const submitPayload = await submitRes.json().catch(() => null);
+      submitCode =
+        typeof submitPayload?.code === "string" ? submitPayload.code : null;
 
       if (!submitRes.ok) {
         // details[] is the payload builder's field list on a 422 — far more use
@@ -643,7 +645,9 @@ export async function uploadAndSubmitVideo({
         // refusal (e.g. QUOTA_EXCEEDED) doesn't survive onto a later refusal
         // that doesn't carry one (e.g. 409) and mislead classifyFailure().
         const code =
-          submitStatus !== null ? refusalCodeFor(submitStatus) : null;
+          submitCode === "WORKSPACE_UNRESOLVED" || submitStatus === null
+            ? null
+            : refusalCodeFor(submitStatus);
         await supabase
           .from("processing_jobs")
           .update({
@@ -686,9 +690,8 @@ export async function uploadAndSubmitVideo({
     );
 
     // A superseded job is already settled, and no longer this tab's row to
-    // write: it was failed by the reaper, or by whoever replaced it. A
-    // transient refusal (T8) leaves the row as it is: nothing was refused.
-    if (!superseded && !transientRefusal) {
+    // write: it was failed by the reaper, or by whoever replaced it.
+    if (!superseded) {
       // Best effort: a failed write here leaves the row for
       // `reap_stalled_uploads()`, which is no worse than before — but say so.
       const { error: failError } = await supabase
