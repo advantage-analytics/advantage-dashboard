@@ -2429,17 +2429,18 @@ paths:
   /api/billing/checkout/code:
     post:
       tags: [Billing]
-      operationId: applyCheckoutCode
-      summary: Check and save a code typed at checkout
+      operationId: checkCheckoutCode
+      summary: Check a code typed at checkout
       description: >-
-        "Have a code?" in plan checkout. Saves an active affiliate's code on
-        the signed-in account, write-once, through the same path as a `?ref=`
-        link (`claimReferral`). Only an account with no saved code that has
-        never paid may add one. The answer never carries a price: the dialog
-        opens checkout again, and the first-month discount there is decided
-        by `firstMonthDiscount()` in `src/lib/services/billing/checkout.ts`.
-        Each account gets `CODE_ATTEMPTS_PER_HOUR` (10) tries per rolling
-        hour, counted in `affiliate_code_attempts`. Same origin only.
+        "Apply" on "Have a code?" in plan checkout (board 2b). Checks the code
+        and says whose it is; saves nothing. The dialog then opens checkout
+        with the code in the body of `/api/billing/checkout`, which checks it
+        again and decides the first-month discount (`firstMonthDiscount()` in
+        `src/lib/services/billing/checkout.ts`); the code is saved on the
+        account when the first invoice is paid. Only an account with no saved
+        code that has never paid may use one. After `CODE_REFUSALS_PER_HOUR`
+        (5) refused codes in an hour the account gets 429, counted in
+        `affiliate_code_attempts`. Same origin only.
       security:
         - cookieAuth: []
       requestBody:
@@ -2452,22 +2453,24 @@ paths:
               properties:
                 code:
                   type: string
-                  pattern: "^[A-Za-z0-9_-]{2,40}$"
                   description: The code as typed; matched ignoring case.
             example:
-              code: COACHKIM
+              code: COACHRIVERA
       responses:
         "200":
-          description: The code is saved on the account.
+          description: The code can be used.
           content:
             application/json:
               schema:
                 type: object
-                required: [affiliateType, firstMonthGranted]
+                required: [affiliateType, ownerName, firstMonthGranted]
                 properties:
                   affiliateType:
                     type: string
                     enum: [coach, creator, player]
+                  ownerName:
+                    type: string
+                    description: Whose code it is, as the strip names them.
                   firstMonthGranted:
                     type: boolean
                     description: >-
@@ -2475,9 +2478,10 @@ paths:
                       (coach and creator codes; never a player's invite).
               example:
                 affiliateType: coach
+                ownerName: Coach Rivera
                 firstMonthGranted: true
         "400":
-          description: "`invalid_code`: not a well-formed code."
+          description: "`invalid_code` with `reason: malformed`."
           content:
             application/json:
               schema:
@@ -2495,23 +2499,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: >-
-            `invalid_code`: no active affiliate has this code, or it is the
-            caller's own.
+          description: "`invalid_code` with `reason: unknown`: nobody has this code."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: >-
-            `code_not_allowed`: the account already has a code
-            (`has_code`), or has paid before (`has_paid`).
+            `invalid_code` with `reason: own` (the caller's own code), or
+            `code_not_allowed`: the account already has a code (`has_code`)
+            or has paid before (`has_paid`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "410":
+          description: "`invalid_code` with `reason: ended`: an admin switched the code off."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "429":
-          description: "`rate_limited`: more than 10 codes tried this hour."
+          description: "`rate_limited`: 5 refused codes this hour."
           content:
             application/json:
               schema:

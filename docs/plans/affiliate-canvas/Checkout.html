@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Plan checkout with and without a code</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          a {
+            color: #3b82f6;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          .mesh {
+            background:
+              radial-gradient(at 18% 22%, #60a5fa 0, transparent 48%),
+              radial-gradient(at 82% 12%, #38bdf8 0, transparent 42%),
+              radial-gradient(at 72% 78%, #a78bfa 0, transparent 50%),
+              radial-gradient(at 12% 88%, #818cf8 0, transparent 50%),
+              linear-gradient(135deg, #5b8def, #7ba4f7, #818cf8);
+          }
+          .dlg {
+            width: 540px;
+            border-radius: 14px;
+            background: #fff;
+            overflow: hidden;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+          }
+          .cap {
+            font-size: 11px;
+            font-weight: 500;
+
+            color: #fff;
+            opacity: 0.9;
+          }
+          .pillsel {
+            height: 28px;
+            padding: 0 12px;
+            border-radius: 9999px;
+            border: 1px solid #e5e5ea;
+            background: #f5f5f5;
+            font:
+              500 12px Inter,
+              sans-serif;
+            color: #0d0d0d;
+          }
+          .pill {
+            height: 28px;
+            padding: 0 12px;
+            border-radius: 9999px;
+            border: 1px solid #f3f3f3;
+            background: #fff;
+            font:
+              400 12px Inter,
+              sans-serif;
+            color: #71717a;
+          }
+          .row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 16px;
+            border: 1px solid #e5e5ea;
+            border-radius: 12px;
+          }
+          .row.sel {
+            border-color: #3b82f6;
+            background: #eff4ff;
+            box-shadow: 0 0 0 1px #3b82f6;
+          }
+          .radio {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: 1px solid #ccc;
+            flex-shrink: 0;
+          }
+          .radio.on {
+            border: 0;
+            background: #3b82f6;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .nm {
+            font-size: 13px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .sub {
+            font-size: 11px;
+            color: #71717a;
+          }
+          .price {
+            width: 112px;
+            text-align: right;
+            flex-shrink: 0;
+          }
+          .was {
+            font-size: 12px;
+            color: #71717a;
+          }
+          .amt {
+            font-size: 16px;
+            line-height: 24px;
+            color: #0d0d0d;
+            font-variant-numeric: tabular-nums;
+          }
+          .code {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border-radius: 8px;
+            background: #f5f5f5;
+            padding: 10px 12px;
+            font-size: 11px;
+            line-height: 1.6;
+            color: #525252;
+          }
+          .ta {
+            background: none;
+            border: 0;
+            padding: 0;
+            font:
+              500 12px Inter,
+              sans-serif;
+            color: #3b82f6;
+          }
+          .go {
+            height: 36px;
+            padding: 0 16px;
+            border: 0;
+            border-radius: 6px;
+            background: #3b82f6;
+            color: #fff;
+            font:
+              500 13px Inter,
+              sans-serif;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 1px 3px rgba(57, 134, 243, 0.25);
+          }
+          .foot {
+            width: 540px;
+            font-size: 12px;
+            line-height: 1.6;
+            color: rgba(255, 255, 255, 0.92);
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 880px;
+          background: rgba(13, 13, 13, 0.4);
+          padding: 32px 56px;
+          font-family: Inter, system-ui, sans-serif;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 48px;
+        "
+      >
+        <!-- With a code -->
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            align-items: center;
+          "
+        >
+          <div class="cap">
+            With a coach or creator code · 30% off month one
+          </div>
+          <div class="dlg">
+            <div class="mesh" style="padding: 24px 28px; color: #fff">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <img
+                  src="/_blob/9881fb3b13004e85b47319c4f141ce98"
+                  alt="Advantage"
+                  style="height: 18px; filter: brightness(0) invert(1)"
+                />
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.75)"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </div>
+              <div
+                style="
+                  margin-top: 32px;
+                  font-size: 30px;
+                  line-height: 36px;
+                  font-weight: 300;
+                  letter-spacing: -0.6px;
+                  color: rgba(255, 255, 255, 0.8);
+                "
+              >
+                Start <span style="color: #fff">Player</span>.
+              </div>
+              <div
+                style="
+                  margin-top: 12px;
+                  font-size: 13px;
+                  line-height: 21px;
+                  color: rgba(255, 255, 255, 0.9);
+                  max-width: 42ch;
+                "
+              >
+                For players and parents. About 3 verified matches a month, from
+                5 hours of match video.
+              </div>
+              <div
+                style="
+                  margin-top: 24px;
+                  padding-top: 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.25);
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: baseline;
+                "
+              >
+                <span style="font-size: 13px; font-weight: 500"
+                  >30% off your first month</span
+                >
+                <span style="font-size: 12px; color: rgba(255, 255, 255, 0.85)"
+                  >$105 today, then $150 a month</span
+                >
+              </div>
+            </div>
+            <div
+              style="
+                padding: 24px 28px 28px;
+                display: flex;
+                flex-direction: column;
+                gap: 20px;
+              "
+            >
+              <div style="display: flex; gap: 6px">
+                <button type="button" class="pillsel">Monthly</button
+                ><button type="button" class="pill">
+                  Yearly · 1 month free
+                </button>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <div class="row sel">
+                  <span class="radio on"
+                    ><svg
+                      width="10"
+                      height="10"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="#fff"
+                      stroke-width="3"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                  ></span>
+                  <div
+                    style="
+                      flex: 1;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 2px;
+                    "
+                  >
+                    <span class="nm">Player</span
+                    ><span class="sub"
+                      >About 3 verified matches a month · 5 hours</span
+                    >
+                  </div>
+                  <div class="price">
+                    <div>
+                      <s class="was">$150</s>
+                      <span class="amt" style="margin-left: 6px">$105</span>
+                    </div>
+                    <div class="sub">then $150 a month</div>
+                  </div>
+                </div>
+                <div class="row">
+                  <span class="radio"></span>
+                  <div
+                    style="
+                      flex: 1;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 2px;
+                    "
+                  >
+                    <span class="nm">Player Pro</span
+                    ><span class="sub"
+                      >About 6 verified matches a month · 10 hours</span
+                    >
+                  </div>
+                  <div class="price">
+                    <div>
+                      <s class="was">$300</s>
+                      <span class="amt" style="margin-left: 6px">$210</span>
+                    </div>
+                    <div class="sub">then $300 a month</div>
+                  </div>
+                </div>
+              </div>
+              <div class="code">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#AAAAAA"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  style="flex-shrink: 0"
+                >
+                  <path
+                    d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"
+                  />
+                  <circle cx="7.5" cy="7.5" r=".5" fill="#AAAAAA" />
+                </svg>
+                <span style="flex: 1"
+                  ><span style="font-weight: 500; color: #0d0d0d"
+                    >COACHRIVERA</span
+                  >
+                  · 30% off your first month</span
+                >
+              </div>
+              <div style="font-size: 12px; line-height: 1.6; color: #71717a">
+                Cancel any time in Settings › Plan. Tax is added where it
+                applies. <a href="#">See a sample report.</a>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <button type="button" class="ta">Not now</button>
+                <button type="button" class="go">
+                  Continue to pay $105<svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="foot">
+            The code came from sign-up or a ?ref= link, so it shows without a
+            Remove. Yearly keeps its own month free and gets no extra discount;
+            picking Yearly drops the strikes and the strip reads "for monthly
+            plans. Yearly's free month saves you more." Pay step: the order
+            panel keeps today's "30% off your first month · −$45.00" row,
+            labelled with the code.
+          </div>
+        </div>
+
+        <!-- No code -->
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            align-items: center;
+          "
+        >
+          <div class="cap">No code · list price</div>
+          <div class="dlg">
+            <div class="mesh" style="padding: 24px 28px; color: #fff">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <img
+                  src="/_blob/9881fb3b13004e85b47319c4f141ce98"
+                  alt="Advantage"
+                  style="height: 18px; filter: brightness(0) invert(1)"
+                />
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.75)"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </div>
+              <div
+                style="
+                  margin-top: 32px;
+                  font-size: 30px;
+                  line-height: 36px;
+                  font-weight: 300;
+                  letter-spacing: -0.6px;
+                  color: rgba(255, 255, 255, 0.8);
+                "
+              >
+                Start <span style="color: #fff">Player</span>.
+              </div>
+              <div
+                style="
+                  margin-top: 12px;
+                  font-size: 13px;
+                  line-height: 21px;
+                  color: rgba(255, 255, 255, 0.9);
+                  max-width: 42ch;
+                "
+              >
+                For players and parents. About 3 verified matches a month, from
+                5 hours of match video.
+              </div>
+              <div
+                style="
+                  margin-top: 24px;
+                  padding-top: 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.25);
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: baseline;
+                "
+              >
+                <span style="font-size: 13px; font-weight: 500"
+                  >Billed monthly</span
+                >
+                <span style="font-size: 12px; color: rgba(255, 255, 255, 0.85)"
+                  >$150 a month</span
+                >
+              </div>
+            </div>
+            <div
+              style="
+                padding: 24px 28px 28px;
+                display: flex;
+                flex-direction: column;
+                gap: 20px;
+              "
+            >
+              <div style="display: flex; gap: 6px">
+                <button type="button" class="pillsel">Monthly</button
+                ><button type="button" class="pill">
+                  Yearly · 1 month free
+                </button>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <div class="row sel">
+                  <span class="radio on"
+                    ><svg
+                      width="10"
+                      height="10"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="#fff"
+                      stroke-width="3"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                  ></span>
+                  <div
+                    style="
+                      flex: 1;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 2px;
+                    "
+                  >
+                    <span class="nm">Player</span
+                    ><span class="sub"
+                      >About 3 verified matches a month · 5 hours</span
+                    >
+                  </div>
+                  <div class="price">
+                    <div><span class="amt">$150</span></div>
+                    <div class="sub">a month</div>
+                  </div>
+                </div>
+                <div class="row">
+                  <span class="radio"></span>
+                  <div
+                    style="
+                      flex: 1;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 2px;
+                    "
+                  >
+                    <span class="nm">Player Pro</span
+                    ><span class="sub"
+                      >About 6 verified matches a month · 10 hours</span
+                    >
+                  </div>
+                  <div class="price">
+                    <div><span class="amt">$300</span></div>
+                    <div class="sub">a month</div>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="ta" style="align-self: flex-start">
+                Have a code?
+              </button>
+              <div style="font-size: 12px; line-height: 1.6; color: #71717a">
+                Cancel any time in Settings › Plan. Tax is added where it
+                applies. <a href="#">See a sample report.</a>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <button type="button" class="ta">Not now</button>
+                <button type="button" class="go">
+                  Continue to pay $150<svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="foot">
+            "Have a code?" opens the field on board 2b. A beta account (made
+            before Jan 1) still sees 30% here without a code until Mar 31, and a
+            code never adds a second 30%. It shows only for an account that has
+            no code yet and has never paid; anyone else sees nothing here. A
+            player's invite code entered here changes no price: the strip reads
+            "Jordan L.'s invite · you both get an hour when you subscribe".
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":880}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

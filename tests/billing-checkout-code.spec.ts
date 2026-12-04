@@ -5,8 +5,14 @@ import {
   firstMonthDiscount,
   startCheckout,
 } from "@/lib/services/billing/checkout";
-import { applyCheckoutCode } from "@/lib/services/billing/checkout-code";
-import { CODE_ATTEMPTS_PER_HOUR } from "@/lib/services/affiliates/code-attempts";
+import {
+  CODE_REFUSAL_MESSAGES,
+  applyCheckoutCode,
+} from "@/lib/services/billing/checkout-code";
+import {
+  CODE_REFUSALS_PER_HOUR,
+  type CodeAttemptLimiter,
+} from "@/lib/services/affiliates/code-attempts";
 
 import {
   TEST_COUPON,
@@ -17,16 +23,17 @@ import {
 } from "./fixtures/fake-billing";
 
 /**
- * T3 of docs/plans/affiliate-program.md: a code typed at checkout, and the one
- * decision about the first-month 30%.
+ * T3 of docs/plans/affiliate-program.md, board 2b: a code typed at checkout,
+ * and the one decision about the first-month 30%.
  *
- *  - `/api/billing/checkout/code` answers 429 past `CODE_ATTEMPTS_PER_HOUR`,
- *    and accepts a code only for an account with no code that never paid,
- *    saving it write-once like a `?ref=` link.
+ *  - "Apply" (`/api/billing/checkout/code`) checks a code and saves nothing;
+ *    after `CODE_REFUSALS_PER_HOUR` refused codes it answers 429. Only an
+ *    account with no code that never paid may add one.
+ *  - Checkout checks a typed code again and carries it to the webhook, which
+ *    saves it when the first invoice is paid.
  *  - `firstMonthDiscount()` is (beta OR coach/creator code) AND monthly AND
- *    first-time. Yearly never; beta plus a code is exactly one coupon.
- *  - The flag in the checkout answer and the session's `discounts` come from
- *    the same call and agree in every case.
+ *    first-time. Yearly never; beta plus a code is exactly one coupon. The
+ *    answer's flag and the session's `discounts` agree in every case.
  */
 
 const realError = console.error;
@@ -39,15 +46,17 @@ test.afterEach(() => {
 
 const COACH = {
   id: "aff-coach",
-  code: "COACHKIM",
+  code: "COACHRIVERA",
+  name: "Coach Rivera",
   type: "coach",
   active: true,
   user_id: "coach",
-  email: "kim@example.com",
+  email: "rivera@example.com",
 };
 const CREATOR = {
   id: "aff-creator",
-  code: "MAYA",
+  code: "MAYA_T",
+  name: "Maya Tennis",
   type: "creator",
   active: true,
   user_id: null,
@@ -55,21 +64,32 @@ const CREATOR = {
 };
 const PLAYER = {
   id: "aff-player",
-  code: "SAMINVITE",
+  code: "JORDAN-K4R2",
+  name: "Jordan L.",
   type: "player",
   active: true,
-  user_id: "sam",
+  user_id: "jordan",
   email: null,
 };
-const RETIRED = {
+const ENDED = {
   id: "aff-old",
   code: "OLDCOACH",
+  name: "Old Coach",
   type: "coach",
   active: false,
   user_id: null,
   email: null,
 };
-const AFFILIATES = [COACH, CREATOR, PLAYER, RETIRED];
+const OWN = {
+  id: "aff-own",
+  code: "AVA-L7Q3",
+  name: "Ava L.",
+  type: "player",
+  active: true,
+  user_id: "u1",
+  email: null,
+};
+const AFFILIATES = [COACH, CREATOR, PLAYER, ENDED, OWN];
 
 const BUYER = {
   id: "u1",
@@ -77,24 +97,31 @@ const BUYER = {
   createdAt: "2027-02-01T00:00:00Z",
 };
 const BETA_BUYER = { ...BUYER, createdAt: "2026-06-01T12:00:00Z" };
-const JANUARY = new Date("2027-02-15T12:00:00Z");
+const FEBRUARY = new Date("2027-02-15T12:00:00Z");
 
-const always = async () => true;
+/** A limiter over an in-memory count of refusals. */
+function memoryLimiter(): CodeAttemptLimiter & { count: () => number } {
+  let refusals = 0;
+  return {
+    allowed: async () => refusals < CODE_REFUSALS_PER_HOUR,
+    refused: async () => {
+      refusals += 1;
+    },
+    count: () => refusals,
+  };
+}
 
-async function typeCode(
-  code: unknown,
+function seed(
   over: {
     user?: ReturnType<typeof fakeUser>;
-    limiter?: (id: string) => Promise<boolean>;
     credits?: Record<string, unknown>[];
   } = {},
 ) {
-  const db = fakeAdmin({
+  return fakeAdmin({
     users: [
       over.user ??
         fakeUser({
           id: "u1",
-          onboarded_at: "2026-12-01T00:00:00Z",
           referred_by_affiliate_id: null,
           email: BUYER.email,
         }),
@@ -102,105 +129,137 @@ async function typeCode(
     affiliates: AFFILIATES.map((a) => ({ ...a })),
     credits: over.credits,
   });
+}
+
+async function apply(
+  code: unknown,
+  over: Parameters<typeof seed>[0] & {
+    limiter?: ReturnType<typeof memoryLimiter>;
+  } = {},
+) {
+  const db = seed(over);
+  const limiter = over.limiter ?? memoryLimiter();
   const result = await applyCheckoutCode({
     admin: db.admin,
     user: BUYER,
     body: { code },
-    limiter: over.limiter ?? always,
+    limiter,
   });
-  return { result, db };
+  return { result, db, limiter };
 }
 
-test.describe("the code route", () => {
+const refusalOf = (result: Awaited<ReturnType<typeof applyCheckoutCode>>) =>
+  result.ok
+    ? null
+    : [
+        result.error.code,
+        result.error.status,
+        result.error.detail,
+        result.error.message,
+      ];
+
+test.describe("Apply", () => {
   test("signed out is a 401", async () => {
-    const db = fakeAdmin({ users: [] });
+    const db = seed();
     const result = await applyCheckoutCode({
       admin: db.admin,
       user: null,
-      body: { code: "MAYA" },
-      limiter: always,
+      body: { code: "MAYA_T" },
+      limiter: memoryLimiter(),
     });
     expect(result.ok || result.error.status).toBe(401);
   });
 
-  test(`a caller past ${CODE_ATTEMPTS_PER_HOUR} tries this hour gets 429`, async () => {
-    expect(CODE_ATTEMPTS_PER_HOUR).toBe(10);
-    let tries = 0;
-    const limiter = async () => ++tries <= CODE_ATTEMPTS_PER_HOUR;
-    for (let i = 0; i < CODE_ATTEMPTS_PER_HOUR; i++) {
-      const { result } = await typeCode("NOPE", { limiter });
-      expect(result.ok || result.error.code).toBe("invalid_code");
-    }
-    const { result, db } = await typeCode("MAYA", { limiter });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.status).toBe(429);
-      expect(result.error.code).toBe("rate_limited");
-    }
-    expect(db.user("u1")?.referred_by_affiliate_id).toBeNull();
-  });
-
-  test("a coach or creator code, any case, is saved and grants the first month", async () => {
-    for (const [code, type] of [
-      ["coachkim", "coach"],
-      ["Maya", "creator"],
+  test("a coach or creator code, any case, is accepted, named and saves nothing", async () => {
+    for (const [code, owner, type] of [
+      ["coachrivera", "Coach Rivera", "coach"],
+      ["maya_t", "Maya Tennis", "creator"],
     ] as const) {
-      const { result, db } = await typeCode(code);
+      const { result, db } = await apply(code);
       expect(result).toEqual({
         ok: true,
-        value: { affiliateType: type, firstMonthGranted: true },
+        value: {
+          affiliateType: type,
+          ownerName: owner,
+          firstMonthGranted: true,
+        },
       });
-      expect(db.user("u1")?.referred_by_affiliate_id).toBe(
-        type === "coach" ? COACH.id : CREATOR.id,
-      );
+      expect(db.user("u1")?.referred_by_affiliate_id).toBeNull();
+      expect(db.writes).toHaveLength(0);
     }
   });
 
-  test("a player's invite code is saved but never changes the price", async () => {
-    const { result } = await typeCode("SAMINVITE");
+  test("a player's invite code is accepted but never changes the price", async () => {
+    const { result } = await apply("JORDAN-K4R2");
     expect(result).toEqual({
       ok: true,
-      value: { affiliateType: "player", firstMonthGranted: false },
+      value: {
+        affiliateType: "player",
+        ownerName: "Jordan L.",
+        firstMonthGranted: false,
+      },
     });
   });
 
-  test("refusals: malformed, unknown, inactive, own code", async () => {
-    const cases: Array<
-      [unknown, number, string, Parameters<typeof typeCode>[1]?]
-    > = [
-      ["x", 400, "bad_code"],
-      [42, 400, "bad_code"],
-      ["NOPE", 404, "no_match"],
-      ["OLDCOACH", 404, "no_match"],
-      [
-        "COACHKIM",
-        404,
-        "no_match",
-        {
-          user: fakeUser({
-            id: "u1",
-            email: "KIM@example.com",
-            referred_by_affiliate_id: null,
-            onboarded_at: "x",
-          }),
-        },
-      ],
+  test("unknown, ended and own codes each have their own message", async () => {
+    const cases: Array<[unknown, number, string]> = [
+      ["x", 400, "malformed"],
+      ["COACHRIVRA", 404, "unknown"],
+      ["OLDCOACH", 410, "ended"],
+      ["ava-l7q3", 409, "own"],
     ];
-    for (const [code, status, detail, over] of cases) {
-      const { result, db } = await typeCode(code, over);
-      expect(result.ok, String(code)).toBe(false);
-      if (!result.ok) {
-        expect(
-          [result.error.code, result.error.status, result.error.detail],
-          String(code),
-        ).toEqual(["invalid_code", status, detail]);
-      }
-      expect(db.user("u1")?.referred_by_affiliate_id ?? null).toBeNull();
+    for (const [code, status, reason] of cases) {
+      const { result, limiter } = await apply(code);
+      expect(refusalOf(result), String(code)).toEqual([
+        "invalid_code",
+        status,
+        reason,
+        CODE_REFUSAL_MESSAGES[reason as keyof typeof CODE_REFUSAL_MESSAGES],
+      ]);
+      expect(!result.ok && result.error.clientDetail).toEqual({ reason });
+      expect(limiter.count()).toBe(1);
     }
+    expect(CODE_REFUSAL_MESSAGES.unknown).toBe(
+      "We don't know that code. Check the spelling, or leave it blank.",
+    );
+    expect(CODE_REFUSAL_MESSAGES.ended).toBe("That code has ended.");
   });
 
-  test("refusals: an account with a code, or one that has paid", async () => {
-    const cases: Array<[string, Parameters<typeof typeCode>[1]]> = [
+  test("the same email as the code's owner is their own code", async () => {
+    const db = seed();
+    const result = await applyCheckoutCode({
+      admin: db.admin,
+      user: { ...BUYER, email: "RIVERA@example.com" },
+      body: { code: "COACHRIVERA" },
+      limiter: memoryLimiter(),
+    });
+    expect(!result.ok && result.error.detail).toBe("own");
+  });
+
+  test(`after ${CODE_REFUSALS_PER_HOUR} refused codes in an hour: 429, even for a good one`, async () => {
+    expect(CODE_REFUSALS_PER_HOUR).toBe(5);
+    const limiter = memoryLimiter();
+    for (let i = 0; i < CODE_REFUSALS_PER_HOUR; i++) {
+      const { result } = await apply("NOPE", { limiter });
+      expect(!result.ok && result.error.code).toBe("invalid_code");
+    }
+    const { result } = await apply("COACHRIVERA", { limiter });
+    expect(refusalOf(result)).toEqual([
+      "rate_limited",
+      429,
+      "code_refusals",
+      "Too many tries. Try again later.",
+    ]);
+  });
+
+  test("an accepted code is not a refusal", async () => {
+    const limiter = memoryLimiter();
+    for (let i = 0; i < 10; i++) await apply("COACHRIVERA", { limiter });
+    expect(limiter.count()).toBe(0);
+  });
+
+  test("an account with a code, or one that has paid, cannot add one", async () => {
+    const cases: Array<[string, Parameters<typeof seed>[0]]> = [
       [
         "has_code",
         { user: fakeUser({ id: "u1", referred_by_affiliate_id: CREATOR.id }) },
@@ -242,18 +301,117 @@ test.describe("the code route", () => {
       ],
     ];
     for (const [detail, over] of cases) {
-      const { result, db } = await typeCode("MAYA", over);
-      expect(result.ok, detail).toBe(false);
-      if (!result.ok) {
-        expect([
+      const { result, limiter } = await apply("MAYA_T", over);
+      expect(
+        !result.ok && [
           result.error.code,
           result.error.status,
           result.error.detail,
-        ]).toEqual(["code_not_allowed", 409, detail]);
-      }
-      const saved = db.user("u1")?.referred_by_affiliate_id ?? null;
-      expect(saved === null || saved === CREATOR.id).toBe(true);
+        ],
+      ).toEqual(["code_not_allowed", 409, detail]);
+      expect(limiter.count()).toBe(0);
     }
+  });
+});
+
+async function planCheckout(
+  body: Record<string, unknown>,
+  over: { user?: ReturnType<typeof fakeUser>; beta?: boolean } = {},
+) {
+  const db = seed({ user: over.user });
+  const api = fakeStripe({});
+  const result = await withEnv({ NEXT_PUBLIC_PLANS_ON_SALE: "1" }, () =>
+    startCheckout({
+      stripe: api.stripe,
+      admin: db.admin,
+      user: over.beta ? BETA_BUYER : BUYER,
+      body: { kind: "plan", plan: "player", period: "monthly", ...body },
+      now: over.beta ? new Date("2027-01-15T12:00:00Z") : FEBRUARY,
+    }),
+  );
+  const session = api.argsOf("checkout.sessions.create")?.[0] as
+    (Stripe.Checkout.SessionCreateParams & Record<string, unknown>) | undefined;
+  return { result, db, session };
+}
+
+test.describe("checkout with a typed code", () => {
+  test("checked again, carried to the webhook, and not saved yet", async () => {
+    const { result, db, session } = await planCheckout({ code: "coachrivera" });
+    expect(result.ok && result.value.firstMonthDiscount).toBe(true);
+    expect(result.ok && result.value.referral).toEqual({
+      affiliateType: "coach",
+      ownerName: "Coach Rivera",
+      saved: false,
+    });
+    expect(session?.metadata).toMatchObject({
+      affiliate_id: COACH.id,
+      affiliate_typed: "1",
+    });
+    expect(session?.subscription_data?.metadata).toMatchObject({
+      affiliate_id: COACH.id,
+      affiliate_typed: "1",
+    });
+    expect(db.user("u1")?.referred_by_affiliate_id).toBeNull();
+  });
+
+  test("a code that fails the second check opens nothing", async () => {
+    for (const [code, reason] of [
+      ["OLDCOACH", "ended"],
+      ["nope-nope", "unknown"],
+      ["AVA-L7Q3", "own"],
+      ["!", "malformed"],
+    ]) {
+      const { result, session } = await planCheckout({ code });
+      expect(!result.ok && result.error.detail, code).toBe(reason);
+      expect(session).toBeUndefined();
+    }
+  });
+
+  test("a saved code wins over a typed one, and shows as saved", async () => {
+    const { result, session } = await planCheckout(
+      { code: "MAYA_T" },
+      { user: fakeUser({ id: "u1", referred_by_affiliate_id: COACH.id }) },
+    );
+    expect(result.ok && result.value.referral).toEqual({
+      affiliateType: "coach",
+      ownerName: "Coach Rivera",
+      saved: true,
+    });
+    expect(session?.metadata).toMatchObject({ affiliate_id: COACH.id });
+    expect(session?.metadata).not.toHaveProperty("affiliate_typed");
+  });
+
+  test("a typed code on a returning customer is refused", async () => {
+    const { result } = await planCheckout(
+      { code: "COACHRIVERA" },
+      {
+        user: fakeUser({
+          id: "u1",
+          plan: "free",
+          plan_status: "canceled",
+          stripe_customer_id: "cus_1",
+        }),
+      },
+    );
+    expect(!result.ok && [result.error.code, result.error.detail]).toEqual([
+      "code_not_allowed",
+      "has_paid",
+    ]);
+  });
+
+  test("hours never carry a code", async () => {
+    const db = seed();
+    const api = fakeStripe({});
+    const result = await withEnv({ NEXT_PUBLIC_PLANS_ON_SALE: "1" }, () =>
+      startCheckout({
+        stripe: api.stripe,
+        admin: db.admin,
+        user: BUYER,
+        body: { kind: "hours", hours: 2, code: "COACHRIVERA" },
+        now: FEBRUARY,
+      }),
+    );
+    expect(result.ok && result.value.referral).toBeNull();
   });
 });
 
@@ -288,7 +446,9 @@ test.describe("the single first-month decision", () => {
         firstMonthDiscount({ period, firstTime, betaOpen: beta, referral }),
       ).toBe(want);
 
-      const affiliate = AFFILIATES.find((a) => a.type === referral && a.active);
+      const affiliate = AFFILIATES.find(
+        (a) => a.type === referral && a.active && a.user_id !== "u1",
+      );
       const db = fakeAdmin({
         users: [
           fakeUser({
@@ -312,7 +472,7 @@ test.describe("the single first-month decision", () => {
           admin: db.admin,
           user: beta ? BETA_BUYER : BUYER,
           body: { kind: "plan", plan: "player", period },
-          now: beta ? new Date("2027-01-15T12:00:00Z") : JANUARY,
+          now: beta ? new Date("2027-01-15T12:00:00Z") : FEBRUARY,
         }),
       );
       expect(result.ok).toBe(true);
@@ -328,7 +488,7 @@ test.describe("the single first-month decision", () => {
 
   test("a deactivated coach's code no longer gives the discount", async () => {
     const db = fakeAdmin({
-      users: [fakeUser({ id: "u1", referred_by_affiliate_id: RETIRED.id })],
+      users: [fakeUser({ id: "u1", referred_by_affiliate_id: ENDED.id })],
       affiliates: AFFILIATES.map((a) => ({ ...a })),
     });
     const api = fakeStripe({});
@@ -338,7 +498,7 @@ test.describe("the single first-month decision", () => {
         admin: db.admin,
         user: BUYER,
         body: { kind: "plan", plan: "player", period: "monthly" },
-        now: JANUARY,
+        now: FEBRUARY,
       }),
     );
     expect(result.ok && result.value.firstMonthDiscount).toBe(false);

@@ -22,7 +22,7 @@ Settings › Plan (Player or Player Pro, monthly) after any landing-site plan in
 referral-attribution, plan-intent (+ callback-login-analytics, confirm-action, live-db-target-guard
 still green). affiliate-rls.spec.ts added to LIVE_DB_SPECS.
 
-## 2026-12-04 · T3 · done (migration pending)
+## 2026-12-04 · T3 · done (migration pending) — superseded below
 
 `firstMonthDiscount()` is the one decision (beta OR active coach/creator referral) AND monthly AND
 first-time; startCheckout's flag is `coupon !== null` from it. `POST /api/billing/checkout/code`
@@ -31,3 +31,13 @@ first-time; startCheckout's flag is `coupon !== null` from it. `POST /api/billin
 Spec: billing-checkout-code (11-row table). OpenAPI entry added; `npm run api:lint` needs the
 Postman CLI, not installed in the cloud session; Redocly lint says valid. Migration
 20261204070000_affiliate_code_attempts.sql NOT yet applied to prod (approval asked).
+
+## 2026-12-04 · T3 · reworked to board 2b
+
+The design boards were recovered from the canvas into docs/plans/affiliate-canvas/. Board 2b
+differs from the task text: Apply checks a code and SAVES NOTHING; checkout checks it again
+(`body.code`) and puts `affiliate_id` + `affiliate_typed` in session and subscription metadata;
+the webhook (T5) saves it when the first invoice is paid, so Remove leaves no trace. Refusals:
+malformed 400 / unknown 404 / own 409 / ended 410, each with board copy; 429 after
+CODE_REFUSALS_PER_HOUR=5 refused codes (only refusals recorded). Checkout answer gains
+`referral {affiliateType, ownerName, saved}`.

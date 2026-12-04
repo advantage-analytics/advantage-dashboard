@@ -23,6 +23,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { exactILike, sameEmail } from "@/lib/services/affiliates/code-check";
 import type { AffiliateType } from "@/lib/services/affiliates/types";
 import type { Referral } from "./referral";
 
@@ -44,24 +45,15 @@ interface AffiliateMatch {
   email: string | null;
 }
 
-/** `ilike` without wildcards: `_` is allowed in a code, `%` is not. */
-function exactILike(code: string): string {
-  return code.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
-
-function sameEmail(a: string | null | undefined, b: string | null | undefined) {
-  return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
-}
-
 export async function claimReferral(
   admin: SupabaseClient,
   account: ReferralAccount,
   referral: Referral | null,
   options: {
     /**
-     * A code typed at checkout (`/api/billing/checkout/code`): the account
-     * has finished onboarding by then, and the route has already checked it
-     * has never paid, so the onboarding rule does not apply.
+     * A code typed at checkout, saved when its first invoice is paid
+     * (the Stripe webhook): the account has finished onboarding by then, and
+     * checkout already required it to be a first-time customer.
      */
     typedAtCheckout?: boolean;
   } = {},

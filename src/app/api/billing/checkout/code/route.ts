@@ -1,14 +1,14 @@
 /**
- * Check a code typed at checkout and save it on the account:
- * `POST { code }`. Signed in, same origin, `CODE_ATTEMPTS_PER_HOUR` tries per
- * account per hour.
+ * "Apply" on a code typed at checkout: `POST { code }`. Signed in, same
+ * origin. Checks the code and saves nothing; checkout checks it again and the
+ * webhook saves it when the first invoice is paid.
  *
- * Answers `{ affiliateType, firstMonthGranted }`. The price is never in this
- * answer: the dialog opens checkout again and shows what that answer says.
+ * Answers `{ affiliateType, ownerName, firstMonthGranted }` — never a price.
  *
- * Refusal codes: `unauthenticated`, `rate_limited` (429), `invalid_code`
- * (400 malformed, 404 unknown, inactive or your own), `code_not_allowed`
- * (409: already has a code, or has paid before), `checkout_unavailable`.
+ * Refusal codes: `unauthenticated`, `rate_limited` (429 after
+ * `CODE_REFUSALS_PER_HOUR` refused codes), `invalid_code` (with
+ * `reason`: malformed 400, unknown 404, own 409, ended 410),
+ * `code_not_allowed` (409), `checkout_unavailable`.
  * See `services/billing/checkout-code.ts`.
  */
 

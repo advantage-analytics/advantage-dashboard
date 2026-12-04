@@ -1,47 +1,84 @@
 /**
- * A code typed at checkout ("Have a code?", board 2b) — server only.
+ * "Apply" on a code typed at checkout (board 2b) — server only.
  *
- * `POST /api/billing/checkout/code { code }`. The buyer is the signed-in
- * user; the answer says what the code is and nothing about price. The price
- * the dialog shows comes from the checkout answer (`startCheckout`), which
- * reads the saved referral through the one `firstMonthDiscount()` decision.
+ * `POST /api/billing/checkout/code { code }` checks the code and says whose
+ * it is; it saves nothing. The dialog then opens checkout with the code
+ * (`startCheckout`'s `code`), which checks it once more and makes the one
+ * `firstMonthDiscount()` decision; the code is saved on the account when the
+ * first invoice is paid (the Stripe webhook), so "Remove" before paying
+ * leaves no trace.
  *
  * In order:
  *  1. signed in, else 401;
- *  2. one attempt from `CODE_ATTEMPTS_PER_HOUR`, else 429 `rate_limited`;
- *  3. a well-formed code, else 400 `invalid_code`;
- *  4. an account with no saved code that has never paid, else 409
- *     `code_not_allowed`;
- *  5. saved through the same write-once path as a `?ref=` link
- *     (`claimReferral`); an unknown, inactive or own code is 404
- *     `invalid_code`.
+ *  2. under `CODE_REFUSALS_PER_HOUR` refused codes this hour, else 429
+ *     `rate_limited`;
+ *  3. an account with no saved code that has never paid, else 409
+ *     `code_not_allowed` (the entry is not shown to them; not counted);
+ *  4. a well-formed code nobody else's rules refuse, else `invalid_code`
+ *     with `clientDetail.reason`: `malformed` (400), `unknown` (404),
+ *     `ended` (410), `own` (409). Each of these is one refusal.
  *
- * A player's invite code is accepted and saved too; it never changes the
- * price (`firstMonthGranted: false`).
+ * A player's invite code is accepted; it never changes the price
+ * (`firstMonthGranted: false`).
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { parseReferralCode } from "@/lib/billing/referral";
-import { claimReferral } from "@/lib/billing/referral-claim";
 import { isPaidPlanId } from "@/lib/stripe/prices";
 import type { CodeAttemptLimiter } from "@/lib/services/affiliates/code-attempts";
+import { checkCode } from "@/lib/services/affiliates/code-check";
 import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
 import type { AffiliateType } from "@/lib/services/affiliates/types";
 
 import type { CheckoutUser } from "./checkout";
 import {
   SIGN_IN_REFUSAL,
+  billingRefusal,
   errorMessage,
   refuse,
   type BillingResult,
 } from "./http";
 
 export interface CheckoutCodeAccepted {
-  /** The kind of code saved on the account. */
+  /** The kind of code. */
   affiliateType: AffiliateType;
-  /** Whether this code can give a first month at 30% off (coach or creator). */
+  /** Whose code it is, as the strip names them: "Coach Rivera". */
+  ownerName: string;
+  /** Whether it can give the first month at 30% off (coach or creator). */
   firstMonthGranted: boolean;
+}
+
+export type CodeRefusalReason = "malformed" | "unknown" | "ended" | "own";
+
+/** Board 2b's words for each refusal. */
+export const CODE_REFUSAL_MESSAGES: Record<CodeRefusalReason, string> = {
+  malformed: "We don't know that code. Check the spelling, or leave it blank.",
+  unknown: "We don't know that code. Check the spelling, or leave it blank.",
+  ended: "That code has ended.",
+  own: "That's your own code. Share it from Settings › Plan instead.",
+};
+
+const STATUS: Record<CodeRefusalReason, number> = {
+  malformed: 400,
+  unknown: 404,
+  ended: 410,
+  own: 409,
+};
+
+export function codeRefusal(reason: CodeRefusalReason) {
+  return {
+    ok: false as const,
+    error: {
+      ...billingRefusal(
+        "invalid_code",
+        STATUS[reason],
+        CODE_REFUSAL_MESSAGES[reason],
+        reason,
+      ),
+      clientDetail: { reason },
+    },
+  };
 }
 
 const UNAVAILABLE = (detail: string) =>
@@ -51,6 +88,45 @@ const UNAVAILABLE = (detail: string) =>
     "That code couldn't be checked. Try again in a moment.",
     detail,
   );
+
+/**
+ * Whether the account may add a code: none saved, never paid. Throws on a
+ * failed read.
+ */
+export async function codeEntryAllowed(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<"ok" | "has_code" | "has_paid" | "no_user"> {
+  const { data: row, error } = await admin
+    .from("users")
+    .select(
+      "referred_by_affiliate_id, plan, plan_status, stripe_subscription_id",
+    )
+    .eq("id", userId)
+    .maybeSingle<{
+      referred_by_affiliate_id?: string | null;
+      plan: string | null;
+      plan_status: string | null;
+      stripe_subscription_id: string | null;
+    }>();
+  if (error) throw new Error(`buyer read: ${error.message}`);
+  if (!row) return "no_user";
+  if (row.referred_by_affiliate_id) return "has_code";
+  if (
+    row.stripe_subscription_id !== null ||
+    row.plan_status !== null ||
+    isPaidPlanId(row.plan)
+  ) {
+    return "has_paid";
+  }
+  const credits = await admin
+    .from("video_credits")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("source", "purchase");
+  if (credits.error) throw new Error(`purchase read: ${credits.error.message}`);
+  return (credits.data?.length ?? 0) > 0 ? "has_paid" : "ok";
+}
 
 export async function applyCheckoutCode(params: {
   admin: SupabaseClient;
@@ -62,100 +138,51 @@ export async function applyCheckoutCode(params: {
   if (!user) return { ok: false, error: SIGN_IN_REFUSAL };
 
   try {
-    if (!(await limiter(user.id))) {
+    if (!(await limiter.allowed(user.id))) {
       return refuse(
         "rate_limited",
         429,
-        "Too many codes tried. Try again in an hour.",
-        "code_attempts",
+        "Too many tries. Try again later.",
+        "code_refusals",
       );
     }
+
+    const entry = await codeEntryAllowed(admin, user.id);
+    if (entry === "no_user") return UNAVAILABLE("no_user_row");
+    if (entry !== "ok") {
+      return refuse(
+        "code_not_allowed",
+        409,
+        entry === "has_code"
+          ? "Your account already has a code."
+          : "Codes are for your first plan.",
+        entry,
+      );
+    }
+
+    const code = parseReferralCode(
+      (params.body as { code?: unknown } | null)?.code,
+    );
+    const checked = code
+      ? await checkCode(admin, user, code)
+      : ({ ok: false, reason: "malformed" } as const);
+    if (!checked.ok) {
+      await limiter.refused(user.id);
+      return codeRefusal(checked.reason);
+    }
+    return {
+      ok: true,
+      value: {
+        affiliateType: checked.affiliate.type,
+        ownerName: checked.affiliate.name,
+        firstMonthGranted: referralGivesFirstMonth(checked.affiliate.type),
+      },
+    };
   } catch (error) {
-    console.error("[billing] code attempt limit failed", {
+    console.error("[billing] could not check a checkout code", {
       userId: user.id,
       error: errorMessage(error),
     });
-    return UNAVAILABLE("limit_failed");
+    return UNAVAILABLE("code_check");
   }
-
-  const code = parseReferralCode(
-    (params.body as { code?: unknown } | null)?.code,
-  );
-  if (!code) {
-    return refuse("invalid_code", 400, "That code isn't valid.", "bad_code");
-  }
-
-  const { data: row, error } = await admin
-    .from("users")
-    .select(
-      "referred_by_affiliate_id, plan, plan_status, stripe_subscription_id",
-    )
-    .eq("id", user.id)
-    .maybeSingle<{
-      referred_by_affiliate_id?: string | null;
-      plan: string | null;
-      plan_status: string | null;
-      stripe_subscription_id: string | null;
-    }>();
-  if (error || !row) {
-    if (error) {
-      console.error("[billing] could not read the buyer for a code", {
-        userId: user.id,
-        error: error.message,
-      });
-    }
-    return UNAVAILABLE(error ? "user_read" : "no_user_row");
-  }
-  if (row.referred_by_affiliate_id) {
-    return refuse(
-      "code_not_allowed",
-      409,
-      "Your account already has a code.",
-      "has_code",
-    );
-  }
-  if (
-    row.stripe_subscription_id !== null ||
-    row.plan_status !== null ||
-    isPaidPlanId(row.plan) ||
-    (await hasPaidForHours(admin, user.id))
-  ) {
-    return refuse(
-      "code_not_allowed",
-      409,
-      "Codes are for your first plan.",
-      "has_paid",
-    );
-  }
-
-  const type = await claimReferral(
-    admin,
-    { id: user.id, email: user.email },
-    { code, plan: null },
-    { typedAtCheckout: true },
-  );
-  if (!type) {
-    return refuse("invalid_code", 404, "That code isn't valid.", "no_match");
-  }
-  return {
-    ok: true,
-    value: {
-      affiliateType: type,
-      firstMonthGranted: referralGivesFirstMonth(type),
-    },
-  };
-}
-
-/** Bought extra hours: a payment, so a code can no longer be added. */
-async function hasPaidForHours(
-  admin: SupabaseClient,
-  userId: string,
-): Promise<boolean> {
-  const { data, error } = await admin
-    .from("video_credits")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("source", "purchase");
-  if (error) throw new Error(`purchase read: ${error.message}`);
-  return (data?.length ?? 0) > 0;
 }

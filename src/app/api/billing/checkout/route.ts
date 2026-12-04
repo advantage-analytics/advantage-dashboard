@@ -6,7 +6,11 @@
  * `replaces` names the caller's own earlier session, when its payment's answer
  * was lost: it is expired first, so the two can never both be paid.
  *
- * Answers `{ clientSecret, sessionId, firstMonthDiscount }` for the
+ * A plan request may carry `code`, a code typed at checkout: checked again
+ * here (refused as `invalid_code` / `code_not_allowed`), and saved on the
+ * account when the first invoice is paid.
+ *
+ * Answers `{ clientSecret, sessionId, firstMonthDiscount, referral }` for the
  * Stripe fields in the one checkout dialog — never a redirect
  * (see `services/billing/checkout.ts`). The buyer is this request's own
  * signed-in user; the price, the amount and the first-month discount are the
@@ -14,7 +18,7 @@
  *
  * Refusal codes: `unauthenticated`, `invalid_request`, `plans_not_on_sale`,
  * `price_not_configured`, `already_subscribed`, `payment_found` (`replaces`
- * was paid), `checkout_unavailable`.
+ * was paid), `invalid_code`, `code_not_allowed`, `checkout_unavailable`.
  */
 
 import { stripe } from "@/lib/stripe/client";
