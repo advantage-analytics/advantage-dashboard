@@ -132,3 +132,16 @@ role): code FIRSTNAME-XXXX from an unambiguous alphabet, retried on 23505, re-re
 hours from the viewer's own `ref:%:inviter` video_credits rows (invite-server.ts, cookie client).
 Only shown in the new-plans branch (PlanSettings), not the beta's PersonalPlan. "Referral terms"
 link left out (no page). Spec: tests/invite-card.spec.ts.
+
+## 2026-12-04 · T14 · done
+
+src/lib/services/affiliates/referral-hours.ts reads the viewer's `ref:%` video_credits rows (own
+session); inviter-side names come from `affiliate_referrals`, the friend's inviter name via the
+service role keyed on the friend's own id (readInviterName). Checkout success: purchaseNote(result,
+invitedBy) says "You're on Player. 6 hours this month, 1 of them from Jordan L.'s invite." for a
+first plan when readCheckoutInviter finds a player invite whose hour is still to come or <1 day
+old; coach/creator codes and upgrades keep today's line. Activity tray: ReferralRow (Gift glyph,
+grey, links to Usage, never lights the dot), personal workspace, last 14 days, via
+getReferralNews. Usage: usageCardView({referral}) → "Extra: 1h, from inviting Maya K. · Expires …".
+No toast. Not built: board 4's "strip shows once on the next Plan visit if the webhook lands
+later" (needs a seen-flag). Specs: tests/referral-hours.spec.ts, tests/activity-tray-rows.spec.ts.

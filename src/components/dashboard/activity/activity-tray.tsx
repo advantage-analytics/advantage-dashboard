@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
-import { Activity, Check, ChevronRight, Circle, Users } from "lucide-react";
+import {
+  Activity,
+  Check,
+  ChevronRight,
+  Circle,
+  Gift,
+  Users,
+} from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -51,6 +58,7 @@ import type {
   ActivityItem,
   ElsewhereWork,
   MemberJoin,
+  ReferralNews,
 } from "@/lib/data/activity-server";
 // Type-only, and it has to stay that way: `pending-invites-server.ts` builds a
 // Supabase server client. This file is `"use client"`, so a value import would
@@ -580,6 +588,50 @@ function JoinRow({ join, onOpen }: { join: MemberJoin; onOpen: () => void }) {
 }
 
 /**
+ * A friend subscribed with the viewer's invite link, and an hour was added
+ * (board 4 of the affiliate plan). Built like `JoinRow`: a grey glyph, no
+ * trailing word, and it never lights the dot. Opens Settings › Usage.
+ */
+function ReferralRow({
+  news,
+  onOpen,
+}: {
+  news: ReferralNews;
+  onOpen: () => void;
+}) {
+  const until = new Date(news.expiresAt).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return (
+    <Link
+      href="/dashboard/settings/usage"
+      onClick={onOpen}
+      className={cn(ROW_CLASS, ROW_INTERACTIVE_CLASS)}
+    >
+      <Lead>
+        <Gift
+          className="mt-px size-[14px] text-[var(--ink-400)]"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      </Lead>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="min-w-0 text-[12px] [text-wrap:pretty] text-[var(--ink-900)]">
+          <b className="font-medium">{news.name ?? "A friend"}</b> subscribed
+          with your link
+        </span>
+        <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
+          1 hour added · lasts until {until}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+/**
  * The one row that reaches past the active workspace.
  *
  * A hollow ring, not a dot: something is moving, but not here. Clicking it
@@ -731,6 +783,7 @@ export function ActivityTray({
   joins,
   setup = [],
   support = NO_SUPPORT,
+  referrals = [],
 }: {
   feed: ActivityFeed;
   invites: PendingInvite[];
@@ -749,6 +802,11 @@ export function ActivityTray({
    * whenever there is one; only an unread one lights the dot and the tooltip.
    */
   support?: SupportUnread;
+  /**
+   * Hours the viewer's invites earned lately (board 4): news like `joins`,
+   * never counted toward the dot or the tooltip.
+   */
+  referrals?: ReferralNews[];
 }) {
   const { viewer } = useWorkspace();
   const [isOpen, setIsOpen] = useState(false);
@@ -820,6 +878,8 @@ export function ActivityTray({
   const feedRows = inFlight.length + invites.length + failed.length;
   const unread = feedRows + unreadNotes;
   const elsewhereCount = elsewhere.reduce((sum, work) => sum + work.count, 0);
+  /** News rows: joins and referral hours. Neither lights the dot. */
+  const news = joins.length + referrals.length;
 
   // The trigger carries a dot, not a number: the chrome has no numeric badges,
   // so the count lives here — in the tooltip and, word for word, in the
@@ -914,7 +974,7 @@ export function ActivityTray({
               onOpen={() => setIsOpen(false)}
             />
           )}
-          {feedRows > 0 || joins.length > 0 ? (
+          {feedRows > 0 || news > 0 ? (
             <>
               {invites.map((invite) => (
                 <InviteRow
@@ -931,13 +991,20 @@ export function ActivityTray({
               ))}
               {/* News after anything waiting on the reader, behind a hairline
                   when there is something above it to separate from. */}
-              {joins.length > 0 && (feedRows > 0 || note) && (
+              {news > 0 && (feedRows > 0 || note) && (
                 <div className="mx-2.5 my-1.5 h-px bg-[var(--border-hairline)]" />
               )}
               {joins.map((join) => (
                 <JoinRow
                   key={`${join.userId}-${join.at}`}
                   join={join}
+                  onOpen={() => setIsOpen(false)}
+                />
+              ))}
+              {referrals.map((referral) => (
+                <ReferralRow
+                  key={`${referral.friendId}-${referral.at}`}
+                  news={referral}
                   onOpen={() => setIsOpen(false)}
                 />
               ))}

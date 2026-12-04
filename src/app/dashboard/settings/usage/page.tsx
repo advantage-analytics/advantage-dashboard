@@ -34,8 +34,24 @@ import {
 import { TwoBucketMeter } from "@/components/dashboard/credits/two-bucket-meter";
 import { ProgramUsageCard } from "@/components/dashboard/settings/program-usage-card";
 import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
+import {
+  readReferralHours,
+  referralSource,
+} from "@/lib/services/affiliates/referral-hours";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Usage" };
+
+/** "from inviting Maya K.", or null when no referral hour is left. */
+async function readReferralSource(userId: string): Promise<string | null> {
+  const hours = await readReferralHours({
+    client: await createClient(),
+    admin: createAdminClient(),
+    userId,
+  });
+  return referralSource(hours, new Date());
+}
 
 /**
  * Settings › Usage & quota.
@@ -80,6 +96,12 @@ export default async function UsagePage() {
   // one after the other; the workspace has to land first because it decides
   // which program cards exist at all.
   const plans = plansApplyTo(personalWorkspace);
+  // Where a bonus hour came from (board 4). Chrome on the line, so a failed
+  // read says nothing extra rather than failing the page. Started first, read
+  // alongside the rest.
+  const referralRead = plans
+    ? readReferralSource(workspace.viewer.id).catch(() => null)
+    : Promise.resolve(null);
   const [personal, analysed, ...programs] = await Promise.all([
     getPersonalUsage(personalWorkspace, billingMonth),
     // The plan card's "This month"; the beta's card has no such list.
@@ -88,6 +110,7 @@ export default async function UsagePage() {
       getProgramUsageWithScouting(team.id, billingMonth, team),
     ),
   ]);
+  const referral = await referralRead;
 
   // E1 in the Credit Packs Mockups (docs/plans/2027-player-pricing.md): both buckets on one meter. Usage keeps the
   // ledger; Plan owns buying, so the packs are not repeated here.
@@ -121,6 +144,7 @@ export default async function UsagePage() {
             creditSeconds: personal.creditSeconds,
             nextCreditExpiresAt: personal.nextCreditExpiresAt,
             matches: analysed,
+            referral,
           })}
         />
       ) : (

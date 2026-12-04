@@ -650,6 +650,11 @@ export function usageCardView(input: {
    * when the list could not be read, which is not the same as none.
    */
   matches: readonly UsageMatchRow[] | null;
+  /**
+   * Where a referral hour came from, when one is still left: "from inviting
+   * Maya K.", "from Jordan L.'s invite" (`referralSource`). Null otherwise.
+   */
+  referral?: string | null;
 }): UsageCardView {
   const { standing, capSeconds } = input;
   const unlimited = isUnlimitedCap(capSeconds);
@@ -660,7 +665,7 @@ export function usageCardView(input: {
     : null;
   const extraPart =
     extra > 0
-      ? `Extra: ${formatHoursLong(extra)}${expires ? ` · Expires ${expires}` : ""}`
+      ? `Extra: ${formatHoursLong(extra)}${input.referral ? `, ${input.referral}` : ""}${expires ? ` · Expires ${expires}` : ""}`
       : "Extra: none";
   const onPlan = standing.kind === "plan";
   const own = onPlan ? standing.name : "Your hours";

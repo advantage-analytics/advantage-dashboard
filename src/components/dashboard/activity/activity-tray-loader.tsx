@@ -5,6 +5,7 @@ import {
   getActivityFeed,
   getElsewhereWork,
   getRecentJoins,
+  getReferralNews,
 } from "@/lib/data/activity-server";
 import {
   getApprovedInviteIds,
@@ -53,6 +54,9 @@ import { ActivityTray } from "./activity-tray";
  * shows in whichever workspace is active. `getSupportUnread` throws on a
  * failed read; here that answers "no thread", so a messaging outage costs the
  * tray one row rather than the header.
+ *
+ * The seventh is the bonus hours the viewer's invites earned lately (board 4
+ * of the affiliate plan): news, personal workspace only, `[]` on a failure.
  */
 export async function ActivityTrayLoader() {
   const workspace = await getWorkspaceContext();
@@ -69,16 +73,25 @@ export async function ActivityTrayLoader() {
       invites.map((invite) => invite.id),
     ),
   );
-  const [feed, invites, elsewhere, joins, approvedInviteIds, setup, support] =
-    await Promise.all([
-      getActivityFeed(supabase, workspace.active),
-      invitesPromise,
-      getElsewhereWork(supabase, workspace.active, workspace.available),
-      getRecentJoins(supabase, workspace.active),
-      approvedInviteIdsPromise,
-      getSetupSteps(supabase, workspace.active, workspace.viewer),
-      getSupportUnread(supabase).catch((): SupportUnread => NO_SUPPORT),
-    ]);
+  const [
+    feed,
+    invites,
+    elsewhere,
+    joins,
+    approvedInviteIds,
+    setup,
+    support,
+    referrals,
+  ] = await Promise.all([
+    getActivityFeed(supabase, workspace.active),
+    invitesPromise,
+    getElsewhereWork(supabase, workspace.active, workspace.available),
+    getRecentJoins(supabase, workspace.active),
+    approvedInviteIdsPromise,
+    getSetupSteps(supabase, workspace.active, workspace.viewer),
+    getSupportUnread(supabase).catch((): SupportUnread => NO_SUPPORT),
+    getReferralNews(supabase, workspace.active, workspace.viewer.id),
+  ]);
 
   return (
     <ActivityTray
@@ -89,6 +102,7 @@ export async function ActivityTrayLoader() {
       joins={joins}
       setup={setup}
       support={support}
+      referrals={referrals}
     />
   );
 }

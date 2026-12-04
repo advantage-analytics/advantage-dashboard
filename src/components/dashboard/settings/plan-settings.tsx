@@ -75,10 +75,16 @@ export function PlanSettings({
   yearlyPreview,
   checkoutCode = null,
   invite = null,
+  invitedBy = null,
   ...page
 }: PlanPageInput & {
   /** The invite card (board 3): personal workspace only, last on the page. */
   invite?: InviteCardView | null;
+  /**
+   * "Jordan L.", when this account signed up with a player's invite and has
+   * not had its hour yet: the success line names it (board 4).
+   */
+  invitedBy?: string | null;
   /** A code for a first plan, saved or to type (boards 2 and 2b). */
   checkoutCode?: CheckoutCodeAccount | null;
   /** The dialog to open on arrival. */
@@ -249,7 +255,7 @@ export function PlanSettings({
   };
 
   const note = done
-    ? purchaseNote(done)
+    ? purchaseNote(done, invitedBy)
     : justCanceled
       ? endingNote(input)
       : null;

@@ -199,16 +199,16 @@ ready).
 
 ## T14 · Show bonus hours on checkout success, Activity tray and Usage
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T6, T13
 - **files:** (guess) src/components/dashboard/billing/plan-checkout-dialog.tsx, src/components/dashboard/activity/activity-tray.tsx, src/lib/data/activity-server.ts, src/components/dashboard/settings/personal-usage-card.tsx, src/app/dashboard/settings/usage/page.tsx, tests/activity-tray-rows.spec.ts, tests/plan-checkout-dialog.spec.ts, tests/usage-format.spec.ts
 - **routes:** /dashboard/settings/plan, /dashboard/settings/usage, /dashboard
 - **done when:**
-  - [ ] Checkout success shows a bonus-hour line when the paying account was referred by a player invite and omits it otherwise; a spec covers both
-  - [ ] The Activity tray renders a news row for a referral hour (built like the existing JoinRow: grey glyph, no trailing word, never lights the dot), for the inviter; tests/activity-tray-rows.spec.ts covers it
-  - [ ] Settings › Usage names a referral hour in the line under the meter when a `video_credits` row has a `referral_grant_key`, and says nothing extra otherwise; a spec covers both
-  - [ ] The diff adds no toast for the grant
+  - [x] Checkout success shows a bonus-hour line when the paying account was referred by a player invite and omits it otherwise; a spec covers both
+  - [x] The Activity tray renders a news row for a referral hour (built like the existing JoinRow: grey glyph, no trailing word, never lights the dot), for the inviter; tests/activity-tray-rows.spec.ts covers it
+  - [x] Settings › Usage names a referral hour in the line under the meter when a `video_credits` row has a `referral_grant_key`, and says nothing extra otherwise; a spec covers both
+  - [x] The diff adds no toast for the grant
 - **notes:** Board 4: docs/plans/affiliate-canvas/BonusHour.html. The invite card is T13. Use the trace-route skill before editing, since several dashboard components share names.
 
 ## T15 · Send the monthly affiliate statement email

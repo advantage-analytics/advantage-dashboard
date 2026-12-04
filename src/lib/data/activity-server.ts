@@ -34,6 +34,7 @@ import {
 import { shortName } from "./match-utils";
 import { scopeToWorkspace } from "@/lib/workspace/scope";
 import { hideInFlightReprocess } from "@/lib/services/splitstep/reprocess";
+import { readReferralHours } from "@/lib/services/affiliates/referral-hours";
 import {
   isProgramStaff,
   PROGRAM_ROLE_LABEL,
@@ -440,4 +441,50 @@ export async function getRecentJoins(
     viaRequest: row.via_request,
     at: row.joined_at,
   }));
+}
+
+/** A bonus hour from a friend who subscribed with the viewer's invite. */
+export interface ReferralNews {
+  friendId: string;
+  /** "Maya K."; null when the friend's account is gone. */
+  name: string | null;
+  /** When the hour was added. */
+  at: string;
+  expiresAt: string;
+}
+
+/**
+ * The inviter's side of board 4: a news row per hour added in the last two
+ * weeks, personal workspace only (the hour is the person's). Like a join it
+ * never lights the dot: nothing waits on the reader. Read with the viewer's
+ * own session; a failed read is no rows.
+ */
+export async function getReferralNews(
+  supabase: SupabaseClient,
+  workspace: Workspace,
+  userId: string,
+  now: Date = new Date(),
+): Promise<ReferralNews[]> {
+  if (workspace.kind !== "personal") return [];
+  try {
+    const since = now.getTime() - JOIN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+    const hours = await readReferralHours({ client: supabase, userId });
+    return hours
+      .filter(
+        (hour) =>
+          hour.side === "inviter" && Date.parse(hour.createdAt) >= since,
+      )
+      .slice(0, MAX_JOINS)
+      .map((hour) => ({
+        friendId: hour.friendId,
+        name: hour.name,
+        at: hour.createdAt,
+        expiresAt: hour.expiresAt,
+      }));
+  } catch (error) {
+    console.error("[activity] could not load referral hours", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
 }

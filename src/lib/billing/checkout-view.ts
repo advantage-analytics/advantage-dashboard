@@ -1432,7 +1432,15 @@ export type CheckoutResult =
  * The one line a page shows after a purchase: what was added, in bold, then
  * what it means. A changed state, not a tick.
  */
-export function purchaseNote(result: CheckoutResult): {
+export function purchaseNote(
+  result: CheckoutResult,
+  /**
+   * "Jordan L.": the player whose invite this account signed up with, when
+   * this is its first plan. Their hour joins the line (board 4). A coach's or
+   * creator's code gives no hour, so it is null for those.
+   */
+  invitedBy: string | null = null,
+): {
   lead: string;
   rest: string;
 } {
@@ -1457,6 +1465,12 @@ export function purchaseNote(result: CheckoutResult): {
     return {
       lead: `${plan.name} is now paid yearly.`,
       rest: `Your ${plan.hours ?? 0} hours are ready. A receipt is on its way to your email.`,
+    };
+  }
+  if (result.kind === "plan" && invitedBy) {
+    return {
+      lead: `You're on ${plan.name}.`,
+      rest: `${(plan.hours ?? 0) + 1} hours this month, 1 of them from ${invitedBy}'s invite. A receipt is on its way to your email.`,
     };
   }
   return {
