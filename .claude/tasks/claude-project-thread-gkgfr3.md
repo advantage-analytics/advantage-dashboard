@@ -32,7 +32,7 @@ ready).
 
 ## T2 · Capture `?ref=` and save the referral at account creation
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1
 - **files:** (guess) src/lib/supabase/middleware.ts (src/proxy.ts only delegates here), src/lib/billing/referral.ts (new), src/app/(auth)/callback/route.ts, src/app/(auth)/confirm/actions.ts, src/lib/billing/plan-intent.ts, src/lib/billing/plan-intent-server.ts, src/app/onboarding/actions.ts, tests/referral-attribution.spec.ts (new), tests/plan-intent.spec.ts
