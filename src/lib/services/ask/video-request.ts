@@ -180,10 +180,11 @@ export interface AskVideoRequest {
 
 /**
  * Words that ask to watch something. "Film" alone is also what scouting
- * calls its matches, so it counts only with a word that asks for it.
+ * calls its matches, so it counts only with a word that asks for it; "watch
+ * out for" and "watch for" are warnings, and "highlights" a summary.
  */
 const ASKS_TO_WATCH =
-  /\b(?:videos?|footage|clips?|playlists?|highlights?|reels?)\b|\bwatch\b|\bon (?:film|tape)\b|\bfilm of\b/i;
+  /\b(?:videos?|footage|clips?|playlists?|highlight reels?)\b|\bwatch\b(?!\s+(?:out|for)\b)|\bon (?:film|tape)\b|\bfilm of\b/i;
 
 /**
  * The topic a question asks to watch, or null: it asks for video and names
@@ -284,7 +285,7 @@ export function buildVideoAnswer(
     `${whose} ${noun}: ${cell(total.ref, "points")} in ${withVideo}.`,
     ...table,
     "",
-    "Video plays one match at a time, so there is one link per match rather than a single playlist. The count is the match's statistic; the video opens on the Video tab's own filter for it.",
+    `Video plays one match at a time, so there is one link per match rather than a single playlist. The count is the match's statistic; the video opens on the Video tab's own filter for it.${matches.length > ASK_TABLE_ROWS ? " Only the most recent matches are listed." : ""}`,
   ].join("\n");
 }
 

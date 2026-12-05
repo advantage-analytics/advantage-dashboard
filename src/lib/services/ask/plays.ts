@@ -510,6 +510,25 @@ export function winningPlaysSubject(
 }
 
 /**
+ * The `ended` CTE the winning and both-ends plays queries open with: every
+ * point in scope that the rally, side and serve filters keep, with its last
+ * shot and the one before it.
+ */
+function endedPointsCte(
+  rally: AskRallyLength | null,
+  court: AskPlaysCourt | null,
+  serve: AskPlaysServe | null,
+): string {
+  return `with ended as (
+  select p.match_id, p.has_shots, p.i_won,
+    p.last_mine, p.last_shot_type, p.last_direction, p.last_result,
+    p.prev_mine, p.prev_shot_type, p.prev_direction
+  from ask.point_plays p
+  where p.match_id in (select match_id from scope)${pointFilter(rally, court, serve)}
+)`;
+}
+
+/**
  * The query, over `scope`. A `total` row first — `points` the subject won,
  * `winners` how many of those a play below accounts for, `errors_drawn`
  * how many matches have shots — then one `play` row per stroke and
@@ -529,13 +548,7 @@ export function winningPlaysSql(
   serve: AskPlaysServe | null = null,
 ): string {
   const theirs = subject === "mine" ? "true" : "false";
-  return `with ended as (
-  select p.match_id, p.has_shots, p.i_won,
-    p.last_mine, p.last_shot_type, p.last_direction, p.last_result,
-    p.prev_mine, p.prev_shot_type, p.prev_direction
-  from ask.point_plays p
-  where p.match_id in (select match_id from scope)${pointFilter(rally, court, serve)}
-),
+  return `${endedPointsCte(rally, court, serve)},
 credited as (
   select last_shot_type as stroke, last_direction as direction, 'winner' as kind
   from ended
@@ -656,13 +669,7 @@ export function bothPlaysSql(
 ): string {
   const theirs = subject === "mine" ? "true" : "false";
   const lost = subject === "mine" ? "false" : "true";
-  return `with ended as (
-  select p.match_id, p.has_shots, p.i_won,
-    p.last_mine, p.last_shot_type, p.last_direction, p.last_result,
-    p.prev_mine, p.prev_shot_type, p.prev_direction
-  from ask.point_plays p
-  where p.match_id in (select match_id from scope)${pointFilter(rally, court, serve)}
-),
+  return `${endedPointsCte(rally, court, serve)},
 credited as (
   select last_shot_type as stroke, last_direction as direction, 'won' as kind
   from ended

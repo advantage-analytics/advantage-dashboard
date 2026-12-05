@@ -76,6 +76,9 @@ test("a question is a video request only when it asks to watch one thing the Vid
     "Can I see the best plays and a playlist for each",
     "What does the scouting film show about his serve?",
     "show me a video",
+    "What should I watch out for on his second serves?",
+    "what do I watch for when he hits winners",
+    "What are the highlights of my first serves?",
   ]) {
     expect(videoTopicOf(question), question).toBeNull();
   }

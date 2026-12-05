@@ -3406,6 +3406,16 @@ test.describe("plays questions narrowed to a side or a rally length", () => {
     expect(await routedSql("How many aces did I hit?")).toBe(PLAN.sql);
   });
 
+  test("a video request with an opponent tagged is still the asker's own points", async () => {
+    const aces = ASK_VIDEO_TOPICS.find((topic) => topic.key === "aces")!;
+    expect(await routedSql("Show me his aces on video")).toBe(
+      videoRequestSql({ topic: aces, subject: "opponent" }),
+    );
+    expect(
+      await routedSql("What should I watch out for on his second serves?"),
+    ).toBe(PLAN.sql);
+  });
+
   test("one serve narrows the plays to the points it started", async () => {
     expect(await routedSql("What are my best plays on second serves?")).toBe(
       winningPlaysSql("mine", null, null, "second"),
@@ -3460,6 +3470,10 @@ test.describe("plays questions narrowed to a side or a rally length", () => {
         )
       )?.sql,
     ).toBe(winningPlaysSql("mine", short));
+    // The both-ends answer is a table already: "in a table" is the planner's.
+    expect(
+      (await after(bothPlaysSql("mine"), "Can I see that in a table?"))?.sql,
+    ).toBe(PLAN.sql);
     // Naming the filter it already has changes nothing: the planner's.
     expect(
       (

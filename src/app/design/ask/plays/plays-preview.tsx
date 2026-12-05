@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { AskAnswer } from "@/components/dashboard/ask/ask-answer";
 import { AskPrompt } from "@/components/dashboard/ask/ask-prompt";

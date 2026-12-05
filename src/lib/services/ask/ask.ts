@@ -1341,7 +1341,9 @@ export async function* askQuestion(
       if (videoTopic !== null && (step.ok || refused)) {
         const video: AskVideoRequest = {
           topic: videoTopic,
-          subject: losingPlaysSubject(input.question, input.tags.prompt, team),
+          // Whose is the question's own words: a tagged opponent is who the
+          // matches were against, not whose points to watch.
+          subject: losingPlaysSubject(input.question, [], team),
         };
         const chosen = forced(
           {
@@ -1381,11 +1383,18 @@ export async function* askQuestion(
         // Naming the filter the answer already has ("No, I meant rallies of
         // up to four shots") changes nothing: that is the planner's to
         // read, not the same answer again. "In a table" redraws it.
-        if (sql !== previous.sql || asksForTable(input.question)) {
+        // The both-ends answer is a table already.
+        if (
+          sql !== previous.sql ||
+          (asksForTable(input.question) && previousPlays.kind !== "both")
+        ) {
           return forced(
             {
+              // Either default scope names no matches of its own.
               scope_sql:
-                planned === null || planned === ASK_ALL_MATCHES_SCOPE
+                planned === null ||
+                planned === ASK_ALL_MATCHES_SCOPE ||
+                planned === ASK_OWN_MATCHES_SCOPE
                   ? previous.scope_sql
                   : planned,
               sql,
