@@ -3574,6 +3574,73 @@ test("a routed correction that names a side in words takes that side, and a patt
   ).toBe("No, I meant the serve then forehand pattern in short rallies");
 });
 
+test("a correction after a plays answer: the rewrite and the plays follow-up agree", async () => {
+  // Both read this turn: the follow-up rule keeps the previous plays and
+  // adds what the correction names; the routed rewrite asks for the same.
+  const run = async (
+    previousSql: string,
+    question: string,
+    rewrite: string,
+  ) => {
+    const { db, calls } = fakeDb();
+    const replies = [
+      JSON.stringify({ standalone_question: rewrite, ...PLAN }),
+      ANSWER,
+    ];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async () => {
+        const reply = replies.shift()!;
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question,
+          conversation: [
+            { role: "user", content: "What are my best plays?" },
+            { role: "assistant", content: "Your forehand won most.\n\nBody." },
+          ],
+          previousPlan: { scope_sql: PLAN.scope_sql, sql: previousSql },
+        }),
+      ),
+    );
+    return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+  };
+  const short = rallyLengthOf("short rallies");
+  // A serve the previous answer did not have: added, the rally length kept.
+  expect(
+    await run(
+      winningPlaysSql("mine", short),
+      "No I meant on second serves",
+      "What are my best plays in short rallies on second serves?",
+    ),
+  ).toBe(winningPlaysSql("mine", short, null, "second"));
+  // Another rally length: replaced, and the losing plays stay the losing plays.
+  expect(
+    await run(
+      losingPlaysSql("mine", short),
+      "No, I meant long rallies",
+      "What are my losing plays in long rallies?",
+    ),
+  ).toBe(losingPlaysSql("mine", rallyLengthOf("long rallies")));
+  // The filter it already has: the same plays either way, never the
+  // planner's unrelated query.
+  expect(
+    await run(
+      winningPlaysSql("mine", short),
+      "No I meant for only rallies that went up to 4 shots",
+      "What are my best plays in rallies of up to 4 shots?",
+    ),
+  ).toBe(winningPlaysSql("mine", short));
+});
+
 test.describe("a routed correction's subject, from its own words and tags", () => {
   const routedSql = async (over: {
     question: string;
