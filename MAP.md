@@ -115,6 +115,7 @@ markers is hand-written — edit it as things move.
 | `/design/ipad` | [`src/app/design/ipad/page.tsx`](src/app/design/ipad/page.tsx) |
 | `/design/labels-auto` | [`src/app/design/labels-auto/page.tsx`](src/app/design/labels-auto/page.tsx) |
 | `/design/labels` | [`src/app/design/labels/page.tsx`](src/app/design/labels/page.tsx) |
+| `/design/oauth-consent` | [`src/app/design/oauth-consent/page.tsx`](src/app/design/oauth-consent/page.tsx) |
 | `/design` | [`src/app/design/page.tsx`](src/app/design/page.tsx) |
 | `/design/plans-2027` | [`src/app/design/plans-2027/page.tsx`](src/app/design/plans-2027/page.tsx) |
 | `/design/request-create-team/full` | [`src/app/design/request-create-team/full/page.tsx`](src/app/design/request-create-team/full/page.tsx) |

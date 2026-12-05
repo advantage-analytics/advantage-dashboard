@@ -292,9 +292,14 @@ help centre's "Using Advantage in your AI app" topic points to both. The apps ar
 its logo only with prior approval, and the others are treated the same. The draft listing for Claude's Connectors Directory is
 [`ask-mcp-connector-directory-listing.md`](ask-mcp-connector-directory-listing.md).
 
-Every client below takes the same address. The consent page prints the
-client's registered name, so a person connecting ChatGPT sees "ChatGPT" and
-approves that.
+Every client below takes the same address. The consent page names a hosted
+app from its allowlisted callback (`connectorName()`), so a person connecting
+ChatGPT is asked "Allow ChatGPT to Use Your Account?" whatever the client
+registered itself as. A loopback client has no callback that proves who it
+is: the page says "an app calling itself …", adds one yellow line ("Only
+allow this if you just started it on this computer") and shows the local
+address it returns to. `/design/oauth-consent` (and `?app=local`) draws both
+on fixtures.
 
 **claude.ai and Claude Desktop** (custom connectors are shared between them):
 Settings → Connectors → **Add custom connector** → name "Advantage", URL
