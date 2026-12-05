@@ -1358,3 +1358,40 @@ test("a correction naming the same side is narrowed; a name in the rewrite is th
     )?.subject,
   ).toBe("mine");
 });
+
+test("who the plays were against names no side; a typed name is either side", () => {
+  expect(
+    keepsPlaysSide(
+      "What about short rallies against my opponents?",
+      false,
+      "mine",
+    ),
+  ).toBe(true);
+  expect(keepsPlaysSide("only short rallies against her", false, "mine")).toBe(
+    true,
+  );
+  expect(
+    keepsPlaysSide("What about Rudy's short rallies?", false, "mine"),
+  ).toBe(false);
+});
+
+test("a correction's rewrite that leaves a filter out keeps it: 'bad answer' is not every serve", () => {
+  const corrected = playsRequestOfSql(
+    playsSql({
+      kind: "winning",
+      subject: "opponent",
+      rally: rallyLengthOf("short rallies"),
+      court: null,
+      serve: "second",
+    }),
+  );
+  expect(
+    correctionNarrowsPlays(
+      "bad answer",
+      "What are his best plays in short rallies?",
+      [],
+      false,
+      corrected,
+    ),
+  ).toBeNull();
+});

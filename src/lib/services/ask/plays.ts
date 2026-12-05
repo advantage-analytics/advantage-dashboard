@@ -1214,15 +1214,14 @@ export function correctionNarrowsPlays(
   }
   if (!keepsPlaysSide(question, team, corrected.subject)) return null;
   if (!keepsPlaysSide(rewrite, team, corrected.subject)) return null;
-  // A name's possessive in the rewrite ("Rudy's best plays") may be either
-  // side: the planner's.
-  if (NAME_POSSESSIVE.test(rewrite)) return null;
   const next: AskPlaysRequest = {
     kind,
     subject: corrected.subject,
-    rally: rallyLengthOf(rewrite),
-    court: playsCourtOf(rewrite),
-    serve: playsServeOf(rewrite),
+    // A filter the rewrite leaves out is kept: "bad answer", rewritten
+    // without the corrected plays' serve, is the same plays, not every serve.
+    rally: rallyLengthOf(rewrite) ?? corrected.rally,
+    court: playsCourtOf(rewrite) ?? corrected.court,
+    serve: playsServeOf(rewrite) ?? corrected.serve,
   };
   const flat = (sql: string) => sql.replace(/\s+/g, " ");
   return flat(playsSql(corrected)) === flat(playsSql(next)) ? null : next;
@@ -1244,11 +1243,20 @@ export function keepsPlaysSide(
   team: boolean,
   subject: AskPlaysSubject,
 ): boolean {
-  const named = namedPlaysSubject(words, false, true);
+  // A name's possessive ("Rudy's best plays") may be either side.
+  if (NAME_POSSESSIVE.test(words)) return false;
+  // Who the plays were against names no side: "against my opponents",
+  // "against her".
+  const own = words
+    .replace(
+      /\b(?:against|vs\.?|versus|beat|beats)\s+(?:my\s+|our\s+|the\s+)?(?:opponents?(?!['’])|her|him|them)\b/gi,
+      "",
+    )
+    .replace(/\bopponents\b(?!['’])/gi, "");
+  const named = namedPlaysSubject(own, false, true);
   if (named === null) return true;
   if (!team) return named === subject;
   return (
-    namedPlaysSubject(words, true, true) === "opponent" &&
-    subject === "opponent"
+    namedPlaysSubject(own, true, true) === "opponent" && subject === "opponent"
   );
 }

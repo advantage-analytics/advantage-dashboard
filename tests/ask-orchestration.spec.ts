@@ -3833,7 +3833,6 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     // corrected plays on the other side the question is the planner's.
     for (const [question, previousSubject] of [
       ["No, I meant only up to 4 shots in my last match", "opponent"],
-      ["No, I meant against her, up to 4 shots", "mine"],
     ] as const) {
       expect(
         await routedSql({
@@ -3844,6 +3843,14 @@ test.describe("a routed correction's subject, from its own words and tags", () =
         question,
       ).toBe(PLAN.sql);
     }
+    // "Against her" is who the plays were against, not whose they are.
+    expect(
+      await routedSql({
+        question: "No, I meant against her, up to 4 shots",
+        rewrite: "What are the best plays in rallies of up to 4 shots?",
+        previousSubject: "mine",
+      }),
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
     // The same side as the corrected plays: nothing to doubt.
     expect(
       await routedSql({
