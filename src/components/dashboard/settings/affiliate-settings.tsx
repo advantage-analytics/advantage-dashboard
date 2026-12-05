@@ -10,10 +10,16 @@ import type { AffiliateSettingsView } from "@/lib/data/affiliate-settings-view";
 /**
  * Settings › Affiliate (board 7): the link with Copy and the code, what they
  * have earned by status, and the players the link brought in — first name
- * and last initial only. The Payouts card (bank, Manage in Stripe, Set up
- * payouts) arrives with Stripe Connect onboarding (T12).
+ * and last initial only, and the Payouts card (Stripe Connect, T12).
  */
-export function AffiliateSettings({ view }: { view: AffiliateSettingsView }) {
+export function AffiliateSettings({
+  view,
+  payouts,
+}: {
+  view: AffiliateSettingsView;
+  /** The Payouts card (`AffiliatePayoutsCard`), drawn by the page. */
+  payouts?: React.ReactNode;
+}) {
   return (
     <div className="flex max-w-[640px] flex-col gap-5">
       <SettingsCard className="gap-3">
@@ -73,6 +79,8 @@ export function AffiliateSettings({ view }: { view: AffiliateSettingsView }) {
           </p>
         )}
       </SettingsCard>
+
+      {payouts}
 
       <SettingsCard className="gap-2">
         <SettingsCardTitle

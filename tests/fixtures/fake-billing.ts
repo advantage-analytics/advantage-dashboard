@@ -525,6 +525,21 @@ type BalanceTransaction = {
   metadata: Record<string, string>;
 };
 
+/** A Connect Express account (T12, T10). */
+export interface FakeConnectAccount {
+  id: string;
+  payouts_enabled: boolean;
+  bank?: { bank_name: string; last4: string };
+}
+
+/** A transfer to a connected account; `key` is its idempotency key. */
+export interface FakeTransfer {
+  id: string;
+  amount: number;
+  destination: string;
+  key?: string;
+}
+
 export function fakeStripe(seed: {
   subscriptions?: Stripe.Subscription[];
   sessions?: Stripe.Checkout.Session[];
@@ -558,6 +573,8 @@ export function fakeStripe(seed: {
   deletedCustomers?: readonly string[];
   /** What "now" is for objects Stripe stamps (`created`). */
   now?: () => Date;
+  /** Connect Express accounts the platform already has. */
+  connectAccounts?: FakeConnectAccount[];
 }) {
   const subscriptions = new Map(
     (seed.subscriptions ?? []).map((sub) => [sub.id, sub]),
@@ -594,6 +611,12 @@ export function fakeStripe(seed: {
   const idempotent = new Map<string, BalanceTransaction>();
   const calls: Array<{ name: string; args: unknown[] }> = [];
   const now = seed.now ?? (() => new Date());
+  const accounts = new Map(
+    (seed.connectAccounts ?? []).map((account) => [account.id, account]),
+  );
+  const accountKeys = new Map<string, FakeConnectAccount>();
+  const transfers: FakeTransfer[] = [];
+  const transferKeys = new Map<string, FakeTransfer>();
   const prices = [...(seed.prices ?? TEST_PRICES)];
   const missingCustomers = new Set(seed.missingCustomers ?? []);
   const coupons = new Set(seed.coupons ?? [TEST_COUPON]);
@@ -940,6 +963,71 @@ export function fakeStripe(seed: {
           }),
       },
     },
+    accounts: {
+      create: (
+        params: { email?: string; metadata?: Record<string, string> },
+        options?: { idempotencyKey?: string },
+      ) =>
+        call("accounts.create", [params, options], () => {
+          const key = options?.idempotencyKey;
+          const replay = key ? accountKeys.get(key) : undefined;
+          if (replay) return replay;
+          const account: FakeConnectAccount = {
+            id: `acct_fake_${accounts.size + 1}`,
+            payouts_enabled: false,
+          };
+          accounts.set(account.id, account);
+          if (key) accountKeys.set(key, account);
+          return account;
+        }),
+      retrieve: (id: string) =>
+        call("accounts.retrieve", [id], () => {
+          const account = accounts.get(id);
+          if (!account) throw missing("account");
+          return {
+            id,
+            payouts_enabled: account.payouts_enabled,
+            external_accounts: {
+              data: account.bank
+                ? [{ object: "bank_account", ...account.bank }]
+                : [],
+            },
+          };
+        }),
+      createLoginLink: (id: string) =>
+        call("accounts.createLoginLink", [id], () => {
+          if (!accounts.has(id)) throw missing("account");
+          return { url: `https://connect.stripe.test/express/${id}` };
+        }),
+    },
+    accountLinks: {
+      create: (params: { account: string }) =>
+        call("accountLinks.create", [params], () => {
+          if (!accounts.has(params.account)) throw missing("account");
+          return { url: `https://connect.stripe.test/setup/${params.account}` };
+        }),
+    },
+    transfers: {
+      create: (
+        params: { amount: number; destination: string },
+        options?: { idempotencyKey?: string },
+      ) =>
+        call("transfers.create", [params, options], () => {
+          const key = options?.idempotencyKey;
+          const replay = key ? transferKeys.get(key) : undefined;
+          if (replay) return replay;
+          if (!accounts.has(params.destination)) throw missing("account");
+          const transfer: FakeTransfer = {
+            id: `tr_fake_${transfers.length + 1}`,
+            amount: params.amount,
+            destination: params.destination,
+            key,
+          };
+          transfers.push(transfer);
+          if (key) transferKeys.set(key, transfer);
+          return transfer;
+        }),
+    },
     paymentIntents: {
       retrieve: (id: string) =>
         call("paymentIntents.retrieve", [id], () => ({
@@ -1007,6 +1095,8 @@ export function fakeStripe(seed: {
     stripe,
     calls,
     fail,
+    accounts,
+    transfers,
     balance,
     preview,
     subscriptions,

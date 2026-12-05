@@ -1355,6 +1355,18 @@ export function SettingsAffiliatePending() {
           </div>
         ))}
       </SettingsCard>
+      <SettingsCard className="pb-2">
+        <SettingsCardTitle className="pb-3">Payouts</SettingsCardTitle>
+        <div className="flex items-center gap-6 border-t border-[var(--border-hairline)] py-3">
+          <div className="min-w-0 flex-1">
+            <Text className="text-[12px]">Chase checking ••4410</Text>
+            <Text className="mt-0.5 text-[11px] leading-[1.5]">
+              Paid through Stripe. Your tax form comes from Stripe in January.
+            </Text>
+          </div>
+          <Button>Manage in Stripe ↗</Button>
+        </div>
+      </SettingsCard>
       <SettingsCard className="gap-2">
         <SettingsCardTitle
           className="pb-1"
