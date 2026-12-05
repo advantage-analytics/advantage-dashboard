@@ -1,6 +1,7 @@
 # Ask: follow-up context — plan
 
-Status: proposed, 2026-11-25. Nothing built yet.
+Status: steps 1, 2 and 4 built; step 3 tried twice and not shipped (see each
+step). Last updated 2026-12-04.
 
 ## The problem, from the real conversations
 
@@ -139,6 +140,26 @@ a rewritten correction would route to. The season list's one failure ("What
 are my strengths this season?" drawn as a tree, not a table) fails on step
 2's code too, in both runs: it is not from this step.
 
+**Tried again on the Claude planner (2026-12-04), and not needed there.**
+Two runs of the follow-up lists on Sonnet 5.5 (plan) and Haiku 5.5
+(answer), with no rewrite field: the planner already plans every
+correction in the lists from the thread itself. "No for Avery versus all
+his opponents. I want to see in detail serve plus 1 and specifically what
+stroke and the placement in a table" comes back as serve plus one by
+stroke and direction over his matches; "I meant patterns of play like
+placement and direction" as plays by stroke and direction. The corrections
+that still fail do so after planning: the test program's matches have no
+serve-plus-one shots (`no_data`), or the server's own serve-plus-one answer
+asks which player. A rewrite field would change none of them, and it cost
+four or five turns on Gemini Flash Lite, so it stays unbuilt. If Ask moves
+back to Gemini as the planner, this is the step to revisit.
+
+What the run did find: the eval never exercised step 2. The harness kept
+each answer's plan for the next turn but not its rows' key, and "an answer
+saved without its rows' key cannot be compared", so no follow-up in a list
+was ever sent back as a repeat. `scripts/ask-eval.ts` now carries the saved
+answer's `rowsKey` and `state` forward, as the route does.
+
 ### 4. Let plays answers take filters
 
 - `plays.ts`'s query takes the follow-up's filters: rally length, first or
@@ -179,6 +200,66 @@ queries that came out differently this time — the personal list has swung
 by as much before (see step 3's variant C). The eval's own turns do not
 name a side or a rally length for the losing plays, so the filters
 themselves are pinned by unit tests, not by it.
+
+**The rest, built (2026-12-04).**
+
+- **A serve.** "Best plays on second serves", "losing plays behind my first
+  serve": the points that serve started (`p.serve_type`), whoever served.
+  That settles "whose serve": the point's. Naming both ("by first and
+  second serve") is a split and stays the planner's. A serve-narrowed tree
+  draws no Video links, as a side-narrowed one draws none.
+- **Winning and losing in one answer.** An answer holds one block
+  (`MAX_ASK_VISUALS`), so it is not two trees: it is the table block, a row
+  per stroke and direction — points won with it, points lost on it (the
+  subject's own miss that ended the point), and the difference
+  (`bothPlaysSql`, `buildBothPlaysAnswer`). Asked for by "winning and
+  losing plays", "best and worst shots", "strengths and weaknesses".
+- **"In a table."** The same rows as the table block instead of the tree.
+- **Follow-ups.** A follow-up to a plays answer that only narrows or redraws
+  it ("for short rallies", "and on second serves?", "in a table") is the
+  same plays with every filter it does not name, over the previous scope
+  (`playsRequestOfSql`, `continuesPlays`). A follow-up that names a figure
+  of its own ("first serve percentage in short rallies") or the filter the
+  answer already has ("No I meant rallies up to 4 shots") is the planner's.
+
+On the Claude planner, two runs each, before and after:
+
+|                     | Before | After  |
+| ------------------- | ------ | ------ |
+| Team (of 52)        | 42, 41 | 43, 44 |
+| Personal (of 24)    | 22, 22 | 22, 23 |
+| Season list (of 21) | 20     | 21     |
+
+The lists hardly ask for what was built, so the new answers were checked on
+their own against the verifier's season: the both-ends table, second-serve
+plays, "and in short rallies?" keeping the serve, and "in a table". The
+season list's one failure was a stale pin: "What are my strengths" has been
+the winning-plays tree since 6511a5f44, and is now pinned as one.
+
+Still failing on Claude, in both runs, and why:
+
+| Turns                                                                     | Why                                                                           |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 3 — serve plus one refinements                                            | The test matches have no serve-plus-one shots; one is asked "which player"    |
+| 3 — "How did Avery beat him", "losing patterns?", "Show me all the stats" | The server's own answer over the same matches: the same data is the answer    |
+| 1 — "the best plays and a playlist for each"                              | A video request (below)                                                       |
+| 1 — "can I see return points in? comparison?"                             | The comparison narrowed to the return finds no statistics in the test program |
+
+The both-ends query runs in the time the other two plays queries do (3 to 7
+seconds for the whole answer in team scope). With five eval runs against
+the database at once it hit the 8-second statement limit, as the winning
+plays nearly do; a server-chosen query that times out is retried unchanged
+three times before the refusal, which is worth its own fix.
+
+## Video requests — proposed, not built
+
+"Give me videos of his aces", "a playlist for each": Ask refuses these
+today. Video plays one match at a time, so the proposal is not a playlist
+but the table block with a row per match — the count asked for, each row
+opening that match's Video tab on those points, as a pattern answer's
+sources already do (`AskSourceMatch.watch`). No new part of the answer.
+`/design/ask/plays` draws it with the shipped component beside the
+both-ends table. Waiting on a yes.
 
 ## Decisions for you
 
