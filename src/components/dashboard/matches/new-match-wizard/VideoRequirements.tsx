@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { CourtFrame } from "./CourtFrame";
 import { VideoRequirementsDialog } from "./VideoRequirementsDialog";
+import { uploadLimitGigabytes } from "@/lib/video/trim-plan";
 
 /** The 40px lead of a wizard field row. */
 function RowMark({ icon: Icon }: { icon: LucideIcon }) {
@@ -149,7 +150,7 @@ export function VideoRequirements({
       <div className="flex flex-col items-start gap-2">
         <span className="text-micro leading-4">
           Uncut, with the time between points · One camera that doesn&apos;t
-          move · Singles · Complete games · Under 8 GB
+          move · Singles · Complete games · Under {uploadLimitGigabytes()}
         </span>
         <VideoRequirementsDialog />
       </div>

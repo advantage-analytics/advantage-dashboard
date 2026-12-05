@@ -49,7 +49,7 @@ import type {
  * How long a browser upload credential lives.
  *
  * Six hours, not the one hour the R2 presign used. The validator accepts just
- * under 8 GB; at 10 Mbps that transfer takes about 1.8 hours, and the old
+ * under 16 GB; at 10 Mbps that transfer takes about 3.6 hours, and the old
  * one-hour window would have expired mid-upload with nothing but a 403 on a
  * block PUT to explain it. Long enough that the ceiling is never what fails.
  */

@@ -1439,8 +1439,8 @@ that school's roster is never written and no longer refuses anything.
 - What does `player_detection_score: 0.549` indicate? It was the weakest of five
   quality scores on the first job, and player attribution is exactly what Phase 2
   depends on.
-- Confirm the max video size. Docs say 8 GB enforced; an earlier call suggested
-  10–12 GB. `MAX_VIDEO_SIZE_BYTES` takes the conservative number.
+- ~~Confirm the max video size.~~ Settled 2026-12-05: the limit is now 16 GB, and
+  `MAX_VIDEO_SIZE_BYTES` is 16e9 − 1.
 - Is a lost delivery recoverable? `GET /jobs/{job_id}` returns status but not
   `strokes_url`/`trimmed_video_url`, so it does not get the results back.
 - Is dead-time removal or an annotated render available at all? `trimmed_video_url`

@@ -212,9 +212,9 @@ export function decideTrim(input: TrimInputs): TrimDecision {
 
 /**
  * Render a byte count the way the vendor's limit is written: decimal, not
- * binary. `MAX_VIDEO_SIZE_BYTES` is 8e9 - 1 because the vendor's bound is
+ * binary. `MAX_VIDEO_SIZE_BYTES` is 16e9 - 1 because the vendor's bound is
  * decimal and exclusive, so dividing by 1024³ printed a different number than
- * the limit it described ("7.5 GB" against a "7.5 GB" maximum).
+ * the limit it described ("14.9 GB" against a "14.9 GB" maximum).
  */
 export function formatGigabytes(bytes: number): string {
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
