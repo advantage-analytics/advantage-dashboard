@@ -59,6 +59,23 @@ updates:
         versions: [">=2.3.0"]
       - dependency-name: "@radix-ui/react-tooltip"
         versions: [">=1.3.0"]
+      # ESLint 10: a plugin eslint-config-next bundles still caps its peer
+      # at eslint 9, so `npm ci` cannot resolve (#942). Move eslint and
+      # @eslint/js together once eslint-config-next's tree allows 10.
+      - dependency-name: "@eslint/js"
+        update-types: [version-update:semver-major]
+      - dependency-name: eslint
+        update-types: [version-update:semver-major]
+      # react-stripe-js 7 needs @stripe/stripe-js 10 (#930). Both are the
+      # checkout form: upgrade them together as planned work with a test
+      # payment, then delete these entries.
+      - dependency-name: "@stripe/react-stripe-js"
+        update-types: [version-update:semver-major]
+      - dependency-name: "@stripe/stripe-js"
+        update-types: [version-update:semver-major]
+      # .nvmrc is Node 22: newer types would allow APIs production lacks.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: chore
       include: scope
