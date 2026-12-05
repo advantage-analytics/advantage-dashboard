@@ -1733,9 +1733,13 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
 ) {
   const supabase = await createClient();
 
+  // The season read and its jobs and stats are chained on their own, in
+  // parallel with the schedule rather than after it (T23). They need only the
+  // season's ids, so waiting for the schedule's four serialized hops before
+  // starting them made them the fifth hop on the page's critical path.
   const [
     { data: rosterRows, error: rosterError },
-    { data: seasonRows, error: seasonError },
+    { season, jobs, stats },
     schedule,
   ] = await Promise.all([
     // Every id that means "us" on a match row. The same SECURITY DEFINER
@@ -1759,19 +1763,50 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
     // false` is not a detail — Postgres puts NULLs FIRST on a DESC sort, and
     // an undated row taking the front of a chronological reversal would be
     // reported as the oldest match of the season.
-    supabase
-      .from("matches")
-      .select(
-        "id, player1_name, player2_name, player1_id, player2_id, event_entry_id, score, date, source_provider, match_type, scouting",
-      )
-      .eq("program_id", programId)
-      .order("date", { ascending: false, nullsFirst: false }),
+    (async () => {
+      const { data: seasonRows, error: seasonError } = await supabase
+        .from("matches")
+        .select(
+          "id, player1_name, player2_name, player1_id, player2_id, event_entry_id, score, date, source_provider, match_type, scouting",
+        )
+        .eq("program_id", programId)
+        .order("date", { ascending: false, nullsFirst: false });
+      if (seasonError)
+        throw new Error("Could not load team season", { cause: seasonError });
+      const season = (seasonRows ?? []) as DbSeasonMatch[];
+      // Scouting film feeds no season figure (`teamSeasonCounts`,
+      // `teamSeasonKpis` both leave it out), so its jobs and stats are not read.
+      const seasonIds = season
+        .filter((row) => !isScoutingMatch(row))
+        .map((row) => row.id);
+
+      const [jobs, stats] = await Promise.all([
+        // `reap: true` is deliberately NOT passed. It is a write, and it belongs to
+        // the two surfaces that draw a progress bar big enough for a frozen one to
+        // mislead — the matches list and match detail. This page shows a dot.
+        loadMatchAnalysis(supabase, seasonIds),
+        // The same view, the same three columns and the same natural key the
+        // roster page reads (`team-roster-server.ts`) — including how it decides
+        // which side of a match a stat row belongs to. A second way to attribute a
+        // statistic to a side is a serve percentage printed under the wrong
+        // player's name, with nothing on screen looking wrong.
+        (async (): Promise<DbStatRow[]> => {
+          if (seasonIds.length === 0) return [];
+          const { data, error } = await supabase
+            .from("match_stats_with_percentages")
+            .select(STAT_COLUMNS)
+            .in("match_id", seasonIds);
+          if (error)
+            throw new Error("Could not load team statistics", { cause: error });
+          return (data ?? []) as unknown as DbStatRow[];
+        })(),
+      ]);
+      return { season, jobs, stats };
+    })(),
     getTeamHomeSchedule(programId),
   ]);
-  if (rosterError || seasonError)
-    throw new Error("Could not load team season", {
-      cause: rosterError ?? seasonError,
-    });
+  if (rosterError)
+    throw new Error("Could not load team season", { cause: rosterError });
   const {
     programSchedule,
     timeZone,
@@ -1784,35 +1819,6 @@ const getTeamHomeAnalytics = cache(async function getTeamHomeAnalytics(
     decidedDuals,
     courtRecord,
   } = schedule;
-
-  const season = (seasonRows ?? []) as DbSeasonMatch[];
-  // Scouting film feeds no season figure (`teamSeasonCounts`,
-  // `teamSeasonKpis` both leave it out), so its jobs and stats are not read.
-  const seasonIds = season
-    .filter((row) => !isScoutingMatch(row))
-    .map((row) => row.id);
-
-  const [jobs, stats] = await Promise.all([
-    // `reap: true` is deliberately NOT passed. It is a write, and it belongs to
-    // the two surfaces that draw a progress bar big enough for a frozen one to
-    // mislead — the matches list and match detail. This page shows a dot.
-    loadMatchAnalysis(supabase, seasonIds),
-    // The same view, the same three columns and the same natural key the
-    // roster page reads (`team-roster-server.ts`) — including how it decides
-    // which side of a match a stat row belongs to. A second way to attribute a
-    // statistic to a side is a serve percentage printed under the wrong
-    // player's name, with nothing on screen looking wrong.
-    (async (): Promise<DbStatRow[]> => {
-      if (seasonIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("match_stats_with_percentages")
-        .select(STAT_COLUMNS)
-        .in("match_id", seasonIds);
-      if (error)
-        throw new Error("Could not load team statistics", { cause: error });
-      return (data ?? []) as unknown as DbStatRow[];
-    })(),
-  ]);
 
   // Both ids the RPC returns per person, through the one rule the Roster page
   // resolves by (`lib/data/roster-ids.ts`). This was `player_id` alone, and the
