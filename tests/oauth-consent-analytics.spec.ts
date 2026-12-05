@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { connectorApp, connectorName } from "@/lib/auth/oauth-consent";
+import nextConfig from "../next.config";
 
 /**
  * `oauth_consent_viewed` / `oauth_consent_decided` name the asking app by
@@ -72,4 +73,21 @@ test("the page names a hosted app from its callback, and a local one not at all"
     connectorName(connectorApp("https://evil.example/api/mcp/auth_callback")),
   ).toBeNull();
   expect(connectorName(null)).toBeNull();
+});
+
+/**
+ * A consent page that can be framed can be clickjacked: another site draws
+ * it under its own artwork and a click lands on Allow. `next.config.ts`
+ * forbids framing on every `/oauth/` path, in both the current header and
+ * the older one.
+ */
+test("the consent page cannot be drawn inside another site's frame", async () => {
+  const rules = (await nextConfig.headers?.()) ?? [];
+  const oauth = rules.find((rule) => rule.source === "/oauth/:path*");
+  expect(oauth?.headers).toEqual(
+    expect.arrayContaining([
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      { key: "X-Frame-Options", value: "DENY" },
+    ]),
+  );
 });
