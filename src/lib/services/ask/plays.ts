@@ -1184,10 +1184,12 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
  * The plays a correction routed by its rewrite (`routingQuestion()`) asks
  * for, or null when the server should not force them and the question is the
  * planner's, as it was before the rewrite. Forced only when the correction
- * keeps everything about the plays it corrects except their narrowing, and
- * changes that: the same kind, the same side, and another rally length,
- * court or serve, read from the rewrite ("No I meant for only rallies that
- * went up to 4 shots").
+ * keeps whose plays they are and changes what is asked of them: the same
+ * side, and another rally length, court or serve, read from the rewrite ("No
+ * I meant for only rallies that went up to 4 shots"), or the other kind when
+ * the correction itself names it ("No, I meant losing plays"). Left unforced,
+ * that one would be routed by the correction's bare words, which name no
+ * side and carry no narrowing.
  *
  * Anything that might change whose plays they are is the planner's: a side
  * named in the correction or its rewrite ("my", "his", "opponent's"), a
@@ -1208,7 +1210,16 @@ export function correctionNarrowsPlays(
   if (corrected.kind === "both" || asksForBothPlays(rewrite)) return null;
   // The order the routes test them in.
   const kind = asksForLosingPlays(rewrite) ? "losing" : "winning";
-  if (kind !== corrected.kind) return null;
+  // Another kind is forced only when the correction's own words ask for it:
+  // a rewrite that turned "No, long rallies" into the other kind guessed.
+  if (
+    kind !== corrected.kind &&
+    !(kind === "losing"
+      ? asksForLosingPlays(question)
+      : asksForWinningPlays(question))
+  ) {
+    return null;
+  }
   if (tags.some((tag) => tag.kind === "player" || tag.kind === "opponent")) {
     return null;
   }
