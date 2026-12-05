@@ -105,6 +105,7 @@ export function askAdapterModel(input: {
         effort: call?.stage === "answer" ? "low" : "medium",
         jsonSchema: call?.jsonSchema,
         staticPrefixLength: call?.staticPrefixLength,
+        onFailover: call?.onFailover,
         signal: input.signal,
         onServed: record(call?.stage === "answer" ? "answer" : "plan"),
       });

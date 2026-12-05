@@ -88,9 +88,12 @@ export function namedPlaysSubject(
   possessiveOnly = false,
 ): AskPlaysSubject | null {
   if (team) return OPPONENT_WORD.test(question) ? "opponent" : null;
+  // "My opponent's plays" are the opponent's: "my" there names whose
+  // opponent, not whose plays.
+  const text = question.replace(/\b(?:my|our)\s+(?=opponents?\b)/gi, "");
   const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
-    const a = question.search(own);
-    const b = question.search(other);
+    const a = text.search(own);
+    const b = text.search(other);
     if (a < 0 && b < 0) return null;
     if (b < 0 || (a >= 0 && a < b)) return "mine";
     return "opponent";

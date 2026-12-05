@@ -3432,6 +3432,8 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       "How did Avery beat him",
       "No-ad points: my best plays on the deuce side?",
       "No ad points: what are my best plays on the deuce side?",
+      "No. of aces this season?",
+      "I mean, how is my serve?",
     ]) {
       expect(correctsPreviousAnswer(question), question).toBe(false);
     }
@@ -3555,6 +3557,151 @@ test("a routed correction that names a side in words takes that side, and a patt
       "What are my best serve then forehand patterns in rallies of up to 4 shots?",
     ),
   ).toBe("No, I meant the serve then forehand pattern in short rallies");
+});
+
+test.describe("a routed correction's subject, from its own words and tags", () => {
+  const routedSql = async (over: {
+    question: string;
+    rewrite: string;
+    previousSubject: "mine" | "opponent";
+    team?: boolean;
+    tags?: AskResolvedTags;
+  }) => {
+    const { db, calls } = fakeDb(
+      over.team
+        ? {
+            run: [
+              {
+                data: {
+                  matches: [{ ...MATCH_ROWS[0], player_name: "Mara Sokolov" }],
+                  rows: ROWS,
+                },
+                error: null,
+              },
+            ],
+          }
+        : {},
+    );
+    const replies = [
+      JSON.stringify({ standalone_question: over.rewrite, ...PLAN }),
+      ANSWER,
+    ];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async () => {
+        const reply = replies.shift()!;
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: over.question,
+          ...(over.tags ? { tags: over.tags } : {}),
+          ...(over.team
+            ? {
+                scope: {
+                  kind: "team",
+                  programId: "eeeeeeee-0000-4000-8000-000000000005",
+                  programName: "Westbrook College",
+                } as const,
+              }
+            : {}),
+          conversation: [
+            {
+              role: "user",
+              content: "What are the best plays in short rallies?",
+            },
+            { role: "assistant", content: "The forehand won most.\n\nBody." },
+          ],
+          previousPlan: {
+            scope_sql: PLAN.scope_sql,
+            sql: winningPlaysSql(
+              over.previousSubject,
+              rallyLengthOf("short rallies"),
+              null,
+            ),
+          },
+        }),
+      ),
+    );
+    return calls.find((call) =>
+      ["ask_run_query", "ask_run_team_query"].includes(call.fn),
+    )?.args?.sql;
+  };
+
+  test("a rewrite's 'my opponent' or 'against me' does not make them the viewer's plays", async () => {
+    expect(
+      await routedSql({
+        question: "No I meant for only rallies that went up to 4 shots",
+        rewrite:
+          "What are my opponent's best plays against me in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+
+  test("on a team page a player tag on the correction is the program's player", async () => {
+    expect(
+      await routedSql({
+        question: "No I meant Mara's plays, only up to 4 shots",
+        rewrite:
+          "What are Mara Sokolov's best plays in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+        team: true,
+        tags: {
+          prompt: [
+            { kind: "player", playerName: "Mara Sokolov", matchIds: [MATCH_A] },
+          ],
+          saved: [],
+          matchIds: [MATCH_A],
+        },
+      }),
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  });
+
+  test("'my opponent's' in the correction itself is the opponent", async () => {
+    expect(
+      await routedSql({
+        question: "No, I meant my opponent's best plays, up to 4 shots",
+        rewrite:
+          "What are my opponent's best plays in rallies of up to 4 shots?",
+        previousSubject: "mine",
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+});
+
+test("with the rewrite on, a failover is sent the prompt without the rule and the plain schema", async () => {
+  const { db } = fakeDb();
+  const calls: Parameters<AskModel["stream"]>[2][] = [];
+  const replies = [
+    JSON.stringify({ standalone_question: "Q", ...PLAN }),
+    ANSWER,
+  ];
+  const model: AskModel = {
+    configured: true,
+    standaloneQuestion: true,
+    stream: async (_system, _messages, call) => {
+      calls.push(call);
+      const reply = replies.shift()!;
+      return (async function* chunks() {
+        yield reply;
+      })();
+    },
+  };
+  await collect(askQuestion(input({ db, model })));
+  const failover = calls[0]?.onFailover;
+  expect(failover?.systemPrompt).toBeDefined();
+  expect(failover?.systemPrompt).not.toContain(ASK_STANDALONE_QUESTION_RULE);
+  expect(failover?.jsonSchema).toBe(ASK_PLAN_REPLY_SCHEMA);
+  // The answer call is not the plan's, and has none.
+  expect(calls[1]?.onFailover).toBeUndefined();
 });
 
 test("a routed correction keeps the subject of the plays it corrects", async () => {

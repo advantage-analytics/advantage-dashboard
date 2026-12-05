@@ -81,6 +81,7 @@ import {
   type AskPromptTurn,
   ASK_PLAN_EXAMPLE_NAMES,
   askPlanReplySchema,
+  ASK_PLAN_REPLY_SCHEMA,
   ASK_SCOPE_COUNT_COLUMN,
   MAX_ASK_STANDALONE_QUESTION_LENGTH,
   askPromptStaticPrefixLength,
@@ -271,6 +272,12 @@ export interface AskModelCall {
   };
   /** How many leading characters of the system prompt every call shares (`askPromptStaticPrefixLength`). */
   staticPrefixLength?: number;
+  /** The prompt and schema a failover to the other provider sends instead (`LLMCallOptions.onFailover`). */
+  onFailover?: {
+    systemPrompt: string;
+    jsonSchema?: AskModelCall["jsonSchema"];
+    staticPrefixLength?: number;
+  };
 }
 
 /**
@@ -745,7 +752,7 @@ export function asksPreviousQuestionAgain(
 
 /** "No, I meant…", "not that", "bad answer", "make sure to show…": the opening of a correction. */
 const CORRECTION =
-  /^\s*(?:no(?:pe)?(?:[,.!]|\s+(?:i|it|that|not|my|his|her|their|our|the|for|just|only|wrong)\b|\s*$)|not\s+(?:that|what)\b|i\s+mean(?:t)?\b|that['’]?s\s+(?:not|wrong)\b|wrong\b|bad\s+answer\b|make\s+sure\b)/i;
+  /^\s*(?:no(?:pe)?(?:[,!]|\.(?!\s*of\b)|\s+(?:i|it|that|not|my|his|her|their|our|the|for|just|only|wrong)\b|\s*$)|not\s+(?:that|what)\b|i\s+meant\b|i\s+mean\s+(?!,)|that['’]?s\s+(?:not|wrong)\b|wrong\b|bad\s+answer\b|make\s+sure\b)/i;
 
 /** Whether the question corrects the answer before it rather than asking something new. */
 export function correctsPreviousAnswer(question: string): boolean {
@@ -1142,6 +1149,19 @@ export async function* askQuestion(
           ...(team ? { scope } : {}),
         })
       : "";
+    // The same prompt without the rewrite rule: what a failover to Gemini
+    // sends, which the rule cost follow-ups on (`askRewritesStandaloneQuestion()`).
+    const failoverPrompt = standaloneQuestion
+      ? buildPlanPrompt({
+          today,
+          tags: input.tags.prompt,
+          conversation: input.conversation,
+          previousPlan: input.previousPlan ?? null,
+          question: input.question,
+          examples,
+          ...(team ? { scope } : {}),
+        })
+      : null;
     const messages: ChatMessage[] = [{ role: "user", content: input.question }];
 
     let plan: AskPlanQuery | null = null;
@@ -1357,11 +1377,16 @@ export async function* askQuestion(
       // names in words ("No, I meant MY best plays"), else the side of the
       // plays it corrects — the rewrite may name the player ("Rudy's best
       // plays") where the plays rules read only "his" and "my".
+      // Read from the correction as typed and its tags, never from the
+      // rewrite, whose "my opponent" or "against me" names the wrong side.
       const correctedSubject = (): AskPlaysSubject | null =>
         routed === input.question
           ? null
           : (namedPlaysSubject(input.question, team, true) ??
-            namedPlaysSubject(routed, team) ??
+            // A team's tag says whose: a player tag is the program's player.
+            (team && input.tags.prompt.length > 0
+              ? losingPlaysSubject(input.question, input.tags.prompt, true)
+              : null) ??
             playsSubjectOfSql(previous?.sql ?? null));
       const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
@@ -1689,7 +1714,7 @@ export async function* askQuestion(
               cannotAnswer,
               team,
               planState,
-              standaloneQuestion,
+              failoverPrompt,
             ),
       );
       // A shot pattern is read into a fixed form by the model and queried by
@@ -2588,9 +2613,14 @@ async function planOnce(
   team: boolean,
   /** Where the reply's `state` is left for the save step; the last reply's wins. */
   state: PlanNotes = { value: null, question: null },
-  /** Send the schema with `standalone_question` (`AskModel.standaloneQuestion`). */
-  standaloneQuestion = false,
+  /**
+   * The prompt without the rewrite rule, when the rule is on
+   * (`AskModel.standaloneQuestion`): sent with the plain schema if the call
+   * fails over to the other provider. Null when the rule is off.
+   */
+  failoverPrompt: string | null = null,
 ): Promise<PlanStep> {
+  const standaloneQuestion = failoverPrompt !== null;
   if (!model.configured) {
     return {
       ok: true,
@@ -2611,6 +2641,15 @@ async function planOnce(
       maxTokens: 4096,
       jsonSchema: askPlanReplySchema({ standaloneQuestion }),
       staticPrefixLength: askPromptStaticPrefixLength(systemPrompt),
+      ...(failoverPrompt !== null
+        ? {
+            onFailover: {
+              systemPrompt: failoverPrompt,
+              jsonSchema: ASK_PLAN_REPLY_SCHEMA,
+              staticPrefixLength: askPromptStaticPrefixLength(failoverPrompt),
+            },
+          }
+        : {}),
     });
     const parts: string[] = [];
     for await (const chunk of chunks) parts.push(chunk);

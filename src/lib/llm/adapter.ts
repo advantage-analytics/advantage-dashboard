@@ -96,6 +96,17 @@ export interface LLMCallOptions {
    * setup does not show up as Claude runs answered by Gemini.
    */
   onServed?: (served: LLMServed) => void;
+  /**
+   * What the call sends instead when it fails over to the other provider
+   * (`getLLMStream()` only): a prompt or schema written for one provider's
+   * model that the other should not see. Ask's planner sends its
+   * Claude-only rewrite rule (`ASK_STANDALONE_QUESTION_RULE`) this way.
+   */
+  onFailover?: {
+    systemPrompt: string;
+    jsonSchema?: LLMCallOptions["jsonSchema"];
+    staticPrefixLength?: number;
+  };
 }
 
 /** Where one call ended. `failover` is true when the configured provider failed first. */
@@ -523,11 +534,42 @@ export async function getLLMStream(
   // retry on the other, not an `llm_unavailable` straight away. Only the
   // request itself is retried — a stream that fails after its first chunk
   // is the caller's to handle, as it was.
+  const fallback = options.onFailover;
+  const secondaryOptions: LLMCallOptions = fallback
+    ? {
+        ...options,
+        jsonSchema: fallback.jsonSchema,
+        staticPrefixLength: fallback.staticPrefixLength,
+      }
+    : options;
+  const secondaryPrompt = fallback?.systemPrompt ?? systemPrompt;
   const secondary =
     provider === "anthropic" && openaiKey
-      ? viaOpenAI(openaiKey)
+      ? {
+          provider: "openai" as const,
+          model: modelFor("openai", options.model),
+          run: () =>
+            openaiStream(
+              secondaryPrompt,
+              messages,
+              context,
+              secondaryOptions,
+              openaiKey,
+            ),
+        }
       : provider === "openai" && anthropicKey
-        ? viaAnthropic(anthropicKey)
+        ? {
+            provider: "anthropic" as const,
+            model: modelFor("anthropic", options.model),
+            run: () =>
+              anthropicStream(
+                secondaryPrompt,
+                messages,
+                context,
+                secondaryOptions,
+                anthropicKey,
+              ),
+          }
         : null;
 
   return runWithProviderFailover(
