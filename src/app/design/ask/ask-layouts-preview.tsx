@@ -323,7 +323,7 @@ const COLUMN = "mx-auto w-full max-w-[720px]";
 function Thread({ composer }: { composer: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-10 pt-7 [scrollbar-color:var(--ink-200)_transparent] [scrollbar-width:thin]">
+      <div className="flex min-h-0 flex-1 [scrollbar-width:thin] [scrollbar-color:var(--ink-200)_transparent] flex-col gap-8 overflow-y-auto px-10 pt-7">
         <div className={cn(COLUMN, "flex flex-col gap-8")}>
           <Prompt text={QUESTION_TEXT} tags={TAGS} />
           <AskAnswer answer={ANSWER} />
@@ -458,7 +458,7 @@ function ChatRail({
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 pt-2 pb-4 [scrollbar-color:var(--ink-200)_transparent] [scrollbar-width:thin]">
+      <div className="flex min-h-0 flex-1 [scrollbar-width:thin] [scrollbar-color:var(--ink-200)_transparent] flex-col gap-5 overflow-y-auto px-3 pt-2 pb-4">
         {variant === "3" ? (
           <ByOpponent />
         ) : (
