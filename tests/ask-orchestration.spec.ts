@@ -3495,6 +3495,11 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
               content: "Your forehand won the most.\n\nBody.",
             },
           ],
+          // The plays it corrects: their side is the routed correction's.
+          previousPlan: {
+            scope_sql: PLAN.scope_sql,
+            sql: winningPlaysSql("mine", rallyLengthOf("short rallies"), null),
+          },
         }),
       ),
     );
@@ -3694,7 +3699,7 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
   });
 
-  test("with no plays answer to inherit, 'No I meant' names nobody and the rewrite's possessive counts", async () => {
+  test("with no side typed, tagged or inherited, a correction is the planner's: the rewrite's words never pick a side", async () => {
     const run = async (question: string, rewrite: string) => {
       const { db, calls } = fakeDb();
       const replies = [
@@ -3727,18 +3732,28 @@ test.describe("a routed correction's subject, from its own words and tags", () =
       );
       return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
     };
-    expect(
-      await run(
+    // "I" in "No I meant", "Rudy's" or "What's" in the rewrite, and the "I"
+    // of "That's not what I asked" name no side the server can trust.
+    for (const [question, rewrite] of [
+      [
         "No I meant the plays he wins with, under 4 shots",
         "What plays won him points in rallies of up to 4 shots?",
-      ),
-    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
-    expect(
-      await run(
-        "No I meant the best plays, up to 4 shots",
+      ],
+      [
+        "No I meant up to 4 shots",
         "What are Rudy's best plays against me in rallies of up to 4 shots?",
-      ),
-    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+      ],
+      [
+        "No, only up to 4 shots",
+        "What's working best in rallies of up to 4 shots? Show the best plays.",
+      ],
+      [
+        "That's not what I asked, only up to 4 shots",
+        "What are the losing plays in rallies of up to 4 shots?",
+      ],
+    ]) {
+      expect(await run(question, rewrite)).toBe(PLAN.sql);
+    }
   });
 
   test("'my opponent's' in the correction itself is the opponent", async () => {

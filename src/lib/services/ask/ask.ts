@@ -754,10 +754,6 @@ export function asksPreviousQuestionAgain(
 const CORRECTION =
   /^\s*(?:(?:sorry|actually|oh|oops|ok|okay|well|um|hmm)\b[,!.]?\s+)*(?:no(?:pe)?(?:[,!]|\.(?!\s*of\b)|\s+(?:i|it|that|not|my|his|her|their|our|the|for|just|only|wrong)\b|\s*$)|not\s+(?:that|what)\b|i\s+meant\b|i\s+mean\s+(?!,)|that['’]?s\s+(?:not|wrong)\b|wrong(?![-\w])|bad\s+answer\b|make\s+sure\b)/i;
 
-/** The opening words of a correction ("Sorry, no, I meant"): they name no side. */
-const CORRECTION_OPENING =
-  /^\s*(?:(?:sorry|actually|oh|oops|ok|okay|well|um|hmm|no(?:pe)?)\b[,!.]?\s*)*(?:i\s+mean(?:t)?\b[,]?\s*)?/i;
-
 /** Whether the question corrects the answer before it rather than asking something new. */
 export function correctsPreviousAnswer(question: string): boolean {
   return CORRECTION.test(question);
@@ -1375,39 +1371,27 @@ export async function* askQuestion(
           plusOne,
         );
       }
-      // A correction asking for narrowed plays is routed by its rewrite.
-      const routed = routingQuestion(input.question, planState.question);
-      // Whose plays a routed correction means: the side it or its rewrite
-      // names in words ("No, I meant MY best plays"), else the side of the
-      // plays it corrects — the rewrite may name the player ("Rudy's best
-      // plays") where the plays rules read only "his" and "my".
-      // A routed correction's side, in order: a possessive as typed ("my",
-      // "his"); on a team page a player or opponent tag; the plays it
-      // corrects; a possessive in the rewrite ("Rudy's", never its "me" or
-      // "against me", which named the wrong side); the correction's own
-      // words past its opening, whose "I" in "No I meant" names nobody.
+      // A correction asking for narrowed plays is routed by its rewrite, but
+      // only when its side is known without guessing from words: a
+      // possessive as typed ("my", "his"); on a team page a player or
+      // opponent tag; else the side of the plays it corrects. The rewrite's
+      // own words never decide it ("me" in the asker's voice, "What's",
+      // "That's" read as names). With no known side the question is the
+      // planner's, as it was before the rewrite.
       const sideTags = input.tags.prompt.filter(
         (tag) => tag.kind === "player" || tag.kind === "opponent",
       );
-      const correctedSubject = (): AskPlaysSubject | null =>
-        routed === input.question
+      const rewriteRoute = routingQuestion(input.question, planState.question);
+      const correctedSide: AskPlaysSubject | null =
+        rewriteRoute === input.question
           ? null
           : (namedPlaysSubject(input.question, team, true) ??
             (team && sideTags.length > 0
               ? losingPlaysSubject(input.question, sideTags, true)
               : null) ??
-            playsSubjectOfSql(previous?.sql ?? null) ??
-            namedPlaysSubject(routed, team, true) ??
-            // The rewrite is in the asker's voice, so on the personal page a
-            // name's possessive ("Rudy's best plays") is the opponent's.
-            (!team && /\b[A-Z][\w-]*['’]s\b/.test(routed)
-              ? "opponent"
-              : null) ??
-            losingPlaysSubject(
-              input.question.replace(CORRECTION_OPENING, ""),
-              input.tags.prompt,
-              team,
-            ));
+            playsSubjectOfSql(previous?.sql ?? null));
+      const routed = correctedSide === null ? input.question : rewriteRoute;
+      const correctedSubject = (): AskPlaysSubject | null => correctedSide;
       const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
       // Any other mention of one ("at deuce", the score; "deuce and ad", a
