@@ -62,9 +62,17 @@ export async function ensureInviteAffiliate(params: {
   name: string;
   firstName: string | null;
   random?: (max: number) => number;
+  /**
+   * The row as read elsewhere in this request (null: there is none); omit
+   * to read it here.
+   */
+  existing?: InviteAffiliate | null;
 }): Promise<InviteAffiliate> {
   const { admin, userId } = params;
-  const existing = await readOwn(admin, userId);
+  const existing =
+    params.existing !== undefined
+      ? params.existing
+      : await readOwn(admin, userId);
   if (existing) return existing;
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {

@@ -14,6 +14,11 @@ import {
 } from "@/lib/services/splitstep/config";
 import { readCheckoutCode } from "@/lib/services/billing/checkout-code";
 import { readInviteCard } from "@/lib/data/invite-server";
+import {
+  readOwnBillingRow,
+  readOwnCreditRows,
+  readOwnReferralGrants,
+} from "@/lib/data/own-rows-server";
 import { readCheckoutInviter } from "@/lib/services/affiliates/referral-hours";
 import { readPlanRenewal } from "@/lib/services/billing/renewal";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -64,7 +69,13 @@ export default async function PlanPage({
           : readPlanRenewal(createAdminClient(), context.viewer.id),
         // A code is for a first plan only (boards 2 and 2b).
         plan === "free"
-          ? readCheckoutCode(createAdminClient(), context.viewer.id)
+          ? readCheckoutCode(createAdminClient(), context.viewer.id, {
+              readRow: () => readOwnBillingRow(context.viewer.id),
+              readPurchased: async () =>
+                (await readOwnCreditRows(context.viewer.id)).some(
+                  (row) => row.source === "purchase",
+                ),
+            })
           : null,
         // The invite card (board 3) is the personal workspace's alone. A
         // failed read drops the card, never the page.
@@ -79,9 +90,10 @@ export default async function PlanPage({
             })
           : null,
         // Whose invite this account used, for the success line (board 4).
-        readCheckoutInviter(createAdminClient(), context.viewer.id).catch(
-          () => null,
-        ),
+        readCheckoutInviter(createAdminClient(), context.viewer.id, undefined, {
+          readMe: () => readOwnBillingRow(context.viewer.id),
+          readGrants: () => readOwnReferralGrants(context.viewer.id),
+        }).catch(() => null),
       ]);
     return (
       <PlanSettings

@@ -11,6 +11,7 @@ import {
   getApprovedInviteIds,
   getPendingInvites,
 } from "@/lib/data/pending-invites-server";
+import { readOwnReferralGrants } from "@/lib/data/own-rows-server";
 import { getSetupSteps } from "@/lib/data/setup-progress-server";
 import { getSupportUnread } from "@/lib/data/support-server";
 import { NO_SUPPORT, type SupportUnread } from "@/lib/data/support-view";
@@ -90,7 +91,13 @@ export async function ActivityTrayLoader() {
     approvedInviteIdsPromise,
     getSetupSteps(supabase, workspace.active, workspace.viewer),
     getSupportUnread(supabase).catch((): SupportUnread => NO_SUPPORT),
-    getReferralNews(supabase, workspace.active, workspace.viewer.id),
+    getReferralNews(
+      supabase,
+      workspace.active,
+      workspace.viewer.id,
+      undefined,
+      () => readOwnReferralGrants(workspace.viewer.id),
+    ),
   ]);
 
   return (

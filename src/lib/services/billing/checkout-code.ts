@@ -97,19 +97,22 @@ interface BuyerRow {
   stripe_subscription_id: string | null;
 }
 
+/**
+ * The buyer's rows as read elsewhere in the same request
+ * (own-rows-server.ts), so Settings › Plan reads them once.
+ */
+export interface BuyerReads {
+  readRow: () => Promise<BuyerRow | null>;
+  readPurchased: () => Promise<boolean>;
+}
+
 /** The buyer's row and whether they have ever paid. Throws on a failed read. */
 async function readBuyer(
   admin: SupabaseClient,
   userId: string,
+  reads?: BuyerReads,
 ): Promise<{ row: BuyerRow; paid: boolean } | null> {
-  const { data: row, error } = await admin
-    .from("users")
-    .select(
-      "referred_by_affiliate_id, plan, plan_status, stripe_subscription_id",
-    )
-    .eq("id", userId)
-    .maybeSingle<BuyerRow>();
-  if (error) throw new Error(`buyer read: ${error.message}`);
+  const row = reads ? await reads.readRow() : await readBuyerRow(admin, userId);
   if (!row) return null;
   if (
     row.stripe_subscription_id !== null ||
@@ -118,6 +121,7 @@ async function readBuyer(
   ) {
     return { row, paid: true };
   }
+  if (reads) return { row, paid: await reads.readPurchased() };
   const credits = await admin
     .from("video_credits")
     .select("id")
@@ -125,6 +129,21 @@ async function readBuyer(
     .eq("source", "purchase");
   if (credits.error) throw new Error(`purchase read: ${credits.error.message}`);
   return { row, paid: (credits.data?.length ?? 0) > 0 };
+}
+
+async function readBuyerRow(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<BuyerRow | null> {
+  const { data, error } = await admin
+    .from("users")
+    .select(
+      "referred_by_affiliate_id, plan, plan_status, stripe_subscription_id",
+    )
+    .eq("id", userId)
+    .maybeSingle<BuyerRow>();
+  if (error) throw new Error(`buyer read: ${error.message}`);
+  return data;
 }
 
 /**
@@ -150,9 +169,10 @@ export async function codeEntryAllowed(
 export async function readCheckoutCode(
   admin: SupabaseClient,
   userId: string,
+  reads?: BuyerReads,
 ): Promise<CheckoutCodeAccount | null> {
   try {
-    const buyer = await readBuyer(admin, userId);
+    const buyer = await readBuyer(admin, userId, reads);
     if (!buyer || buyer.paid) return null;
     const savedId = buyer.row.referred_by_affiliate_id;
     if (!savedId) return { kind: "entry" };

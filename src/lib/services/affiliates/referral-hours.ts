@@ -27,8 +27,8 @@ export interface ReferralHour {
   remainingSeconds: number;
 }
 
-interface GrantRow {
-  referral_grant_key: string;
+export interface GrantRow {
+  referral_grant_key: string | null;
   created_at: string;
   expires_at: string;
   remaining_seconds: number;
@@ -46,15 +46,10 @@ export function firstAndInitial(
   return initial ? `${given} ${initial}.` : given;
 }
 
-/** The viewer's referral hours, newest first. */
-export async function readReferralHours(params: {
-  /** The viewer's own session. */
-  client: SupabaseClient;
-  /** Service role, only for the friend's inviter's name; omit to skip it. */
-  admin?: SupabaseClient;
-  userId: string;
-}): Promise<ReferralHour[]> {
-  const { client, userId } = params;
+async function readGrantRows(
+  client: SupabaseClient,
+  userId: string,
+): Promise<GrantRow[]> {
   const { data, error } = await client
     .from("video_credits")
     .select("referral_grant_key, created_at, expires_at, remaining_seconds")
@@ -62,9 +57,29 @@ export async function readReferralHours(params: {
     .like("referral_grant_key", "ref:%")
     .returns<GrantRow[]>();
   if (error) throw new Error(`referral hours read: ${error.message}`);
+  return data ?? [];
+}
 
-  const hours = (data ?? []).flatMap((row): ReferralHour[] => {
-    const match = KEY.exec(row.referral_grant_key);
+/** The viewer's referral hours, newest first. */
+export async function readReferralHours(params: {
+  /** The viewer's own session. */
+  client: SupabaseClient;
+  /** Service role, only for the friend's inviter's name; omit to skip it. */
+  admin?: SupabaseClient;
+  userId: string;
+  /**
+   * The viewer's `ref:` rows read elsewhere in this request
+   * (`readOwnReferralGrants`, own-rows-server.ts); omit to read them here.
+   */
+  readGrants?: () => Promise<GrantRow[]>;
+}): Promise<ReferralHour[]> {
+  const { client, userId } = params;
+  const rows = params.readGrants
+    ? await params.readGrants()
+    : await readGrantRows(client, userId);
+
+  const hours = rows.flatMap((row): ReferralHour[] => {
+    const match = KEY.exec(row.referral_grant_key ?? "");
     if (!match) return [];
     return [
       {
@@ -106,6 +121,10 @@ export async function readReferralHours(params: {
   return hours.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+interface OwnReferral {
+  referred_by_affiliate_id: string | null;
+}
+
 /**
  * The name on the player invite this account signed up with, or null when
  * it came through no invite (or a coach's or creator's code: those give no
@@ -115,13 +134,21 @@ export async function readReferralHours(params: {
 export async function readInviterName(
   admin: SupabaseClient,
   userId: string,
-  options: { live?: boolean } = {},
+  options: {
+    live?: boolean;
+    /** The viewer's `users` row read elsewhere in this request. */
+    readMe?: () => Promise<OwnReferral | null>;
+  } = {},
 ): Promise<string | null> {
-  const { data: me } = await admin
-    .from("users")
-    .select("referred_by_affiliate_id")
-    .eq("id", userId)
-    .maybeSingle<{ referred_by_affiliate_id: string | null }>();
+  const me = options.readMe
+    ? await options.readMe()
+    : (
+        await admin
+          .from("users")
+          .select("referred_by_affiliate_id")
+          .eq("id", userId)
+          .maybeSingle<OwnReferral>()
+      ).data;
   if (!me?.referred_by_affiliate_id) return null;
   const { data: affiliate } = await admin
     .from("affiliates")
@@ -179,17 +206,31 @@ export async function readCheckoutInviter(
   admin: SupabaseClient,
   userId: string,
   now: Date = new Date(),
+  /** Rows read elsewhere in this request (own-rows-server.ts). */
+  own: {
+    readMe?: () => Promise<OwnReferral | null>;
+    readGrants?: () => Promise<GrantRow[]>;
+  } = {},
 ): Promise<string | null> {
   // An ended invite grants no hour (the webhook stops at `affiliate_ended`),
   // so the success line must not promise one.
-  const name = await readInviterName(admin, userId, { live: true });
+  const name = await readInviterName(admin, userId, {
+    live: true,
+    readMe: own.readMe,
+  });
   if (!name) return null;
-  const { data } = await admin
-    .from("video_credits")
-    .select("created_at")
-    .eq("user_id", userId)
-    .eq("referral_grant_key", inviteGrantKey(userId, "invitee"))
-    .maybeSingle<{ created_at: string }>();
+  const key = inviteGrantKey(userId, "invitee");
+  const data = own.readGrants
+    ? ((await own.readGrants()).find((row) => row.referral_grant_key === key) ??
+      null)
+    : (
+        await admin
+          .from("video_credits")
+          .select("created_at")
+          .eq("user_id", userId)
+          .eq("referral_grant_key", key)
+          .maybeSingle<{ created_at: string }>()
+      ).data;
   if (data && now.getTime() - Date.parse(data.created_at) > DAY_MS) {
     return null;
   }

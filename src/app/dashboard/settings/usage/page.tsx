@@ -38,6 +38,7 @@ import {
   readReferralHours,
   referralSource,
 } from "@/lib/services/affiliates/referral-hours";
+import { readOwnReferralGrants } from "@/lib/data/own-rows-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -49,6 +50,8 @@ async function readReferralSource(userId: string): Promise<string | null> {
     client: await createClient(),
     admin: createAdminClient(),
     userId,
+    // Shared with the Activity tray's read of the same rows.
+    readGrants: () => readOwnReferralGrants(userId),
   });
   return referralSource(hours, new Date());
 }

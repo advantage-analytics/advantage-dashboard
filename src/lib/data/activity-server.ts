@@ -34,7 +34,10 @@ import {
 import { shortName } from "./match-utils";
 import { scopeToWorkspace } from "@/lib/workspace/scope";
 import { hideInFlightReprocess } from "@/lib/services/splitstep/reprocess";
-import { readReferralHours } from "@/lib/services/affiliates/referral-hours";
+import {
+  readReferralHours,
+  type GrantRow,
+} from "@/lib/services/affiliates/referral-hours";
 import {
   isProgramStaff,
   PROGRAM_ROLE_LABEL,
@@ -464,11 +467,16 @@ export async function getReferralNews(
   workspace: Workspace,
   userId: string,
   now: Date = new Date(),
+  readGrants?: () => Promise<GrantRow[]>,
 ): Promise<ReferralNews[]> {
   if (workspace.kind !== "personal") return [];
   try {
     const since = now.getTime() - JOIN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-    const hours = await readReferralHours({ client: supabase, userId });
+    const hours = await readReferralHours({
+      client: supabase,
+      userId,
+      readGrants,
+    });
     return hours
       .filter(
         (hour) =>

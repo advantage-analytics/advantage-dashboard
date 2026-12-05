@@ -11,6 +11,7 @@ import type {
   AffiliateReferralRow,
   AffiliateRow,
 } from "@/lib/services/affiliates/types";
+import { readOwnAffiliateRow } from "@/lib/data/own-rows-server";
 import { getAuthUser } from "@/lib/supabase/auth-user-server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -73,6 +74,20 @@ export async function readOwnAffiliate(
 /** Whether the settings rail shows Affiliate. A failed read hides it. */
 export async function isSettingsAffiliate(deps: Deps = {}): Promise<boolean> {
   try {
+    if (!deps.client) {
+      // The row Settings › Plan's invite card reads too, once per request.
+      const userId =
+        deps.userId !== undefined
+          ? deps.userId
+          : ((await getAuthUser())?.id ?? null);
+      if (!userId) return false;
+      const row = await readOwnAffiliateRow(userId);
+      return (
+        row !== null &&
+        row.active &&
+        (row.type === "coach" || row.type === "creator")
+      );
+    }
     return (await readOwnAffiliate(deps)) !== null;
   } catch {
     return false;
