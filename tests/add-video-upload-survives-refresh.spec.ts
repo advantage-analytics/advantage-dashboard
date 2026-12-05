@@ -51,3 +51,35 @@ test.describe("trim heartbeat", () => {
     expect(body).toMatch(/\.then\(/);
   });
 });
+
+test.describe("a closed visit", () => {
+  const flow = () =>
+    source(
+      "src/components/dashboard/matches/new-match-wizard/UploadMatchFlow.tsx",
+    );
+
+  test("sends no upload_started: nothing was started", () => {
+    const src = flow();
+    const effect = src.slice(
+      src.indexOf("useLayoutEffect(() => {"),
+      src.indexOf("}, [runId, initialProvider, closedAtOpen]);"),
+    );
+    expect(effect).toContain("if (closedAtOpen) return;");
+    expect(effect.indexOf("if (closedAtOpen) return;")).toBeLessThan(
+      effect.indexOf("trackUploadStarted("),
+    );
+  });
+
+  test("draws the match page's own loading frame, announced, never an empty page", () => {
+    const src = flow();
+    expect(src).not.toContain("if (closedAtOpen) return null;");
+    expect(src).toMatch(
+      /if \(closedAtOpen\) \{\s*return \(\s*<PendingFrame\s+label="match"/,
+    );
+    // The same frame as the match route group's loading.tsx.
+    const loading = source("src/app/dashboard/matches/(detail)/loading.tsx");
+    expect(loading).toContain('<PendingFrame label="match"');
+    expect(loading).toContain('className="h-[calc(100dvh-var(--header-h))]"');
+    expect(src).toContain('className="h-[calc(100dvh-var(--header-h))]"');
+  });
+});

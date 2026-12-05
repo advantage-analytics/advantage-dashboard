@@ -72,3 +72,12 @@ test("the upload reports a fallback cut", () => {
   expect(submit).toContain("if (prepared.fellBackFrom) {");
   expect(submit).toContain("reportTrimFallback(prepared.fellBackFrom, {");
 });
+
+test("a fallback copy over the limit is not sent back to the re-encode that just failed", () => {
+  const trim = source("src/lib/video/trim.ts");
+  const block = trim.slice(
+    trim.indexOf('prepared.mode === "remux" &&'),
+    trim.indexOf("forceReencode: true,"),
+  );
+  expect(block).toContain("!prepared.fellBackFrom &&");
+});
