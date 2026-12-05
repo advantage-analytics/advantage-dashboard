@@ -24,4 +24,9 @@ test("mediabunny stays pinned to the version checked against real matches", () =
     readFileSync(resolve(__dirname, "../package.json"), "utf8"),
   ) as { dependencies: Record<string, string> };
   expect(pkg.dependencies.mediabunny).toBe("1.65.2");
+  // `npm ci` installs what the lockfile says, whatever package.json asks for.
+  const lock = JSON.parse(
+    readFileSync(resolve(__dirname, "../package-lock.json"), "utf8"),
+  ) as { packages: Record<string, { version?: string }> };
+  expect(lock.packages["node_modules/mediabunny"]?.version).toBe("1.65.2");
 });

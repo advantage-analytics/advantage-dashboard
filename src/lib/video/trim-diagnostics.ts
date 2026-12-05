@@ -125,8 +125,7 @@ export function errorSignature(
     // A path or URL names a folder, and a home folder names its owner.
     .split(/\s+/)
     .filter((chunk) => !/[/\\:]/.test(chunk))
-    .join(" ")
-    .split(/[^a-z]+/)
+    .flatMap((chunk) => chunk.split(/[^a-z]+/))
     .filter((word) => word.length > 0 && !nameWords.has(word));
   let signature = "";
   for (const word of words) {
