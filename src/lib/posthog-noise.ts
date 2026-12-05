@@ -116,6 +116,24 @@ function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
   );
 }
 
+/** Anonymous visitor, and every chained entry is a stackless "Script error.". */
+function isAnonymousCrossOriginScriptError(
+  event: CaptureResult,
+  entries: ExceptionEntry[],
+): boolean {
+  return (
+    event.properties?.$is_identified !== true &&
+    entries.length > 0 &&
+    entries.length === event.properties?.$exception_list?.length &&
+    entries.every(
+      (entry) =>
+        typeof entry.value === "string" &&
+        CROSS_ORIGIN_SCRIPT_ERROR.test(entry.value) &&
+        !hasStackFrames(entry),
+    )
+  );
+}
+
 /** True when a `$exception` event is noise we never want in error tracking. */
 export function isUnfixableNoise(event: CaptureResult): boolean {
   if (event.event !== "$exception") return false;
@@ -128,18 +146,7 @@ export function isUnfixableNoise(event: CaptureResult): boolean {
     )
   )
     return true;
-  if (
-    event.properties?.$is_identified !== true &&
-    entries.length > 0 &&
-    entries.length === event.properties?.$exception_list?.length &&
-    entries.every(
-      (entry) =>
-        typeof entry.value === "string" &&
-        CROSS_ORIGIN_SCRIPT_ERROR.test(entry.value) &&
-        !hasStackFrames(entry),
-    )
-  )
-    return true;
+  if (isAnonymousCrossOriginScriptError(event, entries)) return true;
   // A lazy chunk that would not load, in a link scanner's sandbox (PostHog
   // issue 01a1cc8b): every occurrence was an anonymous visit to a shared
   // /m/<token> report from a Microsoft Azure IP (Boydton VA, Des Moines IA;
