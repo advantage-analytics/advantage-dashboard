@@ -412,7 +412,8 @@ export interface LabelMarkParams {
     shotId: string;
     /**
      * `approach`: the stroke the Approaches card plots for a side that came
-     * in (approach-shot.ts). The card names it "not drawn" without a
+     * in (approach-shot.ts), the serve of a serve and volley and a return
+     * followed in among them. The card names it "not drawn" without a
      * placement, so no check closes it (marks-state.ts `mustBePlaced`).
      */
     stroke: "serve" | "return" | "shot" | "approach";

@@ -20,7 +20,7 @@ import {
   publishEnding,
   unmarkableErrors,
 } from "./ending-derived";
-import type { LabelMarks } from "./marks";
+import type { LabelMark, LabelMarks } from "./marks";
 import {
   endingContradictionPhrase,
   ownedEndingPhrase,
@@ -139,27 +139,24 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
         `${plural(unplaced, "serve")} in with ${unplaced === 1 ? "its" : "their"} landing outside the box, published without it`,
       );
     }
-    const live = points.filter((point) => point.status !== "deleted");
-    const approaches = live.filter((point) =>
-      openHintMarks(point, marks).some(
-        (mark) =>
-          mark.code === "placement_missing" &&
-          mark.params.stroke === "approach",
-      ),
-    ).length;
+    const pointsWith = (hint: (mark: LabelMark) => boolean) =>
+      points.filter(
+        (point) =>
+          point.status !== "deleted" && openHintMarks(point, marks).some(hint),
+      ).length;
+    const approaches = pointsWith(
+      (mark) =>
+        mark.code === "placement_missing" && mark.params.stroke === "approach",
+    );
     if (approaches > 0) {
       warnings.push(
-        `${plural(approaches, "approach shot")} with no placement, not drawn on the Approaches chart`,
+        `${plural(approaches, "point")} with an approach shot that has no placement, not drawn on the Approaches chart`,
       );
     }
-    const returns = live.filter((point) =>
-      openHintMarks(point, marks).some(
-        (mark) => mark.code === "return_in_landing_out",
-      ),
-    ).length;
+    const returns = pointsWith((mark) => mark.code === "return_in_landing_out");
     if (returns > 0) {
       warnings.push(
-        `${plural(returns, "return")} in play with ${returns === 1 ? "its" : "their"} landing outside the court`,
+        `${plural(returns, "point")} with a return in play landing outside the court`,
       );
     }
   }

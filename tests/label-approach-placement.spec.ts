@@ -15,18 +15,24 @@ import {
   APPROACH_NET_ZONE_DEPTH_M,
 } from "@/lib/services/labels/approach-shot";
 import { hintLabel, markHover } from "@/lib/services/labels/marks-copy";
+import type { LabelMarks } from "@/lib/services/labels/marks";
 import {
   approachPlacementMissing,
   mustBePlaced,
   placementMissing,
+  pointEndedEarly,
   returnInLandingOut,
+  reviewFlag,
+  reviewItemQuestion,
 } from "@/lib/services/labels/marks-state";
-import type { LabelShot } from "@/lib/services/labels/session";
+import { reviewStep } from "@/lib/services/labels/review-step";
+import { completeWarnings } from "@/lib/services/labels/session-status";
+import type { LabelPoint, LabelShot } from "@/lib/services/labels/session";
 import {
   placementKey,
   returnLandingKey,
 } from "@/lib/services/labels/suggestions";
-import { POINT_1_SHOTS } from "./fixtures/label-session";
+import { labelPoint, POINT_1_SHOTS } from "./fixtures/label-session";
 
 /**
  * The two "Shot placement" flags that keep the match report's charts whole:
@@ -171,6 +177,11 @@ test.describe("returnInLandingOut", () => {
     serve(),
     r,
     stroke("n", "p1", 0, { x: 0, y: 20 }, next),
+    // Play went on: with one or two strokes after it the return is "Did the
+    // point end here?"'s to ask first.
+    stroke("m", "p2", 23, { x: 0, y: 3 }),
+    stroke("o", "p1", 0, { x: 0, y: 20 }),
+    stroke("q", "p2", 23, { x: 0, y: 13 }, { result: "net" }),
   ];
 
   test("a return played on whose landing reads long is flagged", () => {
@@ -219,4 +230,173 @@ test.describe("returnInLandingOut", () => {
       ),
     ).toBeNull();
   });
+});
+
+test.describe("a check does not close them", () => {
+  const MARKS: LabelMarks = {
+    points: {},
+    shots: {},
+    suggestions: [],
+    serveSides: {},
+  };
+  const CHECKED_AT = "2026-12-04T00:00:00.000Z";
+  const timed = (list: LabelShot[]) =>
+    list.map((shot, i) => ({ ...shot, videoTime: i + 1 }));
+  // p1's approach "a" has no landing; the point is otherwise whole.
+  const approachGap = (over: Partial<LabelPoint> = {}) =>
+    labelPoint("pa", 0, {
+      winner: "p1",
+      ending: "error",
+      endedBy: "p2",
+      shots: timed([
+        serve(),
+        ret(),
+        stroke("c", "p1", 1, { x: 0, y: 20 }),
+        stroke("d", "p2", 23, { x: 0, y: 2 }),
+        stroke("a", "p1", 1, null),
+        stroke("b", "p2", 23, { x: 1, y: 4 }),
+        stroke("v", "p1", 9, { x: 2, y: 20 }, { stroke: "forehand_volley" }),
+        stroke("w", "p2", 22, { x: 0, y: 13 }, { result: "net" }),
+      ]),
+      ...over,
+    });
+  // The return's landing reads long, and four strokes follow it.
+  const returnOut = (over: Partial<LabelPoint> = {}) =>
+    labelPoint("pr", 1, {
+      winner: "p1",
+      ending: "error",
+      endedBy: "p2",
+      shots: timed([
+        serve(),
+        ret({ x: 0, y: -2 }),
+        stroke("c", "p1", 1, { x: 0, y: 20 }),
+        stroke("d", "p2", 23, { x: 0, y: 2 }),
+        stroke("e", "p1", 1, { x: 0, y: 20 }),
+        stroke("w", "p2", 22, { x: 0, y: 13 }, { result: "net" }),
+      ]),
+      ...over,
+    });
+  const open = (p: LabelPoint) =>
+    reviewFlag(p, MARKS, [p])
+      ?.items.flatMap((item) => item.members)
+      .filter((member) => member.state === "open")
+      .map((member) => member.mark.code) ?? [];
+
+  test("the flag stays open on a checked point until dismissed by its stroke", () => {
+    expect(open(approachGap({ checkedAt: CHECKED_AT }))).toEqual([
+      "placement_missing",
+    ]);
+    expect(
+      open(
+        approachGap({ checkedAt: CHECKED_AT, dismissed: [placementKey("a")] }),
+      ),
+    ).toEqual([]);
+    expect(open(returnOut({ checkedAt: CHECKED_AT }))).toEqual([
+      "return_in_landing_out",
+    ]);
+    expect(
+      open(
+        returnOut({
+          checkedAt: CHECKED_AT,
+          dismissed: [returnLandingKey("r")],
+        }),
+      ),
+    ).toEqual([]);
+    // Grey, under "Shot placement": never the score's.
+    const flag = reviewFlag(returnOut(), MARKS, [returnOut()]);
+    expect(flag?.tone).toBe("data");
+    expect(flag?.items.map((item) => item.id)).toEqual([7]);
+  });
+
+  test("the review step offers Dismiss, never Looks right", () => {
+    for (const p of [approachGap(), returnOut()]) {
+      const ids = reviewStep(p, MARKS, [p], NAMES, true)?.answers.map(
+        (answer) => answer.id,
+      );
+      expect(ids).toContain("dismiss");
+      expect(ids).not.toContain("looks-right");
+    }
+  });
+
+  test("Mark complete names the points left, checked or not", () => {
+    const lines = (points: LabelPoint[]) =>
+      completeWarnings({
+        points,
+        adScoring: true,
+        marks: MARKS,
+        finalScore: null,
+        videoEndsEarly: null,
+        matchScore: null,
+      }).filter((w) => w.includes("approach shot") || w.includes("return in"));
+    expect(
+      lines([
+        approachGap({ checkedAt: CHECKED_AT }),
+        returnOut({ checkedAt: CHECKED_AT }),
+      ]),
+    ).toEqual([
+      "1 point with an approach shot that has no placement, not drawn on the Approaches chart",
+      "1 point with a return in play landing outside the court",
+    ]);
+    expect(
+      lines([
+        approachGap({ dismissed: [placementKey("a")] }),
+        returnOut({ dismissed: [returnLandingKey("r")] }),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("the item is asked as the gap that has to be placed", () => {
+    // The last stroke's contact is missing too: asked, but a check closes it.
+    const p = approachGap();
+    p.shots[7] = { ...p.shots[7], contactX: null, contactY: null };
+    p.shots[4] = { ...p.shots[4], landingX: null, landingY: null };
+    const item = reviewFlag(p, MARKS, [p])?.items.find((i) => i.id === 7);
+    expect(item?.members.map((m) => m.mark.code)).toEqual([
+      "placement_missing",
+      "placement_missing",
+    ]);
+    expect(reviewItemQuestion(item!)).toBe("Shot placement");
+  });
+});
+
+test.describe("the serve and the return as approach shots", () => {
+  test("a serve followed in with no landing is asked as an approach", () => {
+    const sv = [
+      stroke("s", "p1", 0, null, { stroke: "first_serve", result: "in" }),
+      ret(),
+      stroke("v", "p1", 9, { x: 2, y: 20 }, { stroke: "forehand_volley" }),
+      stroke("w", "p2", 22, { x: 0, y: 13 }, { result: "net" }),
+    ];
+    expect(approachPlacementMissing(point(sv), true)?.params).toEqual({
+      shotId: "s",
+      stroke: "approach",
+      missing: "landing",
+    });
+    expect(placementMissing(point(sv), true)).toBeNull();
+  });
+
+  test("a return followed in with no landing is asked as an approach", () => {
+    const chip = [
+      serve(),
+      stroke("r", "p2", 23.5, null),
+      stroke("n", "p1", 0, { x: 0, y: 20 }),
+      stroke("v", "p2", 14, { x: 2, y: 3 }, { stroke: "backhand_volley" }),
+      stroke("w", "p1", 1, { x: 0, y: 10 }, { result: "net" }),
+    ];
+    expect(approachPlacementMissing(point(chip), true)?.params.shotId).toBe(
+      "r",
+    );
+    expect(placementMissing(point(chip), true)).toBeNull();
+  });
+});
+
+test("one bounce, one question: “Did the point end here?” stands for the return flag", () => {
+  // One stroke after a return reading long: the point-ended question asks.
+  const short = point([
+    serve(),
+    ret({ x: 0, y: -2 }),
+    stroke("n", "p1", 0, { x: 0, y: 20 }),
+  ]);
+  expect(pointEndedEarly(short, true)?.params.shotId).toBe("r");
+  expect(returnInLandingOut(short, true)).toBeNull();
 });

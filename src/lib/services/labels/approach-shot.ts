@@ -36,8 +36,12 @@ type ApproachReadableShot = Pick<
   "id" | "hitter" | "stroke" | "contactY" | "landingY"
 >;
 
-const isVolley = (stroke: LabelShot["stroke"]) =>
+const isVolley = (stroke: LabelShot["stroke"] | undefined) =>
   stroke === "forehand_volley" || stroke === "backhand_volley";
+
+/** A volley or an overhead: struck out of the air, so the ball before it never bounced. */
+export const isAirStroke = (stroke: LabelShot["stroke"] | undefined) =>
+  isVolley(stroke) || stroke === "overhead";
 
 /**
  * `isNetShot` on a label stroke at `index` of the live rally (lets left out),
@@ -84,7 +88,7 @@ export function approachShotIndices(
       .slice(0, n)
       .flatMap((shot, i) => (shot.hitter === side ? [i] : []));
     const approachShot = ownBefore.at(-1) ?? n;
-    if (isVolley(net.stroke) || net.stroke === "overhead") {
+    if (isAirStroke(net.stroke)) {
       found.add(approachShot);
       continue;
     }

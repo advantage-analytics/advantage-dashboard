@@ -19,7 +19,7 @@ import type { LabelPointPatch } from "./edit";
 import { SIDE_DEAD_ZONE_M } from "../splitstep/derivation/flags";
 import { BASELINE_M, SERVICE_LINE_M } from "../splitstep/derivation/court";
 import { landingTakesContact } from "./volley-link";
-import { approachShotIndices } from "./approach-shot";
+import { approachShotIndices, isAirStroke } from "./approach-shot";
 import {
   deriveEnding,
   storedEndingContradicted,
@@ -766,26 +766,14 @@ export function placementMissing(
 ): Extract<LabelMark, { code: "placement_missing" }> | null {
   if (isNonPointEnding(point.ending ?? null)) return null;
   // Cheap exit before the sort: most points have every coordinate.
-  if (
-    point.shots.every(
-      (shot) =>
-        shot.contactX !== null &&
-        shot.contactY !== null &&
-        shot.landingX !== null &&
-        shot.landingY !== null,
-    )
-  ) {
-    return null;
-  }
+  if (point.shots.every(hasEveryCoordinate)) return null;
   const inOrder = liveShotsInOrder(point, ghosts);
   const last = inOrder.at(-1);
   const live = inOrder.filter((s) => !isLetServe(s));
   const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
-  // An approach shot past the serve and return is asked on its own
-  // (`approachPlacementMissing`), and no check closes it.
-  const approaches = new Set(
-    approachShotIndices(live).filter((i) => i > serveAt + 1),
-  );
+  // An approach shot is asked on its own (`approachPlacementMissing`), and
+  // no check closes it.
+  const approaches = new Set(approachShotIndices(live));
   for (const [i, shot] of live.entries()) {
     if (approaches.has(i)) continue;
     if (i >= PLACED_FIRST_STROKES && i < live.length - PLACED_LAST_STROKES) {
@@ -822,6 +810,12 @@ export function placementMissing(
   return null;
 }
 
+const hasEveryCoordinate = (shot: LabelShot) =>
+  shot.contactX !== null &&
+  shot.contactY !== null &&
+  shot.landingX !== null &&
+  shot.landingY !== null;
+
 /**
  * "Shot placement" on an approach shot: the stroke the match report's
  * Approaches card plots for a side that came to the net (approach-shot.ts),
@@ -829,8 +823,9 @@ export function placementMissing(
  * and lists one with no placement as "not drawn: no landing recorded", so
  * this is asked of every approach in the rally, not only the first four and
  * last two strokes, and no check closes it (`mustBePlaced`): it is placed, or
- * dismissed when the video doesn't show it. The serve of a serve and volley
- * and a returner's approach off the return are `placementMissing`'s already.
+ * dismissed when the video doesn't show it. That includes the serve of a
+ * serve and volley and a returner's approach off the return, which
+ * `placementMissing` leaves to this.
  *
  * Not asked of the landing where the ball never bounced — volleyed or smashed
  * back, or the point's last stroke ("No landing on the last shot").
@@ -842,31 +837,15 @@ export function approachPlacementMissing(
 ): Extract<LabelMark, { code: "placement_missing" }> | null {
   if (isNonPointEnding(point.ending ?? null)) return null;
   // Cheap exit before the sort: most points have every coordinate.
-  if (
-    point.shots.every(
-      (shot) =>
-        shot.contactX !== null &&
-        shot.contactY !== null &&
-        shot.landingX !== null &&
-        shot.landingY !== null,
-    )
-  ) {
-    return null;
-  }
+  if (point.shots.every(hasEveryCoordinate)) return null;
   const inOrder = liveShotsInOrder(point, ghosts);
   const last = inOrder.at(-1);
   const live = inOrder.filter((s) => !isLetServe(s));
-  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
   for (const i of approachShotIndices(live)) {
-    if (i <= serveAt + 1) continue;
     const shot = live[i];
     if (point.dismissed?.includes(placementKey(shot.id))) continue;
     const next = live[i + 1]?.stroke;
-    const noLanding =
-      shot === last ||
-      next === "forehand_volley" ||
-      next === "backhand_volley" ||
-      next === "overhead";
+    const noLanding = shot === last || isAirStroke(next);
     const landing = !noLanding && landingMissingOn(shot);
     const contact = contactMissingOn(shot);
     if (!landing && !contact) continue;
@@ -893,7 +872,9 @@ export function approachPlacementMissing(
  * closes it (`mustBePlaced`): it is re-placed, or dismissed by its stroke
  * when the video doesn't show it. Not asked where the next stroke took the
  * ball out of the air: that landing is where it was met, not a bounce, and
- * may well lie past the baseline.
+ * may well lie past the baseline. Nor while "Did the point end here?" asks
+ * about that same return (`pointEndedEarly`): one bounce, one question, and
+ * that one settles it first, as `serveLandingHint` does for a serve.
  */
 export function returnInLandingOut(
   point: Pick<LabelPoint, "shots"> &
@@ -907,13 +888,7 @@ export function returnInLandingOut(
   const shot = live[serveAt + 1];
   const next = live[serveAt + 2];
   if (!shot || !next || isServeStroke(shot.stroke)) return null;
-  if (
-    next.stroke === "forehand_volley" ||
-    next.stroke === "backhand_volley" ||
-    next.stroke === "overhead"
-  ) {
-    return null;
-  }
+  if (isAirStroke(next.stroke)) return null;
   if (shot.result !== null && shot.result !== "in") return null;
   if (point.dismissed?.includes(returnLandingKey(shot.id))) return null;
   const landing = deriveShotResult({
@@ -924,6 +899,7 @@ export function returnInLandingOut(
     landing_y: shot.landingY,
   });
   if (landing !== "out" && landing !== "net") return null;
+  if (pointEndedEarly(point, ghosts)?.params.shotId === shot.id) return null;
   return {
     code: "return_in_landing_out",
     tier: "hint",
@@ -2121,10 +2097,12 @@ export function reviewItemQuestion(
     }
   }
   if (item.id === PLACEMENT_ITEM) {
-    const gap = item.members.find(
+    // The gap no check closes first: it is the one that has to be placed.
+    const gaps = item.members.filter(
       ({ mark, state }) =>
         mark.code === "placement_missing" && state === "open",
-    )?.mark;
+    );
+    const gap = (gaps.find(({ mark }) => mustBePlaced(mark)) ?? gaps[0])?.mark;
     if (gap?.code === "placement_missing") {
       return placementQuestion(gap.params.missing);
     }
