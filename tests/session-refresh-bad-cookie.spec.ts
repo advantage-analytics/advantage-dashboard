@@ -91,11 +91,15 @@ test.describe("updateSession survives a malformed auth cookie", () => {
       console.warn = originalWarn;
     }
 
-    // One warning, naming the failure and the path but never the token.
+    // supabase-js 2.57 threw `Missing exp claim` here, which the catch
+    // logs once with the path; 2.120 returns it as `{ error }`, so no
+    // warning. Either way a warning must never carry the token.
     const relevant = warnings.filter((w) => w.includes("Missing exp claim"));
-    expect(relevant).toHaveLength(1);
-    expect(relevant[0]).toContain("/dashboard");
-    expect(relevant[0]).not.toContain(accessTokenWithoutExp());
+    expect(relevant.length).toBeLessThanOrEqual(1);
+    for (const warning of relevant) {
+      expect(warning).toContain("/dashboard");
+      expect(warning).not.toContain(accessTokenWithoutExp());
+    }
   });
 
   test("a request with no auth cookie still resolves the same way", async () => {

@@ -31,6 +31,7 @@ import { RosterDialog } from "@/components/dashboard/team/dialog-shell";
 import { advButton } from "@/lib/ui/adv-button";
 import { CourtFrame } from "./CourtFrame";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { uploadLimitGigabytes } from "@/lib/video/trim-plan";
 
 interface Requirement {
   icon: LucideIcon;
@@ -74,7 +75,7 @@ const WE_CHECK: readonly Requirement[] = [
   },
   {
     icon: HardDrive,
-    lead: "Under 8 GB",
+    lead: `Under ${uploadLimitGigabytes()}`,
     rest: " — MP4 (H.264) works best. Most camera and phone formats are accepted.",
   },
 ];

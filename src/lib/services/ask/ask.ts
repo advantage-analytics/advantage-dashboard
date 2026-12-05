@@ -116,11 +116,17 @@ import {
   buildWinningPlaysAnswer,
   winningPlaysSql,
   rallyLengthOf,
-  rallyLengthOfPlaysSql,
-  courtOfPlaysSql,
+  type AskPlaysKind,
+  asksForBothPlays,
+  bothPlaysSql,
+  buildBothPlaysAnswer,
+  continuesPlays,
   playsCourtOf,
   namedPlaysSubject,
   playsSubjectOfSql,
+  playsSql,
+  playsRequestOfSql,
+  playsServeOf,
   winningPlaysSubject,
   losingPlaysSql,
   losingPlaysSubject,
@@ -161,6 +167,14 @@ import {
   buildMomentumAnswer,
 } from "@/lib/services/ask/momentum";
 import { asksForChart, asksForTable } from "@/lib/services/ask/chart-request";
+import {
+  ASK_NO_VIDEO_MESSAGE,
+  type AskVideoRequest,
+  buildVideoAnswer,
+  videoRequestSql,
+  videoTopicOf,
+  withVideoLinks,
+} from "@/lib/services/ask/video-request";
 import { viewsReadBySql } from "@/lib/services/ask/focus";
 import { checkAskSql } from "@/lib/services/ask/sql-guard";
 import type { AskResolvedTags } from "@/lib/services/ask/tags";
@@ -660,6 +674,14 @@ export function topRowHasNoRankingFigure(
   return column in first && first[column] === null ? column : null;
 }
 
+/**
+ * Words that make a follow-up to a plays answer a question of its own, even
+ * when it names a rally length, a side or a serve: "what's his first-serve
+ * percentage in short rallies?" is a figure, not the plays narrowed.
+ */
+const NAMES_ANOTHER_MEASURE =
+  /\b(?:percent(?:age)?s?|how (?:many|often|much)|aces?|double faults?|break points?|record|speed|scores?)\b|%/i;
+
 /** A previous query with at least this many measures is one a follow-up is expected to keep. */
 export const MIN_FOLLOW_UP_MEASURES = 3;
 
@@ -1048,12 +1070,14 @@ type PlanStep =
       forced?: boolean;
       /** Set when the sql is `plays.ts`'s losing-plays query, for this side. */
       plays?: AskPlaysSubject;
-      /** With `plays`: the winning plays' query rather than the losing plays'. */
-      winning?: boolean;
+      /** With `plays`: which plays answer the sql is; the losing plays' when absent. */
+      playsKind?: AskPlaysKind;
       /** Set when the sql is `pattern.ts`'s query for this pattern. */
       pattern?: AskPattern;
       /** Set when the sql is `serve-plus-one.ts`'s breakdown, for this request. */
       plusOne?: AskServePlusOne;
+      /** Set when the sql is `video-request.ts`'s query, for this request. */
+      video?: AskVideoRequest;
     }
   | { ok: false; refusal: string; advice: boolean }
   | { ok: false; problem: PlanProblem; reply: string }
@@ -1317,6 +1341,9 @@ export async function* askQuestion(
           plusOneWithSides(previousPlusOne, plusOneSides(input.question))
         : null;
 
+    // The plays answer the last turn was, when it was one (`plays.ts`).
+    const previousPlays = playsRequestOfSql(previous?.sql ?? null);
+
     // Three refusals the server does not accept, and one choice it makes
     // itself (`compare.ts`). Never in mock mode, whose plan is fixed.
     const reroute = (step: PlanStep): PlanStep => {
@@ -1328,7 +1355,7 @@ export async function* askQuestion(
         compare: CompareRequest | null,
         plays?: AskPlaysSubject,
         plusOne?: AskServePlusOne,
-        winning?: boolean,
+        playsKind?: AskPlaysKind,
       ): PlanStep => ({
         ok: true,
         plan,
@@ -1336,7 +1363,7 @@ export async function* askQuestion(
         compare,
         forced: true,
         ...(plays ? { plays } : {}),
-        ...(winning ? { winning } : {}),
+        ...(playsKind ? { playsKind } : {}),
         ...(plusOne ? { plusOne } : {}),
         reply: JSON.stringify(
           review
@@ -1400,6 +1427,114 @@ export async function* askQuestion(
       const playsTakeSide =
         !questionSides.bySide &&
         (questionSides.court === undefined || playsCourt !== null);
+      const playsServe = playsServeOf(routed);
+      // "Show me his aces on video": the matches in scope that have video,
+      // each opening its film on those points (`video-request.ts`). Asked
+      // before the plays, whose words ("winners", "errors") it shares.
+      const videoTopic = patternAsked ? null : videoTopicOf(input.question);
+      if (videoTopic !== null && (step.ok || refused)) {
+        const video: AskVideoRequest = {
+          topic: videoTopic,
+          // Whose is the question's own words: a tagged opponent is who the
+          // matches were against, not whose points to watch.
+          subject: losingPlaysSubject(input.question, [], team),
+        };
+        const chosen = forced(
+          {
+            scope_sql: step.ok
+              ? step.plan.scope_sql
+              : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
+            sql: videoRequestSql(video),
+            asks_for_advice: false,
+          },
+          false,
+          null,
+        );
+        return chosen.ok ? { ...chosen, video } : chosen;
+      }
+      // A follow-up to a plays answer that only narrows or redraws it — "for
+      // short rallies", "on second serves", "in a table": the same plays,
+      // keeping every filter the follow-up does not name, and the previous
+      // scope unless the planner named another. The planner would start
+      // over from the follow-up's own words.
+      if (
+        !patternAsked &&
+        previousPlays !== null &&
+        previous !== null &&
+        playsTakeSide &&
+        !asksForBothPlays(input.question) &&
+        !asksForLosingPlays(input.question) &&
+        !asksForWinningPlays(input.question) &&
+        !NAMES_ANOTHER_MEASURE.test(input.question) &&
+        continuesPlays(input.question) &&
+        (step.ok || refused)
+      ) {
+        const planned = step.ok ? step.plan.scope_sql : null;
+        const rally = rallyLengthOf(input.question) ?? previousPlays.rally;
+        const court = playsCourt ?? previousPlays.court;
+        const serve = playsServe ?? previousPlays.serve;
+        const sql = playsSql({ ...previousPlays, rally, court, serve });
+        // Naming the filter the answer already has ("No, I meant rallies of
+        // up to four shots") changes nothing: that is the planner's to
+        // read, not the same answer again. "In a table" redraws it.
+        // The both-ends answer is a table already.
+        if (
+          sql !== previous.sql ||
+          (asksForTable(input.question) && previousPlays.kind !== "both")
+        ) {
+          return forced(
+            {
+              // Either default scope names no matches of its own.
+              scope_sql:
+                planned === null ||
+                planned === ASK_ALL_MATCHES_SCOPE ||
+                planned === ASK_OWN_MATCHES_SCOPE
+                  ? previous.scope_sql
+                  : planned,
+              sql,
+              asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
+            },
+            false,
+            null,
+            previousPlays.subject,
+            undefined,
+            previousPlays.kind,
+          );
+        }
+      }
+      // "His winning and losing plays", "strengths and weaknesses": both
+      // ends in one table, a row per stroke and direction.
+      if (
+        !patternAsked &&
+        asksForBothPlays(input.question) &&
+        playsTakeSide &&
+        (step.ok || refused)
+      ) {
+        const subject = winningPlaysSubject(
+          input.question,
+          input.tags.prompt,
+          team,
+        );
+        return forced(
+          {
+            scope_sql: step.ok
+              ? step.plan.scope_sql
+              : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
+            sql: bothPlaysSql(
+              subject,
+              rallyLengthOf(input.question),
+              playsCourt,
+              playsServe,
+            ),
+            asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
+          },
+          false,
+          null,
+          subject,
+          undefined,
+          "both",
+        );
+      }
       // "What are Eli's losing plays?": strokes and directions, from the
       // shots. Only the planner's scope is kept — the fixed comparisons read
       // match totals and cannot say which shot a point was lost on.
@@ -1419,7 +1554,12 @@ export async function* askQuestion(
             scope_sql: step.ok
               ? step.plan.scope_sql
               : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
-            sql: losingPlaysSql(subject, rallyLengthOf(routed), playsCourt),
+            sql: losingPlaysSql(
+              subject,
+              rallyLengthOf(routed),
+              playsCourt,
+              playsServe,
+            ),
             asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
           },
           false,
@@ -1445,14 +1585,19 @@ export async function* askQuestion(
               ? step.plan.scope_sql
               : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
             // "Best plays in short rallies", "…on the ad side": only those points.
-            sql: winningPlaysSql(subject, rallyLengthOf(routed), playsCourt),
+            sql: winningPlaysSql(
+              subject,
+              rallyLengthOf(routed),
+              playsCourt,
+              playsServe,
+            ),
             asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
           },
           false,
           null,
           subject,
           undefined,
-          true,
+          "winning",
         );
       }
       // "What should Rudy practice?" is the review of that scope, never
@@ -2117,6 +2262,38 @@ export async function* askQuestion(
         };
         break;
       }
+      if (step.video !== undefined && ran.matches.length > 0) {
+        // The server's own query and answer: a row per match with video.
+        plan = step.plan;
+        const rows = withScopeCount(ran.rows, ran.matches.length);
+        const written = buildVideoAnswer(
+          rows,
+          step.video,
+          subjectVoice(step.video.subject, ran.matches, team),
+          new Map(
+            ran.matches.map((match) => [
+              match.matchId,
+              `${team && match.playerName ? `${match.playerName} vs ` : "vs "}${match.opponentName ?? "opponent"}`,
+            ]),
+          ),
+        );
+        if (written === null) {
+          result = { matches: ran.matches, rows: [] };
+          emptyReason = ASK_NO_VIDEO_MESSAGE;
+        } else {
+          reviewText = written;
+          result = {
+            matches: withVideoLinks(
+              ran.matches,
+              rows,
+              step.video,
+              await linkableMatches(rows, step.plan.scope_sql),
+            ),
+            rows,
+          };
+        }
+        break;
+      }
       if (step.plusOne !== undefined && ran.matches.length > 0) {
         // The server's own query and answer, like the losing plays.
         plan = step.plan;
@@ -2161,23 +2338,30 @@ export async function* askQuestion(
         plan = step.plan;
         const rows = withScopeCount(ran.rows, ran.matches.length);
         const voice = subjectVoice(step.plays, ran.matches, team);
-        const rally = rallyLengthOfPlaysSql(step.plan.sql);
-        const court = courtOfPlaysSql(step.plan.sql);
-        const written = step.winning
-          ? buildWinningPlaysAnswer(
-              rows,
-              voice,
-              ran.matches.length,
-              rally,
-              court,
-            )
-          : buildLosingPlaysAnswer(
-              rows,
-              voice,
-              ran.matches.length,
-              rally,
-              court,
-            );
+        // What the query was narrowed to, read back from it; "in a table"
+        // is the question's, and draws the same rows as a table.
+        const narrowed = playsRequestOfSql(step.plan.sql);
+        const written =
+          step.playsKind === "both"
+            ? buildBothPlaysAnswer(
+                rows,
+                voice,
+                ran.matches.length,
+                narrowed?.rally ?? null,
+                narrowed?.court ?? null,
+                narrowed?.serve ?? null,
+              )
+            : (step.playsKind === "winning"
+                ? buildWinningPlaysAnswer
+                : buildLosingPlaysAnswer)(
+                rows,
+                voice,
+                ran.matches.length,
+                narrowed?.rally ?? null,
+                narrowed?.court ?? null,
+                narrowed?.serve ?? null,
+                asksForTable(input.question),
+              );
         result = { matches: ran.matches, rows: written === null ? [] : rows };
         if (written === null) {
           emptyReason = ASK_NO_SHOTS_MESSAGE;

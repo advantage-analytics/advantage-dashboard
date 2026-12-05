@@ -698,6 +698,24 @@ export const NO_BILLING_WORKSPACE_REFUSAL =
   "You do not have access to the workspace this match belongs to.";
 
 /**
+ * Could the caller's workspaces be resolved at all?
+ *
+ * Every resolved context carries the viewer's personal workspace, so a list
+ * without one is not an answer about membership: `getWorkspaceContext()`
+ * returned null (a transient auth or read failure). `billingWorkspaceFor()`
+ * returns `undefined` then too, and reporting that as
+ * `NO_BILLING_WORKSPACE_REFUSAL` told people they had no access to their own
+ * personal workspace. Both video seams ask this first and answer 503 with
+ * `WORKSPACE_UNRESOLVED_REFUSAL`, which asserts nothing about membership.
+ */
+export function workspacesUnresolved(available: Workspace[]): boolean {
+  return !available.some((workspace) => workspace.kind === "personal");
+}
+
+export const WORKSPACE_UNRESOLVED_REFUSAL =
+  "We couldn't confirm your workspace just now. Try again in a moment.";
+
+/**
  * The one wording for "this program is still being confirmed, so nobody here
  * may spend its video budget yet". A function rather than a constant only
  * because it names the program.
@@ -781,6 +799,16 @@ export function explainVideoRefusal(workspace: Workspace): string | null {
   // A player, having failed one of the two flags. Which one decides who can
   // fix it, so they are not one message.
   if (workspace.uploadPolicy !== "everyone") {
+    // Both switches off: name both, or a coach who opens uploads to players
+    // as told finds the player still refused, now pointed at the roster row.
+    if (!workspace.memberUploadEnabled) {
+      return (
+        `${workspace.name} limits video uploads to ${uploadPolicyLabel(workspace.uploadPolicy).toLowerCase()}, ` +
+        `and "Can send video" is off on your roster row. A coach can send ` +
+        `this match. To send it yourself, a coach needs to open uploads to ` +
+        `players in Team settings and turn on "Can send video" for you.`
+      );
+    }
     return (
       `${workspace.name} limits video uploads to ${uploadPolicyLabel(workspace.uploadPolicy).toLowerCase()}, ` +
       `so this match can't be sent for analysis from your account. A coach ` +

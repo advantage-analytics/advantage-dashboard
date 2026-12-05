@@ -76,8 +76,13 @@ import {
   losingPlaysSql,
   rallyLengthOf,
   winningPlaysSql,
+  bothPlaysSql,
 } from "@/lib/services/ask/plays";
 import { PERSONAL_ASK_SCOPE } from "@/lib/services/ask/scope";
+import {
+  ASK_VIDEO_TOPICS,
+  videoRequestSql,
+} from "@/lib/services/ask/video-request";
 import { resolveAskTags, type AskResolvedTags } from "@/lib/services/ask/tags";
 
 /**
@@ -3886,6 +3891,118 @@ test.describe("plays questions narrowed to a side or a rally length", () => {
     expect(
       await routedSql("What are my losing plays on the deuce and ad sides?"),
     ).toBe(PLAN.sql);
+  });
+
+  test("winning and losing together is the both-ends query, and a follow-up keeps it", async () => {
+    expect(await routedSql("What are my winning and losing plays?")).toBe(
+      bothPlaysSql("mine"),
+    );
+    expect(
+      await routedSql("What are my best and worst shots in short rallies?"),
+    ).toBe(bothPlaysSql("mine", rallyLengthOf("short rallies")));
+  });
+
+  test("a video request is the per-match video query, never the plays its words share", async () => {
+    const aces = ASK_VIDEO_TOPICS.find((topic) => topic.key === "aces")!;
+    const winners = ASK_VIDEO_TOPICS.find((topic) => topic.key === "winners")!;
+    expect(await routedSql("Show me my aces on video")).toBe(
+      videoRequestSql({ topic: aces, subject: "mine" }),
+    );
+    expect(await routedSql("Give me clips of my winners")).toBe(
+      videoRequestSql({ topic: winners, subject: "mine" }),
+    );
+    // No video asked for: the planner's, as before.
+    expect(await routedSql("How many aces did I hit?")).toBe(PLAN.sql);
+  });
+
+  test("a video request with an opponent tagged is still the asker's own points", async () => {
+    const aces = ASK_VIDEO_TOPICS.find((topic) => topic.key === "aces")!;
+    expect(await routedSql("Show me his aces on video")).toBe(
+      videoRequestSql({ topic: aces, subject: "opponent" }),
+    );
+    expect(
+      await routedSql("What should I watch out for on his second serves?"),
+    ).toBe(PLAN.sql);
+  });
+
+  test("one serve narrows the plays to the points it started", async () => {
+    expect(await routedSql("What are my best plays on second serves?")).toBe(
+      winningPlaysSql("mine", null, null, "second"),
+    );
+    expect(
+      await routedSql("What are my losing plays behind my first serve?"),
+    ).toBe(losingPlaysSql("mine", null, null, "first"));
+  });
+
+  test("a follow-up to a plays answer narrows it and keeps what it does not name", async () => {
+    const SCOPE = "select match_id from ask.matches where surface = 'Clay'";
+    const after = async (previousSql: string, question: string) => {
+      const { db, calls } = fakeDb();
+      const { model } = fakeModel([JSON.stringify(PLAN), ANSWER]);
+      await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question,
+            conversation: [
+              { role: "user", content: "What are my best plays on clay?" },
+              {
+                role: "assistant",
+                content: "Your best play was the forehand.",
+              },
+            ],
+            previousPlan: { scope_sql: SCOPE, sql: previousSql },
+          }),
+        ),
+      );
+      return calls.find((call) => call.fn === "ask_run_query")?.args;
+    };
+    const short = rallyLengthOf("short rallies");
+    // The rally length stays; the serve is added; the scope is the previous one's.
+    expect(
+      await after(winningPlaysSql("mine", short), "and on second serves?"),
+    ).toMatchObject({
+      scope_sql: SCOPE,
+      sql: winningPlaysSql("mine", short, null, "second"),
+    });
+    // The losing plays stay the losing plays, and the opponent's stay theirs.
+    expect(
+      (await after(losingPlaysSql("opponent"), "for short rallies"))?.sql,
+    ).toBe(losingPlaysSql("opponent", short));
+    // "In a table" is the same query, drawn as a table.
+    expect(
+      (
+        await after(
+          winningPlaysSql("mine", short),
+          "Can I see that in a table?",
+        )
+      )?.sql,
+    ).toBe(winningPlaysSql("mine", short));
+    // The both-ends answer is a table already: "in a table" is the planner's.
+    expect(
+      (await after(bothPlaysSql("mine"), "Can I see that in a table?"))?.sql,
+    ).toBe(PLAN.sql);
+    // Naming the filter it already has changes nothing: the planner's.
+    expect(
+      (
+        await after(
+          winningPlaysSql("mine", short),
+          "No I meant only rallies up to 4 shots",
+        )
+      )?.sql,
+    ).toBe(PLAN.sql);
+    // A figure of its own is the planner's, whatever it is narrowed to.
+    expect(
+      (
+        await after(
+          winningPlaysSql("mine"),
+          "What is my first serve percentage in short rallies?",
+        )
+      )?.sql,
+    ).toBe(PLAN.sql);
+    // And a follow-up after any other answer is the planner's, as before.
+    expect((await after(PLAN.sql, "for short rallies"))?.sql).toBe(PLAN.sql);
   });
 });
 

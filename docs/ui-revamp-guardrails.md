@@ -495,6 +495,26 @@ be. Doubles teams and existing users depend on it.
 > earlier head-to-head subtracts unreturned serves from `winners` itself. This is
 > not a precedent for backfills.
 
+> **Exceptions for the 2026-12-04 fix queue, approved by the owner.**
+> Requested as "do all" on the `splitstep-integration` queue (T11, T30) and
+> approved by Cj on 2026-12-04, after which the migration was applied and
+> `process-match` redeployed (version 31, identical to this repo's file).
+>
+> - **`process-match`, `is_player1` (T11).** Both sides of the host-name
+>   comparison now also collapse internal whitespace (`normalizedName`, a copy
+>   of `normalizedPersonName`), and a file with shots but no Settings
+>   "Host Team" throws instead of writing every shot as the opponent's. The
+>   same rows are written otherwise. Deployed 2026-12-04.
+> - **`swingvision-parser.ts`, tiebreak arrays (T30).** SwingVision's `0`/`0`
+>   on sets without a tiebreak is no longer carried into the wizard
+>   (`storableTiebreaks`). Games, names and every other field are unchanged.
+> - **Existing match data (T30).** Migration
+>   `20261204060500_null_tiebreak_zero_fill.sql` nulls tiebreak zero-fill on
+>   87 sets across 45 matches (counted 2026-12-04). Readers already ignored
+>   those values, so nothing on screen changes. Applied 2026-12-04 after a
+>   rolled-back dry run: 45 matches, tiebreak arrays only. The prior scores
+>   are kept in `backups_private.matches_score_20261204`.
+
 **These files are the integration, not UI.** Changing them to suit a layout is
 almost always the wrong fix:
 
@@ -514,6 +534,18 @@ call and the quota reservation can be stubbed in a test. If you are looking for
 where a request is _refused_, it is the handler. The split exists because Next
 reserves a route file's exports to the HTTP methods, so there was nowhere else
 to put a testable seam.
+
+> **User-approved exception, 2026-12-05: the upload size cap goes to 16 GB.**
+> `MAX_VIDEO_SIZE_BYTES` in `src/lib/services/splitstep/config.ts` went from
+> `8_000_000_000 - 1` to `16_000_000_000 - 1`, and `UPLOAD_SAS_TTL_SECONDS` in
+> `video-url/azure-sas.ts` from 6 h to 12 h so a full-size file on a slow uplink
+> does not outlive its upload credential. Approved by the owner. The vendor's API page now
+> says 16 GB and SplitStep confirmed it in writing on 2026-12-04 (see the note
+> in `docs/splitstep-api-reference.md`); the units are still our reading. Nothing else under
+> `src/lib/services/splitstep/**` changed: payload build, keys and quota are as
+> they were. If the vendor's written bound turns out lower, lower the constant
+> to match before anything else; refusing at the picker is recoverable and a
+> refusal after upload is not.
 
 > **User-approved exception, 2026-09-19: `upload-url/handler.ts` now peeks the
 > allowance before minting.** After the `explainVideoRefusal` check and before
@@ -1420,8 +1452,8 @@ that school's roster is never written and no longer refuses anything.
 - What does `player_detection_score: 0.549` indicate? It was the weakest of five
   quality scores on the first job, and player attribution is exactly what Phase 2
   depends on.
-- Confirm the max video size. Docs say 8 GB enforced; an earlier call suggested
-  10–12 GB. `MAX_VIDEO_SIZE_BYTES` takes the conservative number.
+- ~~Confirm the max video size.~~ Settled 2026-12-05: the limit is now 16 GB, and
+  `MAX_VIDEO_SIZE_BYTES` is 16e9 − 1.
 - Is a lost delivery recoverable? `GET /jobs/{job_id}` returns status but not
   `strokes_url`/`trimmed_video_url`, so it does not get the results back.
 - Is dead-time removal or an annotated render available at all? `trimmed_video_url`

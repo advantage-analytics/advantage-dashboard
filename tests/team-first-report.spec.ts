@@ -4,7 +4,9 @@ import {
   teamFirstReport,
   type DbSeasonMatch,
 } from "@/lib/data/team-home-server";
-import type { AnalysisStatus, MatchAnalysis } from "@/lib/data/match-analysis";
+import type { MatchAnalysis } from "@/lib/data/match-analysis";
+
+import { jobsFor, seasonMatch } from "./fixtures/team-home";
 
 /**
  * Team Home's setup checklist, first card.
@@ -31,33 +33,12 @@ function week(n: number): string {
   return new Date(opener + n * 7 * 86_400_000).toISOString().slice(0, 10);
 }
 
-/**
- * One row of the season read.
- *
- * `provider` is what `analysisOf` falls back to with no job on the row: a
- * provider string reads as `imported` — a file that arrived complete, and so a
- * report — where a null reads as `manual`, a score somebody typed and no
- * analysis at all.
- */
-function seasonMatch(opts: {
-  id: string;
-  date: string;
-  side?: "player1" | "player2";
-  provider?: string | null;
-}): DbSeasonMatch {
-  const side = opts.side ?? "player1";
-  return {
-    id: opts.id,
-    player1_name: side === "player1" ? "Ours" : "Stranger One",
-    player2_name: side === "player2" ? "Ours" : "Stranger Two",
-    player1_id: side === "player1" ? OURS : "stranger-1",
-    player2_id: side === "player2" ? OURS : "stranger-2",
-    event_entry_id: null,
-    score: null,
-    date: opts.date,
-    source_provider: opts.provider ?? null,
-  };
-}
+/** Every row's seats: ours under `OURS`, the other seat a stranger. */
+const ROW = {
+  ourId: OURS,
+  ourName: "Ours",
+  theirNames: ["Stranger One", "Stranger Two"],
+} as const;
 
 /**
  * The six rows the matches list renders, none of them analysed.
@@ -67,23 +48,7 @@ function seasonMatch(opts: {
  */
 function sixTypedScores(): DbSeasonMatch[] {
   return [6, 5, 4, 3, 2, 1].map((n) =>
-    seasonMatch({ id: `recent-${n}`, date: week(n + 4) }),
-  );
-}
-
-/** A job on one row — the only thing that outranks the fallbacks. */
-function jobsFor(
-  entries: { id: string; status: AnalysisStatus; startedAt?: string }[],
-): Map<string, MatchAnalysis> {
-  return new Map(
-    entries.map((entry) => [
-      entry.id,
-      {
-        status: entry.status,
-        providerId: "splitstep",
-        startedAt: entry.startedAt,
-      } as MatchAnalysis,
-    ]),
+    seasonMatch({ ...ROW, id: `recent-${n}`, date: week(n + 4) }),
   );
 }
 
@@ -97,7 +62,12 @@ test.describe("teamFirstReport — a report the list cannot see", () => {
     // match. Asked of the program, a report is back.
     const season = [
       ...sixTypedScores(),
-      seasonMatch({ id: "the-report", date: week(0), provider: "swingvision" }),
+      seasonMatch({
+        ...ROW,
+        id: "the-report",
+        date: week(0),
+        provider: "swingvision",
+      }),
     ];
 
     const answer = teamFirstReport(season, NO_JOBS, ROSTER);
@@ -117,7 +87,7 @@ test.describe("teamFirstReport — a report the list cannot see", () => {
     // the list — the card should be a progress receipt, not a fresh ask.
     const season = [
       ...sixTypedScores(),
-      seasonMatch({ id: "running", date: week(0) }),
+      seasonMatch({ ...ROW, id: "running", date: week(0) }),
     ];
     const jobs = jobsFor([
       {
@@ -147,7 +117,7 @@ test.describe("teamFirstReport — a report the list cannot see", () => {
   test("a failed match is neither done nor on its way", () => {
     // It leaves the card active, which is the right ask: after a failure the
     // next thing to do really is to send a match.
-    const season = [seasonMatch({ id: "burnt", date: week(0) })];
+    const season = [seasonMatch({ ...ROW, id: "burnt", date: week(0) })];
     const jobs = jobsFor([{ id: "burnt", status: "failed" }]);
 
     expect(teamFirstReport(season, jobs, ROSTER)).toBeNull();
@@ -157,9 +127,14 @@ test.describe("teamFirstReport — a report the list cannot see", () => {
     // One receipt fits in the slot, and the finished one wins: a coach who has
     // a report should be pointed at it rather than at a progress bar.
     const season = [
-      seasonMatch({ id: "running", date: week(9) }),
+      seasonMatch({ ...ROW, id: "running", date: week(9) }),
       ...sixTypedScores(),
-      seasonMatch({ id: "the-report", date: week(0), provider: "swingvision" }),
+      seasonMatch({
+        ...ROW,
+        id: "the-report",
+        date: week(0),
+        provider: "swingvision",
+      }),
     ];
     const jobs = jobsFor([{ id: "running", status: "processing" }]);
 
@@ -174,9 +149,19 @@ test.describe("teamFirstReport — a report the list cannot see", () => {
     // "First report" is the card's name, not its content — the receipt points
     // at a match, and the useful one to point at is the latest.
     const season = [
-      seasonMatch({ id: "newer", date: week(9), provider: "swingvision" }),
+      seasonMatch({
+        ...ROW,
+        id: "newer",
+        date: week(9),
+        provider: "swingvision",
+      }),
       ...sixTypedScores(),
-      seasonMatch({ id: "older", date: week(0), provider: "swingvision" }),
+      seasonMatch({
+        ...ROW,
+        id: "older",
+        date: week(0),
+        provider: "swingvision",
+      }),
     ];
 
     const answer = teamFirstReport(season, NO_JOBS, ROSTER);
@@ -193,6 +178,7 @@ test.describe("teamFirstReport — a report the list cannot see", () => {
     const stored = [
       ...sixTypedScores(),
       seasonMatch({
+        ...ROW,
         id: "the-report",
         date: week(0),
         side: "player2",
@@ -211,7 +197,12 @@ test.describe("teamFirstReport — a report the list cannot see", () => {
     // no `event_entry_id` — so nothing flips, exactly as the match row itself
     // refuses to draw an outcome mark for it.
     const orphan: DbSeasonMatch = {
-      ...seasonMatch({ id: "orphan", date: week(0), provider: "swingvision" }),
+      ...seasonMatch({
+        ...ROW,
+        id: "orphan",
+        date: week(0),
+        provider: "swingvision",
+      }),
       player1_name: "Stored First",
       player2_name: "Stored Second",
       player1_id: "stranger-1",

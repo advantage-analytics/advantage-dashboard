@@ -9,7 +9,7 @@ import type {
 import { ASK_REVIEW_SQL } from "@/lib/services/ask/review";
 import { compareSql } from "@/lib/services/ask/compare";
 import type { AskEvent } from "@/lib/services/ask/events";
-import { losingPlaysSql } from "@/lib/services/ask/plays";
+import { bothPlaysSql, losingPlaysSql } from "@/lib/services/ask/plays";
 import {
   askRunProperties,
   askRunRoute,
@@ -281,6 +281,9 @@ test.describe("askRunRoute", () => {
       askRunRoute({ ...base, team: true, sql: compareSql("players", true) }),
     ).toBe("compare");
     expect(askRunRoute({ ...base, sql: losingPlaysSql("mine") })).toBe("plays");
+    expect(
+      askRunRoute({ ...base, sql: bothPlaysSql("mine", null, "Ad", "second") }),
+    ).toBe("plays");
     expect(
       askRunRoute({
         ...base,

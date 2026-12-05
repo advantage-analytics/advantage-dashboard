@@ -489,13 +489,16 @@ test("byClass new-class copy matches the plan", () => {
   expect(byClass.stats_unavailable.action).toBeNull();
 });
 
-test("WAIT_OR_ASK_VARIANTS has the three variants, and permission tells the player to ask their team's owner", () => {
+test("WAIT_OR_ASK_VARIANTS has the three variants, and permission keeps the video and defers to the stored reason", () => {
   expect(Object.keys(WAIT_OR_ASK_VARIANTS).sort()).toEqual([
     "allowance",
     "ceiling",
     "permission",
   ]);
-  expect(WAIT_OR_ASK_VARIANTS.permission.cardBody).toMatch(/team's owner/);
+  // T7: the headline is the server's refusal sentence, which names the fix;
+  // the body no longer guesses one ("check your role") that may be wrong.
+  expect(WAIT_OR_ASK_VARIANTS.permission.cardBody).toMatch(/video is kept/);
+  expect(WAIT_OR_ASK_VARIANTS.permission.cardBody).not.toMatch(/role/);
   // A refusal that clears without us can be sent again; the ceiling cannot.
   expect(WAIT_OR_ASK_VARIANTS.allowance.action).toBe("Send for analysis");
   expect(WAIT_OR_ASK_VARIANTS.permission.action).toBe("Send for analysis");

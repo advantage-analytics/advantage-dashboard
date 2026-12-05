@@ -55,7 +55,7 @@ function probe(overrides: Partial<VideoProbe> = {}): VideoProbe {
   };
 }
 
-test.describe("size boundary — the guide's 'under 8,000,000,000 bytes'", () => {
+test.describe("size boundary — the 'under 16,000,000,000 bytes' limit", () => {
   test("accepts the largest permitted file and refuses the first byte over", () => {
     expect(
       checkVideoFileBasics({ name: "m.mp4", size: MAX_VIDEO_SIZE_BYTES }),
@@ -66,16 +66,19 @@ test.describe("size boundary — the guide's 'under 8,000,000,000 bytes'", () =>
       size: MAX_VIDEO_SIZE_BYTES + 1,
     });
     expect(over?.success).toBe(false);
-    expect(over?.error).toContain("8.0 GB");
+    expect(over?.error).toContain("16.0 GB");
   });
 
   test("a refusal names two different figures the user can act on", () => {
-    // Regression: rendered in binary GB, an 8.1e9-byte file read "Video is
-    // 7.5 GB. The maximum is 7.5 GB." — the same number twice, and neither of
-    // them the "Under 8 GB" shown beside the drop zone.
-    const result = checkVideoFileBasics({ name: "m.mp4", size: 8_100_000_000 });
-    expect(result?.error).toContain("This video is 8.1 GB");
-    expect(result?.error).toContain("maximum is 8.0 GB");
+    // Regression: rendered in binary GB, a file just over the cap read "Video
+    // is 7.5 GB. The maximum is 7.5 GB." (at the old 8 GB cap) — the same
+    // number twice, and neither of them the "Under N GB" beside the drop zone.
+    const result = checkVideoFileBasics({
+      name: "m.mp4",
+      size: 16_100_000_000,
+    });
+    expect(result?.error).toContain("This video is 16.1 GB");
+    expect(result?.error).toContain("maximum is 16.0 GB");
   });
 });
 
@@ -97,7 +100,7 @@ test.describe("over the limit — shrunk in the tab when it can be", () => {
     // A notice, not a warning: the requirement rows stay green.
     expect(result.warnings).toBeUndefined();
     const said = result.notices?.join(" ") ?? "";
-    expect(said).toContain("This video is 23.0 GB, over the 8 GB limit");
+    expect(said).toContain("This video is 23.0 GB, over the 16 GB limit");
     expect(said).toContain("Keep the tab open");
   });
 
@@ -105,7 +108,7 @@ test.describe("over the limit — shrunk in the tab when it can be", () => {
     for (const canConvert of [false, null, undefined]) {
       const result = evaluateVideoProbe(probe({ ...big, canConvert }));
       expect(result.success).toBe(false);
-      expect(result.error).toContain("over the 8 GB limit");
+      expect(result.error).toContain("over the 16 GB limit");
       expect(result.error).toContain("under the limit and add it again");
     }
     expect(

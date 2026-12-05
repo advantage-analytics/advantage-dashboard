@@ -13,12 +13,12 @@ import { addVideoHref } from "@/lib/matches/add-video-href";
  *
  * ── The size cap is read, not typed ─────────────────────────────────────────
  * The artboard says "MP4 up to 4 GB". That number is invented — the real cap
- * is `MAX_VIDEO_SIZE_BYTES`, the vendor's documented, enforced bound of "less
- * than 8,000,000,000 bytes". Importing the constant means this line cannot
+ * is `MAX_VIDEO_SIZE_BYTES`, the vendor's enforced bound of "less than
+ * 16,000,000,000 bytes". Importing the constant means this line cannot
  * drift from the file picker that actually rejects uploads.
  *
- * `Math.round`, not `Math.floor`: the constant is 8e9 − 1, so flooring would
- * print "7 GB" and understate the cap by a gigabyte — the same class of
+ * `Math.round`, not `Math.floor`: the constant is 16e9 − 1, so flooring would
+ * print "15 GB" and understate the cap by a gigabyte — the same class of
  * copy-vs-reality mistake as the artboard's 4.
  *
  * ── A SwingVision match has no offer ────────────────────────────────────────

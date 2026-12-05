@@ -158,6 +158,13 @@ export interface AnalyticsEvents {
      * skip that was simply decided.
      */
     failure_cause: TrimFailureCause | null;
+    /** The thrown error's name ("Error", "TypeError"); null when none threw. */
+    error_name: string | null;
+    /**
+     * The error's message reduced to lowercase words, the file's name and
+     * every digit removed (`errorSignature`); null when there was none.
+     */
+    error_signature: string | null;
     match_id: string | null;
     job_id: string | null;
     file_size_mb: number;
