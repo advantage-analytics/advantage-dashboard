@@ -777,6 +777,9 @@ export function asksPreviousQuestionAgain(
 const CORRECTION =
   /^\s*(?:(?:sorry|actually|oh|oops|ok|okay|well|um|hmm)\b[,!.]?\s+)*(?:no(?:pe)?(?:[,!]|\.(?!\s*of\b)|\s+(?:i|it|that|not|my|his|her|their|our|the|for|just|only|wrong)\b|\s*$)|not\s+(?:that|what)\b|i\s+meant\b|i\s+mean\s+(?!,)|that['’]?s\s+(?:not|wrong)\b|wrong(?![-\w])|bad\s+answer\b|make\s+sure\b)/i;
 
+/** "Not just short rallies", "not only on the ad side": the narrowing named is the one not wanted. */
+const NEGATED_NARROWING = /\bnot\s+(?:just|only|simply|merely)\b/i;
+
 /** Whether the question corrects the answer before it rather than asking something new. */
 export function correctsPreviousAnswer(question: string): boolean {
   return CORRECTION.test(question);
@@ -1404,10 +1407,12 @@ export async function* askQuestion(
       // (`correctedPlaysSubject()`), and only when the correction itself
       // names a rally length, a side of the court or a serve, or its rewrite
       // asks for something the plays it corrects did not already answer
-      // (`correctionChangesPlays()`): "bad answer" and "No, I meant by
-      // placement" rewrite to the question before them, and forcing that
-      // would return the answer just rejected. Otherwise the question is the
-      // planner's, as it was before the rewrite.
+      // (`correctionChangesPlays()`). "bad answer" and "No, I meant by
+      // placement" rewrite to the question before them, and "not just short
+      // rallies" names the rally length it does not want: forcing any of
+      // them would return the answer just rejected, since a forced plan
+      // skips the repeat check. Otherwise the question is the planner's, as
+      // it was before the rewrite.
       const rewriteRoute = routingQuestion(input.question, planState.question);
       const sideOfRewrite =
         rewriteRoute === input.question
@@ -1420,9 +1425,10 @@ export async function* askQuestion(
             );
       const correctedSide: AskPlaysSubject | null =
         sideOfRewrite !== null &&
-        (rallyLengthOf(input.question) !== null ||
-          playsCourtOf(input.question) !== null ||
-          playsServeOf(input.question) !== null ||
+        ((!NEGATED_NARROWING.test(input.question) &&
+          (rallyLengthOf(input.question) !== null ||
+            playsCourtOf(input.question) !== null ||
+            playsServeOf(input.question) !== null)) ||
           correctionChangesPlays(previousPlays, {
             // The order the routes below test them in.
             kind: asksForLosingPlays(rewriteRoute) ? "losing" : "winning",
@@ -1483,6 +1489,9 @@ export async function* askQuestion(
         !asksForWinningPlays(input.question) &&
         !NAMES_ANOTHER_MEASURE.test(input.question) &&
         continuesPlays(input.question) &&
+        // A correction that names the other side ("No, I meant his plays,
+        // only up to 4 shots") is not the same plays narrowed.
+        (correctedSide === null || correctedSide === previousPlays.subject) &&
         (step.ok || refused)
       ) {
         const planned = step.ok ? step.plan.scope_sql : null;

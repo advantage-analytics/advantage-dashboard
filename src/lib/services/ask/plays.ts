@@ -1188,7 +1188,8 @@ const POSSESSIVE_OF_PLAYS =
  * for, or null when that is not known without guessing; the question is then
  * the planner's, as it was before the rewrite. In order:
  *
- * 1. on a team page, a word for the opponent, as everywhere else there;
+ * 1. on a team page, a word for the opponent, as everywhere else there, then
+ *    a possessive attached to the plays, which there is the program's player;
  * 2. a possessive attached to the plays ("No, I meant my plays"). Any other
  *    possessive ("in my last match", "against her") is not about whose plays;
  * 3. on a team page a player or opponent tag; on a personal page an opponent
@@ -1211,6 +1212,9 @@ export function correctedPlaysSubject(
   const typed = namedPlaysSubject(question, team, true);
   if (team) {
     if (typed !== null) return typed;
+    // "No, his plays": in a team "his", "her" and "this player" name the
+    // program's own player (`losingPlaysSubject()`).
+    if (POSSESSIVE_OF_PLAYS.test(question)) return "mine";
     const sideTags = tags.filter(
       (tag) => tag.kind === "player" || tag.kind === "opponent",
     );

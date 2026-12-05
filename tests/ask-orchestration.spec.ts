@@ -3503,7 +3503,7 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
           // The plays it corrects: their side is the routed correction's.
           previousPlan: {
             scope_sql: PLAN.scope_sql,
-            sql: winningPlaysSql("mine", rallyLengthOf("short rallies"), null),
+            sql: winningPlaysSql("mine", null, null),
           },
         }),
       ),
@@ -3549,11 +3549,7 @@ test("a routed correction that names a side in words takes that side, and a patt
           ],
           previousPlan: {
             scope_sql: PLAN.scope_sql,
-            sql: winningPlaysSql(
-              "opponent",
-              rallyLengthOf("short rallies"),
-              null,
-            ),
+            sql: winningPlaysSql("opponent", null, null),
           },
         }),
       ),
@@ -3646,6 +3642,8 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     question: string;
     rewrite: string;
     previousSubject: "mine" | "opponent";
+    /** The rally length of the plays being corrected; none unless given. */
+    previousRally?: ReturnType<typeof rallyLengthOf>;
     team?: boolean;
     tags?: AskResolvedTags;
   }) => {
@@ -3705,7 +3703,7 @@ test.describe("a routed correction's subject, from its own words and tags", () =
             scope_sql: PLAN.scope_sql,
             sql: winningPlaysSql(
               over.previousSubject,
-              rallyLengthOf("short rallies"),
+              over.previousRally ?? null,
               null,
             ),
           },
@@ -3743,6 +3741,18 @@ test.describe("a routed correction's subject, from its own words and tags", () =
           saved: [],
           matchIds: [MATCH_A],
         },
+      }),
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  });
+
+  test("on a team page 'his plays' in the correction is the program's player, whatever side it corrects", async () => {
+    expect(
+      await routedSql({
+        question: "No, I meant his plays, only up to 4 shots",
+        rewrite:
+          "What are Mara Sokolov's best plays in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+        team: true,
       }),
     ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
   });
@@ -3828,9 +3838,9 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     }
   });
 
-  test("a possessive that is not about whose plays does not flip the side: too unsure to route", async () => {
-    // "my last match" and "against her" name no side of the plays; with the
-    // corrected plays on the other side the question is the planner's.
+  test("a possessive that is not about whose plays does not flip the side", async () => {
+    // "my last match" and "against her" name no side of the plays: the
+    // corrected plays keep theirs, narrowed.
     for (const [question, previousSubject] of [
       ["No, I meant only up to 4 shots in my last match", "opponent"],
       ["No, I meant against her, up to 4 shots", "mine"],
@@ -3842,7 +3852,7 @@ test.describe("a routed correction's subject, from its own words and tags", () =
           previousSubject,
         }),
         question,
-      ).toBe(PLAN.sql);
+      ).toBe(winningPlaysSql(previousSubject, { min: 1, max: 4 }, null));
     }
     // The same side as the corrected plays: nothing to doubt.
     expect(
@@ -3882,12 +3892,18 @@ test.describe("a routed correction's subject, from its own words and tags", () =
   });
 
   test("a correction whose rewrite repeats the corrected plays is the planner's, not the rejected answer again", async () => {
-    for (const question of ["bad answer", "No, I meant by placement"]) {
+    // "Not just short rallies" still reads as short rallies: the same plays.
+    for (const question of [
+      "bad answer",
+      "No, I meant by placement",
+      "No, not just short rallies",
+    ]) {
       expect(
         await routedSql({
           question,
           rewrite: "What are my best plays in short rallies?",
           previousSubject: "mine",
+          previousRally: rallyLengthOf("short rallies"),
         }),
         question,
       ).toBe(PLAN.sql);
@@ -3974,11 +3990,7 @@ test("a routed correction keeps the subject of the plays it corrects", async () 
         ],
         previousPlan: {
           scope_sql: PLAN.scope_sql,
-          sql: winningPlaysSql(
-            "opponent",
-            rallyLengthOf("short rallies"),
-            null,
-          ),
+          sql: winningPlaysSql("opponent", null, null),
         },
       }),
     ),
