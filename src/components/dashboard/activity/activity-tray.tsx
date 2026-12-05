@@ -624,7 +624,7 @@ function ReferralRow({
           with your link
         </span>
         <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
-          1 hour added · lasts until {until}
+          1 hour added · Lasts until {until}
         </span>
       </span>
     </Link>

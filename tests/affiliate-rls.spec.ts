@@ -23,6 +23,8 @@ import { clearPoolLeftovers, poolLogins } from "./fixtures/live-db-pool";
  *     `affiliate_commissions` and `affiliate_referrals`.
  *  4. An affiliate reads only their own row and commissions, cannot change
  *     them, and sees a referred player as first name + last initial only.
+ *     Nor can they read the admin's columns (notes, the email and Stripe
+ *     account on file, a transfer id, a void reason).
  *  5. Codes are unique case-insensitively; a commission's invoice id is
  *     unique (a replayed webhook writes nothing new).
  *
@@ -76,7 +78,7 @@ test.describe("affiliate tables RLS (live)", () => {
   }
 
   test.beforeAll(async () => {
-    test.setTimeout(240_000);
+    test.setTimeout(180_000);
     admin = createAdminClient();
 
     const leftoverIds = await clearPoolLeftovers(admin, SLOTS);
@@ -212,7 +214,10 @@ test.describe("affiliate tables RLS (live)", () => {
       "affiliate_commissions",
       "affiliate_referrals",
     ]) {
-      const read = await stranger.client.from(table).select("*");
+      // `*` names columns `authenticated` cannot read; `id` is granted.
+      const read = await stranger.client
+        .from(table)
+        .select(table === "affiliate_referrals" ? "*" : "id");
       expect(read.error, table).toBeNull();
       expect(read.data, table).toHaveLength(0);
     }
@@ -238,6 +243,20 @@ test.describe("affiliate tables RLS (live)", () => {
       .select("stripe_invoice_id");
     expect(commissions.error).toBeNull();
     expect(commissions.data).toEqual([{ stripe_invoice_id: `in_${MARK}` }]);
+  });
+
+  test("an affiliate cannot read the admin's columns on their own rows", async () => {
+    // 20261204100000_affiliate_column_grants.sql
+    for (const column of ["notes", "email", "stripe_account_id"]) {
+      const read = await affiliate.client.from("affiliates").select(column);
+      expect(read.error?.code, column).toBe(INSUFFICIENT_PRIVILEGE);
+    }
+    for (const column of ["stripe_transfer_id", "voided_reason"]) {
+      const read = await affiliate.client
+        .from("affiliate_commissions")
+        .select(column);
+      expect(read.error?.code, column).toBe(INSUFFICIENT_PRIVILEGE);
+    }
   });
 
   test("an affiliate cannot change their own pay or commissions", async () => {

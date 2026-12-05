@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import { saveAffiliatePay } from "@/app/admin/affiliates/actions";
 import { Field } from "@/components/admin/create-team-dialog";
 import { PilotDialog } from "@/components/admin/pilots/pilot-dialog";
-import { shortDate, type AffiliatePay } from "@/lib/data/admin-affiliates-view";
+import {
+  payAfter,
+  shortDate,
+  type AffiliatePay,
+} from "@/lib/data/admin-affiliates-view";
 import {
   PAY_CUT_DELAY_DAYS,
   planPayChange,
@@ -15,6 +19,7 @@ import {
   type PayInput,
   type PayTerms,
 } from "@/lib/services/affiliates/pay-terms";
+import type { PendingRateChange } from "@/lib/services/affiliates/types";
 import { actionRejectedMessage } from "@/lib/ui/action-rejected";
 import { advField } from "@/lib/ui/adv-field";
 import { cn } from "@/lib/utils";
@@ -22,7 +27,9 @@ import { cn } from "@/lib/utils";
 /**
  * Edit pay (board 5d): a coach's rate, higher rate and its threshold, or a
  * creator's fee per plan. A raise starts today; a cut starts 30 days out,
- * and the strip says when. Save stays grey until something changes.
+ * and the strip says when. Save stays grey until something changes. A cut
+ * already waiting opens as the field's value, so saving another field keeps
+ * it; typing today's pay back cancels it.
  */
 
 const percentText = (bps: number | null) =>
@@ -57,22 +64,26 @@ export function AffiliatePayDialog({
   affiliateId,
   name,
   pay,
+  waiting,
   onClose,
 }: {
   affiliateId: string;
   name: string;
   pay: AffiliatePay;
+  waiting: PendingRateChange | null;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const [input, setInput] = useState<PayInput>(() => initialInput(pay));
+  const [input, setInput] = useState<PayInput>(() =>
+    initialInput(waiting ? payAfter(pay, waiting) : pay),
+  );
   const [errors, setErrors] = useState<PayErrors>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, startSaving] = useTransition();
 
   const valid = validatePayInput(input);
   const plan = valid.ok
-    ? planPayChange(termsOf(pay), valid.terms, new Date())
+    ? planPayChange(termsOf(pay), valid.terms, new Date(), waiting)
     : null;
   const canSubmit = plan?.changed === true;
   const was = initialInput(pay);
@@ -158,8 +169,10 @@ export function AffiliatePayDialog({
           role="status"
           className="rounded-[var(--radius-element)] bg-[var(--surface-subtle)] px-3 py-2 text-[12px] leading-[1.55] text-[var(--ink-700)]"
         >
-          Lower pay starts {shortDate(plan.pending.starts_at)},{" "}
-          {PAY_CUT_DELAY_DAYS} days from today.
+          Lower pay starts {shortDate(plan.pending.starts_at)}
+          {plan.pending.starts_at === waiting?.starts_at
+            ? "."
+            : `, ${PAY_CUT_DELAY_DAYS} days from today.`}
         </p>
       ) : null}
     </PilotDialog>

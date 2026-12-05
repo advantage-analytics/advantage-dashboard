@@ -108,7 +108,7 @@ function fee(cents: number | null): string {
   return cents % 100 === 0 ? `$${cents / 100}` : receiptAmount(cents);
 }
 
-function percent(bps: number): string {
+export function percent(bps: number): string {
   const value = bps / 100;
   return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
 }

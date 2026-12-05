@@ -317,9 +317,14 @@ test.describe("Apply", () => {
 
 async function planCheckout(
   body: Record<string, unknown>,
-  over: { user?: ReturnType<typeof fakeUser>; beta?: boolean } = {},
+  over: {
+    user?: ReturnType<typeof fakeUser>;
+    beta?: boolean;
+    limiter?: ReturnType<typeof memoryLimiter>;
+  } = {},
 ) {
   const db = seed({ user: over.user });
+  const limiter = over.limiter ?? memoryLimiter();
   const api = fakeStripe({});
   const result = await withEnv({ NEXT_PUBLIC_PLANS_ON_SALE: "1" }, () =>
     startCheckout({
@@ -328,11 +333,12 @@ async function planCheckout(
       user: over.beta ? BETA_BUYER : BUYER,
       body: { kind: "plan", plan: "player", period: "monthly", ...body },
       now: over.beta ? new Date("2027-01-15T12:00:00Z") : FEBRUARY,
+      limiter,
     }),
   );
   const session = api.argsOf("checkout.sessions.create")?.[0] as
     (Stripe.Checkout.SessionCreateParams & Record<string, unknown>) | undefined;
-  return { result, db, session };
+  return { result, db, session, limiter };
 }
 
 test.describe("checkout with a typed code", () => {
@@ -366,6 +372,24 @@ test.describe("checkout with a typed code", () => {
       expect(!result.ok && result.error.detail, code).toBe(reason);
       expect(session).toBeUndefined();
     }
+  });
+
+  test("typed codes here count toward the same refusal limit", async () => {
+    const limiter = memoryLimiter();
+    for (let i = 0; i < CODE_REFUSALS_PER_HOUR; i++) {
+      const { result } = await planCheckout({ code: "NOPE" }, { limiter });
+      expect(!result.ok && result.error.detail).toBe("unknown");
+    }
+    expect(limiter.count()).toBe(CODE_REFUSALS_PER_HOUR);
+    const { result, session } = await planCheckout(
+      { code: "COACHRIVERA" },
+      { limiter },
+    );
+    expect(!result.ok && [result.error.code, result.error.status]).toEqual([
+      "rate_limited",
+      429,
+    ]);
+    expect(session).toBeUndefined();
   });
 
   test("a saved code wins over a typed one, and shows as saved", async () => {

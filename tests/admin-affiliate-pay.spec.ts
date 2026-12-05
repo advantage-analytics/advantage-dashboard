@@ -197,6 +197,48 @@ test("a cut leaves the field as it is and waits 30 days", async () => {
   });
 });
 
+test("a waiting cut survives an edit to another field, on its own date", async () => {
+  const EARLIER = "2026-12-20T15:00:00.000Z";
+  const waiting = () => ({
+    ...coach(),
+    pending_rate_change: { rate_bps: 800, starts_at: EARLIER },
+  });
+  // The dialog opens with the waiting value in its field.
+  const form = { ...COACH_FORM, ratePercent: "8" };
+
+  // Unchanged: nothing written, the cut still waits.
+  const same = await save(waiting(), form);
+  expect(same.result).toEqual({
+    ok: true,
+    pending: { rate_bps: 800, starts_at: EARLIER },
+  });
+  expect(same.writes).toHaveLength(0);
+
+  // A raise elsewhere applies now; the cut keeps its date.
+  const raise = await save(waiting(), { ...form, higherRateThreshold: "4" });
+  expect(raise.row).toMatchObject({
+    rate_bps: 1000,
+    higher_rate_threshold: 4,
+    pending_rate_change: { rate_bps: 800, starts_at: EARLIER },
+  });
+
+  // A new cut starts the 30 days again for both.
+  const another = await save(waiting(), { ...form, higherRatePercent: "12" });
+  expect(another.row).toMatchObject({
+    pending_rate_change: {
+      rate_bps: 800,
+      higher_rate_bps: 1200,
+      starts_at: IN_30_DAYS,
+    },
+  });
+
+  // A different cut on the same field replaces it.
+  const deeper = await save(waiting(), { ...form, ratePercent: "7" });
+  expect(deeper.row).toMatchObject({
+    pending_rate_change: { rate_bps: 700, starts_at: IN_30_DAYS },
+  });
+});
+
 test("out-of-range input is a field error and writes nothing", async () => {
   for (const [input, field] of [
     [{ ...COACH_FORM, ratePercent: "-1" }, "ratePercent"],

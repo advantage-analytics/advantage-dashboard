@@ -7,6 +7,8 @@
  *
  * Once per affiliate per month: `claimSend("affiliate_statement:<id>:<YYYY-MM>")`
  * before the send, so a second run (a retry, a manual call) sends nothing.
+ * A send that fails gives its claim back, and the cron runs again on the 2nd
+ * and 3rd, so a failed statement goes out on the next run.
  * A void row counts when it was created that month: the table keeps no void
  * date.
  *
@@ -101,14 +103,34 @@ function sum(rows: readonly StatementCommission[]): number {
   return rows.reduce((total, row) => total + row.commission_cents, 0);
 }
 
+/** Undo a claim whose email did not go out. Logged, never thrown. */
+async function releaseSend(
+  admin: SupabaseClient,
+  dedupeKey: string,
+): Promise<void> {
+  const { error } = await admin
+    .from("notification_sends")
+    .delete()
+    .eq("dedupe_key", dedupeKey);
+  if (error) {
+    console.warn("[affiliate-statements] could not release a failed send", {
+      dedupeKey,
+      error: error.message,
+    });
+  }
+}
+
 export async function runAffiliateStatements(params: {
   admin: SupabaseClient;
   now?: Date;
   claim?: (key: string) => Promise<boolean>;
+  /** Undo a claim whose email did not go out, so the next run sends it. */
+  release?: (key: string) => Promise<void>;
   send?: (message: EmailMessage) => Promise<{ ok: boolean }>;
 }): Promise<StatementRunResult> {
   const { admin } = params;
   const claim = params.claim ?? claimSend;
+  const release = params.release ?? ((key: string) => releaseSend(admin, key));
   const send = params.send ?? sendEmail;
   const { start, end, key } = statementMonth(params.now ?? new Date());
   const result: StatementRunResult = {
@@ -238,13 +260,18 @@ export async function runAffiliateStatements(params: {
       payments,
     });
 
-    if (!(await claim(`affiliate_statement:${affiliate.id}:${key}`))) {
+    const claimKey = `affiliate_statement:${affiliate.id}:${key}`;
+    if (!(await claim(claimKey))) {
       result.skipped++;
       continue;
     }
     const sent = await send(message);
-    if (sent.ok) result.sent++;
-    else result.failed++;
+    if (sent.ok) {
+      result.sent++;
+    } else {
+      result.failed++;
+      await release(claimKey);
+    }
   }
 
   return result;

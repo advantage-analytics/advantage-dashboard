@@ -431,6 +431,19 @@ test.describe("a code typed at checkout", () => {
     expect(w.rows()).toHaveLength(1);
   });
 
+  test("a code ended between checkout and payment is not saved", async () => {
+    const w = world({
+      referred: false,
+      affiliate: { ...COACH, active: false },
+    });
+    await w.send(
+      "invoice.paid",
+      paidInvoice(monthly(1)[0], { metadata: typed }),
+    );
+    expect(w.user().referred_by_affiliate_id).toBeNull();
+    expect(w.rows()).toHaveLength(0);
+  });
+
   test("never replaces a saved referral, and waits for the first invoice", async () => {
     const saved = world({ affiliate: CREATOR });
     await saved.send(
@@ -446,6 +459,21 @@ test.describe("a code typed at checkout", () => {
     );
     expect(renewal.user().referred_by_affiliate_id).toBeNull();
   });
+});
+
+test("an ended affiliate earns nothing more, nor grants invite hours", async () => {
+  for (const affiliate of [COACH, CREATOR, PLAYER]) {
+    const w = world({
+      affiliate: { ...affiliate, active: false },
+      history: monthly(2),
+    });
+    const answer = await w.send("invoice.paid", paidInvoice(monthly(2)[1]));
+    expect(answer.status, affiliate.type).toBe(200);
+    expect(w.rows(), affiliate.type).toHaveLength(0);
+  }
+  const first = world({ affiliate: { ...PLAYER, active: false } });
+  const answer = await first.send("invoice.paid", paidInvoice(monthly(1)[0]));
+  expect(answer.body).not.toHaveProperty("inviteHours");
 });
 
 test.describe("refunds and disputes", () => {
@@ -481,6 +509,15 @@ test.describe("refunds and disputes", () => {
       status: "void",
       voided_reason: "disputed",
     });
+  });
+
+  test("a partial refund leaves the commission; the rest of it voids", async () => {
+    const w = world({ paymentIntentInvoices: { pi_1: "in_1" } });
+    await w.send("invoice.paid", paidInvoice(monthly(1)[0]));
+    await w.send("charge.refunded", charge({ amount_refunded: 100 }));
+    expect(w.rows()[0]).toMatchObject({ status: "pending" });
+    await w.send("charge.refunded", charge({ amount_refunded: 15000 }));
+    expect(w.rows()[0]).toMatchObject({ status: "void" });
   });
 
   test("a charge that names its invoice is read without asking Stripe", async () => {

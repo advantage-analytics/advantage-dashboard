@@ -262,7 +262,10 @@ async function handleInvoicePaid(
   }
 }
 
-/** A refund or dispute takes the affiliate's commission on the invoice back. */
+/**
+ * A full refund or a dispute takes the affiliate's commission on the invoice
+ * back. A partial refund (a goodwill credit) leaves it as it is.
+ */
 async function voidCommission(
   event: Stripe.Event,
   stripe: Stripe,
@@ -270,9 +273,7 @@ async function voidCommission(
 ): Promise<WebhookAnswer | null> {
   const disputed = event.type === "charge.dispute.created";
   const object = event.data.object as Stripe.Charge | Stripe.Dispute;
-  if (!disputed && ((object as Stripe.Charge).amount_refunded ?? 0) <= 0) {
-    return null;
-  }
+  if (!disputed && !fullyRefunded(object as Stripe.Charge)) return null;
   try {
     const invoiceId = await invoiceForPayment(stripe, object);
     if (!invoiceId) return null;
@@ -295,6 +296,13 @@ async function voidCommission(
     });
     return retry("Could not void the commission");
   }
+}
+
+function fullyRefunded(charge: Stripe.Charge): boolean {
+  const refunded = charge.amount_refunded ?? 0;
+  return (
+    refunded > 0 && (charge.refunded === true || refunded >= charge.amount)
+  );
 }
 
 async function handleRefund(

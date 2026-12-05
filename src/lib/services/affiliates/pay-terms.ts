@@ -134,12 +134,16 @@ export function isPayCut(
 
 /**
  * What to write: the fields that apply now, and the cuts that wait 30 days.
- * A new edit replaces any change already waiting.
+ * The edit is read against the pay that will be (current plus `waiting`): a
+ * waiting cut the edit leaves as it is keeps waiting, on its own date; one
+ * set back to today's pay is cancelled. A new cut starts the 30 days again
+ * for everything waiting, which only ever delays a cut.
  */
 export function planPayChange(
   current: PayTerms,
   next: PayTerms,
   now: Date,
+  waiting: PendingRateChange | null = null,
 ): {
   now: Partial<PayTerms>;
   pending: PendingRateChange | null;
@@ -147,26 +151,43 @@ export function planPayChange(
 } {
   const immediate: Partial<PayTerms> = {};
   const cuts: Partial<PayTerms> = {};
+  let fresh = false;
   for (const field of PAY_FIELDS) {
     if (current[field] === next[field]) continue;
-    if (isPayCut(field, current[field], next[field])) cuts[field] = next[field];
-    else immediate[field] = next[field];
+    if (isPayCut(field, current[field], next[field])) {
+      cuts[field] = next[field];
+      if (!(waiting && field in waiting && waiting[field] === next[field])) {
+        fresh = true;
+      }
+    } else immediate[field] = next[field];
   }
+  const pending: PendingRateChange | null =
+    Object.keys(cuts).length > 0
+      ? {
+          ...cuts,
+          starts_at:
+            !fresh && waiting
+              ? waiting.starts_at
+              : new Date(
+                  now.getTime() + PAY_CUT_DELAY_DAYS * DAY_MS,
+                ).toISOString(),
+        }
+      : null;
   const changed =
-    Object.keys(immediate).length > 0 || Object.keys(cuts).length > 0;
-  return {
-    now: immediate,
-    pending:
-      Object.keys(cuts).length > 0
-        ? {
-            ...cuts,
-            starts_at: new Date(
-              now.getTime() + PAY_CUT_DELAY_DAYS * DAY_MS,
-            ).toISOString(),
-          }
-        : null,
-    changed,
-  };
+    Object.keys(immediate).length > 0 || !samePending(pending, waiting);
+  return { now: immediate, pending, changed };
+}
+
+function samePending(
+  a: PendingRateChange | null,
+  b: PendingRateChange | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.starts_at !== b.starts_at) return false;
+  return PAY_FIELDS.every(
+    (field) =>
+      field in a === field in b && (a[field] ?? null) === (b[field] ?? null),
+  );
 }
 
 export type PayUpdateResult =
@@ -206,10 +227,14 @@ export async function updateAffiliatePay(params: {
   const current = Object.fromEntries(
     PAY_FIELDS.map((field) => [field, data[field]]),
   ) as PayTerms;
-  const plan = planPayChange(current, valid.terms, params.now ?? new Date());
-  if (!plan.changed && data.pending_rate_change === null) {
-    return { ok: true, pending: null };
-  }
+  const waiting = data.pending_rate_change ?? null;
+  const plan = planPayChange(
+    current,
+    valid.terms,
+    params.now ?? new Date(),
+    waiting,
+  );
+  if (!plan.changed) return { ok: true, pending: waiting };
   const { error: writeError } = await admin
     .from("affiliates")
     .update({ ...plan.now, pending_rate_change: plan.pending })

@@ -461,7 +461,7 @@ test("a referral hour is a news row: grey glyph, no trailing word, no dot", () =
   const row = links(html).find((l) => l.href === "/dashboard/settings/usage");
   expect(row).toBeDefined();
   expect(row!.text).toBe(
-    "Maya K. subscribed with your link 1 hour added · lasts until Dec 9, 2027",
+    "Maya K. subscribed with your link 1 hour added · Lasts until Dec 9, 2027",
   );
   expect(html).toContain("text-[var(--ink-400)]");
   // News: the trigger stays quiet and the empty line gives way to the row.

@@ -316,7 +316,7 @@ function unbroken(duration: string): string {
   return duration.replace(/ /g, "\u00A0");
 }
 
-function plural(count: number, one: string, many: string): string {
+export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 

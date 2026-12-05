@@ -63,9 +63,7 @@ export async function readInviteCard(params: {
   }
 
   return inviteCardView({
-    link: params.base
-      ? affiliateLink(affiliate.code, params.base)
-      : affiliateLink(affiliate.code),
+    link: affiliateLink(affiliate.code, params.base),
     code: affiliate.code,
     referrals: referrals.data ?? [],
     grants: grants.data ?? [],

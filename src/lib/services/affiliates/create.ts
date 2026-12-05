@@ -2,7 +2,8 @@
  * New affiliate (T17 of docs/plans/affiliate-program.md, board 5a's dialog):
  * a coach or creator row from type, name, email, code and pay, written with
  * the service-role client after the caller is re-checked as an admin. Their
- * code works at once. Sending the payout setup email is T12's.
+ * code works at once. An account whose only row is its player invite row has
+ * that row turned into this one. Sending the payout setup email is T12's.
  *
  * `newAffiliateDefaults()` and `validateNewAffiliate()` are pure;
  * `createAffiliate()` is the write.
@@ -131,6 +132,23 @@ export type CreateAffiliateResult =
   | { ok: false; reason: "invalid"; errors: NewAffiliateErrors };
 
 const CODE_TAKEN = "That code is in use.";
+const ACCOUNT_TAKEN = { accountEmail: "That account already has a code." };
+
+/**
+ * A unique violation on write: the code, or (a race with their own invite
+ * row) the account. Postgres names the constraint in the message.
+ */
+function uniqueRefusal(error: {
+  message?: string;
+  details?: string;
+}): CreateAffiliateResult {
+  const said = `${error.message ?? ""} ${error.details ?? ""}`;
+  return {
+    ok: false,
+    reason: "invalid",
+    errors: /user_id/.test(said) ? ACCOUNT_TAKEN : { code: CODE_TAKEN },
+  };
+}
 
 export async function createAffiliate(params: {
   admin: SupabaseClient;
@@ -174,17 +192,39 @@ export async function createAffiliate(params: {
     }
     if ((users ?? []).length === 1) userId = (users![0] as { id: string }).id;
     if (userId) {
-      const { data: existing } = await admin
+      const { data: existing, error: existingError } = await admin
         .from("affiliates")
-        .select("id")
+        .select("id, type")
         .eq("user_id", userId)
         .limit(1);
-      if ((existing ?? []).length > 0) {
+      if (existingError) {
         return {
           ok: false,
-          reason: "invalid",
-          errors: { accountEmail: "That account already has a code." },
+          reason: "failed",
+          message: "Couldn't look up their account.",
         };
+      }
+      const current = (existing ?? [])[0] as
+        { id: string; type: string } | undefined;
+      if (current && current.type !== "player") {
+        return { ok: false, reason: "invalid", errors: ACCOUNT_TAKEN };
+      }
+      // Opening Settings › Plan gives every account a player invite row.
+      // That row becomes their coach or creator row, so the friends it
+      // invited stay theirs; its invite code is replaced by this one.
+      if (current) {
+        const { data, error } = await admin
+          .from("affiliates")
+          .update(row)
+          .eq("id", current.id)
+          .eq("type", "player")
+          .select("id")
+          .single<{ id: string }>();
+        if (error?.code === UNIQUE_VIOLATION) return uniqueRefusal(error);
+        if (error || !data) {
+          return { ok: false, reason: "failed", message: "Couldn't add them." };
+        }
+        return { ok: true, id: data.id, userId };
       }
     }
   }
@@ -194,9 +234,7 @@ export async function createAffiliate(params: {
     .insert({ ...row, user_id: userId })
     .select("id")
     .single<{ id: string }>();
-  if (error?.code === UNIQUE_VIOLATION) {
-    return { ok: false, reason: "invalid", errors: { code: CODE_TAKEN } };
-  }
+  if (error?.code === UNIQUE_VIOLATION) return uniqueRefusal(error);
   if (error || !data) {
     return { ok: false, reason: "failed", message: "Couldn't add them." };
   }

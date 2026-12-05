@@ -45,6 +45,10 @@ import { PROVIDER_DISPLAY_NAME } from "@/lib/services/splitstep/config";
 import { isMissingColumn } from "@/lib/supabase/missing-function";
 import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
 import { checkCode } from "@/lib/services/affiliates/code-check";
+import {
+  databaseCodeAttemptLimiter,
+  type CodeAttemptLimiter,
+} from "@/lib/services/affiliates/code-attempts";
 import type { AffiliateType } from "@/lib/services/affiliates/types";
 import { parseReferralCode } from "@/lib/billing/referral";
 import { codeRefusal } from "./checkout-code";
@@ -436,6 +440,8 @@ export async function startCheckout(params: {
   user: CheckoutUser | null;
   body: unknown;
   now?: Date;
+  /** The typed-code limit "Apply" uses; the database one by default. */
+  limiter?: CodeAttemptLimiter;
 }): Promise<BillingResult<CheckoutStarted>> {
   const { stripe, admin, user, now = new Date() } = params;
   if (!user) return { ok: false, error: SIGN_IN_REFUSAL };
@@ -568,6 +574,7 @@ export async function startCheckout(params: {
       user,
       params.body,
       history.firstTime,
+      params.limiter ?? databaseCodeAttemptLimiter(admin),
     );
     if (!referral.ok) return referral;
 
@@ -678,13 +685,15 @@ interface ReferralForCheckout {
 /**
  * The code a plan checkout counts. A saved one wins and counts only while its
  * affiliate is active; a typed one (`body.code`) is checked as "Apply"
- * checked it, and refused the same way.
+ * checked it, and refused the same way, under the same refusal limit, so
+ * this route is no way round it.
  */
 async function readReferral(
   admin: SupabaseClient,
   user: CheckoutUser,
   body: unknown,
   firstTime: boolean,
+  limiter: CodeAttemptLimiter,
 ): Promise<
   | { ok: true; value: ReferralForCheckout | null }
   | { ok: false; error: BillingRefusal }
@@ -735,10 +744,22 @@ async function readReferral(
       "has_paid",
     );
   }
+  if (!(await limiter.allowed(user.id))) {
+    return refuse(
+      "rate_limited",
+      429,
+      "Too many tries. Try again later.",
+      "code_refusals",
+    );
+  }
   const code = parseReferralCode(typed);
-  if (!code) return codeRefusal("malformed");
-  const checked = await checkCode(admin, user, code);
-  if (!checked.ok) return codeRefusal(checked.reason);
+  const checked = code
+    ? await checkCode(admin, user, code)
+    : ({ ok: false, reason: "malformed" } as const);
+  if (!checked.ok) {
+    await limiter.refused(user.id);
+    return codeRefusal(checked.reason);
+  }
   return {
     ok: true,
     value: {

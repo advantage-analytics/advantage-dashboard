@@ -4,11 +4,13 @@
  * loader is `affiliate-server.ts`; it reads with the viewer's own session.
  */
 
+import { plural } from "@/lib/billing/checkout-view";
 import {
   effectiveRateBps,
   money,
   nextPayoutDate,
   payAfter,
+  percent,
   planName,
   rateLabel,
   shortDate,
@@ -75,15 +77,6 @@ export interface AffiliateSettingsView {
   /** "9 signed up · 7 paying". */
   playersLine: string;
   players: AffiliatePlayerRow[];
-}
-
-function percent(bps: number): string {
-  const value = bps / 100;
-  return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** The Earnings card's header line. */

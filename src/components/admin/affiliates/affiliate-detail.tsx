@@ -76,7 +76,7 @@ function Figure({
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <span className="eyebrow-sm">{label}</span>
-      <span className="text-[22px] leading-none text-[var(--ink-900)] tabular-nums">
+      <span className="text-[28px] leading-none text-[var(--ink-900)] tabular-nums">
         {value}
       </span>
       <span className="truncate text-[12px] text-[var(--ink-600)]">
@@ -157,6 +157,7 @@ export function AffiliateDetail({
           affiliateId={affiliate.id}
           name={affiliate.name}
           pay={affiliate.pay}
+          waiting={affiliate.pending}
           onClose={() => setEditing(false)}
         />
       ) : null}

@@ -18,7 +18,8 @@
  *
  * Refusal codes: `unauthenticated`, `invalid_request`, `plans_not_on_sale`,
  * `price_not_configured`, `already_subscribed`, `payment_found` (`replaces`
- * was paid), `invalid_code`, `code_not_allowed`, `checkout_unavailable`.
+ * was paid), `invalid_code`, `code_not_allowed`, `rate_limited` (too many refused
+ * codes, counted with "Apply"'s), `checkout_unavailable`.
  */
 
 import { stripe } from "@/lib/stripe/client";

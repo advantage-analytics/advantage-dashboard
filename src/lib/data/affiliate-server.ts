@@ -116,9 +116,7 @@ export async function readAffiliateSettings(
   return affiliateSettingsView(
     {
       code: affiliate.code,
-      link: deps.base
-        ? affiliateLink(affiliate.code, deps.base)
-        : affiliateLink(affiliate.code),
+      link: affiliateLink(affiliate.code, deps.base),
       pay: {
         type: affiliate.type,
         rate_bps: affiliate.rate_bps,

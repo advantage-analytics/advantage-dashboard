@@ -284,6 +284,36 @@ test.describe("the sweep", () => {
     expect(rec.sent).toHaveLength(1);
   });
 
+  test("a failed send gives its claim back, and the next run sends it", async () => {
+    const claimed = new Set<string>();
+    const sent: EmailMessage[] = [];
+    let up = false;
+    const run = () =>
+      runAffiliateStatements({
+        admin: world(),
+        now: NOW,
+        claim: async (key) => {
+          if (claimed.has(key)) return false;
+          claimed.add(key);
+          return true;
+        },
+        release: async (key) => {
+          claimed.delete(key);
+        },
+        send: async (message) => {
+          if (!up) return { ok: false };
+          sent.push(message);
+          return { ok: true };
+        },
+      });
+    expect(await run()).toMatchObject({ sent: 0, failed: 1 });
+    expect(claimed.size).toBe(0);
+    up = true;
+    expect(await run()).toMatchObject({ sent: 1, failed: 0 });
+    expect(await run()).toMatchObject({ sent: 0, skipped: 1 });
+    expect(sent).toHaveLength(1);
+  });
+
   test("the claim key is per affiliate per month", async () => {
     const keys: string[] = [];
     await runAffiliateStatements({
@@ -299,13 +329,13 @@ test.describe("the sweep", () => {
   });
 });
 
-test("the route is a cron on the 1st, and checks the bearer before the service role", async () => {
+test("the route is a cron on the 1st (again on the 2nd and 3rd for failures), and checks the bearer before the service role", async () => {
   const vercel = JSON.parse(
     readFileSync(resolve(process.cwd(), "vercel.json"), "utf8"),
   ) as { crons: Array<{ path: string; schedule: string }> };
   expect(vercel.crons).toContainEqual({
     path: "/api/cron/affiliate-statements",
-    schedule: "0 8 1 * *",
+    schedule: "0 8 1-3 * *",
   });
 
   const src = readFileSync(

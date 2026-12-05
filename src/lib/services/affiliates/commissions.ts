@@ -56,6 +56,7 @@ export type CommissionOutcome =
       reason:
         | "not_referred"
         | "affiliate_gone"
+        | "affiliate_ended"
         | "player_invite"
         | "past_window"
         | "not_second_invoice"
@@ -225,7 +226,8 @@ async function paidHistory(
 
 /**
  * Save a code typed at checkout, on the subscription's first paid invoice.
- * Guarded: an account that already has a referral keeps it.
+ * Guarded: an account that already has a referral keeps it, and a code ended
+ * between checkout and payment is not saved.
  */
 async function saveTypedCode(
   admin: SupabaseClient,
@@ -240,6 +242,13 @@ async function saveTypedCode(
   ) {
     return;
   }
+  const { data: affiliate, error: readError } = await admin
+    .from("affiliates")
+    .select("active")
+    .eq("id", affiliateId)
+    .maybeSingle<{ active: boolean }>();
+  if (readError) throw new Error(`affiliate read: ${readError.message}`);
+  if (!affiliate?.active) return;
   const { error } = await admin
     .from("users")
     .update({
@@ -300,7 +309,7 @@ export async function recordInvoiceCommission(params: {
   const { data: affiliate, error: affiliateError } = await admin
     .from("affiliates")
     .select(
-      "id, type, user_id, rate_bps, higher_rate_bps, higher_rate_threshold, bounty_player_cents, bounty_player_pro_cents, pending_rate_change",
+      "id, type, user_id, active, rate_bps, higher_rate_bps, higher_rate_threshold, bounty_player_cents, bounty_player_pro_cents, pending_rate_change",
     )
     .eq("id", affiliateId)
     .maybeSingle<
@@ -309,6 +318,7 @@ export async function recordInvoiceCommission(params: {
         | "id"
         | "type"
         | "user_id"
+        | "active"
         | "rate_bps"
         | "higher_rate_bps"
         | "higher_rate_threshold"
@@ -320,6 +330,9 @@ export async function recordInvoiceCommission(params: {
   if (affiliateError)
     throw new Error(`affiliate read: ${affiliateError.message}`);
   if (!affiliate) return { outcome: "skipped", reason: "affiliate_gone" };
+  // An ended code earns nothing more, and its invites grant nothing more.
+  if (!affiliate.active)
+    return { outcome: "skipped", reason: "affiliate_ended" };
   if (plan === "free") return { outcome: "skipped", reason: "free_plan" };
   if (invoice.amountCents <= 0) {
     return { outcome: "skipped", reason: "nothing_paid" };

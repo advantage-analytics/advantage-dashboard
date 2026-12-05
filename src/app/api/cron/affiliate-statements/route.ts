@@ -6,7 +6,8 @@
  *
  * A `vercel.json` cron on the 1st at 08:00 UTC, after the 07:00 approvals
  * run, so the statement's "going to your bank" includes what that run just
- * approved. Vercel crons run in Production only. Excluded from the proxy
+ * approved. It runs again on the 2nd and 3rd: only a statement whose send
+ * failed goes out then. Vercel crons run in Production only. Excluded from the proxy
  * matcher with the rest of `api/cron`.
  *
  * The service-role client is built only after the bearer has matched, as on
