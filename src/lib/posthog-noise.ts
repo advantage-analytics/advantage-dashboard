@@ -31,6 +31,25 @@ const RESIZE_OBSERVER_LOOP =
 const NOISE = [SCANNER_REJECTION, RESIZE_OBSERVER_LOOP];
 
 /**
+ * "Script error." is all a browser reports to `window.onerror` when the
+ * script that threw came from another origin without CORS: message, file,
+ * line and error object are blanked, so there is no stack and nothing to fix.
+ * Nothing we load on our pages is like that (Next serves its chunks from our
+ * origin, posthog-js loads its extensions with `crossOrigin="anonymous"`), so
+ * it comes from a browser extension or other injected script. PostHog issue
+ * 01a23f28: an anonymous Safari viewer watching shared film, the page working.
+ * Only the exact message with no stack frames is dropped: a real error whose
+ * text happens to read "Script error." but carries a stack still reports.
+ */
+const CROSS_ORIGIN_SCRIPT_ERROR = /^Script error\.?$/;
+
+function hasStackFrames(entry: { stacktrace?: unknown }): boolean {
+  const frames = (entry.stacktrace as { frames?: unknown } | null | undefined)
+    ?.frames;
+  return Array.isArray(frames) && frames.length > 0;
+}
+
+/**
  * A desktop browser whose page fills the whole screen, to the pixel: no tab
  * strip, no address bar, no taskbar. People rarely browse like that; the
  * sandboxed Chrome a link scanner opens a mailed link in did every time.
@@ -81,13 +100,13 @@ function isScannerVisit(properties: CaptureResult["properties"]): boolean {
   );
 }
 
-function exceptionEntries(
-  event: CaptureResult,
-): { type?: unknown; value?: unknown }[] {
+type ExceptionEntry = { type?: unknown; value?: unknown; stacktrace?: unknown };
+
+function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
   const list = event.properties?.$exception_list;
   if (!Array.isArray(list)) return [];
   return list.filter(
-    (entry: unknown): entry is { type?: unknown; value?: unknown } =>
+    (entry: unknown): entry is ExceptionEntry =>
       typeof entry === "object" && entry !== null,
   );
 }
@@ -101,6 +120,16 @@ export function isUnfixableNoise(event: CaptureResult): boolean {
       ({ value }) =>
         typeof value === "string" &&
         NOISE.some((pattern) => pattern.test(value)),
+    )
+  )
+    return true;
+  if (
+    entries.length > 0 &&
+    entries.every(
+      (entry) =>
+        typeof entry.value === "string" &&
+        CROSS_ORIGIN_SCRIPT_ERROR.test(entry.value) &&
+        !hasStackFrames(entry),
     )
   )
     return true;
