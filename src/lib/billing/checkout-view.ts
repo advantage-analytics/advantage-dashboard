@@ -33,6 +33,7 @@ import {
   EXTRA_HOUR_VALIDITY_MONTHS,
   FIRST_MONTH_DISCOUNT_PERCENT,
   PERSONAL_PLAN_AUDIENCE,
+  betaOfferLine,
   extraHourRate,
   firstMonthOffer,
   formatUsdCents,
@@ -817,6 +818,11 @@ export function buildCheckoutView(input: {
   )
     ? { ...input.account, firstMonthEligible: true }
     : input.account;
+  // The band names the beta and its last day only where the beta rule gives
+  // the 30%. A code's 30% has no such deadline, and its strip names the code.
+  const offerLine = input.account.firstMonthEligible
+    ? betaOfferLine()
+    : firstMonthOffer();
   const preview: PreviewState = input.preview ?? { status: "idle" };
   const sendsAfterPay = input.sendsAfterPay === true;
   const scene = checkoutScene(mode, account);
@@ -874,7 +880,7 @@ export function buildCheckoutView(input: {
           selection.period === "yearly"
             ? "1 month free"
             : pricing.wasCents !== null
-              ? firstMonthOffer()
+              ? offerLine
               : "Billed monthly",
         offerDetail:
           selection.period === "yearly"
@@ -1012,7 +1018,7 @@ export function buildCheckoutView(input: {
         body: "Pick how to pay and it's analyzed right away. Your file and trim stay put while you pay.",
         offer:
           playerPricing.wasCents !== null
-            ? firstMonthOffer()
+            ? offerLine
             : `Plans from ${usd(player.monthly)} a month`,
         offerDetail:
           playerPricing.wasCents !== null

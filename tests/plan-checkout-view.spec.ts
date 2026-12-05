@@ -193,7 +193,7 @@ test.describe("Choose a plan", () => {
       lead: "Start",
       figure: "Player",
       trail: ".",
-      offer: "30% off your first month",
+      offer: "Beta offer: 30% off, ends March 31",
       offerDetail: "$105 today, then $150 a month",
     });
     expect(v.band.body).toBe(
@@ -276,7 +276,7 @@ test.describe("Upload paywall, a Free player", () => {
       lead: "This match needs",
       figure: "1h 52m",
       trail: ".",
-      offer: "30% off your first month",
+      offer: "Beta offer: 30% off, ends March 31",
       offerDetail: "Player $105 today, then $150 a month",
     });
     expect(v.periodPills).toBe(false);

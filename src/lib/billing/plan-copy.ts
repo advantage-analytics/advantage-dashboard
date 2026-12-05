@@ -447,9 +447,9 @@ function analyzedFact(analyzed: number): HomeCardFact {
   };
 }
 
-/** "Beta thank-you: 30% off your first month if you choose a plan by March 31." */
+/** "You joined during the beta, so your first month is 30% off through March 31." */
 function firstMonthSentence(): string {
-  return `Beta thank-you: ${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month if you choose a plan by ${betaOfferLastDay()}.`;
+  return `You joined during the beta, so your first month is ${FIRST_MONTH_DISCOUNT_PERCENT}% off through ${betaOfferLastDay()}.`;
 }
 
 export function homeCardView(input: {
