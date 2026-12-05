@@ -19,7 +19,7 @@ import { askQuestion, type AskQuestionInput } from "@/lib/services/ask/ask";
 import type { AskDatabase, AskModel } from "@/lib/services/ask/ask";
 import { ASK_COMPARE_KINDS, compareSql } from "@/lib/services/ask/compare";
 import type { AskErrorCode, AskEvent } from "@/lib/services/ask/events";
-import { isLosingPlaysSql, isWinningPlaysSql } from "@/lib/services/ask/plays";
+import { playsRequestOfSql } from "@/lib/services/ask/plays";
 import { ASK_REVIEW_SQL } from "@/lib/services/ask/review";
 import type { AskScope } from "@/lib/services/ask/scope";
 import { servePlusOneRequestOfSql } from "@/lib/services/ask/serve-plus-one";
@@ -115,9 +115,7 @@ export function askRunRoute(input: {
     return "compare";
   }
   if (servePlusOneRequestOfSql(input.sql) !== null) return "serve_plus_one";
-  if (isWinningPlaysSql(input.sql) || isLosingPlaysSql(input.sql)) {
-    return "plays";
-  }
+  if (playsRequestOfSql(input.sql) !== null) return "plays";
   if (input.patternRead) return "pattern";
   if (input.agent) {
     return input.answerWritten ? "agent" : "agent_server_written";

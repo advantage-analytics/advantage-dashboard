@@ -140,11 +140,10 @@
   },
   {
     "q": "What are our strengths as a team?",
-    "want": "me_ vs opp_ diagnostic across all matches; columns Team and Opponents",
+    "want": "the team's winning plays across all matches, by stroke and direction",
     "expect": {
       "error": "none",
-      "shape": "D",
-      "visual": "table",
+      "visual": "tree",
       "absent": ["\\byou\\b|\\byour\\b"]
     }
   },

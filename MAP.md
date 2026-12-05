@@ -107,6 +107,7 @@ markers is hand-written — edit it as things move.
 | `/design/ask-limits` | [`src/app/design/ask-limits/page.tsx`](src/app/design/ask-limits/page.tsx) |
 | `/design/ask/answers` | [`src/app/design/ask/answers/page.tsx`](src/app/design/ask/answers/page.tsx) |
 | `/design/ask` | [`src/app/design/ask/page.tsx`](src/app/design/ask/page.tsx) |
+| `/design/ask/plays` | [`src/app/design/ask/plays/page.tsx`](src/app/design/ask/plays/page.tsx) |
 | `/design/ask/polish` | [`src/app/design/ask/polish/page.tsx`](src/app/design/ask/polish/page.tsx) |
 | `/design/feedback` | [`src/app/design/feedback/page.tsx`](src/app/design/feedback/page.tsx) |
 | `/design/file-step` | [`src/app/design/file-step/page.tsx`](src/app/design/file-step/page.tsx) |
