@@ -25,7 +25,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { exactILike, sameEmail } from "@/lib/services/affiliates/code-check";
+import { ilikeLiteral } from "@/lib/data/ilike";
+
+import { sameEmail } from "@/lib/services/affiliates/code-check";
 import type { AffiliateType } from "@/lib/services/affiliates/types";
 import type { Referral } from "./referral";
 
@@ -82,7 +84,7 @@ export async function claimReferral(
     const found = await admin
       .from("affiliates")
       .select("id, type, user_id, email")
-      .ilike("code", exactILike(referral.code))
+      .ilike("code", ilikeLiteral(referral.code))
       .eq("active", true)
       .maybeSingle<AffiliateMatch>();
     if (found.error) {

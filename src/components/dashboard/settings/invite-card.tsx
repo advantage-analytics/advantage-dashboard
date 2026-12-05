@@ -1,5 +1,3 @@
-"use client";
-
 import { CopyLink } from "@/components/dashboard/shared/copy-link";
 import {
   SettingsCard,

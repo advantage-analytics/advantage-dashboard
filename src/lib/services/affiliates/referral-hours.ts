@@ -13,6 +13,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { inviteGrantKey } from "./invite-hours";
 import type { AffiliateReferralRow } from "./types";
 
 export interface ReferralHour {
@@ -187,7 +188,7 @@ export async function readCheckoutInviter(
     .from("video_credits")
     .select("created_at")
     .eq("user_id", userId)
-    .eq("referral_grant_key", `ref:${userId}:invitee`)
+    .eq("referral_grant_key", inviteGrantKey(userId, "invitee"))
     .maybeSingle<{ created_at: string }>();
   if (data && now.getTime() - Date.parse(data.created_at) > DAY_MS) {
     return null;

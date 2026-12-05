@@ -11,6 +11,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ilikeLiteral } from "@/lib/data/ilike";
+
 import type { AffiliateType } from "./types";
 
 export interface CheckedCode {
@@ -23,11 +25,6 @@ export interface CheckedCode {
 export type CodeCheck =
   | { ok: true; affiliate: CheckedCode }
   | { ok: false; reason: "unknown" | "ended" | "own" };
-
-/** `ilike` without wildcards: `_` is allowed in a code, `%` is not. */
-export function exactILike(code: string): string {
-  return code.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
 
 export function sameEmail(
   a: string | null | undefined,
@@ -44,7 +41,7 @@ export async function checkCode(
   const { data, error } = await admin
     .from("affiliates")
     .select("id, type, name, active, user_id, email")
-    .ilike("code", exactILike(code))
+    .ilike("code", ilikeLiteral(code))
     .maybeSingle<{
       id: string;
       type: AffiliateType;

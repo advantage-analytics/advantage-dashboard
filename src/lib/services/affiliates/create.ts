@@ -11,6 +11,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ilikeLiteral } from "@/lib/data/ilike";
+
 import {
   validatePayInput,
   type PayErrors,
@@ -121,11 +123,6 @@ export function validateNewAffiliate(input: NewAffiliateInput):
   };
 }
 
-/** `ilike` treats `_` and `%` as wildcards: match them literally. */
-function exactly(value: string): string {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
 export type CreateAffiliateResult =
   | { ok: true; id: string; userId: string | null }
   | { ok: false; reason: "not_admin" | "failed"; message: string }
@@ -167,7 +164,7 @@ export async function createAffiliate(params: {
   const { data: taken, error: takenError } = await admin
     .from("affiliates")
     .select("id")
-    .ilike("code", exactly(row.code))
+    .ilike("code", ilikeLiteral(row.code))
     .limit(1);
   if (takenError) {
     return { ok: false, reason: "failed", message: "Couldn't check the code." };
@@ -181,7 +178,7 @@ export async function createAffiliate(params: {
     const { data: users, error } = await admin
       .from("users")
       .select("id")
-      .ilike("email", exactly(valid.accountEmail))
+      .ilike("email", ilikeLiteral(valid.accountEmail))
       .limit(2);
     if (error) {
       return {

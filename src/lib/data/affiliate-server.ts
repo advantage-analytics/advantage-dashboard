@@ -117,14 +117,7 @@ export async function readAffiliateSettings(
     {
       code: affiliate.code,
       link: affiliateLink(affiliate.code, deps.base),
-      pay: {
-        type: affiliate.type,
-        rate_bps: affiliate.rate_bps,
-        higher_rate_bps: affiliate.higher_rate_bps,
-        higher_rate_threshold: affiliate.higher_rate_threshold,
-        bounty_player_cents: affiliate.bounty_player_cents,
-        bounty_player_pro_cents: affiliate.bounty_player_pro_cents,
-      },
+      pay: affiliate,
       pending: affiliate.pending_rate_change,
       commissions: commissions.data ?? [],
       referrals: referrals.data ?? [],
