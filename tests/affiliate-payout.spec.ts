@@ -207,6 +207,31 @@ test.describe("Pay", () => {
     ).toHaveLength(1);
   });
 
+  test("a transfer Stripe refuses lets its claim go: a refund can void the row, and the next run claims afresh", async () => {
+    const { fake, run, row } = world(sample());
+    fake.fail["transfers.create"] = (params) =>
+      (params as { destination: string }).destination === "acct_matt"
+        ? Object.assign(new Error("balance_insufficient"), { statusCode: 400 })
+        : null;
+    const result = await run();
+    expect(result).toMatchObject({
+      ok: true,
+      failed: [{ name: "Matt Okafor", message: "balance_insufficient" }],
+    });
+    expect(row("c3")).toMatchObject({
+      status: "approved",
+      paid_at: null,
+      stripe_transfer_id: null,
+    });
+
+    delete fake.fail["transfers.create"];
+    await run();
+    expect(row("c3")).toMatchObject({ status: "paid" });
+    expect(
+      fake.transfers.filter((t) => t.destination === "acct_matt"),
+    ).toHaveLength(1);
+  });
+
   test("paying twice transfers once", async () => {
     const { fake, run } = world(sample());
     await run();

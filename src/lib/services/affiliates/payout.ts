@@ -19,7 +19,8 @@
  *  2. Send, with the idempotency key and metadata named by that nonce.
  *  3. Mark the claimed rows paid with the transfer's id.
  *
- * A run that stops between 2 and 3 leaves the claim in place. The next run
+ * A transfer Stripe refuses outright (a 4xx) lets its claim go, since nothing
+ * was sent. A run that stops between 2 and 3 leaves the claim in place. The next run
  * resumes that batch first: it looks the transfer up by its metadata (Stripe
  * forgets idempotency keys after a day; the list does not) and only sends if
  * none went, under the same key. Commissions approved meanwhile are a batch
@@ -138,6 +139,31 @@ async function readiness(
   }
 }
 
+/**
+ * Whether money sent to this affiliate reaches a bank: what Stripe says of
+ * the account now. A stored account id alone only says they pressed "Set up
+ * payouts"; one who left Stripe's form unfinished is not ready, and a Pay
+ * run skips them. With no Stripe client, or no answer from Stripe, the
+ * stored id is all there is to go on.
+ */
+export async function payoutsReady(
+  stripe: PayoutStripe | null,
+  accountId: string | null,
+): Promise<boolean> {
+  if (!accountId) return false;
+  if (!stripe) return true;
+  return (await readiness(stripe, accountId)) !== "incomplete";
+}
+
+/** The Stripe client, or null without a Stripe key: loaded on use. */
+export async function loadPayoutStripe(): Promise<PayoutStripe | null> {
+  try {
+    return (await import("@/lib/stripe/client")).stripe;
+  } catch {
+    return null;
+  }
+}
+
 /** The board's row: no account id leaves the server. */
 export interface PayoutBoardRow {
   affiliateId: string;
@@ -248,6 +274,22 @@ async function findSent(
   return null;
 }
 
+/**
+ * Whether Stripe answered the request with a refusal, so nothing was sent:
+ * a 4xx other than a conflict with a request still in flight (409) or a
+ * rate limit (429), which say nothing about the request itself.
+ */
+function stripeRefused(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return (
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 409 &&
+    status !== 429
+  );
+}
+
 async function send(
   admin: SupabaseClient,
   stripe: PayoutStripe,
@@ -275,9 +317,28 @@ async function send(
       { idempotencyKey: payoutKey(batch.nonce) },
     );
   } catch (error) {
-    // The claim stays: the next run resumes this batch and finds the
-    // transfer if it went after all.
-    return { failed: error instanceof Error ? error.message : String(error) };
+    const failed = error instanceof Error ? error.message : String(error);
+    // Stripe refused the request (no balance, an account that can't take
+    // it): no transfer exists, so the claim is let go. Left in place it
+    // would keep a refund from voiding these rows (`voidInvoiceCommission`
+    // skips a claimed row), and the next run would resend under the same
+    // idempotency key, which Stripe answers with the stored refusal for a
+    // day. Anything else (a timeout, a 5xx) may have sent: the claim stays,
+    // and the next run resumes this batch and finds the transfer if it went.
+    if (stripeRefused(error)) {
+      const { error: releaseError } = await admin
+        .from("affiliate_commissions")
+        .update({ stripe_transfer_id: null })
+        .eq("stripe_transfer_id", `${CLAIM}${batch.nonce}`)
+        .eq("status", "approved");
+      if (releaseError) {
+        console.error("[affiliates] refused payout claim not released", {
+          affiliateId: affiliate.affiliateId,
+          message: releaseError.message,
+        });
+      }
+    }
+    return { failed };
   }
 
   const { data, error } = await admin

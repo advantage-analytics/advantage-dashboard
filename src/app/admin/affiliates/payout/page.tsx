@@ -1,7 +1,7 @@
 import { AffiliatePayout } from "@/components/admin/affiliates/affiliate-payout";
 import {
+  loadPayoutStripe,
   readPayoutBoard,
-  type PayoutStripe,
 } from "@/lib/services/affiliates/payout";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -18,15 +18,10 @@ export const metadata = { title: "Payout" };
 
 export default async function AdminAffiliatePayoutPage() {
   await requireAdminOrNotFound();
-  const rows = await readPayoutBoard(createAdminClient(), await loadStripe());
+  const rows = await readPayoutBoard(
+    createAdminClient(),
+    // Without a Stripe key the board still draws, every account "unknown".
+    await loadPayoutStripe(),
+  );
   return <AffiliatePayout rows={rows} />;
-}
-
-/** Without a Stripe key the board still draws, every account "unknown". */
-async function loadStripe(): Promise<PayoutStripe | null> {
-  try {
-    return (await import("@/lib/stripe/client")).stripe;
-  } catch {
-    return null;
-  }
 }

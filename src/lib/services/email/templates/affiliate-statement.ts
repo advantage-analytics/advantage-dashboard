@@ -1,3 +1,4 @@
+import { percent } from "@/lib/data/admin-affiliates-view";
 import { receiptAmount } from "@/lib/billing/checkout-view";
 import { emailOrigin } from "@/lib/site-url";
 
@@ -70,11 +71,6 @@ export interface AffiliateStatementInput {
   /** A Stripe Connect account is attached. */
   payoutsReady: boolean;
   payments: AffiliateStatementPayment[];
-}
-
-function percent(bps: number): string {
-  const value = bps / 100;
-  return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
 }
 
 function fee(cents: number | null): string {

@@ -17,6 +17,11 @@ import type {
 } from "@/lib/services/affiliates/types";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
 import { affiliateLink } from "@/lib/services/affiliates/link";
+import {
+  loadPayoutStripe,
+  payoutsReady,
+  type PayoutStripe,
+} from "@/lib/services/affiliates/payout";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -190,6 +195,8 @@ export async function readAdminAffiliate(
     admin?: SupabaseClient;
     guard?: () => Promise<unknown>;
     base?: string;
+    /** Asked whether payouts are set up; loaded when not given. */
+    stripe?: PayoutStripe | null;
   } = {},
 ): Promise<AdminAffiliateDetail | null> {
   const now = options.now ?? new Date();
@@ -258,7 +265,10 @@ export async function readAdminAffiliate(
     ...rowOf(data, paying, earnedCents),
     email: data.email,
     link: affiliateLink(data.code, options.base),
-    payoutsReady: data.stripe_account_id !== null,
+    payoutsReady: await payoutsReady(
+      options.stripe === undefined ? await loadPayoutStripe() : options.stripe,
+      data.stripe_account_id,
+    ),
     signedUp: referred.length,
     nextPayoutCents,
     paidToDateCents,

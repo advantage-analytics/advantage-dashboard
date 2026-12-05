@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { expect, test } from "@playwright/test";
+
+import type { PayoutStripe } from "@/lib/services/affiliates/payout";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { GET } from "@/app/api/cron/affiliate-statements/route";
@@ -280,6 +282,31 @@ test.describe("the sweep", () => {
     expect(page).toMatch(/Earned in March \$45\.00/);
     expect(page).toMatch(/Leo T\. · Player Pro They paid \$300\.00 \$45\.00/);
     expect(page).not.toContain("Tanaka");
+  });
+
+  test("an affiliate who left Stripe's form unfinished is told the money is waiting, not on its way", async () => {
+    const stripe = (enabled: boolean) =>
+      ({
+        accounts: { retrieve: async () => ({ payouts_enabled: enabled }) },
+      }) as unknown as PayoutStripe;
+    const unfinished = recorder();
+    await runAffiliateStatements({
+      admin: world(),
+      now: NOW,
+      stripe: stripe(false),
+      ...unfinished,
+    });
+    expect(unfinished.sent[0].subject).toContain(
+      "is waiting for your bank details",
+    );
+    const finished = recorder();
+    await runAffiliateStatements({
+      admin: world(),
+      now: NOW,
+      stripe: stripe(true),
+      ...finished,
+    });
+    expect(finished.sent[0].subject).toContain("goes to your bank");
   });
 
   test("reads every page of commissions, past one response's cap", async () => {

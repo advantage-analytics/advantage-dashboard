@@ -12,6 +12,7 @@
  */
 
 import type { AffiliateType } from "@/lib/services/affiliates/types";
+import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
 
 import { FIRST_MONTH_DISCOUNT_PERCENT, type PlanPeriod } from "./plans";
 
@@ -79,11 +80,6 @@ const FIRST_MONTH = `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
 const YEARLY_INSTEAD = "for monthly plans. Yearly's free month saves you more.";
 const INVITE = "you both get an hour when you subscribe";
 
-/** A coach's or a creator's code can take 30% off; a player's invite can't. */
-function discountsFirstMonth(type: AffiliateType): boolean {
-  return type === "coach" || type === "creator";
-}
-
 /** The code the account is checking out with, typed or saved. */
 function activeCode(
   account: CheckoutCodeAccount | null | undefined,
@@ -98,7 +94,7 @@ function activeCode(
     return {
       name: account.code.toUpperCase(),
       type: account.affiliateType,
-      grants: discountsFirstMonth(account.affiliateType),
+      grants: referralGivesFirstMonth(account.affiliateType),
       saved: true,
     };
   }

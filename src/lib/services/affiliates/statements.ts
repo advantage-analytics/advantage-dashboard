@@ -18,8 +18,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readAllPages } from "@/lib/data/admin-range-read";
-import { effectiveRateBps } from "@/lib/data/admin-affiliates-view";
-import { planName } from "@/lib/data/admin-affiliates-view";
+import {
+  effectiveRateBps,
+  monthKey,
+  planName,
+} from "@/lib/data/admin-affiliates-view";
 import {
   affiliateStatementEmail,
   sendEmail,
@@ -28,6 +31,7 @@ import {
 } from "@/lib/services/email";
 import { claimSend } from "@/lib/services/notifications/should-notify";
 
+import { payoutsReady, type PayoutStripe } from "./payout";
 import { firstAndInitial } from "./referral-hours";
 import type { CommissionStatus } from "./types";
 
@@ -90,8 +94,7 @@ export function statementMonth(now: Date): {
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
   );
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const key = `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, "0")}`;
-  return { start, end, key };
+  return { start, end, key: monthKey(start) };
 }
 
 function within(iso: string | null, start: Date, end: Date): boolean {
@@ -128,6 +131,11 @@ export async function runAffiliateStatements(params: {
   /** Undo a claim whose email did not go out, so the next run sends it. */
   release?: (key: string) => Promise<void>;
   send?: (message: EmailMessage) => Promise<{ ok: boolean }>;
+  /**
+   * Asked whether each affiliate's payouts are set up (`payoutsReady()`).
+   * Without it a stored account id counts as ready.
+   */
+  stripe?: PayoutStripe | null;
 }): Promise<StatementRunResult> {
   const { admin } = params;
   const claim = params.claim ?? claimSend;
@@ -247,7 +255,7 @@ export async function runAffiliateStatements(params: {
         owner?.first_name?.trim() || affiliate.name.split(/\s+/)[0] || null,
       month: start,
       type: affiliate.type,
-      rateBps: effectiveRateBps({ ...affiliate }, paying),
+      rateBps: effectiveRateBps(affiliate, paying),
       bountyPlayerCents: affiliate.bounty_player_cents,
       bountyPlayerProCents: affiliate.bounty_player_pro_cents,
       newSignups: players
@@ -257,7 +265,10 @@ export async function runAffiliateStatements(params: {
       toBankCents: sum(mine.filter((row) => row.status === "approved")),
       earnedCents: sum(thisMonth),
       paidSoFarCents: sum(mine.filter((row) => row.status === "paid")),
-      payoutsReady: affiliate.stripe_account_id !== null,
+      payoutsReady: await payoutsReady(
+        params.stripe ?? null,
+        affiliate.stripe_account_id,
+      ),
       payments,
     });
 

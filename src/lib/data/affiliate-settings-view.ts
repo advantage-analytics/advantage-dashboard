@@ -158,15 +158,16 @@ export function affiliateSettingsView(
     .map((referral) => {
       const rows = byPlayer.get(referral.user_id) ?? [];
       const first = rows.map((row) => row.created_at).sort()[0];
+      const cents = sum(rows);
       return {
         row: {
           id: referral.user_id,
           name: referral.display_name,
           plan: referral.plan === "free" ? "On Free" : planName(referral.plan),
           firstPaid: first ? shortDate(first) : "—",
-          earned: money(sum(rows)),
+          earned: money(cents),
         },
-        cents: sum(rows),
+        cents,
       };
     })
     .sort((a, b) => b.cents - a.cents || a.row.name.localeCompare(b.row.name))

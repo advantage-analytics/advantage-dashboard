@@ -14,6 +14,7 @@
  * the other cron routes, so an unauthorized request never constructs it.
  */
 
+import { loadPayoutStripe } from "@/lib/services/affiliates/payout";
 import { runAffiliateStatements } from "@/lib/services/affiliates/statements";
 import { authorizeCronRequest } from "@/lib/services/cron-auth";
 import {
@@ -48,7 +49,10 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await runAffiliateStatements({ admin: createAdminClient() });
+    const result = await runAffiliateStatements({
+      admin: createAdminClient(),
+      stripe: await loadPayoutStripe(),
+    });
     console.info("[affiliate-statements] ran", { ...result });
     return jsonResponse(result);
   } catch (error) {
