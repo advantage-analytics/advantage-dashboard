@@ -399,4 +399,11 @@ test("one bounce, one question: “Did the point end here?” stands for the ret
   ]);
   expect(pointEndedEarly(short, true)?.params.shotId).toBe("r");
   expect(returnInLandingOut(short, true)).toBeNull();
+  // A check closes that question, not the landing: then this one is asked.
+  expect(
+    returnInLandingOut(
+      { ...short, checkedAt: "2026-12-04T00:00:00.000Z" },
+      true,
+    )?.params,
+  ).toEqual({ shotId: "r", landing: "out" });
 });

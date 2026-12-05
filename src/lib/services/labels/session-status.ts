@@ -126,24 +126,19 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
   }
 
   if (marks) {
-    const unplaced = points.filter(
-      (point) =>
-        point.status !== "deleted" &&
-        openHintMarks(point, marks).some(
-          (mark) =>
-            mark.code === "serve_in_landing_out" && mark.params.untouched,
-        ),
-    ).length;
-    if (unplaced > 0) {
-      warnings.push(
-        `${plural(unplaced, "serve")} in with ${unplaced === 1 ? "its" : "their"} landing outside the box, published without it`,
-      );
-    }
     const pointsWith = (hint: (mark: LabelMark) => boolean) =>
       points.filter(
         (point) =>
           point.status !== "deleted" && openHintMarks(point, marks).some(hint),
       ).length;
+    const unplaced = pointsWith(
+      (mark) => mark.code === "serve_in_landing_out" && !!mark.params.untouched,
+    );
+    if (unplaced > 0) {
+      warnings.push(
+        `${plural(unplaced, "serve")} in with ${unplaced === 1 ? "its" : "their"} landing outside the box, published without it`,
+      );
+    }
     const approaches = pointsWith(
       (mark) =>
         mark.code === "placement_missing" && mark.params.stroke === "approach",

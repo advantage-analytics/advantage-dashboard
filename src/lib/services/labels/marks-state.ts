@@ -874,11 +874,13 @@ export function approachPlacementMissing(
  * ball out of the air: that landing is where it was met, not a bounce, and
  * may well lie past the baseline. Nor while "Did the point end here?" asks
  * about that same return (`pointEndedEarly`): one bounce, one question, and
- * that one settles it first, as `serveLandingHint` does for a serve.
+ * that one settles it first, as `serveLandingHint` does for a serve. A check
+ * closes that question without moving the landing, so a checked point is
+ * asked this one.
  */
 export function returnInLandingOut(
   point: Pick<LabelPoint, "shots"> &
-    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+    Partial<Pick<LabelPoint, "ending" | "dismissed" | "checkedAt">>,
   ghosts: boolean,
 ): Extract<LabelMark, { code: "return_in_landing_out" }> | null {
   if (isNonPointEnding(point.ending ?? null)) return null;
@@ -899,7 +901,14 @@ export function returnInLandingOut(
     landing_y: shot.landingY,
   });
   if (landing !== "out" && landing !== "net") return null;
-  if (pointEndedEarly(point, ghosts)?.params.shotId === shot.id) return null;
+  // A check closes that question and not this landing, so on a checked point
+  // this one is asked.
+  if (
+    !point.checkedAt &&
+    pointEndedEarly(point, ghosts)?.params.shotId === shot.id
+  ) {
+    return null;
+  }
   return {
     code: "return_in_landing_out",
     tier: "hint",
