@@ -90,6 +90,8 @@ export function losingPlaysSubject(
     const playerTag = tags.some((tag) => tag.kind === "player");
     return opponentTag && !playerTag ? "opponent" : "mine";
   }
+  // "My opponent's winners" is the opponent's: the "my" is whose opponent.
+  if (/\b(?:my|our)\s+opponent(?:'s|s')/i.test(question)) return "opponent";
   // Each rule names a side by the word for it that comes FIRST: "which shots
   // do I miss against him" is about me, "where does he beat me" about him.
   const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {

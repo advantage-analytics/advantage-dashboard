@@ -251,15 +251,31 @@ the database at once it hit the 8-second statement limit, as the winning
 plays nearly do; a server-chosen query that times out is retried unchanged
 three times before the refusal, which is worth its own fix.
 
-## Video requests — proposed, not built
+## Video requests — built (2026-12-04)
 
-"Give me videos of his aces", "a playlist for each": Ask refuses these
-today. Video plays one match at a time, so the proposal is not a playlist
-but the table block with a row per match — the count asked for, each row
-opening that match's Video tab on those points, as a pattern answer's
-sources already do (`AskSourceMatch.watch`). No new part of the answer.
-`/design/ask/plays` draws it with the shipped component beside the
-both-ends table. Waiting on a yes.
+"Give me videos of his aces", "a playlist of my double faults": Ask refused
+these. Video plays one match at a time, so the answer is not a playlist but
+the table block with a row per match in scope that has video
+(`source = 'video'`) — the count asked for, each row opening that match's
+Video tab on the tab's own filter for those points, through the source's
+`watch` link as a pattern answer's are (`video-request.ts`). No new part of
+the answer; `/design/ask/plays` draws it with the shipped component.
+
+- **What can be asked for** is what the Video tab filters to: aces, double
+  faults, service winners, winners (and forehand, backhand, volley),
+  errors, break points, set points, net points, first and second serves.
+  A request naming none of them ("a playlist for each") stays where it was.
+- **Whose** is the plays' rule; "my opponent's winners" is the opponent's
+  (it read as mine, for the plays too).
+- **The count is the match's statistic and the film is the tab's filter**:
+  two readings of the same points. They were not compared match by match,
+  so a row can say 6 and its film hold 5 or 7 where the two draw a line
+  differently.
+- A match the page seats differently than Ask gets no link, as for a
+  pattern (`linkableMatches`).
+
+Checked on the verifier's data: one match with video, so the row-per-match
+shape was seen with one row. The test program has no match with video.
 
 ## Decisions for you
 

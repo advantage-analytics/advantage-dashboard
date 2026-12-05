@@ -69,21 +69,21 @@ const BOTH: AskAnswerState = {
   sources: SEASON,
 };
 
-/** Proposed, not built: a video request answered as a row per match. */
+/** Built: `buildVideoAnswer()` over three matches with video. */
 const VIDEO: AskAnswerState = {
   ...BASE,
-  headline: "You hit 14 aces in 3 matches, and all three have video.",
+  headline: "Your aces: 14 in the 3 matches here that have video.",
   visual: {
     kind: "table",
     caption: "Your aces by match. Each match opens its video on those points.",
     columns: ["Aces"],
     rows: [
-      { label: "Sep 28 · Beau Perez", cells: ["6"], matchId: "m-1" },
-      { label: "Oct 5 · Theo Marsh", cells: ["3"], matchId: "m-2" },
-      { label: "Oct 19 · Luca Ferro", cells: ["5"], matchId: "m-3" },
+      { label: "Sep 28, 2026 · vs Beau Perez", cells: ["6"], matchId: "m-1" },
+      { label: "Oct 5, 2026 · vs Theo Marsh", cells: ["3"], matchId: "m-2" },
+      { label: "Oct 19, 2026 · vs Luca Ferro", cells: ["5"], matchId: "m-3" },
     ],
   },
-  body: "Video plays one match at a time, so there is one link per match rather than a single playlist.",
+  body: "Video plays one match at a time, so there is one link per match rather than a single playlist. The count is the match's statistic; the video opens on the Video tab's own filter for it.",
   sources: SEASON.map((match, index) => ({
     ...match,
     watch: {
@@ -112,8 +112,8 @@ export function AskPlaysPreview() {
           <AskAnswer answer={BOTH} />
         </Section>
         <Section
-          name="2 · A video request — proposed, not built"
-          note="“Show me my aces on video”, “give me a playlist of his double faults”. Today Ask says it can't answer. Proposed: one row per match, each opening that match's video on those points."
+          name="2 · A video request — built"
+          note="“Show me my aces on video”, “give me a playlist of his double faults”. One row per match that has video, each opening that match's video on those points."
         >
           <AskPrompt text="Show me my aces on video" tags={[]} />
           <AskAnswer answer={VIDEO} />

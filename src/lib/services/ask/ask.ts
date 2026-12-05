@@ -163,6 +163,14 @@ import {
   buildMomentumAnswer,
 } from "@/lib/services/ask/momentum";
 import { asksForChart, asksForTable } from "@/lib/services/ask/chart-request";
+import {
+  ASK_NO_VIDEO_MESSAGE,
+  type AskVideoRequest,
+  buildVideoAnswer,
+  videoRequestSql,
+  videoTopicOf,
+  withVideoLinks,
+} from "@/lib/services/ask/video-request";
 import { viewsReadBySql } from "@/lib/services/ask/focus";
 import { checkAskSql } from "@/lib/services/ask/sql-guard";
 import type { AskResolvedTags } from "@/lib/services/ask/tags";
@@ -1014,6 +1022,8 @@ type PlanStep =
       pattern?: AskPattern;
       /** Set when the sql is `serve-plus-one.ts`'s breakdown, for this request. */
       plusOne?: AskServePlusOne;
+      /** Set when the sql is `video-request.ts`'s query, for this request. */
+      video?: AskVideoRequest;
     }
   | { ok: false; refusal: string; advice: boolean }
   | { ok: false; problem: PlanProblem; reply: string }
@@ -1324,6 +1334,28 @@ export async function* askQuestion(
         !questionSides.bySide &&
         (questionSides.court === undefined || playsCourt !== null);
       const playsServe = playsServeOf(input.question);
+      // "Show me his aces on video": the matches in scope that have video,
+      // each opening its film on those points (`video-request.ts`). Asked
+      // before the plays, whose words ("winners", "errors") it shares.
+      const videoTopic = patternAsked ? null : videoTopicOf(input.question);
+      if (videoTopic !== null && (step.ok || refused)) {
+        const video: AskVideoRequest = {
+          topic: videoTopic,
+          subject: losingPlaysSubject(input.question, input.tags.prompt, team),
+        };
+        const chosen = forced(
+          {
+            scope_sql: step.ok
+              ? step.plan.scope_sql
+              : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
+            sql: videoRequestSql(video),
+            asks_for_advice: false,
+          },
+          false,
+          null,
+        );
+        return chosen.ok ? { ...chosen, video } : chosen;
+      }
       // A follow-up to a plays answer that only narrows or redraws it — "for
       // short rallies", "on second serves", "in a table": the same plays,
       // keeping every filter the follow-up does not name, and the previous
@@ -2128,6 +2160,38 @@ export async function* askQuestion(
           ),
           rows,
         };
+        break;
+      }
+      if (step.video !== undefined && ran.matches.length > 0) {
+        // The server's own query and answer: a row per match with video.
+        plan = step.plan;
+        const rows = withScopeCount(ran.rows, ran.matches.length);
+        const written = buildVideoAnswer(
+          rows,
+          step.video,
+          subjectVoice(step.video.subject, ran.matches, team),
+          new Map(
+            ran.matches.map((match) => [
+              match.matchId,
+              `${team && match.playerName ? `${match.playerName} vs ` : "vs "}${match.opponentName ?? "opponent"}`,
+            ]),
+          ),
+        );
+        if (written === null) {
+          result = { matches: ran.matches, rows: [] };
+          emptyReason = ASK_NO_VIDEO_MESSAGE;
+        } else {
+          reviewText = written;
+          result = {
+            matches: withVideoLinks(
+              ran.matches,
+              rows,
+              step.video,
+              await linkableMatches(rows, step.plan.scope_sql),
+            ),
+            rows,
+          };
+        }
         break;
       }
       if (step.plusOne !== undefined && ran.matches.length > 0) {

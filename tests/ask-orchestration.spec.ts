@@ -74,6 +74,10 @@ import {
   bothPlaysSql,
 } from "@/lib/services/ask/plays";
 import { PERSONAL_ASK_SCOPE } from "@/lib/services/ask/scope";
+import {
+  ASK_VIDEO_TOPICS,
+  videoRequestSql,
+} from "@/lib/services/ask/video-request";
 import { resolveAskTags, type AskResolvedTags } from "@/lib/services/ask/tags";
 
 /**
@@ -3387,6 +3391,19 @@ test.describe("plays questions narrowed to a side or a rally length", () => {
     expect(
       await routedSql("What are my best and worst shots in short rallies?"),
     ).toBe(bothPlaysSql("mine", rallyLengthOf("short rallies")));
+  });
+
+  test("a video request is the per-match video query, never the plays its words share", async () => {
+    const aces = ASK_VIDEO_TOPICS.find((topic) => topic.key === "aces")!;
+    const winners = ASK_VIDEO_TOPICS.find((topic) => topic.key === "winners")!;
+    expect(await routedSql("Show me my aces on video")).toBe(
+      videoRequestSql({ topic: aces, subject: "mine" }),
+    );
+    expect(await routedSql("Give me clips of my winners")).toBe(
+      videoRequestSql({ topic: winners, subject: "mine" }),
+    );
+    // No video asked for: the planner's, as before.
+    expect(await routedSql("How many aces did I hit?")).toBe(PLAN.sql);
   });
 
   test("one serve narrows the plays to the points it started", async () => {
