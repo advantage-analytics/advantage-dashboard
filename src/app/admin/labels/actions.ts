@@ -118,9 +118,9 @@ import {
   type LabelOpenCountsResult,
 } from "@/lib/services/labels/open-counts-session";
 import {
-  recordLabelWorkBeat,
-  type LabelWorkBeatResult,
-} from "@/lib/services/labels/work-beats-session";
+  recordLabelConsoleBeat,
+  type LabelConsoleBeatResult,
+} from "@/lib/services/labels/console-beat-session";
 import {
   assignLabelSession,
   listLabellers,
@@ -809,12 +809,15 @@ export async function listLabellersAction(): Promise<ListLabellersResult> {
  * The console's active-time heartbeat (use-work-beat.ts): one row in
  * `label_work_beats` for the caller, this session and the current minute —
  * the server's minute, never the client's. A second beat in the same minute
- * is ignored. Not a step to undo: outside `withLabelOp`.
+ * is ignored. The same request carries the open counts when they changed
+ * and answers which way round the players are (console-beat-session.ts).
+ * Not a step to undo: outside `withLabelOp`.
  */
 export async function recordLabelWorkBeatAction(
   sessionId: string,
-): Promise<LabelWorkBeatResult> {
-  return recordLabelWorkBeat(sessionId);
+  counts?: LabelOpenCounts | null,
+): Promise<LabelConsoleBeatResult> {
+  return recordLabelConsoleBeat(sessionId, counts);
 }
 
 /** Practice copies of a completed analyst session, one per labeller. Admin-only. */

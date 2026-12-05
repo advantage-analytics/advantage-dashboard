@@ -714,8 +714,6 @@ export function LabelConsole({
       return [{ pointId: s.pointId, afterShotId: s.afterShotId }];
     });
   }, [liveMarks, points]);
-  // Minutes worked for the Labels list: a beat a minute while someone works.
-  useWorkBeat(session.id, operations?.recordWorkBeat);
   // The deciding set the match record spells as a 10-point match tiebreak
   // (set-scores.ts) — never the labeller's own `final_score`, which is games
   // only. "Make it a match tiebreak" offers to fold it, and the shift and
@@ -3380,16 +3378,57 @@ export function LabelConsole({
         : null,
     [liveMarks, flagStops, slotJumpStops],
   );
+  // Saved for the Labels list, but not with a request of their own while the
+  // heartbeat runs: the next beat carries them (`takeOpenCounts`), and what
+  // is still unsent goes when the tab is hidden or the console closes. A
+  // cache: a failed save leaves the list a step behind, nothing more.
   const recordOpenCounts = operations?.recordOpenCounts;
+  const beatCarriesCounts = Boolean(operations?.recordWorkBeat);
   const recordedCounts = useRef<string | null>(null);
+  const latestCounts = useRef(openCounts);
   useEffect(() => {
-    if (!openCounts || !recordOpenCounts) return;
-    const key = `${openCounts.amber}/${openCounts.grey}`;
-    if (recordedCounts.current === key) return;
+    latestCounts.current = openCounts;
+  }, [openCounts]);
+  const takeOpenCounts = useCallback((): LabelOpenCounts | undefined => {
+    const counts = latestCounts.current;
+    if (!counts) return undefined;
+    const key = `${counts.amber}/${counts.grey}`;
+    if (recordedCounts.current === key) return undefined;
     recordedCounts.current = key;
-    // A cache: a failed save leaves the list a step behind, nothing more.
-    void recordOpenCounts(session.id, openCounts).catch(() => {});
-  }, [openCounts, recordOpenCounts, session.id]);
+    return counts;
+  }, []);
+  useEffect(() => {
+    if (!recordOpenCounts) return;
+    const send = () => {
+      const counts = takeOpenCounts();
+      if (counts) void recordOpenCounts(session.id, counts).catch(() => {});
+    };
+    if (!beatCarriesCounts) {
+      if (openCounts) send();
+      return;
+    }
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") send();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => document.removeEventListener("visibilitychange", onHidden);
+  }, [
+    openCounts,
+    recordOpenCounts,
+    beatCarriesCounts,
+    takeOpenCounts,
+    session.id,
+  ]);
+  useEffect(() => {
+    if (!recordOpenCounts || !beatCarriesCounts) return;
+    const id = session.id;
+    return () => {
+      const counts = takeOpenCounts();
+      if (counts) void recordOpenCounts(id, counts).catch(() => {});
+    };
+  }, [recordOpenCounts, beatCarriesCounts, takeOpenCounts, session.id]);
+  // Minutes worked for the Labels list: a beat a minute while someone works.
+  useWorkBeat(session.id, operations?.recordWorkBeat, takeOpenCounts);
   // What Publish would list. Memoised: the console re-renders on every
   // film tick while it plays.
   const sessionWarnings = useMemo(
@@ -5232,10 +5271,14 @@ export interface LabelConsoleOperations {
   ) => Promise<LabelOpenCountsResult>;
   /**
    * One minute of active work on the session (work-beats-session.ts), posted
-   * by the heartbeat (use-work-beat.ts) at most once a minute. Absent: no
-   * time is recorded.
+   * by the heartbeat (use-work-beat.ts) at most once a minute, with the open
+   * counts when they changed since the last beat. Absent: no time is
+   * recorded, and the counts are saved as they change.
    */
-  recordWorkBeat?: (sessionId: string) => Promise<LabelWorkBeatResult>;
+  recordWorkBeat?: (
+    sessionId: string,
+    counts?: LabelOpenCounts,
+  ) => Promise<LabelWorkBeatResult & { playersSwitched?: boolean | null }>;
 }
 
 function defaultPoint(points: readonly LabelPoint[]): LabelPoint | null {

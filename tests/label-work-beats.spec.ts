@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 import { listLabelJobs } from "@/lib/data/labels-server";
+import {
+  recordLabelConsoleBeat,
+  type ConsoleBeatDependencies,
+} from "@/lib/services/labels/console-beat-session";
 import { ACTOR_REQUIRED } from "@/lib/services/labels/edit-session";
 import { beatMinute, shouldBeat } from "@/lib/services/labels/work-beats";
 import {
@@ -391,4 +395,53 @@ test("listLabelJobs counts every labeller's beats and no reviewer's, in one read
   expect(beatReads[0].in?.session_id).toEqual(
     expect.arrayContaining([SESSION_ID, SESSION_B, SESSION_C, SESSION_D]),
   );
+});
+
+test.describe("recordLabelConsoleBeat", () => {
+  const calls: string[] = [];
+  const deps = (over: Partial<ConsoleBeatDependencies> = {}) => {
+    calls.length = 0;
+    return {
+      recordWorkBeat: async () => {
+        calls.push("beat");
+        return { ok: true as const };
+      },
+      recordOpenCounts: async () => {
+        calls.push("counts");
+        return { ok: true };
+      },
+      readPlayersSwitched: async () => {
+        calls.push("switched");
+        return true;
+      },
+      ...over,
+    } satisfies ConsoleBeatDependencies;
+  };
+
+  test("one request records the minute and answers the players' order", async () => {
+    expect(await recordLabelConsoleBeat(SESSION_ID, undefined, deps())).toEqual(
+      { ok: true, playersSwitched: true },
+    );
+    expect(calls.sort()).toEqual(["beat", "switched"]);
+  });
+
+  test("saves the open counts only when the beat carries them", async () => {
+    await recordLabelConsoleBeat(SESSION_ID, { amber: 2, grey: 5 }, deps());
+    expect(calls.sort()).toEqual(["beat", "counts", "switched"]);
+  });
+
+  test("a refused beat stays refused, and a failed read answers null", async () => {
+    const refused = deps({
+      recordWorkBeat: async () => ({ error: ACTOR_REQUIRED }),
+      readPlayersSwitched: async () => {
+        throw new Error("down");
+      },
+      recordOpenCounts: async () => {
+        throw new Error("down");
+      },
+    });
+    expect(
+      await recordLabelConsoleBeat(SESSION_ID, { amber: 0, grey: 0 }, refused),
+    ).toEqual({ error: ACTOR_REQUIRED, playersSwitched: null });
+  });
 });
