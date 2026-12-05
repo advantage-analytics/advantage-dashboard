@@ -44,6 +44,21 @@ updates:
       # their 5-minute CI limit.
       - dependency-name: "@electric-sql/pglite"
         versions: [">=0.4.0"]
+      # Radix's dismissable-layer 1.2 (pulled in by these releases) lets a
+      # dialog under a nested one keep Esc, so Esc stops closing the top
+      # layer (tests/viz-lightbox-browser.spec.ts R4·4). Upgrade them by hand.
+      - dependency-name: "@radix-ui/react-alert-dialog"
+        versions: [">=1.2.0"]
+      - dependency-name: "@radix-ui/react-dialog"
+        versions: [">=1.2.0"]
+      - dependency-name: "@radix-ui/react-navigation-menu"
+        versions: [">=1.3.0"]
+      - dependency-name: "@radix-ui/react-popover"
+        versions: [">=1.2.0"]
+      - dependency-name: "@radix-ui/react-select"
+        versions: [">=2.3.0"]
+      - dependency-name: "@radix-ui/react-tooltip"
+        versions: [">=1.3.0"]
     commit-message:
       prefix: chore
       include: scope
