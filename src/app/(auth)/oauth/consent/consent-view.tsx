@@ -104,8 +104,9 @@ export function ConsentView({
                 .
               </>
             )}{" "}
-            To use another account, <SwitchAccountLink /> and{" "}
-            {name ? `connect again from ${name}` : "start it again"}.
+            <SwitchAccountLink
+              then={name ? `connect again from ${name}` : "start it again"}
+            />
           </>
         }
       />

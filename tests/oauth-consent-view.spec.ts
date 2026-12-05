@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { signOutToSwitchAccounts } from "@/lib/auth/switch-account";
+
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
@@ -109,4 +111,92 @@ test("the page says what the app can do, the one thing it cannot, and how long i
   ]) {
     expect(text).toContain(line);
   }
+});
+
+/**
+ * A failed sign-out says so after the sentence, not inside it: the line is a
+ * block, and beside the link it would cut "switch accounts" off from "and
+ * connect again from…".
+ */
+test("a failed sign-out is reported after the whole sentence", () => {
+  const loader = createLoader({
+    stubs: {
+      "posthog-js": { __esModule: true, default: { reset() {} } },
+      "@/lib/posthog-client": { isPostHogConfigured: false },
+      "@/lib/supabase/client": { createClient: () => ({}) },
+    },
+  });
+  const { SwitchAccountText } = loader.load(
+    "src/app/(auth)/oauth/consent/switch-account-link.tsx",
+  ) as {
+    SwitchAccountText: React.ComponentType<{
+      then: string;
+      busy: boolean;
+      failed: boolean;
+      onSwitch: () => void;
+    }>;
+  };
+  const markup = renderToStaticMarkup(
+    React.createElement(SwitchAccountText, {
+      then: "connect again from Claude",
+      busy: false,
+      failed: true,
+      onSwitch: () => {},
+    }),
+  );
+  const sentenceEnd = markup.indexOf("connect again from Claude.");
+  const alert = markup.indexOf('role="alert"');
+  expect(sentenceEnd).toBeGreaterThan(-1);
+  expect(alert).toBeGreaterThan(sentenceEnd);
+  expect(markup).toContain("Couldn&#x27;t sign you out. Try again.");
+  // At rest there is no alert at all.
+  expect(
+    renderToStaticMarkup(
+      React.createElement(SwitchAccountText, {
+        then: "start it again",
+        busy: false,
+        failed: false,
+        onSwitch: () => {},
+      }),
+    ),
+  ).not.toContain('role="alert"');
+});
+
+/** The click itself: what pressing "switch accounts" does, in order. */
+test.describe("pressing switch accounts", () => {
+  function deps(signOut: () => Promise<{ error: unknown }>) {
+    const calls: string[] = [];
+    return {
+      calls,
+      run: () =>
+        signOutToSwitchAccounts({
+          signOut: () => {
+            calls.push("signOut");
+            return signOut();
+          },
+          resetAnalytics: () => calls.push("reset"),
+          goTo: (path) => calls.push(`go ${path}`),
+        }),
+    };
+  }
+
+  test("signs out, forgets the analytics identity, then goes to sign-in", async () => {
+    const { calls, run } = deps(async () => ({ error: null }));
+    expect(await run()).toBe(true);
+    expect(calls).toEqual(["signOut", "reset", "go /login"]);
+  });
+
+  test("a sign-out that reports an error keeps the person here, identity intact", async () => {
+    const { calls, run } = deps(async () => ({ error: new Error("offline") }));
+    expect(await run()).toBe(false);
+    expect(calls).toEqual(["signOut"]);
+  });
+
+  test("a sign-out that throws is a failure too, not a navigation", async () => {
+    const { calls, run } = deps(async () => {
+      throw new Error("network");
+    });
+    expect(await run()).toBe(false);
+    expect(calls).toEqual(["signOut"]);
+  });
 });
