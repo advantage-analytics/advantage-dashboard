@@ -44,6 +44,7 @@ import {
 } from "@/lib/stripe/prices";
 
 import { grantInviteHours } from "./invite-hours";
+import { CLAIM } from "./payout";
 import type { AffiliateRow, PendingRateChange } from "./types";
 
 /** How long after the first payment a coach earns on an account. */
@@ -548,7 +549,7 @@ export async function voidInvoiceCommission(params: {
       (row) =>
         row.status === "paid" ||
         (row.status === "approved" &&
-          row.stripe_transfer_id?.startsWith("claim:")),
+          row.stripe_transfer_id?.startsWith(CLAIM)),
     );
     if (out) {
       console.error("[affiliates] a paid-out commission was refunded", {

@@ -41,6 +41,12 @@ const NO_AFFILIATE: PayoutSetupResult = {
   message: "Payouts are for coach and creator affiliates.",
 };
 
+const STRIPE_FAILED: PayoutSetupResult = {
+  ok: false,
+  code: "stripe_failed",
+  message: "Stripe didn't answer. Try again in a moment.",
+};
+
 /** The caller's own active coach or creator row, or null. */
 async function readPayoutAffiliate(
   admin: SupabaseClient,
@@ -126,11 +132,7 @@ export async function startPayoutSetup(params: {
       affiliateId: affiliate.id,
       message: error instanceof Error ? error.message : String(error),
     });
-    return {
-      ok: false,
-      code: "stripe_failed",
-      message: "Stripe didn't answer. Try again in a moment.",
-    };
+    return STRIPE_FAILED;
   }
 }
 
@@ -201,10 +203,6 @@ export async function payoutDashboardLink(params: {
       affiliateId: affiliate.id,
       message: error instanceof Error ? error.message : String(error),
     });
-    return {
-      ok: false,
-      code: "stripe_failed",
-      message: "Stripe didn't answer. Try again in a moment.",
-    };
+    return STRIPE_FAILED;
   }
 }

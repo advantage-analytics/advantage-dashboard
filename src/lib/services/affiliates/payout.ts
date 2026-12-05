@@ -37,7 +37,8 @@ import type { AffiliateType } from "./types";
 
 export type PayoutStripe = Pick<Stripe, "transfers" | "accounts">;
 
-const CLAIM = "claim:";
+/** Marks a commission claimed by a payout in flight, in `stripe_transfer_id`. */
+export const CLAIM = "claim:";
 
 export interface PayoutQueueRow {
   affiliateId: string;
@@ -350,18 +351,23 @@ export async function payApprovedCommissions(params: {
       notSetUp++;
       continue;
     }
+    const fail = (message: string) =>
+      failed.push({ affiliateId: row.affiliateId, name: row.name, message });
     const ready = await readiness(stripe, accountId);
     if (ready !== "ready") {
-      if (ready === "unknown") {
-        failed.push({
-          affiliateId: row.affiliateId,
-          name: row.name,
-          message: "Stripe didn't answer for their account.",
-        });
-      } else notSetUp++;
+      if (ready === "unknown") fail("Stripe didn't answer for their account.");
+      else notSetUp++;
       continue;
     }
     const affiliate = { ...row, stripeAccountId: accountId };
+
+    // Send one batch and record how it went; false when it failed.
+    const run = async (batch: Batch): Promise<boolean> => {
+      const outcome = await send(admin, stripe, affiliate, batch, now);
+      if ("failed" in outcome) fail(outcome.failed);
+      else sent.push(outcome.sent);
+      return !("failed" in outcome);
+    };
 
     // An earlier run's claims first, one batch per claim.
     const claimed = new Map<string, Batch>();
@@ -389,17 +395,10 @@ export async function payApprovedCommissions(params: {
 
     let stopped = false;
     for (const batch of claimed.values()) {
-      const outcome = await send(admin, stripe, affiliate, batch, now);
-      if ("failed" in outcome) {
-        failed.push({
-          affiliateId: row.affiliateId,
-          name: row.name,
-          message: outcome.failed,
-        });
+      if (!(await run(batch))) {
         stopped = true;
         break;
       }
-      sent.push(outcome.sent);
     }
     if (stopped) continue;
 
@@ -407,22 +406,10 @@ export async function payApprovedCommissions(params: {
     try {
       batch = await claim(admin, unclaimed);
     } catch (error) {
-      failed.push({
-        affiliateId: row.affiliateId,
-        name: row.name,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      fail(error instanceof Error ? error.message : String(error));
       continue;
     }
-    if (!batch) continue;
-    const outcome = await send(admin, stripe, affiliate, batch, now);
-    if ("failed" in outcome) {
-      failed.push({
-        affiliateId: row.affiliateId,
-        name: row.name,
-        message: outcome.failed,
-      });
-    } else sent.push(outcome.sent);
+    if (batch) await run(batch);
   }
   return { ok: true, sent, failed, notSetUp };
 }
