@@ -20,6 +20,8 @@ import type {
   TrimDiscardedTrack,
   TrimFailureCause,
 } from "@/lib/video/trim-diagnostics";
+import type { PlaybackFailure } from "@/components/dashboard/matches/match-detail/film/playback-failure";
+import type { AttachmentPlaybackProblem } from "@/components/dashboard/matches/match-detail/film/use-attachment-playback";
 import type {
   AcquisitionSource,
   RosterSizeBand,
@@ -312,7 +314,32 @@ export interface AnalyticsEvents {
   // The sentence travels in the address and is free text, so only its slug
   // is sent (`auth-error-reason.ts`), never the text itself.
   auth_error_shown: { reason: AuthErrorPageReason };
+
+  // The Video tab's player gave up and drew a panel in place of the film
+  // (`use-playback-failed-report.ts`), once per panel shown: the format or reload panel of
+  // a URL nothing renews, or the renewal hook's terminal problem. Never the
+  // URL, its signature or anything about the match: the slug the player
+  // already computed, the element's `MediaError` code, and where it happened.
+  film_playback_failed: {
+    /** `PlaybackFailure` (`format`/`link`) or the hook's problem reason. */
+    failure: FilmPlaybackFailure;
+    /** `MediaError.code` (1–4) of the element's last error; null when none. */
+    error_code: number | null;
+    /** The URL is renewed by `useAttachmentPlayback` (the sample match). */
+    renewable: boolean;
+    /** A read-only room: the share page or the sample match. */
+    read_only: boolean;
+    /** The fullscreen room's own element, not the report player's. */
+    fullscreen: boolean;
+    surface: MobileGateSurface;
+    /** The path with every id and token collapsed (`mobileGateRoute`). */
+    route: string;
+  };
 }
+
+/** The panel's reason: the player's own guess, or the renewal hook's. */
+export type FilmPlaybackFailure =
+  PlaybackFailure | AttachmentPlaybackProblem["reason"];
 
 export type MobileGateSurface = "share" | "dashboard" | "admin" | "label";
 

@@ -114,6 +114,7 @@ import type {
 import { useBallPaths, useBallPathsRoute } from "./use-ball-paths";
 import { useSeekSettling } from "./use-seek-settling";
 import { useFilmReadOnly } from "./film-read-only";
+import { usePlaybackFailedReport } from "./use-playback-failed-report";
 
 /**
  * The fullscreen film room (Film Room Fullscreen handoff, F1–F5).
@@ -431,6 +432,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // skipping, or not, on the way into the room. On by default.
   const [skipDead, toggleSkipDead] = useSkipDead();
   const [failed, setFailed] = useState(false);
+  // The room's own element and its own reload panel: reported here, since
+  // the report player behind it may never raise an error of its own.
+  const errorCodeRef = usePlaybackFailedReport(
+    failed ? "link" : null,
+    !p.passthrough,
+    true,
+  );
   const [chrome, setChrome] = useState(true);
   // The court and the side it is showing are viewer preferences (spec:
   // Persistence is localStorage), read once in lazy initializers so a
@@ -1822,9 +1830,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 mark(e.currentTarget.currentTime);
                 syncClock();
               }}
-              onError={() =>
-                p.passthrough ? setFailed(true) : p.onLoadFailure()
-              }
+              onError={(e) => {
+                errorCodeRef.current = e.currentTarget.error?.code ?? null;
+                if (p.passthrough) setFailed(true);
+                else p.onLoadFailure();
+              }}
             >
               Your browser cannot play this video.
             </video>

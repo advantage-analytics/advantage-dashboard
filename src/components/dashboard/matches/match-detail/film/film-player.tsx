@@ -32,6 +32,7 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
 
 import { useFilmClockVars } from "./film-clock";
+import { usePlaybackFailedReport } from "./use-playback-failed-report";
 import { RepeatOff } from "./film-glyphs";
 import type { Rect } from "./film-motion";
 import { FILM_REFUSAL_COPY } from "./film-refusal-copy";
@@ -350,6 +351,18 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
       onSkipDeadToggled?.();
     }, [toggleSkipDeadPref, onSkipDeadToggled]);
     const [failed, setFailed] = useState<PlaybackFailure | null>(null);
+    // `film_playback_failed`, once per panel drawn in place of the film: the
+    // hook's terminal problem outranks `failed`, exactly as the render does.
+    const errorCodeRef = usePlaybackFailedReport(
+      problem?.reason ?? failed,
+      !passthrough,
+      false,
+    );
+    // A new credential is a new element: an error the old one raised is not
+    // the reason for anything that follows.
+    useEffect(() => {
+      errorCodeRef.current = null;
+    }, [generation, errorCodeRef]);
     // T16: dim the held frame while a seek the chrome already made is still
     // landing. Display only — `seekTo` / `pushTime` are untouched.
     // `seeking` is already gated on the element's first `loadeddata` (a cold
@@ -851,6 +864,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
               onTime(e.currentTarget.currentTime);
             }}
             onError={(e) => {
+              errorCodeRef.current = e.currentTarget.error?.code ?? null;
               if (passthrough) {
                 setFailed(
                   playbackFailure({
