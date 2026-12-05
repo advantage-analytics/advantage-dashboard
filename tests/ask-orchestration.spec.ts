@@ -31,6 +31,8 @@ import {
   REPEATS_PREVIOUS_REASON,
   askRowsKey,
   asksPreviousQuestionAgain,
+  correctsPreviousAnswer,
+  routingQuestion,
   droppedPlayerFilter,
   followUpShrank,
   repeatsPreviousPlan,
@@ -63,11 +65,14 @@ import {
   ASK_PLAN_PROMPT_EXAMPLES_HEADING,
   ASK_PLAN_PROMPT_FOCUS_HEADING,
   ASK_PLAN_PROMPT_STATE_LEAD,
+  ASK_PLAN_REPLY_SCHEMA,
+  ASK_STANDALONE_QUESTION_RULE,
   type AskPlanQuery,
 } from "@/lib/services/ask/prompts";
 import { ASK_REVIEW_MEASURES, ASK_REVIEW_SQL } from "@/lib/services/ask/review";
 import { compareSql } from "@/lib/services/ask/compare";
 import {
+  losingPlaysSubject,
   losingPlaysSql,
   rallyLengthOf,
   winningPlaysSql,
@@ -3344,6 +3349,577 @@ test.describe("a follow-up planned as the previous query", () => {
     expect(last(events).type).toBe("done");
     expect(modelCalls).toHaveLength(2);
   });
+});
+
+test.describe("the standalone question (follow-up plan, step 3)", () => {
+  /** fakeModel, keeping each call's options too, with the rewrite switched on or off. */
+  const rewritingModel = (replies: string[], on: boolean) => {
+    const calls: {
+      system: string;
+      schema: { name: string; schema: Record<string, unknown> } | undefined;
+    }[] = [];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: on,
+      stream: async (system, _messages, call) => {
+        calls.push({ system, schema: call?.jsonSchema });
+        const reply = replies.shift();
+        if (reply === undefined) throw new Error("no scripted reply left");
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    return { model, calls };
+  };
+  const REWRITE = "How is my second serve across all my matches?";
+
+  test("on: the rule is in the fixed prefix and the schema asks for the rewrite first", async () => {
+    const { db, saves } = fakeDb();
+    const { model, calls } = rewritingModel(
+      [JSON.stringify({ standalone_question: REWRITE, ...PLAN }), ANSWER],
+      true,
+    );
+    const events = await collect(askQuestion(input({ db, model })));
+    expect(last(events).type).toBe("done");
+    expect(calls[0].system).toContain(ASK_STANDALONE_QUESTION_RULE);
+    expect(calls[0].system.indexOf(ASK_STANDALONE_QUESTION_RULE)).toBeLessThan(
+      calls[0].system.indexOf("## This question"),
+    );
+    const schema = calls[0].schema?.schema as {
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+    expect(Object.keys(schema.properties)[0]).toBe("standalone_question");
+    expect(schema.required).toContain("standalone_question");
+    const saved = saves()[0].args?.p_answer as AskSavedAnswer;
+    expect(saved.standaloneQuestion).toBe(REWRITE);
+  });
+
+  test("off: the prompt and the schema are as they were", async () => {
+    const { db, saves } = fakeDb();
+    const { model, calls } = rewritingModel(
+      [JSON.stringify(PLAN), ANSWER],
+      false,
+    );
+    await collect(askQuestion(input({ db, model })));
+    expect(calls[0].system).not.toContain("standalone_question");
+    expect(calls[0].schema).toBe(ASK_PLAN_REPLY_SCHEMA);
+    const saved = saves()[0].args?.p_answer as AskSavedAnswer;
+    expect(saved).not.toHaveProperty("standaloneQuestion");
+  });
+
+  test("the rewrite is read as one line, and a blank one is none", () => {
+    expect(
+      parsePlanReply(
+        JSON.stringify({ ...PLAN, standalone_question: "  Which\n plays  " }),
+      ),
+    ).toMatchObject({ standalone_question: "Which plays" });
+    expect(
+      parsePlanReply(JSON.stringify({ ...PLAN, standalone_question: " " })),
+    ).not.toHaveProperty("standalone_question");
+  });
+
+  test("a correction is told from a new question", () => {
+    for (const question of [
+      "No I meant for only rallies that went up to 4 shots",
+      "I meant patterns of play like placement and direction",
+      "bad answer",
+      "Make sure to show the placement",
+      "not that, his return",
+      "That’s not what I asked",
+      "Sorry, I meant only rallies up to 4 shots",
+      "Actually I meant his serve",
+      "Oh no, I meant the forehand",
+      "no",
+    ]) {
+      expect(correctsPreviousAnswer(question), question).toBe(true);
+    }
+    for (const question of [
+      "Now show me his return",
+      "Notice anything about my serve?",
+      "How did Avery beat him",
+      "No-ad points: my best plays on the deuce side?",
+      "No ad points: what are my best plays on the deuce side?",
+      "No. of aces this season?",
+      "Wrong-footed winners in short rallies?",
+      "I mean, how is my serve?",
+    ]) {
+      expect(correctsPreviousAnswer(question), question).toBe(false);
+    }
+  });
+
+  test("only a correction whose rewrite asks for narrowed plays is routed by the rewrite", () => {
+    const narrowed = "What are his best plays in rallies of up to 4 shots?";
+    expect(
+      routingQuestion(
+        "No I meant for only rallies that went up to 4 shots",
+        narrowed,
+      ),
+    ).toBe(narrowed);
+    // Plays the fixed answer cannot split: the planner's.
+    expect(
+      routingQuestion(
+        "I meant patterns of play like placement and direction",
+        "Which shot placements and directions won me the most points?",
+      ),
+    ).toBe("I meant patterns of play like placement and direction");
+    // Not a correction: the question as asked, whatever the rewrite says.
+    expect(routingQuestion("And in short rallies?", narrowed)).toBe(
+      "And in short rallies?",
+    );
+    expect(routingQuestion("bad answer", null)).toBe("bad answer");
+  });
+
+  test("a narrowed-plays correction reaches the plays query with the rally length", async () => {
+    const { db, calls } = fakeDb();
+    const { model } = rewritingModel(
+      [
+        JSON.stringify({
+          standalone_question:
+            "What are my best plays in rallies of up to 4 shots?",
+          ...PLAN,
+        }),
+        ANSWER,
+      ],
+      true,
+    );
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: "No I meant for only rallies that went up to 4 shots",
+          conversation: [
+            {
+              role: "user",
+              content: "What are my best plays in short rallies?",
+            },
+            {
+              role: "assistant",
+              content: "Your forehand won the most.\n\nBody.",
+            },
+          ],
+          // The plays it corrects: their side is the routed correction's.
+          previousPlan: {
+            scope_sql: PLAN.scope_sql,
+            sql: winningPlaysSql("mine", rallyLengthOf("short rallies"), null),
+          },
+        }),
+      ),
+    );
+    expect(calls.find((call) => call.fn === "ask_run_query")?.args?.sql).toBe(
+      winningPlaysSql("mine", { min: 1, max: 4 }, null),
+    );
+  });
+});
+
+test("a routed correction that names a side in words takes that side, and a pattern is never routed", async () => {
+  const run = async (question: string, rewrite: string) => {
+    const { db, calls } = fakeDb();
+    const replies = [
+      JSON.stringify({ standalone_question: rewrite, ...PLAN }),
+      ANSWER,
+    ];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async () => {
+        const reply = replies.shift()!;
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question,
+          conversation: [
+            {
+              role: "user",
+              content: "What are his best plays in short rallies?",
+            },
+            {
+              role: "assistant",
+              content: "Rudy's forehand won most.\n\nBody.",
+            },
+          ],
+          previousPlan: {
+            scope_sql: PLAN.scope_sql,
+            sql: winningPlaysSql(
+              "opponent",
+              rallyLengthOf("short rallies"),
+              null,
+            ),
+          },
+        }),
+      ),
+    );
+    return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+  };
+  expect(
+    await run(
+      "No, I meant MY best plays, only rallies up to 4 shots",
+      "What are my best plays in rallies of up to 4 shots?",
+    ),
+  ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  expect(
+    routingQuestion(
+      "No, I meant the serve then forehand pattern in short rallies",
+      "What are my best serve then forehand patterns in rallies of up to 4 shots?",
+    ),
+  ).toBe("No, I meant the serve then forehand pattern in short rallies");
+});
+
+test("a correction after a plays answer: the rewrite and the plays follow-up agree", async () => {
+  // Both read this turn: the follow-up rule keeps the previous plays and
+  // adds what the correction names; the routed rewrite asks for the same.
+  const run = async (
+    previousSql: string,
+    question: string,
+    rewrite: string,
+  ) => {
+    const { db, calls } = fakeDb();
+    const replies = [
+      JSON.stringify({ standalone_question: rewrite, ...PLAN }),
+      ANSWER,
+    ];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async () => {
+        const reply = replies.shift()!;
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question,
+          conversation: [
+            { role: "user", content: "What are my best plays?" },
+            { role: "assistant", content: "Your forehand won most.\n\nBody." },
+          ],
+          previousPlan: { scope_sql: PLAN.scope_sql, sql: previousSql },
+        }),
+      ),
+    );
+    return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+  };
+  const short = rallyLengthOf("short rallies");
+  // A serve the previous answer did not have: added, the rally length kept.
+  expect(
+    await run(
+      winningPlaysSql("mine", short),
+      "No I meant on second serves",
+      "What are my best plays in short rallies on second serves?",
+    ),
+  ).toBe(winningPlaysSql("mine", short, null, "second"));
+  // Another rally length: replaced, and the losing plays stay the losing plays.
+  expect(
+    await run(
+      losingPlaysSql("mine", short),
+      "No, I meant long rallies",
+      "What are my losing plays in long rallies?",
+    ),
+  ).toBe(losingPlaysSql("mine", rallyLengthOf("long rallies")));
+  // The filter it already has: the same plays either way, never the
+  // planner's unrelated query.
+  expect(
+    await run(
+      winningPlaysSql("mine", short),
+      "No I meant for only rallies that went up to 4 shots",
+      "What are my best plays in rallies of up to 4 shots?",
+    ),
+  ).toBe(winningPlaysSql("mine", short));
+});
+
+test.describe("a routed correction's subject, from its own words and tags", () => {
+  const routedSql = async (over: {
+    question: string;
+    rewrite: string;
+    previousSubject: "mine" | "opponent";
+    team?: boolean;
+    tags?: AskResolvedTags;
+  }) => {
+    const { db, calls } = fakeDb(
+      over.team
+        ? {
+            run: [
+              {
+                data: {
+                  matches: [{ ...MATCH_ROWS[0], player_name: "Mara Sokolov" }],
+                  rows: ROWS,
+                },
+                error: null,
+              },
+            ],
+          }
+        : {},
+    );
+    const replies = [
+      JSON.stringify({ standalone_question: over.rewrite, ...PLAN }),
+      ANSWER,
+    ];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async () => {
+        const reply = replies.shift()!;
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: over.question,
+          ...(over.tags ? { tags: over.tags } : {}),
+          ...(over.team
+            ? {
+                scope: {
+                  kind: "team",
+                  programId: "eeeeeeee-0000-4000-8000-000000000005",
+                  programName: "Westbrook College",
+                } as const,
+              }
+            : {}),
+          conversation: [
+            {
+              role: "user",
+              content: "What are the best plays in short rallies?",
+            },
+            { role: "assistant", content: "The forehand won most.\n\nBody." },
+          ],
+          previousPlan: {
+            scope_sql: PLAN.scope_sql,
+            sql: winningPlaysSql(
+              over.previousSubject,
+              rallyLengthOf("short rallies"),
+              null,
+            ),
+          },
+        }),
+      ),
+    );
+    return calls.find((call) =>
+      ["ask_run_query", "ask_run_team_query"].includes(call.fn),
+    )?.args?.sql;
+  };
+
+  test("a rewrite's 'my opponent' or 'against me' does not make them the viewer's plays", async () => {
+    expect(
+      await routedSql({
+        question: "No I meant for only rallies that went up to 4 shots",
+        rewrite:
+          "What are my opponent's best plays against me in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+
+  test("on a team page a player tag on the correction is the program's player", async () => {
+    expect(
+      await routedSql({
+        question: "No I meant Mara's plays, only up to 4 shots",
+        rewrite:
+          "What are Mara Sokolov's best plays in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+        team: true,
+        tags: {
+          prompt: [
+            { kind: "player", playerName: "Mara Sokolov", matchIds: [MATCH_A] },
+          ],
+          saved: [],
+          matchIds: [MATCH_A],
+        },
+      }),
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  });
+
+  test("on a team page a match tag alone does not choose a side: the corrected plays' side stands", async () => {
+    expect(
+      await routedSql({
+        question: "No I meant only up to 4 shots",
+        rewrite: "What are the best plays in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+        team: true,
+        tags: {
+          prompt: [
+            {
+              kind: "match",
+              matchId: MATCH_A,
+              opponentName: "Sam Ortiz",
+              playedOn: "2026-08-02",
+              playerName: "Mara Sokolov",
+            },
+          ],
+          saved: [],
+          matchIds: [MATCH_A],
+        },
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+
+  test("with no side typed, tagged or inherited, a correction is the planner's: the rewrite's words never pick a side", async () => {
+    const run = async (question: string, rewrite: string) => {
+      const { db, calls } = fakeDb();
+      const replies = [
+        JSON.stringify({ standalone_question: rewrite, ...PLAN }),
+        ANSWER,
+      ];
+      const model: AskModel = {
+        configured: true,
+        standaloneQuestion: true,
+        stream: async () => {
+          const reply = replies.shift()!;
+          return (async function* chunks() {
+            yield reply;
+          })();
+        },
+      };
+      await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question,
+            conversation: [
+              { role: "user", content: "How is Rudy serving?" },
+              { role: "assistant", content: "Rudy served well.\n\nBody." },
+            ],
+            previousPlan: { scope_sql: PLAN.scope_sql, sql: PLAN.sql },
+          }),
+        ),
+      );
+      return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+    };
+    // "I" in "No I meant", "Rudy's" or "What's" in the rewrite, and the "I"
+    // of "That's not what I asked" name no side the server can trust.
+    for (const [question, rewrite] of [
+      [
+        "No I meant the plays he wins with, under 4 shots",
+        "What plays won him points in rallies of up to 4 shots?",
+      ],
+      [
+        "No I meant up to 4 shots",
+        "What are Rudy's best plays against me in rallies of up to 4 shots?",
+      ],
+      [
+        "No, only up to 4 shots",
+        "What's working best in rallies of up to 4 shots? Show the best plays.",
+      ],
+      [
+        "That's not what I asked, only up to 4 shots",
+        "What are the losing plays in rallies of up to 4 shots?",
+      ],
+    ]) {
+      expect(await run(question, rewrite)).toBe(PLAN.sql);
+    }
+  });
+
+  test("'my opponent's' in the correction itself is the opponent", async () => {
+    expect(
+      await routedSql({
+        question: "No, I meant my opponent's best plays, up to 4 shots",
+        rewrite:
+          "What are my opponent's best plays in rallies of up to 4 shots?",
+        previousSubject: "mine",
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+});
+
+test("outside a correction the first-word rule stands: 'where did my opponent beat me' is about me", () => {
+  expect(
+    losingPlaysSubject("Where did my opponent beat me with winners?", []),
+  ).toBe("mine");
+});
+
+test("with the rewrite on, a failover is sent the prompt without the rule and the plain schema", async () => {
+  const { db } = fakeDb();
+  const calls: Parameters<AskModel["stream"]>[2][] = [];
+  const replies = [
+    JSON.stringify({ standalone_question: "Q", ...PLAN }),
+    ANSWER,
+  ];
+  const model: AskModel = {
+    configured: true,
+    standaloneQuestion: true,
+    stream: async (_system, _messages, call) => {
+      calls.push(call);
+      const reply = replies.shift()!;
+      return (async function* chunks() {
+        yield reply;
+      })();
+    },
+  };
+  await collect(askQuestion(input({ db, model })));
+  const failover = calls[0]?.onFailover;
+  expect(failover?.systemPrompt).toBeDefined();
+  expect(failover?.systemPrompt).not.toContain(ASK_STANDALONE_QUESTION_RULE);
+  expect(failover?.jsonSchema).toBe(ASK_PLAN_REPLY_SCHEMA);
+  // The answer call is not the plan's, and has none.
+  expect(calls[1]?.onFailover).toBeUndefined();
+});
+
+test("a routed correction keeps the subject of the plays it corrects", async () => {
+  const { db, calls } = fakeDb();
+  const model: AskModel = {
+    configured: true,
+    standaloneQuestion: true,
+    stream: async () => {
+      const reply = replies.shift()!;
+      return (async function* chunks() {
+        yield reply;
+      })();
+    },
+  };
+  const replies = [
+    JSON.stringify({
+      standalone_question:
+        "What are Rudy's best plays in rallies of up to 4 shots?",
+      ...PLAN,
+    }),
+    ANSWER,
+  ];
+  await collect(
+    askQuestion(
+      input({
+        db,
+        model,
+        question: "No I meant for only rallies that went up to 4 shots",
+        conversation: [
+          {
+            role: "user",
+            content: "What are his best plays in short rallies?",
+          },
+          { role: "assistant", content: "Rudy's forehand won most.\n\nBody." },
+        ],
+        previousPlan: {
+          scope_sql: PLAN.scope_sql,
+          sql: winningPlaysSql(
+            "opponent",
+            rallyLengthOf("short rallies"),
+            null,
+          ),
+        },
+      }),
+    ),
+  );
+  expect(calls.find((call) => call.fn === "ask_run_query")?.args?.sql).toBe(
+    winningPlaysSql("opponent", { min: 1, max: 4 }, null),
+  );
 });
 
 test.describe("plays questions narrowed to a side or a rally length", () => {

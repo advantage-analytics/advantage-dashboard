@@ -477,10 +477,9 @@
     "want": "a correction: the same plays, rallies of 4 shots or fewer",
     "expect": {
       "error": "none",
-      "differs": true,
       "sql": ["rally_length"],
       "absent": ["\\byou\\b|\\byour\\b"],
-      "note": "Live: a correction read as a new question; answered nothing usable."
+      "note": "Live: a correction read as a new question; answered nothing usable. No differs check: 'short rallies' is already 1 to 4 shots (ASK_SHORT_RALLY), so the right answer is the previous one."
     }
   },
   {

@@ -80,8 +80,10 @@ import {
   type AskPreviousPlan,
   type AskPromptTurn,
   ASK_PLAN_EXAMPLE_NAMES,
+  askPlanReplySchema,
   ASK_PLAN_REPLY_SCHEMA,
   ASK_SCOPE_COUNT_COLUMN,
+  MAX_ASK_STANDALONE_QUESTION_LENGTH,
   askPromptStaticPrefixLength,
   buildAnswerPrompt,
   buildPlanPrompt,
@@ -120,6 +122,8 @@ import {
   buildBothPlaysAnswer,
   continuesPlays,
   playsCourtOf,
+  namedPlaysSubject,
+  playsSubjectOfSql,
   playsSql,
   playsRequestOfSql,
   playsServeOf,
@@ -282,6 +286,12 @@ export interface AskModelCall {
   };
   /** How many leading characters of the system prompt every call shares (`askPromptStaticPrefixLength`). */
   staticPrefixLength?: number;
+  /** The prompt and schema a failover to the other provider sends instead (`LLMCallOptions.onFailover`). */
+  onFailover?: {
+    systemPrompt: string;
+    jsonSchema?: AskModelCall["jsonSchema"];
+    staticPrefixLength?: number;
+  };
 }
 
 /**
@@ -308,6 +318,13 @@ export interface AskModel {
    * to the model the stage was configured with.
    */
   servedModel?(stage: "plan" | "answer"): string | undefined;
+  /**
+   * True when the planner rewrites each question to stand on its own before
+   * planning it (`ASK_STANDALONE_QUESTION_RULE`): on for a Claude planner,
+   * off for Gemini (`askAdapterModel()`). Absent is off. Agent mode never
+   * does: its finish tool's schema has no field for it.
+   */
+  standaloneQuestion?: boolean;
 }
 
 /** One spent question, as `ask_reserve_question()` returned it. */
@@ -755,6 +772,43 @@ export function asksPreviousQuestionAgain(
   return words(last.content) === words(question);
 }
 
+/** "No, I meant…", "not that", "bad answer", "make sure to show…": the opening of a correction. */
+const CORRECTION =
+  /^\s*(?:(?:sorry|actually|oh|oops|ok|okay|well|um|hmm)\b[,!.]?\s+)*(?:no(?:pe)?(?:[,!]|\.(?!\s*of\b)|\s+(?:i|it|that|not|my|his|her|their|our|the|for|just|only|wrong)\b|\s*$)|not\s+(?:that|what)\b|i\s+meant\b|i\s+mean\s+(?!,)|that['’]?s\s+(?:not|wrong)\b|wrong(?![-\w])|bad\s+answer\b|make\s+sure\b)/i;
+
+/** Whether the question corrects the answer before it rather than asking something new. */
+export function correctsPreviousAnswer(question: string): boolean {
+  return CORRECTION.test(question);
+}
+
+/**
+ * The words the server's own routing reads (the winning and losing plays):
+ * the question as asked, except for a correction whose rewrite
+ * (`standalone_question`) asks for plays narrowed to a rally length or a
+ * side — the narrowing the plays queries take. "No I meant for only rallies
+ * that went up to 4 shots" names no plays; its rewrite does. Any other
+ * rewrite is left to the planner: routed by it, "I meant patterns of play
+ * like placement and direction" reached the fixed plays answer, which
+ * cannot split by placement, and came back as the same answer (step 3's
+ * first try in docs/plans/2026-11-25-ask-follow-up-context.md).
+ */
+export function routingQuestion(
+  question: string,
+  standalone: string | null,
+): string {
+  if (standalone === null || !correctsPreviousAnswer(question)) {
+    return question;
+  }
+  // A shot pattern is the pattern reader's (`pattern.ts`), which reads the
+  // question as asked: never routed to the plain plays.
+  if (asksForPattern(standalone)) return question;
+  const plays =
+    asksForWinningPlays(standalone) || asksForLosingPlays(standalone);
+  const narrowed =
+    rallyLengthOf(standalone) !== null || playsCourtOf(standalone) !== null;
+  return plays && narrowed ? standalone : question;
+}
+
 /**
  * Why a follow-up's scope reads as having dropped the previous turn's
  * player, or null: the previous scope filtered `player_name ilike`, the
@@ -1051,7 +1105,12 @@ export async function* askQuestion(
   // Coach mode is a team matter; a personal flag, however it got there, is nothing.
   const coach = team && input.coach === true;
   /** The state the planner last wrote (`thread-state.ts`): saved with the answer for the next turn. */
-  const planState: { value: AskThreadState | null } = { value: null };
+  const planState: PlanNotes = { value: null, question: null };
+  // Step 3 of docs/plans/2026-11-25-ask-follow-up-context.md: the planner
+  // rewrites the question to stand alone, a correction as the previous
+  // question corrected, and plans the rewrite.
+  const standaloneQuestion =
+    model.configured && model.standaloneQuestion === true && !agentOn;
   const cannotAnswer = team
     ? ASK_TEAM_CANNOT_ANSWER_MESSAGE
     : ASK_CANNOT_ANSWER_MESSAGE;
@@ -1110,9 +1169,23 @@ export async function* askQuestion(
           previousPlan: input.previousPlan ?? null,
           question: input.question,
           examples,
+          standaloneQuestion,
           ...(team ? { scope } : {}),
         })
       : "";
+    // The same prompt without the rewrite rule: what a failover to Gemini
+    // sends, which the rule cost follow-ups on (`askRewritesStandaloneQuestion()`).
+    const failoverPrompt = standaloneQuestion
+      ? buildPlanPrompt({
+          today,
+          tags: input.tags.prompt,
+          conversation: input.conversation,
+          previousPlan: input.previousPlan ?? null,
+          question: input.question,
+          examples,
+          ...(team ? { scope } : {}),
+        })
+      : null;
     const messages: ChatMessage[] = [{ role: "user", content: input.question }];
 
     let plan: AskPlanQuery | null = null;
@@ -1325,15 +1398,36 @@ export async function* askQuestion(
           plusOne,
         );
       }
-      const questionSides = plusOneSides(input.question);
+      // A correction asking for narrowed plays is routed by its rewrite, but
+      // only when its side is known without guessing from words: a
+      // possessive as typed ("my", "his"); on a team page a player or
+      // opponent tag; else the side of the plays it corrects. The rewrite's
+      // own words never decide it ("me" in the asker's voice, "What's",
+      // "That's" read as names). With no known side the question is the
+      // planner's, as it was before the rewrite.
+      const sideTags = input.tags.prompt.filter(
+        (tag) => tag.kind === "player" || tag.kind === "opponent",
+      );
+      const rewriteRoute = routingQuestion(input.question, planState.question);
+      const correctedSide: AskPlaysSubject | null =
+        rewriteRoute === input.question
+          ? null
+          : (namedPlaysSubject(input.question, team, true) ??
+            (team && sideTags.length > 0
+              ? losingPlaysSubject(input.question, sideTags, true)
+              : null) ??
+            playsSubjectOfSql(previous?.sql ?? null));
+      const routed = correctedSide === null ? input.question : rewriteRoute;
+      const correctedSubject = (): AskPlaysSubject | null => correctedSide;
+      const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
       // Any other mention of one ("at deuce", the score; "deuce and ad", a
       // split) is the planner's, as it was before the plays took a side.
-      const playsCourt = playsCourtOf(input.question);
+      const playsCourt = playsCourtOf(routed);
       const playsTakeSide =
         !questionSides.bySide &&
         (questionSides.court === undefined || playsCourt !== null);
-      const playsServe = playsServeOf(input.question);
+      const playsServe = playsServeOf(routed);
       // "Show me his aces on video": the matches in scope that have video,
       // each opening its film on those points (`video-request.ts`). Asked
       // before the plays, whose words ("winners", "errors") it shares.
@@ -1446,17 +1540,15 @@ export async function* askQuestion(
       // match totals and cannot say which shot a point was lost on.
       if (
         !patternAsked &&
-        asksForLosingPlays(input.question) &&
+        asksForLosingPlays(routed) &&
         // One side ("on the ad side") and a rally length narrow the plays
         // query; a split by side ("deuce and ad") is the planner's.
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject = losingPlaysSubject(
-          input.question,
-          input.tags.prompt,
-          team,
-        );
+        const subject =
+          correctedSubject() ??
+          losingPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok
@@ -1464,7 +1556,7 @@ export async function* askQuestion(
               : (tagScope ?? previous?.scope_sql ?? ASK_OWN_MATCHES_SCOPE),
             sql: losingPlaysSql(
               subject,
-              rallyLengthOf(input.question),
+              rallyLengthOf(routed),
               playsCourt,
               playsServe,
             ),
@@ -1479,16 +1571,14 @@ export async function* askQuestion(
       // won points — winners, and the shot before the other side's miss.
       if (
         !patternAsked &&
-        asksForWinningPlays(input.question) &&
+        asksForWinningPlays(routed) &&
         // One side narrows the plays query; a split by side is the planner's.
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject = winningPlaysSubject(
-          input.question,
-          input.tags.prompt,
-          team,
-        );
+        const subject =
+          correctedSubject() ??
+          winningPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok
@@ -1497,7 +1587,7 @@ export async function* askQuestion(
             // "Best plays in short rallies", "…on the ad side": only those points.
             sql: winningPlaysSql(
               subject,
-              rallyLengthOf(input.question),
+              rallyLengthOf(routed),
               playsCourt,
               playsServe,
             ),
@@ -1773,6 +1863,7 @@ export async function* askQuestion(
               cannotAnswer,
               team,
               planState,
+              failoverPrompt,
             ),
       );
       // A shot pattern is read into a fixed form by the model and queried by
@@ -2640,6 +2731,7 @@ export async function* askQuestion(
       p_question: savedQuestion(input.question, input.tags),
       p_answer: savedAnswer(answer, result, plan, noAdvice, model.configured, {
         state: planState.value,
+        standaloneQuestion: planState.question,
         coach: coached,
         rowsKey: keyed.keyOf(plan),
       }),
@@ -2691,6 +2783,16 @@ function savedIds(
 
 // ── Plan step ────────────────────────────────────────────────────────────────
 
+/**
+ * What the last plan reply said beside the plan, left here for the save
+ * step: its thread state (`thread-state.ts`) and its `standalone_question`.
+ * The last reply's wins.
+ */
+interface PlanNotes {
+  value: AskThreadState | null;
+  question: string | null;
+}
+
 async function planOnce(
   model: AskModel,
   systemPrompt: string,
@@ -2698,8 +2800,15 @@ async function planOnce(
   cannotAnswer: string,
   team: boolean,
   /** Where the reply's `state` is left for the save step; the last reply's wins. */
-  state: { value: AskThreadState | null } = { value: null },
+  state: PlanNotes = { value: null, question: null },
+  /**
+   * The prompt without the rewrite rule, when the rule is on
+   * (`AskModel.standaloneQuestion`): sent with the plain schema if the call
+   * fails over to the other provider. Null when the rule is off.
+   */
+  failoverPrompt: string | null = null,
 ): Promise<PlanStep> {
+  const standaloneQuestion = failoverPrompt !== null;
   if (!model.configured) {
     return {
       ok: true,
@@ -2718,8 +2827,17 @@ async function planOnce(
       // A team query with a baseline runs to a few thousand characters; the
       // Anthropic path's default of 1024 tokens would cut it short.
       maxTokens: 4096,
-      jsonSchema: ASK_PLAN_REPLY_SCHEMA,
+      jsonSchema: askPlanReplySchema({ standaloneQuestion }),
       staticPrefixLength: askPromptStaticPrefixLength(systemPrompt),
+      ...(failoverPrompt !== null
+        ? {
+            onFailover: {
+              systemPrompt: failoverPrompt,
+              jsonSchema: ASK_PLAN_REPLY_SCHEMA,
+              staticPrefixLength: askPromptStaticPrefixLength(failoverPrompt),
+            },
+          }
+        : {}),
     });
     const parts: string[] = [];
     for await (const chunk of chunks) parts.push(chunk);
@@ -2738,10 +2856,15 @@ function stepOfReply(
   reply: string,
   cannotAnswer: string,
   team: boolean,
-  state: { value: AskThreadState | null },
+  state: PlanNotes,
 ): PlanStep {
   const parsed = parsePlanReply(reply);
-  if (parsed !== null) state.value = parsed.state ?? null;
+  // The state and the rewrite of one reply, together; a reply that did not
+  // parse leaves the last pair.
+  if (parsed !== null) {
+    state.value = parsed.state ?? null;
+    state.question = parsed.standalone_question ?? null;
+  }
   if (parsed === null) {
     return {
       ok: false,
@@ -2870,7 +2993,7 @@ async function* agentPlanOnce(
   messages: ChatMessage[],
   cannotAnswer: string,
   team: boolean,
-  state: { value: AskThreadState | null },
+  state: PlanNotes,
   options: {
     bounds?: AskAgentBounds;
     now?: () => number;
@@ -2938,8 +3061,20 @@ export function parsePlanReply(reply: string): AskPlanReply | null {
   // The thread state, when the reply carries one worth keeping; a missing or
   // all-empty one is simply absent, so a reply without it reads as before.
   const state = readAskThreadState(record.state);
-  const withState = <T extends object>(plan: T): T =>
-    state ? { ...plan, state } : plan;
+  // The rewrite, when the reply carries one (`ASK_STANDALONE_QUESTION_RULE`):
+  // one line, cut to its limit; blank is absent.
+  const standalone =
+    typeof record.standalone_question === "string"
+      ? oneLine(record.standalone_question).slice(
+          0,
+          MAX_ASK_STANDALONE_QUESTION_LENGTH,
+        )
+      : "";
+  const withState = <T extends object>(plan: T): T => ({
+    ...plan,
+    ...(state ? { state } : {}),
+    ...(standalone !== "" ? { standalone_question: standalone } : {}),
+  });
   // A structured reply may carry every field of the schema, the unused ones
   // empty or filled with a placeholder: neither is a refusal.
   if (
@@ -3427,6 +3562,13 @@ export interface AskSavedAnswer {
    */
   state?: AskThreadState;
   /**
+   * The question as the planner rewrote it to stand alone and planned it
+   * (`ASK_STANDALONE_QUESTION_RULE`), so an audit of the saved messages sees
+   * what was answered — a correction as the question it corrected. Absent
+   * when the planner wrote none (Gemini, agent mode, older answers).
+   */
+  standaloneQuestion?: string;
+  /**
    * The key of the rows the query returned (`askRowsKey()`), so a follow-up
    * planned as the same query can tell whether it has anything new. Absent on
    * answers saved before it existed.
@@ -3455,6 +3597,7 @@ function savedAnswer(
   configured: boolean,
   thread: {
     state: AskThreadState | null;
+    standaloneQuestion?: string | null;
     coach: boolean;
     rowsKey: string | null;
   } = { state: null, coach: false, rowsKey: null },
@@ -3474,6 +3617,9 @@ function savedAnswer(
     scopeSql: plan.scope_sql,
     mock: !configured,
     ...(thread.state ? { state: thread.state } : {}),
+    ...(thread.standaloneQuestion
+      ? { standaloneQuestion: thread.standaloneQuestion }
+      : {}),
     ...(thread.rowsKey && configured ? { rowsKey: thread.rowsKey } : {}),
     ...(coached ? { coach: true as const } : {}),
   };

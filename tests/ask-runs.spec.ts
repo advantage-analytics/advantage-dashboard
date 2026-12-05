@@ -155,6 +155,21 @@ test.describe("recordAskRun", () => {
     ]);
   });
 
+  test("the model's rewrite flag reaches the orchestrator through the wrapper", async () => {
+    const { db } = fakeDb();
+    const systems: string[] = [];
+    const flagged: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async (system) => {
+        systems.push(system);
+        throw new Error("stop after the plan call");
+      },
+    };
+    await collect(recordAskRun(input(db, flagged), { onRun: () => {} }));
+    expect(systems[0]).toContain("standalone_question");
+  });
+
   test("a stage's model is the one the model says served it, else the configured one", async () => {
     const { db } = fakeDb();
     const runs: AskRunRecord[] = [];

@@ -70,6 +70,38 @@ const ABOUT_ME = /\b(?:i|me|mine|we|us)\b/i;
 const OPPONENT_WORD = /\bopponent(?:'s|s')/i;
 
 /**
+ * The side a question names in its own words ("my", "his", "the
+ * opponent's"), or null when it names none: the rules of
+ * `losingPlaysSubject()` without its fallback to the tags and to the
+ * viewer. In a team, only a word for the opponent names a side.
+ */
+export function namedPlaysSubject(
+  question: string,
+  team = false,
+  /** Only "my", "his" and their kin: a correction's "I meant" names no side. */
+  possessiveOnly = false,
+): AskPlaysSubject | null {
+  if (team) return OPPONENT_WORD.test(question) ? "opponent" : null;
+  // In a correction ("No, I meant my opponent's plays") "my" names whose
+  // opponent, not whose plays. Only there: elsewhere the first-word rule
+  // stands as it was ("where did my opponent beat me" is about me).
+  const text = possessiveOnly
+    ? question.replace(/\b(?:my|our)\s+(?=opponents?\b)/gi, "")
+    : question;
+  const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
+    const a = text.search(own);
+    const b = text.search(other);
+    if (a < 0 && b < 0) return null;
+    if (b < 0 || (a >= 0 && a < b)) return "mine";
+    return "opponent";
+  };
+  const possessive = first(OWN_POSSESSIVE, OTHER_POSSESSIVE);
+  return possessiveOnly
+    ? possessive
+    : (possessive ?? first(ABOUT_ME, ABOUT_THE_OPPONENT));
+}
+
+/**
  * Whose losing plays the question is about. Whose plays they are is read
  * first from the possessive ("my losing plays against him" is the viewer's,
  * "his against me" the opponent's), then from any word for one side; a
@@ -94,16 +126,8 @@ export function losingPlaysSubject(
   if (/\b(?:my|our)\s+opponent(?:'s|s')/i.test(question)) return "opponent";
   // Each rule names a side by the word for it that comes FIRST: "which shots
   // do I miss against him" is about me, "where does he beat me" about him.
-  const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
-    const a = question.search(own);
-    const b = question.search(other);
-    if (a < 0 && b < 0) return null;
-    if (b < 0 || (a >= 0 && a < b)) return "mine";
-    return "opponent";
-  };
   return (
-    first(OWN_POSSESSIVE, OTHER_POSSESSIVE) ??
-    first(ABOUT_ME, ABOUT_THE_OPPONENT) ??
+    namedPlaysSubject(question) ??
     (tags.some((tag) => tag.kind === "opponent") ? "opponent" : "mine")
   );
 }
@@ -1154,3 +1178,27 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
   "Serve +1 patterns",
   "Return +1 patterns",
 ] as const;
+
+/**
+ * Whose plays a winning or losing plays query counted, read back from its
+ * sql: the subject whose query, rebuilt with the same rally length and side,
+ * is that sql. Null for any other query. A correction routed by its rewrite
+ * (`routingQuestion()`) keeps the subject of the plays it corrects, since
+ * the rewrite may name the player rather than say "his".
+ */
+export function playsSubjectOfSql(sql: string | null): AskPlaysSubject | null {
+  if (sql === null) return null;
+  // Whitespace aside, as the repeat check compares queries.
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const rally = rallyLengthOfPlaysSql(sql);
+  const court = courtOfPlaysSql(sql);
+  for (const subject of ["mine", "opponent"] as const) {
+    if (
+      flat(winningPlaysSql(subject, rally, court)) === flat(sql) ||
+      flat(losingPlaysSql(subject, rally, court)) === flat(sql)
+    ) {
+      return subject;
+    }
+  }
+  return null;
+}

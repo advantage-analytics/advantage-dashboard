@@ -140,25 +140,79 @@ a rewritten correction would route to. The season list's one failure ("What
 are my strengths this season?" drawn as a tree, not a table) fails on step
 2's code too, in both runs: it is not from this step.
 
-**Tried again on the Claude planner (2026-12-04), and not needed there.**
-Two runs of the follow-up lists on Sonnet 5.5 (plan) and Haiku 5.5
-(answer), with no rewrite field: the planner already plans every
-correction in the lists from the thread itself. "No for Avery versus all
-his opponents. I want to see in detail serve plus 1 and specifically what
-stroke and the placement in a table" comes back as serve plus one by
-stroke and direction over his matches; "I meant patterns of play like
-placement and direction" as plays by stroke and direction. The corrections
-that still fail do so after planning: the test program's matches have no
-serve-plus-one shots (`no_data`), or the server's own serve-plus-one answer
-asks which player. A rewrite field would change none of them, and it cost
-four or five turns on Gemini Flash Lite, so it stays unbuilt. If Ask moves
-back to Gemini as the planner, this is the step to revisit.
+**Retried for Claude (2026-12-04).** The rewrite is back
+as its own top-level field, `standalone_question`, first in the plan
+schema so it is written before the plan, with `ASK_STANDALONE_QUESTION_RULE`
+in the fixed prefix. It is on only when the plan stage runs on Claude
+(`askRewritesStandaloneQuestion()`); on Gemini the prompt and schema are
+unchanged. `ASK_STANDALONE_QUESTION=1|0` forces it either way for the eval.
+Agent mode never rewrites (its finish tool has no field for it).
 
-What the run did find: the eval never exercised step 2. The harness kept
-each answer's plan for the next turn but not its rows' key, and "an answer
-saved without its rows' key cannot be compared", so no follow-up in a list
-was ever sent back as a repeat. `scripts/ask-eval.ts` now carries the saved
-answer's `rowsKey` and `state` forward, as the route does.
+Routing reads the question as asked (variant B above), with one exception:
+a correction (`correctsPreviousAnswer()`) whose rewrite asks for winning or
+losing plays narrowed to a rally length or a side, the filters step 4
+added, is routed by the rewrite (`routingQuestion()`). That is the "No I
+meant for only rallies that went up to 4 shots" turn; a placement
+correction stays the planner's. The rewrite is saved on the answer
+(`AskSavedAnswer.standaloneQuestion`) for the audit; ask_runs is unchanged.
+The examples search still reads the question as asked: it runs before the
+plan, and reading the rewrite would cost a second plan call.
+
+To measure, on a Claude plan model, both lists with the switch off and on,
+two runs each:
+
+```
+LLM_PROVIDER=anthropic ASK_PLAN_MODEL=claude-opus-5-5 ASK_STANDALONE_QUESTION=0 \
+  npx tsx scripts/ask-eval.ts --out team-off.md --program <ZZ Test Program id> \
+  --questions scripts/ask-eval-follow-ups-team.json --sub … (as above)
+# then ASK_STANDALONE_QUESTION=1 --out team-on.md, and the personal list
+```
+
+Claude Opus 5.5 as the plan model:
+
+|                  | Off    | On     |
+| ---------------- | ------ | ------ |
+| Team (of 52)     | 42, 43 | 44, 44 |
+| Personal (of 24) | 22     | 22     |
+
+On fixes "bad answer" and "Show me all the stats" in both runs (both
+repeated the previous answer with it off, in both runs) and loses nothing;
+the personal list fails the same two turns either way. Unlike Gemini,
+Claude already gets the personal list's "I meant…" corrections right with
+the rule off. "No I meant for only rallies that went up to 4 shots" reaches
+the plays query narrowed to rallies of 1 to 4 shots with it on, and failed
+only `differs`: the previous turn's "short rallies" is the same band
+(`ASK_SHORT_RALLY`), so the right answer is the same one. Its fixture no
+longer checks `differs`; it still checks `rally_length`. With that, on is
+45 of 52 in both runs.
+
+**Measured again on the merged code (2026-12-05), Sonnet 5.5 as the plan
+model.** The first Claude runs of this step, with it off, were read two
+ways: this section's Opus runs found it fixed two repeats, and step 4's
+Sonnet runs found the planner needed no rewrite. Both used the eval before
+it carried each answer's rows key forward, so the repeat check of step 2
+never ran in either. With the key carried, and step 4's plays and video
+answers in, two runs each:
+
+|                  | Off    | On     |
+| ---------------- | ------ | ------ |
+| Team (of 52)     | 43, 43 | 43, 44 |
+| Personal (of 24) | 24, 23 | 23, 23 |
+
+On fixes "Show me all the stats" in both runs: off, the planner names every
+measure group and the comparison comes back as the same answer. "bad
+answer" passes either way now that the repeat check runs. On lost "And
+against first serves?" in one run of two (`cannot_answer`), which off
+passed twice; the personal list fails the same one turn either way. The
+median answer took no longer (4.9 s on, 5.4 s off, team list). So the
+rewrite is worth one turn on Claude and costs none that held over two
+runs: it stays, on for a Claude planner only. The corrections that still
+fail do so after planning — the test program's matches have no
+serve-plus-one shots, or the serve-plus-one answer asks which player — and
+a rewrite changes none of them.
+
+The eval's gap itself is fixed in `scripts/ask-eval.ts`: it carries the
+saved answer's `rowsKey` and `state` to the next turn, as the route does.
 
 ### 4. Let plays answers take filters
 
