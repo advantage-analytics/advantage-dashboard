@@ -29,6 +29,7 @@ import {
   playsCourtOf,
   playsFilterPhrase,
   correctionNarrowsPlays,
+  keepsPlaysSide,
   playsRequestOfSql,
   playsSql,
   playsServeOf,
@@ -1294,4 +1295,66 @@ test("a routed correction keeps the corrected plays' side and changes only their
       null,
     ),
   ).toBeNull();
+});
+
+test("a side named in words keeps the plays only when it is their side", () => {
+  // Personal page: after his plays, "his" keeps them; "my" is the other side.
+  expect(
+    keepsPlaysSide("What about his second serves?", false, "opponent"),
+  ).toBe(true);
+  expect(
+    keepsPlaysSide("only short rallies in my last match", false, "mine"),
+  ).toBe(true);
+  expect(
+    keepsPlaysSide("What about my second serves?", false, "opponent"),
+  ).toBe(false);
+  expect(keepsPlaysSide("only on second serves", false, "opponent")).toBe(true);
+  // Team page: "his" may be either player; only "opponent's" is read.
+  expect(keepsPlaysSide("What about his second serves?", true, "mine")).toBe(
+    false,
+  );
+  expect(keepsPlaysSide("his opponent's second serves", true, "opponent")).toBe(
+    true,
+  );
+});
+
+test("a correction naming the same side is narrowed; a name in the rewrite is the planner's", () => {
+  const his = playsRequestOfSql(
+    playsSql({
+      kind: "winning",
+      subject: "opponent",
+      rally: rallyLengthOf("long rallies"),
+      court: null,
+      serve: null,
+    }),
+  );
+  expect(
+    correctionNarrowsPlays(
+      "No I meant his plays, only up to 4 shots",
+      "What are his best plays in rallies of up to 4 shots?",
+      [],
+      false,
+      his,
+    )?.subject,
+  ).toBe("opponent");
+  const mine = his && { ...his, subject: "mine" as const };
+  expect(
+    correctionNarrowsPlays(
+      "No I meant up to 4 shots",
+      "What are Rudy's best plays in rallies of up to 4 shots?",
+      [],
+      false,
+      mine,
+    ),
+  ).toBeNull();
+  // A contraction is not a name.
+  expect(
+    correctionNarrowsPlays(
+      "No I meant up to 4 shots",
+      "What's working best: my best plays in rallies of up to 4 shots?",
+      [],
+      false,
+      mine,
+    )?.subject,
+  ).toBe("mine");
 });

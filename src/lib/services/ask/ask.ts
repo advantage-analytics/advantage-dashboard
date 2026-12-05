@@ -124,6 +124,7 @@ import {
   playsCourtOf,
   namedPlaysSubject,
   correctionNarrowsPlays,
+  keepsPlaysSide,
   playsSql,
   playsRequestOfSql,
   playsServeOf,
@@ -1462,10 +1463,9 @@ export async function* askQuestion(
         !asksForWinningPlays(input.question) &&
         !NAMES_ANOTHER_MEASURE.test(input.question) &&
         continuesPlays(input.question) &&
-        // A side named in words or a player/opponent tag may mean other
-        // plays than the previous side's: the planner's to read.
-        // (Read as on a personal page: on a team page "his" is a side too.)
-        namedPlaysSubject(input.question, false, true) === null &&
+        // The other side named in words, or a player/opponent tag, may mean
+        // other plays than the previous side's: the planner's to read.
+        keepsPlaysSide(input.question, team, previousPlays.subject) &&
         !input.tags.prompt.some(
           (tag) => tag.kind === "player" || tag.kind === "opponent",
         ) &&

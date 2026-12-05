@@ -1212,11 +1212,11 @@ export function correctionNarrowsPlays(
   if (tags.some((tag) => tag.kind === "player" || tag.kind === "opponent")) {
     return null;
   }
-  // Any side word, read as on a personal page: on a team page "his" or
-  // "her" may be either player.
-  if (namedPlaysSubject(question, false, true) !== null) return null;
-  const rewriteSide = namedPlaysSubject(rewrite, team, true);
-  if (rewriteSide !== null && rewriteSide !== corrected.subject) return null;
+  if (!keepsPlaysSide(question, team, corrected.subject)) return null;
+  if (!keepsPlaysSide(rewrite, team, corrected.subject)) return null;
+  // A name's possessive in the rewrite ("Rudy's best plays") may be either
+  // side: the planner's.
+  if (NAME_POSSESSIVE.test(rewrite)) return null;
   const next: AskPlaysRequest = {
     kind,
     subject: corrected.subject,
@@ -1224,8 +1224,31 @@ export function correctionNarrowsPlays(
     court: playsCourtOf(rewrite),
     serve: playsServeOf(rewrite),
   };
-  const same =
-    playsSql(corrected).replace(/\s+/g, " ") ===
-    playsSql(next).replace(/\s+/g, " ");
-  return same ? null : next;
+  const flat = (sql: string) => sql.replace(/\s+/g, " ");
+  return flat(playsSql(corrected)) === flat(playsSql(next)) ? null : next;
+}
+
+/** "Rudy's", "Mara Sokolov's": a capitalised word's possessive that is not a contraction. */
+const NAME_POSSESSIVE =
+  /\b(?!(?:What|That|It|Let|There|Here|Who|He|She|Where|How)['’]s\b)[A-Z][\w-]*['’]s\b/;
+
+/**
+ * Whether the words name no side of the plays other than `subject`: a
+ * follow-up or correction that names the same side ("his second serves",
+ * after his plays) keeps them; one naming the other side is the planner's.
+ * On a team page "his" and "her" may be either player, so only a word for
+ * the opponent is read there; any other possessive is the planner's.
+ */
+export function keepsPlaysSide(
+  words: string,
+  team: boolean,
+  subject: AskPlaysSubject,
+): boolean {
+  const named = namedPlaysSubject(words, false, true);
+  if (named === null) return true;
+  if (!team) return named === subject;
+  return (
+    namedPlaysSubject(words, true, true) === "opponent" &&
+    subject === "opponent"
+  );
 }

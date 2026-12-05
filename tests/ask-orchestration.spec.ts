@@ -3844,14 +3844,14 @@ test.describe("a routed correction's subject, from its own words and tags", () =
         question,
       ).toBe(PLAN.sql);
     }
-    // Even on the corrected plays' side, a side word is the planner's to read.
+    // The same side as the corrected plays: nothing to doubt.
     expect(
       await routedSql({
         question: "No, I meant only up to 4 shots in my last match",
         rewrite: "What are my best plays in rallies of up to 4 shots?",
         previousSubject: "mine",
       }),
-    ).toBe(PLAN.sql);
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
   });
 
   test("on a personal page a correction asking for a tagged opponent's plays reads them as asked; a tag otherwise leaves it to the planner", async () => {
