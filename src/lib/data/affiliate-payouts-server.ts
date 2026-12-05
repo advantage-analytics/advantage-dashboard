@@ -16,7 +16,14 @@ import { getAuthUser } from "@/lib/supabase/auth-user-server";
 export async function readOwnPayoutState(): Promise<PayoutState> {
   const user = await getAuthUser();
   if (!user) return { kind: "none" };
-  const { stripe } = await import("@/lib/stripe/client");
+  let stripe;
+  try {
+    // Throws without STRIPE_SECRET_KEY: the card says Stripe isn't answering
+    // rather than the whole page failing.
+    ({ stripe } = await import("@/lib/stripe/client"));
+  } catch {
+    return { kind: "unknown" };
+  }
   return readPayoutState({
     admin: createAdminClient(),
     stripe,

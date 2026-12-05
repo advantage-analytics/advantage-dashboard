@@ -538,6 +538,7 @@ export interface FakeTransfer {
   amount: number;
   destination: string;
   key?: string;
+  metadata: Record<string, string>;
 }
 
 export function fakeStripe(seed: {
@@ -1009,7 +1010,11 @@ export function fakeStripe(seed: {
     },
     transfers: {
       create: (
-        params: { amount: number; destination: string },
+        params: {
+          amount: number;
+          destination: string;
+          metadata?: Record<string, string>;
+        },
         options?: { idempotencyKey?: string },
       ) =>
         call("transfers.create", [params, options], () => {
@@ -1022,11 +1027,27 @@ export function fakeStripe(seed: {
             amount: params.amount,
             destination: params.destination,
             key,
+            metadata: { ...(params.metadata ?? {}) },
           };
           transfers.push(transfer);
           if (key) transferKeys.set(key, transfer);
           return transfer;
         }),
+      /** Auto-paging, newest first, as `for await` over Stripe's list reads. */
+      list: (params: { destination?: string }) => ({
+        async *[Symbol.asyncIterator]() {
+          const page = await call("transfers.list", [params], () =>
+            transfers
+              .filter(
+                (transfer) =>
+                  !params.destination ||
+                  transfer.destination === params.destination,
+              )
+              .reverse(),
+          );
+          yield* page;
+        },
+      }),
     },
     paymentIntents: {
       retrieve: (id: string) =>
@@ -1097,6 +1118,8 @@ export function fakeStripe(seed: {
     fail,
     accounts,
     transfers,
+    /** Stripe forgetting idempotency keys, as it does after a day. */
+    forgetTransferKeys: () => transferKeys.clear(),
     balance,
     preview,
     subscriptions,

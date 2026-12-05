@@ -35,7 +35,13 @@ export function AffiliatePayoutsCard({
   const open = (action: () => Promise<PayoutSetupResult>) => {
     setError(null);
     startTransition(async () => {
-      const result = await action();
+      let result: PayoutSetupResult;
+      try {
+        result = await action();
+      } catch {
+        setError("Couldn't reach Stripe. Try again in a moment.");
+        return;
+      }
       if (result.ok) window.location.assign(result.url);
       else setError(result.message);
     });

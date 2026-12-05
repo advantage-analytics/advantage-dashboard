@@ -16,7 +16,10 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatePill } from "@/components/ui/state-pill";
 import { plural } from "@/lib/billing/checkout-view";
 import { money } from "@/lib/data/admin-affiliates-view";
-import type { PayoutQueueRow } from "@/lib/services/affiliates/payout";
+import type {
+  PayoutBoardRow,
+  PayoutReadiness,
+} from "@/lib/services/affiliates/payout";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
@@ -83,23 +86,37 @@ function Header({ action }: { action?: React.ReactNode }) {
 }
 
 const TYPE = { coach: "Coach", creator: "Creator", player: "Player" } as const;
+const READINESS: Record<PayoutReadiness, string> = {
+  ready: "Ready",
+  not_set_up: "Not set up",
+  incomplete: "Setup unfinished",
+  unknown: "Stripe didn't answer",
+};
 
-export function AffiliatePayout({ rows }: { rows: readonly PayoutQueueRow[] }) {
+export function AffiliatePayout({ rows }: { rows: readonly PayoutBoardRow[] }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
 
-  const ready = rows.filter((row) => row.stripeAccountId !== null);
-  const waiting = rows.filter((row) => row.stripeAccountId === null);
+  const ready = rows.filter((row) => row.readiness === "ready");
+  const waiting = rows.filter((row) => row.readiness !== "ready");
   const total = ready.reduce((sum, row) => sum + row.totalCents, 0);
-  const count = ready.reduce((sum, row) => sum + row.commissionIds.length, 0);
+  const count = ready.reduce((sum, row) => sum + row.commissions, 0);
 
   const pay = () => {
     setError(null);
     startTransition(async () => {
-      const result = await payAffiliates();
+      let result: Awaited<ReturnType<typeof payAffiliates>>;
+      try {
+        result = await payAffiliates();
+      } catch {
+        setError(
+          "The payout didn't finish. Reload to see what was paid before trying again.",
+        );
+        return;
+      }
       if (!result.ok) {
         setError(result.message);
         return;
@@ -148,7 +165,7 @@ export function AffiliatePayout({ rows }: { rows: readonly PayoutQueueRow[] }) {
               {rows.map((row) => (
                 <div
                   key={row.affiliateId}
-                  data-ready={row.stripeAccountId !== null}
+                  data-ready={row.readiness === "ready"}
                   className={cn(ROW, "h-[52px]")}
                 >
                   <span className={cn(COL.affiliate, "flex min-w-0 flex-col")}>
@@ -165,7 +182,7 @@ export function AffiliatePayout({ rows }: { rows: readonly PayoutQueueRow[] }) {
                       "text-[13px] text-[var(--ink-700)] tabular-nums",
                     )}
                   >
-                    {row.commissionIds.length}
+                    {row.commissions}
                   </span>
                   <span
                     className={cn(
@@ -176,9 +193,7 @@ export function AffiliatePayout({ rows }: { rows: readonly PayoutQueueRow[] }) {
                     {money(row.totalCents)}
                   </span>
                   <span className={COL.status}>
-                    <StatePill>
-                      {row.stripeAccountId ? "Ready" : "Not set up"}
-                    </StatePill>
+                    <StatePill>{READINESS[row.readiness]}</StatePill>
                   </span>
                 </div>
               ))}
@@ -217,8 +232,8 @@ export function AffiliatePayout({ rows }: { rows: readonly PayoutQueueRow[] }) {
           {waiting
             .map((row) => `${row.name}'s ${money(row.totalCents)}`)
             .join(", ")}{" "}
-          {waiting.length === 1 ? "joins" : "join"} the next payout once they
-          set up payouts.
+          {waiting.length === 1 ? "joins" : "join"} the next payout once Stripe
+          can pay them.
         </p>
       )}
 

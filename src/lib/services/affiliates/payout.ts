@@ -2,21 +2,31 @@
  * The affiliate payout (T10, board 5c) — server only, service role.
  *
  * What is owed is every `approved` commission not yet paid, summed per
- * affiliate. "Pay" sends each affiliate whose Stripe Express account is set up
- * (`stripe_account_id`, T12's onboarding) one Stripe transfer for that sum,
- * then marks those commissions `paid` with `paid_at` and the transfer's id.
- * `pending` and `void` rows are never read. An affiliate without an account
- * is listed as not set up and left out: their commissions stay `approved` and
- * join the next payout.
+ * affiliate. "Pay" sends each affiliate whose Stripe Express account pays
+ * out (`payouts_enabled`, asked of Stripe at pay time — a stored account id
+ * only says they pressed "Set up payouts") one Stripe transfer, then marks
+ * those commissions `paid` with `paid_at` and the transfer's id. `pending`
+ * and `void` rows are never read. An affiliate not set up is listed and left
+ * out: their commissions stay `approved` and join the next payout.
  *
- * Idempotent twice over: a paid commission is no longer `approved`, so a
- * second run finds nothing to send; and each transfer's idempotency key is
- * derived from the exact commissions it covers, so a retry after a transfer
- * that went through but was not marked gets Stripe's first answer back
- * instead of a second transfer.
+ * A transfer can't be pulled back, so a payout never sends twice:
+ *
+ *  1. Claim. Before any money moves, the batch's rows are stamped with
+ *     `stripe_transfer_id = 'claim:<nonce>'`, only where they are still
+ *     approved, unpaid and unclaimed. The transfer covers exactly the rows
+ *     the claim stamped, and a refund's void (`voidInvoiceCommission`) skips
+ *     a claimed row as it skips a paid one.
+ *  2. Send, with the idempotency key and metadata named by that nonce.
+ *  3. Mark the claimed rows paid with the transfer's id.
+ *
+ * A run that stops between 2 and 3 leaves the claim in place. The next run
+ * resumes that batch first: it looks the transfer up by its metadata (Stripe
+ * forgets idempotency keys after a day; the list does not) and only sends if
+ * none went, under the same key. Commissions approved meanwhile are a batch
+ * of their own, claimed after the resumed one is finished.
  */
 
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -25,13 +35,15 @@ import { readAllPages } from "@/lib/data/admin-range-read";
 
 import type { AffiliateType } from "./types";
 
-export type PayoutStripe = Pick<Stripe, "transfers">;
+export type PayoutStripe = Pick<Stripe, "transfers" | "accounts">;
+
+const CLAIM = "claim:";
 
 export interface PayoutQueueRow {
   affiliateId: string;
   name: string;
   type: AffiliateType;
-  /** Their Express account; null until they finish payout setup. */
+  /** Their Express account; null until they press "Set up payouts". */
   stripeAccountId: string | null;
   /** The approved, unpaid commissions, by id. */
   commissionIds: string[];
@@ -42,6 +54,7 @@ interface ApprovedCommission {
   id: string;
   affiliate_id: string;
   commission_cents: number;
+  stripe_transfer_id: string | null;
 }
 
 interface PayoutAffiliate {
@@ -51,19 +64,31 @@ interface PayoutAffiliate {
   stripe_account_id: string | null;
 }
 
-/** Every affiliate with approved, unpaid commissions, largest sum first. */
-export async function readPayoutQueue(
+async function readApproved(
   admin: SupabaseClient,
-): Promise<PayoutQueueRow[]> {
-  const commissions = await readAllPages<ApprovedCommission>(
+): Promise<ApprovedCommission[]> {
+  return readAllPages<ApprovedCommission>(
     admin
       .from("affiliate_commissions")
-      .select("id, affiliate_id, commission_cents")
+      .select("id, affiliate_id, commission_cents, stripe_transfer_id")
       .eq("status", "approved")
       .is("paid_at", null)
       .order("id"),
     "payout commissions read failed",
   );
+}
+
+/** Every affiliate with approved, unpaid commissions, largest sum first. */
+export async function readPayoutQueue(
+  admin: SupabaseClient,
+): Promise<PayoutQueueRow[]> {
+  return groupQueue(admin, await readApproved(admin));
+}
+
+async function groupQueue(
+  admin: SupabaseClient,
+  commissions: ApprovedCommission[],
+): Promise<PayoutQueueRow[]> {
   if (commissions.length === 0) return [];
 
   const ids = [...new Set(commissions.map((row) => row.affiliate_id))];
@@ -96,16 +121,56 @@ export async function readPayoutQueue(
   );
 }
 
-/** The transfer's idempotency key: the affiliate and exactly what it covers. */
-export function payoutKey(
-  affiliateId: string,
-  commissionIds: string[],
-): string {
-  const digest = createHash("sha256")
-    .update([...commissionIds].sort().join(","))
-    .digest("hex")
-    .slice(0, 32);
-  return `affiliate-payout-${affiliateId}-${digest}`;
+/** Whether an affiliate can be paid now, as Stripe answers for the account. */
+export type PayoutReadiness = "ready" | "not_set_up" | "incomplete" | "unknown";
+
+async function readiness(
+  stripe: PayoutStripe,
+  accountId: string | null,
+): Promise<PayoutReadiness> {
+  if (!accountId) return "not_set_up";
+  try {
+    const account = await stripe.accounts.retrieve(accountId);
+    return account.payouts_enabled ? "ready" : "incomplete";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** The board's row: no account id leaves the server. */
+export interface PayoutBoardRow {
+  affiliateId: string;
+  name: string;
+  type: AffiliateType;
+  commissions: number;
+  totalCents: number;
+  readiness: PayoutReadiness;
+}
+
+export async function readPayoutBoard(
+  admin: SupabaseClient,
+  stripe: PayoutStripe | null,
+): Promise<PayoutBoardRow[]> {
+  const queue = await readPayoutQueue(admin);
+  return Promise.all(
+    queue.map(async (row) => ({
+      affiliateId: row.affiliateId,
+      name: row.name,
+      type: row.type,
+      commissions: row.commissionIds.length,
+      totalCents: row.totalCents,
+      readiness: stripe
+        ? await readiness(stripe, row.stripeAccountId)
+        : row.stripeAccountId
+          ? "unknown"
+          : "not_set_up",
+    })),
+  );
+}
+
+/** A batch's idempotency key, named by its claim. */
+export function payoutKey(nonce: string): string {
+  return `affiliate-payout-${nonce}`;
 }
 
 export interface PayoutSent {
@@ -127,10 +192,126 @@ export type PayoutRunResult =
       ok: true;
       sent: PayoutSent[];
       failed: PayoutFailed[];
-      /** Affiliates owed money who have not set up payouts yet. */
+      /** Affiliates owed money whose payouts Stripe can't take yet. */
       notSetUp: number;
     }
-  | { ok: false; code: "forbidden"; message: string };
+  | { ok: false; code: "forbidden" | "read_failed"; message: string };
+
+interface Batch {
+  nonce: string;
+  ids: string[];
+  cents: number;
+  /** Claimed by an earlier run: a transfer may already have gone. */
+  resumed: boolean;
+}
+
+/** Stamp the affiliate's unclaimed approved rows; answer what was stamped. */
+async function claim(
+  admin: SupabaseClient,
+  ids: string[],
+): Promise<Batch | null> {
+  if (ids.length === 0) return null;
+  const nonce = randomUUID();
+  const { data, error } = await admin
+    .from("affiliate_commissions")
+    .update({ stripe_transfer_id: `${CLAIM}${nonce}` })
+    .in("id", ids)
+    .eq("status", "approved")
+    .is("paid_at", null)
+    .is("stripe_transfer_id", null)
+    .select("id, commission_cents")
+    .returns<Array<{ id: string; commission_cents: number }>>();
+  if (error) throw new Error(`payout claim: ${error.message}`);
+  const rows = data ?? [];
+  if (rows.length === 0) return null;
+  return {
+    nonce,
+    ids: rows.map((row) => row.id),
+    cents: rows.reduce((sum, row) => sum + row.commission_cents, 0),
+    resumed: false,
+  };
+}
+
+/** The transfer an earlier run sent for this claim, if one went. */
+async function findSent(
+  stripe: PayoutStripe,
+  destination: string,
+  nonce: string,
+): Promise<Stripe.Transfer | null> {
+  for await (const transfer of stripe.transfers.list({
+    destination,
+    limit: 100,
+  })) {
+    if (transfer.metadata?.payout_claim === nonce) return transfer;
+  }
+  return null;
+}
+
+async function send(
+  admin: SupabaseClient,
+  stripe: PayoutStripe,
+  affiliate: PayoutQueueRow & { stripeAccountId: string },
+  batch: Batch,
+  now: Date,
+): Promise<{ sent: PayoutSent } | { failed: string }> {
+  let transfer: Stripe.Transfer | null = null;
+  try {
+    if (batch.resumed) {
+      transfer = await findSent(stripe, affiliate.stripeAccountId, batch.nonce);
+    }
+    transfer ??= await stripe.transfers.create(
+      {
+        amount: batch.cents,
+        currency: "usd",
+        destination: affiliate.stripeAccountId,
+        description: "Advantage affiliate payout",
+        metadata: {
+          affiliate_id: affiliate.affiliateId,
+          payout_claim: batch.nonce,
+          commissions: String(batch.ids.length),
+        },
+      },
+      { idempotencyKey: payoutKey(batch.nonce) },
+    );
+  } catch (error) {
+    // The claim stays: the next run resumes this batch and finds the
+    // transfer if it went after all.
+    return { failed: error instanceof Error ? error.message : String(error) };
+  }
+
+  const { data, error } = await admin
+    .from("affiliate_commissions")
+    .update({
+      status: "paid",
+      paid_at: now.toISOString(),
+      stripe_transfer_id: transfer.id,
+    })
+    .eq("stripe_transfer_id", `${CLAIM}${batch.nonce}`)
+    .select("id");
+  if (error || (data ?? []).length !== batch.ids.length) {
+    console.error("[affiliates] payout sent but not marked", {
+      affiliateId: affiliate.affiliateId,
+      transferId: transfer.id,
+      marked: (data ?? []).length,
+      claimed: batch.ids.length,
+      message: error?.message,
+    });
+    return {
+      failed: error
+        ? `Sent (${transfer.id}) but not marked paid. Pay again to finish.`
+        : `Sent (${transfer.id}) but only ${(data ?? []).length} of ${batch.ids.length} commissions were marked paid. Check them by hand.`,
+    };
+  }
+  return {
+    sent: {
+      affiliateId: affiliate.affiliateId,
+      name: affiliate.name,
+      cents: batch.cents,
+      commissions: batch.ids.length,
+      transferId: transfer.id,
+    },
+  };
+}
 
 export async function payApprovedCommissions(params: {
   /** Re-checked here: the page's guard protects the page, not the write. */
@@ -144,33 +325,87 @@ export async function payApprovedCommissions(params: {
   }
   const { admin, stripe } = params;
   const now = params.now ?? new Date();
-  const queue = await readPayoutQueue(admin);
+
+  let queue: PayoutQueueRow[];
+  let commissions: ApprovedCommission[];
+  try {
+    commissions = await readApproved(admin);
+    queue = await groupQueue(admin, commissions);
+  } catch (error) {
+    console.error("[affiliates] payout read failed", error);
+    return {
+      ok: false,
+      code: "read_failed",
+      message: "Couldn't read what is owed. Nothing was sent.",
+    };
+  }
+  const byId = new Map(commissions.map((row) => [row.id, row]));
 
   const sent: PayoutSent[] = [];
   const failed: PayoutFailed[] = [];
   let notSetUp = 0;
   for (const row of queue) {
-    if (!row.stripeAccountId) {
+    const accountId = row.stripeAccountId;
+    if (!accountId) {
       notSetUp++;
       continue;
     }
-    if (row.totalCents <= 0) continue;
+    const ready = await readiness(stripe, accountId);
+    if (ready !== "ready") {
+      if (ready === "unknown") {
+        failed.push({
+          affiliateId: row.affiliateId,
+          name: row.name,
+          message: "Stripe didn't answer for their account.",
+        });
+      } else notSetUp++;
+      continue;
+    }
+    const affiliate = { ...row, stripeAccountId: accountId };
 
-    let transfer: Stripe.Transfer;
+    // An earlier run's claims first, one batch per claim.
+    const claimed = new Map<string, Batch>();
+    const unclaimed: string[] = [];
+    for (const id of row.commissionIds) {
+      const commission = byId.get(id);
+      const marker = commission?.stripe_transfer_id;
+      if (!commission) continue;
+      if (!marker) {
+        if (commission.commission_cents > 0) unclaimed.push(id);
+        continue;
+      }
+      if (!marker.startsWith(CLAIM)) continue;
+      const nonce = marker.slice(CLAIM.length);
+      const batch = claimed.get(nonce) ?? {
+        nonce,
+        ids: [],
+        cents: 0,
+        resumed: true,
+      };
+      batch.ids.push(id);
+      batch.cents += commission.commission_cents;
+      claimed.set(nonce, batch);
+    }
+
+    let stopped = false;
+    for (const batch of claimed.values()) {
+      const outcome = await send(admin, stripe, affiliate, batch, now);
+      if ("failed" in outcome) {
+        failed.push({
+          affiliateId: row.affiliateId,
+          name: row.name,
+          message: outcome.failed,
+        });
+        stopped = true;
+        break;
+      }
+      sent.push(outcome.sent);
+    }
+    if (stopped) continue;
+
+    let batch: Batch | null;
     try {
-      transfer = await stripe.transfers.create(
-        {
-          amount: row.totalCents,
-          currency: "usd",
-          destination: row.stripeAccountId,
-          description: "Advantage affiliate payout",
-          metadata: {
-            affiliate_id: row.affiliateId,
-            commissions: String(row.commissionIds.length),
-          },
-        },
-        { idempotencyKey: payoutKey(row.affiliateId, row.commissionIds) },
-      );
+      batch = await claim(admin, unclaimed);
     } catch (error) {
       failed.push({
         affiliateId: row.affiliateId,
@@ -179,38 +414,15 @@ export async function payApprovedCommissions(params: {
       });
       continue;
     }
-
-    const { error } = await admin
-      .from("affiliate_commissions")
-      .update({
-        status: "paid",
-        paid_at: now.toISOString(),
-        stripe_transfer_id: transfer.id,
-      })
-      .in("id", row.commissionIds)
-      .eq("status", "approved")
-      .is("paid_at", null);
-    if (error) {
-      // The money went; a rerun sends the same key and gets this transfer back.
-      console.error("[affiliates] payout sent but not marked", {
-        affiliateId: row.affiliateId,
-        transferId: transfer.id,
-        message: error.message,
-      });
+    if (!batch) continue;
+    const outcome = await send(admin, stripe, affiliate, batch, now);
+    if ("failed" in outcome) {
       failed.push({
         affiliateId: row.affiliateId,
         name: row.name,
-        message: `Sent (${transfer.id}) but not marked paid. Pay again to finish.`,
+        message: outcome.failed,
       });
-      continue;
-    }
-    sent.push({
-      affiliateId: row.affiliateId,
-      name: row.name,
-      cents: row.totalCents,
-      commissions: row.commissionIds.length,
-      transferId: transfer.id,
-    });
+    } else sent.push(outcome.sent);
   }
   return { ok: true, sent, failed, notSetUp };
 }
