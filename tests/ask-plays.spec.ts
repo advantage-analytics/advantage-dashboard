@@ -1269,6 +1269,20 @@ test("a routed correction keeps the corrected plays' side and changes only their
   expect(
     narrows("No, long rallies", "What are his losing plays in long rallies?"),
   ).toBeNull();
+  // The other kind, asked for in the correction's own words: forced on the
+  // corrected side, with the rewrite's narrowing.
+  expect(
+    narrows(
+      "No, I meant losing plays",
+      "What are his losing plays in short rallies on second serves?",
+    ),
+  ).toEqual({
+    kind: "losing",
+    subject: "opponent",
+    rally: rallyLengthOf("short rallies"),
+    court: null,
+    serve: "second",
+  });
   expect(
     narrows(
       "No I meant my plays, long rallies",
