@@ -123,7 +123,8 @@ import {
   continuesPlays,
   playsCourtOf,
   namedPlaysSubject,
-  playsSubjectOfSql,
+  correctionNarrowsPlays,
+  keepsPlaysSide,
   playsSql,
   playsRequestOfSql,
   playsServeOf,
@@ -776,6 +777,10 @@ export function asksPreviousQuestionAgain(
 const CORRECTION =
   /^\s*(?:(?:sorry|actually|oh|oops|ok|okay|well|um|hmm)\b[,!.]?\s+)*(?:no(?:pe)?(?:[,!]|\.(?!\s*of\b)|\s+(?:i|it|that|not|my|his|her|their|our|the|for|just|only|wrong)\b|\s*$)|not\s+(?:that|what)\b|i\s+meant\b|i\s+mean\s+(?!,)|that['’]?s\s+(?:not|wrong)\b|wrong(?![-\w])|bad\s+answer\b|make\s+sure\b)/i;
 
+/** "Any serve", "all rallies", "both sides": a correction lifting a filter. */
+const LIFTS_A_PLAYS_FILTER =
+  /\b(?:any|all|every|both|either)\s+(?:serves?|sides?|courts?|rall(?:y|ies)|lengths?)\b/i;
+
 /** Whether the question corrects the answer before it rather than asking something new. */
 export function correctsPreviousAnswer(question: string): boolean {
   return CORRECTION.test(question);
@@ -1398,27 +1403,55 @@ export async function* askQuestion(
           plusOne,
         );
       }
-      // A correction asking for narrowed plays is routed by its rewrite, but
-      // only when its side is known without guessing from words: a
-      // possessive as typed ("my", "his"); on a team page a player or
-      // opponent tag; else the side of the plays it corrects. The rewrite's
-      // own words never decide it ("me" in the asker's voice, "What's",
-      // "That's" read as names). With no known side the question is the
-      // planner's, as it was before the rewrite.
-      const sideTags = input.tags.prompt.filter(
-        (tag) => tag.kind === "player" || tag.kind === "opponent",
-      );
+      // A correction that only changes how the plays it corrects are
+      // narrowed is forced to exactly those plays (`correctionNarrowsPlays()`),
+      // the one place that decides the query; anything else is the planner's.
       const rewriteRoute = routingQuestion(input.question, planState.question);
-      const correctedSide: AskPlaysSubject | null =
-        rewriteRoute === input.question
+      const narrowed =
+        rewriteRoute === input.question || patternAsked
           ? null
-          : (namedPlaysSubject(input.question, team, true) ??
-            (team && sideTags.length > 0
-              ? losingPlaysSubject(input.question, sideTags, true)
-              : null) ??
-            playsSubjectOfSql(previous?.sql ?? null));
-      const routed = correctedSide === null ? input.question : rewriteRoute;
-      const correctedSubject = (): AskPlaysSubject | null => correctedSide;
+          : correctionNarrowsPlays(
+              input.question,
+              rewriteRoute,
+              input.tags.prompt,
+              team,
+              previousPlays,
+            );
+      // A video request is its own route; a split by side ("deuce and ad")
+      // is the planner's, as for every plays route; and a filter the
+      // correction lifts ("any serve", "both sides") cannot be kept.
+      const rewriteSides = plusOneSides(rewriteRoute);
+      if (
+        narrowed !== null &&
+        previous !== null &&
+        (step.ok || refused) &&
+        videoTopicOf(input.question) === null &&
+        !rewriteSides.bySide &&
+        (rewriteSides.court === undefined ||
+          playsCourtOf(rewriteRoute) !== null) &&
+        !LIFTS_A_PLAYS_FILTER.test(input.question)
+      ) {
+        const planned = step.ok ? step.plan.scope_sql : null;
+        return forced(
+          {
+            // Either default scope names no matches of its own.
+            scope_sql:
+              planned === null ||
+              planned === ASK_ALL_MATCHES_SCOPE ||
+              planned === ASK_OWN_MATCHES_SCOPE
+                ? previous.scope_sql
+                : planned,
+            sql: playsSql(narrowed),
+            asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
+          },
+          false,
+          null,
+          narrowed.subject,
+          undefined,
+          narrowed.kind,
+        );
+      }
+      const routed = input.question;
       const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
       // Any other mention of one ("at deuce", the score; "deuce and ad", a
@@ -1467,6 +1500,14 @@ export async function* askQuestion(
         !asksForWinningPlays(input.question) &&
         !NAMES_ANOTHER_MEASURE.test(input.question) &&
         continuesPlays(input.question) &&
+        // "Any serve", "both sides": a lifted filter is not kept.
+        !LIFTS_A_PLAYS_FILTER.test(input.question) &&
+        // The other side named in words, or a player/opponent tag, may mean
+        // other plays than the previous side's: the planner's to read.
+        keepsPlaysSide(input.question, team, previousPlays.subject) &&
+        !input.tags.prompt.some(
+          (tag) => tag.kind === "player" || tag.kind === "opponent",
+        ) &&
         (step.ok || refused)
       ) {
         const planned = step.ok ? step.plan.scope_sql : null;
@@ -1546,9 +1587,7 @@ export async function* askQuestion(
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject =
-          correctedSubject() ??
-          losingPlaysSubject(routed, input.tags.prompt, team);
+        const subject = losingPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok
@@ -1576,9 +1615,7 @@ export async function* askQuestion(
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject =
-          correctedSubject() ??
-          winningPlaysSubject(routed, input.tags.prompt, team);
+        const subject = winningPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok

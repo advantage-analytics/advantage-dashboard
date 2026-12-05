@@ -59,7 +59,7 @@ export function asksForLosingPlays(question: string): boolean {
 }
 
 const OTHER_POSSESSIVE =
-  /\b(?:his|her|their|opponent'?s|(?:this|that) player'?s)\b/i;
+  /\b(?:his|her|their|opponent['’]?s|(?:this|that) player['’]?s)\b/i;
 const OWN_POSSESSIVE = /\b(?:my|our)\b/i;
 const ABOUT_THE_OPPONENT =
   /\b(?:opponents?|(?:this|that) players?|he|she|him|they|them)\b/i;
@@ -67,7 +67,7 @@ const ABOUT_ME = /\b(?:i|me|mine|we|us)\b/i;
 // The opponent's, as a possessive: "the opponent's serve", "his opponents'
 // misses". A bare "opponents" ("Rudy versus all his opponents") names who the
 // program's player played, not whose shots the question is about.
-const OPPONENT_WORD = /\bopponent(?:'s|s')/i;
+const OPPONENT_WORD = /\bopponent(?:['’]s|s['’])/i;
 
 /**
  * The side a question names in its own words ("my", "his", "the
@@ -123,7 +123,8 @@ export function losingPlaysSubject(
     return opponentTag && !playerTag ? "opponent" : "mine";
   }
   // "My opponent's winners" is the opponent's: the "my" is whose opponent.
-  if (/\b(?:my|our)\s+opponent(?:'s|s')/i.test(question)) return "opponent";
+  if (/\b(?:my|our)\s+opponent(?:['’]s|s['’])/i.test(question))
+    return "opponent";
   // Each rule names a side by the word for it that comes FIRST: "which shots
   // do I miss against him" is about me, "where does he beat me" about him.
   return (
@@ -1180,25 +1181,96 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
 ] as const;
 
 /**
- * Whose plays a winning or losing plays query counted, read back from its
- * sql: the subject whose query, rebuilt with the same rally length and side,
- * is that sql. Null for any other query. A correction routed by its rewrite
- * (`routingQuestion()`) keeps the subject of the plays it corrects, since
- * the rewrite may name the player rather than say "his".
+ * The plays a correction routed by its rewrite (`routingQuestion()`) asks
+ * for, or null when the server should not force them and the question is the
+ * planner's, as it was before the rewrite. Forced only when the correction
+ * keeps whose plays they are and changes what is asked of them: the same
+ * side, and another rally length, court or serve, read from the rewrite ("No
+ * I meant for only rallies that went up to 4 shots"), or the other kind when
+ * the correction itself names it ("No, I meant losing plays"). Left unforced,
+ * that one would be routed by the correction's bare words, which name no
+ * side and carry no narrowing.
+ *
+ * Anything that might change whose plays they are is the planner's: a side
+ * named in the correction or its rewrite ("my", "his", "opponent's"), a
+ * player or opponent tag, or no plays answer to correct. So is a rewrite
+ * that narrows as the corrected plays already did ("bad answer", rewritten
+ * as the question before): forced, it would return the answer just
+ * rejected, past the repeat check.
  */
-export function playsSubjectOfSql(sql: string | null): AskPlaysSubject | null {
-  if (sql === null) return null;
-  // Whitespace aside, as the repeat check compares queries.
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  const rally = rallyLengthOfPlaysSql(sql);
-  const court = courtOfPlaysSql(sql);
-  for (const subject of ["mine", "opponent"] as const) {
-    if (
-      flat(winningPlaysSql(subject, rally, court)) === flat(sql) ||
-      flat(losingPlaysSql(subject, rally, court)) === flat(sql)
-    ) {
-      return subject;
-    }
+export function correctionNarrowsPlays(
+  question: string,
+  rewrite: string,
+  tags: readonly AskPromptTag[],
+  team: boolean,
+  corrected: AskPlaysRequest | null,
+): AskPlaysRequest | null {
+  if (corrected === null) return null;
+  // Both ends are their own route, which reads the question as asked.
+  if (corrected.kind === "both" || asksForBothPlays(rewrite)) return null;
+  // The order the routes test them in.
+  const kind = asksForLosingPlays(rewrite) ? "losing" : "winning";
+  // Another kind is forced only when the correction's own words ask for it:
+  // a rewrite that turned "No, long rallies" into the other kind guessed.
+  if (
+    kind !== corrected.kind &&
+    !(kind === "losing"
+      ? asksForLosingPlays(question)
+      : asksForWinningPlays(question))
+  ) {
+    return null;
   }
-  return null;
+  if (tags.some((tag) => tag.kind === "player" || tag.kind === "opponent")) {
+    return null;
+  }
+  if (!keepsPlaysSide(question, team, corrected.subject)) return null;
+  // The rewrite usually names the player ("Rudy Quan's best plays"): only
+  // its side words are read, never a name.
+  if (!keepsPlaysSide(rewrite, team, corrected.subject, false)) return null;
+  const next: AskPlaysRequest = {
+    kind,
+    subject: corrected.subject,
+    // A filter the rewrite leaves out is kept: "bad answer", rewritten
+    // without the corrected plays' serve, is the same plays, not every serve.
+    rally: rallyLengthOf(rewrite) ?? corrected.rally,
+    court: playsCourtOf(rewrite) ?? corrected.court,
+    serve: playsServeOf(rewrite) ?? corrected.serve,
+  };
+  const flat = (sql: string) => sql.replace(/\s+/g, " ");
+  return flat(playsSql(corrected)) === flat(playsSql(next)) ? null : next;
+}
+
+/** "Rudy's", "Mara Sokolov's": a capitalised word's possessive that is not a contraction. */
+const NAME_POSSESSIVE =
+  /\b(?!(?:What|That|It|Let|There|Here|Who|He|She|Where|How)['’]s\b)[A-Z][\w-]*['’]s\b/;
+
+/**
+ * Whether the words name no side of the plays other than `subject`: a
+ * follow-up or correction that names the same side ("his second serves",
+ * after his plays) keeps them; one naming the other side is the planner's.
+ * On a team page "his" and "her" may be either player, so only a word for
+ * the opponent is read there; any other possessive is the planner's.
+ */
+export function keepsPlaysSide(
+  words: string,
+  team: boolean,
+  subject: AskPlaysSubject,
+  readNames = true,
+): boolean {
+  // A name's possessive ("Rudy's best plays") may be either side.
+  if (readNames && NAME_POSSESSIVE.test(words)) return false;
+  // Who the plays were against names no side: "against my opponents",
+  // "against her".
+  const own = words
+    .replace(
+      /\b(?:against|vs\.?|versus|beat|beats)\s+(?:(?:my|our|his|her|their|the)\s+)?(?:opponents?(?!['’])|her|him|them)\b/gi,
+      "",
+    )
+    .replace(/\b(?:(?:my|our|his|her|their|the)\s+)?opponents\b(?!['’])/gi, "");
+  const named = namedPlaysSubject(own, false, true);
+  if (named === null) return true;
+  if (!team) return named === subject;
+  return (
+    namedPlaysSubject(own, true, true) === "opponent" && subject === "opponent"
+  );
 }
