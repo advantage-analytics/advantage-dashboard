@@ -22,8 +22,15 @@ import {
   losingPlaysSql,
   losingPlaysSubject,
   losingPlaysVoice,
+  asksForBothPlays,
+  bothPlaysSql,
+  buildBothPlaysAnswer,
+  continuesPlays,
   playsCourtOf,
   playsFilterPhrase,
+  playsRequestOfSql,
+  playsServeOf,
+  serveOfPlaysSql,
   ASK_SHORT_RALLY,
 } from "@/lib/services/ask/plays";
 import type { AskPromptTag } from "@/lib/services/ask/prompts";
@@ -989,5 +996,227 @@ test.describe("plays narrowed to a rally length or a side", () => {
     expect(losingPlaysVoice("mine", "Avery Zzseed", true).name).toBe(
       "Avery Zzseed",
     );
+  });
+});
+
+test.describe("plays narrowed to a serve, drawn as a table, and continued", () => {
+  const SCOPE = "select match_id from ask.matches";
+  const WON: AskRow[] = [
+    {
+      section: "total",
+      stroke: null,
+      direction: null,
+      points: 199,
+      winners: 186,
+      errors_drawn: 3,
+    },
+    {
+      section: "play",
+      stroke: "Backhand",
+      direction: "Crosscourt",
+      points: 25,
+      winners: 7,
+      errors_drawn: 18,
+      points_pct: 12.6,
+    },
+  ];
+
+  test("both queries take a serve, pass the guard, and are read back whole", () => {
+    for (const winning of [true, false]) {
+      for (const subject of ["mine", "opponent"] as const) {
+        for (const serve of ["first", "second"] as const) {
+          const sql = winning
+            ? winningPlaysSql(subject, ASK_SHORT_RALLY, "Ad", serve)
+            : losingPlaysSql(subject, ASK_SHORT_RALLY, "Ad", serve);
+          expect(checkAskSql({ scopeSql: SCOPE, sql })).toEqual({ ok: true });
+          expect(serveOfPlaysSql(sql)).toBe(serve);
+          expect(playsRequestOfSql(sql)).toEqual({
+            kind: winning ? "winning" : "losing",
+            subject,
+            rally: ASK_SHORT_RALLY,
+            court: "Ad",
+            serve,
+          });
+        }
+      }
+    }
+    expect(winningPlaysSql("mine", null, null, "second")).toContain(
+      "and p.serve_type = 'Second Serve'",
+    );
+    expect(winningPlaysSql("mine")).not.toContain("serve_type");
+    expect(playsRequestOfSql("select 1")).toBeNull();
+    expect(playsRequestOfSql(null)).toBeNull();
+  });
+
+  test("a serve is read only when the question names one of the two", () => {
+    expect(playsServeOf("best plays on second serves")).toBe("second");
+    expect(playsServeOf("behind my first serve")).toBe("first");
+    expect(playsServeOf("on 2nd-serve points")).toBe("second");
+    expect(playsServeOf("by first and second serve")).toBeNull();
+    expect(playsServeOf("what are my best plays")).toBeNull();
+  });
+
+  test("the serve is said in the headline and draws no Video links", () => {
+    expect(playsFilterPhrase(ASK_SHORT_RALLY, "Ad", "second")).toBe(
+      " in rallies of up to four shots on second-serve points on the ad side",
+    );
+    const voice = losingPlaysVoice("mine", null);
+    const text =
+      buildWinningPlaysAnswer(WON, voice, 1, null, null, "second") ?? "";
+    expect(text.split("\n")[0]).toContain(
+      "Your best play on second-serve points was the backhand crosscourt",
+    );
+    expect(text).not.toContain(ASK_VISUAL_WATCH_PREFIX);
+    expect(buildWinningPlaysAnswer(WON, voice, 1) ?? "").toContain(
+      ASK_VISUAL_WATCH_PREFIX,
+    );
+    expect(
+      buildLosingPlaysAnswer(ROWS, voice, 1, null, null, "first") ?? "",
+    ).not.toContain(ASK_VISUAL_WATCH_PREFIX);
+  });
+
+  test("'in a table' draws the same rows as a table", async () => {
+    const voice = losingPlaysVoice("mine", null);
+    const text =
+      buildWinningPlaysAnswer(WON, voice, 1, null, null, null, true) ?? "";
+    expect(text).toContain("CHART: table");
+    expect(text).not.toContain("CHART: tree");
+    expect(text).not.toContain(ASK_VISUAL_WATCH_PREFIX);
+    const { events } = renderAskAnswer(
+      (async function* chunks() {
+        yield text;
+      })(),
+      WON,
+    );
+    const seen: AskAnswerEvent[] = [];
+    for await (const event of events) seen.push(event);
+    expect(seen.find((event) => event.type === "visual")).toMatchObject({
+      visual: {
+        kind: "table",
+        columns: ["Points won", "Winners", "Share of points won"],
+        rows: [{ label: "Backhand crosscourt" }],
+      },
+    });
+    const lost =
+      buildLosingPlaysAnswer(ROWS, voice, 1, null, null, null, true) ?? "";
+    expect(lost).toContain("CHART: table");
+    expect(lost).not.toContain("CHART: tree");
+  });
+
+  test("a follow-up continues a plays answer only when it narrows or redraws it", () => {
+    for (const question of [
+      "for short rallies",
+      "and on second serves?",
+      "what about on the ad side",
+      "Can I see that in a table?",
+    ]) {
+      expect(continuesPlays(question), question).toBe(true);
+    }
+    for (const question of [
+      "what about his return?",
+      "and against Okafor?",
+      "by first and second serve",
+    ]) {
+      expect(continuesPlays(question), question).toBe(false);
+    }
+  });
+});
+
+test.describe("winning and losing plays in one answer", () => {
+  const SCOPE = "select match_id from ask.matches";
+  const BOTH: AskRow[] = [
+    {
+      section: "total",
+      stroke: null,
+      direction: null,
+      points_won: 60,
+      points_lost: 48,
+      net: 2,
+    },
+    {
+      section: "play",
+      stroke: "Forehand",
+      direction: "Crosscourt",
+      points_won: 22,
+      points_lost: 9,
+      net: 13,
+    },
+    {
+      section: "play",
+      stroke: "Backhand",
+      direction: "Down the Line",
+      points_won: 6,
+      points_lost: 14,
+      net: -8,
+    },
+  ];
+
+  test("asked for only when both ends are named, about plays", () => {
+    for (const question of [
+      "What are his winning and losing plays?",
+      "show me my best and worst shots",
+      "What are my strengths and weaknesses?",
+      "losing vs winning patterns for Emon",
+    ]) {
+      expect(asksForBothPlays(question), question).toBe(true);
+    }
+    for (const question of [
+      "What are my winning plays?",
+      "What are my losing plays?",
+      "How did I do in my best and worst matches?",
+    ]) {
+      expect(asksForBothPlays(question), question).toBe(false);
+    }
+  });
+
+  test("the query passes the guard, takes every filter, and is read back as the server's own", () => {
+    for (const subject of ["mine", "opponent"] as const) {
+      const sql = bothPlaysSql(subject, ASK_SHORT_RALLY, "Deuce", "first");
+      expect(checkAskSql({ scopeSql: SCOPE, sql })).toEqual({ ok: true });
+      expect(playsRequestOfSql(sql)).toEqual({
+        kind: "both",
+        subject,
+        rally: ASK_SHORT_RALLY,
+        court: "Deuce",
+        serve: "first",
+      });
+      expect(isWinningPlaysSql(sql)).toBe(false);
+      expect(isLosingPlaysSql(sql)).toBe(false);
+    }
+  });
+
+  test("the answer is one table: points won, points lost and the difference per play", async () => {
+    const voice = losingPlaysVoice("mine", null);
+    const text = buildBothPlaysAnswer(BOTH, voice, 2) ?? "";
+    const { events } = renderAskAnswer(
+      (async function* chunks() {
+        yield text;
+      })(),
+      BOTH.map((row) => ({ ...row, matches_in_scope: 2 })),
+    );
+    const seen: AskAnswerEvent[] = [];
+    for await (const event of events) seen.push(event);
+    expect(seen.find((event) => event.type === "headline")).toEqual({
+      type: "headline",
+      text: "Your forehand crosscourt won the most points (22) and the backhand down the line lost the most (14).",
+    });
+    expect(seen.find((event) => event.type === "visual")).toMatchObject({
+      visual: {
+        kind: "table",
+        columns: ["Points won", "Points lost", "Net"],
+        rows: [
+          { label: "Forehand crosscourt" },
+          { label: "Backhand down the line" },
+        ],
+      },
+    });
+    expect(text).toContain("Counted from the shots of {{r1.net}} matches.");
+    expect(text).not.toMatch(/\b(should|try|focus on|work on)\b/);
+  });
+
+  test("no play in scope is no answer, said by the caller", () => {
+    const voice = losingPlaysVoice("mine", null);
+    expect(buildBothPlaysAnswer([BOTH[0]], voice, 1)).toBeNull();
+    expect(buildBothPlaysAnswer([], voice, 1)).toBeNull();
   });
 });

@@ -187,7 +187,7 @@ const DEFAULT_QUESTIONS: EvalQuestion[] = [
   },
   {
     q: "What are my strengths?",
-    want: "measures where I beat my opponents across matches",
+    want: "the shots that won me the most points, by stroke and direction",
   },
   {
     q: "What should I work on?",
@@ -503,7 +503,14 @@ async function main() {
    */
   type Transcript = {
     question: { text: string; tags: unknown };
-    answer: { headline: string; body: string; sql?: string; scopeSql?: string };
+    answer: {
+      headline: string;
+      body: string;
+      sql?: string;
+      scopeSql?: string;
+      rowsKey?: string;
+      state?: unknown;
+    };
   } | null;
   /** Per mode: a follow-up continues the conversation its own mode had. */
   const transcriptsBy: Record<EvalMode, Transcript[]> = { plan: [], agent: [] };
@@ -582,9 +589,19 @@ async function main() {
       );
     console.error = console.warn;
 
+    // What the pipeline would have saved with the answer. The next turn's
+    // repeat check reads the rows' key from it and its plan prompt the
+    // thread state, so a follow-up here is judged as the route judges it.
+    const savedWith: { answer: { rowsKey?: unknown; state?: unknown } | null } =
+      { answer: null };
     const db = {
       async rpc(fn: string, args?: Record<string, unknown>) {
         if (fn === "ask_save_exchange_ids") {
+          const answer = args?.p_answer;
+          savedWith.answer =
+            typeof answer === "object" && answer !== null
+              ? (answer as { rowsKey?: unknown; state?: unknown })
+              : null;
           return {
             data: {
               conversation_id: "00000000-0000-4000-8000-00000000e7a1",
@@ -867,6 +884,12 @@ async function main() {
               headline,
               body: body.trim(),
               ...lastPlan(queries),
+              ...(typeof savedWith.answer?.rowsKey === "string"
+                ? { rowsKey: savedWith.answer.rowsKey }
+                : {}),
+              ...(savedWith.answer?.state
+                ? { state: savedWith.answer.state }
+                : {}),
             },
           }
         : null,
