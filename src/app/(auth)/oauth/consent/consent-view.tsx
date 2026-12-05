@@ -41,6 +41,10 @@ const INK = "text-[var(--ink-900)]";
  * says what is actually known: it is an app on this computer. That case also
  * carries the one yellow line, because "did I just start this?" is the only
  * check the person can make.
+ *
+ * The account sentence ends with the way to use another account: switch,
+ * then connect again from the app (`SwitchAccountLink` says why it does not
+ * return here). An account with no email is still told it is signed in.
  */
 export function ConsentView({
   connector,
@@ -77,18 +81,32 @@ export function ConsentView({
             : "Allow an App on This Computer?"
         }
         description={
-          name ? (
-            <>
-              Signed in as <span className={INK}>{email}</span>.{" "}
-              <SwitchAccountLink />
-            </>
-          ) : (
-            <>
-              An app calling itself <span className={INK}>{clientName}</span>{" "}
-              wants to use Advantage as <span className={INK}>{email}</span>.{" "}
-              <SwitchAccountLink />
-            </>
-          )
+          <>
+            {name ? (
+              email ? (
+                <>
+                  Signed in as <span className={INK}>{email}</span>.
+                </>
+              ) : (
+                <>You are signed in.</>
+              )
+            ) : (
+              <>
+                An app calling itself <span className={INK}>{clientName}</span>{" "}
+                wants to use{" "}
+                {email ? (
+                  <>
+                    Advantage as <span className={INK}>{email}</span>
+                  </>
+                ) : (
+                  <>your Advantage account</>
+                )}
+                .
+              </>
+            )}{" "}
+            To use another account, <SwitchAccountLink /> and{" "}
+            {name ? `connect again from ${name}` : "start it again"}.
+          </>
         }
       />
 

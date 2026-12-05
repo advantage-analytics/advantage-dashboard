@@ -7,14 +7,18 @@ import { isPostHogConfigured } from "@/lib/posthog-client";
 import { createClient } from "@/lib/supabase/client";
 
 /**
- * "Switch account" beside the email on `/oauth/consent`: the way out for
- * someone about to connect the wrong account. Signs out on this device only
- * (`scope: "local"`, as `SignedInCard` does) and reloads the same address —
- * the page then finds no session and sends the person through `/login` with
- * this request as `next`, so the app's connection survives the switch.
+ * "switch accounts" in the account sentence on `/oauth/consent`: the way out
+ * for someone about to connect the wrong account. Signs out on this device
+ * only (`scope: "local"`, as `SignedInCard` does) and goes to `/login`.
+ *
+ * It deliberately does not come back to this request. Whether Supabase Auth
+ * will show one authorization to a second account is undocumented, so the
+ * sentence around the link tells the person to connect again from the app:
+ * true whichever way that behaves, where a silent return could dead-end on
+ * the error page at the moment the link promised a way out.
  *
  * A failed sign-out leaves the session in place, so it stays here and says
- * so: reloading would only draw the same account again.
+ * so: leaving would only draw the same account again.
  */
 export function SwitchAccountLink() {
   const [busy, setBusy] = useState(false);
@@ -33,7 +37,8 @@ export function SwitchAccountLink() {
     }
     // The next account's activity must not be filed under this one's person.
     if (isPostHogConfigured) posthog.reset();
-    window.location.reload();
+    // A full load: every cached route belongs to the session that just ended.
+    window.location.assign("/login");
   };
 
   return (
@@ -44,7 +49,7 @@ export function SwitchAccountLink() {
         disabled={busy}
         className={`${AUTH_LINK} whitespace-nowrap disabled:opacity-50`}
       >
-        Switch account
+        switch accounts
       </button>
       {failed ? (
         <span role="alert" className="block text-[var(--error)]">
