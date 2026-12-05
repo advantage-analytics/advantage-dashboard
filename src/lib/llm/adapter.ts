@@ -538,8 +538,9 @@ export async function getLLMStream(
   const secondaryOptions: LLMCallOptions = fallback
     ? {
         ...options,
-        jsonSchema: fallback.jsonSchema,
-        staticPrefixLength: fallback.staticPrefixLength,
+        jsonSchema: fallback.jsonSchema ?? options.jsonSchema,
+        staticPrefixLength:
+          fallback.staticPrefixLength ?? options.staticPrefixLength,
       }
     : options;
   const secondaryPrompt = fallback?.systemPrompt ?? systemPrompt;

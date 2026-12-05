@@ -3423,6 +3423,9 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       "Make sure to show the placement",
       "not that, his return",
       "That’s not what I asked",
+      "Sorry, I meant only rallies up to 4 shots",
+      "Actually I meant his serve",
+      "Oh no, I meant the forehand",
       "no",
     ]) {
       expect(correctsPreviousAnswer(question), question).toBe(true);

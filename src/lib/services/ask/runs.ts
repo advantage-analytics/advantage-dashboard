@@ -152,6 +152,10 @@ export async function* recordAskRun(
   const toolTurn = input.model.toolTurn;
   const model: AskModel = {
     configured: input.model.configured,
+    // Every flag the orchestrator reads off the model passes through.
+    ...(input.model.standaloneQuestion !== undefined
+      ? { standaloneQuestion: input.model.standaloneQuestion }
+      : {}),
     stream: (systemPrompt, messages, call) => {
       modelCalls += 1;
       if (call?.stage === "plan") planAttempts += 1;
