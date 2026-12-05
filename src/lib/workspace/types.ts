@@ -19,6 +19,7 @@
 import { squadLabel, type Squad } from "@/lib/data/squad";
 import type { ProgramStatus } from "@/lib/services/programs/claim-state";
 import type { RecordingSource } from "@/app/onboarding/answers";
+import type { PlanPeriod, ProgramPlanRef } from "@/lib/billing/plans";
 
 /** A member's standing inside a team workspace. Personal is always `owner`. */
 export type ProgramRole = "owner" | "coach" | "staff" | "player";
@@ -196,17 +197,75 @@ export interface Workspace {
    */
   videoHoursOverride?: number | null;
   /**
-   * `programs.pilot_eligible` — an admin put this NON-college team on the
-   * pilot's program processing pool (Admin › Teams › Pilot card, through
-   * `admin_set_pilot_eligible`). Raises `quotaTierFor()` to the program figure
-   * for a custom org exactly as `org_type = 'college'` does for a verified
-   * program. Absent or false for everyone else; a college never carries it.
+   * `programs.pilot_eligible` — an admin put this team on the pilot's
+   * program processing pool (Admin › Teams › Pilot card, through
+   * `admin_set_pilot_eligible`). In the beta it raises `quotaTierFor()` to the
+   * program figure for a custom org exactly as `org_type = 'college'` does for
+   * a verified program; from `PLANS_BEGIN` it is half of `pilotIsRunning()`
+   * for every kind of team, a college included. Absent or false otherwise.
    *
    * Optional, like `individualPilot`, so a constructor that does not read the
    * column fails CLOSED to the individual figure — the right direction for a
    * number that meters paid vendor spend.
    */
   pilotEligible?: boolean;
+  /**
+   * The season plan an admin assigned to this team (Admin › Teams, through
+   * `admin_set_program_plan`): this program's row in `program_plans`, less
+   * the note and who set it, which no client can read. Null for a team with
+   * no plan; absent or null for a personal workspace, whose plan is the
+   * viewer's own (`Viewer.plan`).
+   *
+   * It is what was assigned, not whether today is inside the window. Read it
+   * through `programPlanFor()` in `lib/billing/plans.ts`, which adds the
+   * plan's name, hours and price.
+   *
+   * Optional, like `pilotEligible`, so a constructor that does not read the
+   * table fails CLOSED to "no plan".
+   */
+  programPlan?: ProgramPlanRef | null;
+  /**
+   * `programs.pilot_ends_on` — the pilot's last free day, inclusive,
+   * `YYYY-MM-DD`. With `pilotEligible` and `pilotEndedAt` it decides whether
+   * a team's pilot is still running from January 1, 2027 — see
+   * `pilotIsRunning()` in `services/splitstep/allowance.ts`.
+   *
+   * Optional and fail-closed: a constructor that does not read the column
+   * leaves the team off the pilot. Absent for a personal workspace.
+   */
+  pilotEndsOn?: string | null;
+  /** `programs.pilot_ended_at` — set when an admin ended the pilot early. */
+  pilotEndedAt?: string | null;
+  /**
+   * `users.plan` of the PERSONAL workspace's owner — the plan whose hours
+   * this workspace draws from January 1, 2027. Carried here, not only on
+   * `Viewer`, because the admin console builds a personal workspace for
+   * someone else and the hours are the owner's. Read it through `planFor()`.
+   *
+   * Absent or null reads as Free, and always for a team workspace.
+   */
+  plan?: string | null;
+  /**
+   * `users.plan_period_start` of the personal workspace's owner, an ISO
+   * instant — the anchor of the month-long window a paid plan's hours cover
+   * (`hoursWindow()`). Null or absent falls back to the calendar month.
+   */
+  planPeriodStart?: string | null;
+  /**
+   * `users.plan_period` of the personal workspace's owner, when it is one this
+   * build knows. A `monthly` plan's hours cover the subscription's own period,
+   * to `planPeriodEnd`; a yearly one's step by month (`hoursWindow()`).
+   */
+  planPeriod?: PlanPeriod | null;
+  /** `users.plan_period_end` of the same owner, an ISO instant. */
+  planPeriodEnd?: string | null;
+  /**
+   * `users.plan_status` of the personal workspace's owner: `active`,
+   * `past_due`, `canceled`, or null for never subscribed. Only `past_due`
+   * changes anything: the plan stays but its unpaid window carries no plan
+   * hours (`allowanceFor()`). Absent reads as paid.
+   */
+  planStatus?: string | null;
   /**
    * `programs.status` as the server read it — the column `canSubmitVideo` is
    * derived from, carried raw. Null for a personal workspace, which has no
@@ -352,7 +411,11 @@ export interface Viewer {
    * `users.avatar_path` at read time; the row never stores a URL.
    */
   avatarUrl: string | null;
-  /** `users.plan` — 'free' | 'pro'. The paid entitlement, and only that. */
+  /**
+   * `users.plan` — 'free' | 'player' | 'player-pro', plus the legacy 'pro'. The
+   * paid entitlement, and only that. Read it through `planFor()` in
+   * `lib/user/plan.ts`, which is where legacy and unknown values become Free.
+   */
   plan: string;
   /**
    * An admin or an address in `POSTHOG_INTERNAL_EMAILS`, resolved on the
@@ -579,7 +642,12 @@ export function scheduleCapabilitiesFor(
  * `isProgramStaff` for that half. Widening this predicate to cover it would
  * hand a player a queue of lines the database will refuse.
  */
-export function canUploadForProgram(workspace: Workspace): boolean {
+export function canUploadForProgram(
+  workspace: Pick<
+    Workspace,
+    "kind" | "role" | "uploadPolicy" | "memberUploadEnabled"
+  >,
+): boolean {
   if (workspace.kind !== "team") return false;
   switch (workspace.uploadPolicy) {
     case "owner":
@@ -628,6 +696,24 @@ export function billingWorkspaceFor(
  */
 export const NO_BILLING_WORKSPACE_REFUSAL =
   "You do not have access to the workspace this match belongs to.";
+
+/**
+ * Could the caller's workspaces be resolved at all?
+ *
+ * Every resolved context carries the viewer's personal workspace, so a list
+ * without one is not an answer about membership: `getWorkspaceContext()`
+ * returned null (a transient auth or read failure). `billingWorkspaceFor()`
+ * returns `undefined` then too, and reporting that as
+ * `NO_BILLING_WORKSPACE_REFUSAL` told people they had no access to their own
+ * personal workspace. Both video seams ask this first and answer 503 with
+ * `WORKSPACE_UNRESOLVED_REFUSAL`, which asserts nothing about membership.
+ */
+export function workspacesUnresolved(available: Workspace[]): boolean {
+  return !available.some((workspace) => workspace.kind === "personal");
+}
+
+export const WORKSPACE_UNRESOLVED_REFUSAL =
+  "We couldn't confirm your workspace just now. Try again in a moment.";
 
 /**
  * The one wording for "this program is still being confirmed, so nobody here
@@ -713,6 +799,16 @@ export function explainVideoRefusal(workspace: Workspace): string | null {
   // A player, having failed one of the two flags. Which one decides who can
   // fix it, so they are not one message.
   if (workspace.uploadPolicy !== "everyone") {
+    // Both switches off: name both, or a coach who opens uploads to players
+    // as told finds the player still refused, now pointed at the roster row.
+    if (!workspace.memberUploadEnabled) {
+      return (
+        `${workspace.name} limits video uploads to ${uploadPolicyLabel(workspace.uploadPolicy).toLowerCase()}, ` +
+        `and "Can send video" is off on your roster row. A coach can send ` +
+        `this match. To send it yourself, a coach needs to open uploads to ` +
+        `players in Team settings and turn on "Can send video" for you.`
+      );
+    }
     return (
       `${workspace.name} limits video uploads to ${uploadPolicyLabel(workspace.uploadPolicy).toLowerCase()}, ` +
       `so this match can't be sent for analysis from your account. A coach ` +

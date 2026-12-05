@@ -4,7 +4,7 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
@@ -16,7 +16,11 @@ import {
   monthlyCapSecondsFor,
   quotaTierFor,
 } from "@/lib/services/splitstep/quota";
-import { PAID_PLANS_BEGIN, workspaceTier } from "@/lib/user/plan";
+import { plansApplyTo } from "@/lib/billing/plan-copy";
+import { plansBeginMonth } from "@/lib/billing/plans";
+import { workspaceTier } from "@/lib/user/plan";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { DialogClose } from "@/components/dashboard/shared/dialog-close";
 
 /**
  * One flag per account, not per browser. A single browser-wide key meant a
@@ -95,7 +99,7 @@ export function BetaWelcomeDialog({
             event.preventDefault();
             primaryRef.current?.focus();
           }}
-          className="fixed top-20 left-1/2 z-50 -translate-x-1/2 overflow-hidden bg-[var(--surface-card)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0"
+          className="fixed top-20 left-1/2 z-50 -translate-x-1/2 overflow-hidden bg-[var(--surface-card)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-[var(--duration-enter)] data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=open]:slide-in-from-top-0"
           style={{
             width: "520px",
             maxWidth: "calc(100vw - 32px)",
@@ -103,7 +107,7 @@ export function BetaWelcomeDialog({
             boxShadow: "var(--shadow-floating)",
           }}
         >
-          <div className="brand-mesh-gradient relative overflow-hidden px-7 pt-6 pb-7 text-white">
+          <div className="focus-on-mesh brand-mesh-gradient relative overflow-hidden px-7 pt-6 pb-7 text-white">
             <LiveDots />
             <div className="relative flex items-center gap-2.5">
               <Image
@@ -117,12 +121,7 @@ export function BetaWelcomeDialog({
                 {tier === "pilot" ? "Pilot" : "Beta"}
               </span>
               <span className="flex-1" />
-              <DialogPrimitive.Close
-                aria-label="Close"
-                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:shadow-[0_0_0_2px_rgba(255,255,255,0.7)] focus-visible:outline-none touch:hit-area"
-              >
-                <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-              </DialogPrimitive.Close>
+              <DialogClose className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:bg-white/20 focus-visible:text-white touch:hit-area" />
             </div>
 
             <DialogPrimitive.Title className="relative mt-9 text-[40px] leading-[1.02] font-light tracking-[-1px]">
@@ -181,15 +180,15 @@ export function BetaWelcomeDialog({
             </dl>
 
             <ConfirmAside>
-              Paid plans start in {PAID_PLANS_BEGIN}. We&apos;ll give you plenty
-              of notice before anything changes.
+              Paid plans start in {plansBeginMonth()}. We&apos;ll give you
+              plenty of notice before anything changes.
             </ConfirmAside>
 
             <div className="flex items-center gap-2.5">
               <Link
                 href="/dashboard/settings/usage"
                 onClick={() => onOpenChange(false)}
-                className="text-[12px] text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                className={TEXT_ACTION_CLASS}
               >
                 See your usage
               </Link>
@@ -253,17 +252,23 @@ function readSeen(key: string): boolean {
 /**
  * The dialog, opened once per account on its first dashboard visit. The server
  * snapshot says "seen", so it never renders before storage has been read.
+ *
+ * It is the beta's welcome, so it stops with the beta: once plans apply to
+ * the active workspace (`plansApplyTo()` — January 1, 2027, or a player
+ * already on a paid plan) it never opens, and does not mark itself seen.
  */
 export function BetaWelcome() {
+  const { active, viewer } = useWorkspace();
   const terms = useBetaWelcomeTerms();
-  const key = seenKey(useWorkspace().viewer.id);
+  const key = seenKey(viewer.id);
+  const retired = plansApplyTo(active);
   const getSeen = useCallback(() => readSeen(key), [key]);
   const seen = useSyncExternalStore(subscribe, getSeen, () => true);
   const [closed, setClosed] = useState(false);
 
   return (
     <BetaWelcomeDialog
-      open={!seen && !closed}
+      open={!retired && !seen && !closed}
       onOpenChange={(open) => {
         if (open) return;
         setClosed(true);

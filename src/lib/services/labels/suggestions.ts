@@ -51,11 +51,13 @@ export type SuggestionState = "open" | "dismissed" | "done";
  * point ended on, `pointEndedKey`) — never a draft stroke's temporary id,
  * which the stroke loses once its insert lands — and any other hint the well
  * draws as a question, by its code (`hintDismissKey`): "Was the last ball
- * in?", "Second serve?", "Different ending?". "Shot placement" is by its stroke
- * (`placementKey`): a point can have several to answer.
+ * in?", "Second serve?", "Different ending?". "Shot placement" and "Volley?"
+ * are by their stroke (`placementKey`, `volleyKey`): a point can have several
+ * to answer. So is a serve landing nobody placed (`serveLandingKey`) and a
+ * return in play landing outside the court (`returnLandingKey`).
  */
 export const SUGGESTION_KEY_RE =
-  /^(missing_shot:\d+|missing_point|(?:point_ended|placement):(?!pending-)[0-9A-Za-z-]+|hint:[a-z_]+)$/;
+  /^(missing_shot:\d+|missing_point|(?:point_ended|placement|volley|serve_landing|return_landing):(?!pending-)[0-9A-Za-z-]+|hint:[a-z_]+)$/;
 
 /** A hint the labeller answered "no" to, as `dismissed` stores it. */
 export function hintDismissKey(code: string): string {
@@ -70,6 +72,29 @@ export function pointEndedKey(shotId: string): string {
 /** "Shot placement" on the stroke `shotId`, as `dismissed` stores it. */
 export function placementKey(shotId: string): string {
   return `placement:${shotId}`;
+}
+
+/** "Volley?" on the stroke `shotId`, as `dismissed` stores it. */
+export function volleyKey(shotId: string): string {
+  return `volley:${shotId}`;
+}
+
+/**
+ * "Serve in, landing outside the box" on the serve `shotId` still landing
+ * where the seed put it. By its stroke rather than its code, so a dismissal
+ * stored as `hint:serve_in_landing_out` — before 2026-11-29, when the landing
+ * was left to the publish — never closes it.
+ */
+export function serveLandingKey(shotId: string): string {
+  return `serve_landing:${shotId}`;
+}
+
+/**
+ * "Return in, landing outside the court" on the return `shotId`, as
+ * `dismissed` stores it: by its stroke, like the serve's.
+ */
+export function returnLandingKey(shotId: string): string {
+  return `return_landing:${shotId}`;
 }
 
 export function isSuggestionKey(value: unknown): value is string {
@@ -275,6 +300,8 @@ export function strokeDismissals(
     if (shot.id) {
       keys.add(pointEndedKey(shot.id));
       keys.add(placementKey(shot.id));
+      keys.add(volleyKey(shot.id));
+      keys.add(serveLandingKey(shot.id));
     }
   }
   return dismissed.filter((key) => keys.has(key));

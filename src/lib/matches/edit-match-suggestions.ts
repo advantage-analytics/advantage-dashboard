@@ -77,6 +77,8 @@ async function lastPlayerStyle(
     .from("matches")
     .select("player_hand, player_backhand")
     .neq("id", scope.matchId)
+    // Film's seats are other people who can share a name with one of ours.
+    .not("scouting", "is", true)
     .or("player_hand.not.is.null,player_backhand.not.is.null")
     .order("date", { ascending: false })
     .limit(1);
@@ -217,6 +219,7 @@ export async function editMatchSuggestions(input: {
       .from("matches")
       .select("player2_name, opponent_hand, opponent_backhand")
       .neq("id", match.id)
+      .not("scouting", "is", true)
       .or("opponent_hand.not.is.null,opponent_backhand.not.is.null")
       .ilike("player2_name", match.player2_name.trim())
       .order("date", { ascending: false })

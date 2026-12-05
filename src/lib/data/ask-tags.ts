@@ -40,6 +40,7 @@ import type { AskSourceMatch } from "@/lib/services/ask/events";
 import { buildScoreString, matchOutcome } from "@/lib/data/match-utils";
 import { normalizedPersonName } from "@/lib/data/person-name";
 import type { DbPersonalMatch } from "@/lib/data/personal-matches-server";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { programSide } from "@/lib/data/program-side";
 import {
   canonicalRosterIds,
@@ -146,7 +147,9 @@ function opponentHand(raw: string | null): AskOpponentHand | null {
 function opponentNameOf(match: DbPersonalMatch, side: AskMatchSide) {
   if (side === "player1") return match.player2_name;
   if (side === "player2") return match.player1_name;
-  return null;
+  // Film has no side, and both its names are known: seat two's here, seat
+  // one's as the player (`buildTeamAskTagOptions`).
+  return isScoutingMatch(match) ? match.player2_name : null;
 }
 
 /** Whose match a team row is: the roster player in the program's seat. */
@@ -212,6 +215,9 @@ export function buildAskTagOptions<M extends DbPersonalMatch>(
         });
       }
     }
+
+    // Film is found by its names; nobody in it is an opponent we have faced.
+    if (isScoutingMatch(match)) continue;
 
     const key = askOpponentKey(opponentName);
     if (key === null || opponentName === null) continue;
@@ -283,6 +289,8 @@ export function buildTeamAskTagOptions(
     matches,
     (match) => programSide(match, rosterIds),
     (match, side) => {
+      if (isScoutingMatch(match))
+        return { id: null, name: cleanName(match.player1_name) };
       if (side === null) return { id: null, name: null };
       const seatId = side === "player1" ? match.player1_id : match.player2_id;
       const stored = cleanName(

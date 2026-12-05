@@ -4,7 +4,6 @@ import {
   EMPTY_MATCH_FILTERS,
   parseMatchFilters,
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import type { MatchFilmEntry } from "@/lib/match-video/film-entry";
 import {
   askShowCountSql,
   askShowMeasure,
@@ -71,12 +70,11 @@ const MATCH_ROW_B = {
 
 const READY: Extract<AskShowFilm, { state: "ready" }> = {
   state: "ready",
-  source: "attachment",
   playback: {
     url: "https://blob.example/film.mp4?sig=x",
     expiresAt: "2026-10-15T12:30:00.000Z",
     offsetSeconds: -4.5,
-    durationSeconds: 5400,
+    durationSeconds: null,
   },
 };
 
@@ -842,7 +840,6 @@ interface World {
     startTimeSeconds: number;
     attachment: { durationSeconds: number } | null;
   } | null;
-  entry: MatchFilmEntry;
   rpc: Record<string, (args: Record<string, unknown>) => RpcResult>;
 }
 
@@ -897,18 +894,11 @@ function world(overrides: Partial<World> = {}): World {
       },
     ],
     video: {
-      source: "attachment",
+      source: "upload",
       url: READY.playback.url,
       expiresAt: READY.playback.expiresAt,
       startTimeSeconds: READY.playback.offsetSeconds,
-      attachment: { durationSeconds: 5400 },
-    },
-    entry: {
-      attachment: "absent",
-      actions: [],
-      problem: null,
-      quota: null,
-      expiredAt: null,
+      attachment: null,
     },
     rpc: {
       ask_run_query: (args) => ({
@@ -1050,12 +1040,6 @@ function loadRoute(state: World) {
       getMatchVideo: async (matchId: string) => {
         calls.loaders.push(`getMatchVideo:${matchId}`);
         return state.video;
-      },
-    },
-    "@/lib/data/match-film-entry-server": {
-      getMatchFilmEntry: async (matchId: string) => {
-        calls.loaders.push(`getMatchFilmEntry:${matchId}`);
-        return state.entry;
       },
     },
     "@/lib/site-url": { siteUrl: () => "http://localhost" },
@@ -1316,30 +1300,13 @@ test.describe("POST /api/ask/show · the answer and the boundary", () => {
     expect(calls.rpc[0].args.p_viewer).toBe(USER_ID);
   });
 
-  test("an expired video answers the expired state, never a broken player", async () => {
-    const { route, calls } = loadRoute(
-      world({
-        video: null,
-        entry: {
-          attachment: "absent",
-          actions: [],
-          problem: null,
-          quota: null,
-          expiredAt: "2026-09-01T00:00:00.000Z",
-        },
-      }),
-    );
+  test("a match with no video answers none, never a broken player", async () => {
+    const { route, calls } = loadRoute(world({ video: null }));
     const body = readAskShowResponse(
       await (await route.POST(post({ answerId: ANSWER_ID }))).json(),
     );
-    expect(body?.kind === "match" && body.film).toEqual({
-      state: "expired",
-      expiredAt: "2026-09-01T00:00:00.000Z",
-    });
-    expect(calls.loaders).toEqual([
-      `getMatchVideo:${MATCH_A}`,
-      `getMatchFilmEntry:${MATCH_A}`,
-    ]);
+    expect(body?.kind === "match" && body.film).toEqual({ state: "none" });
+    expect(calls.loaders).toEqual([`getMatchVideo:${MATCH_A}`]);
   });
 
   test("several matches: the counts after one query, and no point rows read", async () => {

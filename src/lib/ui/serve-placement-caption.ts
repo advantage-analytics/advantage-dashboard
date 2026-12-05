@@ -1,7 +1,4 @@
-import type {
-  ZoneKey,
-  ZoneStats,
-} from "@/components/dashboard/matches/serve-placement/serve-placement-widget";
+import type { ZoneKey, ZoneStats } from "@/lib/data/serve-zones";
 
 /**
  * The one sentence under Home's serve-placement strip — a reading of the two

@@ -62,8 +62,10 @@ that decides which of two conflicting patterns wins.
 > is the shorter surface, not the higher one. Where this skill and
 > `DESIGN.md` disagree on anything v3 did not touch, `DESIGN.md` is newer.
 > The supersessions so far: nav active is a neutral wash; the Matches column
-> order is Date-first; container rows (events, players) peek in a drawer and
-> carry no chevron; status pills
+> order is Date-first; event rows peek in a drawer and carry no chevron,
+> while match, player and team opponent rows open their page and carry one
+> (2026-11-17, opponents 2026-11-29);
+> status pills
 > carry no counts; the page title is the first thing in the scroll body with
 > no eyebrow above it; the selected-row check is Signal Blue site-wide; what
 > a confirm costs is prose, not a bulleted tub. **Every state pill is grey and
@@ -101,7 +103,7 @@ Read this file, then the one or two `reference/` files your surface needs:
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`reference/foundations.md`](reference/foundations.md)             | Any raw value — type, colour, spacing, radius, shadow, motion — plus the page-layout skeletons that consume them. The one reference nearly every UI task loads.     |
 | [`reference/components.md`](reference/components.md)               | Card, section label, the button variant set, Chrome Icon Button, list rows, `ResultMark`, `FormPills`, tooltips, `Kbd`, `DateField` — generic component vocabulary. |
-| [`reference/empty-and-loading.md`](reference/empty-and-loading.md) | Loading Skeleton and Empty State — first-run and zero-state work.                                                                                                   |
+| [`reference/empty-and-loading.md`](reference/empty-and-loading.md) | Loading Skeleton (incl. the remembered list shape) and Empty State — first-run and zero-state work.                                                                 |
 | [`reference/chrome.md`](reference/chrome.md)                       | Icon rail, dark tooltip, activity tray, header, breadcrumb, Dialog (v3), Dropdown/Menu, and the icon Glyph Registry.                                                |
 | [`reference/tables.md`](reference/tables.md)                       | The Data Table laws (v3), peek drawer, roster row, reorder mode — any list or table page.                                                                           |
 | [`reference/primitives.md`](reference/primitives.md)               | Events & Matches vocabulary, the v3 primitive set, wizard and task primitives.                                                                                      |

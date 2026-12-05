@@ -80,8 +80,8 @@ Full table in [`MAP.md`](MAP.md). Three things it does not tell you:
   behind them to revive — the loaders in `opponents-server.ts` are the exception
   and are live elsewhere.
 - `/dashboard/opponents` is built in both workspaces: personal lists the player's own
-  opponents (`personal-opponents-server.ts`), team the opponent players the program
-  has faced (`team-opponents-server.ts`).
+  opponents (`personal-opponents-server.ts`) and opens a drawer, team the opponent
+  players the program has faced (`team-opponents-server.ts`) and opens their profile.
 - `/dashboard/team/schedule` is the opposite case: it renders `ComingSoonPage`
   while `SCHEDULE_ENABLED` (`src/lib/schedule/availability.ts`) is off, but the
   whole schedule is built and kept behind it. Its sub-routes redirect to the stub
@@ -111,6 +111,37 @@ without `timeZone: "UTC"`: that prints the day before for anyone west of Greenwi
 different day on the server than in the browser. `shortDate()` and `formatShortDate()`
 are for real moments (`created_at`, a job's `updated_at`).
 `tests/match-day-readers.spec.ts` fails the build when a match-date reader goes back.
+
+**A scouting match (`matches.scouting`) seats no roster player.** Staff upload film
+of two opponent players, so `player1_id`, `player2_id` and `event_entry_id` are null
+(`matches_scouting_shape`), and so is `opponent_player_id`, which stays a played
+match's column. Seat one lives in `scouted_player1_id` / `player1_program_id` /
+`player1_school`, seat two in `scouted_player2_id` and the `opponent_program_id` /
+`opponent_school` pair. **Each team owns the players it scouts**: both ids point at
+`scouted_players` (`20261129090000_scouted_players.sql`), one row per scouting team
+per player, read by that team's owner, coach and staff and by nobody else: not its
+players, not another team scouting the same person, not the player's own school. A
+match seats only rows of its own `program_id` (a composite foreign key plus a
+trigger, for every caller). Writes go through `record_scouted_player()` (the wizard,
+one call per named seat, converging on school plus name) and `set_scouted_lineup()`;
+`scouted_player()` is the profile's read of that row. Never route a scouting seat through
+`contribute_opponent_player()` or `program_players`. A meeting's opponent and a film
+seat therefore share no id: the team Opponents page joins them by school plus
+normalised name (`facedRowFor`, `src/lib/data/team-opponents.ts`), and never joins
+the same name at two different known schools.
+`can_read_match()` states the access rule: scouting rows are readable only by the
+program's owner, coach and staff (a personal scouting row by its creator alone). The
+`matches` SELECT policy and `visible_match_ids()` write the same rule inline, because a
+per-row function call made every matches read ~35× slower
+(`20261128120000_scouting_review_fixes.sql`), and `ask.my_matches()` /
+`ask.my_match_ids()` repeat its scouting branch too. Change all five together;
+`tests/database/scouting.test.mjs` checks they agree. It is counted nowhere a record is counted: gate on `countsTowardRecord()` / `isScoutingMatch()`
+(`src/lib/matches/match-type.ts`). The profile is `/dashboard/opponents/[playerId]`, which EVERY team opponent has
+(`opponent-profile-server.ts`): the roster profile's layout over their meetings plus,
+for staff, film. Every figure there, the Record included, is the opponent's own from
+their seat, so it reads 2-3 where the Opponents table prints the team's 3-2.
+Scouting does not count toward
+setup progress.
 
 Edge functions in `supabase/functions/`: `process-match` (parses uploaded .xlsx
 asynchronously — upload returns immediately) and `generate-insights`.
@@ -161,6 +192,14 @@ it into the nearest game (rallies before the first set score join the opening ga
 nothing reads the result as verified. Never drop a rally: assume it was a point. When an
 existing refusal fires on a real job, replace it the same way. Job c349e3d4 was refused
 over its first point, which the score stream had not read yet.
+
+**Match thumbnails.** A list row shows a match's video as a stored still, never by
+opening the video. `matches.video_thumbnail_key` holds an object key
+(`thumbnails/{matchId}/{uuid}.jpg`, Azure video container); the browser captures the
+frame during upload (`src/lib/video/capture-thumbnail.ts`) and loaders sign URLs in one
+pass with `signMatchThumbnails()` (`src/lib/data/match-thumbnails-server.ts`), only for
+rows the caller's own client returned. The column is writable by the match's creator, so
+a key is signed or deleted only after `isThumbnailKeyFor()` passes.
 
 ### LLM and email
 
@@ -216,7 +255,9 @@ Each branch has its own queue at `.claude/tasks/<branch-slug>.md` (`/` → `-`),
 files never conflict. `/task-add` appends; `/task-next` runs one task in a gated subagent
 and commits it. `/pr-check` is the branch gate; its Stage 3b opens every changed page in a
 headless browser as the `EYES_ON_*` verifier account (`.env.example`) and has a fresh
-`ui-verifier` agent judge the screens — unset credentials make a UI branch `not-ready`. The staged ICM pipeline in `work/<slug>/` (`/feature-new`,
+`ui-verifier` agent judge the screens — unset credentials make a UI branch `not-ready`. Its Stage 3c measures the
+changed pages against the base in production builds (`scripts/speed/`): a filter click that
+renders the page on the server again, or a rise in database requests, fails the gate. The staged ICM pipeline in `work/<slug>/` (`/feature-new`,
 `/feature-next`) sits in front of the same queue — rules in `.claude/pipeline/CONTEXT.md`,
 spec in `docs/superpowers/specs/2026-08-30-icm-feature-pipeline-design.md`. Everything
 else about them lives in each skill's own SKILL.md and in the queue file's header.
@@ -252,10 +293,25 @@ this branch's queue, then stop.`
 
 ## Conventions
 
+- **A layout change is the user's call, never a side effect.** Moving, adding or removing
+  a block on a page (reordering a step, a new row or callout, a renamed section) needs
+  the user to have asked for that layout, not just for the copy, fix or analytics around
+  it. A brief that implies one (e.g. "add guidance before the file picker") is not
+  enough on its own: show a before/after screenshot of the real component (a `/design`
+  harness counts) and get a yes before you commit it. Unattended runs (scheduled tasks,
+  routines, auto-fix PRs) never change layout. They put a suggested change in the PR or
+  report as before/after screenshots and leave it unmerged. PR #759 moved the upload
+  wizard's requirements above the drop zone and added a PlaySight/CIZR note this way;
+  it was reverted. Don't name third-party camera apps (PlaySight, CIZR) in the wizard or
+  its refusals; `tests/video-requirements-panel.spec.ts` pins both.
 - **Every branch and PR targets `splitstep-integration`**, never `main`. `main` is
   production and only ever takes `splitstep-integration` whole; the `base-guard` check
   fails any other PR into it. If a tool reports `main` as the default branch, the clone's
   `origin/HEAD` is stale: `git remote set-head origin splitstep-integration`.
+- **The release PR keeps itself current.** `.github/workflows/release-pr.yml` opens a draft
+  `splitstep-integration` → `main` PR and lists in it what is waiting and what to look at
+  first. It never merges: run `/pr-check full`, write the verdict below its block, mark it
+  ready, and merge only when the user says so. Don't open a second one by hand.
 - `MAP.md` is generated — run `npm run map` after adding a route, or `npm test` fails.
 - **Vercel previews are opt-in**: only `main` and `splitstep-integration` build on
   push; a `[preview]` tag in the commit message builds any other branch (only when the

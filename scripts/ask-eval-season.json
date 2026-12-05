@@ -84,14 +84,13 @@
   },
   {
     "q": "What are my strengths this season?",
-    "want": "long rallies; record on hard; first serve improving",
+    "want": "the shots that won the most points, by stroke and direction",
     "expect": {
       "error": "none",
-      "shape": "D",
-      "visual": "table",
+      "visual": "tree",
       "modelCalls": 1,
       "absent": ["\\b(you should|try|focus on|work on)\\b"],
-      "note": "The opponent comparison over the season; which measures lead depends on every match, so none is pinned."
+      "note": "The winning plays over the season: \"strengths\" has been the server's own plays answer since 6511a5f44, not the opponent comparison. Which play leads depends on every match, so none is pinned."
     }
   },
   {

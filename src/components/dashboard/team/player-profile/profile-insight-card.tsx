@@ -90,18 +90,29 @@ function Parts({ parts }: { parts: readonly EvidencePart[] }) {
 
 export function ProfileInsightCard({
   playerId,
+  subject = "player",
   firstName,
   evidence,
   signature,
+  scopeNote = null,
 }: {
-  /** The roster's own id (`profile.playerId`) — what the route resolves. */
+  /** The roster's own id, or an opponent's profile id — what the route resolves. */
   playerId: string;
+  /** Which of the two `playerId` is. */
+  subject?: "player" | "opponent";
   /** For the empty state's sentence when no claim arrives. */
   firstName: string;
   /** `buildSeasonEvidence(season).parts` — shown when no description passed. */
   evidence: EvidencePart[];
   /** `seasonInsightSignature(season)` — keys the cache with `playerId`. */
   signature: string;
+  /**
+   * Under the page's match scope: one quiet line saying the card is the
+   * WHOLE season's (`insightScopeNote`). The claim and the evidence are
+   * written from every analyzed match, never the scoped ones, so without it
+   * the card would read as a summary of the matches shown. Null: no scope.
+   */
+  scopeNote?: string | null;
 }) {
   const [state, setState] = useState<CardState>({ status: "loading" });
 
@@ -117,7 +128,7 @@ export function ProfileInsightCard({
     }
     if (cached) {
       // The replay of an answer this session already fetched: one synchronous
-      // set on mount, as `home-ai-insight.tsx` does. The rule is there to
+      // set on mount. The rule is there to
       // catch a cascade, and nothing re-runs this effect but a remount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setState({ status: "done", insight: cached });
@@ -131,7 +142,9 @@ export function ProfileInsightCard({
         const res = await fetch("/api/player-insight", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ playerId }),
+          body: JSON.stringify(
+            subject === "opponent" ? { opponentId: playerId } : { playerId },
+          ),
           signal: controller.signal,
         });
 
@@ -164,7 +177,7 @@ export function ProfileInsightCard({
     load();
 
     return () => controller.abort();
-  }, [playerId, signature]);
+  }, [playerId, subject, signature]);
 
   if (state.status === "unavailable") {
     return <ProfileInsightEmpty firstName={firstName} reason="unavailable" />;
@@ -206,6 +219,15 @@ export function ProfileInsightCard({
         >
           <Parts parts={description ?? evidence} />
         </p>
+
+        {scopeNote && (
+          <p
+            data-insight-scope-note=""
+            className="text-[11px] leading-[1.6] text-[var(--ink-600)]"
+          >
+            {scopeNote}
+          </p>
+        )}
 
         <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
           <InsightMark />

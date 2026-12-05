@@ -16,6 +16,7 @@ import {
   RosterDialog,
 } from "@/components/dashboard/team/dialog-shell";
 import { advButton } from "@/lib/ui/adv-button";
+import { roleNote, type RolePolicies } from "@/lib/workspace/role-note";
 import { RolePill } from "@/components/ui/role-pill";
 import posthog from "posthog-js";
 import { isPostHogConfigured } from "@/lib/posthog-client";
@@ -39,12 +40,15 @@ export function StaffInviteDialog({
   programId,
   programName,
   canInviteCoach,
+  policies,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   programId: string;
   programName: string;
   canInviteCoach: boolean;
+  /** The program's saved policies, which decide what each role can do. */
+  policies: RolePolicies;
 }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -169,13 +173,13 @@ export function StaffInviteDialog({
                 checked={role === "staff"}
                 onSelect={() => setRole("staff")}
                 title="Staff"
-                detail="Works the roster and uploads for any player"
+                detail={roleNote("staff", policies)}
               />
               <RoleCard
                 checked={role === "coach"}
                 onSelect={() => setRole("coach")}
                 title="Coach"
-                detail="Staff access, plus the schedule and roles"
+                detail={roleNote("coach", policies)}
               />
             </RoleChoice>
           ) : (
@@ -185,7 +189,7 @@ export function StaffInviteDialog({
               <span className="text-[11px] text-[var(--ink-600)]">Role</span>
               <div className="flex items-center gap-2">
                 <RolePill role="staff" />
-                <span className="text-[11px] text-[var(--ink-400)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   Only the owner invites coaches
                 </span>
               </div>

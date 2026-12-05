@@ -2,7 +2,8 @@
 
 import type { LucideIcon } from "lucide-react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { Cut, Chart, VizFilters } from "./viz-model";
+import type { Cut, Chart, PlayerFilter, VizFilters } from "./viz-model";
+import type { PlayerChipLabels } from "./player-chip-labels";
 import { filterKeysFor } from "./viz-model";
 import { sameFilterValue, type VizState } from "./viz-url";
 import { ACE_STAR_FILL } from "./court-art";
@@ -17,11 +18,14 @@ import { cn } from "@/lib/utils";
 
 export const CUT_LABEL: Record<Cut, string> = {
   serve: "Serve placement",
+  // One Returns chart; Placement / Contact is its view (`VizFilters.ends`),
+  // each titled by its own name.
   returnPlacement: "Return placement",
   returnContact: "Return contact",
   rallyPosition: "Rally position",
   rallyPlacement: "Rally placement",
   errors: "Errors",
+  approaches: "Approaches",
 };
 
 export const CHART_LABEL: Record<Chart, string> = {
@@ -91,14 +95,14 @@ const ACE_ITEM: LegendItem = {
 const FOREHAND_ITEM: LegendItem = {
   key: "forehand",
   glyph: "circle",
-  color: "var(--ink-500)",
+  color: "var(--ink-600)",
   label: "Forehand",
   outline: true,
 };
 const BACKHAND_ITEM: LegendItem = {
   key: "backhand",
   glyph: "triangle",
-  color: "var(--ink-500)",
+  color: "var(--ink-600)",
   label: "Backhand",
   outline: true,
 };
@@ -106,7 +110,7 @@ const BACKHAND_ITEM: LegendItem = {
 const OTHER_STROKE_ITEM: LegendItem = {
   key: "other-stroke",
   glyph: "circle",
-  color: "var(--ink-500)",
+  color: "var(--ink-600)",
   label: "Forehand, serve or other",
   outline: true,
 };
@@ -138,12 +142,14 @@ const RAMP_ITEM: LegendItem = {
  * `cut === "rallyPosition"` has no Miss class — a rally shot's own outcome
  * is just the subject's point result (`computeRallyViz` never emits
  * `"miss"`), so drawing a Miss swatch nobody's dot will ever match would be
- * a legend entry with an empty meaning.
+ * a legend entry with an empty meaning. `cut === "approaches"` likewise: a
+ * dot is a net point the subject won or lost, shaped by the approach
+ * shot's stroke.
  */
 export function legendItemsFor(cut: Cut, chart: Chart): LegendItem[] {
   if (chart === "heat") return [RAMP_ITEM];
   if (chart === "zones") return cut === "serve" ? OUTCOME_ITEMS : [];
-  if (cut === "rallyPosition") {
+  if (cut === "rallyPosition" || cut === "approaches") {
     return [WON_ITEM, LOST_ITEM, FOREHAND_ITEM, BACKHAND_ITEM];
   }
   // Every errors dot is a lost point — one swatch, named for what it is.
@@ -162,8 +168,40 @@ export function legendItemsFor(cut: Cut, chart: Chart): LegendItem[] {
  * trio and the ace star from the serve card, the two stroke shapes from the
  * return, rally and errors cards.
  */
-export function wallLegendItems(): LegendItem[] {
-  return [...OUTCOME_ITEMS, ACE_ITEM, FOREHAND_ITEM, BACKHAND_ITEM];
+export function wallLegendItems(
+  player?: PlayerFilter,
+  labels?: PlayerChipLabels,
+): LegendItem[] {
+  return withOutcomeNames(
+    [...OUTCOME_ITEMS, ACE_ITEM, FOREHAND_ITEM, BACKHAND_ITEM],
+    player,
+    labels,
+  );
+}
+
+/**
+ * The outcome keys named for who won the point (canvas "Won and lost: whose
+ * side?", option A): the charted player's green reads "JR won", the red
+ * "Shi won" — never Won | Lost, which read as the report player's side on
+ * an opponent's chart (Result › Outcome was always theirs). The names are
+ * the player chips' (`PlayerChipLabels`: "You" only for the player the
+ * report is about). No player or labels: the items as they are.
+ */
+export function withOutcomeNames(
+  items: LegendItem[],
+  player: PlayerFilter | undefined,
+  labels: PlayerChipLabels | undefined,
+): LegendItem[] {
+  if (!player || !labels) return items;
+  const subject = player === "you" ? labels.you : labels.opponent;
+  const other = player === "you" ? labels.opponent : labels.you;
+  return items.map((item) =>
+    item.key === "won"
+      ? { ...item, label: `${subject} won` }
+      : item.key === "lost"
+        ? { ...item, label: `${other} won` }
+        : item,
+  );
 }
 
 /**
@@ -339,7 +377,7 @@ export function VizMenuTrigger({
       aria-haspopup={haspopup}
       aria-expanded={open}
       className={cn(
-        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12px] font-medium transition-colors duration-200",
+        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12px] font-medium transition-colors duration-[var(--duration-hover)]",
         dark
           ? cn(
               "text-white",
@@ -358,7 +396,7 @@ export function VizMenuTrigger({
       <Icon
         className={cn(
           "size-[13px] shrink-0",
-          dark ? "text-white/70" : "text-[var(--ink-400)]",
+          dark ? "text-[var(--on-dark)]" : "text-[var(--ink-400)]",
         )}
         strokeWidth={1.5}
         aria-hidden="true"
@@ -368,7 +406,7 @@ export function VizMenuTrigger({
       <Chevron
         className={cn(
           "size-3 shrink-0",
-          dark ? "text-white/70" : "text-[var(--ink-400)]",
+          dark ? "text-[var(--on-dark)]" : "text-[var(--ink-400)]",
         )}
         strokeWidth={1.5}
         aria-hidden="true"

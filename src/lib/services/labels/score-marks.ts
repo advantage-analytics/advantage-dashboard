@@ -53,6 +53,7 @@ import {
   serveByReceiver,
 } from "./marks-state";
 import { gameDecided, gameKey, isCountedPoint, labelScores } from "./score";
+import { scoreServeSide, serveContactSlips } from "./serve-contact-slip";
 import {
   isServeStroke,
   liveShotsInOrder,
@@ -167,17 +168,6 @@ interface GameRun {
   } | null;
 }
 
-/** Points played so far, as a side — or null where no side is expected. */
-function expectedSide(run: GameRun, adScoring: boolean): LabelServeSide | null {
-  const { p1, p2 } = run.points;
-  if (run.type === "game") {
-    if (run.decided) return null;
-    // 40–40 under no-ad: the receiver picks the side.
-    if (!adScoring && p1 >= 3 && p2 >= 3 && p1 === p2) return null;
-  }
-  return (p1 + p2) % 2 === 0 ? "deuce" : "ad";
-}
-
 /** 40–40 before the point, where no-ad lets the receiver choose. */
 function decidingPoint(run: GameRun, adScoring: boolean): boolean {
   const { p1, p2 } = run.points;
@@ -221,7 +211,12 @@ export function liveScoreMarks(
 
     if (point.ending !== "not_a_point") {
       const actual = labelledServeSide(point) ?? serveSides[point.id] ?? null;
-      const expected = expectedSide(run, adScoring);
+      const expected = scoreServeSide(
+        run.points,
+        run.type,
+        run.decided,
+        adScoring,
+      );
       if (
         !run.mismatched &&
         actual !== null &&
@@ -365,7 +360,7 @@ export function lockedGameMarks(
  * The session's marks with the two score marks read off the live rows, then
  * `liveRowMarks` and `lockedGameMarks`, appended after each point's other
  * marks, and the score marks' `missing_point` suggestions after the file's.
- * Everything else passes through untouched.
+ * `contactSlips` is read with them. Everything else passes through untouched.
  */
 export function withLiveScoreMarks(
   marks: LabelMarks,
@@ -396,5 +391,6 @@ export function withLiveScoreMarks(
     ...marks,
     points: merged,
     suggestions: [...marks.suggestions, ...live.suggestions],
+    contactSlips: serveContactSlips(points, adScoring, start, scores),
   };
 }

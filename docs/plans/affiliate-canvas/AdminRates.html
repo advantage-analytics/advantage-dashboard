@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Affiliate pay, per affiliate</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          a {
+            color: #3b82f6;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          .dlg {
+            width: 440px;
+            border-radius: 14px;
+            background: #fff;
+            box-shadow:
+              0 8px 30px rgba(0, 0, 0, 0.08),
+              0 1px 3px rgba(0, 0, 0, 0.04);
+            border: 1px solid #f3f3f3;
+            padding: 24px 24px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+          }
+          .dt {
+            font-size: 16px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .ds {
+            font-size: 12px;
+            color: #71717a;
+          }
+          .x {
+            width: 28px;
+            height: 28px;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: -4px -4px 0 0;
+          }
+          .ul {
+            font-size: 11px;
+            color: #71717a;
+          }
+          .uv {
+            font-size: 14px;
+            color: #0d0d0d;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #f3f3f3;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+          }
+          .uv.on {
+            border-bottom: 2px solid #3b82f6;
+            padding-bottom: 9px;
+          }
+          .unit {
+            font-size: 12px;
+            color: #71717a;
+          }
+          .hint {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #71717a;
+          }
+          .f {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+          }
+          .sg {
+            height: 28px;
+            padding: 0 12px;
+            border-radius: 9999px;
+            border: 1px solid #f3f3f3;
+            background: #fff;
+            font:
+              400 12px Inter,
+              sans-serif;
+            color: #71717a;
+          }
+          .sg.on {
+            border-color: #e5e5ea;
+            background: #f5f5f5;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .btn {
+            height: 32px;
+            padding: 0 12px;
+            border-radius: 6px;
+            border: 1px solid #e5e5ea;
+            background: #fff;
+            font:
+              500 12px Inter,
+              sans-serif;
+            color: #525252;
+          }
+          .pri {
+            background: #3b82f6;
+            border-color: transparent;
+            color: #fff;
+            box-shadow: 0 1px 3px rgba(57, 134, 243, 0.25);
+          }
+          .strip {
+            display: flex;
+            gap: 8px;
+            align-items: flex-start;
+            border-radius: 8px;
+            background: #f5f5f5;
+            padding: 10px 12px;
+            font-size: 11px;
+            line-height: 1.6;
+            color: #525252;
+          }
+          .b {
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .cap {
+            font-size: 12px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .capsub {
+            font-weight: 400;
+            color: #71717a;
+          }
+          .why {
+            font-size: 11px;
+            line-height: 1.6;
+            color: #71717a;
+            width: 440px;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 900px;
+          background: #ffffff;
+          padding: 40px 56px;
+          font-family: Inter, system-ui, sans-serif;
+          color: #0d0d0d;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-width: 900px;
+          "
+        >
+          <span style="font-size: 16px; letter-spacing: -0.4px"
+            >Each affiliate's pay is set on their own record</span
+          >
+          <span style="font-size: 12px; line-height: 1.6; color: #525252"
+            >Starts on your defaults. A change applies to invoices paid after
+            it; earned commissions keep their rate.</span
+          >
+        </div>
+
+        <div
+          style="
+            display: flex;
+            gap: 48px;
+            align-items: flex-start;
+            justify-content: center;
+          "
+        >
+          <!-- Creator -->
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <span class="cap"
+              >New affiliate, Creator picked
+              <span class="capsub">· 5a</span></span
+            >
+            <div class="dlg">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: flex-start;
+                "
+              >
+                <div style="display: flex; flex-direction: column; gap: 4px">
+                  <span class="dt">New affiliate</span
+                  ><span class="ds"
+                    >Their code works the moment you add it.</span
+                  >
+                </div>
+                <button type="button" class="x" aria-label="Close">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#AAAAAA"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div style="display: flex; gap: 6px">
+                <button type="button" class="sg">Coach</button
+                ><button type="button" class="sg on">Creator</button>
+              </div>
+              <div class="f">
+                <span class="ul">Name</span>
+                <div class="uv">Matt Okafor</div>
+              </div>
+              <div class="f">
+                <span class="ul">Email</span>
+                <div class="uv">matt@okafor.tv</div>
+              </div>
+              <div class="f">
+                <span class="ul">Code</span>
+                <div class="uv">OKAFOR<span class="unit">Available</span></div>
+              </div>
+              <div class="f">
+                <span class="ul"
+                  >Paid once per new customer, after their 2nd paid month</span
+                >
+                <div
+                  style="
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 20px;
+                  "
+                >
+                  <div class="f">
+                    <span class="ul">Per Player</span>
+                    <div class="uv on">
+                      $50<span class="unit">default $50</span>
+                    </div>
+                  </div>
+                  <div class="f">
+                    <span class="ul">Per Player Pro</span>
+                    <div class="uv">
+                      $100<span class="unit">default $100</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="f">
+                <span class="ul">Payouts</span>
+                <div class="uv" style="font-size: 13px; color: #525252">
+                  We email them a Stripe link to add their bank
+                </div>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: flex-end;
+                  gap: 8px;
+                  padding-top: 4px;
+                "
+              >
+                <button type="button" class="btn">Cancel</button
+                ><button type="button" class="btn pri">Add affiliate</button>
+              </div>
+            </div>
+            <span class="why"
+              >Coach picked shows Rate 10%, Higher rate 15%, and "Active players
+              for the higher rate: 5" in place of the two per-plan fields.</span
+            >
+          </div>
+
+          <!-- Edit a coach's pay -->
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <span class="cap"
+              >Edit pay, from a coach's page
+              <span class="capsub">· 5b, Edit</span></span
+            >
+            <div class="dlg">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: flex-start;
+                "
+              >
+                <div style="display: flex; flex-direction: column; gap: 4px">
+                  <span class="dt">Edit Daniel Rivera's pay</span
+                  ><span class="ds"
+                    >Applies to invoices paid after the change takes
+                    effect.</span
+                  >
+                </div>
+                <button type="button" class="x" aria-label="Close">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#AAAAAA"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div
+                style="
+                  display: grid;
+                  grid-template-columns: repeat(2, minmax(0, 1fr));
+                  gap: 20px;
+                "
+              >
+                <div class="f">
+                  <span class="ul">Rate</span>
+                  <div class="uv">10%<span class="unit">was 10%</span></div>
+                </div>
+                <div class="f">
+                  <span class="ul">Higher rate</span>
+                  <div class="uv on">12%<span class="unit">was 15%</span></div>
+                </div>
+              </div>
+              <div class="f">
+                <span class="ul">Active players for the higher rate</span>
+                <div class="uv">5<span class="unit">was 5</span></div>
+              </div>
+              <div class="strip">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#AAAAAA"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                  style="flex-shrink: 0; margin-top: 3px"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 6v6l4 2" />
+                </svg>
+                <span
+                  ><span class="b">Lower rates start Jan 9, 2027,</span> 30 days
+                  from today. Daniel gets an email now.</span
+                >
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: flex-end;
+                  gap: 8px;
+                  padding-top: 4px;
+                "
+              >
+                <button type="button" class="btn">Cancel</button
+                ><button type="button" class="btn pri">Save pay</button>
+              </div>
+            </div>
+            <span class="why"
+              >Raising a rate shows no strip and starts today. Save stays grey
+              until something changes. On the 5b page, the Rate fact then reads
+              "15%, 12% from Jan 9".</span
+            >
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":900}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

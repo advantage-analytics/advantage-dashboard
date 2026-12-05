@@ -11,7 +11,7 @@ import { viewerSide } from "@/lib/data/viewer-side";
 // The shared rule: a stored winner (retired, defaulted) first, then sets.
 import { didUserWin } from "@/lib/data/match-utils";
 import { totalErrors } from "@/lib/data/player-profile";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import {
   formatMatchDayRelative,
   matchDay,
@@ -43,6 +43,8 @@ export interface DbRecentMatch {
   } | null;
   result: string | null;
   match_type: string | null;
+  /** `matches.scouting`: read so a scouting match can be left out (`countsTowardRecord`). */
+  scouting?: boolean | null;
   court_type: string | null;
   verified: boolean | null;
   verified_at?: string | null;
@@ -139,7 +141,7 @@ export function countViewerWins(
 ): number {
   let wins = 0;
   for (const row of rows) {
-    if (isPracticeMatch(row.match_type)) continue;
+    if (!countsTowardRecord(row)) continue;
     const side = viewerSide(row, playerIds, viewerId, row.created_by);
     if (side && didUserWin(row.score, side === "player1")) wins += 1;
   }
@@ -272,7 +274,7 @@ export async function loadRecentMatches(
     : await supabase
         .from("matches")
         .select(
-          "id, created_by, player1_name, player2_name, tournament_name, round, date, score, result, match_type, court_type, verified, verified_at, duration, player1_id, player2_id, opponent_hand, opponent_backhand",
+          "id, created_by, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, player1_id, player2_id, opponent_hand, opponent_backhand",
         )
         .eq("created_by", userId)
         // AND no program. `/dashboard` is the personal home — same predicate as

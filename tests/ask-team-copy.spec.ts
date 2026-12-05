@@ -133,8 +133,8 @@ test.describe("the routes", () => {
     expect(team).toContain("getAskTagOptions(programId)");
     expect(team).toContain("getAskConversations(programId)");
     expect(team).toContain("getAskConversation(conversationId, programId)");
-    // The limit is the asker's own: no program.
-    expect(team).toContain("getAskQuota()");
+    // Whose limit it is depends on the program, so the read names it.
+    expect(team).toContain("getAskQuota(programId)");
     // The button is offered by the rule the upload route itself asks —
     // role, policy AND a program approved to send video — never by the role
     // half alone, which offers it to a program still in review.

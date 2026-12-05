@@ -99,7 +99,7 @@ test("the offer renders under the email field, on exactly three conditions", () 
 
   // Quiet blue text, not a button — the DS's footer-left register.
   expect(INVITE).toMatch(
-    /text-\[11px\] font-medium text-\[var\(--blue\)\][\s\S]{0,80}\n\s*>\n\s*Add a coach-managed profile instead/,
+    /\$\{TEXT_ACTION_CLASS\}[\s\S]{0,80}\n\s*>\n\s*Add a coach-managed profile instead/,
   );
   expect(INVITE).not.toMatch(
     /advButton\([^)]*\)[\s\S]{0,200}Add a coach-managed profile/,
@@ -143,9 +143,11 @@ test('the invitation path is untouched — "Someone new" still sends', () => {
 
   // Send still calls `submit`, and `submit` still calls the same action with
   // the same three arguments — a null target still means an unbound invite.
+  // Which `playerId` each address gets is `inviteRequests` (T26), tested in
+  // roster-invite-plan.spec.ts.
   expect(INVITE).toMatch(/disabled=\{!ready\}\s*onClick=\{submit\}/);
   expect(INVITE).toMatch(
-    /const result = await inviteMember\(\{\s*email: address,\s*role,\s*playerId: target\?\.profileId \?\? null,\s*\}\);/,
+    /const result = await inviteMember\(\{\s*email: address,\s*role,\s*playerId\s*\}\);/,
   );
   // Readiness is "there is an address, nothing in flight, and the list fits
   // the free seats" — the offer added no condition to it. The seat clause came

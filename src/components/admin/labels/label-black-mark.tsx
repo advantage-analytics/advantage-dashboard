@@ -28,11 +28,16 @@ import {
   missingPointAdded,
   pointEndedEarly,
   placementMissing,
+  approachPlacementMissing,
+  returnInLandingOut,
+  groundstrokeAtNet,
   pointRowMarkList,
   reviewChip,
   reviewFlag,
   reviewItemQuestion,
   secondServeAsFirst,
+  firstServeAfterLet,
+  hitBeforeServe,
   serveAfterServeIn,
   servesFromBothSides,
   withoutRepeatedLastCall,
@@ -54,6 +59,7 @@ import {
   hintDismissKey,
   isSuggestionKey,
   pointEndedKey,
+  volleyKey,
 } from "@/lib/services/labels/suggestions";
 import { cn } from "@/lib/utils";
 import type { SideNames } from "./label-format";
@@ -346,11 +352,16 @@ export function pointHints(
     endingStale(point, ghosts),
     endingContradiction(point, ghosts),
     secondServeAsFirst(point, ghosts),
+    firstServeAfterLet(point, ghosts),
     lastLandingMissing(point, ghosts),
     serveAfterServeIn(point, ghosts),
+    hitBeforeServe(point, ghosts),
     servesFromBothSides(point, ghosts),
-    serveLandingHint(point, ghosts),
+    serveLandingHint(point, ghosts, marks.contactSlips),
+    returnInLandingOut(point, ghosts),
     placementMissing(point, ghosts),
+    approachPlacementMissing(point, ghosts),
+    groundstrokeAtNet(point, ghosts),
   ];
   const { hints: own, count } = pointRowMarkList(point, marks);
   // "Into the net?" off the landing, unless the derivation already asks it.
@@ -443,10 +454,14 @@ function hintShotId(
     case "last_ball_against_game":
       return mark.params.shotId;
     case "second_serve_as_first":
+    case "first_serve_after_let":
+    case "hit_before_serve":
     case "serve_after_serve_in":
     case "serves_from_both_sides":
     case "serve_in_landing_out":
+    case "return_in_landing_out":
     case "placement_missing":
+    case "groundstroke_at_net":
       return mark.params.shotId;
     default:
       return undefined;
@@ -573,6 +588,28 @@ function hintActions(
         },
       ];
     }
+    case "first_serve_after_let": {
+      if (!onPatchShot) return [];
+      const { shotId } = mark.params;
+      return [
+        {
+          label: HINT_ACTION_LABEL.first_serve_after_let,
+          run: () => onPatchShot(shotId, { stroke: "first_serve" }),
+        },
+      ];
+    }
+    case "hit_before_serve": {
+      if (!onRemoveShotsAfter) return [];
+      const { shotId, strokes } = mark.params;
+      return [
+        {
+          label: removeAfterLabel(strokes.length),
+          // After a let or a fault, "after" stops at the next serve
+          // (operations.ts `shotsRemovedAfter`): the replay stays.
+          run: () => onRemoveShotsAfter(point.id, shotId),
+        },
+      ];
+    }
     case "shot_after_point_end": {
       const { shotId, after } = mark.params;
       // Yes: the ball is out as stored, not only by its landing. Marking it
@@ -617,6 +654,25 @@ function hintActions(
     case "serve_after_serve_in":
     case "serves_from_both_sides":
       return splitAt(HINT_ACTION_LABEL[mark.code], mark.params.shotId);
+    case "groundstroke_at_net": {
+      if (!onPatchShot) return [];
+      const { shotId, stroke } = mark.params;
+      return [
+        {
+          label: HINT_ACTION_LABEL.groundstroke_at_net,
+          run: () => {
+            // The S key's write: the volley link follows it (volley-link.ts).
+            onPatchShot(shotId, { stroke: `${stroke}_volley` });
+            // Answered for good: retyping it back to a groundstroke after
+            // watching the clip does not ask again.
+            const key = volleyKey(shotId);
+            if (operations && isSuggestionKey(key)) {
+              operations.onDismissSuggestion(point.id, key);
+            }
+          },
+        },
+      ];
+    }
     default:
       return [];
   }

@@ -344,11 +344,11 @@ test.describe("draftTargetMatchId (T20)", () => {
   test("the wizard asks it in both places, not its own copy of the rule", () => {
     const hook = source(`${WIZARD}/useUploadMatchWizard.ts`);
     expect(hook).toContain(
-      "const existingMatchId = draftTargetMatchId({ preset, attachedLine });",
+      "const existingMatchId = draftTargetMatchId({\n    preset,\n    attachedLine,",
     );
     const create = hook.slice(hook.indexOf("const handleCreateMatch"));
     expect(create).toContain(
-      "const existingTarget = draftTargetMatchId({ preset, attachedLine });",
+      "const existingTarget = draftTargetMatchId({\n          preset,\n          attachedLine,",
     );
     expect(create).toContain(
       "const matchId = existingTarget ?? crypto.randomUUID();",

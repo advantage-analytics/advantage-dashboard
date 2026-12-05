@@ -19,6 +19,7 @@ import {
   isWorking,
 } from "@/lib/data/match-analysis";
 import type { TeamSingleMatch } from "@/lib/data/single-match-server";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * 25i and 25j — a single match, empty and finished.
@@ -173,7 +174,7 @@ export function SingleDetail({
                 <button
                   type="button"
                   onClick={() => setScoring(true)}
-                  className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+                  className={TEXT_ACTION_CLASS}
                 >
                   Add score
                 </button>
@@ -183,13 +184,13 @@ export function SingleDetail({
 
           <Row label="Video">
             {match.hasVideo ? (
-              <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+              <span className="text-micro" style={{ color: "var(--ink-600)" }}>
                 sent
               </span>
             ) : canEdit ? (
               <Link
                 href={`/dashboard/team/upload?match=${match.id}`}
-                className="text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+                className={TEXT_ACTION_CLASS}
               >
                 Upload video
               </Link>
@@ -198,7 +199,7 @@ export function SingleDetail({
 
           <div className="border-t border-[var(--border-hairline)]" />
 
-          <p className="text-micro mt-3.5" style={{ color: "var(--ink-500)" }}>
+          <p className="text-micro mt-3.5" style={{ color: "var(--ink-600)" }}>
             both optional until it&rsquo;s played — the match simply waits
           </p>
         </div>
@@ -209,7 +210,7 @@ export function SingleDetail({
           <Row label="Video">
             <Link
               href={`/dashboard/team/upload?match=${match.id}`}
-              className="text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+              className={TEXT_ACTION_CLASS}
             >
               Upload video
             </Link>
@@ -219,7 +220,7 @@ export function SingleDetail({
       ) : null}
 
       {ready ? (
-        <p className="text-micro mt-4" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro mt-4" style={{ color: "var(--ink-600)" }}>
           counts toward {match.playerName}&rsquo;s season alongside dual and
           tournament matches — same report, same trends
         </p>

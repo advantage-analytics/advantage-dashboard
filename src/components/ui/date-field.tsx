@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import {
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Button,
   Calendar,
@@ -9,6 +16,7 @@ import {
   CalendarGridBody,
   CalendarGridHeader,
   CalendarHeaderCell,
+  CalendarStateContext,
   DateInput,
   DatePicker,
   DateSegment,
@@ -16,6 +24,7 @@ import {
   Group,
   Heading,
   Popover,
+  useLocale,
 } from "react-aria-components";
 import type { CalendarDate } from "@internationalized/date";
 import {
@@ -23,6 +32,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import { MenuSelect } from "@/components/ui/menu-select";
 import { formatIsoDate, parseIsoDate } from "@/lib/ui/date-value";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +69,7 @@ import { cn } from "@/lib/utils";
  * on, not a ring.
  *
  * The calendar popover is NOT a `FloatMenu`, though it looks like one. It
- * agrees with `ui/float-menu.tsx` by value — `rounded-[10px]`, the hairline
+ * agrees with `ui/float-menu.tsx` by value — `--radius-dropdown`, the hairline
  * border, white, `--shadow-dropdown` — so a date picker and a select on the
  * same page are visibly one family. It does not import it because `FloatMenu`
  * wraps its children in `role="menu"`, and a menu cannot contain a grid: the
@@ -85,6 +95,7 @@ export function DateField({
   className,
   handleRef,
   onIncompleteChange,
+  yearSelect = false,
 }: {
   /** Accessible name — the visible eyebrow or row label sits outside. */
   label: string;
@@ -119,6 +130,18 @@ export function DateField({
    * the field is controlled, so that would blank the segments the person kept.
    */
   onIncompleteChange?: (incomplete: boolean) => void;
+  /**
+   * Month and year menus in the calendar's header, in place of its title, so
+   * a date years away is two picks rather than a chevron press per month.
+   * **For a date of birth.** The calendar opens on today, and with only the
+   * chevrons a new player reached a birth year twenty years back by paging
+   * one month at a time — 296 clicks in 80 seconds on `/onboarding`
+   * (PostHog, 2026-11-17). A match or event date sits a few weeks from today,
+   * where the chevrons are the shorter path, so it leaves this off. The menus
+   * offer only what `min`/`max` allow; without a `min`, the years run back
+   * 120 from `max` (or from today).
+   */
+  yearSelect?: boolean;
 }) {
   const groupRef = useRef<HTMLDivElement>(null);
 
@@ -223,7 +246,7 @@ export function DateField({
       <Group
         ref={groupRef}
         className={cn(
-          "flex items-center gap-1 transition-colors duration-150",
+          "flex items-center gap-1 transition-colors duration-[var(--duration-fast)]",
           "data-[disabled]:cursor-not-allowed data-[disabled]:opacity-60",
           variant === "underline" &&
             // 34px, the underline family's one height (`SettingsUnderlineInput`,
@@ -241,7 +264,7 @@ export function DateField({
             ),
           variant === "boxed" &&
             cn(
-              "h-[30px] rounded-[6px] border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5",
+              "h-[30px] rounded-[var(--radius-button)] border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5",
               "data-[invalid]:border-[var(--error)]",
             ),
           // A form field among `advField("boxed")` inputs: their height,
@@ -276,7 +299,7 @@ export function DateField({
         </DateInput>
         <Button
           className={cn(
-            "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-400)] transition-colors duration-150",
+            "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-400)] transition-colors duration-[var(--duration-fast)]",
             "hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]",
             "data-[disabled]:cursor-not-allowed",
           )}
@@ -295,7 +318,7 @@ export function DateField({
         className={cn(
           // The FloatMenu surface, by value — see the header for why it is
           // not the component.
-          "rounded-[10px] border border-[var(--border-hairline)] bg-white p-[10px] shadow-[var(--shadow-dropdown)]",
+          "rounded-[var(--radius-dropdown)] border border-[var(--border-hairline)] bg-white p-[10px] shadow-[var(--shadow-dropdown)]",
           // The popover portals to `document.body`, and a Radix `Dialog` puts
           // `pointer-events: none` on `body` for as long as it is open — so
           // inside a dialog (the match-edit one) every day cell inherited
@@ -317,7 +340,7 @@ export function DateField({
             <header className="mb-1.5 flex items-center justify-between">
               <Button
                 slot="previous"
-                className="flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-500)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
               >
                 <ChevronLeft
                   className="size-[14px]"
@@ -325,10 +348,19 @@ export function DateField({
                   aria-hidden="true"
                 />
               </Button>
-              <Heading className="text-[12px] font-medium text-[var(--ink-900)]" />
+              {yearSelect ? (
+                <>
+                  {/* Kept for the calendar's accessible name; the menus
+                      say the same thing on screen. */}
+                  <Heading className="sr-only" />
+                  <MonthYearSelects label={label} />
+                </>
+              ) : (
+                <Heading className="text-[12px] font-medium text-[var(--ink-900)]" />
+              )}
               <Button
                 slot="next"
-                className="flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-500)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-500)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] data-[disabled]:cursor-default data-[disabled]:opacity-40"
               >
                 <ChevronRight
                   className="size-[14px]"
@@ -337,47 +369,171 @@ export function DateField({
                 />
               </Button>
             </header>
-            <CalendarGrid
-              weekdayStyle="short"
-              className="border-separate border-spacing-0 [&_td]:p-0 [&_th]:p-0"
-            >
-              <CalendarGridHeader>
-                {(day) => (
-                  <CalendarHeaderCell className="h-[22px] w-[30px] text-center text-[10px] font-medium text-[var(--ink-400)] uppercase">
-                    {day}
-                  </CalendarHeaderCell>
-                )}
-              </CalendarGridHeader>
-              <CalendarGridBody>
-                {(date) => (
-                  <CalendarCell
-                    date={date}
-                    className={cn(
-                      "relative flex size-[30px] cursor-pointer items-center justify-center rounded-[7px] text-[12px] text-[var(--ink-900)] tabular-nums select-none",
-                      "data-[hovered]:bg-[var(--surface-subtle)]",
-                      "data-[outside-month]:opacity-[0.35]",
-                      "data-[disabled]:cursor-default data-[disabled]:text-[var(--ink-400)] data-[disabled]:data-[hovered]:bg-transparent",
-                      "data-[selected]:bg-[var(--blue)] data-[selected]:text-white data-[selected]:data-[hovered]:bg-[var(--blue)]",
-                    )}
-                  >
-                    {({ formattedDate, isToday, isSelected }) => (
-                      <>
-                        {formattedDate}
-                        {isToday && !isSelected ? (
-                          <span
-                            aria-hidden="true"
-                            className="absolute bottom-[3px] left-1/2 size-[3px] -translate-x-1/2 rounded-full bg-[var(--blue)]"
-                          />
-                        ) : null}
-                      </>
-                    )}
-                  </CalendarCell>
-                )}
-              </CalendarGridBody>
-            </CalendarGrid>
+            {/* Always six weeks tall (22px weekday row + 6 × 30px). A month
+                spans four to six week rows, and a popover that changes height
+                as you page moves under the cursor: placed above the field it
+                grows upward, so the chevron you just pressed slides away, and
+                near a viewport edge it flips sides outright. The edit-match
+                dialog did both on the first press back from November 2025. */}
+            <div className="min-h-[202px]">
+              <CalendarGrid
+                weekdayStyle="short"
+                className="border-separate border-spacing-0 [&_td]:p-0 [&_th]:p-0"
+              >
+                <CalendarGridHeader>
+                  {(day) => (
+                    <CalendarHeaderCell className="h-[22px] w-[30px] text-center text-[10px] font-medium text-[var(--ink-600)] uppercase">
+                      {day}
+                    </CalendarHeaderCell>
+                  )}
+                </CalendarGridHeader>
+                <CalendarGridBody>
+                  {(date) => (
+                    <CalendarCell
+                      date={date}
+                      className={cn(
+                        "relative flex size-[30px] cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[12px] text-[var(--ink-900)] tabular-nums select-none",
+                        "data-[hovered]:bg-[var(--surface-subtle)]",
+                        "data-[outside-month]:opacity-[0.35]",
+                        "data-[disabled]:cursor-default data-[disabled]:text-[var(--ink-400)] data-[disabled]:data-[hovered]:bg-transparent",
+                        "data-[selected]:bg-[var(--blue)] data-[selected]:text-white data-[selected]:data-[hovered]:bg-[var(--blue)]",
+                      )}
+                    >
+                      {({ formattedDate, isToday, isSelected }) => (
+                        <>
+                          {formattedDate}
+                          {isToday && !isSelected ? (
+                            <span
+                              aria-hidden="true"
+                              className="absolute bottom-[3px] left-1/2 size-[3px] -translate-x-1/2 rounded-full bg-[var(--blue)]"
+                            />
+                          ) : null}
+                        </>
+                      )}
+                    </CalendarCell>
+                  )}
+                </CalendarGridBody>
+              </CalendarGrid>
+            </div>
           </Calendar>
         </Dialog>
       </Popover>
     </DatePicker>
+  );
+}
+
+/** Years offered before `max` when the field has no `min`. */
+const UNBOUNDED_YEARS = 120;
+
+/**
+ * The calendar header's month and year menus (`yearSelect`). Reads the
+ * calendar react-aria builds below `Calendar` and moves its focused date, so
+ * the grid, the chevrons and the keyboard all follow; `setFocusedDate`
+ * clamps to `minValue`/`maxValue`, so a year whose month is out of range
+ * lands on the nearest day that is not.
+ *
+ * Each `MenuSelect` mounts its menu inside this header, not on
+ * `document.body`: the calendar popover closes on any press outside its own
+ * element and hides the rest of the page from assistive tech, so a menu
+ * portalled to the body would close the calendar on the first pick.
+ */
+function MonthYearSelects({ label }: { label: string }) {
+  const state = useContext(CalendarStateContext);
+  const { locale } = useLocale();
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+
+  const focused = state?.focusedDate;
+  const minValue = state?.minValue;
+  const maxValue = state?.maxValue;
+  const year = focused?.year;
+
+  const years = useMemo(() => {
+    if (year === undefined) return [];
+    // UTC, like `todayUtc()` — the date-of-birth bounds are calendar days,
+    // and a local year would differ for a few hours either side of New Year.
+    const last = maxValue?.year ?? Math.max(year, new Date().getUTCFullYear());
+    const first = minValue?.year ?? last - UNBOUNDED_YEARS;
+    const options: { value: string; label: string }[] = [];
+    // Newest first: the menu opens where a date of birth is nearest.
+    for (let y = last; y >= first; y -= 1) {
+      options.push({ value: String(y), label: String(y) });
+    }
+    return options;
+  }, [year, minValue?.year, maxValue?.year]);
+
+  const months = useMemo(() => {
+    if (year === undefined) return [];
+    const name = new Intl.DateTimeFormat(locale, {
+      month: "long",
+      timeZone: "UTC",
+    });
+    // Months counted from year zero, so "before min / after max" is one
+    // comparison each. Only months with a pickable day are offered.
+    const first = minValue ? minValue.year * 12 + minValue.month : -Infinity;
+    const last = maxValue ? maxValue.year * 12 + maxValue.month : Infinity;
+    const options: { value: string; label: string }[] = [];
+    for (let m = 1; m <= 12; m += 1) {
+      const at = year * 12 + m;
+      if (at < first || at > last) continue;
+      options.push({
+        value: String(m),
+        label: name.format(new Date(Date.UTC(2000, m - 1, 1))),
+      });
+    }
+    return options;
+  }, [year, locale, minValue, maxValue]);
+
+  if (!state || !focused) return null;
+
+  return (
+    <div
+      ref={setHost}
+      className="flex min-w-0 items-center gap-0.5"
+      // Escape inside an open menu closes that menu only. Radix closes it
+      // from a document listener; the key then bubbles on to the calendar
+      // popover, which would close too and drop the person out of the
+      // picker they were in the middle of. Matched on Radix's popper
+      // wrapper rather than `role="menu"`, so it holds wherever focus sits
+      // inside the open surface.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        const surface = (event.target as Element).closest(
+          "[data-radix-popper-content-wrapper]",
+        );
+        // Only a menu portalled into this header, never a Radix surface the
+        // whole field happens to sit inside.
+        if (surface && event.currentTarget.contains(surface))
+          event.stopPropagation();
+      }}
+    >
+      <MenuSelect
+        label={`${label} month`}
+        variant="text"
+        value={String(focused.month)}
+        options={months}
+        onChange={(next) =>
+          state.setFocusedDate(focused.set({ month: Number(next) }))
+        }
+        container={host}
+        align="start"
+        width={140}
+        scroll
+        className="font-medium"
+      />
+      <MenuSelect
+        label={`${label} year`}
+        variant="text"
+        value={String(focused.year)}
+        options={years}
+        onChange={(next) =>
+          state.setFocusedDate(focused.set({ year: Number(next) }))
+        }
+        container={host}
+        align="start"
+        width={96}
+        scroll
+        className="font-medium tabular-nums"
+      />
+    </div>
   );
 }

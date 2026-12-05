@@ -1,10 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  productionAttachmentPurgeDeps,
-  purgeMatchAttachments,
-  type AttachmentPurgeDeps,
-} from "@/lib/services/match-video/purge";
+import { azureThumbnailStorage } from "@/lib/services/match-thumbnail/storage";
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import {
   ballPathsObjectKey,
@@ -17,11 +13,6 @@ import { resolveR2Config } from "@/lib/services/video-storage/r2";
 import { MATCH_DATA_BUCKET } from "@/lib/services/upload/storage.service";
 
 export interface PurgeMatchStorageOptions {
-  /**
-   * The video-attachment lane's seams. Production builds them from the
-   * service-role client; `tests/match-video-purge.spec.ts` injects fakes.
-   */
-  attachments?: AttachmentPurgeDeps;
   /**
    * The admin console's deletion guard: `admin_claim_match_storage_purge`
    * (codex/admin-uploads T20), a service-role RPC that claims the purge and
@@ -54,6 +45,13 @@ export interface PurgeMatchStorageOptions {
     queued: number;
     error: string | null;
   }>;
+  /**
+   * Deletes every list-row thumbnail stored for these matches
+   * (`thumbnails/{matchId}/`), returning how many went. Called only with
+   * matches whose row names a thumbnail. Production lists the video
+   * container by prefix; specs pass their fake.
+   */
+  deleteThumbnails?: (matchIds: string[]) => Promise<number>;
 }
 
 /**
@@ -251,13 +249,6 @@ async function keysKeptElsewhere(
  * make accounts deletable, and it would have skipped all of this: athlete video
  * left in Azure, still billed, still holding footage the person just asked to
  * have erased.
- *
- * The fourth lane — SwingVision video attachments (`match_video_attachments`)
- * — is the exception to the ordering rule, and deliberately so: that table's
- * `match_id` is `on delete set null`, so its blob keys survive the delete and
- * the cleanup worker collects the orphaned objects afterwards. The lane only
- * authorizes, counts and schedules that run; see
- * `lib/services/match-video/purge.ts`.
  *
  * Every step is best-effort. A stranded file is recoverable (see
  * `scripts/cleanup-orphan-storage.ts`); a match or account the user cannot
@@ -528,25 +519,41 @@ export async function purgeMatchStorage(
 
     (async () => {
       try {
-        // 4. SwingVision video attachments. Nothing is deleted here: the
-        //    rows outlive the match (FK set null) and the worker collects
-        //    them once it is gone. This lane authorizes the ids, counts what
-        //    the delete strands, and schedules that run for after the
-        //    caller's response. A failure here strands nothing new — the
-        //    daily sweep finds the same orphans — and must not skip the
-        //    three lanes above, whose keys do NOT survive the delete.
-        await purgeMatchAttachments({
-          caller: supabase,
-          matchIds,
-          label,
-          deps: options.attachments ?? productionAttachmentPurgeDeps(),
-        });
+        // 4. List-row thumbnails. Storage is only touched for a match whose
+        //    row names one, like the video lane above: a purge of matches
+        //    with no thumbnail makes no storage call at all.
+        const { data: rows, error: rowsError } = await supabase
+          .from("matches")
+          .select("id, video_thumbnail_key")
+          .in("id", matchIds);
+        if (rowsError) {
+          console.error(
+            `[${label}] could not read thumbnail keys — any thumbnail stays ` +
+              `under thumbnails/{matchId}/:`,
+            rowsError.message,
+          );
+          return;
+        }
+        const withThumbnail = (rows ?? [])
+          .filter((row) => Boolean(row.video_thumbnail_key))
+          .map((row) => row.id as string);
+        if (withThumbnail.length === 0) return;
+
+        // By prefix rather than by the key itself: the column is writable by
+        // the match's creator, and the prefix also collects an image an
+        // earlier replace left behind.
+        const deleteThumbnails =
+          options.deleteThumbnails ??
+          (async (ids: string[]) => {
+            const storage = azureThumbnailStorage();
+            return storage.available() ? storage.deleteAllFor(ids) : 0;
+          });
+        const count = await deleteThumbnails(withThumbnail);
+        if (count > 0) {
+          console.log(`[${label}] removed ${count} thumbnail(s)`);
+        }
       } catch (err) {
-        console.error(
-          `[${label}] attachment cleanup threw — rows keep their keys and ` +
-            `the daily sweep collects them once the match is gone:`,
-          err,
-        );
+        console.error(`[${label}] thumbnail cleanup threw:`, err);
       }
     })(),
   ]);

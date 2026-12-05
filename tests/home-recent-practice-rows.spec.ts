@@ -99,7 +99,7 @@ test.describe("Home recent matches: practice rows", () => {
 
   test("a tournament row with no event keeps the muted 'No event' and its ResultMark", () => {
     const html = render(group({ matchType: "Tournament" }));
-    expect(html).toMatch(/color:var\(--ink-400\)[^>]*>\s*No event/);
+    expect(html).toMatch(/color:var\(--ink-600\)[^>]*>\s*No event/);
     expect(html).not.toMatch(/>Practice</);
     expect(html).toMatch(OUTCOME_WORD);
     expect(html).toContain("def. ");

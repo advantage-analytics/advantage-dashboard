@@ -374,6 +374,10 @@ export async function opponentsPlayed(
       // (`program_id` too), and PostgREST refuses an ambiguous one.
       "player2_name, date, opponent_hand, opponent_backhand, opponent_player_id, opponent_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
     )
+    // A scouting match's player two is somebody else's player, not anyone
+    // this workspace has played (`isScoutingMatch`). `not is true` keeps a
+    // row whose flag is null as well as false.
+    .not("scouting", "is", true)
     .order("date", { ascending: false })
     .limit(400);
   const { data } =
@@ -549,7 +553,7 @@ export async function opponentRosterForLine(input: {
       supabase.rpc("pooled_roster", { p_program_id: opponentProgramId }),
       scope.client
         .from("matches")
-        .select("id, player2_name, opponent_player_id, match_type")
+        .select("id, player2_name, opponent_player_id, match_type, scouting")
         .eq("program_id", scope.programId),
       supabase.rpc("pooled_lineups", {
         p_opponent_program_id: opponentProgramId,
@@ -561,6 +565,7 @@ export async function opponentRosterForLine(input: {
     player2_name: string | null;
     opponent_player_id: string | null;
     match_type: string | null;
+    scouting?: boolean | null;
   }[];
 
   // Who held this slot against US, by the names our own lineups recorded.
@@ -625,6 +630,9 @@ export async function playerStyleFromMatches(input: {
     // saved without an answer would otherwise hide every older one that had
     // it. Same filter Edit match's suggestion uses.
     .or("player_hand.not.is.null,player_backhand.not.is.null")
+    // Never a scouting match: its player one is an opponent, so the style it
+    // recorded is theirs, not this player's (`isScoutingMatch`).
+    .not("scouting", "is", true)
     .order("date", { ascending: false })
     .limit(1);
   // Scoped like opponentsPlayed above: this workspace's matches, never a
@@ -766,7 +774,7 @@ export async function deleteMatchDraftsForMatch(
     .delete()
     .eq("user_id", user.id)
     .or(
-      `payload->preset->>matchId.eq.${matchId},payload->attachedLine->>matchId.eq.${matchId}`,
+      `payload->preset->>matchId.eq.${matchId},payload->attachedLine->>matchId.eq.${matchId},payload->>scoutingMatchId.eq.${matchId}`,
     );
 }
 
@@ -837,6 +845,8 @@ export interface DraftRow extends DraftFields {
    * listing one court twice.
    */
   matchId: string | null;
+  /** See `FoldableDraft.replacesVideo`. */
+  replacesVideo?: boolean;
 }
 
 export async function listMatchDrafts(scope: {
@@ -881,6 +891,7 @@ export async function listMatchDrafts(scope: {
     fileName: row.file_name,
     updatedAt: row.updated_at,
     matchId: draftTargetFromColumns(row),
+    ...(row.scouting_match_id ? { replacesVideo: true } : {}),
     ...draftFieldsFromColumns(
       row,
       row.provider ? providerKindOrNull(row.provider) : null,
@@ -901,16 +912,26 @@ export async function listMatchDrafts(scope: {
   if (targetIds.length === 0) return drafts;
   const { data: jobs, error: jobsError } = await supabase
     .from("processing_jobs")
-    .select("match_id")
+    .select("match_id, created_at")
     .in("match_id", targetIds);
   if (jobsError || !jobs?.length) return drafts;
-  const withJob = new Set(
-    (jobs as { match_id: string | null }[]).flatMap((j) =>
-      j.match_id ? [j.match_id] : [],
-    ),
-  );
+  // Each match's newest job. A draft that replaces a video is stale only once
+  // a job newer than it exists; the one it was opened to replace is older.
+  const newestJob = new Map<string, number>();
+  for (const job of jobs as {
+    match_id: string | null;
+    created_at: string | null;
+  }[]) {
+    if (!job.match_id) continue;
+    const at = Date.parse(job.created_at ?? "") || 0;
+    newestJob.set(job.match_id, Math.max(at, newestJob.get(job.match_id) ?? 0));
+  }
   const staleIds = drafts
-    .filter((d) => d.matchId && withJob.has(d.matchId))
+    .filter((d) => {
+      const job = d.matchId ? newestJob.get(d.matchId) : undefined;
+      if (job === undefined) return false;
+      return !d.replacesVideo || job > Date.parse(d.updatedAt);
+    })
     .map((d) => d.id);
   if (staleIds.length === 0) return drafts;
   // Fire-and-forget, started now rather than in `after()`: the session client

@@ -35,11 +35,14 @@ import {
   MatchReportPending,
   VisualizationsPanePending,
 } from "@/components/dashboard/loading/match-report-pending";
+import { AdminUploadActions } from "@/components/admin/uploads/admin-upload-actions";
+import { getAdminUploadRecovery } from "@/lib/data/admin-upload-recovery-server";
 import { getAdminMatchReport } from "@/lib/data/admin-matches-server";
 import { isStatsUnavailable, matchPageKind } from "@/lib/data/match-analysis";
 import { getSharedMatchVideo } from "@/lib/data/match-video-server";
 import { getPreferences } from "@/lib/data/preferences-server";
 import { playedSets } from "@/lib/ui/score-format";
+import { matchLineResult } from "@/components/dashboard/matches/match-line";
 
 /**
  * Admin › Matches › one match: the player's report inside the admin chrome,
@@ -48,8 +51,7 @@ import { playedSets } from "@/lib/ui/score-format";
  *
  * Built from the same parts as `/dashboard/matches/[matchId]` under
  * `MatchReportProvider readOnly` — the public share page's recipe — so Share,
- * Ask and the ⋯ menu are not drawn, and the film room records no view (a
- * read-only room never sends `/video/viewed`). No `match_viewed` or
+ * Ask and the ⋯ menu are not drawn. No `match_viewed` or
  * `video_played` event is sent either (`recordView={false}`, and `FilmTab`
  * without its `readOnly` prop, which would mark the room a shared link):
  * PostHog sees this visit only as a page view under `/admin/matches/…`, a
@@ -61,9 +63,11 @@ import { playedSets } from "@/lib/ui/score-format";
  * The analysing short-circuit stands (guardrails §3.3): a match still in
  * flight, or failed, renders the analysis steps — never a report of zeroes —
  * decided by the same `matchPageKind` the dashboard page uses. The admin
- * cannot cancel or resend from here (`canAct` false).
+ * cannot cancel or resend from here (`canAct` false). The exception is a video
+ * the console itself is uploading: until it has uploaded, the step offers to
+ * pick the video again or to cancel (`AdminUploadActions`).
  *
- * Nothing here writes: no reap, no vendor reconcile, no "report seen" stamp.
+ * Rendering writes nothing: no reap, no vendor reconcile, no "report seen" stamp.
  */
 export const dynamic = "force-dynamic";
 
@@ -111,10 +115,8 @@ export default async function AdminMatchReportPage({
   // The single attribution point (guardrails §4), as on the dashboard page.
   const sides = getMatchSides(match, statsResult);
   const lineSets = playedSets(sides.sets);
-  const setsYou = lineSets.filter((s) => s.player1 > s.player2).length;
-  const setsOpp = lineSets.filter((s) => s.player2 > s.player1).length;
   // A score whose played sets are level decides nobody: no result mark.
-  const lineWon = setsYou === setsOpp ? null : match.won;
+  const lineWon = matchLineResult({ sets: lineSets, won: match.won });
 
   const isAwaitingAnalysis = matchPageKind(analysis) === "steps";
   if (detail.points === null && !isAwaitingAnalysis) {
@@ -135,6 +137,7 @@ export default async function AdminMatchReportPage({
   );
 
   if (isAwaitingAnalysis) {
+    const recovery = await getAdminUploadRecovery(match.id);
     return (
       <div className={ADMIN_REPORT_BOX}>
         {strip}
@@ -142,6 +145,12 @@ export default async function AdminMatchReportPage({
           <AnalysisSteps
             analysis={analysis}
             canAct={false}
+            uploadActions={
+              recovery ? (
+                <AdminUploadActions matchId={match.id} recovery={recovery} />
+              ) : undefined
+            }
+            ownsUpload={recovery?.retryRefusal === null}
             matchId={match.id}
             match={{
               player: sides.you.name,
@@ -255,11 +264,7 @@ export default async function AdminMatchReportPage({
                             link" (its plays are counted, its refusals blame
                             the link). The provider's `readOnly` above already
                             turns every write in the room off. */}
-                        <FilmTab
-                          video={video}
-                          unit={unit}
-                          playbackEndpoint={`/admin/matches/${encodeURIComponent(match.id)}/playback`}
-                        />
+                        <FilmTab video={video} unit={unit} />
                       </MatchReportWhen>
                     )}
                   </MatchReportPane>

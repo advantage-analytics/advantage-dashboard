@@ -53,20 +53,34 @@ function formData(fields: Record<string, string>) {
   return fd;
 }
 
-test("an ok result revalidates the uploads page exactly once and is returned unchanged", async () => {
+test("an ok result revalidates the admin area exactly once and is returned unchanged", async () => {
   const result: AdminReconcileResult = {
     ok: true,
     mode: "abandon",
     kind: "video",
     matchId: "match-1",
-    matchDeleted: true,
+    matchDeleted: false,
   };
   const { reconcileAdminSubmissionAction, revalidateCalls } = load(result);
   const returned = await reconcileAdminSubmissionAction(
     formData({ operationId: "op-1", itemId: "item-1", mode: "abandon" }),
   );
   expect(returned).toBe(result);
-  expect(revalidateCalls).toEqual(["/admin/uploads"]);
+  expect(revalidateCalls).toEqual(["/admin"]);
+});
+
+test("a deleted match revalidates nothing: its own page would draw not found", async () => {
+  const { reconcileAdminSubmissionAction, revalidateCalls } = load({
+    ok: true,
+    mode: "abandon",
+    kind: "video",
+    matchId: "match-1",
+    matchDeleted: true,
+  });
+  await reconcileAdminSubmissionAction(
+    formData({ operationId: "op-1", itemId: "item-1", mode: "abandon" }),
+  );
+  expect(revalidateCalls).toEqual([]);
 });
 
 test("a refused result never revalidates and is returned unchanged", async () => {

@@ -278,7 +278,7 @@ function ResultCell({ result }: { result: RowResult }) {
   return (
     <span
       className="text-micro whitespace-nowrap"
-      style={{ color: "var(--ink-400)" }}
+      style={{ color: "var(--ink-600)" }}
     >
       {result === "in-progress" ? "In progress" : "Not played"}
     </span>

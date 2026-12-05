@@ -11,6 +11,7 @@ import {
 import { AVATAR_EDGE_PX, AVATAR_MAX_BYTES } from "@/lib/user/avatar";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
 import { MENU_MARK_CLASS } from "@/lib/ui/menu";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 const ACCEPT = "image/png,image/jpeg,image/webp";
 
@@ -110,7 +111,7 @@ export function AvatarControl({
             beside it is the always-visible way in. */}
         <span
           aria-hidden="true"
-          className="absolute inset-0 flex items-center justify-center bg-[rgba(13,13,13,0.55)] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 touch:group-active:opacity-100"
+          className="absolute inset-0 flex items-center justify-center bg-[rgba(13,13,13,0.55)] text-white opacity-0 transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-visible:opacity-100 touch:group-active:opacity-100"
         >
           <Camera className="size-5" strokeWidth={1.5} />
         </span>
@@ -123,7 +124,7 @@ export function AvatarControl({
             type="button"
             disabled={isPending}
             onClick={() => inputRef.current?.click()}
-            className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)] focus-visible:outline-none disabled:opacity-50"
+            className={TEXT_ACTION_CLASS}
           >
             {isPending
               ? "Saving…"
@@ -136,7 +137,7 @@ export function AvatarControl({
               type="button"
               disabled={isPending}
               onClick={adjustCurrent}
-              className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)] focus-visible:outline-none disabled:opacity-50"
+              className={TEXT_ACTION_CLASS}
             >
               Adjust
             </button>
@@ -151,7 +152,7 @@ export function AvatarControl({
               Remove
             </button>
           )}
-          <span className="text-[11px] text-[var(--ink-400)]">
+          <span className="text-[11px] text-[var(--ink-600)]">
             PNG, JPG or WebP · Cropped to a circle
           </span>
         </div>

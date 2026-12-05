@@ -1,3 +1,4 @@
+import { bandKindFor } from "@/components/dashboard/matches/match-detail/shots/cut-kinds";
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import { seasonErrorSplitJudged } from "@/lib/data/player-season";
 import { ZONES, type ZoneKey, type ZoneStats } from "@/lib/data/serve-zones";
@@ -22,16 +23,23 @@ import {
   bandZonesFor,
   collapseErrorFilter,
   computeViz,
+  approachNoun,
   computeVizStats,
   filterKeysFor,
+  HAND_ASSUMED_NOTE,
+  LOOSENED_LABEL,
+  orderStatGroups,
   orderStatRows,
   subjectFor,
   type Chart,
   type Cut,
   type PlayerFilter,
   type StatGroup,
+  type StatKpi,
   type StatRow,
   type VizBandZones,
+  chartView,
+  drawnCut,
   type VizDot,
   type VizFilters,
   type VizResult,
@@ -42,6 +50,7 @@ import {
   activeFilterEntries,
   errorOptionsFor,
   normalizeSeasonFilters,
+  parseMatchScope,
   parseVizState,
   sameFilterValue,
   seasonMatchKept,
@@ -63,10 +72,10 @@ import {
 /**
  * A player's season on the Visualizations tab (team player profile, design
  * Q): the match report's wall cards (`wall-card.tsx`) and its lightbox
- * (`viz-lightbox-shell.tsx`) over every analyzed match at once, computed on
- * the server from `PlayerSeason.perMatch` — a season's points are megabytes
- * and never reach the browser; what leaves here is what the cards and the
- * shell draw.
+ * (`viz-lightbox-shell.tsx`) over every analyzed match at once, computed from
+ * `PlayerSeason.perMatch`: on the server for a page's own answer, and in the
+ * browser for every change after it, over the same points packed
+ * (`season-viz-wire.ts`).
  *
  * NOTHING HERE DERIVES A STATISTIC. Each match is run through the report's
  * own calculators — `computeViz`, `computeVizStats`, `wallSummaryFor`,
@@ -121,6 +130,11 @@ export interface SeasonVizMatch {
    *  null / omitted when the match does not say — "Opponent plays" reads it
    *  as Unknown. */
   opponentHand?: "right" | "left" | null;
+  /** The PLAYER's own hand that day, read off the match row for the player's
+   *  seat by the loader, or null / omitted when the match does not say. The
+   *  Approaches cut reads it for the opponent's court, where the wing the
+   *  approach went to is the player's. */
+  playerHand?: "right" | "left" | null;
   /** Won from the player's seat, null / omitted where the score cannot say
    *  — the Matches sheet's Result reads it, and its row's mark. */
   won?: boolean | null;
@@ -145,17 +159,43 @@ export interface SeasonVizNames {
   opponent: string;
 }
 
-/** The filter context one match is computed under: its own seat for "you",
- *  its own judged and derived flags; hands unknown (Custom › Direction's
- *  inside-out never matches — the season's Filters panel does not offer it). */
+/**
+ * The filter context one match is computed under: its own seat for "you",
+ * its own judged and derived flags.
+ *
+ * Hands: unknown on every cut but Approaches (Custom › Direction's
+ * inside-out never matches — the season's Filters panel does not offer it).
+ * On Approaches (`cut`) each SEAT gets the hand THIS match's row gives it —
+ * the opponent's (`opponentHand`) in the seat the player did not sit in, the
+ * player's (`playerHand`) in their own; nothing is swapped to a common seat
+ * (guardrails §4) — so "their backhand" is the right side of the court
+ * against a left-hander too. A hand the row does not give stays null, and
+ * the cut reads it as right-handed and says so (`handAssumed`).
+ *
+ * No `lobKeys`: the season's courts load no lob files (plan decision Q8), so
+ * an approach's ending reads "Passed or lobbed …" and never "Lobbed".
+ */
 export function seasonMatchContext(
-  m: Pick<SeasonVizMatch, "isPlayer1" | "isDerived" | "errorSplitJudged">,
+  m: Pick<
+    SeasonVizMatch,
+    | "isPlayer1"
+    | "isDerived"
+    | "errorSplitJudged"
+    | "opponentHand"
+    | "playerHand"
+  >,
   /** The viewer's bands, which Contact and Landed in bucket by. */
   bands?: SeasonVizBands,
+  /** The cut being computed; only Approaches reads the hands. */
+  cut?: Cut,
 ): MatchFilterContext {
+  const playerHand = cut === "approaches" ? (m.playerHand ?? null) : null;
+  const opponentHand = cut === "approaches" ? (m.opponentHand ?? null) : null;
   return {
     youIsPlayer1: m.isPlayer1,
-    hands: { player1: null, player2: null },
+    hands: m.isPlayer1
+      ? { player1: playerHand, player2: opponentHand }
+      : { player1: opponentHand, player2: playerHand },
     isDerived: m.isDerived,
     errorSplitJudged: m.errorSplitJudged,
     bands: bands?.bands,
@@ -172,6 +212,10 @@ interface SeasonPart {
   subjectIsPlayer1: boolean;
   result: VizResult;
   stats: VizStats;
+  /** Approaches cut only: this match's approaches under the cut's `entry`
+   *  choice alone — what its KPI count reads "of" once a filter narrows it
+   *  (`approachStats`' `entryTotal`). */
+  approachesOf?: number;
 }
 
 /**
@@ -209,6 +253,8 @@ function seasonPart(
     filters,
     bands.bands,
     bands.unit,
+    // The hands the Approaches cut reads (`seasonMatchContext`).
+    cut === "approaches" ? [m.opponentHand ?? null, m.playerHand ?? null] : 0,
   ]);
   let memo = seasonPartMemo.get(m.points);
   const hit = memo?.get(key);
@@ -234,7 +280,7 @@ function computeSeasonPart(
   { bands, unit }: SeasonVizBands,
 ): SeasonPart {
   const points = vizPoints(m.points, m.isDerived);
-  const ctx = seasonMatchContext(m, { bands, unit });
+  const ctx = seasonMatchContext(m, { bands, unit }, cut);
   const subjectIsPlayer1 = subjectFor(filters, m.isPlayer1);
   const result = computeViz(points, cut, filters, subjectIsPlayer1, chart, ctx);
   const stats = computeVizStats(
@@ -246,8 +292,20 @@ function computeSeasonPart(
     bands,
     unit,
     ctx,
+    chart,
   );
-  return { points, ctx, subjectIsPlayer1, result, stats };
+  if (cut !== "approaches")
+    return { points, ctx, subjectIsPlayer1, result, stats };
+  // The cut's own pool: the court under `entry` and nothing else.
+  const approachesOf = computeViz(
+    points,
+    cut,
+    { ...EMPTY_VIZ_FILTERS, player: filters.player, entry: filters.entry },
+    subjectIsPlayer1,
+    chart,
+    ctx,
+  ).count;
+  return { points, ctx, subjectIsPlayer1, result, stats, approachesOf };
 }
 
 /* ── Merging ────────────────────────────────────────────────────────────── */
@@ -258,6 +316,7 @@ export function cutNoun(cut: Cut): VizResult["noun"] {
   if (cut === "serve") return "serves";
   if (cut === "errors") return "errors";
   if (cut === "returnPlacement" || cut === "returnContact") return "returns";
+  if (cut === "approaches") return "approaches";
   return "shots";
 }
 
@@ -344,7 +403,9 @@ export function mergeVizResults(
  * stroke nobody hit that day — is kept), count and won summed, the
  * percentage divided once — won of count for a points row, count of every
  * mark shown (`shareTotal`, the merged result's marks) for a share row — and
- * each group put back in `computeVizStats`' own order (`orderStatRows`).
+ * each group put back in `computeVizStats`' own order (`orderStatRows`), and
+ * the groups too (`orderStatGroups`: a match with no wing has no "Approach
+ * to", so first-seen order alone could list it below "How it ended").
  *
  * `title` is the cut's (the same on every part). `subtitle` and `sentence`
  * are per-match prose the shell does not print; the season says how many
@@ -405,9 +466,69 @@ export function mergeVizStats(
   return {
     title: parts[0]?.title ?? "",
     subtitle: `Over ${matches} ${matches === 1 ? "match" : "matches"}`,
-    groups: merged,
+    groups: orderStatGroups(merged),
     sentence: null,
     total: parts.reduce((n, p) => n + p.total, 0),
+  };
+}
+
+/**
+ * Several matches' Approaches KPI (`VizStats.kpi`) as one: the approaches
+ * shown and the ones won summed, the percentage divided once, and the count's
+ * label rebuilt by `approachStats`' own rule — the noun for `entry`, "of N …"
+ * once the count is short of the cut's own pool (`of`, each match's
+ * approaches under `entry` alone, summed).
+ */
+export function mergeApproachKpi(
+  entry: VizFilters["entry"],
+  parts: readonly { kpi?: StatKpi; of: number }[],
+): StatKpi {
+  const count = parts.reduce((n, p) => n + (p.kpi?.count ?? 0), 0);
+  const won = parts.reduce((n, p) => n + (p.kpi?.won ?? 0), 0);
+  const of = parts.reduce((n, p) => n + p.of, 0);
+  return {
+    count,
+    countLabel:
+      count === of
+        ? approachNoun(entry, count)
+        : `of ${of} ${approachNoun(entry, of)}`,
+    won,
+    winPct: count === 0 ? null : Math.round((won / count) * 100),
+  };
+}
+
+/**
+ * The one fold behind a wall card and the opened card: the parts' results
+ * and statistics merged. On Approaches the KPI is merged too
+ * (`mergeApproachKpi` — `mergeVizStats` folds rows, and a KPI is not one),
+ * and "How it ended" is a share of every approach shown (`result.count`),
+ * drawn or not, as `approachStats` divides it — not of the marks.
+ */
+function foldSeasonParts(
+  cut: Cut,
+  filters: VizFilters,
+  parts: readonly SeasonPart[],
+  matches: number,
+): { result: VizResult; stats: VizStats } {
+  const result = mergeVizResults(
+    cut,
+    parts.map((p) => p.result),
+  );
+  const stats = mergeVizStats(
+    parts.map((p) => p.stats),
+    cut === "approaches" ? result.count : result.dots.length,
+    matches,
+  );
+  if (cut !== "approaches") return { result, stats };
+  return {
+    result,
+    stats: {
+      ...stats,
+      kpi: mergeApproachKpi(
+        filters.entry,
+        parts.map((p) => ({ kpi: p.stats.kpi, of: p.approachesOf ?? 0 })),
+      ),
+    },
   };
 }
 
@@ -425,8 +546,8 @@ export interface SeasonCard {
   name: string;
   subject: PlayerFilter;
   /** The court's marks, every match's together. Without `meta`: the card
-   *  draws shape, outcome and position only, and a season's readouts would
-   *  be most of the payload. */
+   *  draws shape, outcome and position only (an approach's contact, `pair`,
+   *  is a position), and a season's readouts would be most of the payload. */
   dots: VizDot[];
   /** The footer (`wallSummaryFor` over the summed rows). */
   summary: WallSummary;
@@ -444,9 +565,18 @@ function wallDot({
   lateralM,
   depthM,
   atNet,
+  pair,
 }: VizDot): VizDot {
   // To the millimetre, as the opened card's marks travel (`toMillimetre`).
-  return toMillimetre({ id, outcome, shape, lateralM, depthM, atNet });
+  return toMillimetre({
+    id,
+    outcome,
+    shape,
+    lateralM,
+    depthM,
+    atNet,
+    ...(pair ? { pair } : {}),
+  });
 }
 
 /** One card over the season: each match computed with its own seat and
@@ -462,37 +592,42 @@ function seasonCard(
     viewId: string | null;
   },
   bands: SeasonVizBands,
+  /** The page's match scope `perMatch` was already narrowed to: what the
+   *  opened card's Matches row starts at (`VizState.season`). */
+  season?: SeasonFilters,
 ): SeasonCard {
+  // What the card opens is the chart (`chartView`: "Return contact" opens
+  // Returns in Contact); what it draws is that chart's court (`drawnCut`).
+  const view = chartView(card.cut, card.filters);
+  const cut = drawnCut(view.cut, view.filters);
   const parts = perMatch.map((m) =>
-    seasonPart(m, card.cut, card.filters, card.chart, bands),
+    seasonPart(m, cut, view.filters, card.chart, bands),
   );
-  const result = mergeVizResults(
-    card.cut,
-    parts.map((p) => p.result),
-  );
-  const stats = mergeVizStats(
-    parts.map((p) => p.stats),
-    result.dots.length,
+  const { result, stats } = foldSeasonParts(
+    cut,
+    view.filters,
+    parts,
     perMatch.length,
   );
   return {
     key: card.key,
-    cut: card.cut,
+    cut,
     chart: card.chart,
     name: card.name,
     subject: card.filters.player,
     dots: result.dots.map(wallDot),
     summary: wallSummaryFor(
-      card.cut,
+      cut,
       result,
       stats,
       depthBandRows(bands.bands, bands.unit),
     ),
     state: {
-      cut: card.cut,
+      cut: view.cut,
       chart: card.chart,
-      filters: card.filters,
+      filters: view.filters,
       viewId: card.viewId,
+      ...(season ? { season } : {}),
     },
     total: result.total,
   };
@@ -502,16 +637,26 @@ function seasonCard(
  * The wall's five cards for `side` over `perMatch` — the redesign's default
  * cuts (`defaultCutsFor` by the season's judged rule), each match computed
  * with its own seat and context, then merged. In wall order.
+ *
+ * `scope` is the page's match scope (`parseSeasonMatchScope`): the cards are
+ * folded over the matches it keeps, and each card's `state` carries it as
+ * `season`, so the card it opens starts its Matches row there. The judged
+ * rule stays the WHOLE season's — the one the page parses the URL with and
+ * the opened card is built under — so a card and the court it opens are the
+ * same cut. Omitted, the whole season, exactly as before.
  */
 export function buildSeasonCards(
   perMatch: readonly SeasonVizMatch[],
   side: PlayerFilter,
   bands: SeasonVizBands,
+  scope?: SeasonFilters,
 ): SeasonCard[] {
   const judged = seasonErrorSplitJudged(perMatch);
+  const season = seasonScopeFilters(perMatch, scope);
+  const scoped = keepingScope(perMatch, season);
   return defaultCutsFor(judged).map((cut) =>
     seasonCard(
-      perMatch,
+      scoped,
       {
         key: `${side}:${cut.cut}`,
         cut: cut.cut,
@@ -521,6 +666,7 @@ export function buildSeasonCards(
         viewId: null,
       },
       bands,
+      season,
     ),
   );
 }
@@ -554,11 +700,15 @@ export function buildSeasonViewCards(
   perMatch: readonly SeasonVizMatch[],
   views: readonly SavedView[],
   bands: SeasonVizBands,
+  /** The page's match scope, as `buildSeasonCards` takes it. */
+  scope?: SeasonFilters,
 ): SeasonCard[] {
   const judged = seasonErrorSplitJudged(perMatch);
+  const season = seasonScopeFilters(perMatch, scope);
+  const scoped = keepingScope(perMatch, season);
   return views.map((view) =>
     seasonCard(
-      perMatch,
+      scoped,
       {
         key: `view:${view.id}`,
         cut: view.cut,
@@ -568,6 +718,7 @@ export function buildSeasonViewCards(
         viewId: view.id,
       },
       bands,
+      season,
     ),
   );
 }
@@ -585,6 +736,7 @@ export const SEASON_CUT_LABEL: Record<Cut, string> = {
   rallyPosition: "Rally position",
   rallyPlacement: "Rally placement",
   errors: "Errors",
+  approaches: "Approaches",
 };
 
 /** The lookup key for a Statistics row's marks (`statRowDots`). On serve
@@ -623,7 +775,7 @@ export function filterOptionPatches(
     for (const zone of ["t", "body", "wide"] as const)
       patches.push({ zone: [zone] });
   if (keys.has("pressure"))
-    for (const pressure of ["break", "setMatch"] as const)
+    for (const pressure of ["pressure", "break", "setMatch"] as const)
       patches.push({ pressure: [pressure] });
   if (keys.has("error"))
     for (const option of errorOptionsFor(errorSplitJudged))
@@ -732,6 +884,8 @@ export type SeasonDotPoint = [number, number, number, number, number];
 /** Everything the season's lightbox container hands `VizLightboxShell`,
  *  computed on the server. Plain data — no points, no functions, no Sets. */
 export interface SeasonLightboxData {
+  /** The court drawn (`drawnCut`): `returnContact` for Returns in Contact,
+   *  whose chart — what the URL and a saved view name — is Returns. */
   cut: Cut;
   chart: Chart;
   /** The URL's filters, as the server read them (`parseVizState` with the
@@ -740,21 +894,30 @@ export interface SeasonLightboxData {
   result: VizResult;
   stats: VizStats;
   bandZones: VizBandZones | null;
+  /** The contact bands a placement chart's Contact and Both views draw. */
+  contactBandZones: VizBandZones | null;
   /** The bands the court was counted with — Contact and Landed in, in the
    *  advanced filters, print their options from these. */
   bands: BandSettings;
   subjectName: string;
   unit: DistanceUnit;
-  /** Any filter beyond the defaults is on (`activeFilterEntries`). */
+  /** Any filter beyond the defaults and the card's held floor is on
+   *  (`activeFilterEntries`). */
   hasFilters: boolean;
   title: string;
   subtitle: string;
   /** The strip's sentence for the filters beyond the card's own. */
   filterPhrases: string[];
+  /** A caveat that closes the strip's sentence, or null: on Approaches,
+   *  "assumes right-handed" when a mark's wing rests on a hand its match
+   *  does not give (`VizDot.meta.handAssumed`), as the report's lightbox
+   *  says it. */
+  sentenceNote: string | null;
   /** A filter beyond "Clear filter"'s target is on. */
   panelActive: boolean;
   /** What "Clear filter" leaves: the card's own filters while the title
-   *  still names the card, else the player alone. */
+   *  still names the card, else the player and the default card's floor
+   *  (`DefaultCut.floor` — Approaches comes back to approach shots). */
   clearFilters: VizFilters;
   /** The sets there are to pick, across the season. */
   sets: number[];
@@ -866,7 +1029,7 @@ export function appliedSeasonFilters(
 /** Whether one match is drawn under `applied`: its hand (`hand: true`) and
  *  its tick (`ticks: true`), each tested only when asked. */
 function seasonMatchPasses(
-  m: SeasonVizMatch,
+  m: SeasonScopeMatch,
   applied: SeasonFilters,
   { hand = true, ticks = true }: { hand?: boolean; ticks?: boolean } = {},
 ): boolean {
@@ -886,17 +1049,183 @@ function seasonMatchPasses(
   return true;
 }
 
+/** What the match filters read off a match — the season's courts and the
+ *  Statistics fold (`SeasonMatch`) both carry it. */
+export type SeasonScopeMatch = Pick<
+  SeasonVizMatch,
+  "matchId" | "opponentHand" | "won" | "courtType"
+>;
+
+/**
+ * The page's match scope narrowed to this season, canonical — what the
+ * scoped bodies were computed under and what an opened card's Matches row
+ * starts at. `undefined` when it keeps every match by saying nothing: no
+ * scope in the URL, or one whose only content is ids that are not matches of
+ * this season (untrusted, ignored — `appliedSeasonFilters`).
+ */
+export function seasonScopeFilters(
+  perMatch: readonly SeasonScopeMatch[],
+  scope: SeasonFilters | undefined,
+): SeasonFilters | undefined {
+  if (!scope) return undefined;
+  return normalizeSeasonFilters(appliedSeasonFilters(perMatch, scope));
+}
+
+/**
+ * The matches of `perMatch` the page's match scope keeps, in their order —
+ * the lightbox's own rule (`seasonMatchPasses`), so a scope and the Matches
+ * row it seeds keep the same matches. No scope returns `perMatch` itself:
+ * the whole season, untouched.
+ */
+export function scopeSeasonMatches<T extends SeasonScopeMatch>(
+  perMatch: readonly T[],
+  scope: SeasonFilters | undefined,
+): readonly T[] {
+  return keepingScope(perMatch, seasonScopeFilters(perMatch, scope));
+}
+
+/** `perMatch` narrowed by an already-applied scope (no scope: untouched). */
+function keepingScope<T extends SeasonScopeMatch>(
+  perMatch: readonly T[],
+  applied: SeasonFilters | undefined,
+): readonly T[] {
+  if (!applied) return perMatch;
+  return perMatch.filter((m) => seasonMatchPasses(m, applied));
+}
+
+/** An applied scope's result, hand and surface in the strip's words. */
+function appliedFilterWords(applied: SeasonFilters): string[] {
+  const words: string[] = [];
+  if (applied.result != null) words.push(SEASON_RESULT_PHRASE[applied.result]);
+  if (applied.opponentHand !== null)
+    words.push(OPPONENT_HAND_PHRASE[applied.opponentHand]);
+  if (applied.surface != null)
+    words.push(SEASON_SURFACE_PHRASE[applied.surface]);
+  return words;
+}
+
+/** What a Matches row reads off a match — the courts' season
+ *  (`SeasonVizMatch`) and the Statistics fold (`SeasonMatch`) both carry it. */
+export type SeasonOptionMatch = Pick<
+  SeasonVizMatch,
+  | "matchId"
+  | "date"
+  | "opponent"
+  | "won"
+  | "score"
+  | "opponentHand"
+  | "courtType"
+>;
+
+/**
+ * Every match of `perMatch` as a Matches row (`SeasonMatchOption`), newest
+ * first (`compareMatchDays`) — the one builder behind the lightbox's Matches
+ * sheet and the player page's "N of M matches" picker. `countOf(i)` is what
+ * `perMatch[i]` adds to the sum the list's Show button names: its marks under
+ * the live shot filters in the lightbox, 1 on the page (it counts matches).
+ */
+export function seasonMatchOptions(
+  perMatch: readonly SeasonOptionMatch[],
+  countOf: (index: number) => number,
+): SeasonMatchOption[] {
+  return perMatch
+    .map((m, i) => ({
+      id: m.matchId,
+      opponentName: m.opponent ?? "Opponent",
+      date: m.date ?? null,
+      count: countOf(i),
+      won: m.won ?? null,
+      score: m.score ?? null,
+      hand: opponentHandOf(m),
+      surface: seasonSurfaceOf(m.courtType),
+    }))
+    .sort((a, b) => compareMatchDays(b.date, a.date));
+}
+
+/** The player page's facts line under a match scope: "Showing N of M analyzed
+ *  matches" and what narrows it. */
+export interface MatchScopeSummary {
+  /** The matches the scope keeps. */
+  shown: number;
+  /** Every analyzed match of the season. */
+  analyzed: number;
+  /** The scope's result, hand and surface in the Matches menus' words
+   *  ("Won", "Left-handed", "Clay"); picked matches are in `shown`. */
+  words: string[];
+}
+
+/**
+ * The page's match scope as its facts line states it, or null when the scope
+ * keeps the whole season by saying nothing (`seasonScopeFilters`: no scope,
+ * or only ids that are not matches of this season) — the line then reads as
+ * it does unscoped.
+ */
+export function matchScopeSummary(
+  perMatch: readonly SeasonScopeMatch[],
+  scope: SeasonFilters | undefined,
+): MatchScopeSummary | null {
+  const applied = seasonScopeFilters(perMatch, scope);
+  if (!applied) return null;
+  const words = appliedFilterWords(applied);
+  return {
+    shown: keepingScope(perMatch, applied).length,
+    analyzed: perMatch.length,
+    words,
+  };
+}
+
+/**
+ * The page's match scope in the strip's words, for the Save popover's
+ * Matches row ("Won · Left-handed · 2 matches"): the result, hand and
+ * surface, then the ticked matches that are matches of this season
+ * (`options`, the Matches sheet's rows — an unknown `?sm=` id is ignored).
+ * Empty when the scope keeps the whole season.
+ */
+export function matchScopeWords(
+  options: readonly Pick<SeasonMatchOption, "id">[],
+  scope: SeasonFilters | undefined,
+): string[] {
+  const known = new Set(options.map((o) => o.id));
+  const applied = normalizeSeasonFilters(
+    scope && {
+      ...scope,
+      matches: scope.matches.filter((id) => known.has(id)),
+    },
+  );
+  if (!applied) return [];
+  const words = appliedFilterWords(applied);
+  const n = applied.matches.length;
+  if (n > 0) words.push(`${n} ${n === 1 ? "match" : "matches"}`);
+  return words;
+}
+
+const mm = (metres: number) => Math.round(metres * 1000) / 1000;
+
 /**
  * A mark's metres to the millimetre for the trip to the browser. Tracked
  * positions arrive with 15–17 significant digits; the opened card ships every
  * mark of the season on every filter click, and a millimetre is far under a
  * pixel at any zoom the court allows.
+ *
+ * This is the season's whole encoding of a mark's positions: an approach's
+ * contact travels on the mark itself (`VizDot.pair`), rounded as the
+ * placement is, and the browser reads it back off `result.dots` with no
+ * decode step. `SeasonDotPoint` stays a point reference — one per mark, in
+ * the marks' order — and holds no position.
  */
-function toMillimetre(dot: VizDot): VizDot {
+export function toMillimetre(dot: VizDot): VizDot {
   return {
     ...dot,
-    lateralM: Math.round(dot.lateralM * 1000) / 1000,
-    depthM: Math.round(dot.depthM * 1000) / 1000,
+    lateralM: mm(dot.lateralM),
+    depthM: mm(dot.depthM),
+    ...(dot.pair
+      ? {
+          pair: {
+            lateralM: mm(dot.pair.lateralM),
+            depthM: mm(dot.pair.depthM),
+          },
+        }
+      : {}),
   };
 }
 
@@ -966,13 +1295,34 @@ export function parseSeasonVizState(
   searchParams: Record<string, string | string[] | undefined>,
   errorSplitJudged: boolean,
 ): VizState {
+  return parseVizState(searchParamsOf(searchParams), {
+    errorSplitJudged,
+    season: true,
+  });
+}
+
+/**
+ * The player page's match scope (`?sres=`, `?sopp=`, `?ssurf=`, `?sm=` —
+ * `parseMatchScope`) from a page's `searchParams` record, or `undefined`
+ * when the URL names none.
+ */
+export function parseSeasonMatchScope(
+  searchParams: Record<string, string | string[] | undefined>,
+): SeasonFilters | undefined {
+  return parseMatchScope(searchParamsOf(searchParams));
+}
+
+/** A page's `searchParams` record as `URLSearchParams`, repeats kept. */
+function searchParamsOf(
+  searchParams: Record<string, string | string[] | undefined>,
+): URLSearchParams {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(searchParams)) {
     if (value === undefined) continue;
     for (const v of Array.isArray(value) ? value : [value])
       params.append(key, v);
   }
-  return parseVizState(params, { errorSplitJudged, season: true });
+  return params;
 }
 
 /**
@@ -1000,8 +1350,12 @@ export function buildSeasonLightbox(
    */
   subjectWords: SeasonVizNames = names,
 ): SeasonLightboxData | null {
-  const cut = state.cut;
-  if (cut === null || perMatch.length === 0) return null;
+  // The chart the URL names, and the court it draws (`drawnCut`): Returns
+  // in Contact is computed, banded and sent as the contact court. The card
+  // and saved-view baselines below go by the chart.
+  const chartCut = state.cut;
+  if (chartCut === null || perMatch.length === 0) return null;
+  const cut = drawnCut(chartCut, state.filters);
   const judged = seasonErrorSplitJudged(perMatch);
   const filters = state.filters;
 
@@ -1022,13 +1376,10 @@ export function buildSeasonLightbox(
     seasonMatchPasses(m, applied) ? [i] : [],
   );
   const parts = included.map((i) => allParts[i]);
-  const result = mergeVizResults(
+  const { result, stats: merged } = foldSeasonParts(
     cut,
-    parts.map((p) => p.result),
-  );
-  const merged = mergeVizStats(
-    parts.map((p) => p.stats),
-    result.dots.length,
+    filters,
+    parts,
     included.length,
   );
   const stats = merged.title
@@ -1102,13 +1453,15 @@ export function buildSeasonLightbox(
     baseViewId !== null
       ? (views.find((v) => v.id === baseViewId) ?? null)
       : null;
+  // The card for the court drawn: Returns in Contact is the Return contact
+  // card, so its name is the title.
   const defaultCut = defaultCutsFor(judged).find((c) => c.cut === cut);
   let baseline: {
     name: string;
     filters: VizFilters;
     keys: (keyof VizFilters)[];
   } | null = null;
-  if (baseView !== null && baseView.cut === cut) {
+  if (baseView !== null && baseView.cut === chartCut) {
     const viewFilters: VizFilters = {
       ...seasonViewFilters(baseView, judged),
       player: filters.player,
@@ -1119,6 +1472,8 @@ export function buildSeasonLightbox(
       keys: (Object.keys(EMPTY_VIZ_FILTERS) as (keyof VizFilters)[]).filter(
         (key) =>
           key !== "player" &&
+          // Which ends the court draws is not a filter of the view.
+          key !== "ends" &&
           !sameFilterValue(key, viewFilters, EMPTY_VIZ_FILTERS),
       ),
     };
@@ -1138,10 +1493,23 @@ export function buildSeasonLightbox(
     baseline.keys.every((key) =>
       sameFilterValue(key, filters, baseline.filters),
     );
+  // The default card's floor (`DefaultCut.floor`), as the report's lightbox
+  // reads it: the filters that make the card what it is — Approaches is
+  // approach shots — which "Clear filter" comes back to even once loosened,
+  // and which the strip never names while the court holds them. A saved
+  // view has none.
+  const floor: Partial<VizFilters> =
+    baseline !== null && baseView === null ? (defaultCut?.floor ?? {}) : {};
+  const floorFilters: VizFilters = {
+    ...EMPTY_VIZ_FILTERS,
+    ...floor,
+    player: filters.player,
+  };
+  const floorKeys = Object.keys(floor) as (keyof VizFilters)[];
+  const floorHeld = (key: keyof VizFilters) =>
+    floorKeys.includes(key) && sameFilterValue(key, filters, floorFilters);
   const clearFilters: VizFilters =
-    baseline !== null && onCard
-      ? baseline.filters
-      : { ...EMPTY_VIZ_FILTERS, player: filters.player };
+    baseline !== null && onCard ? baseline.filters : floorFilters;
   const panelActive =
     seasonActive ||
     filterKeysFor(cut).some(
@@ -1150,38 +1518,36 @@ export function buildSeasonLightbox(
   const filterPhrases = activeFilterEntries(state, names, {
     errorSplitJudged: judged,
     bandLabels: bands,
+    // "Kim won", as the legend and the chips say it.
+    winnerNames: subjectWords,
   })
     .filter(
       (entry) =>
         entry.key !== "player" &&
-        !(onCard && baseline !== null && baseline.keys.includes(entry.key)),
+        !(onCard && baseline !== null && baseline.keys.includes(entry.key)) &&
+        !floorHeld(entry.key),
     )
     .map((entry) => entry.label);
+  // The floor let go of entirely (every way to the net) is a change Clear
+  // undoes, so it is named too.
+  for (const key of floorKeys)
+    if (
+      !sameFilterValue(key, floorFilters, EMPTY_VIZ_FILTERS) &&
+      sameFilterValue(key, filters, EMPTY_VIZ_FILTERS)
+    )
+      filterPhrases.push(`${LOOSENED_LABEL[key] ?? "Filter"}: any`);
   // The season's own filters close the sentence: "Won · Lefties · Clay ·
   // 2 matches".
-  if (applied.result != null)
-    filterPhrases.push(SEASON_RESULT_PHRASE[applied.result]);
-  if (applied.opponentHand !== null)
-    filterPhrases.push(OPPONENT_HAND_PHRASE[applied.opponentHand]);
-  if (applied.surface != null)
-    filterPhrases.push(SEASON_SURFACE_PHRASE[applied.surface]);
+  filterPhrases.push(...appliedFilterWords(applied));
   if (applied.matches.length > 0)
     filterPhrases.push(
       `${applied.matches.length} ${applied.matches.length === 1 ? "match" : "matches"}`,
     );
 
-  const matchOptions: SeasonMatchOption[] = perMatch
-    .map((m, i) => ({
-      id: m.matchId,
-      opponentName: m.opponent ?? "Opponent",
-      date: m.date ?? null,
-      count: allParts[i].result.count,
-      won: m.won ?? null,
-      score: m.score ?? null,
-      hand: opponentHandOf(m),
-      surface: seasonSurfaceOf(m.courtType),
-    }))
-    .sort((a, b) => compareMatchDays(b.date, a.date));
+  const matchOptions = seasonMatchOptions(
+    perMatch,
+    (i) => allParts[i].result.count,
+  );
 
   const subjectName = filters.player === "you" ? names.you : names.opponent;
   const subjectWord =
@@ -1195,10 +1561,21 @@ export function buildSeasonLightbox(
     result: { ...result, dots: result.dots.map(toMillimetre) },
     stats,
     bandZones: bandZonesFor(cut, bands.bands, bands.unit, stats),
+    contactBandZones:
+      bandKindFor(cut) === "depth"
+        ? bandZonesFor("rallyPosition", bands.bands, bands.unit, null)
+        : null,
     bands: bands.bands,
     subjectName,
     unit: bands.unit,
-    hasFilters: seasonActive || activeFilterEntries(state).length > 0,
+    // A held floor is the card, not a filter on it: an empty Approaches
+    // court has none recorded, not none matching. Nor is the player switch,
+    // which Clear keeps: the opponent's empty court has none recorded.
+    hasFilters:
+      seasonActive ||
+      activeFilterEntries(state).some(
+        (entry) => entry.key !== "player" && !floorHeld(entry.key),
+      ),
     title: baseline !== null && onCard ? baseline.name : SEASON_CUT_LABEL[cut],
     subtitle: `${SEASON_CUT_LABEL[cut]} · ${subjectWord} · ${matches} ${matches === 1 ? "match" : "matches"} · ${lightboxCountLine(
       cut,
@@ -1207,6 +1584,9 @@ export function buildSeasonLightbox(
       depthBandRows(bands.bands, bands.unit),
     )}`,
     filterPhrases,
+    sentenceNote: result.dots.some((d) => d.meta?.handAssumed === true)
+      ? HAND_ASSUMED_NOTE
+      : null,
     panelActive,
     clearFilters,
     sets,
@@ -1270,4 +1650,36 @@ export function courtSignature(
     season: true,
   });
   return vizStateQuery(EMPTY_PARAMS, { ...canonical, viewId: null });
+}
+
+/** `state` as a page load of its URL would read it: checklists in option
+ *  order, the Error type by the season's rule. */
+export function canonicalSeasonState(
+  state: VizState,
+  errorSplitJudged: boolean,
+): VizState {
+  return parseVizState(
+    new URLSearchParams(vizStateQuery(EMPTY_PARAMS, state)),
+    { errorSplitJudged, season: true },
+  );
+}
+
+/** Whether the URL's query is the one `state` asked for: false while the
+ *  navigation that writes it is still on its way. */
+export function urlNamesState(
+  search: string,
+  state: VizState,
+  errorSplitJudged: boolean,
+): boolean {
+  const asUrl = (s: VizState) =>
+    vizStateQuery(EMPTY_PARAMS, canonicalSeasonState(s, errorSplitJudged));
+  return (
+    asUrl(state) ===
+    asUrl(
+      parseVizState(new URLSearchParams(search), {
+        errorSplitJudged,
+        season: true,
+      }),
+    )
+  );
 }

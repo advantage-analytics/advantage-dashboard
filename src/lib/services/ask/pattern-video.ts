@@ -23,9 +23,7 @@ import type { AskPattern, AskPatternShot } from "@/lib/services/ask/pattern";
  *
  * "mine" is the filter's "you": both are the viewer's side of the match (the
  * page's `useMatchSides()`, Ask's `ask.my_side()`). "Within N shots" is Hit
- * 1…N. Middle is a rally direction Ask can count but the Custom filter does
- * not offer, so a pattern naming it gets no link rather than one that shows
- * more points than the answer counted.
+ * 1…N.
  */
 
 /** The Video view's tab, as `match-report-context.tsx` names it. */
@@ -37,15 +35,11 @@ function hits(within: number | null): number[] {
 }
 
 function shotFields(shot: AskPatternShot) {
-  if (shot.directions.includes("Middle")) return null;
   return {
     player:
       shot.player === null ? null : shot.player === "mine" ? "you" : "opponent",
     strokes: shot.strokes,
-    directions: shot.directions.filter(
-      (direction): direction is Exclude<typeof direction, "Middle"> =>
-        direction !== "Middle",
-    ),
+    directions: shot.directions,
     hits: hits(shot.within),
   } as const;
 }
@@ -78,7 +72,6 @@ export function patternMatchFilters(pattern: AskPattern): MatchFilters | null {
   const plusHit = plus ? [plus.after === "serve" ? 3 : 4] : null;
   const one = first ? shotFields(first) : undefined;
   const two = second ? shotFields(second) : undefined;
-  if (one === null || two === null) return null;
   return {
     ...EMPTY_MATCH_FILTERS,
     court:

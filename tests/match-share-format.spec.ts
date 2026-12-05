@@ -94,6 +94,8 @@ test("the video stays on a link only while whoever added it may still share it",
     sharerRole: null as string | null,
     sharerOnMatch: false,
     playersCanShareVideo: false,
+    sharerIsAdmin: false,
+    scouting: false,
   };
 
   // A personal match: its uploader or a seated player, and nobody else.
@@ -132,6 +134,35 @@ test("the video stays on a link only while whoever added it may still share it",
   );
   // A coach who left the staff, with the setting off.
   expect(sharedVideoAllowed({ ...base, sharerOnMatch: true })).toBe(false);
+
+  // A platform admin who uploaded the match for a program they never joined.
+  expect(
+    sharedVideoAllowed({ ...base, sharerOnMatch: true, sharerIsAdmin: true }),
+  ).toBe(true);
+  // The flag is not a pass to a match they have nothing to do with.
+  expect(sharedVideoAllowed({ ...base, sharerIsAdmin: true })).toBe(false);
+  expect(
+    sharedVideoAllowed({ ...base, programId: null, sharerIsAdmin: true }),
+  ).toBe(false);
+
+  // A program's scouting film: its staff, and nobody on the strength of having
+  // uploaded it. An admin or a coach who left the staff included.
+  const film = { ...base, scouting: true, sharerOnMatch: true };
+  for (const sharerRole of ["owner", "coach", "staff"])
+    expect(sharedVideoAllowed({ ...film, sharerRole })).toBe(true);
+  for (const sharerRole of ["player", null]) {
+    expect(sharedVideoAllowed({ ...film, sharerRole })).toBe(false);
+    expect(
+      sharedVideoAllowed({
+        ...film,
+        sharerRole,
+        sharerIsAdmin: true,
+        playersCanShareVideo: true,
+      }),
+    ).toBe(false);
+  }
+  // With no program it is its creator's own.
+  expect(sharedVideoAllowed({ ...film, programId: null })).toBe(true);
 
   // Nobody on record — the account is gone — can vouch for nothing.
   for (const programId of [null, program])

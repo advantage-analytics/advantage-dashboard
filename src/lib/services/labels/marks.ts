@@ -88,16 +88,27 @@ export const LABEL_ONLY_FLAGS = {
   LAST_SHOT_UNRESOLVED: "last_shot_unresolved",
   /** A serve stored in whose landing sits outside the service box. */
   SERVE_IN_LANDING_OUT: "serve_in_landing_out",
+  /**
+   * A return in play whose own coordinates read out or in the net: the
+   * Return placement chart would draw an in ball outside the court.
+   */
+  RETURN_IN_LANDING_OUT: "return_in_landing_out",
   /** The point's last stroke is a first serve that missed: no second serve. */
   FIRST_SERVE_FAULT_ALONE: "first_serve_fault_alone",
   /** A serve right after a serve that was in: a played let, or two points. */
   SERVE_AFTER_SERVE_IN: "serve_after_serve_in",
+  /** Strokes other than serves between a let or a faulted first serve and the next serve. */
+  HIT_BEFORE_SERVE: "hit_before_serve",
+  /** A second serve with no faulted serve before it, only a let: the replay is a first serve. */
+  FIRST_SERVE_AFTER_LET: "first_serve_after_let",
   /** Two serves by one player from different sides of the centre mark. */
   SERVES_FROM_BOTH_SIDES: "serves_from_both_sides",
   /** A stroke typed as a serve whose hitter is not the point's server. */
   SERVE_BY_RECEIVER: "serve_by_receiver",
   /** One of a point's first four or last two strokes lacks its coordinates. */
   PLACEMENT_MISSING: "placement_missing",
+  /** A vendor groundstroke hit from inside the service line: a volley? */
+  GROUNDSTROKE_AT_NET: "groundstroke_at_net",
   /**
    * The point's last stroke is seeded off its landing against the vendor's own
    * call on it — In where the vendor said out or net, or Out or Net where it
@@ -240,9 +251,13 @@ export const LABEL_MARK_META = {
   [LABEL_ONLY_FLAGS.SECOND_SERVE_AS_FIRST]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.LAST_LANDING_MISSING]: { tier: "hint", scope: "point" },
   [LABEL_ONLY_FLAGS.SERVE_AFTER_SERVE_IN]: { tier: "hint", scope: "shot" },
+  [LABEL_ONLY_FLAGS.HIT_BEFORE_SERVE]: { tier: "hint", scope: "shot" },
+  [LABEL_ONLY_FLAGS.FIRST_SERVE_AFTER_LET]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVES_FROM_BOTH_SIDES]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVE_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
+  [LABEL_ONLY_FLAGS.RETURN_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.PLACEMENT_MISSING]: { tier: "hint", scope: "shot" },
+  [LABEL_ONLY_FLAGS.GROUNDSTROKE_AT_NET]: { tier: "hint", scope: "shot" },
   [POINT_FLAGS.SECOND_SERVE_CALLED_OUT]: { tier: "count", scope: "point" },
   [POINT_FLAGS.RESULT_TYPE_UNKNOWN]: { tier: "count", scope: "point" },
   [SHOT_FLAGS.NET_HIT_CONTRADICTS_HEIGHT]: { tier: "hidden", scope: "shot" },
@@ -274,11 +289,16 @@ export type LabelMarkCode = keyof typeof LABEL_MARK_META;
  * "Same side twice" join them. On the 78 points where they were the only
  * amber mark, the labeller changed the winner on 12. They stay counted, so
  * the point is still flagged and "Add point" still offered, but grey.
+ *
+ * 2026-11-19, on the 11 complete sessions seeded from the November 2026 ball
+ * model (1,390 points): both are amber again. On the 54 points where nothing
+ * else was amber, the winner was wrong or the point was taken away on 24
+ * (44%), against 11% for an unflagged point; 18 of their 78 points were
+ * combined away or deleted. One match (Batlanki v Gunawan) holds 15 of 21 on
+ * its own, and the rest still read about 40%.
  */
 export const DATA_MARK_CODES: ReadonlySet<LabelMarkCode> = new Set([
   POINT_FLAGS.SAME_PLAYER_CONSECUTIVE,
-  POINT_FLAGS.SCORE_SIDE_MISMATCH,
-  POINT_FLAGS.SERVICE_COURT_REPEAT,
 ]);
 
 /** Whether a mark is about the data, not the score (`DATA_MARK_CODES`). */
@@ -361,10 +381,28 @@ export interface LabelMarkParams {
   last_landing_missing: NoParams;
   last_shot_unresolved: NoParams;
   first_serve_fault_alone: NoParams;
-  /** The serve, and what its landing reads as. */
-  serve_in_landing_out: { shotId: string; landing: "out" | "net" };
+  /**
+   * The serve, and what its landing reads as. `untouched` while that landing
+   * is still the seed's and the serve publishes as in: it goes out with no
+   * landing, so the flag stays open until one is placed or the serve's own
+   * Dismiss says the video does not show it.
+   */
+  serve_in_landing_out: {
+    shotId: string;
+    landing: "out" | "net";
+    untouched?: true;
+  };
+  /** The return, and what its coordinates read as. */
+  return_in_landing_out: { shotId: string; landing: "out" | "net" };
   /** The serve that follows a serve in play — where "Split here" cuts. */
   serve_after_serve_in: { shotId: string };
+  /**
+   * The let or faulted first serve, and the live strokes after it hit before
+   * the server's next serve — what "Remove N" takes.
+   */
+  hit_before_serve: { shotId: string; strokes: string[] };
+  /** The serve typed as a second serve that follows only a let. */
+  first_serve_after_let: { shotId: string };
   /** The later of the two serves: where the second point starts. */
   serves_from_both_sides: { shotId: string };
   /** The stroke typed as a serve, who hit it, and the point's server. */
@@ -372,8 +410,24 @@ export interface LabelMarkParams {
   /** The stroke to place, and what the gap costs: see `markHover`. */
   placement_missing: {
     shotId: string;
-    stroke: "serve" | "return" | "shot";
+    /**
+     * `approach`: the stroke the Approaches card plots for a side that came
+     * in (approach-shot.ts), the serve of a serve and volley and a return
+     * followed in among them. The card names it "not drawn" without a
+     * placement, so no check closes it (marks-state.ts `mustBePlaced`).
+     */
+    stroke: "serve" | "return" | "shot" | "approach";
     missing: PlacementGap;
+  };
+  /** The groundstroke to ask about, and which side: what "Make it a volley" writes. */
+  groundstroke_at_net: {
+    shotId: string;
+    stroke: "forehand" | "backhand";
+    /**
+     * Asked from beyond the service line because the ball before has no
+     * landing (marks-state.ts `NO_BOUNCE_VOLLEY_M`); absent inside it.
+     */
+    noBounce?: true;
   };
   net_hit_contradicts_height: NoParams;
   phantom_strokes_dropped: {
@@ -458,6 +512,12 @@ export interface LabelMarks {
   suggestions: LabelSuggestion[];
   /** Label point id → the side its opening serve was hit from, when known. */
   serveSides: Record<string, LabelServeSide>;
+  /**
+   * Serves whose landing reads wrong only for their contact, by shot id
+   * (serve-contact-slip.ts): read off the labelled score on every render
+   * (`withLiveScoreMarks`), so absent on marks nobody has scored.
+   */
+  contactSlips?: Readonly<Record<string, true>>;
   /**
    * The vendor's score stream hardly moved over the match (frozen.ts
    * `stalledScoreStream`): its games, servers and winners were read from the

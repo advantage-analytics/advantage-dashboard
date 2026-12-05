@@ -16,6 +16,7 @@ import {
 } from "@/components/dashboard/matches/new-match-wizard/styles";
 import type { AttachLine } from "@/lib/schedule/attach-line-state";
 import { dayLabel } from "@/lib/matches/edit-match-copy";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 type Groups<L extends AttachLine> = {
   matchDate: string;
@@ -170,7 +171,7 @@ export function AttachLinePicker<L extends AttachLine>({
             {error}
           </p>
         ) : groups === null ? (
-          <p className="px-2.5 py-3 text-[12px] text-[var(--ink-500)]">
+          <p className="px-2.5 py-3 text-[12px] text-[var(--ink-600)]">
             Looking for lines…
           </p>
         ) : (
@@ -207,7 +208,7 @@ export function AttachLinePicker<L extends AttachLine>({
                 <span className="text-[12px] text-[var(--ink-900)]">
                   Nothing on the schedule for {dayLabel(groups.matchDate)}
                 </span>
-                <span className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                   {unsaved
                     ? "Search another day, or save this as a one-off. Once the event is on the schedule, add the match to it from Edit match."
                     : "Search for an event on another day, or add the dual to the schedule first."}
@@ -229,7 +230,7 @@ export function AttachLinePicker<L extends AttachLine>({
                     showDate
                   />
                 ))}
-                <p className="px-2.5 pt-1 pb-2 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                <p className="px-2.5 pt-1 pb-2 text-[11px] leading-[1.5] text-[var(--ink-600)]">
                   A line on another day moves this match to that day.
                 </p>
               </>
@@ -238,7 +239,7 @@ export function AttachLinePicker<L extends AttachLine>({
             {query.trim() !== "" &&
               nothingThatDay &&
               groups.search.length === 0 && (
-                <p className="px-2.5 py-3 text-[12px] text-[var(--ink-500)]">
+                <p className="px-2.5 py-3 text-[12px] text-[var(--ink-600)]">
                   No events match “{query.trim()}”.
                   {unsaved &&
                     " Save it as a one-off for now and add it from Edit match later."}
@@ -251,13 +252,13 @@ export function AttachLinePicker<L extends AttachLine>({
                 <Link
                   href="/dashboard/team/schedule/new/dual"
                   {...scheduleLinkProps}
-                  className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+                  className={`${TEXT_ACTION_CLASS} inline-flex items-center gap-1.5`}
                 >
                   <Plus className="size-3" strokeWidth={2} aria-hidden />
                   New dual
                 </Link>
               ) : (
-                <span className="text-[11px] text-[var(--ink-500)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   {unsaved
                     ? "Not on the schedule yet? Add it later from Edit match."
                     : "Can't find it?"}
@@ -266,7 +267,7 @@ export function AttachLinePicker<L extends AttachLine>({
               <Link
                 href="/dashboard/team/schedule"
                 {...scheduleLinkProps}
-                className="inline-flex items-center gap-0.5 text-[12px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+                className={`${TEXT_ACTION_CLASS} inline-flex items-center gap-0.5`}
               >
                 Open Schedule
                 <ArrowUpRight className="size-3" strokeWidth={2} aria-hidden />
@@ -316,19 +317,19 @@ function LineRow<L extends AttachLine>({
             "truncate text-[11px]",
             line.playerOnLineup
               ? "text-[var(--ink-700)]"
-              : "text-[var(--ink-500)]",
+              : "text-[var(--ink-600)]",
           )}
         >
           {who}
         </span>
       </span>
-      <span className="mono text-[11px] text-[var(--ink-500)]">
+      <span className="mono text-[11px] text-[var(--ink-600)]">
         {line.slot ?? line.round ?? ""}
       </span>
       <span
         className={cn(
           "text-right text-[11px] whitespace-nowrap",
-          available ? "text-[var(--ink-700)]" : "text-[var(--ink-500)]",
+          available ? "text-[var(--ink-700)]" : "text-[var(--ink-600)]",
         )}
       >
         {line.reason ??

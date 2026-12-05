@@ -15,6 +15,7 @@ import {
 } from "@/lib/data/squad";
 import { ilikeLiteral } from "@/lib/data/ilike";
 import { playerSeat, viewerSide } from "@/lib/data/viewer-side";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import { resolveAnalysisStatus } from "@/lib/data/match-analysis";
 import type {
   MatchFormat,
@@ -88,8 +89,17 @@ export interface McpConversation {
 }
 
 export interface McpMatchReport {
-  /** The seat the caller (or their program's player) sits in. */
+  /**
+   * The seat the caller (or their program's player) sits in. A scouting match
+   * has nobody's seat and is pinned to seat one.
+   */
   seat: "player1" | "player2";
+  /**
+   * True only when `seat` is the caller's own: their id sits in it, or the row
+   * is their own unassigned upload. False for a coach reading a roster
+   * player's match, and for every scouting match, whoever created it.
+   */
+  viewerIsYou: boolean;
   /** `matches.insights`, raw: `{ player1?, player2? }` as `generate-insights` wrote it. */
   insights: unknown;
   /** `matches.key_moments`, raw — never the page's filler. */
@@ -378,7 +388,7 @@ export function createMcpUserReads(
         client
           .from("matches")
           .select(
-            "id, program_id, player1_id, player2_id, created_by, insights, key_moments",
+            "id, program_id, player1_id, player2_id, created_by, scouting, insights, key_moments",
           )
           .eq("id", matchId)
           .maybeSingle(),
@@ -400,6 +410,7 @@ export function createMcpUserReads(
         player1_id: string | null;
         player2_id: string | null;
         created_by: string | null;
+        scouting: boolean | null;
         insights: unknown;
         key_moments: unknown;
       } | null;
@@ -410,8 +421,15 @@ export function createMcpUserReads(
       // reading an athlete's match — the seat a roster player holds, as the
       // match page's `youSeat` does; a row naming neither reads as seat one,
       // the uploader's.
+      //
+      // A scouting match stops at the first step: `viewerSide` answers null
+      // for it (both ids are null and the caller may well be its creator,
+      // which would otherwise read as "the uploader is player one"), no
+      // roster is read, and the report is pinned to seat one as nobody's.
+      const scouting = isScoutingMatch(match);
       let seat = viewerSide(match, myPlayerIds, userId, match.created_by);
-      if (!seat && match.program_id) {
+      const viewerIsYou = seat !== null;
+      if (!seat && match.program_id && !scouting) {
         const roster = await client.rpc(
           "program_roster_full",
           { p_program_id: match.program_id },
@@ -430,6 +448,7 @@ export function createMcpUserReads(
       const share = shareRead.data as { token?: unknown } | null;
       return {
         seat: seat ?? "player1",
+        viewerIsYou,
         insights: match.insights ?? null,
         keyMoments: match.key_moments ?? null,
         shareToken: typeof share?.token === "string" ? share.token : null,

@@ -1,3 +1,4 @@
+import type { TrimDiscardedTrack, TrimFailureCause } from "./trim-diagnostics";
 import type { PreparedMode, TrimSkipReason } from "./trim-plan";
 
 /** Main thread → trim worker. */
@@ -11,6 +12,8 @@ export type TrimWorkerRequest =
       outputName: string;
       /** Re-encode even where a copy was estimated to fit; see `TrimInputs`. */
       forceReencode?: boolean;
+      /** Never re-encode: a copy-only cut or nothing; see `TrimInputs`. */
+      copyOnly?: boolean;
     }
   | { type: "cancel" };
 
@@ -25,5 +28,15 @@ export type TrimWorkerResponse =
       durationSeconds: number;
       mode: PreparedMode;
     }
-  | { type: "skip"; reason: TrimSkipReason; detail?: string }
+  | {
+      type: "skip";
+      reason: TrimSkipReason;
+      detail?: string;
+      /** The thrown error's `name`, raw; `safeErrorName` vets it. */
+      errorName?: string;
+      /** What went wrong, as a slug, when an error is why. */
+      cause?: TrimFailureCause;
+      /** Tracks the conversion would have dropped, when that is the reason. */
+      discarded?: TrimDiscardedTrack[];
+    }
   | { type: "cancelled" };

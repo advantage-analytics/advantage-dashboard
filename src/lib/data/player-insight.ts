@@ -170,6 +170,14 @@ export interface PlayerInsightInput {
   groups: SeasonGroup[];
   /** `PlayerSeason.tallies`: the per-match points for the trend line. */
   tallies: Pick<SeasonTallies, "perMatch">;
+  /**
+   * Who the card is about and for. `"player"` (the default) is one of the
+   * program's own, read by them and their coaches. `"opponent"` is somebody
+   * the program plays or scouts, read by the people getting ready to play
+   * them: the same two lines and every same rule, but the second sentence says
+   * what it means for FACING them.
+   */
+  subject?: "player" | "opponent";
 }
 
 /** "52% v Smith, 48% v Jones" — oldest first, as `seasonPerMatch` orders them. */
@@ -229,8 +237,15 @@ function figuresText(figures: readonly SeasonFigure[]): string {
  */
 export function buildPlayerInsightPrompt(input: PlayerInsightInput): string {
   const { name, firstName, matchesPlayed, analyzed, groups, tallies } = input;
+  const opponent = input.subject === "opponent";
+  const reader = opponent
+    ? `You write the Advantage Intelligence card on an opponent's profile on Advantage, a tennis analytics platform for collegiate programs. ${firstName} is NOT on the reader's team: the page is read by the players and coaches preparing to play them.`
+    : "You write the Advantage Intelligence card on a player's profile on Advantage, a tennis analytics platform for collegiate programs. The page is read by the player and by their coaching staff.";
+  const meaning = opponent
+    ? `what that means for playing against ${firstName}`
+    : `what that means for ${firstName}'s training or match play`;
   const figures = seasonFigures(analyzed, groups, firstName);
-  return `You write the Advantage Intelligence card on a player's profile on Advantage, a tennis analytics platform for collegiate programs. The page is read by the player and by their coaching staff.
+  return `${reader}
 
 Player: ${name}
 Matches recorded: ${matchesPlayed}
@@ -246,7 +261,7 @@ ${figuresText(figures)}
 Write TWO lines and nothing else.
 
 LINE 1 — the claim: ONE sentence, the single most important thing this data says about ${firstName}'s game across these matches.
-LINE 2 — the description: exactly two sentences on the SAME subject as the claim. The first backs the claim with one to three cited figures, usually ${firstName}'s against the opponents'. The second says what that means for ${firstName}'s training or match play, plainly and concretely.
+LINE 2 — the description: exactly two sentences on the SAME subject as the claim. The first backs the claim with one to three cited figures, usually ${firstName}'s against the opponents'. The second says ${meaning}, plainly and concretely.
 
 The rules below are the product's voice, not style preferences. Breaking one is a defect.
 

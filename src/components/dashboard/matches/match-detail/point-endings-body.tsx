@@ -227,7 +227,7 @@ export function PointEndingsBody({
           <LegendMark color={o.you} />
           <span
             className="text-micro whitespace-nowrap"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {o.legendLabel ?? o.label}
           </span>
@@ -254,7 +254,7 @@ export function PointEndingsBody({
           <div className="flex-1" />
           <span
             className="text-micro whitespace-nowrap"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             Own outcomes
           </span>
@@ -284,7 +284,7 @@ export function PointEndingsBody({
 
         {emptyLegend && legend}
 
-        <p className="text-micro pt-0.5" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro pt-0.5" style={{ color: "var(--ink-600)" }}>
           {emptySentence}
         </p>
       </section>
@@ -334,7 +334,7 @@ export function PointEndingsBody({
         <div className="flex-1" />
         <span
           className="text-micro whitespace-nowrap"
-          style={{ color: "var(--ink-400)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           Own outcomes
         </span>
@@ -350,7 +350,7 @@ export function PointEndingsBody({
                 {row.name}
               </span>
               <div className="flex-1" />
-              <span className="mono tabular text-[10px] text-[var(--ink-400)]">
+              <span className="mono tabular text-[10px] text-[var(--ink-600)]">
                 {row.total}
               </span>
             </div>
@@ -452,9 +452,11 @@ export function SegmentTooltip({
       className="gap-0.5 px-2.5 py-2"
     >
       <span className="text-[12px] font-medium text-white">{label}</span>
-      <span className="tabular text-[11px] text-white/[0.64]">{detail}</span>
+      <span className="tabular text-[11px] text-[var(--on-dark)]">
+        {detail}
+      </span>
       {watchable && (
-        <span className="text-[10px] text-white/[0.64]">
+        <span className="text-[10px] text-[var(--on-dark)]">
           {coarse ? "Tap again to watch in Video" : "Click to watch in Video"}
         </span>
       )}

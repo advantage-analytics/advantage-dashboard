@@ -17,12 +17,14 @@
  * |--------------------------|------------------------------------------------|
  * | Program invite           | `inviteMember()` — WIRED                        |
  * | Vendor deletion request  | `/api/cron/vendor-deletion-requests` (daily) — matches users deleted, to `SPLITSTEP_DELETION_EMAIL` (cc alerts inbox), or to `INTERNAL_ALERTS_ADDRESS` until it is set — WIRED |
- * | Analysis ready           | `deriveAndPublish()` sets `completed` · pref `notifyAnalysisReady` — WIRED |
+ * | Analysis ready           | `deriveAndPublish()` sets `completed` · pref `notifyAnalysisReady`, `claimSend("analysis_ready:<job_id>")`; says "Verification pending" only when `verificationPendingFor()` holds — WIRED |
+ * | Analysis verified        | a label session's FIRST publish (`writeLabelSessionComplete()`) verifies a match that was NOT verified before it and on which no other session ever published, to the uploader of the match's job that had `analysis_ready:<job_id>` sent (none sent → no mail) · pref `notifyAnalysisReady`, `claimSend("analysis_verified:<job_id>")` — WIRED |
  * | Analysis failed          | final `failed` (webhook, poll) / `derivation_failed` · pref `notifyAnalysisFailed` — WIRED |
  * | Analysis failed (internal) | `notifyAnalysisOutcome({ outcome: "failed" })`, same final failures as above, to `INTERNAL_ALERTS_ADDRESS` only — no pref, `claimSend("analysis_failed_internal:<job_id>")` — WIRED |
  * | Webhook unreadable (internal) | the SplitStep webhook route, a SIGNED delivery whose body is not JSON or names no job id or status (`unreadableWebhookReason()`), to `INTERNAL_ALERTS_ADDRESS` only, `claimSend("webhook_unreadable:<reason>:<utc day>")` — WIRED |
  * | Upload paused           | `/api/cron/reap-stalled-uploads` (every 5 min, `pg_cron` → `pg_net`) — a job still `uploading` with no progress write for 20 minutes, to its `created_by` · pref `notifyAnalysisFailed`, `claimSend("upload_paused:<job_id>")` — WIRED once the schedule migration is applied |
- * | Usage alert (80% / spent) | `reserveQuota()` crosses a line, to owner + coaches · pref `notifyUsageAlerts` — WIRED |
+ * | Usage alert (80% / spent) | `reserveQuota()` crosses a line, to owner + coaches · pref `notifyUsageAlerts`, `claimSend("usage_<severity>:<program_id>:<billing month \| season start>")` — the season wording for a program on a season plan — WIRED |
+ * | Plan usage alert (80% / spent) | the same crossing on a player's Player / Player Pro hours (`notifyUsageThreshold()`), to the player · pref `notifyUsageAlerts`, `claimSend("usage_<severity>:<user_id>:<hours window start>")`, one per threshold per hours window — WIRED |
  * | Weekly team digest       | Monday schedule · pref `weeklyTeamDigest` — NOT WIRED, row hidden |
  * | Claim verify address     | signed-in `startClaim()` / `resendClaim()` — WIRED |
  * | Claim verify identity    | `sendClaimVerification()` — an admin, by hand, from the review queue — WIRED |
@@ -34,10 +36,11 @@
  * | Join request owner notice | `requestInvite()` on a NEW open row, to the program owner · pref `notifyTeamActivity` — WIRED |
  * | Member joined            | every accept path in `join-actions.ts`, to the program owner · pref `notifyTeamActivity` — WIRED |
  * | Invite request declined  | `resolveRequest(id, "dismissed")`, to the requester — WIRED |
+ * | Unlisted program received | `submitUnlistedProgram()`, only when a session is signed in and the typed address is its own account email (same rule as the invite-request receipt) — a signed-out requester sees the screen and gets no mail — WIRED |
+ * | Unlisted program declined | `resolveRequest(id, "dismissed")` on an `unlisted_program` row, to the address on the request — WIRED. "Close without adding" (`resolved`) sends nothing; a team created from the request sends the program claim invite instead |
  * | Expired-invite nudge     | `requestFreshInvite()` — WIRED                  |
  * | Ownership transferred    | `transferProgramOwnership()`, to the new owner — WIRED |
  * | Member left              | `leaveProgram()`, to the owner · pref `notifyTeamActivity` — WIRED |
- * | Match video expiry       | the daily cleanup cron (`/api/cron/cleanup-match-videos`), to the video's `uploaded_by`, once per retention clock via `claimSend("match_video_expiry:<attachment>:<clock date>")` — no pref, it is the only notice before a deletion — WIRED |
  * | First-upload nudge (×2)  | `/api/cron/first-upload-nudges` (daily, 17:00 UTC) — a sign-up 2–7 days old (step 1, SwingVision import) or 7–14 days (step 2, video), in no program, with no match or job, picked by `first_upload_nudge_candidates()` · pref `emailGettingStarted`, one-click unsubscribe + postal address, `claimSend("first_upload_nudge:<step>:<user_id>")` — WIRED once the migration is applied |
  * | Admin review needed      | `notifyAdminsReviewNeeded()` — a claim lands in `pending_review`/`objected`, or a new open `program_requests` row (a join request only when the program has no owner to decide it) — to every `is_admin` user plus `INTERNAL_ALERTS_ADDRESS` — WIRED |
  * | Program went live (internal) | `notifyProgramWentLive()` — a claim lands live via `completeClaim()` / `completeClaimWithToken()` (path `auto`) or an admin's `approveClaim()` opens its objection window (path `reviewed`) — to `INTERNAL_ALERTS_ADDRESS` only, once per program via `claimSend("program_live:<program_id>")` — WIRED |
@@ -46,6 +49,9 @@
  * | Feedback (internal)      | same route: a `product_feedback` insert (the first-match prompt's answer, `submit_product_feedback()`), with the note in full, to `INTERNAL_ALERTS_ADDRESS` only, `claimSend("feedback_internal:<feedback_id>")` — WIRED once Vault holds `cron_secret` |
  * | Player message (internal) | same route: a `support_messages` insert with `author_role = 'player'` (the in-app "Message Advantage" thread, `send_support_message()`, or a feedback note opening one), with the message in full and a link to `/admin/messages?id=<thread_id>`, to `INTERNAL_ALERTS_ADDRESS` only, `claimSend("support_message_internal:<message_id>")` — WIRED once the `support_messages` trigger is applied |
  * | Player reply (staff)     | `sendStaffMessage()` (`src/app/admin/messages/actions.ts`) — a staff reply in the in-app support thread with "email a copy" on (the default), to the player only, never a receipt for their own message, `claimSend("support_reply:<message_id>")`, `email_copy_sent_at` stamped only after a successful send — WIRED |
+ * | Plans 2027 notice (×2) | `scripts/send-plans-2027-notice.ts`, run by hand by Cj only (dry run unless `--send --confirm <count>`) — every account, and the pilot teams' owners + coaches in their own wording (blocked until `PILOT_NOTICE_APPROVED`), `notification_sends` keys `plans_2027_notice:<user_id>` / `plans_2027_pilot_notice:<program_id>:<user_id>` — ONE-OFF, NOT EVENT-WIRED |
+ * | Affiliate statement    | `/api/cron/affiliate-statements` (`vercel.json`, the 1st, 08:00 UTC, again the 2nd and 3rd for a failed send) — `runAffiliateStatements()`: every active coach or creator affiliate with a commission created, approved or paid last month, signed by Cj, `claimSend("affiliate_statement:<affiliate_id>:<YYYY-MM>")` — WIRED |
+ * | Label To do            | a match entering the labellers' To do (automatic or an admin's Add), one per labeller, signed by Cj, to every `is_labeller` user but test accounts, `claimSend("label_todo:<job_id>:<user_id>")` — `notifyLabellersOfTodo()`, called by `autoAddToLabelTodo()` and `addToLabelTodo()` — WIRED |
  *
  * The claim and invite-request rows fire from
  * `services/programs/{admin-actions,claim-actions}.ts`. None of them can fail
@@ -127,15 +133,24 @@ export {
 
 export {
   analysisReadyEmail,
+  analysisVerifiedEmail,
   analysisFailedEmail,
   analysisFailedInternalEmail,
   webhookUnreadableInternalEmail,
   uploadPausedEmail,
   type AnalysisReadyInput,
+  type AnalysisVerifiedInput,
   type AnalysisFailedInput,
   type AnalysisFailedInternalInput,
   type WebhookUnreadableInternalInput,
 } from "./templates/analysis";
+
+export { labelTodoEmail, type LabelTodoInput } from "./templates/label-todo";
+export {
+  affiliateStatementEmail,
+  type AffiliateStatementInput,
+  type AffiliateStatementPayment,
+} from "./templates/affiliate-statement";
 
 export {
   teamDigestEmail,
@@ -160,6 +175,13 @@ export {
 } from "./templates/claim";
 
 export {
+  unlistedProgramReceivedEmail,
+  unlistedProgramDeclinedEmail,
+  type UnlistedProgramReceivedInput,
+  type UnlistedProgramDeclinedInput,
+} from "./templates/unlisted-program";
+
+export {
   ownershipTransferredEmail,
   type OwnershipTransferredInput,
 } from "./templates/ownership-transferred";
@@ -170,7 +192,17 @@ export {
 } from "./templates/member-left";
 
 export {
+  plans2027NoticeEmail,
+  plans2027PilotNoticeEmail,
+  PILOT_NOTICE_APPROVED,
+  type Plans2027NoticeInput,
+  type Plans2027PilotNoticeInput,
+} from "./templates/plans-2027-notice";
+
+export {
+  planUsageAlertEmail,
   usageAlertEmail,
+  type PlanUsageAlertInput,
   type UsageAlertInput,
   type UsageAlertSeverity,
 } from "./templates/usage-alert";
@@ -208,11 +240,6 @@ export {
   type UploadInternalInput,
   type UploadKind,
 } from "./templates/internal-activity";
-
-export {
-  matchVideoExpiryEmail,
-  type MatchVideoExpiryInput,
-} from "./templates/match-video-expiry";
 
 export {
   firstUploadNudgeEmail,

@@ -557,9 +557,8 @@ What Ask _should_ do instead:
   existing product email carrying the headline. The `generate-insights` match
   summary and this are the same idea from two sides; one implementation could
   serve both the report's insight card and Ask's first answer.
-- **Attach a video to a SwingVision match** is a separate flow
-  (`docs/match-video-attachments.md`); Ask can link to it when a question needs
-  footage the match does not have ("No video on this match yet. Attach one?").
+- **Attach a video to a SwingVision match** was removed in November 2026: an
+  import carries statistics and no film, so Ask has nothing to link to there.
 
 Revisit direct upload only if a mobile "record and ask" flow is built, and
 then as the wizard's video step embedded in Ask, not a new path.

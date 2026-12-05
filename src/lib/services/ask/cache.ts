@@ -25,6 +25,7 @@ import type {
   AskQuestionInput,
   AskRpcResult,
 } from "@/lib/services/ask/ask";
+import { askProgramArgs, readAskAllowance } from "@/lib/services/ask/allowance";
 import type { AskEvent } from "@/lib/services/ask/events";
 import type { AskRunRecord } from "@/lib/services/ask/runs";
 import type { AskScope } from "@/lib/services/ask/scope";
@@ -172,15 +173,13 @@ export async function* replayCachedAnswer(input: {
       yield event;
     }
 
-    const quota = await db.rpc("ask_quota");
-    const row = (quota.data ?? {}) as { used?: unknown; cap?: unknown };
+    const quota = await db.rpc("ask_quota", askProgramArgs(scope));
     outcome = "done";
     yield {
       type: "done",
       conversationId: ids.conversationId,
       ...(ids.answerId !== null ? { answerId: ids.answerId } : {}),
-      used: typeof row.used === "number" ? row.used : 0,
-      cap: typeof row.cap === "number" ? row.cap : row.cap === null ? null : 20,
+      ...readAskAllowance(quota.data),
     };
   } finally {
     const ended = now();

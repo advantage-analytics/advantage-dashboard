@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
@@ -11,7 +11,15 @@ import {
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { HoursRing } from "@/components/dashboard/shared/hours-ring";
 import { PendingBar } from "@/components/dashboard/loading/pending";
+import { onHoursBought } from "@/lib/billing/hours-signal";
 import type { HoursLeft } from "@/lib/services/splitstep/quota";
+import {
+  planPillHref,
+  planPillView,
+  planStandingFor,
+  plansApplyTo,
+  type PlanStanding,
+} from "@/lib/billing/plan-copy";
 import { formatCreditDate, PLAN_HREF } from "@/lib/services/credits/packs";
 import {
   currentBillingMonth,
@@ -29,22 +37,42 @@ import {
 
 /**
  * The header's video-hours pill: the welcome dialog's brand band shrunk to a
- * pill, carrying the one number people come back for — video hours left. A
- * personal workspace's pill goes to Settings › Plan, where hours and credits
- * are bought (frames C1–C4 in the Credit Packs Mockups (docs/plans/2027-player-pricing.md)); a team workspace's says
- * Pilot, as Settings › Plan does (`workspaceTier`), and reopens the dialog.
+ * pill, carrying the one number people come back for — video hours left.
+ *
+ * Once plans apply to the workspace (`plansApplyTo()`: January 1, 2027, or
+ * earlier for a player already on a paid plan) the tag is the plan — Free,
+ * Player, Player Pro, a team's plan, Pilot on a pilot team, No plan — and the
+ * figure and tooltip are the resolver's (`PlanMeterPill`). A personal pill
+ * goes to Settings › Plan; a team's goes to the team's own page.
+ *
+ * Until then it is the beta's pill (`BetaMeterPill`): a personal workspace's
+ * goes to Settings › Plan, where hours and credits are bought (frames C1–C4
+ * in the Credit Packs Mockups (docs/plans/2027-player-pricing.md)); a team
+ * workspace's says Pilot and reopens the welcome dialog.
  *
  * The figure comes from `/api/splitstep/hours-left`, the same peek the upload
  * refuses on. Advisory: the reservation at submit time still decides.
  * Re-read on every navigation, because the header outlives pages and an
- * upload spends hours without remounting it.
+ * upload spends hours without remounting it — and when the plan the workspace
+ * is on changes, or extra hours are bought, on the page already showing.
  */
 export function BetaHeaderMeter() {
+  const { active } = useWorkspace();
   const terms = useBetaWelcomeTerms();
   const hours = useHoursLeft();
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const tier = terms.tier ?? "beta";
+
+  if (plansApplyTo(active)) {
+    return (
+      <PlanMeterPill
+        standing={planStandingFor(active)}
+        hours={hours}
+        onClick={() => router.push(planPillHref(active))}
+      />
+    );
+  }
 
   return (
     <>
@@ -60,9 +88,131 @@ export function BetaHeaderMeter() {
   );
 }
 
+/**
+ * The pill once plans apply: the plan's name as the tag, and the hours the
+ * resolver counts. Its words are `planPillView()`'s, so every state can be
+ * read without mounting it. `hours` is `"loading"` until the first answer
+ * lands and `null` when the read failed, exactly as `BetaMeterPill` has it.
+ */
+export function PlanMeterPill({
+  standing,
+  hours,
+  onClick,
+}: {
+  standing: PlanStanding;
+  hours: PillHours | "loading" | null;
+  onClick: () => void;
+}) {
+  const ready = hours !== "loading" && hours !== null ? hours : null;
+  const view = ready ? planPillView(standing, ready) : null;
+  return (
+    <PillFrame
+      name={standing.name}
+      label={view?.label ?? `${standing.name} plan`}
+      detail={
+        view?.detail ??
+        (hours === "loading"
+          ? "Checking your video hours"
+          : "Your plan and video hours")
+      }
+      ariaLabel={
+        view?.ariaLabel ??
+        (hours === "loading"
+          ? `${standing.name}: checking video hours left`
+          : standing.name)
+      }
+      state={hours === "loading" ? "loading" : ready ? "ready" : "failed"}
+      share={view?.share ?? 0}
+      onClick={onClick}
+    >
+      {view && (
+        <>
+          <span className="font-medium text-white">{view.figure.strong}</span>
+          {view.figure.rest ? ` ${view.figure.rest}` : null}
+        </>
+      )}
+    </PillFrame>
+  );
+}
+
+/**
+ * The pill's own markup, shared by the beta's and the plan's so they are one
+ * control with two sets of words: the tag, the ring and the figure, inside
+ * the tooltip. `failed` is a read that did not come back — the bare tag,
+ * never a full ring and never a skeleton waiting on an answer that is not
+ * coming.
+ */
+function PillFrame({
+  name,
+  label,
+  detail,
+  ariaLabel,
+  state,
+  share,
+  onClick,
+  children,
+}: {
+  name: string;
+  label: string;
+  detail: string;
+  ariaLabel: string;
+  state: "loading" | "ready" | "failed";
+  share: number;
+  onClick: () => void;
+  /** The figure, drawn only when `state` is `ready`. */
+  children: React.ReactNode;
+}) {
+  return (
+    <ChromeTooltip label={label} detail={detail}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={ariaLabel}
+        aria-busy={state === "loading" || undefined}
+        className={cn(
+          "brand-mesh-gradient mr-1 inline-flex h-7 cursor-pointer items-center gap-2 rounded-full pr-3 pl-1 text-white shadow-[0_1px_2px_rgba(59,130,246,0.35)] transition-[filter,transform] duration-[var(--duration-fast)] hover:brightness-105 active:scale-[0.97] motion-reduce:active:scale-100 touch:hit-area",
+          "focus-filled",
+          state !== "failed" && "max-md:pl-2",
+        )}
+      >
+        {/* The tag gives way under 768px — the header there is 326px and
+            the ring and hours are what the pill is for; the name is still
+            the button's label. Kept when the read failed: then it is all
+            the pill has. */}
+        <span
+          className={cn(
+            "inline-flex h-5 items-center rounded-full bg-white/25 px-2 text-[9px] font-medium tracking-[0.08em] whitespace-nowrap uppercase",
+            state !== "failed" && "max-md:hidden",
+          )}
+        >
+          {name}
+        </span>
+        {state === "loading" && (
+          <>
+            <HoursRing share={null} tone="inverse" />
+            {/* Sized to "1.5h left", the figure most people will see. */}
+            <PendingBar tone="inverse" className="h-2 w-[46px]" />
+          </>
+        )}
+        {state === "ready" && (
+          <>
+            <HoursRing tone="inverse" share={share} />
+            <span className="tabular text-[12px] text-white/85">
+              {children}
+            </span>
+          </>
+        )}
+      </button>
+    </ChromeTooltip>
+  );
+}
+
 type PillHours = Pick<HoursLeft, "remainingSeconds" | "capSeconds"> &
   Partial<
-    Pick<HoursLeft, "creditSeconds" | "grantedSeconds" | "nextCreditExpiresAt">
+    Pick<
+      HoursLeft,
+      "creditSeconds" | "grantedSeconds" | "nextCreditExpiresAt" | "resetsOn"
+    >
   >;
 
 /**
@@ -130,11 +280,15 @@ export function BetaMeterPill({
   // never pay for the Date and Intl work behind the default.
   // A team's allowance resets every month; a player's free hours stop after
   // Dec 31, so in December there is no date to promise them.
+  // A team's own answer rides on the hours read (`HoursLeft.resetsOn`): the
+  // day its window turns over, or null for a team with nothing to come back.
   const resetsOnOrDefault = () =>
     resetsOn !== undefined
       ? resetsOn
       : teamHours
-        ? formatResetDate(currentBillingMonth())
+        ? ready?.resetsOn !== undefined
+          ? ready.resetsOn
+          : formatResetDate(currentBillingMonth())
         : freeHoursReturnOn();
 
   const freeOf = ready
@@ -169,11 +323,7 @@ export function BetaMeterPill({
           ? "Admin accounts have no monthly cap. Click for Plan."
           : teamHours
             ? out
-              ? outOfHoursDetail(
-                  ready,
-                  true,
-                  resetsOnOrDefault() ?? formatResetDate(currentBillingMonth()),
-                )
+              ? outOfHoursDetail(ready, true, resetsOnOrDefault())
               : `${freeOf} video hours left`
             : out
               ? resetsOnOrDefault()
@@ -220,68 +370,35 @@ export function BetaMeterPill({
         );
 
   return (
-    <ChromeTooltip label={label} detail={detail}>
-      <button
-        type="button"
-        onClick={onClick}
-        aria-label={ariaLabel}
-        aria-busy={hours === "loading" || undefined}
-        className={cn(
-          "brand-mesh-gradient mr-1 inline-flex h-7 cursor-pointer items-center gap-2 rounded-full pr-3 pl-1 text-white shadow-[0_1px_2px_rgba(59,130,246,0.35)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.97] motion-reduce:active:scale-100 touch:hit-area",
-          "focus-visible:shadow-[0_0_0_2px_white,0_0_0_4px_var(--blue)] focus-visible:outline-none",
-          hours !== null && "max-md:pl-2",
-        )}
-      >
-        {/* The tag gives way under 768px — the header there is 326px and
-            the ring and hours are what the pill is for; the name is still
-            the button's label. Kept when the read failed: then it is all
-            the pill has. */}
-        <span
-          className={cn(
-            "inline-flex h-5 items-center rounded-full bg-white/25 px-2 text-[9px] font-medium tracking-[0.08em] uppercase",
-            hours !== null && "max-md:hidden",
-          )}
-        >
-          {name}
-        </span>
-        {hours === "loading" && (
-          <>
-            <HoursRing share={null} tone="inverse" />
-            {/* Sized to "1.5h left", the figure most people will see. */}
-            <PendingBar tone="inverse" className="h-2 w-[46px]" />
-          </>
-        )}
-        {ready && (
-          <>
-            <HoursRing tone="inverse" share={share} />
-            <span className="tabular text-[12px] text-white/85">
-              {unlimited ? (
-                <span className="font-medium text-white">Unlimited</span>
-              ) : out ? (
-                <span className="font-medium text-white">Out of hours</span>
-              ) : onCredits ? (
-                <>
-                  <span className="font-medium text-white">
-                    {formatHoursShort(credits)}h
-                  </span>{" "}
-                  {word}
-                </>
-              ) : (
-                <>
-                  <span className="font-medium text-white">
-                    {formatHoursShort(
-                      withExtra ? total : ready.remainingSeconds,
-                    )}
-                    h
-                  </span>{" "}
-                  left
-                </>
-              )}
-            </span>
-          </>
-        )}
-      </button>
-    </ChromeTooltip>
+    <PillFrame
+      name={name}
+      label={label}
+      detail={detail}
+      ariaLabel={ariaLabel}
+      state={hours === "loading" ? "loading" : ready ? "ready" : "failed"}
+      share={share}
+      onClick={onClick}
+    >
+      {!ready ? null : unlimited ? (
+        <span className="font-medium text-white">Unlimited</span>
+      ) : out ? (
+        <span className="font-medium text-white">Out of hours</span>
+      ) : onCredits ? (
+        <>
+          <span className="font-medium text-white">
+            {formatHoursShort(credits)}h
+          </span>{" "}
+          {word}
+        </>
+      ) : (
+        <>
+          <span className="font-medium text-white">
+            {formatHoursShort(withExtra ? total : ready.remainingSeconds)}h
+          </span>{" "}
+          left
+        </>
+      )}
+    </PillFrame>
   );
 }
 
@@ -289,13 +406,14 @@ export function BetaMeterPill({
 function outOfHoursDetail(
   hours: PillHours,
   teamHours: boolean,
-  resetsOn: string,
+  resetsOn: string | null,
 ): string {
   const cap = formatHoursShort(hours.capSeconds);
   const unit = cap === "1" ? "video hour" : "video hours";
-  return teamHours
-    ? `Your team has used its ${cap} ${unit} this month. They reset on ${resetsOn}.`
-    : `You've used your ${cap} ${unit} this month. They reset on ${resetsOn}.`;
+  const used = teamHours
+    ? `Your team has used its ${cap} ${unit} this month.`
+    : `You've used your ${cap} ${unit} this month.`;
+  return resetsOn ? `${used} They reset on ${resetsOn}.` : used;
 }
 
 /**
@@ -305,7 +423,14 @@ function outOfHoursDetail(
  * Loading happens once per workspace. A navigation re-reads behind the figure
  * already showing, and a re-read that fails keeps it, so the pill neither
  * flickers on every page nor drops a good number for a bad request.
+ *
+ * A navigation re-reads only when the figure is older than `REREAD_AFTER_MS`:
+ * every read is a billed function run, and someone clicking through the
+ * dashboard was making one per page for a number that had not moved. A new
+ * workspace, a plan change and bought hours still read at once.
  */
+const REREAD_AFTER_MS = 120_000;
+
 function useHoursLeft(): HoursLeft | "loading" | null {
   const { active } = useWorkspace();
   const pathname = usePathname();
@@ -314,8 +439,37 @@ function useHoursLeft(): HoursLeft | "loading" | null {
     hours: HoursLeft | null;
   } | null>(null);
 
+  // Extra hours change nothing on the workspace, so a purchase says so itself.
+  const [bought, setBought] = useState(0);
+  useEffect(() => onHoursBought(() => setBought((n) => n + 1)), []);
+
+  /** What the last good read was for, and when it landed. */
+  const fresh = useRef<{ key: string; at: number } | null>(null);
+  const readKey = [
+    active.id,
+    active.plan,
+    active.planPeriod,
+    active.planPeriodStart,
+    active.planPeriodEnd,
+    active.planStatus,
+    bought,
+  ].join("|");
+
   useEffect(() => {
     const workspaceId = active.id;
+    const last = fresh.current;
+    if (
+      last &&
+      last.key === readKey &&
+      Date.now() - last.at < REREAD_AFTER_MS
+    ) {
+      // Only the page changed, and the figure is recent: keep it.
+      return;
+    }
+    // A read is starting: nothing is fresh until it lands. Otherwise a failed
+    // read for another workspace would leave this one's old stamp standing,
+    // and coming back would skip the read with no figure to show.
+    fresh.current = null;
     const controller = new AbortController();
     const fail = () =>
       setRead((prev) =>
@@ -331,6 +485,7 @@ function useHoursLeft(): HoursLeft | "loading" | null {
         // An answer for another workspace (the server's cookie moved under
         // us) is not this one's.
         if (body?.workspaceId === workspaceId) {
+          fresh.current = { key: readKey, at: Date.now() };
           setRead({ workspaceId, hours: body });
         } else {
           fail();
@@ -341,7 +496,17 @@ function useHoursLeft(): HoursLeft | "loading" | null {
         if (!controller.signal.aborted) fail();
       });
     return () => controller.abort();
-  }, [active.id, pathname]);
+  }, [
+    active.id,
+    active.plan,
+    active.planPeriod,
+    active.planPeriodStart,
+    active.planPeriodEnd,
+    active.planStatus,
+    bought,
+    pathname,
+    readKey,
+  ]);
 
   return read?.workspaceId === active.id ? read.hours : "loading";
 }

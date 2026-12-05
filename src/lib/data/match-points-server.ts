@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/data/paged-query";
 import { gameNumbersInSet } from "@/lib/data/game-in-set";
 import { pickServeShot, pickReturnShot } from "@/lib/data/serve-return-shots";
+import { isMissingFunction } from "@/lib/supabase/missing-function";
+import { isLetPointFlags } from "@/lib/data/let-points";
 
 /** One shot inside a point, in rally order — the film room's shot feed. */
 export interface MatchShot {
@@ -69,6 +71,12 @@ export interface MatchPoint {
   winnerGuessed?: boolean;
   /** The vendor's score reading was stuck on this point (`score_frozen`). */
   scoreFrozen?: boolean;
+  /**
+   * A replayed let (`let_replayed`, let-points.ts): shown in the Video tab's
+   * list, never counted. `wonByPlayer1` on it is a placeholder. Only ever
+   * true on a point read with `includeLetReplayed`.
+   */
+  letReplayed?: boolean;
   resultType: string;
   eventType: string;
   description: string;
@@ -320,10 +328,20 @@ export async function getMatchPointsFromSupabase(
      * (`match-detail-server.ts`), so the bookmarks' names skip a re-read.
      */
     programId?: string | null;
+    /**
+     * Keep replayed lets (`letReplayed`, let-points.ts). Off by default, so
+     * no statistic can count one: only the Video tab's list asks for them,
+     * through `loadMatchDetail`, which hands them on apart.
+     */
+    includeLetReplayed?: boolean;
   } = {},
 ): Promise<MatchPoint[] | null> {
   const supabase = client ?? (await createClient());
-  const { includeBookmarks = true, programId } = options;
+  const {
+    includeBookmarks = true,
+    programId,
+    includeLetReplayed = false,
+  } = options;
 
   // The match's shots, in pages, started alongside the points: they are read
   // by `shots.match_id` (trigger-kept from the shot's point,
@@ -348,6 +366,9 @@ export async function getMatchPointsFromSupabase(
       .eq("match_id", matchId)
       .order("point_id", { ascending: true })
       .order("shot_number", { ascending: true })
+      // Several rows share shot 0 (a fault, a let, a feed): in the order
+      // they were hit, not by uuid. `id` last keeps the paging order total.
+      .order("video_time", { ascending: true, nullsFirst: false })
       .order("id", { ascending: true })
       .range(from, to);
     // The helper stops at the first error, so this logs exactly once.
@@ -373,7 +394,12 @@ export async function getMatchPointsFromSupabase(
     return [];
   }
 
-  const points = pointsData as DbPoint[];
+  // A replayed let is no point (let-points.ts): out unless asked for. Its
+  // shots stay in the shots read and are never looked up.
+  const points = (pointsData as DbPoint[]).filter(
+    (point) => includeLetReplayed || !isLetPointFlags(point.flags),
+  );
+  if (points.length === 0) return [];
   const pointIds = points.map((p) => p.id);
 
   // Who bookmarked each point, workspace-wide (see fetchSavedByPointId),
@@ -388,6 +414,75 @@ export async function getMatchPointsFromSupabase(
   ]);
   if (!shots) return null;
 
+  return toMatchPoints(points, shots, savedByPointId);
+}
+
+/** Until when `season_points` counts as missing, per server instance: the
+ *  migration is applied by hand, and a database without it costs one failed
+ *  call per this long rather than one per season read. */
+let seasonPointsAbsentUntil = 0;
+const SEASON_POINTS_RETRY_MS = 10 * 60 * 1000;
+
+/**
+ * The points of several matches in one read (`season_points`, a SECURITY
+ * INVOKER function: the caller's own RLS, as the per-match read), without
+ * bookmarks and without replayed lets: what the player profile's season
+ * reads. Each match's answer is what `getMatchPointsFromSupabase` returns for
+ * it, `[]` for one with no points the caller can read.
+ *
+ * Fails closed like it: `"failed"` is no answer about any of them.
+ * `"unavailable"` says this database has no such function (the migration is
+ * applied by hand), and the caller reads match by match.
+ */
+export async function getSeasonPointsFromSupabase(
+  supabase: SupabaseClient,
+  matchIds: readonly string[],
+): Promise<Map<string, MatchPoint[]> | "failed" | "unavailable"> {
+  if (Date.now() < seasonPointsAbsentUntil) return "unavailable";
+  const { data, error } = await supabase.rpc("season_points", {
+    p_match_ids: [...matchIds],
+  });
+  if (error) {
+    if (isMissingFunction(error)) {
+      seasonPointsAbsentUntil = Date.now() + SEASON_POINTS_RETRY_MS;
+      return "unavailable";
+    }
+    console.error("Failed to fetch season points:", error.message);
+    return "failed";
+  }
+  if (!Array.isArray(data)) return "unavailable";
+  const byMatch = new Map<string, MatchPoint[]>(matchIds.map((id) => [id, []]));
+  const noBookmarks = new Map<
+    string,
+    { userId: string; name: string | null }[]
+  >();
+  for (const row of data as {
+    match_id: string;
+    points: DbPoint[];
+    shots: DbShot[];
+  }[]) {
+    byMatch.set(
+      row.match_id,
+      toMatchPoints(
+        row.points.filter((point) => !isLetPointFlags(point.flags)),
+        row.shots,
+        noBookmarks,
+      ),
+    );
+  }
+  return byMatch;
+}
+
+/** One match's rows as its points, shots attached. Shots arrive in rally
+ *  order within each point. */
+function toMatchPoints(
+  points: readonly DbPoint[],
+  shots: readonly DbShot[],
+  savedByPointId: ReadonlyMap<
+    string,
+    { userId: string; name: string | null }[]
+  >,
+): MatchPoint[] {
   // Group shots by point_id
   const shotsByPointId = new Map<string, DbShot[]>();
   for (const shot of shots) {
@@ -437,6 +532,7 @@ export async function getMatchPointsFromSupabase(
       gameScoreRaw: point.game_score,
       winnerGuessed: point.flags?.includes("winner_guessed") ?? false,
       scoreFrozen: point.flags?.includes("score_frozen") ?? false,
+      ...(isLetPointFlags(point.flags) ? { letReplayed: true } : {}),
       resultType,
       eventType: buildEventType(resultType),
       description: buildDescription(resultType, firstShot, lastShot, point),

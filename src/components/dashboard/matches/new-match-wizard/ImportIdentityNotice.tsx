@@ -23,6 +23,14 @@ export interface ImportIdentityNoticeProps {
   onChangeFile: () => void;
   /** Only where a different athlete can be picked — a team upload with no preset. */
   onChangePlayer?: () => void;
+  /**
+   * A scouting upload: nobody was selected, because neither player is ours.
+   * The export's player 1 simply IS seat one, so the question is whether the
+   * file names the two players being scouted — asked with both names (the
+   * export's opponent is handed in here), never as "is the selected athlete
+   * player 1" against a name that does not exist.
+   */
+  scouting?: { opponentName: string } | null;
 }
 
 /**
@@ -60,6 +68,7 @@ export function ImportIdentityNotice({
   onChangeAnswer,
   onChangeFile,
   onChangePlayer,
+  scouting = null,
 }: ImportIdentityNoticeProps) {
   const importedName = comparison.importedName.trim();
   const athleteName = comparison.athleteName.trim();
@@ -70,6 +79,69 @@ export function ImportIdentityNotice({
   const athleteMissing = !athleteName;
   const importedMissing = !importedName;
   const personal = workspaceKind === "personal";
+
+  // Scouting first: its athlete name is always blank, and "No player is
+  // selected yet" with a Change player link would be a dead end — there is
+  // nobody to select. Same three states, same shells, worded by the export's
+  // own names.
+  if (scouting) {
+    const secondName = scouting.opponentName.trim();
+    if (importedMissing) {
+      return (
+        <Warning
+          lead="This export doesn’t name a player 1."
+          body="Scouting needs an export that names both players."
+        >
+          <Strong onClick={onChangeFile}>Choose another file</Strong>
+        </Warning>
+      );
+    }
+    if (confirmed) {
+      return (
+        <SettledNotice
+          message={`${importedName} is player 1 in this export.`}
+          onChange={onChangeAnswer}
+        />
+      );
+    }
+    if (rejected) {
+      return (
+        <Warning
+          lead="This export can’t be used for this match."
+          body={`Its stats follow ${importedName} — choose one that names the players you’re scouting.`}
+          settle
+        >
+          <Quiet onClick={onChangeAnswer}>Change answer</Quiet>
+          <Strong onClick={onChangeFile}>Choose another file</Strong>
+        </Warning>
+      );
+    }
+    return (
+      <div
+        key="asking-scouting"
+        role="status"
+        aria-live="polite"
+        className={`${warningStripCls} pb-1.5`}
+      >
+        <WarningGlyph />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p>
+            <b className="font-medium">
+              Are these the players you’re scouting?
+            </b>{" "}
+            {secondName
+              ? `This export lists ${importedName} as player 1 and ${secondName} as the opponent.`
+              : `This export lists ${importedName} as player 1.`}{" "}
+            Its stats follow player 1.
+          </p>
+          <div className="-ml-2.5 flex flex-col">
+            <Answer onClick={onConfirm}>Yes, {importedName} is player 1</Answer>
+            <Answer onClick={onReject}>No, it’s a different match</Answer>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (athleteMissing) {
     return (
@@ -189,7 +261,7 @@ export function SettledNotice({
       <button
         type="button"
         onClick={onChange}
-        className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)]"
+        className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
       >
         {actionLabel}
       </button>
@@ -253,11 +325,11 @@ export function Answer({
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-button)] px-2.5 py-1.5 text-left text-[11px] text-[var(--warning-text)] transition-[background-color,transform] duration-150 ease-out hover:bg-[var(--warning-border)]/60 active:scale-[0.99] active:bg-[var(--warning-border)] motion-reduce:active:scale-100"
+      className="group flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-button)] px-2.5 py-1.5 text-left text-[11px] text-[var(--warning-text)] transition-[background-color,transform] duration-[var(--duration-fast)] ease-out hover:bg-[var(--warning-border)]/60 active:scale-[0.99] active:bg-[var(--warning-border)] motion-reduce:active:scale-100"
     >
       <span
         aria-hidden="true"
-        className="size-3 shrink-0 rounded-full border-[1.5px] border-[var(--warning-text)]/35 transition-colors duration-150 group-hover:border-[var(--warning-text)]"
+        className="size-3 shrink-0 rounded-full border-[1.5px] border-[var(--warning-text)]/35 transition-colors duration-[var(--duration-fast)] group-hover:border-[var(--warning-text)]"
       />
       {children}
     </button>
@@ -275,7 +347,7 @@ function Strong({
     <button
       type="button"
       onClick={onClick}
-      className="cursor-pointer text-[11px] font-medium whitespace-nowrap text-[var(--warning-text)] underline decoration-[var(--warning-border)] underline-offset-[3px] transition-colors duration-150 hover:decoration-[var(--warning-text)]"
+      className="cursor-pointer text-[11px] font-medium whitespace-nowrap text-[var(--warning-text)] underline decoration-[var(--warning-border)] underline-offset-[3px] transition-colors duration-[var(--duration-fast)] hover:decoration-[var(--warning-text)]"
     >
       {children}
     </button>
@@ -293,7 +365,7 @@ function Quiet({
     <button
       type="button"
       onClick={onClick}
-      className="cursor-pointer text-[11px] whitespace-nowrap text-[var(--warning-text)] opacity-70 transition-opacity duration-150 hover:opacity-100"
+      className="cursor-pointer text-[11px] whitespace-nowrap text-[var(--warning-text)] opacity-70 transition-opacity duration-[var(--duration-fast)] hover:opacity-100"
     >
       {children}
     </button>

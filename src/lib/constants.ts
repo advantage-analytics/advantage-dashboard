@@ -24,3 +24,10 @@ export const MCP_GUIDE_URL = `${MARKETING_SITE_URL}/mcp`;
 // Support address. Was declared in four components, and one copy had already
 // drifted to a domain that does not receive mail.
 export const SUPPORT_EMAIL = "team@advantage-analytics.com";
+
+// The walkthrough a college coach books, on Cal.com: the same event the landing
+// page's "Book a call" opens, whose webhook records the booking as a lead. Its
+// slug predates the paid plans. The landing page owns the event; renaming it
+// there means changing it here.
+export const CAL_WALKTHROUGH_URL =
+  "https://cal.com/advantage-analytics/pilot-walkthrough";

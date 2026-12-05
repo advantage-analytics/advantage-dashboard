@@ -141,6 +141,7 @@ import { loadEligibleRoster } from "./eligible-roster";
 import { uploadEligibility } from "@/lib/workspace/upload-eligibility";
 import type { RosterIdentity } from "@/lib/workspace/upload-eligibility";
 import type { Workspace } from "@/lib/workspace/types";
+import { readPlanWindow, readProgramPlanRef } from "@/lib/billing/plan-fields";
 
 import {
   classifyFailure,
@@ -150,6 +151,7 @@ import {
 } from "@/lib/data/match-analysis";
 import { byClass } from "@/components/dashboard/matches/analysis-failure-copy";
 import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
+import { readJobUploadState } from "@/lib/services/labels/upload-edits-session";
 
 // Defined in match-analysis.ts so client code can classify with them (this
 // file pulls in @azure/storage-blob); re-exported so the webhook route, the
@@ -621,7 +623,7 @@ export async function resubmitJob(params: {
   // the Azure blob existence check, and the match metadata. This is the
   // manual "Retry analysis" button's response time; three round trips
   // (two Postgres, one Azure HEAD) run as one wait instead of three.
-  const [liveResult, blobResult, matchResult, correctedResult] =
+  const [liveResult, blobResult, matchResult, correctedResult, uploadState] =
     await Promise.all([
       supabase
         .from("processing_jobs")
@@ -640,11 +642,12 @@ export async function resubmitJob(params: {
       supabase
         .from("matches")
         .select(
-          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, format, fixed_camera, initial_top_player_is_player1",
+          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, scouting, format, fixed_camera, initial_top_player_is_player1",
         )
         .eq("id", parent.match_id)
         .maybeSingle(),
       readCorrectedAdScoring(supabase, parent.match_id),
+      readJobUploadState(supabase, parent.id),
     ]);
 
   // 3. No concurrent duplicates: nothing non-terminal may exist for this
@@ -710,6 +713,7 @@ export async function resubmitJob(params: {
     program_id: string | null;
     player1_id: string | null;
     event_entry_id: string | null;
+    scouting?: boolean | null;
     format: { ad_scoring?: boolean } | null;
     fixed_camera: boolean | null;
     initial_top_player_is_player1: boolean | null;
@@ -723,20 +727,51 @@ export async function resubmitJob(params: {
     };
   }
 
+  // Refused rather than sent as the upload had it: a session whose players
+  // were switched would come back the wrong way round again.
+  if (uploadState.error !== null) {
+    console.error(`${LOG} could not read the label corrections`, {
+      jobId,
+      message: uploadState.error,
+    });
+    return {
+      ok: false,
+      reason: "submit_failed",
+      message: "Could not read this match's corrections. Try again later.",
+    };
+  }
+  const corrected = uploadState.data;
+
   // Job row first, match row second — same fallback order as the submit
   // route, minus the request body no caller here has. The parent's columns
   // are what the failed attempt actually sent, which is exactly what a retry
-  // must send again. Ad scoring alone can have been corrected since
-  // (`retryAdScoring`).
-  const effectiveTopPlayer =
+  // must send again — unless someone has since corrected them: the scoring
+  // (`retryAdScoring`), or, on the label console's "Entered at upload" card,
+  // who started on the far side, the camera and the analysed window. The
+  // corrections are this parent's own (`readJobUploadState`); the child
+  // carries them on its row, so they are never applied twice.
+  const answeredTopPlayer =
     parent.initial_top_player_is_player1 ?? match.initial_top_player_is_player1;
+  const effectiveTopPlayer =
+    typeof answeredTopPlayer === "boolean" && corrected.playersSwitched
+      ? !answeredTopPlayer
+      : answeredTopPlayer;
+  const startTimeSeconds = Number(
+    corrected.edits.nextAnalysis?.start ?? parent.start_time_seconds,
+  );
+  const endTimeSeconds = Number(
+    corrected.edits.nextAnalysis?.end ?? parent.end_time_seconds,
+  );
   const effectiveAdScoring = retryAdScoring({
     corrected: correctedResult.data,
     parent: parent.ad_scoring,
     format: match.format?.ad_scoring,
     onLine: match.event_entry_id !== null,
   });
-  const effectiveFixedCamera = parent.fixed_camera ?? match.fixed_camera;
+  const effectiveFixedCamera =
+    corrected.edits.nextAnalysis?.fixedCamera ??
+    parent.fixed_camera ??
+    match.fixed_camera;
 
   if (typeof effectiveTopPlayer !== "boolean") {
     // Refused rather than defaulted — a default is a coin flip on which player
@@ -758,8 +793,8 @@ export async function resubmitJob(params: {
     player1Name: match.player1_name,
     player2Name: match.player2_name,
     initialTopPlayerIsPlayer1: effectiveTopPlayer,
-    startTimeSeconds: Number(parent.start_time_seconds),
-    endTimeSeconds: Number(parent.end_time_seconds),
+    startTimeSeconds,
+    endTimeSeconds,
     player1Scores: match.score?.player1 ?? [],
     player2Scores: match.score?.player2 ?? [],
     adScoring: effectiveAdScoring ?? undefined,
@@ -855,8 +890,8 @@ export async function resubmitJob(params: {
       provider: "splitstep",
       status: "uploaded",
       video_object_key: parent.video_object_key,
-      start_time_seconds: parent.start_time_seconds,
-      end_time_seconds: parent.end_time_seconds,
+      start_time_seconds: startTimeSeconds,
+      end_time_seconds: endTimeSeconds,
       initial_top_player_is_player1: effectiveTopPlayer,
       ad_scoring: vendorRequest.Ad,
       fixed_camera: vendorRequest.FixedCamera,
@@ -1269,7 +1304,7 @@ async function resolveAutoRetryWorkspace(params: {
     // admin's stays uncapped.
     const { data: owner, error: ownerError } = await supabase
       .from("users")
-      .select("individual_pilot, is_admin, video_hours_override")
+      .select("individual_pilot, is_admin, video_hours_override, plan")
       .eq("id", userId)
       .maybeSingle();
     if (ownerError) return null;
@@ -1289,6 +1324,10 @@ async function resolveAutoRetryWorkspace(params: {
         owner?.video_hours_override == null
           ? null
           : Number(owner.video_hours_override),
+      // The owner's plan and its period, which decide the hours a retry
+      // draws from January 1, 2027 — see `Workspace.plan`.
+      plan: (owner?.plan as string | null | undefined) ?? null,
+      ...(await readPlanWindow(supabase, userId)),
       programStatus: null,
       playersCanUpload: false,
       uploadPolicy: "everyone",
@@ -1301,7 +1340,7 @@ async function resolveAutoRetryWorkspace(params: {
   const { data, error } = await supabase
     .from("program_members")
     .select(
-      "role, upload_enabled, programs!inner(status, players_can_upload, upload_policy, org_type, pilot_eligible)",
+      "role, upload_enabled, programs!inner(status, players_can_upload, upload_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at)",
     )
     .eq("program_id", programId)
     .eq("user_id", userId)
@@ -1319,6 +1358,8 @@ async function resolveAutoRetryWorkspace(params: {
           upload_policy: string;
           org_type: string;
           pilot_eligible: boolean;
+          pilot_ends_on?: string | null;
+          pilot_ended_at?: string | null;
         }
       | {
           status: string;
@@ -1326,6 +1367,8 @@ async function resolveAutoRetryWorkspace(params: {
           upload_policy: string;
           org_type: string;
           pilot_eligible: boolean;
+          pilot_ends_on?: string | null;
+          pilot_ended_at?: string | null;
         }[];
   };
   const program = Array.isArray(row.programs) ? row.programs[0] : row.programs;
@@ -1346,6 +1389,11 @@ async function resolveAutoRetryWorkspace(params: {
     // once an admin granted it — see `quotaTierFor()`.
     orgType: program.org_type as Workspace["orgType"],
     pilotEligible: program.pilot_eligible === true,
+    // From January 1, 2027 the hours come from a running pilot or a season
+    // plan — the same three facts `listProgramWorkspaces()` carries.
+    pilotEndsOn: program.pilot_ends_on ?? null,
+    pilotEndedAt: program.pilot_ended_at ?? null,
+    programPlan: await readProgramPlanRef(supabase, programId),
     role: row.role as Workspace["role"],
     mark: "",
     // Same rule listProgramWorkspaces() uses: 'active' means the claim

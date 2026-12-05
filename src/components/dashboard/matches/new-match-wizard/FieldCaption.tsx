@@ -61,7 +61,7 @@ export function FieldCaption({
         {required && <Required className="ml-0.5" />}
       </span>
       {tag && (
-        <span className="ml-auto shrink-0 text-[11px] leading-[1.4] whitespace-nowrap text-[var(--ink-500)]">
+        <span className="ml-auto shrink-0 text-[11px] leading-[1.4] whitespace-nowrap text-[var(--ink-600)]">
           {tag}
         </span>
       )}

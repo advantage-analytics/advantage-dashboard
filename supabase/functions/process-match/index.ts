@@ -532,12 +532,17 @@ async function processMatchToDb({
 
   // Extract host team name from Settings for player identification
   const hostTeam =
-    settingsRows.length > 0
-      ? String(settingsRows[0]["Host Team"] ?? "")
-          .toLowerCase()
-          .trim()
-      : "";
+    settingsRows.length > 0 ? normalizedName(settingsRows[0]["Host Team"]) : "";
   console.log(`👤 Host team identified: "${hostTeam}"`);
+
+  // Without a host name every shot would be written as the opponent's and the
+  // match would process green. Refuse it, the way a missing Points sheet is.
+  if (shotsRows.length > 0 && hostTeam === "") {
+    throw new Error(
+      `No "Host Team" found in the Settings sheet, so shots cannot be ` +
+        `attributed to a player. Files processed: ${fileNames.join(", ")}`,
+    );
+  }
 
   // Build a map of set scores from Sets sheet: setNumber -> "hostWins-guestWins" (cumulative before that set)
   const setScoreMap = buildSetScoreMap(setsRows);
@@ -1097,6 +1102,20 @@ function buildPointIdMap(
   return map;
 }
 
+/**
+ * Trim, lowercase and collapse internal whitespace, so "Rudy  Quan" in one
+ * export matches "Rudy Quan" in another (sheets from several files are merged
+ * by `createCombinedSheets`). A local copy because a Deno function cannot
+ * import from `src/`: keep it in step with `normalizedPersonName` in
+ * src/lib/data/person-name.ts and SQL `normalized_person_name`.
+ */
+function normalizedName(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
 function buildShotInserts(
   shotsRows: CombinedRow[],
   pointIdMap: Map<string, string>,
@@ -1130,9 +1149,7 @@ function buildShotInserts(
 
     // SwingVision uses actual player names in the "Player" column (e.g., "Rudy Quan")
     // Compare to hostTeam name from Settings sheet to determine is_player1
-    const playerName = String(row["Player"] ?? "")
-      .toLowerCase()
-      .trim();
+    const playerName = normalizedName(row["Player"]);
     const isPlayer1 = hostTeam !== "" && playerName === hostTeam;
 
     // Determine shot_type from "Stroke" column

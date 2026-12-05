@@ -9,6 +9,8 @@
  * graph can load it.
  */
 
+import { isScoutingMatch } from "@/lib/matches/match-type";
+
 /**
  * Which side of a match row is the program's — and `null` when nothing says.
  *
@@ -68,15 +70,22 @@
  * point: they are two readings of one convention, not two rules. The id test
  * runs first because an id is evidence about THIS row, where the entry test is
  * evidence about how the row was written.
+ *
+ * **A scouting match has no program side.** The program uploaded it, and
+ * neither player in it is the program's (`isScoutingMatch`). It answers null
+ * before either clause runs, so it never draws a win or a loss as ours. Pass
+ * `scouting` from any select that can return such a row.
  */
 export function programSide(
   row: {
     player1_id: string | null;
     player2_id: string | null;
     event_entry_id: string | null;
+    scouting?: boolean | null;
   },
   rosterIds: ReadonlySet<string>,
 ): "player1" | "player2" | null {
+  if (isScoutingMatch(row)) return null;
   // Seat one first: on a teammate-v-teammate row both ids are on the roster,
   // and the program's side is the subject's (see clause 1).
   if (row.player1_id && rosterIds.has(row.player1_id)) return "player1";

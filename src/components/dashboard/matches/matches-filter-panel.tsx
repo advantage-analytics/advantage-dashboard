@@ -1,5 +1,6 @@
 "use client";
 import { FilterTrigger } from "@/components/dashboard/shared/list-toolbar-trigger";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 import { useRef, useState, type Ref } from "react";
 import { ChevronRight } from "lucide-react";
@@ -41,6 +42,9 @@ export interface FilterOption {
   /** `null` is the neutral option — selecting it clears this facet. */
   value: string | null;
   label: string;
+  /** What the short label stands for, on hover (the dark `ChromeTooltip`):
+   *  the lightbox's Rally length reads "Short", and "1–4 shots" here. */
+  tooltip?: string;
 }
 
 export interface SegmentedFacet<K extends string> {
@@ -61,6 +65,9 @@ export interface ChecklistFacet<K extends string> {
   /** A count beside each row (the Visualizations lightbox: how many this
    *  option alone would leave). Omitted, rows carry no count. */
   count?: (value: string) => number;
+  /** What an option's name leaves out, on hover (the dark `ChromeTooltip`):
+   *  the lightbox's "Pressure points" lists the scores it means. */
+  tooltip?: (value: string) => string | undefined;
 }
 
 export interface FilterPanelSection<K extends string> {
@@ -139,7 +146,7 @@ export function filterPanelSurfaceClasses(
   // the click that was meant for the dimmed box behind the drawer it opened.
   if (surface === "menu")
     return `${layout} ${floatMenuToneClasses("light")} data-[state=closed]:pointer-events-none`;
-  return `${layout} rounded-xl border-[var(--border-medium)] p-1.5 shadow-[var(--shadow-dropdown)]`;
+  return `${layout} rounded-[var(--radius-dropdown)] border-[var(--border-medium)] p-1.5 shadow-[var(--shadow-dropdown)]`;
 }
 
 const SEGMENT_ROW =
@@ -162,7 +169,7 @@ function Segmented<K extends string>({
     >
       {facet.options.map((opt) => {
         const active = opt.value === value;
-        return (
+        const button = (
           <button
             key={opt.label}
             type="button"
@@ -183,6 +190,13 @@ function Segmented<K extends string>({
           >
             {opt.label}
           </button>
+        );
+        return opt.tooltip ? (
+          <ChromeTooltip key={opt.label} label={opt.tooltip} side="top">
+            {button}
+          </ChromeTooltip>
+        ) : (
+          button
         );
       })}
     </div>
@@ -259,6 +273,17 @@ export function MatchesFilterPanel<K extends string>({
         // The panel keeps its own ↑/↓/Esc: `useRowSelection`'s window key
         // listener stands down for anything under this attribute.
         data-row-keys="ignore"
+        // Opening focuses the panel itself, not its first control. That
+        // control can carry a dark tooltip (Pressure points, first on Rally
+        // shots), and Radix opens a tooltip on focus: the opening's own
+        // programmatic focus put it up over the section's heading before the
+        // reader had pointed at anything. Focus stays inside the panel (Esc
+        // and Tab work as before); Tab reaches the first control, whose
+        // tooltip a keyboard reader then asked for.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.target as HTMLElement | null)?.focus({ preventScroll: true });
+        }}
         onCloseAutoFocus={(event) => {
           if (!handedOffRef.current) return;
           handedOffRef.current = false;
@@ -286,7 +311,7 @@ export function MatchesFilterPanel<K extends string>({
                 )}
               <p
                 className="px-2 pt-2 pb-1 text-[11px]"
-                style={{ color: "var(--ink-400)" }}
+                style={{ color: "var(--ink-600)" }}
               >
                 {section.label}
               </p>
@@ -298,7 +323,8 @@ export function MatchesFilterPanel<K extends string>({
                       section.checklist!.key,
                       value,
                     );
-                    return (
+                    const tooltip = section.checklist!.tooltip?.(value);
+                    const row = (
                       <button
                         key={value}
                         type="button"
@@ -307,7 +333,7 @@ export function MatchesFilterPanel<K extends string>({
                         onClick={() =>
                           onToggleChecklist(section.checklist!.key, value)
                         }
-                        className="flex h-8 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-150 hover:bg-[var(--surface-subtle)]"
+                        className="flex h-8 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)]"
                       >
                         <CheckboxMark checked={active} />
                         <span
@@ -323,7 +349,7 @@ export function MatchesFilterPanel<K extends string>({
                           {section.checklist!.detail?.(value) && (
                             <span
                               className="ml-1 text-[11px]"
-                              style={{ color: "var(--ink-500)" }}
+                              style={{ color: "var(--ink-600)" }}
                             >
                               {section.checklist!.detail(value)}
                             </span>
@@ -336,6 +362,18 @@ export function MatchesFilterPanel<K extends string>({
                         )}
                       </button>
                     );
+                    return tooltip ? (
+                      <ChromeTooltip
+                        key={value}
+                        label={tooltip}
+                        side="top"
+                        wrap
+                      >
+                        {row}
+                      </ChromeTooltip>
+                    ) : (
+                      row
+                    );
                   })}
                 </div>
               )}
@@ -345,7 +383,7 @@ export function MatchesFilterPanel<K extends string>({
                   {facet.rowLabel && (
                     <p
                       className="px-2 pb-1 text-[10px]"
-                      style={{ color: "var(--ink-500)" }}
+                      style={{ color: "var(--ink-600)" }}
                     >
                       {facet.rowLabel}
                     </p>
@@ -376,7 +414,7 @@ export function MatchesFilterPanel<K extends string>({
               setOpen(false);
               row.onSelect();
             }}
-            className="flex h-8 shrink-0 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-150 hover:bg-[var(--surface-subtle)]"
+            className="flex h-8 shrink-0 items-center gap-[9px] rounded-[var(--radius-element)] px-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)]"
           >
             <span
               className="shrink-0 text-[12px]"
@@ -387,7 +425,7 @@ export function MatchesFilterPanel<K extends string>({
             <span
               data-foot-row-summary=""
               className="min-w-0 flex-1 truncate text-right text-[11px]"
-              style={{ color: "var(--ink-500)" }}
+              style={{ color: "var(--ink-600)" }}
             >
               {row.summary}
             </span>

@@ -110,6 +110,7 @@ import {
   SCORE_FLOW_CONTENT_CLS,
   SCORE_FLOW_TITLE,
 } from "@/components/dashboard/schedule/score-flow-copy";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 export { SCORE_FLOW_TITLE };
 
@@ -969,13 +970,10 @@ function ScoreForm({
                 <span className="text-[12px] text-[var(--ink-600)]">
                   Have the match video?
                 </span>
-                <Link
-                  href={uploadHref}
-                  className="text-[12px] font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
-                >
+                <Link href={uploadHref} className={TEXT_ACTION_CLASS}>
                   Upload it instead
                 </Link>
-                <span className="text-[11px] text-[var(--ink-500)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   <span className="text-[var(--ink-300)]">·</span> The score is
                   entered with the file
                 </span>
@@ -991,7 +989,7 @@ function ScoreForm({
         <div className={`${CONTENT_CLS} flex h-16 items-center gap-4`}>
           <Link
             href={eventHref}
-            className="text-[12px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)]"
+            className="text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
           >
             Cancel
           </Link>
@@ -1006,14 +1004,14 @@ function ScoreForm({
             // The line just left, and its video. It stays until the next
             // save replaces it; "Save and close" needs none of this, because
             // the event page's row already offers the same link.
-            <span className="flex items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+            <span className="flex items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
               <span className="font-medium text-[var(--ink-900)]">
                 {lastSaved.label} saved
               </span>
               <span className="text-[var(--ink-300)]">·</span>
               <Link
                 href={lastSaved.href}
-                className="font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+                className={`${TEXT_LINK_CLASS} font-medium`}
               >
                 {lastSaved.action}
               </Link>
@@ -1021,11 +1019,11 @@ function ScoreForm({
               <StillOpen count={stillOpen} noun={noun} />
             </span>
           ) : recorded ? (
-            <span className="text-[11px] text-[var(--ink-500)]">
+            <span className="text-[11px] text-[var(--ink-600)]">
               Replaces the {preset.round} result already recorded.
             </span>
           ) : (
-            <span className="text-[11px] text-[var(--ink-500)]">
+            <span className="text-[11px] text-[var(--ink-600)]">
               <StillOpen count={stillOpen} noun={noun} />
             </span>
           )}
@@ -1059,7 +1057,7 @@ function ScoreForm({
                   type="button"
                   disabled={pending}
                   onClick={() => save("out")}
-                  className="cursor-pointer rounded-[2px] text-[13px] font-medium text-[var(--blue)] transition-colors duration-150 outline-none hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] disabled:pointer-events-none disabled:opacity-50"
+                  className={`${TEXT_ACTION_CLASS} disabled:pointer-events-none`}
                 >
                   Save — they&apos;re out
                 </button>
@@ -1112,8 +1110,7 @@ function StillOpen({ count, noun }: { count: number; noun: "line" | "entry" }) {
 }
 
 /** The blue words a changed mind reaches for — the same weight as the line they replace. */
-const LINK_CLS =
-  "cursor-pointer text-[12px] font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)] disabled:cursor-default disabled:opacity-50";
+const LINK_CLS = `${TEXT_ACTION_CLASS} disabled:cursor-default`;
 
 /**
  * "Didn't finish? Retired · Defaulted", and — once one is chosen — the same
@@ -1234,7 +1231,7 @@ function EndingLine({
                 type="button"
                 disabled={disabled}
                 onClick={onRemove}
-                className="cursor-pointer text-[12px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)] disabled:opacity-50"
+                className="cursor-pointer text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)] disabled:opacity-50"
               >
                 Remove this result
               </button>
@@ -1335,17 +1332,14 @@ function LineupForfeitNote({
           type="button"
           disabled={disabled}
           onClick={onRemove}
-          className="w-fit cursor-pointer text-[12px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)] disabled:opacity-50"
+          className="w-fit cursor-pointer text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)] disabled:opacity-50"
         >
           Remove this result
         </button>
       ) : (
         <span className="text-[12px] text-[var(--ink-600)]">
           It comes from the lineup.{" "}
-          <Link
-            href={editHref}
-            className="font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
-          >
+          <Link href={editHref} className={`${TEXT_LINK_CLASS} font-medium`}>
             Edit dual
           </Link>{" "}
           to change it.
@@ -1483,7 +1477,7 @@ function SchoolField({
         data-focus-ring="none"
         className={cn(advField("underline"), "w-full min-w-0 outline-none")}
       />
-      <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+      <span className="text-micro" style={{ color: "var(--ink-600)" }}>
         {value.name.trim() === ""
           ? "Decides whose roster their player is picked from."
           : directory

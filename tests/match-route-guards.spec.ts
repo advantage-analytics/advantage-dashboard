@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { isUuid } from "@/lib/services/match-video/access";
 import { isPlainObject } from "@/lib/services/match-video/http";
-import { normalizeMatchPatch } from "@/lib/matches/patch-match";
+import { isScoutingMatch } from "@/lib/matches/match-type";
+import {
+  BACKHANDS,
+  HANDS,
+  normalizeMatchPatch,
+} from "@/lib/matches/patch-match";
 import { takenRoundCodes } from "@/lib/matches/round-options";
 import {
   resolveAnalysisStatus,
@@ -54,9 +59,15 @@ function harness(
     allJobs?: Read;
     roster?: Read;
     program?: Read;
+    /** The viewer runs the schedule of this program, in its workspace. */
+    runsScheduleOf?: string;
   } = {},
 ) {
   const calls: string[] = [];
+  /** Every payload handed to `.update()`, in order. */
+  const updates: Record<string, unknown>[] = [];
+  /** Every RPC's arguments, in order. */
+  const rpcArgs: unknown[] = [];
   const chain = (table: string) => {
     const q = {
       select: () => q,
@@ -67,8 +78,9 @@ function harness(
         Promise.resolve(scenario.allJobs ?? { data: [], error: null }).then(
           done,
         ),
-      update: () => {
+      update: (payload: Record<string, unknown>) => {
         calls.push(`update:${table}`);
+        updates.push(payload);
         return q;
       },
       maybeSingle: async (): Promise<Read> => {
@@ -97,8 +109,9 @@ function harness(
       calls.push(`from:${table}`);
       return chain(table);
     },
-    rpc: async (name: string) => {
+    rpc: async (name: string, args?: unknown) => {
       calls.push(`rpc:${name}`);
+      rpcArgs.push(args);
       return scenario.roster ?? { data: [], error: null };
     },
   };
@@ -135,12 +148,18 @@ function harness(
       releaseStoragePurgeClaims: async () => {},
     },
     "@/lib/data/match-analysis": { resolveAnalysisStatus, retryWouldRun },
-    "@/lib/matches/patch-match": { normalizeMatchPatch },
+    "@/lib/matches/match-type": { isScoutingMatch },
+    "@/lib/matches/patch-match": { BACKHANDS, HANDS, normalizeMatchPatch },
     "@/lib/matches/round-options": { takenRoundCodes },
     "@/lib/workspace/active-workspace-server": {
-      getWorkspaceContext: async () => null,
+      getWorkspaceContext: async () =>
+        scenario.runsScheduleOf
+          ? { active: { kind: "team", id: scenario.runsScheduleOf } }
+          : null,
     },
-    "@/lib/workspace/types": { canManageTeamSchedule: () => false },
+    "@/lib/workspace/types": {
+      canManageTeamSchedule: () => scenario.runsScheduleOf !== undefined,
+    },
     "@/lib/data/roster-shared": { rosterPlayerOptions },
     "@/lib/services/match-video/access": { isUuid },
     "@/lib/services/match-video/http": { isPlainObject },
@@ -176,6 +195,8 @@ function harness(
   });
   return {
     calls,
+    updates,
+    rpcArgs,
     GET: (matchId = MATCH_ID) => m.exports.GET({}, ctx(matchId)),
     PATCH: (body: unknown, matchId = MATCH_ID) =>
       m.exports.PATCH(req(body), ctx(matchId)),
@@ -435,4 +456,263 @@ test("PATCH that does not name the team never reads the directory", async () => 
   const response = await h.PATCH({ player2_name: "Goodman" });
   expect(response.status).toBe(200);
   expect(h.calls).not.toContain("from:programs");
+});
+
+/* ------------------------------------------------------- scouting film */
+
+/** Film of two outside players: a team row with no roster seat and no line. */
+const scoutingRow = {
+  ...personalMatch,
+  program_id: PROGRAM_ID,
+  player1_id: null,
+  player1_name: "Lucia Ortega",
+  player2_name: "Elin Lindqvist",
+  scouting: true,
+};
+
+for (const key of [
+  "player1_id",
+  "player2_id",
+  "event_entry_id",
+  "opponent_player_id",
+]) {
+  test(`PATCH refuses ${key} on scouting film with a sentence and a code, never a 500`, async () => {
+    const h = harness({
+      match: scoutingRow,
+      // A roster that would accept the pick: the refusal is not the roster's.
+      roster: {
+        data: [
+          { player_id: PICKED_PLAYER, first_name: "Ana", last_name: "Ace" },
+        ],
+        error: null,
+      },
+    });
+    const response = await h.PATCH({
+      [key]: PICKED_PLAYER,
+      tournament_name: "Open",
+    });
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: "scouting_no_roster_seat",
+      field: key,
+    });
+    expect(String(response.body.error)).toMatch(/scouting film/);
+    expect(h.calls).not.toContain("rpc:program_roster_full");
+    expect(h.calls).not.toContain("update:matches");
+  });
+}
+
+test("PATCH still saves a scouting match's other details, both names included", async () => {
+  const h = harness({ match: scoutingRow });
+  const response = await h.PATCH({
+    tournament_name: "Fall Invitational",
+    date: "2026-11-02",
+    player_hand: "left",
+    // The same people, respelled: their scouted ids stay.
+    player1_name: "  lucia   ortega ",
+    player2_name: "Elin Lindqvist",
+  });
+  expect(response.status).toBe(200);
+  expect(h.updates).toHaveLength(1);
+  expect(h.updates[0]).toMatchObject({
+    tournament_name: "Fall Invitational",
+    date: "2026-11-02T12:00:00",
+    player_hand: "left",
+    player1_name: "lucia   ortega",
+    player2_name: "Elin Lindqvist",
+  });
+  expect(h.updates[0]).not.toHaveProperty("scouted_player1_id");
+  expect(h.updates[0]).not.toHaveProperty("scouted_player2_id");
+  expect(h.updates[0]).not.toHaveProperty("player1_id");
+});
+
+test("renaming a scouting seat clears that seat's scouted id, and only that seat's", async () => {
+  const one = harness({ match: scoutingRow });
+  expect((await one.PATCH({ player1_name: "Marta Ruiz" })).status).toBe(200);
+  expect(one.updates[0]).toMatchObject({
+    player1_name: "Marta Ruiz",
+    scouted_player1_id: null,
+  });
+  expect(one.updates[0]).not.toHaveProperty("scouted_player2_id");
+
+  const two = harness({ match: scoutingRow });
+  expect((await two.PATCH({ player2_name: "Marta Ruiz" })).status).toBe(200);
+  expect(two.updates[0]).toMatchObject({
+    player2_name: "Marta Ruiz",
+    scouted_player2_id: null,
+  });
+  expect(two.updates[0]).not.toHaveProperty("scouted_player1_id");
+
+  // A played match renamed the same way writes no scouting column at all.
+  const played = harness({ match: { ...personalMatch, player2_name: "A" } });
+  expect((await played.PATCH({ player2_name: "B" })).status).toBe(200);
+  expect(played.updates[0]).toEqual({ player2_name: "B", private: true });
+});
+
+test("a renamed scouting seat is recorded under the new name, and a failure leaves it name-only", async () => {
+  // The harness answers every database call with one result.
+  const saved = harness({
+    match: scoutingRow,
+    roster: { data: "new-scouted-id" as never, error: null },
+  });
+  expect((await saved.PATCH({ player1_name: "Lucia Ortegas" })).status).toBe(
+    200,
+  );
+  expect(saved.calls).toContain("rpc:record_scouted_player");
+  expect(saved.updates[0]).toMatchObject({
+    player1_name: "Lucia Ortegas",
+    scouted_player1_id: "new-scouted-id",
+  });
+
+  const refused = harness({
+    match: scoutingRow,
+    roster: { data: null as never, error: { message: "no" } as never },
+  });
+  expect((await refused.PATCH({ player1_name: "Lucia Ortegas" })).status).toBe(
+    200,
+  );
+  expect(refused.updates[0]).toMatchObject({ scouted_player1_id: null });
+
+  // Not a rename, or at our own school: no call.
+  const same = harness({ match: scoutingRow });
+  await same.PATCH({ player1_name: "lucia ortega" });
+  expect(same.calls).not.toContain("rpc:record_scouted_player");
+  const own = harness({
+    match: { ...scoutingRow, player1_program_id: PROGRAM_ID } as never,
+  });
+  await own.PATCH({ player1_name: "Somebody Else" });
+  expect(own.calls).not.toContain("rpc:record_scouted_player");
+  expect(own.updates[0]).toMatchObject({ scouted_player1_id: null });
+});
+
+const RECORDED = { data: "recorded-id" as never, error: null };
+const OTHER_SCHOOL = "99999999-0a1b-4c2d-8e3f-405162738495";
+
+/** Both seats named at a school, neither recorded. */
+const unrecordedRow = {
+  ...scoutingRow,
+  scouted_player1_id: null,
+  scouted_player2_id: null,
+  player1_school: "Harbor College",
+  opponent_program_id: OTHER_SCHOOL,
+  player_hand: "left",
+  player_backhand: "one-handed",
+  opponent_hand: "right",
+  opponent_backhand: null,
+};
+
+test("a seat left unrecorded is recorded by any save, with that seat's styles", async () => {
+  const h = harness({ match: unrecordedRow, roster: RECORDED });
+  // The same values again, as the dialog sends them; one style answered now.
+  const response = await h.PATCH({
+    player1_name: "Lucia Ortega",
+    player2_name: "Elin Lindqvist",
+    opponent_backhand: "two-handed",
+  });
+  expect(response.status).toBe(200);
+  expect(h.rpcArgs).toEqual([
+    {
+      p_program_id: PROGRAM_ID,
+      p_first_name: "Lucia",
+      p_last_name: "Ortega",
+      p_school_program_id: null,
+      p_school: "Harbor College",
+      p_hand: "left",
+      p_backhand: "one-handed",
+    },
+    {
+      p_program_id: PROGRAM_ID,
+      p_first_name: "Elin",
+      p_last_name: "Lindqvist",
+      p_school_program_id: OTHER_SCHOOL,
+      p_school: null,
+      p_hand: "right",
+      p_backhand: "two-handed",
+    },
+  ]);
+  expect(h.updates[0]).toMatchObject({
+    scouted_player1_id: "recorded-id",
+    scouted_player2_id: "recorded-id",
+  });
+});
+
+test("a body that changes nothing still records an unrecorded seat, and only then saves", async () => {
+  const healed = harness({ match: unrecordedRow, roster: RECORDED });
+  expect((await healed.PATCH({})).status).toBe(200);
+  expect(healed.updates[0]).toEqual({
+    private: true,
+    scouted_player1_id: "recorded-id",
+    scouted_player2_id: "recorded-id",
+  });
+
+  // Best-effort: a failed call saves the rest and writes no id.
+  const failed = harness({
+    match: unrecordedRow,
+    roster: { data: null, error: { message: "no" } },
+  });
+  expect((await failed.PATCH({ court_type: "clay" })).status).toBe(200);
+  expect(failed.updates[0]).toEqual({ court_type: "clay", private: true });
+
+  for (const match of [
+    // Recorded already.
+    { ...unrecordedRow, scouted_player1_id: "a", scouted_player2_id: "b" },
+    // Our own school, and no school at all.
+    {
+      ...unrecordedRow,
+      player1_program_id: PROGRAM_ID,
+      player1_school: null,
+      opponent_program_id: null,
+    },
+    // Not scouting, and film outside a team.
+    { ...unrecordedRow, scouting: false },
+    { ...unrecordedRow, program_id: null },
+  ]) {
+    const h = harness({ match, roster: RECORDED });
+    const response = await h.PATCH({});
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: "Nothing to save." });
+    expect(h.calls).not.toContain("rpc:record_scouted_player");
+    expect(h.updates).toEqual([]);
+  }
+});
+
+test("a style the record refuses is sent as none", async () => {
+  const h = harness({
+    match: {
+      ...unrecordedRow,
+      scouted_player2_id: "b",
+      player_hand: "Ambidextrous",
+    },
+    roster: RECORDED,
+  });
+  await h.PATCH({ court_type: "clay" });
+  expect(h.rpcArgs).toEqual([
+    expect.objectContaining({ p_hand: null, p_backhand: "one-handed" }),
+  ]);
+  expect(h.updates[0]).not.toHaveProperty("scouted_player2_id");
+});
+
+test("GET never offers a line to scouting film, and still does to a played team match", async () => {
+  const film = await harness({
+    match: scoutingRow,
+    runsScheduleOf: PROGRAM_ID,
+  }).GET();
+  expect(film.status).toBe(200);
+  expect(film.body.canAttach).toBe(false);
+
+  const played = await harness({
+    match: { ...scoutingRow, scouting: false, player1_id: "owner" },
+    runsScheduleOf: PROGRAM_ID,
+  }).GET();
+  expect(played.body.canAttach).toBe(true);
+});
+
+test("the route reads `scouting` with the match, so the rules above have it", () => {
+  const source = readFileSync("src/app/api/matches/[matchId]/route.ts", "utf8");
+  expect(source).toMatch(/const MATCH_COLUMNS =\s*"[^"]*\bscouting\b/);
+  // Without these two every recorded seat would read as unrecorded.
+  for (const column of ["scouted_player1_id", "scouted_player2_id"])
+    expect(source).toMatch(
+      new RegExp(`const MATCH_COLUMNS =\\s*"[^"]*\\b${column}\\b`),
+    );
 });

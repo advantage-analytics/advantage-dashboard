@@ -270,12 +270,4 @@ test("the upload paths release the hold on every exit", () => {
   expect(submit.indexOf("const awake = holdTabAwake();")).toBeGreaterThan(
     submit.indexOf('window.addEventListener("beforeunload"'),
   );
-
-  const attach = read(
-    "src/components/dashboard/matches/match-video-attachment/use-attachment-flow.ts",
-  );
-  const hold = attach.indexOf("const awake = holdTabAwake();");
-  const release = attach.indexOf("} finally {\n          awake.release();");
-  expect(hold).toBeGreaterThan(-1);
-  expect(release).toBeGreaterThan(hold);
 });

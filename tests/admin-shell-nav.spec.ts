@@ -25,5 +25,7 @@ test("admin header tabs, in order", () => {
     ["Labels", "/admin/labels"],
     ["Matches", "/admin/matches"],
     ["Teams", "/admin/teams"],
+    // Boards 5a–5d of docs/plans/affiliate-canvas.
+    ["Affiliates", "/admin/affiliates"],
   ]);
 });

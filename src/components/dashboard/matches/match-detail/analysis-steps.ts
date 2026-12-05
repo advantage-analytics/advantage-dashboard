@@ -24,6 +24,7 @@ import {
   isSubmitStalled,
   isUploadPaused,
   UPLOAD_PAUSED_LABEL,
+  UPLOAD_RESTART_AFTER_MS,
   uploadEtaSeconds,
   type MatchAnalysis,
   type RecoveryClass,
@@ -117,6 +118,13 @@ export const STEPPER_COPY = {
    */
   paused: {
     note: "Nothing has uploaded for a while. If the tab you started this from is still open, go back to it and the upload carries on. If you closed it, upload the video again.",
+    /**
+     * The submitter's note before the restart is offered
+     * (`UPLOAD_RESTART_AFTER_MS`): only the way back, since the upload may
+     * still be running in a background tab.
+     */
+    noteEarly:
+      "Nothing has uploaded for a few minutes. If the tab you started this from is still open, go back to it and the upload carries on.",
     /** For a viewer who did not start it, and so cannot restart it. */
     noteViewer:
       "Nothing has uploaded for a while. It carries on once the tab it was started from is open and online again.",
@@ -128,6 +136,14 @@ export const STEPPER_COPY = {
     action: "Cancel analysis",
     consequence: (duration: string) =>
       `${duration} goes back to this month's analysis time`,
+  },
+  /**
+   * A failed step's way out, for the match's creator: a failed match has no
+   * report, so no ⋯ menu to delete it from. Opens `DeleteMatchDialog`.
+   */
+  delete: {
+    action: "Delete match",
+    consequence: "Removes the match and its details for good.",
   },
   /** The cancelled step's way back: the action, then what it costs. */
   resend: {
@@ -167,6 +183,13 @@ export type AnalysisStepBody =
        * that has since moved.
        */
       since: string;
+      /**
+       * Quiet long enough to offer "Upload the video again"
+       * (`UPLOAD_RESTART_AFTER_MS`). Before that the page says to go back to
+       * the tab, and offers nothing that would end an upload still cutting
+       * in a throttled background tab.
+       */
+      restartable: boolean;
     }
   /**
    * One quiet line of reassurance; then, on the match page only, the timing
@@ -364,7 +387,7 @@ export function analysisStepsView(
       // transfer that has not finished.
       const measured = analysis.uploadPercent;
       const pct = measured === undefined ? undefined : Math.floor(measured);
-      // Twenty minutes with no progress write. Only a clock can say so, and
+      // Five minutes with no progress write. Only a clock can say so, and
       // before its first tick the view reads as uploading — the same rule the
       // stalled hand-off below follows.
       if (now !== null && isUploadPaused(analysis, now)) {
@@ -383,6 +406,9 @@ export function analysisStepsView(
                 percent: measured ?? 0,
                 // Defined: `isUploadPaused()` is false without it.
                 since: analysis.updatedAt ?? "",
+                restartable:
+                  now - Date.parse(analysis.updatedAt ?? "") >
+                  UPLOAD_RESTART_AFTER_MS,
               },
             },
             ANALYSIS_LATER,

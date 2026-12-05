@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  TABLE_CARD_PADDING,
+  TABLE_HEADER_PAD,
+} from "@/components/dashboard/shared/table-header";
 import { ChevronDown, Search } from "lucide-react";
 import { DayZeroOffer } from "@/components/dashboard/home/day-zero-offer";
 import {
@@ -167,11 +171,11 @@ export function MatchesDayZero(
           </div>
         </div>
 
-        {/* The populated table's own card: surface-card, 2px 24px 6px, a
-            hairline under the header only (`MatchesGrid`). */}
-        <div className="surface-card" style={{ padding: "2px 24px 6px" }}>
+        {/* The populated table's own card: surface-card, 2px 24px 8px, no
+            hairline under the header (`MatchesGrid`). */}
+        <div className="surface-card" style={{ padding: TABLE_CARD_PADDING }}>
           <div
-            className={`${LIST_ROW_FRAME} border-b border-[var(--border-hairline)] pt-3.5 pb-2.5`}
+            className={`${LIST_ROW_FRAME} ${TABLE_HEADER_PAD}`}
             style={LIST_GRID_COLS}
           >
             {COLUMNS.map((label, i) => (
@@ -183,9 +187,9 @@ export function MatchesDayZero(
               </span>
             ))}
           </div>
-          {/* No separators between rows. `MatchesGrid` rules under the HEADER
-              only — 8a's site-wide row treatment (SKILL.md law 9), where the
-              hover wash is the boundary. This drew a hairline between every
+          {/* No separators between rows. `MatchesGrid` draws no rule at
+              all — 8a's row treatment (`tables.md` rule 9), where the hover
+              wash is the boundary. This drew a hairline between every
               ghost row, which is a table the populated page does not have; the
               two schedule and roster day zeros copied from this file, so it is
               corrected at the source rather than diverged from twice. */}

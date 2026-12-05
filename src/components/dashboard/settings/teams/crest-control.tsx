@@ -11,6 +11,7 @@ import {
   uploadProgramCrest,
 } from "@/components/dashboard/settings/team-actions";
 import { actionRejected } from "@/lib/ui/action-rejected";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 const ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml";
 
@@ -161,7 +162,7 @@ export function CrestControl({
         aria-label="Change the team crest"
         disabled={isPending}
         onClick={() => inputRef.current?.click()}
-        className="group relative shrink-0 cursor-pointer overflow-hidden rounded-[8px] focus-visible:outline-none disabled:cursor-wait disabled:opacity-60"
+        className="group relative shrink-0 cursor-pointer overflow-hidden rounded-[var(--radius-element)] focus-visible:outline-none disabled:cursor-wait disabled:opacity-60"
       >
         <ProgramCrest name={name} crestUrl={crestUrl} size={52} />
         {/* A finger has no hover: on touch the wash shows only under the
@@ -169,7 +170,7 @@ export function CrestControl({
             are the always-visible way in. */}
         <span
           aria-hidden="true"
-          className="absolute inset-0 flex items-center justify-center bg-[rgba(13,13,13,0.55)] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 touch:group-active:opacity-100"
+          className="absolute inset-0 flex items-center justify-center bg-[rgba(13,13,13,0.55)] text-white opacity-0 transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-visible:opacity-100 touch:group-active:opacity-100"
         >
           <Camera className="size-4" strokeWidth={1.5} />
         </span>
@@ -179,7 +180,7 @@ export function CrestControl({
         <div className="text-[13px] font-medium text-[var(--ink-900)]">
           Team identity
         </div>
-        <div className="mt-[3px] text-[11px] text-[var(--ink-500)]">
+        <div className="mt-[3px] text-[11px] text-[var(--ink-600)]">
           Crest, name and home courts — used on team match cards, the roster and
           shared reports.
         </div>
@@ -188,7 +189,7 @@ export function CrestControl({
             type="button"
             disabled={isPending}
             onClick={() => inputRef.current?.click()}
-            className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)] focus-visible:outline-none disabled:opacity-50"
+            className={TEXT_ACTION_CLASS}
           >
             {crestUrl ? "Replace the crest" : "Upload a crest"}
           </button>
@@ -197,7 +198,7 @@ export function CrestControl({
               type="button"
               disabled={isPending}
               onClick={adjustCurrent}
-              className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)] focus-visible:outline-none disabled:opacity-50"
+              className={TEXT_ACTION_CLASS}
             >
               Adjust
             </button>
@@ -212,7 +213,7 @@ export function CrestControl({
               Remove
             </button>
           )}
-          <span className="text-[11px] text-[var(--ink-400)]">
+          <span className="text-[11px] text-[var(--ink-600)]">
             PNG, JPG, WebP or SVG · Under 512 KB
           </span>
         </div>

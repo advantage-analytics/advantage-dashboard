@@ -10,6 +10,7 @@ import { useUnsavedChanges } from "@/components/dashboard/settings/unsaved-chang
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import posthog from "posthog-js";
 import { isPostHogConfigured } from "@/lib/posthog-client";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The single sign-out confirmation for the dashboard.
@@ -135,7 +136,7 @@ export function LogoutProvider({ children }: { children: React.ReactNode }) {
               type="button"
               disabled={isSigningOut}
               onClick={() => request("global")}
-              className="cursor-pointer rounded-[var(--radius-cell)] text-[12px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+              className={`${TEXT_ACTION_CLASS} whitespace-nowrap disabled:pointer-events-none`}
             >
               Sign out everywhere
             </button>
@@ -153,11 +154,11 @@ export function LogoutProvider({ children }: { children: React.ReactNode }) {
               <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
                 {viewer.name}
               </span>
-              <span className="truncate text-[11px] text-[var(--ink-500)]">
+              <span className="truncate text-[11px] text-[var(--ink-600)]">
                 {viewer.email}
               </span>
             </div>
-            <span className="flex shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+            <span className="flex shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
               <Monitor
                 className="size-[13px] text-[var(--ink-400)]"
                 strokeWidth={1.5}

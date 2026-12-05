@@ -275,7 +275,7 @@ export function FilmTrack({
             aria-hidden="true"
             data-testid="film-seek-preview"
             data-state={seekPreview.open ? seekPreview.state : "closed"}
-            className="pointer-events-none absolute z-10 rounded-[12px] bg-[var(--ink-900)] p-1"
+            className="pointer-events-none absolute z-10 rounded-[var(--radius-dropdown)] bg-[var(--ink-900)] p-1"
             style={{
               bottom: `calc(100% + ${PREVIEW_HANG_PX}px)`,
               width: previewBoxWidth(previewSize),
@@ -289,7 +289,7 @@ export function FilmTrack({
             <div
               data-testid="film-seek-preview-frame"
               className={cn(
-                "overflow-hidden rounded-[8px]",
+                "overflow-hidden rounded-[var(--radius-element)]",
                 seekPreview.state === "empty" && "bg-white/[0.06]",
               )}
               style={{
@@ -303,7 +303,7 @@ export function FilmTrack({
                   {...seekPreview.video}
                   className={cn(
                     seekPreview.video.className,
-                    "transition-opacity duration-200 ease-[var(--ease-primary)]",
+                    "transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
                     seekPreview.state === "empty" && "opacity-0",
                     seekPreview.state === "held" && "opacity-60",
                     seekPreview.state === "live" && "opacity-100",
@@ -314,7 +314,7 @@ export function FilmTrack({
             <div
               ref={timeRef}
               data-testid="film-seek-preview-time"
-              className="mono tabular mt-1 flex h-4 items-center justify-center text-[11px] text-white/90"
+              className="mono tabular mt-1 flex h-4 items-center justify-center text-[11px] text-[var(--on-dark-strong)]"
             />
           </div>
         </>

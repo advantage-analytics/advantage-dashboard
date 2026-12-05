@@ -106,7 +106,7 @@ export function ScoreFlowPending() {
             <PendingBar className="h-3 w-11" />
             <PendingBar className="h-2.5 w-40" />
             <div className="flex-1" />
-            <PendingBar className="h-9 w-[140px] rounded-[6px]" />
+            <PendingBar className="h-9 w-[140px] rounded-[var(--radius-button)]" />
           </div>
         </div>
       </div>

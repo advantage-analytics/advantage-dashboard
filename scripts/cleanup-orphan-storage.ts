@@ -5,7 +5,7 @@
  *
  *   match-data        Supabase Storage   uploaded provider files (.xlsx)
  *   match-results     Supabase Storage   raw vendor results JSON (~1 MB)
- *   advantage-videos  Azure Blob         source video (1–8 GB) ← the expensive one
+ *   advantage-videos  Azure Blob         source video (1–16 GB) ← the expensive one
  *
  * Each store declares the key layouts it writes, and orphan-attribution.ts
  * resolves a key to its match id through those. A key no layout explains is

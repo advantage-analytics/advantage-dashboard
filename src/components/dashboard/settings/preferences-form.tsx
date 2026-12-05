@@ -19,6 +19,7 @@ import type {
   Preferences,
 } from "@/lib/data/preferences-server";
 import type { DistanceUnit } from "@/lib/format/distance";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 const WORKSPACE_OPTIONS: readonly { value: DefaultWorkspace; label: string }[] =
   [
@@ -119,11 +120,11 @@ export function PreferencesForm({
 
         <NotificationGroup label="Your matches" />
         <SettingsCardRow
-          label="Email me when analysis is ready"
-          description="Processing has no fixed turnaround — this is how you'll know."
+          label="Email me when analysis is ready or verified"
+          description="Processing has no fixed turnaround — this is how you'll know. We also email when a match is Verified by Advantage."
           control={
             <SettingsToggle
-              label="Email me when analysis is ready"
+              label="Email me when analysis is ready or verified"
               checked={preferences.notifyAnalysisReady}
               onChange={(value) => update({ notifyAnalysisReady: value })}
             />
@@ -256,7 +257,7 @@ export function PreferencesForm({
         </div>
         <Link
           href="/dashboard/settings/plan"
-          className="shrink-0 text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+          className={`${TEXT_ACTION_CLASS} shrink-0`}
         >
           Manage plan
         </Link>
@@ -276,7 +277,7 @@ export function PreferencesForm({
  */
 function NotificationGroup({ label }: { label: string }) {
   return (
-    <div className="pt-3 pb-1 text-[11px] font-medium text-[var(--ink-500)] first-of-type:pt-0">
+    <div className="pt-3 pb-1 text-[11px] font-medium text-[var(--ink-600)] first-of-type:pt-0">
       {label}
     </div>
   );

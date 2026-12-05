@@ -16,8 +16,10 @@ import {
   getRosterJoinLink,
 } from "@/lib/data/team-roster-server";
 import { getPendingJoinRequests } from "@/lib/data/join-requests-server";
-import { currentBillingMonth } from "@/lib/services/splitstep/config";
-import { formatResetDate } from "@/lib/data/usage-format";
+import {
+  allowanceFor,
+  allowanceResetsOn,
+} from "@/lib/services/splitstep/allowance";
 import { RosterView } from "@/components/dashboard/team/roster-view";
 import { RosterDayZeroPage } from "@/components/dashboard/team/roster-day-zero";
 import { PresenceReport } from "@/components/dashboard/presence-provider";
@@ -67,6 +69,9 @@ const UPLOAD_COPY: Record<UploadPolicy, string> = {
   everyone: "Anyone on the team can upload for a teammate",
 };
 
+const PLAYER_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default async function RosterPage({
   searchParams,
 }: {
@@ -81,6 +86,15 @@ export default async function RosterPage({
   // empty roster belonging to nobody.
   if (active.kind !== "team") redirect("/dashboard");
 
+  // `?player=` opened this page's peek drawer until 2026-11-17. The rows
+  // travel now, so a link saved from then lands where its row goes: the
+  // player's page, which answers an id that names nobody itself. Here, above
+  // the boundary: a redirect thrown under `WidgetBoundary` is caught by it.
+  const { player } = await searchParams;
+  if (typeof player === "string" && PLAYER_ID.test(player)) {
+    redirect(`/dashboard/team/roster/${player}`);
+  }
+
   // A hidden control is not authorization — every write behind these re-checks
   // `is_program_staff` in SQL. This only decides what is worth rendering.
   //
@@ -94,11 +108,7 @@ export default async function RosterPage({
   return (
     <WidgetBoundary key={`${viewer.id}:${active.id}`} label="Roster">
       <Suspense fallback={<RosterPageSkeleton />}>
-        <RosterContent
-          active={active}
-          viewer={viewer}
-          searchParams={searchParams}
-        />
+        <RosterContent active={active} viewer={viewer} />
       </Suspense>
     </WidgetBoundary>
   );
@@ -107,7 +117,6 @@ export default async function RosterPage({
 async function RosterContent({
   active,
   viewer,
-  searchParams,
 }: {
   active: NonNullable<
     Awaited<ReturnType<typeof getWorkspaceContext>>
@@ -115,13 +124,8 @@ async function RosterContent({
   viewer: NonNullable<
     Awaited<ReturnType<typeof getWorkspaceContext>>
   >["viewer"];
-  searchParams: Promise<{ player?: string | string[] }>;
 }) {
   const canManage = isProgramStaff(active);
-
-  // A deep link is the one case that lands with the drawer already open.
-  const { player } = await searchParams;
-  const initialSelectedId = typeof player === "string" ? player : null;
 
   // Four reads start together. The join-request queue, the former-players
   // list and the join link are staff-only: `program_join_requests` and
@@ -421,6 +425,9 @@ async function RosterContent({
      line is housekeeping. Right-aligning either would give prose a ragged left
      edge — the right edge is for short numeric readouts, which neither is.
      This is the shape Schedule's own footer already uses. */
+  // The day the team's allowance turns over (a pilot month, a season's end),
+  // or null when it has none to come back.
+  const resetsOn = allowanceResetsOn(allowanceFor(active));
   const footer = (
     <div key="footer" className="flex flex-col gap-2">
       {staff.length > 0 && (
@@ -446,11 +453,10 @@ async function RosterContent({
       )}
       <p
         key="quota"
-        className="text-[11px] leading-[1.6] text-[var(--ink-500)]"
+        className="text-[11px] leading-[1.6] text-[var(--ink-600)]"
       >
         {UPLOAD_COPY[roster.uploadPolicy]}
-        {" — analysis time resets "}
-        {formatResetDate(currentBillingMonth())}.
+        {resetsOn ? ` — analysis time resets ${resetsOn}` : ""}.
         {claimant &&
           " Matches uploaded before a player claimed their profile still credit whoever added them."}
       </p>
@@ -474,7 +480,6 @@ async function RosterContent({
         invites={roster.invites}
         canManage={canManage}
         viewerId={viewer.id}
-        initialSelectedId={initialSelectedId}
         title={title}
         actions={actions}
         notices={notices}

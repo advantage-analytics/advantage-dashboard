@@ -125,11 +125,11 @@ export function VizStateProvider({
 }: {
   children: ReactNode;
   /**
-   * The season only: a change the host already holds the answer for, so the
-   * URL is written in place instead of asking the server again — the
-   * profile wall's You | Opponent once both sides' cards are in the browser
-   * (`profile-visualizations-view.tsx`). Every other season change still
-   * takes the round trip.
+   * The season only: a change the host can answer itself, so the URL is
+   * written in place instead of asking the server again — every change on
+   * the profile once the season's points are in the browser
+   * (`profile-visualizations-view.tsx`). Until then each takes the round
+   * trip.
    */
   writesInPlace?: (prev: VizState, next: VizState) => boolean;
   /**
@@ -219,8 +219,8 @@ export function VizStateProvider({
       setRenderedState(resolved);
       const href = q ? `${pathname}?${q}` : pathname;
       if (season && !writesInPlace?.(prev, resolved)) {
-        // The season's courts are folded on the server from the URL, so the
-        // profile needs the round trip.
+        // The season's points are not here yet, so its courts are folded on
+        // the server from the URL: the round trip.
         router.replace(href, { scroll: false });
       } else {
         // The match report computes every court in the browser from

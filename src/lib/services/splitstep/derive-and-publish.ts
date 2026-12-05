@@ -23,6 +23,10 @@ import {
   waitForInsights,
 } from "./request-insights";
 import { notifyAnalysisOutcome } from "@/lib/services/notifications/analysis-mail";
+import {
+  autoAddToLabelTodo,
+  notifyLabellersOfTodo,
+} from "@/lib/services/labels/auto-todo";
 import { trackServer } from "@/lib/analytics-server";
 import type { AskArrivalAnswer } from "@/lib/services/ask/arrival";
 import { stalledScoreStream, type Transcript } from "./derivation";
@@ -320,13 +324,22 @@ export async function deriveAndPublish(params: {
       .update({ status: "completed", error_message: null, error_code: null })
       .eq("id", jobId);
 
-    // The uploader's "Email me when analysis is ready". Here and not in the
+    // The uploader's "Email me when analysis is ready or verified". Here and not in the
     // webhook's completed branch, because this write is what makes the report
     // page readable — and here rather than in each caller so a re-run from the
     // CLI announces itself the same way. Deduped per job; never throws.
     // With the first answer's headline when Ask wrote one in time.
     const ask = await arrival;
+    // Automatic To do, when an admin has it on: added before the player's
+    // email, so that email can say a check is coming, and the labellers are
+    // emailed only after it, so their sends can never cost the player theirs.
+    // Not on a rebuild, which republishes a match that already went through
+    // this. Neither call throws.
+    const addedToTodo = rebuild
+      ? false
+      : await autoAddToLabelTodo(supabase, jobId);
     await notifyAnalysisOutcome({ supabase, jobId, outcome: "ready", ask });
+    if (addedToTodo) await notifyLabellersOfTodo(supabase, [jobId]);
 
     // `analysis_ready`, attributed to the uploader. Not on a rebuild: that
     // republishes a match whose analysis was already ready once.

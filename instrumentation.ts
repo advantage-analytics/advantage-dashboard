@@ -71,10 +71,9 @@ export const onRequestError: Instrumentation.onRequestError = async (
       flushAt: 1,
       flushInterval: 0,
     });
-    await globalThis.__posthogErrorClient.captureExceptionImmediate(
-      error,
-      distinctIdFromCookie(request.headers.cookie, token),
-      {
+    await globalThis.__posthogErrorClient.captureExceptionImmediate(error, {
+      distinctId: distinctIdFromCookie(request.headers.cookie, token),
+      properties: {
         // The query string is dropped: auth links carry one-time tokens in it.
         $pathname: request.path.split("?")[0],
         method: request.method,
@@ -82,7 +81,7 @@ export const onRequestError: Instrumentation.onRequestError = async (
         route_type: context.routeType,
         router_kind: context.routerKind,
       },
-    );
+    });
   } catch (captureError) {
     // Reporting must never become a second failure on an already-failed request.
     console.error("[posthog] could not capture server error", captureError);

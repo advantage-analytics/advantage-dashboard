@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { advButton } from "@/lib/ui/adv-button";
+import { storableTiebreaks } from "@/lib/ui/score-format";
 
 const SET_COUNT = 3;
 
@@ -47,23 +48,34 @@ export function SingleScoreEntry({
     }
 
     startTransition(async () => {
-      // The tiebreak belongs to whoever LOST the set — the winner took it 7-x.
-      const ourTb: (number | null)[] = [];
-      const theirTb: (number | null)[] = [];
-      for (const index of played) {
-        const value = breaks[index] === "" ? null : Number(breaks[index]);
-        const weWon = Number(ours[index] || 0) > Number(theirs[index] || 0);
-        ourTb.push(weWon ? null : value);
-        theirTb.push(weWon ? value : null);
-      }
+      // The cell holds the LOSER's tiebreak points (the "3" in 7-6³). Stored
+      // as each player's own points (T30, `ScoreLineSet`): the winner took
+      // the tiebreak to 7 (10 in a 1-0 match tiebreak), or by two past it.
+      const games1 = played.map((index) => Number(ours[index] || 0));
+      const games2 = played.map((index) => Number(theirs[index] || 0));
+      const loserTb = played.map((index) =>
+        breaks[index] === "" ? null : Number(breaks[index]),
+      );
+      const winnerTb = loserTb.map((lost, i) => {
+        if (lost === null) return null;
+        const target = Math.max(games1[i], games2[i]) === 1 ? 10 : 7;
+        return Math.max(target, lost + 2);
+      });
+      const weWon = games1.map((g, i) => g > games2[i]);
+      const { player1: ourTb, player2: theirTb } = storableTiebreaks(
+        games1,
+        games2,
+        loserTb.map((lost, i) => (weWon[i] ? winnerTb[i] : lost)),
+        loserTb.map((lost, i) => (weWon[i] ? lost : winnerTb[i])),
+      );
 
       const response = await fetch(`/api/matches/${matchId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           score: {
-            player1: played.map((index) => Number(ours[index] || 0)),
-            player2: played.map((index) => Number(theirs[index] || 0)),
+            player1: games1,
+            player2: games2,
             player1_tiebreaks: ourTb,
             player2_tiebreaks: theirTb,
           },
@@ -112,7 +124,7 @@ export function SingleScoreEntry({
       </div>
 
       <div className="flex items-center gap-3">
-        <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+        <span className="text-micro" style={{ color: "var(--ink-600)" }}>
           {playerName}&rsquo;s games first · Tiebreak in the small cell
         </span>
         <div className="flex-1" />
@@ -158,7 +170,7 @@ function Cell({
       placeholder={small ? "" : "–"}
       aria-label={small ? "Tiebreak points for the side that lost it" : "Games"}
       onChange={(event) => onChange(event.target.value)}
-      className={`tabular h-[30px] w-[26px] rounded-[6px] border border-[#EAECF0] bg-white text-center outline-none ${
+      className={`tabular h-[30px] w-[26px] rounded-[var(--radius-button)] border border-[#EAECF0] bg-white text-center outline-none ${
         small
           ? "text-[11px] text-[#525252]"
           : "text-[13px] text-[#0D0D0D] placeholder:text-[#CCCCCC]"

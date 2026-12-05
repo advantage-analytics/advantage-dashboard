@@ -7,14 +7,17 @@ import { OpponentsSkeleton } from "@/components/dashboard/opponents/opponents-sk
 import { RememberOpponentsDayZero } from "@/components/dashboard/opponents/opponents-shape-memory";
 import { TeamOpponentsPageContent } from "@/components/dashboard/opponents/team-opponents-page-content";
 import { getPersonalOpponents } from "@/lib/data/personal-opponents-server";
+import { opponentProfileHref } from "@/lib/data/opponent-profile";
 import { getTeamOpponents } from "@/lib/data/team-opponents-server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
+import { isProgramStaff } from "@/lib/workspace/types";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
 export const metadata = { title: "Opponents" };
 
 /**
- * `?opponent=<group key>` opens that row's drawer on either page.
+ * `?opponent=<group key>` opens that row's drawer on the personal page, and on
+ * the team page, whose drawer is retired, redirects to their profile.
  * `?facedBy=<roster playerId>` (once or repeated) seeds the team page's
  * Faced-by filter; the personal page has no such facet and ignores it.
  */
@@ -37,7 +40,7 @@ type OpponentsSearchParams = {
  * footer, over six columns — Opponent · Program · Faced by · Plays · Record ·
  * Last match — with who on the roster met each one as a stack of faces. The
  * filter panel adds Program and Faced by to the personal page's facets, and a
- * row opens the team opponent drawer beside the table. With nobody to list it
+ * row opens the opponent's profile (`[playerId]/page.tsx`). With nobody to list it
  * is the same day-zero offer in the team's words.
  *
  * Not to be confused with `opponents-server.ts`, the program directory and
@@ -65,6 +68,7 @@ export default async function OpponentsPage({
           <TeamOpponents
             programId={workspace.active.id}
             viewerId={workspace.viewer.id}
+            canScout={isProgramStaff(workspace.active)}
             searchParams={searchParams}
           />
         </Suspense>
@@ -129,16 +133,25 @@ async function PersonalOpponents({
 async function TeamOpponents({
   programId,
   viewerId,
+  canScout,
   searchParams,
 }: {
   programId: string;
   viewerId: string;
+  /** Program staff — the audience that reads and uploads scouting film. */
+  canScout: boolean;
   searchParams: Promise<OpponentsSearchParams>;
 }) {
   const [{ opponents, totals }, { opponent, facedBy }] = await Promise.all([
     getTeamOpponents(programId, viewerId),
     searchParams,
   ]);
+  // A link saved while a row opened the drawer lands where the row goes now.
+  const linked =
+    typeof opponent === "string"
+      ? opponents.find((o) => o.key === opponent)
+      : undefined;
+  if (linked) redirect(opponentProfileHref(linked));
   if (opponents.length === 0) {
     return (
       <>
@@ -151,9 +164,9 @@ async function TeamOpponents({
     <TeamOpponentsPageContent
       opponents={opponents}
       totals={totals}
-      initialSelectedKey={typeof opponent === "string" ? opponent : null}
       // A profile's "N opponents" link lands already cut to that player.
       initialFacedBy={facedBy ?? null}
+      canScout={canScout}
     />
   );
 }

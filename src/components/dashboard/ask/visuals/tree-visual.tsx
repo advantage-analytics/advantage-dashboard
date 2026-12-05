@@ -169,12 +169,12 @@ function BranchFigures({
   const cell = "text-right text-[12px] whitespace-nowrap tabular-nums";
   return (
     <>
-      <span data-ask-after="" className={cn(cell, "text-[var(--ink-500)]")}>
+      <span data-ask-after="" className={cn(cell, "text-[var(--ink-600)]")}>
         <span className="sr-only">{visual.countLabel} </span>
         {branch.count.text}
       </span>
       {visual.partLabel && (
-        <span data-ask-after="" className={cn(cell, "text-[var(--ink-500)]")}>
+        <span data-ask-after="" className={cn(cell, "text-[var(--ink-600)]")}>
           <span className="sr-only">{visual.partLabel} </span>
           {branch.part?.text ?? ""}
         </span>

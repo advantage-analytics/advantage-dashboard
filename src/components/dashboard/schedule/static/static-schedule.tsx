@@ -477,7 +477,7 @@ export function StaticSchedule({
             that has never held an event is a readout of nothing. Once there is
             one event it is back, and from then on it never moves again. */}
         <div className="flex items-center gap-2.5">
-          <span className="text-micro" style={{ color: "var(--ink-500)" }}>
+          <span className="text-micro" style={{ color: "var(--ink-600)" }}>
             Season {tabularNumerals(seasonFacts(season))}
           </span>
         </div>

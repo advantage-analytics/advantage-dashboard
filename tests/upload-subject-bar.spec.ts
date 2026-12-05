@@ -85,7 +85,7 @@ const { startOverCopy } = loader.load(
 ) as {
   startOverCopy: (input: {
     step: "trim" | "match";
-    subjectName: string;
+    subjectName: string | null;
     firstName: string | null;
   }) => Record<string, string>;
 };
@@ -125,6 +125,17 @@ test.describe("StartOverDialog copy", () => {
     );
     expect(copy.confirmLabel).toBe("Start over");
     expect(copy.cancelLabel).toBe("Keep Marcus");
+  });
+
+  test("scouting film names nobody and still asks", () => {
+    const copy = startOverCopy({
+      step: "match",
+      subjectName: null,
+      firstName: null,
+    });
+    expect(copy.title).toBe("Start over with a different match?");
+    expect(copy.description).toContain("set up for scouting film");
+    expect(copy.cancelLabel).toBe("Keep scouting");
   });
 
   test("the viewer's own profile still keeps by first name", () => {

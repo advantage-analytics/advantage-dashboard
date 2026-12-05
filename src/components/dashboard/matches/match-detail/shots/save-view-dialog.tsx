@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useEffect,
   useId,
   useState,
@@ -18,16 +19,16 @@ import type { FloatMenuTone } from "@/components/ui/float-menu";
 import {
   hasDuplicateViewName,
   savedViewNamePool,
-  savedViewScopeLine,
 } from "@/lib/data/saved-views-logic";
 import { createSavedView } from "@/app/dashboard/matches/(detail)/[matchId]/saved-views-actions";
 import type { SavedView, SavedViewRow } from "@/lib/data/saved-views-server";
 import type { WorkspaceKind } from "@/lib/workspace/types";
-import type { Cut, Chart, VizFilters } from "./viz-model";
+import { drawnCut, type Cut, type Chart, type VizFilters } from "./viz-model";
 import { activeFilterEntries } from "./viz-url";
 import type { PhraseNames } from "../match-filters/applied-words";
 import { useErrorSplitJudged } from "../match-filters/provider";
-import { CUT_LABEL, CHART_LABEL } from "./viz-labels";
+import { CUT_LABEL } from "./viz-labels";
+import { saveViewKeeps } from "./save-view-keeps";
 import { cn } from "@/lib/utils";
 
 /**
@@ -77,7 +78,10 @@ export function suggestedViewName(
     names,
     { errorSplitJudged },
   )[0];
-  return first ? `${CUT_LABEL[cut]} · ${first.label}` : CUT_LABEL[cut];
+  // Named for the view on screen: Returns in Contact is "Return contact", as
+  // the dialog's title and the Keeps row (`saveViewKeeps`) say.
+  const name = CUT_LABEL[drawnCut(cut, filters)];
+  return first ? `${name} · ${first.label}` : name;
 }
 
 export function SaveViewDialog({
@@ -96,6 +100,7 @@ export function SaveViewDialog({
   align = "start",
   names,
   note,
+  matchScope,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -117,6 +122,10 @@ export function SaveViewDialog({
   /** One more quiet line under "Depth bands are not part of a view": what
    *  else on screen the view will not keep (a season's match filters). */
   note?: string;
+  /** The player page's match scope in words (`matchScopeWords`), for the
+   *  keeps list's Matches row; empty is the whole season. Absent: the
+   *  dialog is on a match report, and the row reads "This match". */
+  matchScope?: readonly string[];
 }) {
   const router = useRouter();
   const dark = tone === "dark";
@@ -161,10 +170,19 @@ export function SaveViewDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const n = activeFilterEntries({ cut, chart, filters, viewId: null }).length;
-  const definitionLine = `${CUT_LABEL[cut]} · ${CHART_LABEL[chart]} · ${n} ${
-    n === 1 ? "filter" : "filters"
-  }`;
+  const keepsId = useId();
+  const keeps = saveViewKeeps({
+    cut,
+    chart,
+    filters,
+    errorSplitJudged,
+    matches:
+      matchScope === undefined
+        ? { kind: "match" }
+        : { kind: "page", words: matchScope },
+    workspaceKind,
+  });
+  const quiet = dark ? "var(--on-dark-muted)" : "var(--ink-600)";
 
   function candidatePoolNames(forShared: boolean): string[] {
     return savedViewNamePool(savedViews, { shared: forShared });
@@ -266,9 +284,9 @@ export function SaveViewDialog({
           anchorRef.current?.focus();
         }}
         className={cn(
-          "w-[332px] rounded-[12px] p-4",
+          "w-[332px] rounded-[var(--radius-dropdown)] p-4",
           dark
-            ? "border border-white/10 bg-[rgba(13,13,13,0.9)] shadow-[var(--shadow-dropdown)] backdrop-blur-[10px]"
+            ? "focus-on-dark border border-white/10 bg-[rgba(13,13,13,0.9)] shadow-[var(--shadow-dropdown)] backdrop-blur-[10px]"
             : "border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-dropdown)]",
         )}
         onKeyDown={(e) => {
@@ -291,7 +309,7 @@ export function SaveViewDialog({
             <label
               htmlFor={nameId}
               className="text-micro"
-              style={dark ? { color: "rgba(255,255,255,0.55)" } : undefined}
+              style={dark ? { color: "var(--on-dark-muted)" } : undefined}
             >
               Name
             </label>
@@ -305,9 +323,9 @@ export function SaveViewDialog({
               aria-describedby={duplicate ? errorId : undefined}
               placeholder="e.g. Break points, deuce side"
               className={cn(
-                "h-8 w-full rounded-[6px] border px-2.5 text-[13px] transition-colors duration-200 outline-none",
+                "h-8 w-full rounded-[var(--radius-button)] border px-2.5 text-[13px] transition-colors duration-[var(--duration-hover)] outline-none",
                 dark
-                  ? "bg-white/[0.08] text-white placeholder:text-white/40"
+                  ? "bg-white/[0.08] text-white placeholder:text-[var(--on-dark-muted)]"
                   : "bg-[var(--surface-card)] text-[var(--ink-900)] placeholder:text-[var(--ink-400)]",
                 duplicate
                   ? "border-[var(--error)]"
@@ -340,40 +358,49 @@ export function SaveViewDialog({
               padding: "10px 12px",
             }}
           >
+            {/* What this view keeps (board Final-11): a view is a cut, a
+                chart and filters — no match — so the list says what it
+                draws, which matches it reads where it is opened, and that
+                it is there on every match, not only this one. */}
             <p
-              className="text-[12px]"
-              style={{
-                color: dark ? "rgba(255,255,255,0.78)" : "var(--ink-700)",
-              }}
+              id={keepsId}
+              className="text-[11px] font-medium"
+              style={{ color: quiet }}
             >
-              {definitionLine}
+              What this view keeps
             </p>
-            {/* Where it is kept: a view is a cut, a chart and filters — no
-                match — so it is there on every match, not only this one. */}
-            <p
-              data-save-view-scope=""
-              className="text-[11px]"
-              style={{
-                color: dark ? "rgba(255,255,255,0.45)" : "var(--ink-500)",
-              }}
+            <dl
+              data-save-view-keeps=""
+              aria-labelledby={keepsId}
+              className="grid grid-cols-[64px_1fr] gap-x-2 gap-y-1"
             >
-              {savedViewScopeLine(workspaceKind, shared)}
-            </p>
-            <p
-              className="text-[11px]"
-              style={{
-                color: dark ? "rgba(255,255,255,0.45)" : "var(--ink-500)",
-              }}
-            >
+              {keeps.map((row) => (
+                <Fragment key={row.term}>
+                  <dt
+                    className="text-[11px] leading-[18px]"
+                    style={{ color: quiet }}
+                  >
+                    {row.term}
+                  </dt>
+                  <dd
+                    className="min-w-0 text-[12px] leading-[18px]"
+                    style={{
+                      color: dark ? "var(--on-dark-strong)" : "var(--ink-900)",
+                    }}
+                  >
+                    {row.value}
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+            <p className="pt-1 text-[11px]" style={{ color: quiet }}>
               Depth bands are not part of a view.
             </p>
             {note && (
               <p
                 data-save-view-note=""
                 className="text-[11px]"
-                style={{
-                  color: dark ? "rgba(255,255,255,0.45)" : "var(--ink-500)",
-                }}
+                style={{ color: quiet }}
               >
                 {note}
               </p>
@@ -393,7 +420,7 @@ export function SaveViewDialog({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "inline-flex h-[16px] w-[16px] items-center justify-center rounded-[var(--radius-cell)] border transition-[background-color,border-color] duration-200 peer-checked:border-[var(--blue)] peer-checked:bg-[var(--blue)] peer-focus-visible:shadow-[var(--focus-ring)]",
+                    "inline-flex h-[16px] w-[16px] items-center justify-center rounded-[var(--radius-cell)] border transition-[background-color,border-color] duration-[var(--duration-hover)] peer-checked:border-[var(--blue)] peer-checked:bg-[var(--blue)] peer-focus-visible:shadow-[var(--focus-ring)]",
                     dark
                       ? "border-white/[0.18] bg-white/[0.08]"
                       : "border-[var(--border-field)] bg-[var(--surface-card)]",
@@ -409,7 +436,7 @@ export function SaveViewDialog({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     className={cn(
-                      "transition-opacity duration-200",
+                      "transition-opacity duration-[var(--duration-hover)]",
                       shared ? "opacity-100" : "opacity-0",
                     )}
                   >
@@ -428,7 +455,7 @@ export function SaveViewDialog({
                 </span>
                 <span
                   className="text-micro"
-                  style={dark ? { color: "rgba(255,255,255,0.5)" } : undefined}
+                  style={dark ? { color: "var(--on-dark-muted)" } : undefined}
                 >
                   Everyone in {workspaceName} can open it
                 </span>
@@ -453,7 +480,7 @@ export function SaveViewDialog({
               className={cn(
                 "cursor-pointer text-[12px] font-medium",
                 dark
-                  ? "text-white/85 hover:text-white"
+                  ? "text-[var(--on-dark-strong)] hover:text-white"
                   : "text-[var(--ink-700)] hover:text-[var(--ink-900)]",
               )}
             >

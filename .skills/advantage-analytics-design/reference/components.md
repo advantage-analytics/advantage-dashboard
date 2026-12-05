@@ -55,7 +55,7 @@ tags, never a CTA.
 > secondary control read as a second primary sitting beside the real one. Blue
 > is the single accent and should stay under ~10% of a screen; spending it on a
 > hover state is exactly the leak that rule exists to prevent. The same
-> correction applies to `SettingsButton`'s outline variant and to any
+> correction applies to `SettingsButton` (which is `advButton()` with a spinner) and to any
 > hand-rolled bordered button — grep for `hover:border-[var(--blue` before
 > adding one.
 >
@@ -106,7 +106,7 @@ transition-colors duration-200
 
 ### Chrome Icon Button
 
-Square icon-only buttons used for header, modal, and popover chrome — sidebar toggle, search trigger, profile menu, modal/popover back, modal/popover close. Always `rounded-lg` (radius-element); never `rounded-full` (per the radius-pill rule, full-round is reserved for non-button pills, avatars, dots, and indicators).
+Square icon-only buttons used for header, modal, and popover chrome — sidebar toggle, search trigger, profile menu, modal/popover back, modal/popover close. Always `rounded-[var(--radius-element)]` (8px); never `rounded-full` (per the radius-pill rule, full-round is reserved for non-button pills, avatars, dots, and indicators).
 
 **Sizes**
 
@@ -116,7 +116,7 @@ Square icon-only buttons used for header, modal, and popover chrome — sidebar 
 **Pattern (modal chrome — paired back/close in top bar)**
 
 ```
-h-7 w-7 rounded-lg flex items-center justify-center
+h-7 w-7 rounded-[var(--radius-element)] flex items-center justify-center
 text-[#888888] hover:text-[#0D0D0D] hover:bg-[#F5F5F5]
 transition-colors duration-200
 ```
@@ -124,7 +124,7 @@ transition-colors duration-200
 **Pattern (dashboard header chrome — slightly cooler greys + press feedback)**
 
 ```
-h-8 w-8 rounded-lg flex items-center justify-center
+h-8 w-8 rounded-[var(--radius-element)] flex items-center justify-center
 text-[#8A8A8E] hover:text-[#3C3C43] hover:bg-[#F5F5F5]
 active:scale-[0.97]
 transition-colors duration-150
@@ -175,11 +175,8 @@ The result cell takes **no container**: the tinted banner was built, evaluated
 and rejected (**Data Table rule 2**, `reference/tables.md`), and that
 rejection stands for the glyph too.
 
-`Badge` (`src/components/ui/badge.tsx`) survives only as a non-outcome label —
-`<Badge variant="blue">Pro</Badge>`. Its `win` and `loss` variants are gone
-**from the type**, so a future `variant="win"` does not compile. Green and red
-do not belong in it at all; they are reserved for winning and losing, which it
-no longer says.
+`Badge` has been deleted. Green and red are reserved for winning and losing,
+which `ResultMark` says.
 
 ### Form Ticks (`FormPills`)
 
@@ -306,7 +303,7 @@ surface changed shape when it landed:
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `underline` (default) | 34px, the caption's hairline beneath, 2px `--blue` on focus and for as long as the calendar is open — the same field as `MenuSelect variant="underline"` | the profile page's date of birth (`settings/profile-form.tsx`), the upload wizard's date-and-time cell (`matches/new-match-wizard/DetailsStepContent.tsx`)                                                                                                                                          |
 | `bare`                | no rule and no height of its own                                                                                                                         | the dual builder's Date cell and the tournament builder's Starts/Ends, each inside a `FieldCell` row (`schedule/static/dual-build-step.tsx`, `schedule/static/static-tournament-builder.tsx`); the match-edit dialog's Date inside `UnderlineField` (`matches/match-actions/edit-match-dialog.tsx`) |
-| `boxed`               | 30px, radius 6, `--border-field` on `--surface-field`, 12px text                                                                                         | the statistics match selector's From/To date filter (`statistics/match-selector.tsx`)                                                                                                                                                                                                               |
+| `boxed`               | 30px, radius 6, `--border-field` on `--surface-field`, 12px text                                                                                         | no call site today                                                                                                                                                                                                                                                                                  |
 | `form`                | 36px, `--radius-button`, `--border-field` on `--surface-card`, 13px text — `advField("boxed")`'s field, so a date sits among text inputs as one of them  | the onboarding name step's date of birth (`app/onboarding/onboarding-flow.tsx`) and the join screens' age gate (`join/age-gate.tsx`)                                                                                                                                                                |
 
 On `underline`, `boxed` and `form`, error owns the colour and focus owns the weight:
@@ -342,7 +339,7 @@ naming a sibling control, the sibling takes an `aria-label` of its own, or it
 ships unnamed with, again, nothing visibly wrong.
 
 **The calendar popover is not a `FloatMenu`, and must never be rendered inside
-one.** It agrees with `ui/float-menu.tsx` by value — `rounded-[10px]`, the
+one.** It agrees with `ui/float-menu.tsx` by value — `--radius-dropdown`, the
 hairline border, white, `--shadow-dropdown` — so a date picker and a select on
 the same page read as one family. It does not import it, because `FloatMenu`
 wraps its children in `role="menu"` and a menu cannot contain a grid: the
@@ -362,3 +359,18 @@ focus here as its first invalid field — a segment, not an input, so an
 `HTMLInputElement` ref will not do.
 
 ---
+
+### Shared pieces this catalog did not name
+
+| Piece                                                           | Use it for                                                              |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `DialogShell` (`dashboard/team/dialog-shell`)                   | A form dialog: title, description, body, footer, and the labelled close |
+| `DrawerSheet` (`dashboard/shared`)                              | The wash and focus handling under a peek drawer                         |
+| `PersonAvatar`, `PlayerMark`, `InitialsAvatar` (`ui`)           | A person, a player with their mark, and the initials fallback           |
+| `LiveDots` (`ui`)                                               | The moving dots on the brand gradient, and nowhere else                 |
+| `Tour` (`ui`)                                                   | A guided hint over a real control                                       |
+| `MatchThumbnail`, `HoursRing`, `CardEmpty` (`dashboard/shared`) | A match's still, the hours ring, a card's ghost state                   |
+
+Every icon-only button, dialog closes included, wraps in `ChromeTooltip`. It
+opens on hover and on keyboard focus only, so a dialog focusing its own Close
+never shows a label.

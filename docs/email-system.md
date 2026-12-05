@@ -276,19 +276,6 @@ that file.
 
 ## 8. Scheduled mail
 
-- **`matchVideoExpiryEmail`** (`templates/match-video-expiry.ts`, SwingVision
-  Add video T9) — "A match video will be removed on <date>". Sent by the daily
-  cleanup cron (`/api/cron/cleanup-match-videos`, 05:00 UTC) through
-  `services/match-video/expiry-sweep.ts`: the cron first retires videos a year
-  unwatched, then `match_video_claim_expiry_warnings` stamps the ones 30 days
-  from that, and each is mailed to its `uploaded_by` only after
-  `claimSend("match_video_expiry:<attachment>:<clock date>")` returns true. A
-  row with no uploader is skipped. No Settings switch — it is the only notice
-  before something of the recipient's is deleted — so the `footer` says why it
-  arrived instead. At most 25 a day and a 15 s budget, one row claimed at a
-  time, so it stays well under the 100-a-day cap below and never starves the
-  sweep of the route's 60 s.
-
 - **`uploadPausedEmail`** (`templates/analysis.ts`) — "Your video upload has
   paused". Sent by `/api/cron/reap-stalled-uploads` through
   `services/notifications/upload-paused-mail.ts`. Not a `vercel.json` cron:

@@ -24,6 +24,7 @@ import {
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
+import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { StatisticsView } from "@/components/dashboard/matches/match-detail/statistics-view";
 import { SharedByFooter } from "@/components/public/shared-by-footer";
 import {
@@ -54,9 +55,7 @@ import { formatScoreText, playedSets } from "@/lib/ui/score-format";
  * The Video view is on the page only when the link carries the video, whoever
  * made the link may still share it (`videoShared`) and a playable file exists
  * (`getSharedMatchVideo`). It is the dashboard's `FilmTab` under `readOnly` —
- * it plays, steps and filters, with no bookmarks and nothing to add, replace
- * or adjust — and it renews its thirty-minute URL through
- * `/api/share/<token>/video`, the token-gated twin of the match's own route.
+ * it plays, steps and filters, with no bookmarks and nothing to add.
  * No video, no Video row: an anonymous reader is never shown an empty player. A match still analysing draws
  * the scoreboard and an empty Statistics view rather than a pipeline state.
  *
@@ -227,6 +226,7 @@ export default async function SharedMatchPage({
             unit="ft"
             defaultView="statistics"
             readOnly
+            verificationEndpoint={`/api/share/${encodeURIComponent(token)}/verification`}
           >
             <MatchReportFrame>
               <MatchReportRail>
@@ -245,6 +245,9 @@ export default async function SharedMatchPage({
                   <div className="min-w-0">
                     <MatchReportTitle />
                     <MatchReportFacts />
+                    {/* Redraws the report from the reviewed data if Advantage
+                        verifies the match while it is open. Renders nothing. */}
+                    <VerificationWatch />
                   </div>
                 </MatchReportTitleRow>
 
@@ -258,12 +261,7 @@ export default async function SharedMatchPage({
                 )}
                 {video && (
                   <MatchReportWhen view="film">
-                    <FilmTab
-                      video={video}
-                      unit="ft"
-                      readOnly
-                      playbackEndpoint={`/api/share/${encodeURIComponent(token)}/video`}
-                    />
+                    <FilmTab video={video} unit="ft" readOnly />
                   </MatchReportWhen>
                 )}
               </MatchReportPane>

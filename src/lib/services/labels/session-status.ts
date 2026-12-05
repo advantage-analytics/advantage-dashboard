@@ -2,7 +2,8 @@
  * What "Mark complete" warns is still open, as plain sentences — the confirm
  * lists them and completes anyway on a yes (the labeller's call, not a gate).
  * Read off the same pure rules the rail draws from: the points left to check
- * (`labelProgress`), the marks still open (`markSummary`), every game the
+ * (`labelProgress`), the marks still open (`markSummary`), every in serve
+ * with a landing outside the box that nobody placed, every game the
  * rows leave unfinished or run past its end (`labelSetScores`, which takes in
  * the session's last game too), and the entered score the labelled sets
  * disagree with (`scoreMismatch`) — not once the labeller has said the video
@@ -19,13 +20,13 @@ import {
   publishEnding,
   unmarkableErrors,
 } from "./ending-derived";
-import type { LabelMarks } from "./marks";
+import type { LabelMark, LabelMarks } from "./marks";
 import {
   endingContradictionPhrase,
   ownedEndingPhrase,
   type MarkNames,
 } from "./marks-copy";
-import { markSummary } from "./marks-state";
+import { markSummary, openHintMarks } from "./marks-state";
 import { labelScores, type LabelGameBand } from "./score";
 import { enteredScore, labelSetScores, scoreMismatch } from "./set-scores";
 import type { MatchScore } from "@/lib/services/splitstep/derivation";
@@ -124,6 +125,37 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
     }
   }
 
+  if (marks) {
+    const pointsWith = (hint: (mark: LabelMark) => boolean) =>
+      points.filter(
+        (point) =>
+          point.status !== "deleted" && openHintMarks(point, marks).some(hint),
+      ).length;
+    const unplaced = pointsWith(
+      (mark) => mark.code === "serve_in_landing_out" && !!mark.params.untouched,
+    );
+    if (unplaced > 0) {
+      warnings.push(
+        `${plural(unplaced, "serve")} in with ${unplaced === 1 ? "its" : "their"} landing outside the box, published without it`,
+      );
+    }
+    const approaches = pointsWith(
+      (mark) =>
+        mark.code === "placement_missing" && mark.params.stroke === "approach",
+    );
+    if (approaches > 0) {
+      warnings.push(
+        `${plural(approaches, "point")} with an approach shot that has no placement, not drawn on the Approaches chart`,
+      );
+    }
+    const returns = pointsWith((mark) => mark.code === "return_in_landing_out");
+    if (returns > 0) {
+      warnings.push(
+        `${plural(returns, "point")} with a return in play landing outside the court`,
+      );
+    }
+  }
+
   const start = input.startScore ?? null;
   const sets = labelSetScores(
     points,
@@ -155,7 +187,13 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
   }
 
   const folded = foldedPointIds(
-    tiebreakFolds(points, adScoring, input.matchTiebreakSet ?? null, start),
+    tiebreakFolds(
+      points,
+      adScoring,
+      input.matchTiebreakSet ?? null,
+      start,
+      enteredScore(input.finalScore, input.matchScore),
+    ),
   );
   for (const repeat of gameServeRepeats(points, folded)) {
     const games = [repeat.gameInSet, repeat.other.gameInSet].sort(

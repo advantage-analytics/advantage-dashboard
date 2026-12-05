@@ -1,7 +1,12 @@
 import Link from "next/link";
+import {
+  getLabelUploadInfo,
+  labellerUploadInfo,
+  uploadInfoDefaults,
+} from "@/lib/data/label-overview-server";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
-import { LabelConsole } from "@/components/admin/labels/label-console";
+import { LabelSessionConsole } from "@/components/admin/labels/label-session-console";
 import { getLabelSession, sessionDefaults } from "@/lib/data/labels-server";
 import {
   firstAmberStop,
@@ -40,7 +45,10 @@ import {
   splitLabelPointAction,
   submitLabelSessionAction,
   switchLabelPointPlayersAction,
+  readLabelPlayersSwitchedAction,
+  saveLabelUploadEditsAction,
   switchLabelPointsPlayersAction,
+  switchLabelSessionPlayersAction,
   undoLabelOpAction,
   updateLabelPoint,
   updateLabelSessionFieldsAction,
@@ -92,10 +100,17 @@ export default async function LabelSessionPage({
   const actor = await requireLabelReader(sessionId);
   if (!actor) notFound();
 
-  const result = await getLabelSession(sessionId, {
-    ...sessionDefaults,
-    requireAdmin: async () => actor,
-  });
+  const [result, upload] = await Promise.all([
+    getLabelSession(sessionId, {
+      ...sessionDefaults,
+      requireAdmin: async () => actor,
+    }),
+    // Allowed to fail: the overview says the inputs could not be read.
+    getLabelUploadInfo(sessionId, {
+      ...uploadInfoDefaults,
+      requireAdmin: async () => actor,
+    }).catch(() => null),
+  ]);
   if (!result.ok) {
     if (result.reason === "not-found") notFound();
     return (
@@ -112,11 +127,12 @@ export default async function LabelSessionPage({
 
   return (
     <AdminPage className="h-[calc(100dvh-var(--header-h))] overflow-hidden pb-6">
-      <LabelConsole
+      <LabelSessionConsole
+        readPlayersSwitched={readLabelPlayersSwitchedAction}
         session={session}
         viewerKind="labeller"
         initialLayoutMode="black"
-        upload={null}
+        upload={labellerUploadInfo(upload, session.kind)}
         video={video}
         marks={marks}
         {...(firstStop ? { initialExpandedPointId: firstStop } : {})}
@@ -152,6 +168,8 @@ export default async function LabelSessionPage({
           switchPlayers: switchLabelPointPlayersAction,
           switchPlayersByEnd: switchLabelPointsPlayersAction,
           updateSessionFields: updateLabelSessionFieldsAction,
+          switchSessionPlayers: switchLabelSessionPlayersAction,
+          saveUploadEdits: saveLabelUploadEditsAction,
           submitSession: submitLabelSessionAction,
           undo: undoLabelOpAction,
           redo: redoLabelOpAction,

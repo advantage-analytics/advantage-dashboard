@@ -2,6 +2,7 @@ import Link from "next/link";
 import { advButton } from "@/lib/ui/adv-button";
 import { formatHoursShort, secondsLeft } from "@/lib/data/usage-format";
 import type { ProgramUsage } from "@/lib/data/usage-server";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Team Home's title row — Platform Audit Ta3, in the personal Home's Pa2
@@ -85,10 +86,7 @@ export function TeamSeasonTitle({
             {analyzedCount === 1 ? "match" : "matches"} analyzed · {hoursLeft}
           </span>
           {newResults.count > 0 && (
-            <Link
-              href="/dashboard/matches"
-              className="text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
-            >
+            <Link href="/dashboard/matches" className={TEXT_ACTION_CLASS}>
               <span className="tabular">{newResults.count}</span> new{" "}
               {newResults.count === 1 ? "result" : "results"} since{" "}
               {newResults.since} →

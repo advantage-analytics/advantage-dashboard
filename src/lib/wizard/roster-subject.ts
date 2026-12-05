@@ -5,6 +5,12 @@ import type { MatchDraft } from "@/components/dashboard/matches/new-match-wizard
 /** What can name a player: a link's `?player=` id and/or a resumed draft. */
 export interface RosterSubjectInput {
   linkPlayerId?: string | null;
+  /**
+   * A link's `?subject=` value. Names nobody on a roster, so
+   * `resolveRosterSubject()` never reads it: `rosterSubjectFor()` does, for
+   * the scouting link (`linkScoutingSubject()`).
+   */
+  linkSubject?: string | null;
   draft?: Pick<MatchDraft, "subject" | "formData" | "preset"> | null;
 }
 
@@ -55,7 +61,10 @@ export function resolveRosterSubject(
       : undefined;
 
   const { linkPlayerId, draft } = input;
-  const hit = byId(linkPlayerId) ?? byId(draft?.subject?.playerId);
+  // A draft saved as scouting names nobody on a roster; its own answer is
+  // `draftScoutingSubject()`'s to resolve, and it is no roster hit here.
+  const saved = draft?.subject?.kind === "roster" ? draft.subject : null;
+  const hit = byId(linkPlayerId) ?? byId(saved?.playerId);
   if (hit) return toSubject(hit);
 
   // `undefined`, not `null`: a row written since the field exists stores

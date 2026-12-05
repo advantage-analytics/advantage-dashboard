@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
-import { Activity, Check, ChevronRight, Circle, Users } from "lucide-react";
+import {
+  Activity,
+  Check,
+  ChevronRight,
+  Circle,
+  Gift,
+  Users,
+} from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -51,6 +58,7 @@ import type {
   ActivityItem,
   ElsewhereWork,
   MemberJoin,
+  ReferralNews,
 } from "@/lib/data/activity-server";
 // Type-only, and it has to stay that way: `pending-invites-server.ts` builds a
 // Supabase server client. This file is `"use client"`, so a value import would
@@ -105,15 +113,15 @@ import { cn } from "@/lib/utils";
  */
 
 /** The one row measure. Every row — div, link or button — draws from it. */
-const ROW_CLASS = "flex gap-3 rounded-[9px] px-2.5 py-3";
+const ROW_CLASS = "flex gap-3 rounded-[var(--radius-element)] px-2.5 py-3";
 
 /** The interactive rows' hover and focus, on top of `ROW_CLASS`. */
 const ROW_INTERACTIVE_CLASS =
-  "transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
+  "transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none";
 
 /** Grey text link beside a blue action. */
-const TEXT_LINK_CLASS =
-  "text-[12px] text-[var(--ink-600)] transition-colors duration-150 hover:text-[var(--ink-900)] focus-visible:outline-none focus-visible:underline";
+const GREY_LINK_CLASS =
+  "focus-room text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]";
 
 /**
  * The 14px leading column. One definition, so the x every row's text starts
@@ -142,7 +150,7 @@ const RING = (
 function InFlightRow({ item }: { item: ActivityItem }) {
   const { analysis, title } = item;
   const now = new Date();
-  // Quiet for twenty minutes. The job is still `uploading`, so the row stays
+  // Quiet for five minutes. The job is still `uploading`, so the row stays
   // here rather than under the failures — but it must not look like progress:
   // the still ring, the words, and a grey bar with no sheen. The match page
   // it opens is where the upload can be started again.
@@ -175,7 +183,7 @@ function InFlightRow({ item }: { item: ActivityItem }) {
             side="top"
             align="end"
           >
-            <span className="shrink-0 text-[11px] text-[var(--ink-500)] tabular-nums">
+            <span className="shrink-0 text-[11px] text-[var(--ink-600)] tabular-nums">
               {trayStartedDay(item.at, now)}
             </span>
           </ChromeTooltip>
@@ -235,7 +243,7 @@ function FailedRow({ item }: { item: ActivityItem }) {
         <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
           {item.title}
         </span>
-        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-500)]">
+        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-600)]">
           {trayFailureReason(item.analysis)}
         </span>
       </span>
@@ -248,7 +256,7 @@ function FailedRow({ item }: { item: ActivityItem }) {
 function RowAction({ label }: { label: string }) {
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-150 group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
+      <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
         {label}
       </span>
       <ChevronRight
@@ -307,7 +315,7 @@ function StoppedUploadRow({
             side="top"
             align="end"
           >
-            <span className="shrink-0 text-[11px] text-[var(--ink-500)] tabular-nums">
+            <span className="shrink-0 text-[11px] text-[var(--ink-600)] tabular-nums">
               {trayStartedDay(item.at, now)}
             </span>
           </ChromeTooltip>
@@ -318,7 +326,7 @@ function StoppedUploadRow({
           label={`${reason}: ${item.title}`}
         />
         <span className="flex items-center justify-between gap-3">
-          <span className="min-w-0 truncate text-[11px] text-[var(--ink-500)] tabular-nums">
+          <span className="min-w-0 truncate text-[11px] text-[var(--ink-600)] tabular-nums">
             {reason}
           </span>
           <RowAction label={action.label} />
@@ -406,7 +414,7 @@ function InviteRow({
             </>
           )}
         </span>
-        <span className="mt-[3px] text-[11px] text-[var(--ink-500)]">
+        <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
           Join {inviteSubtitle(invite)}
         </span>
 
@@ -428,7 +436,7 @@ function InviteRow({
                 type="button"
                 onClick={() => setConfirming(false)}
                 disabled={isPending}
-                className={cn(TEXT_LINK_CLASS, "cursor-pointer")}
+                className={cn(GREY_LINK_CLASS, "cursor-pointer")}
               >
                 Cancel
               </button>
@@ -444,7 +452,7 @@ function InviteRow({
               </button>
               <Link
                 href={invitationHref(invite.id)}
-                className={TEXT_LINK_CLASS}
+                className={GREY_LINK_CLASS}
               >
                 Details
               </Link>
@@ -506,7 +514,7 @@ function SupportNoteRow({
           Note from <b className="font-medium">{from}</b>
           {unread && <span className="sr-only">, unread</span>}
         </span>
-        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-500)]">
+        <span className="mt-[3px] truncate text-[11px] text-[var(--ink-600)]">
           {note.preview}
         </span>
 
@@ -528,7 +536,7 @@ function SupportNoteRow({
             <Link
               href={`/dashboard/matches/${note.matchId}`}
               onClick={onOpen}
-              className={TEXT_LINK_CLASS}
+              className={GREY_LINK_CLASS}
             >
               Open match
             </Link>
@@ -570,10 +578,54 @@ function JoinRow({ join, onOpen }: { join: MemberJoin; onOpen: () => void }) {
           <b className="font-medium">{join.name}</b> joined the team
         </span>
         {detail && (
-          <span className="mt-[3px] text-[11px] text-[var(--ink-500)]">
+          <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
             {detail}
           </span>
         )}
+      </span>
+    </Link>
+  );
+}
+
+/**
+ * A friend subscribed with the viewer's invite link, and an hour was added
+ * (board 4 of the affiliate plan). Built like `JoinRow`: a grey glyph, no
+ * trailing word, and it never lights the dot. Opens Settings › Usage.
+ */
+function ReferralRow({
+  news,
+  onOpen,
+}: {
+  news: ReferralNews;
+  onOpen: () => void;
+}) {
+  const until = new Date(news.expiresAt).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return (
+    <Link
+      href="/dashboard/settings/usage"
+      onClick={onOpen}
+      className={cn(ROW_CLASS, ROW_INTERACTIVE_CLASS)}
+    >
+      <Lead>
+        <Gift
+          className="mt-px size-[14px] text-[var(--ink-400)]"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      </Lead>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="min-w-0 text-[12px] [text-wrap:pretty] text-[var(--ink-900)]">
+          <b className="font-medium">{news.name ?? "A friend"}</b> subscribed
+          with your link
+        </span>
+        <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
+          1 hour added · Lasts until {until}
+        </span>
       </span>
     </Link>
   );
@@ -671,7 +723,7 @@ export function SetupSection({
         {steps.map((step) => (
           <li key={step.key}>
             {step.done ? (
-              <div className="flex items-center gap-3 rounded-[9px] px-2.5 py-2">
+              <div className="flex items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-2">
                 <Lead>
                   <Check
                     className="size-[14px] text-[var(--ink-400)]"
@@ -689,7 +741,7 @@ export function SetupSection({
                 href={step.href}
                 onClick={onOpen}
                 className={cn(
-                  "group flex items-center gap-3 rounded-[9px] px-2.5 py-2",
+                  "group flex items-center gap-3 rounded-[var(--radius-element)] px-2.5 py-2",
                   ROW_INTERACTIVE_CLASS,
                 )}
               >
@@ -704,7 +756,7 @@ export function SetupSection({
                   {step.label}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-150 group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
+                  <span className="text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]">
                     {step.action}
                   </span>
                   <ChevronRight
@@ -731,6 +783,7 @@ export function ActivityTray({
   joins,
   setup = [],
   support = NO_SUPPORT,
+  referrals = [],
 }: {
   feed: ActivityFeed;
   invites: PendingInvite[];
@@ -749,6 +802,11 @@ export function ActivityTray({
    * whenever there is one; only an unread one lights the dot and the tooltip.
    */
   support?: SupportUnread;
+  /**
+   * Hours the viewer's invites earned lately (board 4): news like `joins`,
+   * never counted toward the dot or the tooltip.
+   */
+  referrals?: ReferralNews[];
 }) {
   const { viewer } = useWorkspace();
   const [isOpen, setIsOpen] = useState(false);
@@ -820,6 +878,8 @@ export function ActivityTray({
   const feedRows = inFlight.length + invites.length + failed.length;
   const unread = feedRows + unreadNotes;
   const elsewhereCount = elsewhere.reduce((sum, work) => sum + work.count, 0);
+  /** News rows: joins and referral hours. Neither lights the dot. */
+  const news = joins.length + referrals.length;
 
   // The trigger carries a dot, not a number: the chrome has no numeric badges,
   // so the count lives here — in the tooltip and, word for word, in the
@@ -846,7 +906,7 @@ export function ActivityTray({
             data-tour="activity-tray"
             aria-label={`Activity, ${detail}`}
             className={cn(
-              "group relative flex size-7 cursor-pointer items-center justify-center rounded-[8px] transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:outline-none touch:hit-area",
+              "group relative flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none touch:hit-area",
               isOpen && "bg-[var(--surface-subtle)]",
             )}
           >
@@ -854,7 +914,7 @@ export function ActivityTray({
               className={cn(
                 // The DS `.adv-tray-btn` darkens the glyph only while open;
                 // hover is the surface wash alone.
-                "size-[15px] transition-colors duration-150",
+                "size-[15px] transition-colors duration-[var(--duration-fast)]",
                 isOpen ? "text-[var(--ink-900)]" : "text-[var(--ink-700)]",
               )}
               strokeWidth={1.5}
@@ -914,7 +974,7 @@ export function ActivityTray({
               onOpen={() => setIsOpen(false)}
             />
           )}
-          {feedRows > 0 || joins.length > 0 ? (
+          {feedRows > 0 || news > 0 ? (
             <>
               {invites.map((invite) => (
                 <InviteRow
@@ -931,7 +991,7 @@ export function ActivityTray({
               ))}
               {/* News after anything waiting on the reader, behind a hairline
                   when there is something above it to separate from. */}
-              {joins.length > 0 && (feedRows > 0 || note) && (
+              {news > 0 && (feedRows > 0 || note) && (
                 <div className="mx-2.5 my-1.5 h-px bg-[var(--border-hairline)]" />
               )}
               {joins.map((join) => (
@@ -941,9 +1001,16 @@ export function ActivityTray({
                   onOpen={() => setIsOpen(false)}
                 />
               ))}
+              {referrals.map((referral) => (
+                <ReferralRow
+                  key={`${referral.friendId}-${referral.at}`}
+                  news={referral}
+                  onOpen={() => setIsOpen(false)}
+                />
+              ))}
             </>
           ) : (
-            <p className="px-2.5 py-4 text-[12px] text-[var(--ink-500)]">
+            <p className="px-2.5 py-4 text-[12px] text-[var(--ink-600)]">
               Nothing running here.
             </p>
           )}
@@ -965,7 +1032,7 @@ export function ActivityTray({
         <Link
           href="/dashboard/matches"
           onClick={() => setIsOpen(false)}
-          className="flex items-center justify-between border-t border-[var(--border-hairline)] px-4 py-2.5 text-[11px] text-[var(--ink-600)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
+          className="flex items-center justify-between border-t border-[var(--border-hairline)] px-4 py-2.5 text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
         >
           Everything that finished
           <ChevronRight

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { Binoculars, ChevronRight } from "lucide-react";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
 import { FormStrip } from "@/components/dashboard/shared/form-strip";
@@ -13,6 +13,7 @@ import {
 } from "@/lib/data/personal-opponents";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { playedSets } from "@/lib/ui/score-format";
+import { cn } from "@/lib/utils";
 import { opponentMatchesHref } from "./opponent-drawer-shared";
 import { opponentPlaysLabel } from "./opponent-style";
 
@@ -24,10 +25,10 @@ import { opponentPlaysLabel } from "./opponent-style";
  * Shared, not private to either table: the team table draws them in its six
  * columns and the personal table in its four, and a cell drawn twice drifts
  * by a pixel within a week. Every absence is the one `EmptyMark`, on the same x as the column's
- * real values. No cell carries a `title`: clipped text truncates bare and the
- * drawer, one click away, states it in full (`reference/chrome.md`).
+ * real values. Clipped text truncates bare, and the page or drawer one
+ * click away states it in full (`reference/chrome.md`).
  *
- * The row peeks; the links inside it travel. Each stops its click at the link,
+ * A personal row peeks; the links inside it travel. Each stops its click at the link,
  * and each hugs its content, so the slack in a track still opens the drawer.
  * `prefetch={false}` because a table of these would prefetch up to seven pages
  * a row the moment it scrolled into view.
@@ -38,27 +39,61 @@ export const OPPONENT_FORM_SLOTS = 5;
 
 /**
  * Opponent — the name a reader scans for, ink at rest and blue on hover, the
- * way the name reads on Matches and Roster. It opens Matches searched for this
- * opponent, where the drawer's "View matches" goes: there is no opponent page.
+ * way a link reads. It opens Matches searched for this opponent, where the
+ * drawer's "View matches" goes: a personal opponent has no page of their own.
  * A group nobody named has nothing to search for, so it stays plain text.
  */
 export function OpponentNameCell({ name }: { name: string }) {
-  if (name === UNKNOWN_OPPONENT_NAME) {
-    return (
-      <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ink-900)]">
-        {name}
-      </span>
-    );
-  }
-  return (
+  return name === UNKNOWN_OPPONENT_NAME ? (
+    <span className={cn(NAME, "min-w-0")}>{name}</span>
+  ) : (
     <Link
       href={opponentMatchesHref(name)}
       prefetch={false}
       onClick={(event) => event.stopPropagation()}
-      className="w-fit max-w-full min-w-0 truncate rounded-[var(--radius-cell)] text-[13px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+      className={cn(
+        NAME,
+        "w-fit max-w-full min-w-0 rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+      )}
     >
       {name}
     </Link>
+  );
+}
+
+const NAME = "truncate text-[13px] font-medium text-[var(--ink-900)]";
+
+/**
+ * Opponent on the team table: plain text, since the row is already the link
+ * to their profile (`reference/tables.md` law 3, the roster row's rule).
+ *
+ * `scouted` is a scouting-only row (design frame 2a‴): the name is followed by
+ * Lucide's `Binoculars` — the app's one glyph for scouting, as `ScoutingBadge`
+ * draws it — at 13px in ink-400, decorative, with its meaning in words for a
+ * screen reader. The name truncates first; the glyph never shrinks.
+ */
+export function TeamOpponentNameCell({
+  name,
+  scouted = false,
+}: {
+  name: string;
+  scouted?: boolean;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className={cn(NAME, "min-w-0")}>{name}</span>
+      {scouted && (
+        <>
+          <Binoculars
+            data-scouted-mark
+            aria-hidden="true"
+            strokeWidth={1.5}
+            className="size-[13px] shrink-0 text-[var(--ink-400)]"
+          />
+          <span className="sr-only">Scouted on film, not yet faced</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -164,5 +199,21 @@ export function OpponentLastMatchCell({
         className="absolute top-1/2 left-full ml-1.5 size-[13px] -translate-y-1/2 text-[var(--ink-300)] opacity-0 transition-[opacity,color] duration-[var(--duration-hover)] group-hover/last:text-[var(--ink-900)] group-hover/row:opacity-100 group-focus-visible/last:text-[var(--ink-900)] group-focus-visible/last:opacity-100 group-focus-visible/row:opacity-100 touch:opacity-100"
       />
     </Link>
+  );
+}
+
+/**
+ * Last played — the team table's date-only cell (the Opponents table "2a‴"):
+ * the day of the most recent meeting, with no result mark and no score, as
+ * plain text in a row that is already a link.
+ *
+ * Read through `match-day.ts` — "Sep 28" this year, "Sep 28, 2025" before —
+ * never `new Date(date)`. A meeting nobody dated draws the dash.
+ */
+export function OpponentLastPlayedCell({ date }: { date: string | null }) {
+  return (
+    <span className="tabular min-w-0 truncate text-[12px] whitespace-nowrap text-[var(--ink-700)]">
+      {date ? formatMatchDayShortYear(date) : <EmptyMark label="No date" />}
+    </span>
   );
 }

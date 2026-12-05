@@ -3,6 +3,9 @@ import { expect, test } from "@playwright/test";
 import { hintLabel, markHover } from "@/lib/services/labels/marks-copy";
 import {
   endingStale,
+  firstServeAfterLet,
+  hitBeforeServe,
+  groundstrokeAtNet,
   lastLandingMissing,
   lastShotUnresolved,
   placementMissing,
@@ -1082,5 +1085,313 @@ test.describe("servesFromBothSides", () => {
     const shots = [serve("a", 1.25, { result: "in" }), serve("b", -0.7)];
     expect(serveAfterServeIn({ shots }, true)?.params).toEqual({ shotId: "b" });
     none(shots);
+  });
+});
+
+test.describe("groundstrokeAtNet", () => {
+  const NET = 11.885;
+  /** A vendor stroke, unchanged from its seed, hit `depth` m from the net. */
+  const hit = (
+    id: string,
+    kind: LabelShot["stroke"],
+    depth: number,
+    over: Partial<LabelShot> = {},
+  ): LabelShot => {
+    const row = stroke(id, IN, {
+      stroke: kind,
+      contactY: NET - depth,
+      ...over,
+    });
+    return {
+      ...row,
+      eventId: row.eventId ?? 1,
+      seed: {
+        hitter: row.hitter,
+        stroke: kind,
+        result: row.result,
+        spin: row.spin,
+        contact_x: row.contactX,
+        contact_y: row.contactY,
+        landing_x: row.landingX,
+        landing_y: row.landingY,
+        video_time: row.videoTime,
+      },
+      ...("seed" in over ? { seed: over.seed! } : {}),
+    };
+  };
+  const rally = (...list: LabelShot[]) => ({
+    shots: list.map((shot, i) => ({ ...shot, videoTime: i + 1 })),
+  });
+  const serve = hit("s", "first_serve", 12);
+
+  test("a groundstroke hit from inside the service line is asked", () => {
+    const mark = groundstrokeAtNet(
+      rally(serve, hit("r", "backhand", 11), hit("v", "forehand", 5)),
+      true,
+    );
+    expect(mark).toEqual({
+      code: "groundstroke_at_net",
+      tier: "hint",
+      scope: "shot",
+      params: { shotId: "v", stroke: "forehand" },
+    });
+    expect(markHover(mark!, NAMES)).toContain("inside the service line");
+  });
+
+  test("on the far side too: depth is read from the net either way", () => {
+    expect(
+      groundstrokeAtNet(
+        rally(serve, hit("r", "backhand", 11), hit("v", "backhand", -6)),
+        true,
+      )?.params,
+    ).toEqual({ shotId: "v", stroke: "backhand" });
+  });
+
+  test("behind the service line, a volley, or a serve: nothing", () => {
+    expect(
+      groundstrokeAtNet(
+        rally(serve, hit("r", "backhand", 11), hit("b", "forehand", 6.5)),
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      groundstrokeAtNet(
+        rally(
+          serve,
+          hit("r", "backhand", 11),
+          hit("v", "forehand_volley", 3),
+          hit("o", "overhead", 2),
+        ),
+        true,
+      ),
+    ).toBeNull();
+    expect(groundstrokeAtNet(rally(hit("s", "first_serve", 1)), true)).toBe(
+      null,
+    );
+  });
+
+  test("past the service line, asked when the ball before has no landing", () => {
+    const met = (landing: { x: number; y: number } | null, depth: number) =>
+      groundstrokeAtNet(
+        rally(
+          serve,
+          hit("r", "backhand", -11, { hitter: "p2" }),
+          hit("a", "forehand", -9, {
+            hitter: "p1",
+            landingX: landing?.x ?? null,
+            landingY: landing?.y ?? null,
+          }),
+          hit("v", "forehand", depth, { hitter: "p2" }),
+        ),
+        true,
+      );
+    const noBounce = met(null, 8);
+    expect(noBounce?.params).toEqual({
+      shotId: "v",
+      stroke: "forehand",
+      noBounce: true,
+    });
+    expect(markHover(noBounce!, NAMES)).toContain(
+      "the ball before it has no bounce",
+    );
+    expect(met(null, 10)?.params.shotId).toBe("v");
+    // Beyond `NO_BOUNCE_VOLLEY_M`, or with a bounce before it: nothing.
+    expect(met(null, 10.5)).toBeNull();
+    expect(met({ x: 0, y: 3 }, 8)).toBeNull();
+    // Inside the service line it is asked either way, without `noBounce`.
+    expect(met({ x: 0, y: 3 }, 5)?.params).toEqual({
+      shotId: "v",
+      stroke: "forehand",
+    });
+  });
+
+  test("past the service line, only the vendor saying it saw no bounce counts", () => {
+    const after = (before: LabelShot) =>
+      groundstrokeAtNet(
+        rally(
+          serve,
+          hit("r", "backhand", -11, { hitter: "p2" }),
+          before,
+          hit("v", "forehand", 8, { hitter: "p2" }),
+        ),
+        true,
+      );
+    // A stroke the labeller added: no coordinates yet, and no seed.
+    expect(
+      after(
+        hit("a", "forehand", -9, {
+          hitter: "p1",
+          eventId: null,
+          seed: null,
+          landingX: null,
+          landingY: null,
+        }),
+      ),
+    ).toBeNull();
+    // A vendor stroke seeded with a bounce whose landing was cleared since.
+    const bounced = hit("a", "forehand", -9, { hitter: "p1" });
+    expect(after({ ...bounced, landingX: null, landingY: null })).toBeNull();
+  });
+
+  test("no landing on your own ball is a missing stroke, not a volley", () => {
+    expect(
+      groundstrokeAtNet(
+        rally(
+          serve,
+          hit("r", "backhand", -11, { hitter: "p2" }),
+          hit("a", "forehand", 9, {
+            hitter: "p2",
+            landingX: null,
+            landingY: null,
+          }),
+          hit("v", "forehand", 8, { hitter: "p2" }),
+        ),
+        true,
+      ),
+    ).toBeNull();
+  });
+
+  test("never the return: a served ball bounces before it is met", () => {
+    expect(
+      groundstrokeAtNet(rally(serve, hit("r", "forehand", 4)), true),
+    ).toBeNull();
+  });
+
+  test("only the vendor's own call: an added or retyped stroke is the labeller's", () => {
+    const base = [serve, hit("r", "backhand", 11)];
+    expect(
+      groundstrokeAtNet(
+        rally(...base, hit("a", "forehand", 4, { eventId: null, seed: null })),
+        true,
+      ),
+    ).toBeNull();
+    const retyped = hit("t", "forehand", 4);
+    expect(
+      groundstrokeAtNet(
+        rally(...base, {
+          ...retyped,
+          seed: { ...retyped.seed!, stroke: "forehand_volley" },
+        }),
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      groundstrokeAtNet(
+        rally(...base, hit("c", "forehand", 4, { contactY: null })),
+        true,
+      ),
+    ).toBeNull();
+  });
+
+  test("dismissed: the next one down the rally is asked", () => {
+    const point = {
+      ...rally(
+        serve,
+        hit("r", "backhand", 11),
+        hit("v1", "forehand", 4),
+        hit("x", "backhand", 9),
+        hit("v2", "backhand", 3),
+      ),
+      dismissed: ["volley:v1"],
+    };
+    expect(groundstrokeAtNet(point, true)?.params.shotId).toBe("v2");
+    expect(
+      groundstrokeAtNet(
+        { ...point, dismissed: ["volley:v1", "volley:v2"] },
+        true,
+      ),
+    ).toBeNull();
+  });
+
+  test("a point that is not a point asks nothing", () => {
+    expect(
+      groundstrokeAtNet(
+        {
+          ...rally(serve, hit("r", "backhand", 11), hit("v", "forehand", 4)),
+          ending: "let_replayed",
+        },
+        true,
+      ),
+    ).toBeNull();
+  });
+});
+
+test.describe("hitBeforeServe", () => {
+  test("swings between a let or a fault and the next serve, named by the serve", () => {
+    const rows = (result: LabelShot["result"]) => [
+      serve("a", result, { videoTime: 1 }),
+      stroke("b", IN, { hitter: "p2", videoTime: 2 }),
+      stroke("c", IN, { hitter: "p1", videoTime: 3 }),
+      serve("d", "in", { videoTime: 20 }),
+      stroke("e", IN, { hitter: "p2", videoTime: 21 }),
+    ];
+    for (const result of ["let", "out", "net"] as const) {
+      expect(hitBeforeServe({ shots: rows(result) }, true)).toEqual({
+        code: "hit_before_serve",
+        tier: "hint",
+        scope: "shot",
+        params: { shotId: "a", strokes: ["b", "c"] },
+      });
+    }
+    expect(
+      markHover(hitBeforeServe({ shots: rows("let") }, true)!, NAMES),
+    ).toBe(
+      "2 shots were hit before the serve was played again. Nothing is in play until then: remove them unless the serve was really in.",
+    );
+    // A serve called in is "Serve after a serve in play"'s question, not this one.
+    expect(hitBeforeServe({ shots: rows("in") }, true)).toBeNull();
+    // Nothing between the let and the replay, or no replay yet: nothing.
+    expect(
+      hitBeforeServe(
+        {
+          shots: [
+            serve("a", "let", { videoTime: 1 }),
+            serve("b", "in", { videoTime: 2 }),
+          ],
+        },
+        true,
+      ),
+    ).toBeNull();
+    expect(hitBeforeServe({ shots: rows("let").slice(0, 3) }, true)).toBeNull();
+  });
+});
+
+test.describe("firstServeAfterLet", () => {
+  test("a second serve after only a first serve's let is the first serve", () => {
+    const rows = [
+      serve("a", "let", { videoTime: 1 }),
+      serve("b", "in", { videoTime: 2, stroke: "second_serve" }),
+    ];
+    expect(firstServeAfterLet({ shots: rows }, true)).toEqual({
+      code: "first_serve_after_let",
+      tier: "hint",
+      scope: "shot",
+      params: { shotId: "b" },
+    });
+    expect(markHover(firstServeAfterLet({ shots: rows }, true)!, NAMES)).toBe(
+      "Only a let comes before it, and a let is replayed with the same serve: this is the first serve.",
+    );
+    // A fault before it makes it the second serve after all.
+    expect(
+      firstServeAfterLet(
+        { shots: [serve("f", "out", { videoTime: 0 }), ...rows] },
+        true,
+      ),
+    ).toBeNull();
+    // A let on a second serve replays a second serve.
+    expect(
+      firstServeAfterLet(
+        {
+          shots: [
+            serve("a", "out", { videoTime: 0 }),
+            serve("b", "let", { videoTime: 1, stroke: "second_serve" }),
+            serve("c", "in", { videoTime: 2, stroke: "second_serve" }),
+          ],
+        },
+        true,
+      ),
+    ).toBeNull();
+    // No let: nothing.
+    expect(firstServeAfterLet({ shots: [rows[1]] }, true)).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Play } from "lucide-react";
 
 import type { AskShowPoint } from "@/lib/services/ask/show-response";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The points behind an answer over ONE match (roadmap 6.1), as one line: a
@@ -153,7 +154,7 @@ export function AskPointList({
           href={href}
           data-ask-point-list-watch=""
           aria-label={spoken}
-          className="inline-flex items-center gap-1.5 rounded-sm font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)]"
+          className={`${TEXT_LINK_CLASS} inline-flex items-center gap-1.5 font-medium`}
         >
           <Play className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           {label}

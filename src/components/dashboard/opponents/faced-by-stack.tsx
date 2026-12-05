@@ -75,7 +75,7 @@ export function FacedByStack({ players }: { players: readonly Player[] }) {
               {players[0].firstName}
             </span>
           ) : rest.length > 0 ? (
-            <span className="tabular ml-2 shrink-0 text-[11px] text-[var(--ink-500)]">
+            <span className="tabular ml-2 shrink-0 text-[11px] text-[var(--ink-600)]">
               +{rest.length}
             </span>
           ) : null}
@@ -85,13 +85,13 @@ export function FacedByStack({ players }: { players: readonly Player[] }) {
         side="top"
         showArrow={false}
         sideOffset={6}
-        className="flex flex-col items-start gap-0.5 rounded-[12px] border-0 px-2.5 py-[7px]"
+        className="flex flex-col items-start gap-0.5 rounded-[var(--radius-dropdown)] border-0 px-2.5 py-[7px]"
       >
         <span className="text-[12px] font-medium whitespace-nowrap">
           {shownNames}
         </span>
         {rest.length > 0 ? (
-          <span className="text-[11px] font-normal whitespace-nowrap text-white/64">
+          <span className="text-[11px] font-normal whitespace-nowrap text-[var(--on-dark)]">
             and {restNames}
           </span>
         ) : null}

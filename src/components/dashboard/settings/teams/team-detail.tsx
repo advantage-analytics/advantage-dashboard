@@ -5,9 +5,10 @@ import { SettingsCard } from "@/components/dashboard/settings/settings-card";
 import { SettingsAlert } from "@/components/dashboard/settings/settings-alert";
 import { SettingsSaveBar } from "@/components/dashboard/settings/settings-save-bar";
 import { saveTeamSettings } from "@/components/dashboard/settings/team-actions";
+import { PlanHoursCard } from "@/components/dashboard/settings/teams/plan-hours-card";
 import { ProgramHoursSummary } from "@/components/dashboard/settings/teams/program-hours-summary";
 import { TeamIdentityCard } from "@/components/dashboard/settings/teams/team-identity-card";
-import { TeamMembersCard } from "@/components/dashboard/settings/teams/team-members-card";
+import { TeamMembersCards } from "@/components/dashboard/settings/teams/team-members-card";
 import { TeamPoliciesCard } from "@/components/dashboard/settings/teams/team-policies-card";
 import { TransferOwnershipDialog } from "@/components/dashboard/settings/teams/transfer-ownership-dialog";
 import {
@@ -24,6 +25,7 @@ import type {
   TeamSettingsData,
 } from "@/lib/data/team-settings-server";
 import type { SeatUsage } from "@/lib/data/teams-server";
+import type { PlanHoursView } from "@/lib/billing/plan-copy";
 import type { ProgramUsage } from "@/lib/data/usage-server";
 import type { ProgramRole } from "@/lib/workspace/types";
 import { SUPPORT_EMAIL } from "@/lib/constants";
@@ -42,6 +44,10 @@ import { SUPPORT_EMAIL } from "@/lib/constants";
  * identity, the member list and the leave row; staff get the form and the
  * leave row; the owner also gets "Make owner", the delete row, and a note in
  * the leave row's place saying ownership has to move first.
+ *
+ * The first card is the program's hours. From January 1, 2027 the page hands
+ * in `planHours` and it is Plan & hours (`PlanHoursCard`): the season or
+ * pilot the team is on. Without it, the beta's monthly summary.
  */
 export function TeamDetail({
   programId,
@@ -49,6 +55,7 @@ export function TeamDetail({
   crestUrl,
   conferenceOptions,
   usage,
+  planHours = null,
   pendingSeconds,
   seats,
   viewerId,
@@ -62,6 +69,8 @@ export function TeamDetail({
   conferenceOptions: string[];
   crestUrl: string | null;
   usage: ProgramUsage;
+  /** `planHoursView()` once plans have begun; null keeps the beta's card. */
+  planHours?: PlanHoursView | null;
   pendingSeconds: number;
   seats: SeatUsage;
   viewerId: string;
@@ -124,12 +133,23 @@ export function TeamDetail({
         />
       )}
 
-      <ProgramHoursSummary
-        usage={usage}
-        pendingSeconds={pendingSeconds}
-        roles={roles}
-        viewerId={viewerId}
-      />
+      {planHours ? (
+        <PlanHoursCard
+          view={planHours}
+          usage={usage}
+          pendingSeconds={pendingSeconds}
+          roles={roles}
+          viewerId={viewerId}
+          canManage={isStaff}
+        />
+      ) : (
+        <ProgramHoursSummary
+          usage={usage}
+          pendingSeconds={pendingSeconds}
+          roles={roles}
+          viewerId={viewerId}
+        />
+      )}
 
       <TeamIdentityCard
         programId={programId}
@@ -145,7 +165,7 @@ export function TeamDetail({
         onCrestError={setError}
       />
 
-      <TeamMembersCard
+      <TeamMembersCards
         programId={programId}
         programName={data.program.schoolName}
         isActiveWorkspace={isActiveWorkspace}
@@ -153,7 +173,10 @@ export function TeamDetail({
         invites={data.invites}
         joinLink={data.joinLink}
         playersCanUpload={data.program.playersCanUpload}
+        // Saved, not the draft: a role does what the program says now.
+        policies={saved}
         seats={seats}
+        unclaimedPlayers={data.unclaimedPlayers}
         viewerId={viewerId}
         viewerRole={viewerRole}
         onError={setError}
@@ -183,7 +206,7 @@ export function TeamDetail({
               <div className="text-[12px] text-[var(--danger)]">
                 Delete program
               </div>
-              <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+              <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-600)]">
                 Removes the roster, schedule and every team match. Athlete-owned
                 matches stay with the athlete.
               </div>
@@ -213,7 +236,7 @@ export function TeamDetail({
       )}
 
       {!isStaff && (
-        <p className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+        <p className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
           You play for this team. Identity, policies and ownership are the
           coaching staff&apos;s
           {data.ownerName ? ` — ask ${data.ownerName}, the owner.` : "."}

@@ -9,7 +9,10 @@ import {
   SKIP_DEAD_HINT_SEEN_STORAGE_KEY,
   SKIP_DEAD_STORAGE_KEY,
 } from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
-import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
+import {
+  MatchReportProvider,
+  useOptionalMatchReport,
+} from "@/components/dashboard/matches/match-detail/match-report-context";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { MatchVideo } from "@/lib/data/match-video-server";
@@ -239,8 +242,24 @@ const POINTS = new URLSearchParams(location.search).has("touching")
  * first really unmounts (the `<video>` and the playback hook go with it), the
  * second builds a fresh tree.
  */
-function FilmTabSlot({ video }: { video: MatchVideo }) {
+function FilmTabSlot({
+  matchId,
+  video,
+}: {
+  matchId: string;
+  video: MatchVideo;
+}) {
   const [mounted, setMounted] = useState(true);
+  const report = useOptionalMatchReport();
+  useEffect(() => {
+    if (!report) return;
+    harness.watchCutFromStatistics = () => {
+      flushSync(() => setMounted(false));
+      // The whole match: what the list must show once it lands.
+      flushSync(() => report.actions.watchCut({}, "Points won"));
+      flushSync(() => setMounted(true));
+    };
+  }, [report]);
   useEffect(() => {
     harness.remountFilmTab = () => {
       flushSync(() => setMounted(false));
@@ -248,7 +267,19 @@ function FilmTabSlot({ video }: { video: MatchVideo }) {
     };
   }, []);
   // Feet: the shot rows' speeds read in mph, which is what these specs assert.
-  return mounted ? <FilmTab video={video} unit="ft" /> : null;
+  // A renewable source renews from the route it is given. The read-only
+  // mount takes the report's; every other case names the spec server's.
+  return mounted ? (
+    <FilmTab
+      video={video}
+      unit="ft"
+      playbackEndpoint={
+        READ_ONLY
+          ? undefined
+          : `/api/matches/${encodeURIComponent(matchId)}/video`
+      }
+    />
+  ) : null;
 }
 
 /**
@@ -334,7 +365,7 @@ function ProviderSlot({
       points={points}
     >
       {RAIL && <MatchReportScoreboard />}
-      <FilmTabSlot video={video} />
+      <FilmTabSlot matchId={matchId} video={video} />
     </MatchDataProvider>
   );
 }
@@ -380,11 +411,6 @@ function boot() {
             id: ATTACHMENT,
             version: 1,
             durationSeconds: DURATION,
-            contentType: "video/mp4",
-            filename: "spring-invitational-r1.mp4",
-            expiresAt: null,
-            monthsUnwatched: null,
-            expiryWarning: false,
           },
         }
       : {

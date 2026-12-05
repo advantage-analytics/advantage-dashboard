@@ -12,12 +12,9 @@ import type { MatchPoint } from "@/lib/data/match-points-server";
  *   measured against a recording we never received.
  * - **film time** — `<video>.currentTime` on the file we actually serve. For
  *   our own upload that is the same clock (offset 0); for an older match that
- *   only has the vendor's re-encode, t=0 is the job's `start_time_seconds`;
- *   for an attached SwingVision video it is
- *   `firstPointSourceTime - confirmedVideoTime`, which is NEGATIVE whenever the
- *   camera was rolling before the source clock's first point.
+ *   only has the vendor's re-encode, t=0 is the job's `start_time_seconds`.
  *   `MatchVideo.startTimeSeconds` carries whichever applies — see
- *   `lib/data/match-video-choice.ts` and `lib/match-video/alignment.ts`.
+ *   `lib/data/match-video-choice.ts`.
  *
  * Every seek converts point → film, every playhead reading converts film →
  * point. Nothing else in the film subtree may do the arithmetic, because a

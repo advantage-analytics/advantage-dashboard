@@ -19,6 +19,7 @@ import {
   tallySide,
   withLobAvailability,
   withoutShotKindRows,
+  withoutUnmeasuredPassRow,
   withPointRows,
   type H2HRow,
   type H2HValue,
@@ -34,7 +35,10 @@ import {
 } from "@/components/dashboard/matches/match-detail/head-to-head-table";
 import { STRETCHED } from "@/lib/ui/stretched-link";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
-import { useStatisticsLobKeys } from "@/components/dashboard/matches/match-detail/statistics-lob-keys";
+import {
+  useStatisticsLobDataAbsent,
+  useStatisticsLobKeys,
+} from "@/components/dashboard/matches/match-detail/statistics-lob-keys";
 import { useFingerTap, useTouchReadout } from "@/hooks/use-touch-readout";
 import { surnameLabels } from "@/lib/data/match-utils";
 import { cn } from "@/lib/utils";
@@ -356,7 +360,7 @@ function Readout({
               key={line.name}
               className={cn(
                 "tabular flex justify-between gap-6 text-[11px] leading-[15px]",
-                line.muted ? "text-white/[0.78]" : "text-white",
+                line.muted ? "text-[var(--on-dark-strong)]" : "text-white",
               )}
             >
               <span>{line.name}</span>
@@ -366,7 +370,7 @@ function Readout({
         </span>
       )}
       {note && (
-        <span className="text-[11px] leading-[15px] text-white/[0.64]">
+        <span className="text-[11px] leading-[15px] text-[var(--on-dark)]">
           {note}
         </span>
       )}
@@ -374,7 +378,9 @@ function Readout({
         <span
           className={cn(
             "tabular flex items-center gap-1.5 text-[11px] leading-[15px]",
-            footer.kind === "watch" ? "text-white/[0.86]" : "text-white/[0.64]",
+            footer.kind === "watch"
+              ? "text-[var(--on-dark-strong)]"
+              : "text-[var(--on-dark)]",
             // The hairline divides evidence from the action; with no evidence
             // (a count row) there is nothing to divide it from.
             hasEvidence && "mt-[5px] border-t border-white/10 pt-[7px]",
@@ -418,6 +424,7 @@ export function HeadToHeadCard() {
   // context the counts below run on, so the Lob row's "Watch all N" and the
   // Video tab it lands in read the same lobs.
   const lobKeys = useStatisticsLobKeys();
+  const lobDataAbsent = useStatisticsLobDataAbsent();
   const context = useMemo(
     () => (lobKeys ? { ...sharedContext, lobKeys } : sharedContext),
     [sharedContext, lobKeys],
@@ -447,11 +454,20 @@ export function HeadToHeadCard() {
   const groups = useMemo(
     () =>
       // Lob points and Drop shot points are left off the match report
-      // (`withoutShotKindRows`).
-      withoutShotKindRows(
-        withLobAvailability(groupsFor(isDerived, errorSplitJudged), !!lobKeys),
+      // (`withoutShotKindRows`), and so is Passed once the view is known to
+      // have no ball flight data to tell a pass from a lob
+      // (`withoutUnmeasuredPassRow`). While the file loads it keeps its dash,
+      // so the row does not drop out and come back.
+      withoutUnmeasuredPassRow(
+        withoutShotKindRows(
+          withLobAvailability(
+            groupsFor(isDerived, errorSplitJudged),
+            !!lobKeys,
+          ),
+        ),
+        !lobDataAbsent,
       ),
-    [isDerived, errorSplitJudged, lobKeys],
+    [isDerived, errorSplitJudged, lobKeys, lobDataAbsent],
   );
 
   const sections = useMemo(() => {

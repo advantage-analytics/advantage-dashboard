@@ -191,7 +191,11 @@ export const H2H_GROUP_SHAPE = [
  * draws 9 and grows by one row when it lands. The skeleton renders before the
  * data is known, and the two kinds are an even split of analysed matches
  * (48 judged, 47 not, 2026-11-09), so it is sized for the unjudged one: the
- * video-analysed matches, where new matches come from.
+ * video-analysed matches, where new matches come from. Those nearly all have
+ * a ball-paths file (57 of 64, 2026-11-23), so the 8 include Passed the net
+ * player; a view known to have no ball flight data — every SwingVision
+ * import, a share link — leaves that row off (`withoutUnmeasuredPassRow`)
+ * and settles one row shorter.
  */
 export const REPORT_OMITTED_POINT_ROWS = 2;
 
@@ -229,7 +233,7 @@ export function HeadToHeadPending() {
       {H2H_GROUP_SHAPE.map(({ title, rows }) => (
         <div key={title} className="flex flex-col">
           <div className="flex items-baseline pt-3 pb-0.5">
-            <span className="eyebrow-sm" style={{ color: "var(--ink-400)" }}>
+            <span className="eyebrow-sm" style={{ color: "var(--ink-600)" }}>
               {title}
             </span>
           </div>
@@ -752,8 +756,8 @@ export function FilmPanePending() {
           <div className="flex h-7 items-center gap-2">
             <span className="eyebrow">This point</span>
             <div className="flex-1" />
-            <PendingBar className="size-4 rounded-[4px]" />
-            <PendingBar className="size-4 rounded-[4px]" />
+            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
+            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
             <PendingBar className="ml-2 h-2.5 w-14" />
           </div>
           {/* Summary: the winner's 30px mark, the outcome and its line. */}

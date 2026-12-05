@@ -25,7 +25,7 @@ export function MissingFieldsPill({
       onClick={onJump}
       {...replayUnmask()}
       aria-label={`${count} required ${count === 1 ? "field" : "fields"} left: ${labels.join(", ")}. Go to the next one.`}
-      className="inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--danger)]/20 bg-[var(--danger)]/[0.08] pr-2.5 pl-2 text-[11px] leading-none font-medium whitespace-nowrap text-[var(--danger)] tabular-nums transition-colors duration-150 hover:bg-[var(--danger)]/[0.12]"
+      className="inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--danger)]/20 bg-[var(--danger)]/[0.08] pr-2.5 pl-2 text-[11px] leading-none font-medium whitespace-nowrap text-[var(--danger)] tabular-nums transition-colors duration-[var(--duration-fast)] hover:bg-[var(--danger)]/[0.12]"
     >
       <TriangleAlert
         className="block size-3 shrink-0"
@@ -58,6 +58,15 @@ const TARGETS: Record<string, (root: HTMLElement) => HTMLElement | null> = {
   "opponent hand": (root) => root.querySelector('[aria-label="Opponent hand"]'),
   "opponent backhand": (root) =>
     root.querySelector('[aria-label="Opponent backhand"]'),
+  // A scouting match's two typed seats (`SEAT_LABELS.scouting`).
+  "player 1 name": (root) => root.querySelector('[aria-label="Player 1 name"]'),
+  "player 2 name": (root) => root.querySelector('[aria-label="Player 2 name"]'),
+  "player 1 hand": (root) => root.querySelector('[aria-label="Player 1 hand"]'),
+  "player 1 backhand": (root) =>
+    root.querySelector('[aria-label="Player 1 backhand"]'),
+  "player 2 hand": (root) => root.querySelector('[aria-label="Player 2 hand"]'),
+  "player 2 backhand": (root) =>
+    root.querySelector('[aria-label="Player 2 backhand"]'),
   scoring: (root) => root.querySelector('[data-field="Scoring"]'),
 };
 

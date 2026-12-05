@@ -29,6 +29,15 @@ function refuse(message: string, status: 400 | 401 | 403 | 500 = 400) {
   return { ok: false as const, status, message };
 }
 
+/** Trimmed text, null when empty or absent, undefined when not usable. */
+function optionalText(value: unknown, max: number): string | null | undefined {
+  if (value == null) return null;
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  if (text.length > max) return undefined;
+  return text || null;
+}
+
 /**
  * Stable operation identity and vendor answers, never an actor or workspace role.
  *
@@ -63,6 +72,8 @@ export async function submitAdminMatchVideo(
     "date",
     "courtType",
     "bestOf",
+    "tournamentName",
+    "round",
     "startSeconds",
     "endSeconds",
     "initialTopPlayerIsPlayer1",
@@ -116,11 +127,17 @@ export async function submitAdminMatchVideo(
       "date",
       "courtType",
       "bestOf",
+      "tournamentName",
+      "round",
     ].some((key) => body[key] != null)
   )
     return refuse(
       "An attachment uses the recorded players, score and match details. Do not supply replacements.",
     );
+  const tournamentName = optionalText(body.tournamentName, 200),
+    round = optionalText(body.round, 60);
+  if (tournamentName === undefined || round === undefined)
+    return refuse("Give the tournament and round as text, or leave them out.");
   const opponentTeam = readAdminOpponentTeam(
     body.opponentProgramId,
     body.opponentSchool,
@@ -254,6 +271,10 @@ export async function submitAdminMatchVideo(
     // Part of the stored identity: a replay that changes the target or how
     // it is billed is a conflict, like any other changed answer.
     ...(personalUserId ? { personalUserId, billing } : {}),
+    // Present only when answered, so an operation reserved before they were
+    // asked for replays as the request it stored.
+    ...(tournamentName ? { tournamentName } : {}),
+    ...(round ? { round } : {}),
   };
   const { data, error } = await admin.rpc("admin_submit_match_video", {
     p_actor_id: actor.id,

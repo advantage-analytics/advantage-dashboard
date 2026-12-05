@@ -10,6 +10,7 @@ import {
 } from "@/lib/services/splitstep/job-liveness";
 import { markJobUploaded } from "@/lib/services/splitstep/mark-job-uploaded";
 import { refusalCodeFor } from "@/lib/services/splitstep/refusal-code";
+import { saveMatchThumbnail } from "@/lib/video/capture-thumbnail";
 import { exceedsUploadLimit, remuxedJobWindow } from "@/lib/video/trim-plan";
 import {
   OversizeVideoError,
@@ -17,6 +18,8 @@ import {
   discardPreparedVideo,
   prepareVideoForUpload,
 } from "@/lib/video/trim";
+import { reportTrimFallback, reportTrimSkip } from "@/lib/video/trim-telemetry";
+import { pageIsClosing, reportUploadAbandoned } from "./abandon-upload";
 
 // Re-exported so callers (and the spec covering it) can import the
 // submit-refusal → error_code mapping from this file too; see
@@ -259,6 +262,19 @@ export async function uploadAndSubmitVideo({
     return event.returnValue;
   };
   window.addEventListener("beforeunload", handleBeforeUnload);
+  // And when the page does go, say so: the job fails now rather than reading
+  // "uploading" until the paused threshold (`abandon-upload.ts`). On and off
+  // with the unload guard, so it never fires once the bytes are committed.
+  const handlePageHide = (event: PageTransitionEvent) => {
+    if (pageIsClosing(event)) reportUploadAbandoned(jobId);
+  };
+  window.addEventListener("pagehide", handlePageHide);
+  // The list-row still, from the picked file. Beside the upload, never part
+  // of it: it cannot throw, and nothing below waits on it or reads its answer.
+  void saveMatchThumbnail(matchId, pickedFile, {
+    startSeconds: trim?.startSeconds,
+    endSeconds: trim?.endSeconds,
+  });
   // The other way an hour-long upload dies: the computer sleeps. Held for the
   // cut and the transfer, released wherever the unload guard comes off.
   const awake = holdTabAwake();
@@ -308,14 +324,28 @@ export async function uploadAndSubmitVideo({
     let file = pickedFile;
 
     if (trim) {
-      // An upload with no progress write for twenty minutes reads as paused,
-      // and is mailed about (`isUploadPaused()`). A long cut writes nothing,
-      // so keep the heartbeat going at the transfer's 60-second cadence.
+      // An upload with no progress write for five minutes reads as paused
+      // (`isUploadPaused()`), and twenty gets it mailed about. A long cut
+      // writes nothing, so keep the heartbeat going at the transfer's
+      // 60-second cadence.
+      //
+      // The `.then` is what sends it. A Supabase query builder is lazy — it
+      // only goes out when something awaits it — so a bare `void builder`
+      // never left the browser: a long cut read as paused on every screen
+      // while it was still cutting, and — its progress column never set — was
+      // never mailed about either. Only onto a row that is still uploading,
+      // like the transfer's own progress writes.
       const heartbeat = window.setInterval(() => {
         void supabase
           .from("processing_jobs")
           .update({ upload_progress_percent: 0 })
-          .eq("id", jobId);
+          .eq("id", jobId)
+          .in("status", ["pending", "uploading"])
+          .then(({ error }) => {
+            if (error) {
+              console.warn("Could not record trim heartbeat:", error.message);
+            }
+          });
       }, 60_000);
 
       let lastSentTenth = -1;
@@ -357,6 +387,14 @@ export async function uploadAndSubmitVideo({
 
         if (prepared.trimmed) {
           preparedStorageName = prepared.storageName;
+          if (prepared.fellBackFrom) {
+            reportTrimFallback(prepared.fellBackFrom, {
+              surface: "wizard",
+              matchId,
+              jobId,
+              fileSizeBytes: prepared.file.size,
+            });
+          }
           // The file now starts at the selected moment. The row must say so
           // before `uploaded` is written, or the vendor is told to seek into a
           // file that no longer has those seconds. Fatal if it doesn't land.
@@ -370,11 +408,13 @@ export async function uploadAndSubmitVideo({
             );
           }
           file = prepared.file;
-        } else if (prepared.reason !== "whole-clip") {
-          console.info(
-            "Uploading the original video without cutting it:",
-            prepared.reason,
-          );
+        } else {
+          reportTrimSkip(prepared, {
+            surface: "wizard",
+            matchId,
+            jobId,
+            fileSizeBytes: prepared.file.size,
+          });
         }
       } finally {
         window.clearInterval(heartbeat);
@@ -401,6 +441,9 @@ export async function uploadAndSubmitVideo({
     const payload = await res.json().catch(() => null);
 
     if (!res.ok || !payload?.uploadUrl) {
+      // T8: a 503 WORKSPACE_UNRESOLVED still fails this job below. No bytes
+      // have moved yet, and a live row would block the retry the message
+      // asks for (`processing_jobs_one_live_per_match`).
       throw new Error(
         payload?.error || `Could not get an upload URL (HTTP ${res.status})`,
       );
@@ -499,6 +542,7 @@ export async function uploadAndSubmitVideo({
     } finally {
       window.removeEventListener("beforeunload", handleBeforeUnload);
       awake.release();
+      window.removeEventListener("pagehide", handlePageHide);
     }
 
     // The bytes are committed in Azure; the local cut has done its job.
@@ -538,6 +582,10 @@ export async function uploadAndSubmitVideo({
     // and all) apart from every other refusal (row stays `uploaded`). Stays
     // null on a network-level failure, where there is no response at all.
     let submitStatus: number | null = null;
+    // The route's own `code`, when it sends one. WORKSPACE_UNRESOLVED (T8)
+    // is a 503 like NOT_CONFIGURED but means "try again": it stores no code,
+    // so the row reads as a plain retryable hand-off.
+    let submitCode: string | null = null;
     try {
       const submitRes = await fetch("/api/splitstep/jobs", {
         method: "POST",
@@ -552,6 +600,8 @@ export async function uploadAndSubmitVideo({
       submitStatus = submitRes.status;
 
       const submitPayload = await submitRes.json().catch(() => null);
+      submitCode =
+        typeof submitPayload?.code === "string" ? submitPayload.code : null;
 
       if (!submitRes.ok) {
         // details[] is the payload builder's field list on a 422 — far more use
@@ -595,7 +645,9 @@ export async function uploadAndSubmitVideo({
         // refusal (e.g. QUOTA_EXCEEDED) doesn't survive onto a later refusal
         // that doesn't carry one (e.g. 409) and mislead classifyFailure().
         const code =
-          submitStatus !== null ? refusalCodeFor(submitStatus) : null;
+          submitCode === "WORKSPACE_UNRESOLVED" || submitStatus === null
+            ? null
+            : refusalCodeFor(submitStatus);
         await supabase
           .from("processing_jobs")
           .update({
@@ -611,6 +663,7 @@ export async function uploadAndSubmitVideo({
   } catch (uploadErr) {
     window.removeEventListener("beforeunload", handleBeforeUnload);
     awake.release();
+    window.removeEventListener("pagehide", handlePageHide);
     if (preparedStorageName) void discardPreparedVideo(preparedStorageName);
 
     const cancelled =

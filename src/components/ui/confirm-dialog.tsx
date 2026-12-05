@@ -13,6 +13,7 @@ import { DialogProblem } from "@/components/ui/dialog-problem";
 import { useDescribedBody } from "@/hooks/use-described-body";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /**
  * Every "are you sure?" in the product — sign out, delete a match or an event,
@@ -135,15 +136,22 @@ export function ConfirmDialog({
                 {description}
               </AlertDialogDescription>
             </div>
-            <button
-              type="button"
-              aria-label="Close"
-              disabled={pending}
-              onClick={() => onOpenChange(false)}
-              className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 touch:hit-area"
+            <ChromeTooltip
+              label="Close"
+              onEscapeKeyDown={() => {
+                if (!pending) onOpenChange(false);
+              }}
             >
-              <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-            </button>
+              <button
+                type="button"
+                aria-label="Close"
+                disabled={pending}
+                onClick={() => onOpenChange(false)}
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 touch:hit-area"
+              >
+                <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+              </button>
+            </ChromeTooltip>
           </div>
 
           {hasBody && (
@@ -244,7 +252,7 @@ export function ConfirmProse({
  */
 export function ConfirmAside({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[12px] leading-[1.6] text-pretty text-[var(--ink-500)]">
+    <p className="text-[12px] leading-[1.6] text-pretty text-[var(--ink-600)]">
       {children}
     </p>
   );

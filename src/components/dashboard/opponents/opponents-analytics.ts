@@ -21,6 +21,7 @@ export function trackOpponentCutChange(
   const facets: (keyof OpponentFilters)[] = [
     "hand",
     "backhand",
+    "source",
     "programs",
     "facedBy",
   ];

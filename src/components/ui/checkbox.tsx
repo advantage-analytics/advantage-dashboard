@@ -43,7 +43,7 @@ export function CheckboxMark({
     <span
       aria-hidden="true"
       className={cn(
-        "flex size-3.5 shrink-0 items-center justify-center rounded-[var(--radius-cell)] border transition-colors duration-150",
+        "flex size-3.5 shrink-0 items-center justify-center rounded-[var(--radius-cell)] border transition-colors duration-[var(--duration-fast)]",
         checked
           ? "border-[var(--blue)] bg-[var(--blue)]"
           : "border-[var(--ink-300)]",

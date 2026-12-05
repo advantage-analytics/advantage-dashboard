@@ -10,6 +10,7 @@ import {
 import { advButton } from "@/lib/ui/adv-button";
 import { formatDelta } from "@/lib/data/match-utils";
 import type { TopMover } from "@/lib/data/team-movers";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Top movers — Platform Audit Ta3, on Ta2's metric · value · delta track.
@@ -34,7 +35,7 @@ import type { TopMover } from "@/lib/data/team-movers";
 // longest label, "Break points saved", overran the value and pushed the
 // delta to the card edge. `pr-4` keeps the delta off that edge.
 const ROW =
-  "grid grid-cols-[26px_minmax(100px,1fr)_74px_230px] items-center gap-3.5 rounded-[var(--radius-element)] py-[11px] pr-4 pl-3 -mx-3 transition-colors duration-150 hover:bg-[var(--surface-muted)] has-[:focus-visible]:bg-[var(--surface-muted)]";
+  "grid grid-cols-[26px_minmax(100px,1fr)_74px_230px] items-center gap-3.5 rounded-[var(--radius-element)] py-[11px] pr-4 pl-3 -mx-3 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-muted)] has-[:focus-visible]:bg-[var(--surface-muted)]";
 
 /** The fade the product's day-zero rows share — see `GHOST_OPACITY`. */
 const GHOST_ROWS = GHOST_OPACITY.slice(0, 3);
@@ -232,7 +233,7 @@ export function TopMoversFrame({
         {!isPreview && (
           <Link
             href="/dashboard/team/roster"
-            className="text-[11px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+            className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
           >
             Full roster
             {(rosterSize ?? 0) > 0 ? (

@@ -74,7 +74,7 @@ export function ServeVisual({
                 <span
                   data-ask-after=""
                   style={{ "--ask-row": index + 2 } as CSSProperties}
-                  className="ml-auto flex gap-3.5 pl-4 text-[11px] text-[var(--ink-500)] tabular-nums"
+                  className="ml-auto flex gap-3.5 pl-4 text-[11px] text-[var(--ink-600)] tabular-nums"
                 >
                   {SERVE_ZONES.map((zone) => (
                     <span key={zone}>

@@ -113,7 +113,7 @@ const DELTA_SPOKEN: Record<TableDelta["arrow"], string> = {
 const TONE: Record<TableDelta["tone"], string> = {
   good: "var(--viz-good)",
   bad: "var(--viz-bad)",
-  flat: "var(--ink-500)",
+  flat: "var(--ink-600)",
 };
 
 /**
@@ -210,7 +210,7 @@ export function TableVisual({
                           ? "font-medium text-[var(--ink-900)]"
                           : delta
                             ? "text-[var(--ink-900)]"
-                            : "text-[var(--ink-500)]",
+                            : "text-[var(--ink-600)]",
                       )}
                     >
                       {delta ? (

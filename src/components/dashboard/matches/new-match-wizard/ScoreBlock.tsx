@@ -9,6 +9,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
+import type { SeatSchool } from "@/lib/data/match-crests";
 import { playsMatchTiebreak, scoreColumns } from "./score-state";
 import type { FormData } from "./types";
 import { setHasData } from "./utils";
@@ -45,7 +47,7 @@ export function isTiebreakSet(
 // The score
 
 export const CELL_CLS =
-  "tabular inline-flex size-10 items-center justify-center rounded-[var(--radius-cell)] border border-[var(--border-medium)] bg-white text-center text-[16px] text-[var(--ink-900)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[1.5px] focus:border-[var(--blue)] focus:shadow-[0_0_0_2px_var(--blue-tint-12)]";
+  "tabular inline-flex size-10 items-center justify-center rounded-[var(--radius-cell)] border border-[var(--border-medium)] bg-white text-center text-[16px] text-[var(--ink-900)] outline-none transition-[border-color,box-shadow] duration-[var(--duration-fast)] focus:border-[1.5px] focus:border-[var(--blue)] focus:shadow-[0_0_0_2px_var(--blue-tint-12)]";
 
 export const ScoreInput = ({
   value,
@@ -226,6 +228,7 @@ export function ScoreBlock({
   onSetsChange,
   gamesTo = 6,
   setsLabel,
+  crests,
 }: {
   formData: Pick<
     FormData,
@@ -268,6 +271,14 @@ export function ScoreBlock({
    * set, and "Best of 1" would not say whether it runs to 6 or is a pro-set.
    */
   setsLabel?: string;
+  /**
+   * Each row's school, drawn as a 20px crest left of the name
+   * (`wizardSeatSchools`, `match-crests.ts`). Keyed by row, so it never moves
+   * a player: the player row stays seat one whatever is drawn beside it. With
+   * no school on either side no slot is drawn; with one, the other row keeps
+   * an empty slot of the same width so the two names stay aligned.
+   */
+  crests?: { player: SeatSchool | null; opponent: SeatSchool | null };
 }) {
   const bestOf = parseInt(formData.bestOf, 10) || 3;
   // Sets with anything in them, counted from the front.
@@ -414,6 +425,25 @@ export function ScoreBlock({
         : " · No-Ad"
   }`;
 
+  const crestSlots = Boolean(crests?.player || crests?.opponent);
+  const renderCrest = (school: SeatSchool | null) =>
+    school ? (
+      <span data-score-crest="school" className="flex shrink-0">
+        <ProgramCrest
+          name={school.name}
+          crestUrl={school.crestUrl}
+          shortCode={school.shortCode}
+          size={20}
+        />
+      </span>
+    ) : (
+      <span
+        aria-hidden="true"
+        data-score-crest="empty"
+        className="size-[20px] shrink-0"
+      />
+    );
+
   // A render function, not a component: declared inside render, a component
   // would remount on every keystroke and lose the cell that has focus.
   const renderRow = (
@@ -426,19 +456,30 @@ export function ScoreBlock({
     const tbs =
       row === "player" ? formData.playerTiebreaks : formData.opponentTiebreaks;
     const r = row === "player" ? "p" : "o";
+    const nameCell =
+      row === "opponent" && opponentSlot ? (
+        <span className="relative flex min-w-0 flex-1">{opponentSlot}</span>
+      ) : (
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-[14px]",
+            muted ? "text-[var(--ink-600)]" : "text-[var(--ink-900)]",
+          )}
+        >
+          {name}
+        </span>
+      );
     return (
       <div className="flex items-center gap-4">
-        {row === "opponent" && opponentSlot ? (
-          <span className="relative flex min-w-0 flex-1">{opponentSlot}</span>
-        ) : (
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate text-[14px]",
-              muted ? "text-[var(--ink-600)]" : "text-[var(--ink-900)]",
+        {crestSlots ? (
+          <span className="flex min-w-0 flex-1 items-center gap-3">
+            {renderCrest(
+              (row === "player" ? crests?.player : crests?.opponent) ?? null,
             )}
-          >
-            {name}
+            {nameCell}
           </span>
+        ) : (
+          nameCell
         )}
         <span className="flex gap-3">
           {Array.from({ length: displayed }, (_, i) => (
@@ -529,11 +570,11 @@ export function ScoreBlock({
       <div className="flex justify-end gap-3 pr-0.5">
         {Array.from({ length: displayed }, (_, i) => (
           <span key={i} className="flex gap-3">
-            <span className="w-10 text-center text-[11px] text-[var(--ink-500)]">
+            <span className="w-10 text-center text-[11px] text-[var(--ink-600)]">
               {i + 1}
             </span>
             {tie(i) && (
-              <span className="w-10 text-center text-[11px] text-[var(--ink-500)]">
+              <span className="w-10 text-center text-[11px] text-[var(--ink-600)]">
                 TB
               </span>
             )}
@@ -556,19 +597,25 @@ export function ScoreBlock({
           enter
         </Kbd>{" "}
         leaves a tiebreak box
+        {/* Each optional clause is one element, never bare text in a
+            fragment: a page translator (Chrome's wraps every text node in
+            `<font>`) moves the text nodes React owns, and React's removeChild
+            on one of them throws NotFoundError when the clause goes — the
+            score that decides the match, or a shorter format. Removing a
+            whole element still works after a translation. */}
         {ghost && (
-          <>
+          <span>
             {" "}
             <span className="text-[var(--ink-300)]">·</span> Type in the dashed
             column to add a set
-          </>
+          </span>
         )}
         {fromLine && (
-          <>
+          <span>
             {" "}
             <span className="text-[var(--ink-300)]">·</span> Format from the
             event
-          </>
+          </span>
         )}
       </span>
     </div>

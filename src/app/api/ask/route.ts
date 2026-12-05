@@ -63,7 +63,8 @@
  * viewer's team workspaces — and it is asked here even though the database
  * asks again (`ask.my_match_ids()` returns a non-member nothing): the route
  * says 403 rather than "no matches". Any member may ask, whatever their role.
- * It spends the asker's own monthly questions; there is no program quota.
+ * Whose monthly questions it spends — the team's pool or the asker's own — is
+ * `ask_reserve_question()`'s to say (`allowance.ts`).
  *
  * `no_matches` is decided from `getAskTagOptions()` — the scope's matches,
  * the rows `ask.matches` holds and the same emptiness the page reads as day
@@ -88,6 +89,10 @@ import {
   type AskTagOptions,
 } from "@/lib/data/ask-server";
 import {
+  askLimitSentence,
+  type AskLimitDetail,
+} from "@/lib/services/ask/allowance";
+import {
   conversationTurnsFromMessages,
   previousPlanFromMessages,
   reserveAskQuestion,
@@ -104,6 +109,7 @@ import {
 } from "@/lib/services/ask/cache";
 import { isAskAgentEnabled } from "@/lib/services/ask/agent";
 import { askCoachMode, isAskCoachModeEnabled } from "@/lib/services/ask/coach";
+import { askUploadAccess, readAppHelp } from "@/lib/services/ask/app-help";
 import { retrieveAskExamples } from "@/lib/services/ask/examples";
 import { askAdapterModel, askStageModels } from "@/lib/services/ask/model";
 import {
@@ -141,6 +147,7 @@ import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
+import type { Workspace } from "@/lib/workspace/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -151,6 +158,13 @@ export const dynamic = "force-dynamic";
  * to cut off rather than let run.
  */
 export const maxDuration = 60;
+
+/**
+ * When the provider calls are stopped, from the start of the request: early
+ * enough that a slow question still fails as an event and gives its
+ * reservation back before the platform kills the function at `maxDuration`.
+ */
+const ASK_DEADLINE_MS = 50_000;
 
 /* -------------------------------------------------------------------------
  * Refusals
@@ -279,33 +293,34 @@ function parseAskBody(value: unknown): HttpResult<AskBody> {
 
 /**
  * The 429. Reached only from `ask_reserve_question()`'s refusal. `detail` is
- * the count the page's meter shows, so it goes out as `clientDetail` and
- * survives production; when the function's message did not carry it, the
- * meter's own read (`ask_quota()`) supplies it, and failing that the refusal
- * goes without.
+ * what the page's meter shows, so it goes out as `clientDetail` and survives
+ * production; when the function's message did not carry it, the meter's own
+ * read (`ask_quota()`) supplies it, and failing that the refusal goes without.
+ * A paid plan's fair use has no figure in it, here or in the sentence.
  */
-async function limitReached(
-  detail: { used: number; cap: number; resets_on: string } | null,
-) {
-  let figures = detail;
-  if (!figures) {
-    const quota = await getAskQuota().catch(() => null);
-    // A 429 is only ever a capped account's; one with no cap has no figures.
-    figures =
-      quota && quota.cap !== null
-        ? { used: quota.used, cap: quota.cap, resets_on: quota.resetsOn }
-        : null;
+async function limitReached(detail: AskLimitDetail | null, scope: AskScope) {
+  let limit = detail;
+  if (!limit) {
+    const quota = await getAskQuota(
+      scope.kind === "team" ? scope.programId : undefined,
+    ).catch(() => null);
+    // A 429 is only ever a limited account's; one with none left to reach
+    // has nothing to say.
+    limit = quota?.limitReached
+      ? { payer: quota.payer, cap: quota.cap, resetsOn: quota.resetsOn }
+      : null;
   }
   return errorResponse(
-    refusal(
-      "ask_limit_reached",
-      429,
-      figures
-        ? `You have used all ${figures.cap} questions for this month.`
-        : "You have used all of this month's questions.",
-      "month_spent",
-    ),
-    figures ?? undefined,
+    refusal("ask_limit_reached", 429, askLimitSentence(limit), "month_spent"),
+    limit
+      ? {
+          payer: limit.payer,
+          used: limit.cap,
+          cap: limit.cap,
+          resets_on: limit.resetsOn,
+          limit_reached: true,
+        }
+      : undefined,
   );
 }
 
@@ -337,6 +352,11 @@ async function abandon(events: AsyncGenerator<AskEvent, void, undefined>) {
 
 export async function POST(request: Request): Promise<Response> {
   const started = Date.now();
+  // The browser closing the tab, or the deadline: either stops the provider.
+  const signal = AbortSignal.any([
+    request.signal,
+    AbortSignal.timeout(ASK_DEADLINE_MS),
+  ]);
   const origin = checkSameOrigin(request, [siteUrl()]);
   if (origin) return errorResponse(origin);
 
@@ -368,6 +388,9 @@ export async function POST(request: Request): Promise<Response> {
   // Coach mode: the flag, a team scope and the viewer's role in the program,
   // the last read off the same workspace list as the membership (`coach.ts`).
   let coach = false;
+  // Team scope: the membership-checked workspace, for what this viewer may do
+  // on the program's upload page if the question asks (`app-help.ts`).
+  let teamWorkspace: Workspace | null = null;
   if (body.programId !== null) {
     // A read that failed is not an answer. Only a list that was read and
     // does not hold the program says "not a member"; a thrown read — or one
@@ -414,20 +437,35 @@ export async function POST(request: Request): Promise<Response> {
       scope,
       role: program.role,
     });
+    teamWorkspace = program;
   }
   const team = scope.kind === "team";
+
+  // A question about using the app ("I want to upload a match") is answered
+  // with the page that does it (`app-help.ts`). Read here, before the
+  // embedding, the cache and the reservation: it needs none of them, and a
+  // viewer with no questions left still gets the link.
+  // The upload rules are read lazily: only once the question has asked to
+  // upload, so a team question about the matches never reads them.
+  const uploadWorkspace = teamWorkspace;
+  const appHelp = readAppHelp(
+    body.question,
+    scope,
+    uploadWorkspace ? () => askUploadAccess(uploadWorkspace) : undefined,
+  );
 
   // The question's embedding, for the nearest rated examples (`examples.ts`).
   // Started here, beside the reads, since it needs nothing but the question;
   // null at once when no provider is configured, and null on any failure.
-  // Its own controller beside the request's, so a cache hit below can stop it:
+  // Its own controller beside the request's signal, so a cache hit below can stop it:
   // a replayed answer has no use for the vector.
   const embeddingAbort = new AbortController();
-  const embedding: Promise<number[] | null> = isLLMConfigured()
-    ? embedText(body.question, {
-        signal: AbortSignal.any([request.signal, embeddingAbort.signal]),
-      }).catch(() => null)
-    : Promise.resolve(null);
+  const embedding: Promise<number[] | null> =
+    isLLMConfigured() && !appHelp
+      ? embedText(body.question, {
+          signal: AbortSignal.any([signal, embeddingAbort.signal]),
+        }).catch(() => null)
+      : Promise.resolve(null);
 
   // The answer cache's data version (see "The answer cache" below) needs
   // only the viewer's own client and the scope, so it starts here too, beside
@@ -436,7 +474,7 @@ export async function POST(request: Request): Promise<Response> {
   // to the session client. A read that throws is a miss, like one that
   // fails; on a refusal below its answer is simply never awaited.
   const dataVersionRead: Promise<string | null> =
-    isLLMConfigured() && !coach && !body.conversationId
+    isLLMConfigured() && !coach && !body.conversationId && !appHelp
       ? readAskDataVersion(
           { rpc: (fn, args) => supabase.rpc(fn, args) },
           scope,
@@ -529,10 +567,10 @@ export async function POST(request: Request): Promise<Response> {
     viewerId: user.id,
   });
   // One trace per question, a model per stage, and the browser closing the
-  // tab aborting the provider request too (`model.ts`).
+  // tab or the deadline aborting the provider request too (`model.ts`).
   const model: AskModel = askAdapterModel({
     userId: user.id,
-    signal: request.signal,
+    signal,
   });
   const stageModels = askStageModels();
   // Every question leaves a row in ask_runs (as the asker) and one `ask_run`
@@ -599,25 +637,31 @@ export async function POST(request: Request): Promise<Response> {
     // The nearest examples, through the service client with this request's
     // viewer pinned — the fourth service-role call, explained in
     // `examples.ts`. Only on a miss, and beside the reservation.
-    const examplesRead = retrieveAskExamples({
-      service,
-      viewerId: user.id,
-      scope,
-      embedding,
-    });
+    const examplesRead = appHelp
+      ? undefined
+      : retrieveAskExamples({
+          service,
+          viewerId: user.id,
+          scope,
+          embedding,
+        });
     // Agent mode's toolbox lives beside the MCP server, whose SDK a route
     // without the flag has no use for: loaded only with it on, and before
     // the reservation, so a failed load spends nothing.
-    const agentTools = isAskAgentEnabled()
-      ? {
-          ...(await import("@/lib/services/mcp/server")),
-          ...(await import("@/lib/services/mcp/user-reads")),
-        }
-      : null;
-    const reserved = await reserveAskQuestion(db, model);
+    const agentTools =
+      isAskAgentEnabled() && !appHelp
+        ? {
+            ...(await import("@/lib/services/mcp/server")),
+            ...(await import("@/lib/services/mcp/user-reads")),
+          }
+        : null;
+    // An app-help answer spends nothing, so it reserves nothing.
+    const reserved = appHelp
+      ? ({ ok: true, reservation: null } as const)
+      : await reserveAskQuestion(db, model, scope);
     if (!reserved.ok) {
       if (reserved.code === "ask_limit_reached") {
-        return limitReached(reserved.detail);
+        return limitReached(reserved.detail, scope);
       }
       console.error("[ask] could not reserve a question", {
         error: reserved.message,
@@ -639,6 +683,7 @@ export async function POST(request: Request): Promise<Response> {
         : null,
       conversationId: conversation?.id ?? null,
       reservation: reserved.reservation,
+      appHelp,
       scope,
       pageSeats: getAskPageSeats,
       // In flight: the orchestrator awaits it after the "planning" status.
@@ -665,8 +710,9 @@ export async function POST(request: Request): Promise<Response> {
     const recorded = (run: AskQuestionInput) =>
       recordAskRun(run, {
         preStreamMs: Date.now() - started,
-        planModel: stageModels.plan,
-        answerModel: stageModels.answer,
+        // A help answer calls no model, so its run names none.
+        planModel: appHelp ? null : stageModels.plan,
+        answerModel: appHelp ? null : stageModels.answer,
         onRun,
       });
     events = dataVersion

@@ -7,7 +7,7 @@
  * handed one. Keeping it out of the client bundle is worth the ~80 lines.
  *
  * ── Why blocks rather than one PUT ───────────────────────────────────────────
- * Azure's single-shot Put Blob caps well below the ~7.45 GB the validator
+ * Azure's single-shot Put Blob caps well below the ~14.9 GiB the validator
  * accepts, so a whole-file PUT cannot carry the largest allowed match. The R2
  * path this replaces had the same defect — its 5 GiB single-PUT ceiling sat
  * under the accepted size too, and nobody had hit it yet.
@@ -210,7 +210,7 @@ async function putWithRetry(
  *
  * The wire sits idle between every block — Azure's durability commit, plus RTT,
  * plus XHR teardown. At ~150 ms a gap that is ~90 s of dead air on a 5 GB
- * upload (597 blocks) and ~143 s at the 7.45 GB ceiling (954 blocks). What that
+ * upload (597 blocks) and ~286 s at the 16 GB ceiling (1,908 blocks). What that
  * costs depends entirely on uplink: ~2% on the 10 Mbps link this was measured
  * against, but ~65% on 300 Mbps fibre, where serialisation roughly doubles the
  * upload. A single TCP stream is also capped at cwnd/RTT, which is why the SDK's

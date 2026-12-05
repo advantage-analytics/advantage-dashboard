@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { parseTypedName } from "@/lib/data/person-name-case";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/auth/safe-next";
+import { takePlanIntentHref } from "@/lib/billing/plan-intent-server";
+import { clearReferral, referralPlanHref } from "@/lib/billing/referral-server";
 import { joinTokenFromPath } from "@/lib/services/programs/join-links";
 import {
   ACQUISITION_DETAIL_MAX,
@@ -209,6 +211,10 @@ export async function finishOnboarding(input: {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // An affiliate link's referral is saved before the stamp: it is only ever
+  // written to an account that has not finished onboarding.
+  const referralHref = await referralPlanHref(user);
+
   const { data, error } = await supabase
     .from("users")
     .update({
@@ -234,7 +240,15 @@ export async function finishOnboarding(input: {
   revalidatePath("/dashboard", "layout");
   // The validated answer just written to `users.recording_source`, never the
   // raw input — a solo player lands in the wizard or the sample tour by it.
-  redirect(resolveDestination(choice, intake.recording_source));
+  // A plan picked on the landing site before signing up lands on Settings ›
+  // Plan, where checkout opens on it, instead of the persona's own start.
+  // A coach or creator's link does the same, on Player, monthly.
+  await clearReferral();
+  redirect(
+    (await takePlanIntentHref()) ??
+      referralHref ??
+      resolveDestination(choice, intake.recording_source),
+  );
 }
 
 /**
@@ -305,6 +319,8 @@ export async function finishGuardianOnboarding(input: {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  const referralHref = await referralPlanHref(user);
+
   // One timestamp for both columns: consent is what completes this
   // onboarding, so the two facts should never disagree about when.
   const now = new Date().toISOString();
@@ -339,7 +355,8 @@ export async function finishGuardianOnboarding(input: {
   await insertLegalAcceptances(supabase, user.id, ["guardian"]);
 
   revalidatePath("/dashboard", "layout");
-  redirect("/dashboard");
+  await clearReferral();
+  redirect((await takePlanIntentHref()) ?? referralHref ?? "/dashboard");
 }
 
 /**

@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { getRosterRows } from "@/lib/data/roster-rows-server";
 import { matchOutcome, type MatchScore } from "@/lib/data/match-utils";
 import {
   canonicalRosterIds,
@@ -20,7 +21,7 @@ import {
   rosterPlayerName,
 } from "@/lib/data/player-profile";
 import type { FormBar } from "@/lib/data/form-bar";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 import type { MemberRole } from "@/lib/data/team-settings-server";
 
 /**
@@ -139,6 +140,8 @@ export interface DbPlayerMatchRow {
   round: string | null;
   result: string | null;
   match_type: string | null;
+  /** `matches.scouting`: read so a scouting match can be left out (`countsTowardRecord`). */
+  scouting?: boolean | null;
   court_type: string | null;
   verified: boolean | null;
   verified_at: string | null;
@@ -150,7 +153,8 @@ export interface DbPlayerMatchRow {
   /** The opponent's stored id — the Opponents page's key when it is set. */
   opponent_player_id: string | null;
   /** Raw, unvalidated hands (`normalizePlayerHand`). The wizard writes
-   *  `player_*` for seat one and `opponent_*` for seat two. */
+   *  `player_*` for seat one and `opponent_*` for seat two; read them by
+   *  seat through `rowHandsBySeat`, which knows the legacy exception. */
   player_hand: string | null;
   opponent_hand: string | null;
 }
@@ -205,14 +209,14 @@ export interface PlayerMatchSides {
 
 /**
  * The sides a figure may be computed from: every one but a practice session
- * (`isPracticeMatch`, the one test for it). The profile's record and the
+ * or a scouting match (`countsTowardRecord`, the one test for it). The profile's record and the
  * season loaders both start here, so a match one of them counts is a match
  * the other may count. Order is kept.
  */
 export function countedSides<T extends PlayerMatchSide>(
   sides: readonly T[],
 ): T[] {
-  return sides.filter((side) => !isPracticeMatch(side.match.match_type));
+  return sides.filter((side) => countsTowardRecord(side.match));
 }
 
 /**
@@ -228,14 +232,17 @@ export async function readPlayerMatchSides(
   supabase: SupabaseClient,
   programId: string,
   playerId: string,
+  /** The roster read, when the request already has one (`getRosterRows`). */
+  rosterRead?: PromiseLike<{
+    data: unknown;
+    error: { message: string } | null;
+  }>,
 ): Promise<PlayerMatchSides | null> {
   // The roster is the identity source, and the one place that knows how to
   // name somebody who has no login. Its rows also carry both of a claimed
   // player's ids, which is what `canonicalRosterIds` folds.
-  const { data: rosterRows, error: rosterError } = await supabase.rpc(
-    "program_roster_full",
-    { p_program_id: programId },
-  );
+  const { data: rosterRows, error: rosterError } = await (rosterRead ??
+    supabase.rpc("program_roster_full", { p_program_id: programId }));
   // A failed read is not "not on the roster": as one, every profile would
   // 404 and the insight route would answer player_not_found.
   if (rosterError) {
@@ -265,7 +272,7 @@ export async function readPlayerMatchSides(
   const { data: matchRows, error: matchesError } = await supabase
     .from("matches")
     .select(
-      "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand",
+      "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, scouting, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand",
     )
     .eq("program_id", programId)
     .or(
@@ -318,7 +325,12 @@ export const getPlayerMatchSides = cache(async function getPlayerMatchSides(
   playerId: string,
 ): Promise<PlayerMatchSides | null> {
   const supabase = await createClient();
-  return readPlayerMatchSides(supabase, programId, playerId);
+  return readPlayerMatchSides(
+    supabase,
+    programId,
+    playerId,
+    getRosterRows(programId),
+  );
 });
 
 /**
@@ -452,4 +464,42 @@ export const getPlayerProfile = cache(async function getPlayerProfile(
   const { entriesById: entries, eventsById: events } = await entriesPromise;
 
   return buildPlayerProfile(row, own, entries, events);
+});
+
+/**
+ * The two facts about the program that a profile's header prints and the
+ * workspace does not carry: the school's abbreviation and its conference.
+ *
+ * Read as the viewer, who is a member of the program. A failed read is null
+ * and the header falls back to the school's name, which the workspace has.
+ */
+export interface ProfileSchool {
+  /** `programs.school_abbrev` ("UGA"), or null where there is none. */
+  abbrev: string | null;
+  conference: string | null;
+}
+
+export const getProfileSchool = cache(async function getProfileSchool(
+  programId: string,
+): Promise<ProfileSchool | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("programs")
+    .select("school_abbrev, conference")
+    .eq("id", programId)
+    .maybeSingle();
+  if (error) {
+    console.error("[player profile] could not read the school", {
+      error: error.message,
+    });
+  }
+  if (!data) return null;
+  const row = data as {
+    school_abbrev: string | null;
+    conference: string | null;
+  };
+  return {
+    abbrev: row.school_abbrev?.trim() || null,
+    conference: row.conference?.trim() || null,
+  };
 });

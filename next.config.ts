@@ -88,6 +88,20 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },
+      // The OAuth consent page (`/oauth/consent`) must never draw inside
+      // another site's frame: a page that could put it under its own
+      // artwork could trick a click on Allow, which hands an AI app a
+      // sign-in for the person's account. The MCP security guidance
+      // requires this of a consent page. `frame-ancestors` is the current
+      // rule; `X-Frame-Options` says the same to anything older.
+      // `tests/oauth-consent-analytics.spec.ts` holds both.
+      {
+        source: "/oauth/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
     ];
   },
   async redirects() {

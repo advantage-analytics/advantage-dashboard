@@ -55,7 +55,7 @@ const ART_MAX_H = 300;
 const ART_ASPECT = SERVE_COURT.viewBox.w / SERVE_COURT.viewBox.h;
 
 const CARD_CLASS =
-  "flex flex-col rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-200 ease-[var(--ease-primary)] hover:border-[var(--border-medium)] hover:shadow-[var(--shadow-card-emphasis)] focus-visible:shadow-[0_0_0_2px_var(--blue-ring-40)] focus-visible:outline-none motion-reduce:transition-none";
+  "flex flex-col rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:border-[var(--border-medium)] hover:shadow-[var(--shadow-card-emphasis)] motion-reduce:transition-none";
 
 function isPlainLeftClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
@@ -131,7 +131,9 @@ export function WallCard({
     setState(navigateState);
   }
 
-  const label = `${name}, ${playerName}: ${summary.countLabel}`;
+  const label = `${name}, ${playerName}: ${summary.countLabel}${
+    summary.countNote ? `, ${summary.countNote}` : ""
+  }${summary.handNote ? `, ${summary.handNote}` : ""}`;
   const courtProps = {
     cut,
     chart: "scatter",
@@ -209,13 +211,30 @@ export function WallCard({
             )}
           </span>
         </div>
-        <SplitBar
-          summary={summary}
-          possessive={possessive}
-          errorNoun={name.toLowerCase()}
-        />
+        {summary.countNote !== null && (
+          // The approaches card's points with no landing: counted beside
+          // the name, drawn nowhere — said here so the court can't read as
+          // disagreeing with the count.
+          <p
+            className="m-0 text-right text-[11px] tabular-nums"
+            style={{ color: "var(--ink-600)" }}
+          >
+            {summary.countNote}
+          </p>
+        )}
+        {(summary.segments.length > 0 || summary.notDrawn === 0) && (
+          // No segments because nothing counted was drawn (an approaches
+          // card with no landings): no bar at all — an empty grey track
+          // beside "7 approaches" reads as "you hit none". The note above
+          // says why.
+          <SplitBar
+            summary={summary}
+            possessive={possessive}
+            errorNoun={name.toLowerCase()}
+          />
+        )}
         <div className="mt-[6px] flex flex-wrap gap-x-[14px] gap-y-1">
-          <span className="text-[11px]" style={{ color: "var(--ink-500)" }}>
+          <span className="text-[11px]" style={{ color: "var(--ink-600)" }}>
             {summary.keyLead}
           </span>
           {summary.segments.map((segment, i) => (
@@ -233,6 +252,18 @@ export function WallCard({
             </span>
           ))}
         </div>
+        {summary.handNote !== null && (
+          // The wing keys above rest on the opponent's hand; where the
+          // match does not record it they read it as right-handed. Said
+          // under the keys it qualifies, in the count note's quiet voice.
+          <p
+            data-wall-hand-note=""
+            className="m-0 text-[11px]"
+            style={{ color: "var(--ink-600)" }}
+          >
+            {summary.handNote}
+          </p>
+        )}
       </div>
     </>
   );
@@ -255,6 +286,9 @@ export function WallCard({
   return (
     <Link
       href={href}
+      // A click is answered in the page, never by this URL: a wall of these
+      // would prefetch the report it is already on, once per card.
+      prefetch={false}
       id={domId}
       onClick={handleClick}
       aria-label={label}
@@ -297,7 +331,11 @@ function SplitBar({
   const active = placed.find((p) => p.i === hovered) ?? null;
 
   return (
-    <span className="relative mt-[10px] block" aria-hidden="true">
+    <span
+      data-wall-split-bar="true"
+      className="relative mt-[10px] block"
+      aria-hidden="true"
+    >
       <span className="flex h-[6px] gap-[2px] overflow-hidden rounded-[3px]">
         {placed.length === 0 ? (
           <i
@@ -312,7 +350,7 @@ function SplitBar({
               onPointerLeave={() =>
                 setHovered((current) => (current === i ? null : current))
               }
-              className="block h-full transition-opacity duration-200 motion-reduce:transition-none"
+              className="block h-full transition-opacity duration-[var(--duration-hover)] motion-reduce:transition-none"
               style={{
                 flex: `${segment.count} 1 0`,
                 backgroundColor: SEGMENT_FILLS[i],
@@ -376,11 +414,11 @@ function SegmentReadout({
         className="gap-[2px] px-3 pt-[10px] pb-[11px]"
       >
         <span className="text-[12px] font-medium text-white">{title}</span>
-        <span className="text-[11px] leading-[1.45] text-white/[0.64]">
+        <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
           {line1}
         </span>
         {line2 && (
-          <span className="text-[11px] leading-[1.45] text-white/[0.64]">
+          <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
             {line2}
           </span>
         )}

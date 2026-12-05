@@ -40,7 +40,19 @@
   --duration-hover: 200ms;
   --duration-enter: 300ms;
   --duration-reveal: 400ms;
-  --focus-ring: 0 0 0 2px var(--blue-ring-40);
+  /* Solid, not a 40% band: the band measured 1.62:1 on white against WCAG
+     1.4.11's 3:1, and solid --blue is 3.68:1 on the same 2px footprint
+     (chosen 2026-11-30). */
+  --focus-ring: 0 0 0 2px var(--blue);
+  /* A blue or red FILLED control takes a gap first: a blue ring touching a blue
+     fill only makes the button look 2px bigger. The control opts in by setting
+     `--focus-ring` to this (see focus.css, "Scopes"). */
+  --focus-ring-filled: 0 0 0 2px var(--surface-card), 0 0 0 4px var(--blue);
+  /* On a dark ground (film, dark menus, the ready toast). */
+  --focus-ring-on-dark: 0 0 0 2px rgba(255, 255, 255, 0.9);
+  /* On the brand gradient: a thin white ring, paired with the control's own
+     20% white wash. */
+  --focus-ring-on-mesh: 0 0 0 1.5px #ffffff;
   /* Why the carve-out exists lives in focus.css; why --field-ring is aliased
      to blue rather than a neutral grey lives in colors.css, next to the token
      itself. This comment is only about the two layers: the 30% band alone
@@ -53,6 +65,10 @@
     0 0 0 1px var(--field-ring), 0 0 0 2px var(--field-ring-30);
 }
 .dark {
+  /* A custom property resolves where it is declared, so these are repeated
+     here to pick up the dark --blue and --surface-card. */
+  --focus-ring: 0 0 0 2px var(--blue);
+  --focus-ring-filled: 0 0 0 2px var(--surface-card), 0 0 0 4px var(--blue);
   --shadow-card-emphasis: 0px 4px 16px 0px rgba(0, 0, 0, 0.5);
   --shadow-dropdown:
     0 8px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);

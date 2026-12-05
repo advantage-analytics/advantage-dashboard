@@ -57,7 +57,7 @@ const CACHED: AskCachedAnswer = {
   answer: { headline: "Your second serve held up.", body: "…", mock: false },
 };
 
-function fakeDb(script: { save?: AskRpcResult } = {}) {
+function fakeDb(script: { save?: AskRpcResult; quota?: AskRpcResult } = {}) {
   const calls: { fn: string; args?: Record<string, unknown> }[] = [];
   const db: AskDatabase = {
     rpc: async (fn, args): Promise<AskRpcResult> => {
@@ -71,10 +71,12 @@ function fakeDb(script: { save?: AskRpcResult } = {}) {
             }
           );
         case "ask_quota":
-          return {
-            data: { used: 3, cap: 20, resets_on: "2026-11-01" },
-            error: null,
-          };
+          return (
+            script.quota ?? {
+              data: { used: 3, cap: 20, resets_on: "2026-11-01" },
+              error: null,
+            }
+          );
         default:
           return { data: null, error: null };
       }
@@ -171,11 +173,15 @@ test.describe("replayCachedAnswer", () => {
       answerId: ANSWER,
       used: 3,
       cap: 20,
+      payer: "personal",
+      limitReached: false,
     });
     expect(calls.map((call) => call.fn)).toEqual([
       "ask_save_exchange_ids",
       "ask_quota",
     ]);
+    // A personal replay reads the asker's own month: no program.
+    expect(calls[1].args).toBeUndefined();
     expect(calls[0].args).toEqual({
       p_conversation_id: null,
       p_question: { text: "How is my second serve?", tags: TAGS.saved },
@@ -191,6 +197,65 @@ test.describe("replayCachedAnswer", () => {
       asksForAdvice: true,
       conversationId: CONVERSATION,
     });
+  });
+
+  test("a team replay ends with the team's own count, read for that program", async () => {
+    const { db, calls } = fakeDb({
+      quota: {
+        data: {
+          used: 412,
+          cap: 1000,
+          resets_on: "2026-12-01",
+          scope: "team",
+          limit_reached: false,
+        },
+        error: null,
+      },
+    });
+    const events = await collect(
+      replayCachedAnswer({
+        db,
+        cached: CACHED,
+        question: "q",
+        tags: TAGS,
+        conversationId: null,
+        scope: TEAM,
+      }),
+    );
+    expect(calls.find((call) => call.fn === "ask_quota")?.args).toEqual({
+      p_program_id: TEAM.programId,
+    });
+    expect(events.at(-1)).toMatchObject({
+      type: "done",
+      used: 412,
+      cap: 1000,
+      payer: "team",
+      limitReached: false,
+    });
+    // A replay spends nothing, whoever would have paid.
+    expect(calls.some((call) => call.fn === "ask_reserve_question")).toBe(
+      false,
+    );
+  });
+
+  test("a replay whose quota cannot be read makes up no cap", async () => {
+    const { db } = fakeDb({
+      quota: { data: null, error: { message: "down" } },
+    });
+    const events = await collect(
+      replayCachedAnswer({
+        db,
+        cached: CACHED,
+        question: "q",
+        tags: TAGS,
+        conversationId: null,
+        scope: PERSONAL_ASK_SCOPE,
+      }),
+    );
+    const done = events.at(-1);
+    expect(done).toMatchObject({ type: "done" });
+    expect(done).not.toHaveProperty("used");
+    expect(done).not.toHaveProperty("cap");
   });
 
   test("a team replay names the program on the save; a failed save is answer_failed", async () => {
@@ -283,7 +348,14 @@ test.describe("captureAskAnswer", () => {
     { type: "headline", text: "h" },
     { type: "text", delta: "One. " },
     { type: "text", delta: "Two." },
-    { type: "done", conversationId: CONVERSATION, used: 1, cap: 20 },
+    {
+      type: "done",
+      conversationId: CONVERSATION,
+      used: 1,
+      cap: 20,
+      payer: "personal",
+      limitReached: false,
+    },
   ];
 
   test("a finished answer is put away after done, with the text as one delta and the saved answer", async () => {

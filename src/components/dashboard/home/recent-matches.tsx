@@ -90,7 +90,7 @@ function MatchLink({
     <Link
       href={`/dashboard/matches/${match.id}`}
       aria-label={`${practice ? "Practice" : match.won ? "Win" : "Loss"} vs ${match.opponentName}, ${formatScoreText(match.score)}`}
-      className="-mx-3 flex min-h-[52px] items-center gap-4 rounded-[var(--radius-element)] px-3 py-[5px] transition-colors duration-200 hover:bg-[var(--surface-muted)] focus-visible:outline-none"
+      className="-mx-3 flex min-h-[52px] items-center gap-4 rounded-[var(--radius-element)] px-3 py-[5px] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-muted)] focus-visible:outline-none"
     >
       {practice ? (
         /* The em dash in the glyph's 14px slot, so a practice row's name and
@@ -152,7 +152,7 @@ function InFlightLink({ match }: { match: MatchRow }) {
     <Link
       href={`/dashboard/matches/${match.id}`}
       aria-label={`vs ${match.opponentName}, ${ANALYSIS_LABEL[status]}`}
-      className="-mx-3 flex min-h-[52px] items-center gap-4 rounded-[var(--radius-element)] px-3 py-[5px] transition-colors duration-200 hover:bg-[var(--surface-muted)] focus-visible:outline-none"
+      className="-mx-3 flex min-h-[52px] items-center gap-4 rounded-[var(--radius-element)] px-3 py-[5px] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-muted)] focus-visible:outline-none"
     >
       <span className="flex w-3.5 shrink-0 items-center justify-center">
         {failed ? (
@@ -253,7 +253,7 @@ const MatchRowItem = memo(function MatchRowItem({
         backgroundColor: { duration: 1.2, ease: EASE_OUT, delay },
       }}
       style={{ backgroundColor: inFlight ? "transparent" : tint }}
-      className="origin-top rounded-lg"
+      className="origin-top rounded-[var(--radius-element)]"
     >
       {link}
     </motion.div>
@@ -327,7 +327,7 @@ export default function RecentMatches({
         ) : (
           <p
             className="text-[12px] font-medium"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             No event
           </p>

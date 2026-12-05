@@ -9,29 +9,6 @@
  */
 
 /**
- * Primary blue CTA — modal footer "Continue" / "Create" and the in-zone "Browse files" button.
- *
- * Source: SKILL.md › Component Patterns › Button (Primary, CTA)
- *   bg-accent / bg-accent-hover / radius-button / shadow `[0_1px_3px_rgba(57,134,243,0.25)]`
- *   plus the project-standard disabled treatment from SKILL.md › Interaction States › Disabled.
- *   The DS colour table names that disabled ground `bg-field`; colors.css has no such
- *   token and `advField()` documents why — `--surface-subtle` is two points of grey
- *   away and is what every other disabled control here already paints.
- */
-export const primaryBtnCls =
-  "h-9 px-4 rounded-[6px] text-[13px] font-medium bg-[#3B82F6] hover:bg-[#2563EB] text-white shadow-[0_1px_3px_rgba(57,134,243,0.25)] transition-colors duration-200 disabled:bg-[var(--surface-subtle)] disabled:text-[#888888] disabled:shadow-none";
-
-/**
- * Quiet ghost CTA — secondary actions paired with a primary (e.g. Confirm step's "Edit").
- *
- * Source: SKILL.md › Component Patterns › Button (Ghost), with the `h-9 px-4 rounded-[6px]`
- * sizing borrowed from Button (Primary, CTA) so the two read as a paired system in the footer.
- * Tokens: border-field #EAECF0, text-secondary #525252, bg-subtle #F5F5F5 hover.
- */
-export const ghostBtnCls =
-  "h-9 px-4 rounded-[6px] text-[13px] font-medium bg-white border border-[#EAECF0] text-[#525252] hover:bg-[#F5F5F5] shadow-none transition-colors duration-200";
-
-/**
  * Focus treatment shared by every interactive element in the modal.
  *
  * The ring itself is NOT set here. `src/styles/design-system/focus.css` draws
@@ -43,14 +20,6 @@ export const ghostBtnCls =
  * decides; change the ring by editing the token, not by adding a class back.
  */
 export const focusRingCls = "focus-visible:outline-none";
-
-/**
- * Destructive icon button — the remove affordances.
- *
- * Source: SKILL.md › Component Patterns › Chrome Icon Button, h-7 w-7 rounded-lg,
- * text-muted #888888 on a #F5F5F5 hover.
- */
-export const dangerIconBtnCls = `h-7 w-7 rounded-lg flex items-center justify-center text-[#888888] hover:bg-[#F5F5F5] hover:text-[#E51837] transition-colors duration-200 ${focusRingCls}`;
 
 /**
  * The note strip — one quiet sentence on a surface-subtle wash, 13px glyph
@@ -97,7 +66,7 @@ export const errorStripCls =
  * on every property. Reduced motion keeps the fade and drops the movement.
  */
 export const noticeEnterCls =
-  "animate-in fade-in blur-in-[2px] slide-in-from-top-1 animation-duration-200 ease-[var(--ease-out-expo)] motion-reduce:blur-in-0 motion-reduce:slide-in-from-top-0";
+  "animate-in fade-in blur-in-[2px] slide-in-from-top-1 animation-duration-[var(--duration-hover)] ease-[var(--ease-out-expo)] motion-reduce:blur-in-0 motion-reduce:slide-in-from-top-0";
 
 /** The glyph beside either strip: 13px, stroke 1.5, nudged to the first line. */
 export const noteIconCls = "mt-0.5 size-[13px] shrink-0";
@@ -120,7 +89,7 @@ export const floatMenuCls =
   "rounded-[var(--radius-dropdown)] border-[var(--border-hairline)] bg-white p-1.5 shadow-[var(--shadow-dropdown)] flex flex-col";
 
 export const floatMenuLabelCls =
-  "px-2.5 pb-1 pt-1.5 text-[11px] text-[var(--ink-400)]";
+  "px-2.5 pb-1 pt-1.5 text-[11px] text-[var(--ink-600)]";
 
 export const floatMenuRowCls =
   "flex h-[38px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:bg-[var(--surface-subtle)]";

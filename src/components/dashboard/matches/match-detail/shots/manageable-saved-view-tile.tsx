@@ -166,7 +166,7 @@ export function ManageableSavedViewTile({
       />
       <div
         className={cn(
-          "absolute top-[10px] right-[10px] transition-opacity duration-200 motion-reduce:transition-none",
+          "absolute top-[10px] right-[10px] transition-opacity duration-[var(--duration-hover)] motion-reduce:transition-none",
           pinned
             ? "opacity-100"
             : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100",
@@ -197,7 +197,7 @@ export function ManageableSavedViewTile({
                   aria-label={`Manage "${view.name}"`}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
-                  className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+                  className="flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
                   style={{ backgroundColor: "rgba(13,13,13,.72)" }}
                 >
                   <MoreHorizontal

@@ -36,6 +36,7 @@ import type { AnalysisStatus } from "@/lib/data/match-analysis";
 import {
   BACKHANDS,
   HANDS,
+  picksPlayerFromRoster,
   scoreForSave,
   type Backhand,
   type Hand,
@@ -97,6 +98,7 @@ import {
   roundOptionsFor,
 } from "@/lib/matches/round-options";
 import { SCHEDULE_ENABLED } from "@/lib/schedule/availability";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 type FieldKey = "player1_name" | "player2_name" | "date" | "round";
 
@@ -123,6 +125,12 @@ interface RawMatch {
   program_id: string | null;
   event_entry_id: string | null;
   source_provider: string | null;
+  /**
+   * Scouting film: two players from outside the team. Seat one is typed,
+   * never picked from the roster, and the match goes on no line
+   * (`picksPlayerFromRoster`).
+   */
+  scouting?: boolean | null;
   /** Their team: a directory program OR a school as typed, never both. */
   opponent_program_id: string | null;
   opponent_school: string | null;
@@ -410,7 +418,12 @@ export function EditMatchDialog({
         if (!live) return;
         const m = data.match;
         setPlayerId(m.player1_id);
-        setRoster(m.program_id ? (suggestions?.roster ?? []) : null);
+        // Null is "the player is typed": a personal match, and scouting film,
+        // whose seat one is nobody on this roster. The route refuses a roster
+        // id on film (`scouting_no_roster_seat`); this is what never sends it.
+        setRoster(
+          picksPlayerFromRoster(m) ? (suggestions?.roster ?? []) : null,
+        );
         setTournament(eventFieldValue(m));
         setDate(dayOf(m.date));
         setRound(normalizeRound(m.round) ?? "");
@@ -961,7 +974,7 @@ export function EditMatchDialog({
         {SCHEDULE_ENABLED && (
           <Link
             href={`/dashboard/team/schedule/${event.eventId}`}
-            className="inline-flex items-center gap-0.5 font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+            className={`${TEXT_LINK_CLASS} inline-flex items-center gap-0.5 font-medium`}
           >
             Open
             <ArrowUpRight className="size-3" strokeWidth={2} aria-hidden />
@@ -989,7 +1002,7 @@ export function EditMatchDialog({
           type="button"
           onClick={startChange}
           disabled={saving}
-          className="cursor-pointer font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+          className={`${TEXT_LINK_CLASS} font-medium`}
         >
           Change
         </button>
@@ -1159,7 +1172,7 @@ export function EditMatchDialog({
                   trigger={
                     <button
                       type="button"
-                      className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                      className={`${TEXT_ACTION_CLASS} shrink-0`}
                     >
                       Something still wrong? Tell us
                     </button>
@@ -1338,7 +1351,7 @@ export function EditMatchDialog({
                   />
                 </div>
               )}
-              <div className="flex flex-col gap-1 text-[12px] leading-[1.5] text-[var(--ink-500)]">
+              <div className="flex flex-col gap-1 text-[12px] leading-[1.5] text-[var(--ink-600)]">
                 {formatSentence && <span>{formatSentence}</span>}
                 {pendingLine ? (
                   <span>
@@ -1405,7 +1418,8 @@ export function EditMatchDialog({
                 }
                 // No one-off note or "Add to an event" while the Schedule is a
                 // coming-soon page (`lib/schedule/availability.ts`).
-                teamMatch={SCHEDULE_ENABLED && !!match.program_id}
+                // Nor for scouting film, which no line can hold.
+                teamMatch={SCHEDULE_ENABLED && picksPlayerFromRoster(match)}
                 canAttach={!!loaded?.canAttach}
                 onAdd={() => setPicking(true)}
               />
@@ -1573,7 +1587,7 @@ export function EditMatchDialog({
               )}
 
               {formatSentence && (
-                <span className="text-[12px] leading-[1.5] text-[var(--ink-500)]">
+                <span className="text-[12px] leading-[1.5] text-[var(--ink-600)]">
                   {formatSentence}
                 </span>
               )}

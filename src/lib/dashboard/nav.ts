@@ -226,6 +226,12 @@ export type SettingsSection = {
    * on the server; a hidden nav item is not authorization.
    */
   teamMemberOnly?: boolean;
+  /**
+   * Affiliate is for a coach or creator with an active `affiliates` row on
+   * their own account. Presentation only: the page itself re-reads the row
+   * and is not found without one.
+   */
+  affiliateOnly?: boolean;
 };
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
@@ -252,14 +258,20 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Usage",
     href: "/dashboard/settings/usage",
     title: "Usage & quota",
-    subtitle:
-      "Advantage Intelligence analysis time and match video storage — yours and the program's.",
+    subtitle: "Advantage Intelligence analysis time — yours and the program's.",
   },
   {
     id: "plan",
     label: "Plan",
     href: "/dashboard/settings/plan",
     subtitle: "What your account is entitled to.",
+  },
+  {
+    id: "affiliate",
+    label: "Affiliate",
+    href: "/dashboard/settings/affiliate",
+    subtitle: "Your link, the players it brought in, and what you've earned.",
+    affiliateOnly: true,
   },
   {
     id: "connections",
@@ -277,6 +289,18 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     teamMemberOnly: true,
   },
 ];
+
+/** The rail's rows for this viewer. */
+export function visibleSettingsSections(viewer: {
+  hasTeam: boolean;
+  isAffiliate: boolean;
+}): SettingsSection[] {
+  return SETTINGS_SECTIONS.filter(
+    (section) =>
+      (!section.teamMemberOnly || viewer.hasTeam) &&
+      (!section.affiliateOnly || viewer.isAffiliate),
+  );
+}
 
 /** Where `/dashboard/settings` sends you. The rail's first row, by definition. */
 export const SETTINGS_DEFAULT_HREF = SETTINGS_SECTIONS[0].href;

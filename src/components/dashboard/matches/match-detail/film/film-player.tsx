@@ -32,6 +32,7 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
 
 import { useFilmClockVars } from "./film-clock";
+import { usePlaybackFailedReport } from "./use-playback-failed-report";
 import { RepeatOff } from "./film-glyphs";
 import type { Rect } from "./film-motion";
 import { FILM_REFUSAL_COPY } from "./film-refusal-copy";
@@ -133,6 +134,11 @@ export interface FilmPlayerHandle {
   /** Jump to the previous (-1) or next (1) point in the applied cut. */
   step: (direction: -1 | 1) => void;
   pause: () => void;
+  /** The room's D, L, M and `<` / `>`, so the tab's keys can match it. */
+  toggleSkipDead: () => void;
+  toggleLoop: () => void;
+  toggleMute: () => void;
+  cycleRate: (direction?: 1 | -1) => void;
   /** Where the player is right now — what the fullscreen room opens from. */
   snapshot: () => { time: number; playing: boolean };
   /** The frame's box on screen, for the room's grow and shrink. */
@@ -203,7 +209,7 @@ interface FilmPlayerProps {
   onPlayRejected: () => void;
   /**
    * The first `play` event of each loaded source (`generation`) on this
-   * surface — what counts as a view of the video (SwingVision Add video T8).
+   * surface — what counts as a play of the video.
    * Never on render, never on a credential mint: only a `play` the element
    * actually fired. Suppressed while `background`. `positionSec` is where the
    * play began, for analytics (`video_played`).
@@ -254,7 +260,7 @@ const PROBLEM_TITLES: Record<AttachmentPlaybackProblem["reason"], string> = {
 
 /** `touch:hit-area`: a 44px tap area on touch, the 13px glyph unchanged. */
 const GLYPH =
-  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-white/85 transition-opacity duration-200 hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
+  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] transition-opacity duration-[var(--duration-hover)] hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
 
 /**
  * An icon-only control: `aria-label` plus the design system's dark tooltip
@@ -345,6 +351,18 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
       onSkipDeadToggled?.();
     }, [toggleSkipDeadPref, onSkipDeadToggled]);
     const [failed, setFailed] = useState<PlaybackFailure | null>(null);
+    // `film_playback_failed`, once per panel drawn in place of the film: the
+    // hook's terminal problem outranks `failed`, exactly as the render does.
+    const errorCodeRef = usePlaybackFailedReport(
+      problem?.reason ?? failed,
+      !passthrough,
+      false,
+    );
+    // A new credential is a new element: an error the old one raised is not
+    // the reason for anything that follows.
+    useEffect(() => {
+      errorCodeRef.current = null;
+    }, [generation, errorCodeRef]);
     // T16: dim the held frame while a seek the chrome already made is still
     // landing. Display only — `seekTo` / `pushTime` are untouched.
     // `seeking` is already gated on the element's first `loadeddata` (a cold
@@ -555,6 +573,32 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
       [stops, seekTo, onStep],
     );
 
+    const toggleMute = useCallback(() => {
+      const el = videoRef.current;
+      if (!el) return;
+      el.muted = !el.muted;
+      setMuted(el.muted);
+    }, []);
+
+    /** One step through the rates, either way — `<` / `>` like the room. */
+    const cycleRate = useCallback(
+      (direction: 1 | -1 = 1) => {
+        const el = videoRef.current;
+        const i = PLAYBACK_RATES.indexOf(
+          rate as (typeof PLAYBACK_RATES)[number],
+        );
+        const next =
+          PLAYBACK_RATES[
+            (i + direction + PLAYBACK_RATES.length) % PLAYBACK_RATES.length
+          ];
+        if (el) el.playbackRate = next;
+        setRate(next);
+      },
+      [rate],
+    );
+
+    const toggleLoop = useCallback(() => setLooping((v) => !v), []);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -564,6 +608,10 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
         play,
         step,
         pause: () => videoRef.current?.pause(),
+        toggleSkipDead,
+        toggleLoop,
+        toggleMute,
+        cycleRate,
         snapshot: () => {
           const el = videoRef.current;
           return {
@@ -582,23 +630,17 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
           return el && el.readyState >= 2 && el.videoWidth > 0 ? el : null;
         },
       }),
-      [seekTo, togglePlay, play, step],
+      [
+        seekTo,
+        togglePlay,
+        play,
+        step,
+        toggleSkipDead,
+        toggleLoop,
+        toggleMute,
+        cycleRate,
+      ],
     );
-
-    const toggleMute = useCallback(() => {
-      const el = videoRef.current;
-      if (!el) return;
-      el.muted = !el.muted;
-      setMuted(el.muted);
-    }, []);
-
-    const cycleRate = useCallback(() => {
-      const el = videoRef.current;
-      const i = PLAYBACK_RATES.indexOf(rate as (typeof PLAYBACK_RATES)[number]);
-      const next = PLAYBACK_RATES[(i + 1) % PLAYBACK_RATES.length];
-      if (el) el.playbackRate = next;
-      setRate(next);
-    }, [rate]);
 
     /**
      * A playhead report, plus what Loop and Skip dead time do with it.
@@ -669,7 +711,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
           role="alert"
           data-testid="film-playback-problem"
           data-film-problem={problem.reason}
-          className="flex flex-col items-center justify-center gap-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
+          className="flex flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
         >
           <span className="text-title" style={{ fontSize: "16px" }}>
             {PROBLEM_TITLES[problem.reason]}
@@ -702,7 +744,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
         <div
           role="alert"
           data-testid="film-format-panel"
-          className="flex flex-col items-center justify-center gap-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
+          className="flex flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
         >
           <span className="text-title" style={{ fontSize: "16px" }}>
             {FILM_REFUSAL_COPY.unsupportedFormat.heading}
@@ -731,7 +773,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
         <div
           role="alert"
           data-testid="film-reload-panel"
-          className="flex flex-col items-center justify-center gap-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
+          className="flex flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-16 text-center"
         >
           <span className="text-title" style={{ fontSize: "16px" }}>
             The film stopped loading
@@ -777,7 +819,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
           // `after:` hairline is the cards' edge (`--border-card`'s weight)
           // drawn inside the frame, over the film, so the corners read as
           // crisply as the cards beside it.
-          className="@container relative isolate aspect-video w-full [transform:translateZ(0)] overflow-hidden bg-[#1A1A1C] [clip-path:inset(0_round_14px)] after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[14px] after:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)] after:content-['']"
+          className="focus-on-dark @container relative isolate aspect-video w-full [transform:translateZ(0)] overflow-hidden bg-[#1A1A1C] [clip-path:inset(0_round_14px)] after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[var(--radius-card)] after:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)] after:content-['']"
         >
           <video
             // The reload key. A `src` swap on a live element can keep serving
@@ -791,7 +833,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
             data-generation={generation}
             data-film-seeking={settling.seeking ? "true" : undefined}
             className={cn(
-              "absolute inset-0 h-full w-full object-contain transition-opacity duration-200",
+              "absolute inset-0 h-full w-full object-contain transition-opacity duration-[var(--duration-hover)]",
               settling.seeking ? "opacity-60" : "opacity-100",
             )}
             onLoadedData={settling.onLoadedData}
@@ -822,6 +864,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
               onTime(e.currentTarget.currentTime);
             }}
             onError={(e) => {
+              errorCodeRef.current = e.currentTarget.error?.code ?? null;
               if (passthrough) {
                 setFailed(
                   playbackFailure({
@@ -921,11 +964,11 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
               >
                 <SkipForward {...ICON} fill="currentColor" aria-hidden="true" />
               </Glyph>
-              {/* Touch only, and only where the row has room: J / L have no
-                  other way in without a keyboard. */}
+              {/* Touch only, and only where the row has room: Shift+← / Shift+→
+                  have no other way in without a keyboard. */}
               <Glyph
                 label="Back 5 seconds"
-                shortcut="J"
+                shortcut="⇧←"
                 className="hidden touch:@min-[480px]:block"
                 onClick={() => seekTo((videoRef.current?.currentTime ?? 0) - 5)}
               >
@@ -933,13 +976,13 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
               </Glyph>
               <Glyph
                 label="Forward 5 seconds"
-                shortcut="L"
+                shortcut="⇧→"
                 className="hidden touch:@min-[480px]:block"
                 onClick={() => seekTo((videoRef.current?.currentTime ?? 0) + 5)}
               >
                 <RotateCw {...ICON} aria-hidden="true" />
               </Glyph>
-              <span className="mono tabular text-[10px] text-white/75">
+              <span className="mono tabular text-[10px] text-[var(--on-dark)]">
                 {formatClock(currentTime)} / {formatClock(duration)}
               </span>
 
@@ -949,6 +992,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 label={
                   skipDead ? "Skip dead time — on" : "Skip dead time — off"
                 }
+                shortcut="D"
                 pressed={skipDead}
                 onClick={toggleSkipDead}
                 dataTour="skip-dead-time"
@@ -960,12 +1004,12 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 )}
               </Glyph>
 
-              <ChromeTooltip label="Playback speed" side="top">
+              <ChromeTooltip label={`Playback speed, ${rate}×`} side="top">
                 <button
                   type="button"
                   aria-label={`Playback speed, ${rate}×`}
-                  onClick={cycleRate}
-                  className="mono cursor-pointer rounded-[2px] text-[10px] font-medium text-white/85 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+                  onClick={() => cycleRate()}
+                  className="mono cursor-pointer rounded-[2px] text-[10px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
                 >
                   {rate}×
                 </button>
@@ -975,8 +1019,9 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 label={
                   looping ? "Loop this point — on" : "Loop this point — off"
                 }
+                shortcut="L"
                 pressed={looping}
-                onClick={() => setLooping((v) => !v)}
+                onClick={toggleLoop}
               >
                 {looping ? (
                   <Repeat {...ICON} aria-hidden="true" />
@@ -987,6 +1032,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
 
               <Glyph
                 label={muted ? "Sound — off" : "Sound — on"}
+                shortcut="M"
                 pressed={!muted}
                 onClick={toggleMute}
               >

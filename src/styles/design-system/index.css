@@ -14,9 +14,8 @@
  * WOULD have collided, and importing them blindly would have restyled cards,
  * tooltips and every typeface in the product.
  *
- * globals.css keeps its shadcn-shaped --color-* set and its keyframes. Migrate
- * components onto these names deliberately, one surface at a time. A bulk
- * find-and-replace is how a redesign turns into an outage.
+ * globals.css keeps its keyframes. Its --color-* copies were removed on
+ * 2026-11-30; colors.css is the only place a colour is decided.
  *
  * Not imported: tokens/fonts.css (next/font already loads both families) and
  * tokens/base.css (globals.css owns body/anchor/::selection resets).

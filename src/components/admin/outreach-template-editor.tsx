@@ -283,7 +283,7 @@ export function OutreachTemplateEditor({
         </label>
 
         <details className="text-[12px] text-[var(--ink-700)]">
-          <summary className="cursor-pointer text-[var(--ink-800)]">
+          <summary className="cursor-pointer text-[var(--ink-900)]">
             Merge fields, filled in per recipient
           </summary>
           <dl className="mt-2 grid grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-1">
@@ -348,7 +348,7 @@ export function OutreachTemplateEditor({
             <p
               className={
                 shownNotice.ok
-                  ? "text-[var(--ink-800)]"
+                  ? "text-[var(--ink-900)]"
                   : "text-[var(--danger)]"
               }
             >

@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { StatePill } from "@/components/ui/state-pill";
 import type { AssignedLabelSession } from "@/lib/data/label-assignments-server";
 import { shortDate } from "@/lib/data/match-utils";
+import { controlName } from "@/lib/ui/control-name";
 import { cn } from "@/lib/utils";
 
 /**
@@ -45,7 +46,7 @@ export function AssignedSessionsList({
         className="rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-6 py-12 text-center shadow-[var(--shadow-card)]"
       >
         <p className="text-[13px] text-[var(--ink-900)]">{ASSIGNED_EMPTY}</p>
-        <p className="mt-1.5 text-[12px] text-[var(--ink-500)]">
+        <p className="mt-1.5 text-[12px] text-[var(--ink-600)]">
           A match appears here when an admin assigns it to you.
         </p>
       </div>
@@ -76,6 +77,7 @@ export function AssignedSessionsList({
               aria-label={`${assigned} · ${status}`}
               data-label-session={session.id}
               data-label-status={session.status}
+              {...controlName("label_assigned_row")}
               className={cn(
                 GRID,
                 "-mx-4 h-[56px] w-[calc(100%+32px)] rounded-[var(--radius-element)] px-4 text-left transition-colors duration-100 hover:bg-[var(--surface-muted)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",

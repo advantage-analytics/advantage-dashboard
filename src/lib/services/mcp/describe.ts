@@ -6,6 +6,7 @@ import {
 } from "@/lib/services/ask/sql-guard";
 import {
   ASK_PRACTICE_RULE,
+  ASK_TEAM_SCOUTING_RULE,
   renderAskPercentageBlock,
   renderAskSchemaBlock,
 } from "@/lib/services/ask/prompts";
@@ -15,9 +16,10 @@ import type { AskScope } from "@/lib/services/ask/scope";
 export const MCP_QUERY_ROW_CAP = 200;
 
 /**
- * What `describe_views` answers: the five `ask` views as the plan prompt
+ * What `describe_views` answers: the `ask` views as the plan prompt
  * lists them — the same renderer, so a column the prompt hides
- * (`video_time`, the seat ids) is hidden here too, while the `mcpOnly` columns
+ * (`video_time`, the seat ids) is hidden here too, and `ask.scouting_stats`
+ * (`teamOnly`) is described for a program alone, while the `mcpOnly` columns
  * (the court positions, the running score, verification) are listed here
  * alone — how to read and bin those positions, the percentage definitions, and
  * the rules `run_query` holds a query to. Written for a model reading it as a
@@ -31,8 +33,8 @@ export function describeAskViews(mode: AskScope["kind"] = "personal"): string {
 
 ${
   team
-    ? "Five read-only views over one program's matches, each row already turned to the program's own player in that match. There is no other program's data and no other table."
-    : "Five read-only views over the signed-in player's own matches, each row already turned to the player. There is no other player's data and no other table."
+    ? "Six read-only views over one program's matches, each row already turned to the program's own player in that match, except the program's scouting film (ask.matches.scouting), which is film of two other teams' players and has its statistics in ask.scouting_stats alone. There is no other program's data and no other table."
+    : "Five read-only views over the signed-in player's own matches, each row already turned to the player. There is no other player's data and no other table. A sixth, ask.scouting_stats, holds a program's scouting film: it is described with program_id, and is empty here."
 }
 
 ${renderAskSchemaBlock(mode, { mcp: true })}
@@ -66,7 +68,7 @@ ${renderAskPercentageBlock()}
 - Only these relations, with the ask. prefix: ${views} — plus ${SCOPE_NAME} and the query's own CTEs. Columns not listed above do not exist for you.
 - run_query takes two strings. scope_sql is one SELECT that returns the single column match_id — the matches the question is about; its default is "select match_id from ask.matches". sql must read ${SCOPE_NAME}, which holds scope_sql's rows: join ${SCOPE_NAME} on match_id, or filter with match_id in (select match_id from ${SCOPE_NAME}).
 - ${ASK_SIDE_REQUIRED_REASON}
-${ASK_PRACTICE_RULE}
+${ASK_PRACTICE_RULE}${team ? `\n${ASK_TEAM_SCOUTING_RULE}` : ""}
 - Functions allowed: ${functions}. Nothing schema-qualified.
 - At most ${MCP_QUERY_ROW_CAP} rows come back. Aggregate; do not return one row per point or per shot.
 - The data is read-only and the viewer is fixed by the server: a query cannot name another player, and every row is one the signed-in user may see in the app.`;

@@ -7,13 +7,11 @@ import {
 } from "@/lib/data/personal-opponents";
 
 /**
- * What the personal and the team opponent drawer both need and neither owns:
+ * What the personal opponent drawer decides, and the opponent profile borrows:
  * the recent row's date, who the footer addresses, where "all their matches"
  * lives, and the rule that keeps a drawer from linking to a coming-soon page.
  *
- * No JSX and no `"use client"`, so a spec can import it — and so the two
- * drawers cannot disagree about any of it. `opponent-drawer.tsx` held these
- * privately until the team drawer needed the same four answers.
+ * No JSX and no `"use client"`, so a spec and a server loader can import it.
  */
 
 /**

@@ -14,6 +14,7 @@ import {
   type FilmCutIntent,
   type LandedFilmCut,
 } from "@/components/dashboard/matches/match-detail/film-cut-context";
+import { filmHandOffQuery } from "@/components/dashboard/matches/match-detail/film-hand-off";
 import { DERIVED_H2H_GROUPS } from "@/components/dashboard/matches/match-detail/head-to-head-card";
 import { appliedPhrases } from "@/components/dashboard/matches/match-detail/match-filters/applied-words";
 import { RALLY_BAND_CUTS } from "@/components/dashboard/matches/match-detail/rally-length-card";
@@ -372,6 +373,18 @@ test("a second statistic's cut replaces the first instead of stacking on it", ()
   expect(listOf(second)).toEqual(["s-long"]);
 });
 
+test("a hand-off to Video drops every earlier cut from the URL", () => {
+  const query = filmHandOffQuery(
+    "?tab=statistics&f=sp.y&pn=3%2C7&pnl=First+serves&point=abc&fullscreen=1&serve=you&viz=serve",
+  );
+  expect(query.toString()).toBe("tab=film&viz=serve");
+  // The Visualizations view's own `?cut=` is not a Video filter.
+  expect(filmHandOffQuery("cut=returnPlacement").get("cut")).toBe(
+    "returnPlacement",
+  );
+  expect(filmHandOffQuery("pn=3&cut=saved").toString()).toBe("tab=film");
+});
+
 /* ── The drawer shows a landed cut's pills pressed ──────────────────────── */
 
 const panelLoader = createLoader();
@@ -437,9 +450,11 @@ test("a landed '1st serve points won' cell presses exactly its pills in the draw
     "serve › Player › Rudy Quan",
     "serve › Type › First serve",
     "return › Player › Federico Gomez",
-    "result › Outcome › Won",
+    "result › Point won by › Rudy Quan",
+    // Where When always starts: nothing is applied by it.
+    "then › When › Any later shot",
   ]);
-  expect(html.match(/aria-pressed="true"/g)).toHaveLength(4);
+  expect(html.match(/aria-pressed="true"/g)).toHaveLength(5);
 });
 
 test("a landed derived 'Aces' cell presses exactly its pills in the drawer", () => {
@@ -606,11 +621,32 @@ test("the quick menu writes the shared filters; Saved only stays Film-only", () 
   const broken = withQuickShow(shared, "break");
   expect(withQuickShow(broken, "all").scoreType).toEqual([]);
   expect(withQuickShow(broken, "saved").scoreType).toEqual([]);
-  // "All points" with no Breakpoint applied leaves the filters as they are.
-  expect(withQuickShow(shared, "all")).toBe(shared);
+  // Pressure is a quick choice too, so "All points" takes it out…
+  expect(withQuickShow(shared, "all").scoreType).toEqual([]);
+  // …while a Score type the menu does not own (Tiebreak) stays.
+  const tiebreak: MatchFilters = { ...shared, scoreType: ["tiebreak"] };
+  expect(withQuickShow(tiebreak, "all")).toBe(tiebreak);
+  expect(withQuickShow(shared, "setMatch").scoreType).toEqual([
+    "setPoint",
+    "matchPoint",
+  ]);
 
   expect(quickShow({ shared: broken, savedOnly: false })).toBe("break");
   expect(quickShow({ shared: broken, savedOnly: true })).toBe("saved");
+  expect(quickShow({ shared, savedOnly: false })).toBe("pressure");
+  expect(
+    quickShow({
+      shared: { ...shared, scoreType: ["matchPoint", "setPoint"] },
+      savedOnly: false,
+    }),
+  ).toBe("setMatch");
+  // Advanced picks no row makes are "custom": no row is checked.
+  expect(
+    quickShow({
+      shared: { ...shared, scoreType: ["pressure", "tiebreak"] },
+      savedOnly: false,
+    }),
+  ).toBe("custom");
 
   const names = { you: "Reid", opponent: "Alvarez" };
   const none = { remainder: null, savedOnly: false };
@@ -636,6 +672,18 @@ test("the quick menu writes the shared filters; Saved only stays Film-only", () 
       names,
     ),
   ).toBe("Saved only");
+  expect(
+    filmListName(
+      {
+        shared: {
+          ...EMPTY_MATCH_FILTERS,
+          scoreType: ["setPoint", "matchPoint"],
+        },
+        ...none,
+      },
+      names,
+    ),
+  ).toBe("Set & match points");
   // A landed cut's remainder, or any group the menu cannot make, is
   // "Filtered".
   expect(

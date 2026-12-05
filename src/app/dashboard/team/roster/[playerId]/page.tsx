@@ -11,17 +11,19 @@ import {
 import {
   getPlayerMatchSides,
   getPlayerProfile,
+  getProfileSchool,
 } from "@/lib/data/player-profile-server";
 import {
   getPlayerSeason,
   getPlayerSeasonCourts,
+  scopePlayerSeason,
   seasonOpponentCount,
 } from "@/lib/data/player-season-server";
 import {
   buildSeasonEvidence,
   seasonInsightSignature,
 } from "@/lib/data/player-insight";
-import { getRosterData } from "@/lib/data/team-roster-server";
+import { getRosterSquad } from "@/lib/data/team-roster-server";
 import { getMyPlayerIds } from "@/lib/data/player-identity-server";
 // The report frame's parts by their named exports: this is a Server
 // Component, and dotting into a `"use client"` module's object (`MatchReport.
@@ -42,6 +44,11 @@ import {
   ProfileViewWhen,
 } from "@/components/dashboard/team/player-profile/profile-frame";
 import { ProfileActions } from "@/components/dashboard/team/player-profile/profile-actions";
+import {
+  MatchesPlayed,
+  SeasonFacts,
+  SeasonMatchScope,
+} from "@/components/dashboard/team/player-profile/profile-season-facts";
 import { ProfileBodySlot } from "@/components/dashboard/team/player-profile/profile-body-deferred";
 import { ProfileStatisticsView } from "@/components/dashboard/team/player-profile/profile-statistics-view";
 import {
@@ -51,6 +58,7 @@ import {
 import { ProfileVisualizationsView } from "@/components/dashboard/team/player-profile/profile-visualizations-view";
 import {
   AnalyzedCountPending,
+  MatchScopePickerPending,
   ProfileStatisticsPanePending,
   ProfileVisualizationsPanePending,
 } from "@/components/dashboard/loading/player-profile-pending";
@@ -59,16 +67,18 @@ import {
   buildSeasonCards,
   buildSeasonLightbox,
   buildSeasonViewCards,
+  parseSeasonMatchScope,
+  scopeSeasonMatches,
   parseSeasonVizState,
-  type SeasonCard,
 } from "@/lib/data/player-season-viz";
 import { getSavedViews } from "@/lib/data/saved-views-server";
 import { seasonErrorSplitJudged } from "@/lib/data/player-season";
 import { getBandSettings } from "@/lib/data/viz-bands-server";
+import { streamSeason } from "@/lib/data/season-viz-stream";
 import { getPreferences } from "@/lib/data/preferences-server";
 import { askEntryHref } from "@/lib/services/ask/entry";
-import { otherPlayer } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
 import { loginRedirectPath } from "@/lib/auth/request-path";
+import type { SeasonFilters } from "@/components/dashboard/matches/match-detail/shots/viz-url";
 
 /** `getPreferences` once per request, so the early start above and the
  *  Visualizations body share one read. */
@@ -109,14 +119,33 @@ const requestPreferences = cache(getPreferences);
  * ── The Visualizations tab and the URL ──────────────────────────────────────
  * The wall's side (`?player=`) and the opened card (`?cut=` and its filters,
  * `viz-url.ts`) are read from `searchParams`, and every card, summary and
- * lightbox figure is computed HERE from the season's points
- * (`player-season-viz.ts`), never in the browser: a season's points are
- * megabytes. A click in the wall or the lightbox writes the URL
- * (`VizStateProvider`'s `router.replace`), which renders this page again
- * with the new state. The URL's player is the wall's side on the wall and
+ * lightbox figure of THIS answer is computed here from the season's points
+ * (`player-season-viz.ts`). The points then follow in the stream, packed
+ * (`streamSeason`), and from there a click in the wall or the lightbox is
+ * folded in the browser by the same functions and written to the URL in
+ * place. A click before they land writes the URL through
+ * `VizStateProvider`'s `router.replace`, which renders this page again with
+ * the new state. The URL's player is the wall's side on the wall and
  * the card's while one is open; the wall's own player is kept in the
  * browser meanwhile (`profile-visualizations-view.tsx`), and closing writes
  * it back, so the cards are recomputed for it then.
+ *
+ * ── The match scope ─────────────────────────────────────────────────────────
+ * `?sres=` / `?sopp=` / `?ssurf=` / `?sm=` (`parseSeasonMatchScope`,
+ * `viz-url.ts`) name which matches of the season the page is about: a
+ * result, an opponent hand, a surface, picked matches — the lightbox's
+ * `SeasonFilters` shape under the page's own names. ONE scope, read here,
+ * drives both bodies: Statistics is folded again over the kept matches
+ * (`scopePlayerSeason`) and the wall's cards, default and saved, are built
+ * over the same ones (`buildSeasonCards`), as is the other side's wall the
+ * browser folds. Changing it is a round trip. The loaders still read the
+ * whole season, so the
+ * scope costs no read and "N analyzed" stays the season's. The params are
+ * not viz keys, so the tab switch and every viz write carry them through.
+ * A card opened from the wall starts its own Matches row there (its
+ * `state.season`); from then on that row is the card's (`?vm=` …), and
+ * closing the card leaves the page's scope as it was. No scope in the URL
+ * is the whole season.
  *
  * ── One body per request ────────────────────────────────────────────────────
  * `?tab=` is read client-side for the switch (`ProfileViewWhen`, native
@@ -152,9 +181,9 @@ const requestPreferences = cache(getPreferences);
  *
  * ── Why the numbers match the roster's ──────────────────────────────────────
  * `getPlayerProfile` folds both of a claimed player's ids the way
- * `getRosterData` does, so the Record here is the roster's Record. Both
- * loaders are `cache()`d; the roster read is shared with the header's
- * switcher and Edit player, which need the whole squad.
+ * `getRosterData` does, so the Record here is the roster's Record. The roster
+ * RPC is one read per request (`getRosterRows`), shared with the header's
+ * switcher and Edit player, which need the whole squad (`getRosterSquad`).
  */
 export async function generateMetadata({
   params,
@@ -184,31 +213,36 @@ export default async function PlayerProfilePage({
   const { active } = workspace;
   if (active.kind !== "team") redirect("/dashboard");
 
-  // A Visualizations request starts its body's reads now, alongside the
-  // profile's own, instead of after them: every one is `cache()`d, so the
-  // body below awaits these same promises. On a filter click (each one is a
-  // round trip through this page) that takes a whole wave of reads off the
-  // critical path. `.catch` only marks the early promise handled; the body
-  // still sees, and throws, any failure.
-  if (parseProfileView(query[PROFILE_VIEW_PARAM]) === "visualizations") {
-    for (const early of [
-      getPlayerSeasonCourts(active.id, playerId),
-      getBandSettings(active.id),
-      requestPreferences(),
-      getSavedViews(active.id),
-    ])
-      early.catch(() => {});
-  }
+  // The body's reads start now, alongside the profile's own, instead of after
+  // them: every one is `cache()`d, so the body below awaits these same
+  // promises, and a whole wave of reads leaves the critical path. `.catch`
+  // only marks the early promise handled; the body still sees, and throws,
+  // any failure.
+  for (const early of parseProfileView(query[PROFILE_VIEW_PARAM]) ===
+  "visualizations"
+    ? [
+        getPlayerSeasonCourts(active.id, playerId),
+        getBandSettings(active.id),
+        requestPreferences(),
+        getSavedViews(active.id),
+      ]
+    : [getPlayerSeason(active.id, playerId)])
+    early.catch(() => {});
 
-  const [profile, roster, myPlayerIds, sides] = await Promise.all([
+  const [profile, squad, myPlayerIds, sides, school] = await Promise.all([
     getPlayerProfile(active.id, playerId),
-    getRosterData(active.id),
+    // Who is on the roster, not what they have played: the header's walk, the
+    // photo and Edit player.
+    getRosterSquad(active.id),
     getMyPlayerIds(),
     // The rows `getPlayerProfile` itself reads (`cache()`d, one roster RPC
     // and one matches read per request) — what the rail's opponents count is
     // taken from without waiting for the season. Null exactly when the
     // profile is.
     getPlayerMatchSides(active.id, playerId),
+    // The header's abbreviation and conference; the name and crest are the
+    // workspace's own.
+    getProfileSchool(active.id),
   ]);
 
   // The loader returns null for an id that names nobody on this roster. It
@@ -226,16 +260,14 @@ export default async function PlayerProfilePage({
   // here is theirs to edit.
   const mode = isSelf ? "self" : isStaff ? "staff" : "viewer";
 
-  const players = roster.members
+  const players = squad
     .filter((m) => m.role === "player")
     .map((m) => ({ id: m.playerId, name: m.name, lineupSpot: m.lineupSpot }));
 
   // Only staff can open Edit player, and only they need the squad behind it.
-  // Everyone else gets nulls, which keeps a fat `RosterMember[]` out of the
-  // page's client payload — see `ProfileActions`.
   const member =
     mode === "staff"
-      ? (roster.members.find((m) => m.playerId === playerId) ?? null)
+      ? (squad.find((m) => m.playerId === playerId) ?? null)
       : null;
 
   // `profile.playerId`, never the URL's: a claimed player's old links carry
@@ -252,6 +284,10 @@ export default async function PlayerProfilePage({
   // teammate is never an opponent faced (`countedSides`, `seasonOpponentCount`).
   const matchesPlayed = profile.matchesPlayed;
   const opponentsCount = sides ? seasonOpponentCount(sides.own) : 0;
+
+  // Which matches both bodies are about (see "The match scope"); undefined
+  // is the whole season.
+  const matchScope = parseSeasonMatchScope(query);
 
   // Which body this request is for (see "One body per request"): the courts
   // on `?tab=visualizations`, the Statistics otherwise.
@@ -277,13 +313,19 @@ export default async function PlayerProfilePage({
       <MatchReportFrame>
         <ProfileRail
           profile={profile}
+          school={{
+            name: active.name,
+            abbrev: school?.abbrev ?? null,
+            conference: school?.conference ?? null,
+            crestUrl: active.iconUrl ?? null,
+          }}
           isSelf={isSelf}
           // The viewer's own from the workspace (fresh after a Profile
           // change); anyone else's from the roster row this page already read.
           photoUrl={
             isSelf
               ? workspace.viewer.avatarUrl
-              : (roster.members.find((m) => m.playerId === profile.playerId)
+              : (squad.find((m) => m.playerId === profile.playerId)
                   ?.avatarUrl ?? null)
           }
           matchesCount={matchesPlayed}
@@ -301,14 +343,28 @@ export default async function PlayerProfilePage({
                 className="text-micro tabular mt-[9px] flex min-h-[18px] items-center gap-1"
                 style={{ color: "var(--ink-700)" }}
               >
-                <span>
-                  {matchesPlayed} {matchesPlayed === 1 ? "match" : "matches"}
-                </span>
-                <Suspense fallback={<AnalyzedCountPending />}>
+                {/* Under a match scope the line becomes "Showing N of M
+                    analyzed matches", which needs the season, so the count
+                    of matches waits inside the boundary with it. */}
+                {matchScope === undefined && (
+                  <MatchesPlayed count={matchesPlayed} />
+                )}
+                <Suspense
+                  fallback={
+                    <>
+                      {matchScope !== undefined && (
+                        <MatchesPlayed count={matchesPlayed} />
+                      )}
+                      <AnalyzedCountPending />
+                    </>
+                  }
+                >
                   <AnalyzedCount
                     programId={active.id}
                     playerId={playerId}
                     courtsOnly={courtsOnly}
+                    matchScope={matchScope}
+                    matchesPlayed={matchesPlayed}
                   />
                 </Suspense>
               </p>
@@ -317,7 +373,7 @@ export default async function PlayerProfilePage({
               <ProfileActions
                 mode={mode}
                 member={member}
-                roster={mode === "staff" ? roster.members : []}
+                roster={mode === "staff" ? squad : []}
                 // Ask with this player tagged (`profile.playerId`, the
                 // roster's own id, which the Ask page's player tags carry).
                 askHref={askEntryHref(
@@ -329,6 +385,16 @@ export default async function PlayerProfilePage({
                   { kind: "player", id: profile.playerId },
                 )}
                 askSubject={profile.firstName}
+                matchScope={
+                  <Suspense fallback={<MatchScopePickerPending />}>
+                    <MatchScopePicker
+                      programId={active.id}
+                      playerId={playerId}
+                      courtsOnly={courtsOnly}
+                      matchScope={matchScope}
+                    />
+                  </Suspense>
+                }
               />
             </MatchReportTitleActions>
           </MatchReportTitleRow>
@@ -358,6 +424,7 @@ export default async function PlayerProfilePage({
                       rosterPlayerId={profile.playerId}
                       playerName={profile.name}
                       firstName={profile.firstName}
+                      matchScope={matchScope}
                     />
                   </Suspense>
                 )
@@ -386,6 +453,7 @@ export default async function PlayerProfilePage({
                       workspaceName={active.name}
                       workspaceRole={active.role}
                       query={query}
+                      matchScope={matchScope}
                     />
                   </Suspense>
                 ) : null
@@ -398,28 +466,69 @@ export default async function PlayerProfilePage({
   );
 }
 
+/** The season this request's body reads (`courtsOnly`), so the facts line and
+ *  the picker share its one read; null when the read fails — the body reports
+ *  that, with its retry. */
+function requestSeason(
+  programId: string,
+  playerId: string,
+  courtsOnly: boolean,
+) {
+  return (
+    courtsOnly
+      ? getPlayerSeasonCourts(programId, playerId)
+      : getPlayerSeason(programId, playerId)
+  ).catch(() => null);
+}
+
 /**
- * The facts line's "· N analyzed", once the season has landed. A season read
- * that fails is the body's to report (its retry); here it drops the clause
- * rather than print a count nobody measured. Reads the loader the body of
- * this request reads (`courtsOnly`), so the season is read once.
+ * The facts line's "· N analyzed" (`SeasonFacts`), once the season has landed.
+ * Reads the loader the body of this request reads (`courtsOnly`), so the
+ * season is read once.
  */
 async function AnalyzedCount({
   programId,
   playerId,
   courtsOnly,
+  matchScope,
+  matchesPlayed,
 }: {
   programId: string;
   playerId: string;
   courtsOnly: boolean;
+  /** The page's match scope; undefined is the whole season. */
+  matchScope: SeasonFilters | undefined;
+  /** "N matches", drawn here when a scope kept it inside this boundary. */
+  matchesPlayed: number;
 }) {
-  const season = await (
-    courtsOnly
-      ? getPlayerSeasonCourts(programId, playerId)
-      : getPlayerSeason(programId, playerId)
-  ).catch(() => null);
-  if (!season) return null;
-  return <span>· {season.analyzed} analyzed</span>;
+  return (
+    <SeasonFacts
+      season={await requestSeason(programId, playerId, courtsOnly)}
+      matchScope={matchScope}
+      matchesPlayed={matchesPlayed}
+    />
+  );
+}
+
+/** The title row's "N of M matches" picker, once the season has landed. */
+async function MatchScopePicker({
+  programId,
+  playerId,
+  courtsOnly,
+  matchScope,
+}: {
+  programId: string;
+  playerId: string;
+  courtsOnly: boolean;
+  /** The page's match scope; undefined is the whole season. */
+  matchScope: SeasonFilters | undefined;
+}) {
+  return (
+    <SeasonMatchScope
+      season={await requestSeason(programId, playerId, courtsOnly)}
+      matchScope={matchScope}
+    />
+  );
 }
 
 /**
@@ -432,6 +541,14 @@ async function AnalyzedCount({
  * card shows under the streamed claim are the same objects the Head to head
  * table draws, never the model's. `rosterPlayerId` is the roster's own id,
  * which is what `/api/player-insight` resolves.
+ *
+ * Under a match scope the cards are the scoped fold (`scopePlayerSeason`).
+ * The insight card stays the WHOLE season's — its evidence line and its
+ * signature both: `/api/player-insight` writes its claim from the whole
+ * season, and a scoped evidence line under it would put two seasons on one
+ * card (and spend a model call per scope). So that the card stays honest
+ * beside scoped figures, it is handed the whole season's count and prints
+ * its scope note ("Covers all 3 analyzed matches, not just the 2 shown.").
  */
 async function ProfileStatisticsBody({
   programId,
@@ -439,15 +556,19 @@ async function ProfileStatisticsBody({
   rosterPlayerId,
   playerName,
   firstName,
+  matchScope,
 }: {
   programId: string;
   playerId: string;
   rosterPlayerId: string;
   playerName: string;
   firstName: string;
+  /** The page's match scope; undefined is the whole season. */
+  matchScope: SeasonFilters | undefined;
 }) {
-  const season = await getPlayerSeason(programId, playerId);
-  if (!season) return null;
+  const whole = await getPlayerSeason(programId, playerId);
+  if (!whole) return null;
+  const season = scopePlayerSeason(whole, matchScope);
   return (
     <ProfileViewWhen view="statistics">
       <ProfileStatisticsView
@@ -457,8 +578,15 @@ async function ProfileStatisticsBody({
         analyzed={season.analyzed}
         groups={season.groups}
         tallies={season.tallies}
-        evidence={buildSeasonEvidence(season)}
-        insightSignature={seasonInsightSignature(season)}
+        evidence={buildSeasonEvidence(whole)}
+        insightSignature={seasonInsightSignature(whole)}
+        // The card is the whole season's: under a scope it says so.
+        seasonAnalyzed={whole.analyzed}
+        scopeEmpty={
+          matchScope !== undefined &&
+          season.analyzed === 0 &&
+          whole.analyzed > 0
+        }
       />
     </ProfileViewWhen>
   );
@@ -474,8 +602,9 @@ async function ProfileStatisticsBody({
  * here (`player-season-viz.ts`) and handed to the client view as plain data.
  * The Saved collection is the workspace's saved views (`getSavedViews`,
  * RLS-scoped: the viewer's private views and the program's shared ones),
- * each folded over the season the same way. No `MatchPoint` leaves this
- * function.
+ * each folded over the season the same way. The points themselves follow in
+ * the stream (`streamSeason`): the viewer reads them under RLS already, as on
+ * any of these match reports.
  */
 async function ProfileVisualizationsBody({
   programId,
@@ -486,6 +615,7 @@ async function ProfileVisualizationsBody({
   workspaceName,
   workspaceRole,
   query,
+  matchScope,
 }: {
   programId: string;
   playerId: string;
@@ -498,6 +628,8 @@ async function ProfileVisualizationsBody({
   /** The viewer's role in the program: who may rename or delete a view. */
   workspaceRole: ProgramRole;
   query: Record<string, string | string[] | undefined>;
+  /** The page's match scope; undefined is the whole season. */
+  matchScope: SeasonFilters | undefined;
 }) {
   const [season, bandSettings, preferences, savedViews] = await Promise.all([
     getPlayerSeasonCourts(programId, playerId),
@@ -517,41 +649,37 @@ async function ProfileVisualizationsBody({
   // player is kept in the browser meanwhile (`profile-visualizations-view.tsx`)
   // and closing writes it back here, so the cards are recomputed for it.
   const side = state.filters.player;
+  const scopeEmpty =
+    matchScope !== undefined &&
+    season.analyzed > 0 &&
+    scopeSeasonMatches(season.perMatch, matchScope).length === 0;
   // The player switch's two words, and the subject word of an opened card's
   // subtitle: "You" only when the viewer is this player.
   const chipLabels = seasonPlayerChipLabels(playerName, isSelf);
-  // The other side's wall, streamed behind the page (a promise prop): the
-  // timer lets this answer go out first, and once it lands the wall's
-  // You | Opponent swaps sides in the browser with no round trip
+  // The season's points, streamed behind the page (a promise prop): the timer
+  // lets this answer go out first, and once they land every filter, chart and
+  // card is folded in the browser with no round trip
   // (`profile-visualizations-view.tsx`).
-  // Only on the wall: while a card is open the wall is hidden and every
-  // filter click is a round trip, so streaming the other side there would
-  // ship a whole second wall per click for nothing. Closing the card
-  // re-renders the wall, and the stream comes with it.
-  const otherSideCards =
-    state.cut === null
-      ? new Promise<SeasonCard[]>((resolve, reject) =>
-          setTimeout(() => {
-            try {
-              resolve(
-                buildSeasonCards(season.perMatch, otherPlayer(side), bands),
-              );
-            } catch (error) {
-              reject(error);
-            }
-          }, 0),
-        )
-      : undefined;
+  const seasonPoints =
+    season.perMatch.length > 0 ? streamSeason(season.perMatch) : undefined;
   return (
     <ProfileViewWhen view="visualizations">
       <ProfileVisualizationsView
         playerName={playerName}
         firstName={firstName}
         chipLabels={chipLabels}
-        analyzed={season.analyzed}
+        // A scope that keeps no match draws the day-zero wall, its sentence
+        // saying so, as the Statistics tab draws its cards.
+        analyzed={scopeEmpty ? 0 : season.analyzed}
+        scopeEmpty={scopeEmpty}
         side={side}
-        cards={buildSeasonCards(season.perMatch, side, bands)}
-        savedCards={buildSeasonViewCards(season.perMatch, savedViews, bands)}
+        cards={buildSeasonCards(season.perMatch, side, bands, matchScope)}
+        savedCards={buildSeasonViewCards(
+          season.perMatch,
+          savedViews,
+          bands,
+          matchScope,
+        )}
         lightbox={buildSeasonLightbox(
           season.perMatch,
           state,
@@ -562,7 +690,9 @@ async function ProfileVisualizationsBody({
         )}
         errorSplitJudged={errorSplitJudged}
         saveView={{ savedViews, workspaceName, workspaceRole }}
-        otherSideCards={otherSideCards}
+        seasonPoints={seasonPoints}
+        bands={bands}
+        matchScope={matchScope}
       />
     </ProfileViewWhen>
   );

@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Invite a player card</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          a {
+            color: #3b82f6;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          .card {
+            background: #fff;
+            border: 1px solid #f3f3f3;
+            border-radius: 14px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            padding: 18px 24px;
+          }
+          .ct {
+            font-size: 13px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .mi {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #71717a;
+          }
+          .navi {
+            padding: 7px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            color: #525252;
+          }
+          .navi.on {
+            background: #f5f5f5;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .rail {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .inv {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            border-top: 1px solid #f3f3f3;
+            padding: 12px 0;
+          }
+          .av {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: #f3f3f3;
+            color: #525252;
+            font-size: 10px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+          }
+          .who {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            font-size: 12px;
+            color: #0d0d0d;
+          }
+          .st {
+            display: inline-flex;
+            align-items: center;
+            height: 18px;
+            padding: 0 7px;
+            border-radius: 9999px;
+            background: #f5f5f5;
+            font-size: 10px;
+            font-weight: 500;
+            color: #525252;
+          }
+          .urlrow {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+          }
+          .urlpill {
+            flex: 1;
+            min-width: 0;
+            height: 32px;
+            border-radius: 6px;
+            border: 1px solid #e5e5ea;
+            background: #f5f5f5;
+            padding: 0 10px;
+            display: flex;
+            align-items: center;
+            font-size: 12px;
+            color: #71717a;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+          }
+          .copy {
+            height: 32px;
+            width: 76px;
+            flex-shrink: 0;
+            border-radius: 6px;
+            border: 1px solid #e5e5ea;
+            background: #fff;
+            font:
+              500 12px Inter,
+              sans-serif;
+            color: #0d0d0d;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+          }
+          .lab {
+            font-size: 12px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .labsub {
+            font-weight: 400;
+            color: #71717a;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 1000px;
+          display: flex;
+          font-family: Inter, system-ui, sans-serif;
+          color: #0d0d0d;
+          background: #fff;
+          overflow: hidden;
+        "
+      >
+        <div
+          style="
+            width: 64px;
+            flex-shrink: 0;
+            border-right: 1px solid #f3f3f3;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+          "
+        >
+          <div class="rail" style="margin-bottom: 12px">
+            <span
+              style="
+                width: 26px;
+                height: 26px;
+                border-radius: 6px;
+                background: #3b82f6;
+                color: #fff;
+                font-size: 11px;
+                font-weight: 500;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+              "
+              aria-label="Jordan Lee, personal workspace"
+              >JL</span
+            >
+          </div>
+          <div class="rail">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#8A8A8E"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+              <path
+                d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+              />
+            </svg>
+          </div>
+          <div class="rail">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#8A8A8E"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+            </svg>
+          </div>
+          <div class="rail" style="background: #f5f5f5">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#0D0D0D"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+              />
+            </svg>
+          </div>
+        </div>
+
+        <div style="flex: 1; display: flex; flex-direction: column">
+          <div
+            style="
+              height: 44px;
+              border-bottom: 1px solid #f3f3f3;
+              padding: 0 24px;
+              display: flex;
+              align-items: center;
+              font-size: 12px;
+              color: #71717a;
+            "
+          >
+            Settings › Plan
+          </div>
+          <div
+            style="
+              width: 1032px;
+              margin: 0 auto;
+              padding: 40px 32px;
+              display: flex;
+              flex-direction: column;
+              gap: 40px;
+            "
+          >
+            <div style="display: flex; flex-direction: column; gap: 12px">
+              <span
+                style="
+                  font-size: 10px;
+                  letter-spacing: 1.5px;
+                  text-transform: uppercase;
+                  color: #aaaaaa;
+                "
+                >Settings</span
+              >
+              <h1
+                style="
+                  margin: 0;
+                  font-size: 30px;
+                  font-weight: 300;
+                  line-height: 36px;
+                  letter-spacing: -0.6px;
+                "
+              >
+                Plan
+              </h1>
+              <p
+                style="
+                  margin: 0;
+                  font-size: 12px;
+                  line-height: 1.5;
+                  color: #525252;
+                  max-width: 520px;
+                "
+              >
+                What your account is entitled to. Analysis hours are metered
+                separately on <a href="#">Usage</a>.
+              </p>
+            </div>
+            <div style="display: flex; gap: 48px">
+              <div
+                style="
+                  width: 168px;
+                  flex-shrink: 0;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 2px;
+                "
+              >
+                <div class="navi">Profile</div>
+                <div class="navi">Account</div>
+                <div class="navi">Preferences</div>
+                <div class="navi">Usage</div>
+                <div class="navi on">Plan</div>
+                <div class="navi">Connections</div>
+                <div class="navi">Teams</div>
+              </div>
+
+              <div
+                style="
+                  width: 640px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 20px;
+                "
+              >
+                <span class="mi"
+                  >Last on the page, under the Video hours and Plan cards.
+                  Personal workspace only.</span
+                >
+
+                <div
+                  class="card"
+                  style="display: flex; flex-direction: column; gap: 16px"
+                >
+                  <div style="display: flex; flex-direction: column; gap: 4px">
+                    <div
+                      style="
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: baseline;
+                      "
+                    >
+                      <span class="ct">Invite a player</span
+                      ><span class="mi">1 hour earned</span>
+                    </div>
+                    <span
+                      style="font-size: 12px; line-height: 1.5; color: #525252"
+                      >You both get an hour when they subscribe.</span
+                    >
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 8px">
+                    <div class="urlrow">
+                      <div class="urlpill">
+                        advantage-analytics.com/?ref=JORDAN-K4R2
+                      </div>
+                      <button type="button" class="copy">
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#0D0D0D"
+                          stroke-width="1.5"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect width="14" height="14" x="8" y="8" rx="2" />
+                          <path
+                            d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                          /></svg
+                        >Copy
+                      </button>
+                    </div>
+                    <span class="mi"
+                      >Or tell them your code at checkout:
+                      <span
+                        style="
+                          color: #0d0d0d;
+                          font-weight: 500;
+                          letter-spacing: 0.4px;
+                        "
+                        >JORDAN-K4R2</span
+                      ></span
+                    >
+                  </div>
+                  <div style="display: flex; flex-direction: column">
+                    <div
+                      style="
+                        display: flex;
+                        justify-content: space-between;
+                        padding-bottom: 8px;
+                      "
+                    >
+                      <span class="lab">Invites</span><span class="mi">3</span>
+                    </div>
+                    <div class="inv">
+                      <span class="av">MK</span>
+                      <div class="who">
+                        Maya K.<span class="mi"
+                          >Subscribed Dec 1 · 1 hour added for you</span
+                        >
+                      </div>
+                      <span class="st">Subscribed</span>
+                    </div>
+                    <div class="inv">
+                      <span class="av">EP</span>
+                      <div class="who">
+                        Ethan P.<span class="mi">Joined Nov 27 · on Free</span>
+                      </div>
+                      <span class="st">Pending</span>
+                    </div>
+                    <div class="inv" style="border-bottom: 1px solid #f3f3f3">
+                      <span class="av">SR</span>
+                      <div class="who">
+                        Sofia R.<span class="mi">Joined Dec 1 · on Free</span>
+                      </div>
+                      <span class="st">Pending</span>
+                    </div>
+                  </div>
+                  <span class="mi"
+                    >An invite counts once they pay for Player or Player Pro.
+                    Free sign-ups don't earn an hour.
+                    <a href="#">Referral terms</a></span
+                  >
+                </div>
+
+                <div
+                  style="
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                    padding-top: 12px;
+                  "
+                >
+                  <span class="lab"
+                    >After Copy
+                    <span class="labsub">· for 2 seconds</span></span
+                  >
+                  <div class="urlrow">
+                    <div class="urlpill">
+                      advantage-analytics.com/?ref=JORDAN-K4R2
+                    </div>
+                    <button type="button" class="copy">
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#0D0D0D"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M20 6 9 17l-5-5" /></svg
+                      >Copied
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style="
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                    padding-top: 12px;
+                  "
+                >
+                  <span class="lab">No invites yet</span>
+                  <div
+                    class="card"
+                    style="display: flex; flex-direction: column; gap: 16px"
+                  >
+                    <div
+                      style="display: flex; flex-direction: column; gap: 4px"
+                    >
+                      <span class="ct">Invite a player</span>
+                      <span
+                        style="
+                          font-size: 12px;
+                          line-height: 1.5;
+                          color: #525252;
+                        "
+                        >You both get an hour when they subscribe.</span
+                      >
+                    </div>
+                    <div class="urlrow">
+                      <div class="urlpill">
+                        advantage-analytics.com/?ref=JORDAN-K4R2
+                      </div>
+                      <button type="button" class="copy">
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#0D0D0D"
+                          stroke-width="1.5"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect width="14" height="14" x="8" y="8" rx="2" />
+                          <path
+                            d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                          /></svg
+                        >Copy
+                      </button>
+                    </div>
+                    <span class="mi"
+                      >People who sign up with your link show here.</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":1000}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

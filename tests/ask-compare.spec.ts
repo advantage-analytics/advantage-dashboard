@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 import { ASK_UNFORCED_ERRORS_NOTE } from "@/lib/services/ask/measures";
 import {
   ASK_ALL_MATCHES_SCOPE,
+  ASK_OWN_MATCHES_SCOPE,
+  plansScoutingFilm,
   ASK_NO_STATS_MESSAGE,
   ASK_TEAM_NO_DATA_MESSAGE,
   type AskDatabase,
@@ -55,7 +57,7 @@ import {
   selectCompareMeasures,
 } from "@/lib/services/ask/compare";
 import type { AskAnswerEvent, AskEvent } from "@/lib/services/ask/events";
-import { comparedPairs } from "@/lib/services/ask/facts";
+import { comparedPairs, scopeIsNarrowed } from "@/lib/services/ask/facts";
 import { ASK_MOCK_PLAN } from "@/lib/services/ask/mock";
 import {
   absentMatchupLead,
@@ -65,6 +67,7 @@ import {
 } from "@/lib/services/ask/paired";
 import {
   ASK_PLAN_EXAMPLE_NAMES,
+  ASK_RECORD_FILTER,
   buildPlanPrompt,
 } from "@/lib/services/ask/prompts";
 import { ASK_REVIEW_MEASURES, ASK_REVIEW_SQL } from "@/lib/services/ask/review";
@@ -1447,6 +1450,78 @@ test.describe("what happened, end to end", () => {
   });
 });
 
+test.describe("a question about scouting film", () => {
+  const sql =
+    "select s.player_name, s.aces from ask.scouting_stats s where s.match_id in (select match_id from scope) and s.player_name ilike '%ortiz%'";
+  const filmScope =
+    "select match_id from ask.matches where scouting and player_name ilike '%ortiz%'";
+  const film = match({ player_name: "Dana Ortiz", i_won: null });
+
+  test("plansScoutingFilm: the view, or a scope that keeps film", () => {
+    const main = "select count(*) as n from scope";
+    const plan = (scope_sql: string, query = main) =>
+      plansScoutingFilm({ scope_sql, sql: query });
+    expect(plan(ASK_ALL_MATCHES_SCOPE, sql)).toBe(true);
+    for (const filter of [
+      "scouting",
+      "m.scouting = true",
+      "scouting is true",
+      "not practice and scouting",
+    ])
+      expect(plan(`${ASK_ALL_MATCHES_SCOPE} m where ${filter}`), filter).toBe(
+        true,
+      );
+    for (const filter of [
+      "not scouting",
+      "NOT m.scouting",
+      "scouting = false",
+      "scouting is not true",
+      "not coalesce(scouting, false)",
+      "coalesce(scouting, false) = false",
+      "tournament ilike '%scouting%'",
+      ASK_RECORD_FILTER,
+    ])
+      expect(plan(`${ASK_ALL_MATCHES_SCOPE} m where ${filter}`), filter).toBe(
+        false,
+      );
+    expect(plan(ASK_OWN_MATCHES_SCOPE)).toBe(false);
+    expect(scopeIsNarrowed(ASK_OWN_MATCHES_SCOPE)).toBe(false);
+  });
+
+  test("'what happened' over film keeps the planner's query", async () => {
+    const { db, runs } = fakeDb(() =>
+      ok([film], [{ player_name: "Dana Ortiz", aces: 7 }]),
+    );
+    const { model } = fakeModel([
+      JSON.stringify({ scope_sql: filmScope, sql }),
+      "Ortiz hit {{r1.aces}} aces.",
+    ]);
+    const { error } = await ask({
+      db,
+      model,
+      question: "What happened in the Ortiz match we scouted?",
+    });
+    expect(error).toBeUndefined();
+    expect(runs).toEqual([{ scope_sql: filmScope, sql }]);
+  });
+
+  test("a season question whose scope only leaves film out is still compared", async () => {
+    const scopeSql = `${ASK_ALL_MATCHES_SCOPE} where ${ASK_RECORD_FILTER}`;
+    const { db, runs } = fakeDb(() => ok([match()], [OPPONENT_ROW]));
+    const { model } = fakeModel([
+      JSON.stringify({
+        scope_sql: scopeSql,
+        sql: "select sum(s.winners) as winners from ask.match_stats s where s.side = 'me' and s.match_id in (select match_id from scope)",
+      }),
+    ]);
+    await ask({ db, model, question: "What happened in our matches?" });
+    expect(runs[0]).toEqual({
+      scope_sql: scopeSql,
+      sql: ASK_COMPARE_OPPONENT_SQL,
+    });
+  });
+});
+
 test.describe("a list of matches whose result is a word", () => {
   const rows = [
     {
@@ -1615,7 +1690,7 @@ test.describe("players, end to end", () => {
     });
     expect(error).toBeUndefined();
     expect(runs).toEqual([
-      { scope_sql: ASK_ALL_MATCHES_SCOPE, sql: ASK_COMPARE_PLAYERS_SQL },
+      { scope_sql: ASK_OWN_MATCHES_SCOPE, sql: ASK_COMPARE_PLAYERS_SQL },
     ]);
     // Two were named: the third player in scope is left out.
     expect(headline).toBe(
@@ -1745,7 +1820,7 @@ test.describe("what should … practise", () => {
       question: "What should I work on?",
     });
     expect(runs[0]).toEqual({
-      scope_sql: ASK_ALL_MATCHES_SCOPE,
+      scope_sql: ASK_OWN_MATCHES_SCOPE,
       sql: ASK_REVIEW_SQL,
     });
     expect(headline).toMatch(
@@ -1798,8 +1873,8 @@ test.describe("a player against an opponent they never played", () => {
     expect(calls).toHaveLength(1);
     expect(runs.map((run) => run.scope_sql)).toEqual([
       scopeSql,
-      "select match_id from ask.matches where opponent_name ilike '%eli%'",
-      "select match_id from ask.matches where player_name ilike '%rudy%'",
+      "select match_id from ask.matches where not scouting and opponent_name ilike '%eli%'",
+      "select match_id from ask.matches where not scouting and player_name ilike '%rudy%'",
     ]);
     expect(runs[1].sql).toBe(ASK_COMPARE_OPPONENT_SQL);
     expect(headline).toBe(
@@ -1812,7 +1887,7 @@ test.describe("a player against an opponent they never played", () => {
     expect(events).toContainEqual({ type: "notice", notice: "no_advice" });
     expect(`${headline} ${body}`).not.toMatch(/\bshould\b/i);
     expect((saves[0].p_answer as AskSavedAnswer).scopeSql).toBe(
-      "select match_id from ask.matches where opponent_name ilike '%eli%'",
+      "select match_id from ask.matches where not scouting and opponent_name ilike '%eli%'",
     );
   });
 
@@ -1905,7 +1980,7 @@ test.describe("a follow-up keeps its subject", () => {
     );
   });
 
-  test("with no previous turn the placeholder falls back to every match", async () => {
+  test("with no previous turn the placeholder falls back to every match of our own", async () => {
     const { db, runs } = fakeDb(() => ok([emon], [OPPONENT_ROW]));
     const copied =
       "select match_id from ask.matches where player_name ilike '%playera%'";
@@ -1914,7 +1989,7 @@ test.describe("a follow-up keeps its subject", () => {
       compare("opponent", copied),
     ]);
     await ask({ db, model, question: "And how about his return?" });
-    expect(runs[0].scope_sql).toBe(ASK_ALL_MATCHES_SCOPE);
+    expect(runs[0].scope_sql).toBe(ASK_OWN_MATCHES_SCOPE);
   });
 
   test("a name nobody mentioned that is not a placeholder is sent back once and then stands", async () => {

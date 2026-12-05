@@ -78,10 +78,14 @@ const SAMPLES: { [C in LabelMarkCode]: LabelMarkParams[C] } = {
   last_shot_unresolved: {},
   first_serve_fault_alone: {},
   serve_in_landing_out: { shotId: "s1", landing: "out" },
+  return_in_landing_out: { shotId: "s2", landing: "out" },
   serve_after_serve_in: { shotId: "s1" },
+  hit_before_serve: { shotId: "s1", strokes: ["s2"] },
+  first_serve_after_let: { shotId: "s1" },
   serves_from_both_sides: { shotId: "s1" },
   serve_by_receiver: { shotId: "s1", hitter: "p1", server: "p2" },
   placement_missing: { shotId: "s1", stroke: "serve", missing: "landing" },
+  groundstroke_at_net: { shotId: "s-5", stroke: "forehand" },
   pick_winner: {},
   net_hit_contradicts_height: {},
   phantom_strokes_dropped: { eventIds: [41], hitter: "p2" },
@@ -164,6 +168,75 @@ const codes = (flag: ReviewFlag | null, id: number) =>
     ?.members.map((member) => member.mark.code);
 
 const CHECKED_AT = "2026-10-15T12:00:00.000Z";
+
+test.describe("a Volley? question beside an amber question", () => {
+  // p1's forehand from 4 m off the net, still as the vendor typed it.
+  const atNet = wonOnForehand({
+    shots: [
+      forehand({
+        id: "a",
+        eventId: 8,
+        videoTime: 1,
+        contactY: 11.885 - 4,
+        landingX: 1,
+        landingY: 18,
+      }),
+      forehand({
+        id: "b",
+        eventId: 9,
+        videoTime: 2,
+        landingX: 2,
+        landingY: 20,
+      }),
+    ],
+  });
+  const amber = marksOf({ [POINT]: [sample("pick_winner")] });
+  const names = { p1: "Ann", p2: "Bea" };
+
+  test("item 8 is grey, off the amber chip, and in the grey list", () => {
+    const flag = reviewFlag(atNet, amber, [atNet])!;
+    expect(ids(flag)).toEqual([5, 8]);
+    expect(flag.items.find((item) => item.id === 8)!.tone).toBe("data");
+    expect(reviewChip(flag)!.open.map((item) => item.id)).toEqual([5]);
+    expect(
+      openFlags([atNet], amber).map((f) => [
+        f.data,
+        f.items.map((item) => item.id),
+      ]),
+    ).toEqual([
+      [false, [5]],
+      [true, [8]],
+    ]);
+  });
+
+  test("a grey jump asks it first, at its stroke, with a one-click volley", () => {
+    expect(greyJumpFirstItem(atNet, amber, [atNet])).toBe(8);
+    const asked = reviewStep(atNet, amber, [atNet], names, true, undefined, 8)!;
+    expect(asked.item.id).toBe(8);
+    expect(asked.target.shotId).toBe("a");
+    const volley = asked.answers.find((a) => a.id === "volley")!;
+    expect(volley.label).toBe("Make it a volley");
+    // The stroke made a volley, and the question stored as answered.
+    expect(volley.writes).toEqual([
+      { write: "shot", shotId: "a", patch: { stroke: "forehand_volley" } },
+      { write: "dismiss", keys: ["volley:a"] },
+    ]);
+  });
+
+  test("answered or retyped, it is not asked", () => {
+    const dismissed = { ...atNet, dismissed: ["volley:a"] };
+    expect(ids(reviewFlag(dismissed, amber, [dismissed]))).toEqual([5]);
+    const retyped = {
+      ...atNet,
+      shots: atNet.shots.map((shot) =>
+        shot.id === "a"
+          ? { ...shot, stroke: "forehand_volley" as const }
+          : shot,
+      ),
+    };
+    expect(ids(reviewFlag(retyped, amber, [retyped]))).toEqual([5]);
+  });
+});
 
 test.describe("a placement gap beside an amber question", () => {
   const gapped = wonOnForehand({
@@ -322,8 +395,10 @@ test.describe("a placement gap beside an amber question", () => {
 });
 
 test.describe("the item table", () => {
-  test("seven items in id order, each with its question and its codes", () => {
-    expect(REVIEW_ITEMS.map((item) => item.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  test("eight items in id order, each with its question and its codes", () => {
+    expect(REVIEW_ITEMS.map((item) => item.id)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8,
+    ]);
     for (const item of REVIEW_ITEMS) {
       expect(item.question).toBe(REVIEW_ITEM_QUESTION[item.id]);
     }
@@ -332,6 +407,8 @@ test.describe("the item table", () => {
       ["shot_after_point_end", "last_shot_untracked"],
       [
         "second_serve_as_first",
+        "first_serve_after_let",
+        "hit_before_serve",
         "first_serve_fault_alone",
         "serve_by_receiver",
         "second_serve_called_out",
@@ -359,7 +436,8 @@ test.describe("the item table", () => {
         "tiebreak_score_off_six_all",
         "segment_proposal_differs",
       ],
-      ["placement_missing"],
+      ["placement_missing", "return_in_landing_out"],
+      ["groundstroke_at_net"],
     ]);
   });
 
@@ -560,18 +638,19 @@ test.describe("tone", () => {
     expect(edited?.items.find((i) => i.id === 3)?.state).toBe("settled");
   });
 
-  test("item 6 is grey for the serve-side marks alone", () => {
-    expect(tone(flagOf([sample("score_side_mismatch")]), 6)).toBe("data");
-    expect(tone(flagOf([sample("service_court_repeat")]), 6)).toBe("data");
-    expect(
-      tone(
-        flagOf([
-          sample("service_court_repeat"),
-          sample("segment_proposal_differs"),
-        ]),
-        6,
-      ),
-    ).toBe("score");
+  test("item 6 is amber for the serve-side marks alone (2026-11-19)", () => {
+    expect(tone(flagOf([sample("score_side_mismatch")]), 6)).toBe("score");
+    expect(tone(flagOf([sample("service_court_repeat")]), 6)).toBe("score");
+    expect(flagOf([sample("service_court_repeat")])?.tone).toBe("score");
+    // A match-wide game cut stays grey alone, but not beside one of them.
+    const systemic = {
+      ...sample("segment_proposal_differs"),
+      params: { ...SAMPLES.segment_proposal_differs, systemic: true },
+    } as LabelMark;
+    expect(tone(flagOf([systemic]), 6)).toBe("data");
+    expect(tone(flagOf([systemic, sample("service_court_repeat")]), 6)).toBe(
+      "score",
+    );
   });
 
   test("items 5 and 6 are the score", () => {
@@ -1326,5 +1405,178 @@ test.describe("acceptAsIs: a check takes the rows as true", () => {
       shots: [forehand({ result: "in", landingX: 0, landingY: 20 })],
     });
     expect(acceptAsIs(p, marksOf({}))).toEqual({ patch: null, dismiss: [] });
+  });
+});
+
+test.describe("a serve landing nobody placed stays flagged", () => {
+  const LONG = { landingX: -1, landingY: 23 };
+  /** A first serve by p1 in, its seed what it holds unless `seedAt` says. */
+  const served = (
+    over: Partial<LabelShot> = {},
+    seedAt: { landing_x: number; landing_y: number } | null = null,
+  ): LabelShot => {
+    const shot = forehand({
+      stroke: "first_serve",
+      contactX: 1,
+      contactY: 0,
+      ...LONG,
+      ...over,
+    });
+    return seedAt ? { ...shot, seed: { ...shot.seed!, ...seedAt } } : shot;
+  };
+  const at = (shots: LabelShot[], over: Partial<LabelPoint> = {}) =>
+    point({ winner: "p1", ending: "winner", endedBy: "p1", shots, ...over });
+  const landing = (p: LabelPoint) =>
+    flagOf([], p)
+      ?.items.flatMap((item) => item.members)
+      .find((member) => member.mark.code === "serve_in_landing_out");
+  const listed = (p: LabelPoint) =>
+    openFlags([p], marksOf({})).some((flag) =>
+      flag.items.some((item) => item.id === 3),
+    );
+
+  test("through a check and a dismissal of the old kind", () => {
+    for (const over of [
+      {},
+      { checkedAt: CHECKED_AT },
+      { dismissed: [hintDismissKey("serve_in_landing_out")] },
+      {
+        checkedAt: CHECKED_AT,
+        dismissed: [hintDismissKey("serve_in_landing_out")],
+      },
+    ]) {
+      const p = at([served()], over);
+      expect(landing(p)?.state).toBe("open");
+      expect(landing(p)?.dismissKey).toBe("serve_landing:s1");
+      expect(listed(p)).toBe(true);
+    }
+    // Grey: it moves no score.
+    expect(flagOf([], at([served()], { checkedAt: CHECKED_AT }))?.tone).toBe(
+      "data",
+    );
+  });
+
+  test("closed by placing it, by the contact, or by its own Dismiss", () => {
+    const seed = { landing_x: -1, landing_y: 23 };
+    const closed = [
+      at([served({ landingY: 16 }, seed)]),
+      // Wrong box as seeded, until the server is put on the other side.
+      at([{ ...served({ landingX: 1, landingY: 16 }), contactX: -1 }]),
+      at([served()], { dismissed: ["serve_landing:s1"] }),
+      at([served({ landingX: null, landingY: null }, seed)]),
+    ];
+    for (const p of closed) {
+      expect(listed({ ...p, checkedAt: CHECKED_AT })).toBe(false);
+    }
+  });
+
+  test("is placed or dismissed, never confirmed as it is", () => {
+    const answers = (p: LabelPoint) =>
+      reviewStep(p, marksOf({}), [p], { p1: "A", p2: "B" }, true)?.answers.map(
+        (answer) => answer.id,
+      );
+    expect(answers(at([served()]))).toEqual(["dismiss"]);
+    expect(answers(at([served()], { checkedAt: CHECKED_AT }))).toEqual([
+      "dismiss",
+    ]);
+    // One placed outside the box by hand can be right.
+    expect(
+      answers(at([served({}, { landing_x: -2, landing_y: 20 })])),
+    ).toContain("looks-right");
+  });
+
+  test("a landing placed outside the box is an ordinary hint: a check closes it", () => {
+    const p = at([served({}, { landing_x: -2, landing_y: 20 })]);
+    expect(landing(p)?.state).toBe("open");
+    expect(landing({ ...p, checkedAt: CHECKED_AT })?.state).toBe(
+      "checked-as-is",
+    );
+    expect(
+      landing({ ...p, dismissed: [hintDismissKey("serve_in_landing_out")] }),
+    ).toBeUndefined();
+  });
+
+  test("not on a serve hit again, nor on a point that counts for nothing", () => {
+    const again = at(
+      [
+        served(),
+        served({
+          id: "s2",
+          stroke: "second_serve",
+          landingY: 16,
+          videoTime: 20,
+        }),
+      ],
+      { checkedAt: CHECKED_AT },
+    );
+    expect(landing(again)?.state).toBe("checked-as-is");
+    for (const ending of ["let_replayed", "not_a_point"] as const) {
+      const p = at([served()], { ending, checkedAt: CHECKED_AT });
+      expect(landing(p)?.state).toBe("checked-as-is");
+    }
+  });
+});
+
+test.describe("a point moved to another game", () => {
+  const seed = {
+    set_number: 1,
+    game_number: 2,
+    server: "p1",
+    serve_side: "deuce",
+    winner: "p1",
+    ending: "winner",
+    ended_by: "p1",
+  } as const;
+  const inGame = (over: Partial<LabelPoint> = {}) =>
+    wonOnForehand({
+      status: "edited",
+      setNumber: 1,
+      gameNumber: 3,
+      server: "p1",
+      serveSide: "deuce",
+      seed,
+      ...over,
+    });
+  const stateOf = (code: LabelMarkCode, p: LabelPoint) =>
+    flagOf([sample(code)], p)
+      ?.items.flatMap((item) => item.members)
+      .find((member) => member.mark.code === code)?.state;
+  const ABOUT_POINT = [
+    "result_type_unknown",
+    "second_serve_called_out",
+    "pick_winner",
+    "reserve_after_in",
+  ] as const;
+  const ABOUT_GAME = [
+    "score_side_mismatch",
+    "tiebreak_score_off_six_all",
+    "segment_proposal_differs",
+  ] as const;
+
+  test("keeps what it asks about the point open, and settles what asks about the game", () => {
+    for (const p of [inGame(), inGame({ setNumber: 2, gameNumber: 2 })]) {
+      for (const code of ABOUT_POINT) expect(stateOf(code, p)).toBe("open");
+      for (const code of ABOUT_GAME) expect(stateOf(code, p)).toBe("settled");
+    }
+    expect(
+      stateOf("result_type_unknown", inGame({ checkedAt: CHECKED_AT })),
+    ).toBe("checked-as-is");
+  });
+
+  test("any other change settles it as before, moved or not", () => {
+    const others: Partial<LabelPoint>[] = [
+      { winner: "p2" },
+      { ending: "error" },
+      { endedBy: "p2" },
+      { server: "p2" },
+      { serveSide: "ad" },
+      { gameNumber: 2, winner: "p2" },
+      { shots: [forehand({ status: "edited" })] },
+      { status: "added", seed: null },
+      { seed: null },
+    ];
+    for (const over of others) {
+      expect(stateOf("result_type_unknown", inGame(over))).toBe("settled");
+    }
   });
 });

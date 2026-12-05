@@ -15,7 +15,7 @@
 
 import { NextResponse } from "next/server";
 
-import { authorizeCronRequest } from "@/lib/services/match-video/cleanup-schedule";
+import { authorizeCronRequest } from "@/lib/services/cron-auth";
 import { pipelineLog } from "@/lib/services/splitstep/pipeline-log";
 import { archiveMissingVendorFiles } from "@/lib/services/splitstep/vendor-archive";
 import { createAdminClient } from "@/lib/supabase/admin";

@@ -1,4 +1,4 @@
-export type LifecycleValue = "all" | "new" | "in-progress";
+export type LifecycleValue = "all" | "new" | "in-progress" | "scouting";
 
 /**
  * All · New · In progress — the view switcher over one list.
@@ -11,18 +11,29 @@ export type LifecycleValue = "all" | "new" | "in-progress";
  *
  * 26px pill, hairline border; the active one takes border-medium +
  * surface-subtle + ink-900 at weight 500.
+ *
+ * Scouting (`showScouting`) is the one pill that is a kind of match rather
+ * than a state: film of two players who are both somebody else's. It is drawn
+ * for program staff alone, the only readers of scouting film; a player's pill
+ * would only ever be empty. Film stays in All as well.
  */
 export function LifecycleChips({
   active,
   onSelect,
+  showScouting = false,
 }: {
   active: LifecycleValue;
   onSelect: (value: LifecycleValue) => void;
+  /** Program staff, the only readers of scouting film (`isProgramStaff`). */
+  showScouting?: boolean;
 }) {
   const chips: { value: LifecycleValue; label: string }[] = [
     { value: "all", label: "All" },
     { value: "new", label: "New" },
     { value: "in-progress", label: "In progress" },
+    ...(showScouting
+      ? [{ value: "scouting" as const, label: "Scouting" }]
+      : []),
   ];
 
   return (
@@ -35,7 +46,7 @@ export function LifecycleChips({
             type="button"
             aria-pressed={isActive}
             onClick={() => onSelect(chip.value)}
-            className={`flex h-[26px] items-center rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-200 ${
+            className={`flex h-[26px] items-center rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)] ${
               isActive ? "" : "hover:bg-[var(--surface-subtle)]"
             }`}
             style={{

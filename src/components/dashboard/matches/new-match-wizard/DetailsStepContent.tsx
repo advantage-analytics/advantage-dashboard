@@ -126,6 +126,7 @@ import {
 import { formatHoursMinutes } from "@/lib/format/duration";
 import { setHasData } from "./utils";
 import { FORMAT_OPTIONS, Required, ScoreBlock } from "./ScoreBlock";
+import { wizardSeatSchools } from "@/lib/data/match-crests";
 import { FieldCaption } from "./FieldCaption";
 import {
   MatchTypeCell,
@@ -151,6 +152,8 @@ import {
   teammatesMatching,
 } from "./teammates";
 import { ScoreCheckNotice } from "./ScoreCheckNotice";
+import { ScoutingPlayers } from "./ScoutingPlayers";
+import { SCOUTING_SEAT_FALLBACK } from "./court-end-question";
 import {
   bareMatchTiebreak,
   firstOpenSet,
@@ -172,6 +175,7 @@ import {
   opponentStyleOnNaming,
   type OpponentStyle,
 } from "./opponent-style";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 export interface DetailsStepContentProps {
   formData: FormData;
@@ -261,6 +265,23 @@ export interface DetailsStepContentProps {
    * value. Each named field draws its own red underline and note.
    */
   flaggedMissing?: string;
+  /**
+   * Set for a scouting match, and only then: film of two players who are both
+   * somebody else's. The Players section becomes two typed rows and the grey
+   * scouting note (`ScoutingPlayers`), nothing on the step says "You" or
+   * offers to save a style to the uploader's profile, and no roster or
+   * last-match style is looked up for a seat that is not ours. `programName`
+   * is the program recording the film, named in the note. Every other match
+   * leaves this null and the step is exactly as it was.
+   */
+  scouting?: { programName: string } | null;
+  /**
+   * The program a team workspace records for — seat one's school on every
+   * match but a scouting one, drawn as the score grid's crest. Null in a
+   * personal workspace, whose form holds no school for the player. Must be a
+   * stable object: this step is `memo()`'d.
+   */
+  teamProgram?: { name: string; crestUrl: string | null } | null;
 }
 
 /** A required field's "still missing" line, under the field, in form red. */
@@ -367,6 +388,32 @@ function SectionHead({
   );
 }
 
+/**
+ * The Players section's shell — or, for a scouting match, the section that
+ * stands in its place.
+ *
+ * A scouting match has two typed players and none of the played match's rows
+ * (no roster player, no "You", no opponent menu), so `ScoutingPlayers` is the
+ * whole section and the children here are not rendered at all: nothing of
+ * the played rows mounts, focuses or runs. A wrapper rather than a branch in
+ * the JSX so the played match's rows stay where they are, untouched.
+ */
+function PlayersSection({
+  scouting,
+  children,
+}: {
+  /** The scouting section, or a falsy value for every other match. */
+  scouting: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  if (scouting) return <>{scouting}</>;
+  return (
+    <div className="flex flex-col gap-3.5 border-t border-[var(--border-hairline)] pt-6">
+      {children}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The underline cell vocabulary
 
@@ -468,7 +515,7 @@ function SelectCell<T extends string | boolean>({
             // is for every underline control (`focus.css`).
             data-focus-ring="none"
             className={cn(
-              "flex h-[34px] w-full cursor-pointer items-center justify-between gap-2 border-b bg-transparent text-left text-[13px] transition-colors duration-150",
+              "flex h-[34px] w-full cursor-pointer items-center justify-between gap-2 border-b bg-transparent text-left text-[13px] transition-colors duration-[var(--duration-fast)]",
               "focus-visible:border-b-2 focus-visible:border-[var(--blue)] focus-visible:outline-none",
               open
                 ? "border-b-2 border-[var(--blue)]"
@@ -601,7 +648,7 @@ function DateCell({
           onChange={(e) => onChange(date, e.target.value)}
           data-focus-ring="none"
           className={cn(
-            "h-[34px] shrink-0 border-b border-[var(--border-field)] bg-transparent px-0 text-[13px] text-[var(--ink-900)] tabular-nums transition-colors duration-150 outline-none",
+            "h-[34px] shrink-0 border-b border-[var(--border-field)] bg-transparent px-0 text-[13px] text-[var(--ink-900)] tabular-nums transition-colors duration-[var(--duration-fast)] outline-none",
             "focus:border-b-2 focus:border-[var(--blue)]",
           )}
         />
@@ -736,7 +783,7 @@ function EventCell({
                 <span className="flex-1 text-[12px] font-medium text-[var(--ink-900)]">
                   Tournament
                 </span>
-                <span className="text-[11px] text-[var(--ink-500)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   asks for the round
                 </span>
               </button>
@@ -749,7 +796,7 @@ function EventCell({
                 <span className="flex-1 text-[12px] font-medium text-[var(--ink-900)]">
                   Other
                 </span>
-                <span className="text-[11px] text-[var(--ink-500)]">
+                <span className="text-[11px] text-[var(--ink-600)]">
                   a league, a ladder, a trip
                 </span>
               </button>
@@ -773,7 +820,7 @@ function EventCell({
                   <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ink-900)]">
                     {event.name}
                   </span>
-                  <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+                  <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
                     {event.years}
                     {event.matches > 1 ? ` · ${event.matches} matches` : ""}
                   </span>
@@ -827,7 +874,7 @@ function ScheduleFooter({
   onAdd: () => void;
 }) {
   return (
-    <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--ink-500)]">
+    <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--ink-600)]">
       {canAttach ? (
         <>
           <span>One-off · Not on the schedule</span>
@@ -835,7 +882,7 @@ function ScheduleFooter({
           <button
             type="button"
             onClick={onAdd}
-            className="inline-flex cursor-pointer items-center gap-[3px] text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+            className={`${TEXT_ACTION_CLASS} inline-flex items-center gap-[3px]`}
           >
             <Plus className="size-[11px]" strokeWidth={2} aria-hidden />
             Add to an event
@@ -876,12 +923,12 @@ function OfferStrip({
           aria-hidden="true"
         />
       ) : (
-        <span className="mr-0.5 text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+        <span className="mr-0.5 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
           Looks like
         </span>
       )}
       {offer.slot && (
-        <span className="text-[11px] text-[var(--ink-500)]">{offer.slot}</span>
+        <span className="text-[11px] text-[var(--ink-600)]">{offer.slot}</span>
       )}
       <ChevronRight
         className="size-3 shrink-0 text-[var(--ink-300)]"
@@ -917,7 +964,7 @@ function OfferStrip({
         <button
           type="button"
           onClick={onDetach}
-          className="shrink-0 cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors duration-150 hover:text-[var(--ink-900)]"
+          className="shrink-0 cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
         >
           Detach
         </button>
@@ -926,14 +973,14 @@ function OfferStrip({
           <button
             type="button"
             onClick={onAttach}
-            className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+            className={TEXT_ACTION_CLASS}
           >
             Attach
           </button>
           <button
             type="button"
             onClick={onDecline}
-            className="cursor-pointer text-[11px] text-[var(--ink-500)] transition-colors duration-150 hover:text-[var(--ink-900)]"
+            className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
           >
             Not this match
           </button>
@@ -1020,6 +1067,8 @@ function DetailsStepContentImpl({
   onUndoOneSet,
   video = null,
   flaggedMissing = "",
+  scouting = null,
+  teamProgram = null,
 }: DetailsStepContentProps) {
   const flagged = useMemo(
     () => new Set(flaggedMissing ? flaggedMissing.split("|") : []),
@@ -1056,6 +1105,36 @@ function DetailsStepContentImpl({
     bareMatchTiebreak(scoreGames(formData));
   const [pendingFormat, setPendingFormat] = useState<string | null>(null);
   const admin = useAdminWizardMode();
+  const isScouting = scouting !== null;
+  // What the score rows and the "did it end early?" answers call each side.
+  // A scouting seat with no name yet is its seat, never "You" or "Your
+  // player" — neither side of that match is the uploader's.
+  const scoreNames = isScouting
+    ? {
+        player: subject.name.trim() || SCOUTING_SEAT_FALLBACK[0],
+        opponent: formData.opponentName.trim() || SCOUTING_SEAT_FALLBACK[1],
+      }
+    : { player: subject.name, opponent: formData.opponentName };
+  // Each score row's school, for the crest beside its name. Read by row and
+  // never used to order them: seat one stays the player row.
+  const scoreCrests = useMemo(() => {
+    const seats = wizardSeatSchools({
+      scouting: isScouting,
+      teamProgram,
+      playerTeamProgram: formData.playerTeamProgram,
+      playerTeamSchool: formData.playerTeamSchool,
+      opponentTeamProgram: formData.opponentTeamProgram,
+      opponentTeamSchool: formData.opponentTeamSchool,
+    });
+    return { player: seats.player1, opponent: seats.player2 };
+  }, [
+    isScouting,
+    teamProgram,
+    formData.playerTeamProgram,
+    formData.playerTeamSchool,
+    formData.opponentTeamProgram,
+    formData.opponentTeamSchool,
+  ]);
   const lookupScope = useMemo(
     () =>
       admin
@@ -1133,10 +1212,19 @@ function DetailsStepContentImpl({
   const [events, setEvents] = useState<YourEvent[]>([]);
 
   useEffect(() => {
+    // A scouting match has no played-opponent menu to fill.
+    if (isScouting) return;
     let cancelled = false;
     void opponentsPlayed(lookupScope).then((rows) => {
       if (!cancelled) setPlayed(rows);
     });
+    return () => {
+      cancelled = true;
+    };
+  }, [lookupScope, isScouting]);
+
+  useEffect(() => {
+    let cancelled = false;
     void yourEvents(lookupScope).then((rows) => {
       if (!cancelled) setEvents(rows);
     });
@@ -1151,6 +1239,8 @@ function DetailsStepContentImpl({
     if (
       !SCHEDULE_ENABLED ||
       admin ||
+      // Scouting film is never one of our scheduled lines.
+      isScouting ||
       workspaceKind !== "team" ||
       line ||
       !formData.date
@@ -1170,6 +1260,7 @@ function DetailsStepContentImpl({
     };
   }, [
     admin,
+    isScouting,
     lookupScope,
     workspaceKind,
     line,
@@ -1228,7 +1319,9 @@ function DetailsStepContentImpl({
   // Nothing saved on the roster: their last match is the record.
   const styleAsked = useRef(false);
   useEffect(() => {
-    if (styleAsked.current || subject.isSelf) return;
+    // Nor for a scouting seat: it is nobody on this roster, and a lookup by
+    // a half-typed name would fill a stranger's hand and backhand.
+    if (styleAsked.current || subject.isSelf || isScouting) return;
     if (formData.playerHand || formData.playerBackhand) return;
     if (rosterHand || rosterBackhand) return;
     styleAsked.current = true;
@@ -1254,6 +1347,7 @@ function DetailsStepContentImpl({
   }, [
     lookupScope,
     subject.isSelf,
+    isScouting,
     subject.playerId,
     subject.name,
     formData.playerHand,
@@ -1615,12 +1709,12 @@ function DetailsStepContentImpl({
   // ---- Context
 
   const contextMicro = line
-    ? "from the lineup · Change any of them here"
+    ? "From the lineup · Change any of them here"
     : isProcessingProvider
       ? workspaceKind === "team"
-        ? "type what the schedule can't fill"
-        : "the day, the surface, how the match was played"
-      : "what the export measured, the event it belongs to, then how the match was played";
+        ? "Type what the schedule can't fill"
+        : "The day, the surface, how the match was played"
+      : "What the export measured, the event it belongs to, then how the match was played";
 
   const dateTag =
     formData.dateSource === "file"
@@ -1676,9 +1770,10 @@ function DetailsStepContentImpl({
       <div ref={scoreRef} className="flex flex-col">
         <ScoreBlock
           formData={formData}
-          playerName={subject.name}
-          opponentName={formData.opponentName}
+          playerName={scoreNames.player}
+          opponentName={scoreNames.opponent}
           fromLine={fromLine}
+          crests={scoreCrests}
           onScoreChange={(row, index, value) => {
             // "It was a match tiebreak" answered set 3 as it read then; new
             // games there are a new question.
@@ -1737,8 +1832,8 @@ function DetailsStepContentImpl({
                   onOneSet();
                 }}
                 onUndoOneSet={onUndoOneSet}
-                playerName={subject.name}
-                opponentName={formData.opponentName}
+                playerName={scoreNames.player}
+                opponentName={scoreNames.opponent}
                 onAnswer={(result, stopReason) => {
                   onInputChange("matchTiebreakConfirmed", undefined);
                   onInputChange("result", result);
@@ -1775,11 +1870,23 @@ function DetailsStepContentImpl({
       </div>
 
       {/* Players */}
-      <div className="flex flex-col gap-3.5 border-t border-[var(--border-hairline)] pt-6">
+      <PlayersSection
+        scouting={
+          scouting && (
+            <ScoutingPlayers
+              formData={formData}
+              onInputChange={onInputChange}
+              programName={scouting.programName}
+              asksCourtEnd={isProcessingProvider}
+              flagged={flagged}
+            />
+          )
+        }
+      >
         <SectionHead
           label="Players"
           required
-          micro="who played, and which way — the opponent is named here and nowhere else"
+          micro="Who played, and which way — the opponent is named here and nowhere else"
         />
 
         {/* The workspace's own player — settled on step 1, read back here.
@@ -1877,8 +1984,8 @@ function DetailsStepContentImpl({
                   className={cn(
                     "cursor-pointer self-start text-[12px] whitespace-nowrap transition-colors duration-[var(--duration-hover)] disabled:cursor-default sm:col-span-2 sm:col-start-2 sm:justify-self-start",
                     savingProfile === "idle"
-                      ? "text-[var(--blue)] hover:text-[var(--blue-hover)]"
-                      : "text-[var(--ink-500)]",
+                      ? TEXT_LINK_CLASS
+                      : "text-[var(--ink-600)]",
                   )}
                 >
                   {savingProfile === "saving"
@@ -1911,7 +2018,7 @@ function DetailsStepContentImpl({
                       ? `Use for ${playerFirstName}'s future matches`
                       : `Update ${playerFirstName}'s saved hand and backhand`}
                   </span>
-                  <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                  <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-600)]">
                     {styleOffer.mode === "save"
                       ? "Saves to their roster profile when you save this match."
                       : "Leave unticked to change this match only."}
@@ -2131,7 +2238,7 @@ function DetailsStepContentImpl({
             </span>
           </div>
         )}
-      </div>
+      </PlayersSection>
 
       {/* Context */}
       <div className="flex flex-col gap-[18px] border-t border-[var(--border-hairline)] pt-6">
@@ -2322,7 +2429,7 @@ function DetailsStepContentImpl({
           className="flex flex-col gap-[18px] border-t border-[var(--border-hairline)] pt-6"
           data-testid="details-video-section"
         >
-          <SectionHead label="Video" micro="what uploads when you save" />
+          <SectionHead label="Video" micro="What uploads when you save" />
           <CheckedFileRow
             lead={
               <VideoFileLead

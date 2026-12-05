@@ -56,17 +56,6 @@ test.describe("errorResponse · detail by environment", () => {
     });
     expect("detail" in body).toBe(false);
   });
-
-  test("in production a client-read slug still survives: finalizing", async () => {
-    const response = await withEnv(ENV, { NODE_ENV: "production" }, async () =>
-      errorResponse(matchVideoError("pending_attempt_conflict", "finalizing")),
-    );
-    expect(response.status).toBe(409);
-    expect(await bodyOf(response)).toMatchObject({
-      code: "pending_attempt_conflict",
-      detail: "finalizing",
-    });
-  });
 });
 
 type Refusal = { ok: false; status: 400 | 401 | 403; message: string };

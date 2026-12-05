@@ -3,11 +3,9 @@
  * service-box coordinates the dots plot in, which zone a dot fell in, and the
  * per-zone tallies under a serve map.
  *
- * No React and no `"use client"`, on purpose. `serve-placement-widget.tsx`
- * is a client module, and a server loader (`player-profile-server.ts`)
- * cannot call a client module's functions at all — Next refuses at runtime.
- * The widget re-exports everything here, so its callers are unchanged; this
- * file is simply where the arithmetic lives now.
+ * No React and no `"use client"`, on purpose: a server loader
+ * (`player-profile-server.ts`) cannot call a client module's functions at all —
+ * Next refuses at runtime.
  *
  * ── Whose serves ────────────────────────────────────────────────────────────
  * Nothing here decides whose point a row is. `serverIsPlayer1` arrives on
@@ -190,6 +188,17 @@ export const ZONES: { key: ZoneKey; label: string; x1: number; x2: number }[] =
     { key: "ad-body", label: "Body", x1: ZONE_LINES_X[2], x2: ZONE_LINES_X[3] },
     { key: "ad-wide", label: "Wide", x1: ZONE_LINES_X[3], x2: SINGLES_RIGHT },
   ];
+
+/** A zone's name in sentence case, side first: "Deuce wide", "Ad T" — the
+ *  Statistics rows', the strip's and the court readout's one wording. */
+export const ZONE_NAME: Record<ZoneKey, string> = {
+  "deuce-wide": "Deuce wide",
+  "deuce-body": "Deuce body",
+  "deuce-t": "Deuce T",
+  "ad-t": "Ad T",
+  "ad-body": "Ad body",
+  "ad-wide": "Ad wide",
+};
 
 export function classifyZone(x: number): ZoneKey {
   // Six equal thirds in normalized singles width. Snap floating-point noise

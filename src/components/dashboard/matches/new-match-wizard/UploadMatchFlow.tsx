@@ -1,5 +1,4 @@
 "use client";
-
 /**
  * UploadMatchFlow — full-page wizard for creating a match.
  *
@@ -15,8 +14,12 @@
  * about how the state behind it is managed.
  */
 
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { PendingFrame } from "@/components/dashboard/loading/pending";
 import { AdminFileSubmissionStatus } from "./AdminFileSubmissionStatus";
 import { useAdminWizardMode } from "./admin-mode";
+import { adminResumeUploadHref } from "@/lib/admin/uploads/recovery";
 import {
   memo,
   useCallback,
@@ -27,11 +30,13 @@ import {
 } from "react";
 import type { ProviderId } from "@/lib/services/upload";
 import { followServerPreset, type EventPreset, type MatchDraft } from "./types";
-import type { RosterSubject, VideoUploadEvent } from "./useUploadMatchWizard";
+import type { SeedSubject, VideoUploadEvent } from "./useUploadMatchWizard";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { PinnedLineBar } from "./PinnedLineBar";
 import { StartOverDialog } from "./StartOverDialog";
 import { AddHoursDialog } from "@/components/dashboard/credits/add-hours-dialog";
+import { usePlanBilling } from "@/components/dashboard/billing/use-plan-billing";
+import { firstMonthEligible } from "@/lib/billing/plan-fields";
 import { SubjectBar } from "./SubjectBar";
 import { UploadMatchSuccess } from "./UploadMatchSuccess";
 import {
@@ -56,6 +61,7 @@ import {
   type CreatedMatch,
   type UploadState,
 } from "./upload-progress";
+import type { ScoutingRefill } from "./scouting-refill";
 import { WizardShell } from "./WizardShell";
 import { sweepPreparedVideos } from "@/lib/video/trim";
 import {
@@ -71,6 +77,16 @@ import {
   trackUploadStepViewed,
 } from "./upload-analytics";
 
+// Rendered only while plans are on sale (`plansActive`): loaded then, so an
+// uploader before launch never downloads the checkout.
+const PlanCheckoutDialog = dynamic(
+  () =>
+    import("@/components/dashboard/billing/plan-checkout-dialog").then(
+      (loaded) => loaded.PlanCheckoutDialog,
+    ),
+  { ssr: false },
+);
+
 /** Where the flow returns to when it is dismissed or finished. */
 const PERSONAL_EXIT_HREF = "/dashboard/matches";
 
@@ -81,6 +97,8 @@ export function UploadMatchFlow({
   initialProvider,
   preferredProvider,
   initialSubject,
+  scoutingRefill,
+  closedHref,
   firstUpload = false,
   returnTo = null,
 }: {
@@ -99,7 +117,17 @@ export function UploadMatchFlow({
   /** The source the viewer's onboarding answer points at — see the hook. */
   preferredProvider?: ProviderId | null;
   /** A roster player named by the link that opened the wizard — see the hook. */
-  initialSubject?: RosterSubject | null;
+  initialSubject?: SeedSubject | null;
+  /** The existing scouting match to upload a new video for — see the hook. */
+  scoutingRefill?: ScoutingRefill | null;
+  /**
+   * Where to go instead: the scouting match this visit names takes no new
+   * video (`getScoutingRefillTarget()`). Read once, when the flow opens, and
+   * not a server redirect: the wizard refreshes the page right after it
+   * saves, by when the match carries the job it has just created, and a
+   * redirect then would unmount the screen showing the upload.
+   */
+  closedHref?: string | null;
   /**
    * The viewer has never created a match — the page's own count. Only the
    * trim step reads it, to explain "{who} at the start" once.
@@ -113,6 +141,16 @@ export function UploadMatchFlow({
   returnTo?: WizardReturnTarget | null;
 } = {}) {
   const admin = useAdminWizardMode();
+  const router = useRouter();
+  const [closedAtOpen] = useState(closedHref ?? null);
+  useEffect(() => {
+    if (closedAtOpen) router.replace(closedAtOpen);
+  }, [closedAtOpen, router]);
+  // State for the same reason as the preset's: the page's later renders, after
+  // the save, must not change what this flow fills.
+  const [refill, setRefill] = useState(scoutingRefill ?? null);
+  // Set when a refill's draft has been saved: the next upload is a new one.
+  const [draftSpent, setDraftSpent] = useState(false);
   // The line this flow is filling. State rather than the prop because the
   // pinned bar's Change menu swaps it for another line of the same event
   // (design 10a) without leaving the page — the file already dropped stays.
@@ -136,6 +174,7 @@ export function UploadMatchFlow({
   const EXIT_HREF =
     admin?.exitHref ??
     preset?.eventHref ??
+    (refill ? `/dashboard/matches/${refill.matchId}` : null) ??
     (returnTo === "ask" ? askReturnHref(null) : PERSONAL_EXIT_HREF);
   const [created, setCreated] = useState<CreatedMatch | null>(null);
   // Read by the failure listener below, which is registered once. Set where
@@ -180,9 +219,14 @@ export function UploadMatchFlow({
   // view below is sent from a child's effect, and a child's effects run before
   // its parent's: as a plain effect this would start the clock after the
   // first step had already been timed against the previous run's.
+  //
+  // Not for a closed visit: that flow never opens, it only moves on to the
+  // match (`closedHref`), and an upload_started with no upload behind it
+  // skews the wizard's funnel.
   useLayoutEffect(() => {
+    if (closedAtOpen) return;
     trackUploadStarted(initialProvider ?? null);
-  }, [runId, initialProvider]);
+  }, [runId, initialProvider, closedAtOpen]);
 
   // A tab that closed mid-upload leaves its trimmed copy in this origin's
   // private storage. Clear stale ones whenever the wizard opens.
@@ -235,32 +279,10 @@ export function UploadMatchFlow({
     return () => window.removeEventListener("match-upload-failed", onFailure);
   }, []);
 
-  // A team's console upload keeps its own status card. One into a player's
-  // personal workspace finishes on the dashboard's own success screen — the
-  // match is the player's, exactly as if they had uploaded it — with the
-  // console's match page and uploads list as its two ways on.
-  if (created && admin && !admin.context.owner) {
-    const upload = uploads.get(created.matchId);
-    return (
-      <div className="mx-auto max-w-[640px] py-10">
-        <h1 className="text-display">Video submission</h1>
-        <p role="status" className="mt-6">
-          {upload?.error ??
-            (upload?.phase === "submitted"
-              ? "Video submitted. Analysis is pending."
-              : upload?.phase === "failed" || upload?.phase === "submit_failed"
-                ? "Administrator review is required before another attempt."
-                : "The reserved video is uploading. Keep this page open.")}
-        </p>
-        <a
-          href={admin.successHref}
-          className="mt-6 inline-block text-[var(--blue)]"
-        >
-          Return to uploads
-        </a>
-      </div>
-    );
-  }
+  // A console upload finishes on the same screen as a player's own: live
+  // progress, errors and Cancel while the tab works. A team's used to end on a
+  // card with neither, whose one link was a full page load — following it
+  // killed the transfer it had just said to keep open.
   if (created) {
     return (
       <UploadMatchSuccess
@@ -268,13 +290,16 @@ export function UploadMatchFlow({
         upload={uploads.get(created.matchId) ?? null}
         removedError={removedError}
         exitHref={EXIT_HREF}
-        preset={preset}
+        // The console's attachment preset names no event to go back to.
+        preset={admin ? null : preset}
         returnTo={returnTo}
         {...(admin
           ? {
               matchHref: `/admin/matches/${created.matchId}`,
-              doneLink: { href: admin.successHref, label: "Back to uploads" },
-              canResubmit: false,
+              doneLink: { href: admin.successHref, label: "Back to matches" },
+              reuploadHref: adminResumeUploadHref(created.matchId),
+              // A fresh load: the operation ids this page holds are spent.
+              uploadAnotherHref: admin.exitHref,
             }
           : {})}
         onResubmitted={() =>
@@ -292,9 +317,25 @@ export function UploadMatchFlow({
           setCreated(null);
           setRemovedError(null);
           setUploads(new Map());
+          // The match just filled has its video; another upload is a new one.
+          if (refill) {
+            setRefill(null);
+            setDraftSpent(true);
+          }
           setRunId((n) => n + 1);
         }}
       />
+    );
+  }
+
+  // On its way to the match: the match page's own first frame (its route
+  // group's `loading.tsx`), so the move lands on the ground it started from
+  // and is announced, rather than an empty, silent page.
+  if (closedAtOpen) {
+    return (
+      <PendingFrame label="match" className="h-[calc(100dvh-var(--header-h))]">
+        {null}
+      </PendingFrame>
     );
   }
 
@@ -307,17 +348,18 @@ export function UploadMatchFlow({
       // show B's name over A's id — the name/id mismatch the For field exists
       // to prevent. No linked path does that today; the key is what keeps it
       // from mattering if one is ever added.
-      key={`${runId}:${initialSubject?.playerId ?? ""}`}
+      key={`${runId}:${initialSubject?.kind === "roster" ? initialSubject.playerId : (initialSubject?.kind ?? "")}`}
       onCreated={handleCreated}
       onVideoUpload={handleVideoUpload}
       exitHref={EXIT_HREF}
       preset={preset}
       onSwitchPreset={setPreset}
-      draft={draft ?? null}
+      draft={draftSpent ? null : (draft ?? null)}
       draftRefusal={draftRefusal ?? null}
       initialProvider={initialProvider ?? null}
       preferredProvider={preferredProvider ?? null}
       initialSubject={initialSubject ?? null}
+      scoutingRefill={refill}
       firstUpload={firstUpload}
     />
   );
@@ -366,9 +408,17 @@ function UploadWizardPage() {
       handleCreditsAdded,
       paymentPending,
       handlePaymentPending,
+      handlePaymentReleased,
       quotaFreeSeconds,
       quotaCreditSeconds,
       freeHoursReturnOn,
+      plansActive,
+      quotaPlanId,
+      quotaAllowanceKind,
+      quotaPastDue,
+      quotaResetsOn,
+      handlePurchase,
+      syncPlan,
     },
     view: {
       title,
@@ -378,9 +428,29 @@ function UploadWizardPage() {
       subjectFirstName,
     },
     actions,
-    meta: { contentRef, exitHref, preset, onSwitchPreset, workspaceKind },
+    meta: {
+      contentRef,
+      exitHref,
+      preset,
+      onSwitchPreset,
+      refillsMatch,
+      workspaceKind,
+    },
   } = useUploadWizard();
-  const { active: workspace } = useWorkspace();
+  const { active: workspace, viewer } = useWorkspace();
+
+  // The subscription facts the plan checkout dialog shows (billing period,
+  // first-month offer), and the plan itself after a payment that had not
+  // shown up yet. Read only once plans are on sale, and again each time the
+  // paywall opens or closes.
+  const planBilling = usePlanBilling(
+    viewer.id,
+    plansActive,
+    `${paywall !== null}:${paymentPending}`,
+  );
+  useEffect(() => {
+    if (planBilling) syncPlan(planBilling.plan, planBilling.periodStart);
+  }, [planBilling, syncPlan]);
 
   // Where a visitor who never finishes got to. `trackUploadStepViewed` sends
   // one view per step and source, so the file arriving sends nothing: that is
@@ -456,7 +526,8 @@ function UploadWizardPage() {
           <SubjectBar
             subject={whoPlayed.subject}
             workspace={workspace}
-            onNotSubject={onNotSubject}
+            // A refilled match is scouting film already.
+            onNotSubject={refillsMatch ? null : onNotSubject}
             personalName={admin?.context.owner?.viewer.name ?? null}
             asAdmin={Boolean(admin)}
           />
@@ -480,41 +551,83 @@ function UploadWizardPage() {
       {step === "file" && <FileStep />}
       {step === "trim" && <TrimStep />}
       {step === "match" && <MatchStep />}
-      <AddHoursDialog
-        open={paywall !== null}
-        onOpenChange={(open) => {
-          if (!open) closeAddHours();
-        }}
-        neededSeconds={paywall?.neededSeconds}
-        freeRemainingSeconds={quotaFreeSeconds ?? 0}
-        creditSeconds={quotaCreditSeconds}
-        resetsOn={freeHoursReturnOn}
-        // Closing IS going back to the trim: the dialog sits over it.
-        onShortenTrim={
-          step === "trim" && paywall?.neededSeconds !== undefined
-            ? () => undefined
-            : undefined
-        }
-        sendsAfterPay={step === "trim"}
-        onCreditsAdded={handleCreditsAdded}
-        paymentPending={paymentPending}
-        onPaymentPending={handlePaymentPending}
-      />
-      {startOverStep && subjectName && (
-        <StartOverDialog
-          open={startOverOpen}
-          onOpenChange={setStartOverOpen}
-          step={startOverStep}
-          subjectName={subjectName}
-          firstName={subjectFirstName}
-          onConfirm={() => {
-            startOver();
-            // The early-end question belongs to the score just cleared; the
-            // next score is asked about afresh at its own Save.
-            actions.dismissScoreCheck();
+      {plansActive ? (
+        <PlanCheckoutDialog
+          open={paywall !== null}
+          onOpenChange={(open) => {
+            if (!open) closeAddHours();
           }}
+          // At Send, the video's cost is the question. Opened from the file
+          // step there is no video priced yet: a Free player chooses a plan,
+          // a subscriber adds hours.
+          mode={
+            paywall?.neededSeconds !== undefined
+              ? { kind: "paywall", neededSeconds: paywall.neededSeconds }
+              : quotaPlanId === "free"
+                ? { kind: "choose" }
+                : { kind: "hours" }
+          }
+          account={{
+            plan: quotaPlanId,
+            period: planBilling?.period ?? null,
+            planLeftSeconds: quotaFreeSeconds ?? 0,
+            extraSeconds: quotaCreditSeconds,
+            resetsOn: quotaAllowanceKind === "plan" ? quotaResetsOn : null,
+            firstMonthEligible: planBilling
+              ? firstMonthEligible(planBilling)
+              : false,
+            pastDue: quotaPastDue,
+          }}
+          // Closing IS going back to the trim: the dialog sits over it.
+          onShortenTrim={
+            step === "trim" && paywall?.neededSeconds !== undefined
+              ? () => undefined
+              : undefined
+          }
+          sendsAfterPay={step === "trim"}
+          onDone={handlePurchase}
+          paymentPending={paymentPending}
+          onPaymentPending={handlePaymentPending}
+          onPaymentReleased={handlePaymentReleased}
+        />
+      ) : (
+        <AddHoursDialog
+          open={paywall !== null}
+          onOpenChange={(open) => {
+            if (!open) closeAddHours();
+          }}
+          neededSeconds={paywall?.neededSeconds}
+          freeRemainingSeconds={quotaFreeSeconds ?? 0}
+          creditSeconds={quotaCreditSeconds}
+          resetsOn={freeHoursReturnOn}
+          // Closing IS going back to the trim: the dialog sits over it.
+          onShortenTrim={
+            step === "trim" && paywall?.neededSeconds !== undefined
+              ? () => undefined
+              : undefined
+          }
+          sendsAfterPay={step === "trim"}
+          onCreditsAdded={handleCreditsAdded}
+          paymentPending={paymentPending}
+          onPaymentPending={handlePaymentPending}
         />
       )}
+      {startOverStep &&
+        (subjectName || whoPlayed.subject?.kind === "scouting") && (
+          <StartOverDialog
+            open={startOverOpen}
+            onOpenChange={setStartOverOpen}
+            step={startOverStep}
+            subjectName={subjectName}
+            firstName={subjectFirstName}
+            onConfirm={() => {
+              startOver();
+              // The early-end question belongs to the score just cleared; the
+              // next score is asked about afresh at its own Save.
+              actions.dismissScoreCheck();
+            }}
+          />
+        )}
     </WizardShell>
   );
 }

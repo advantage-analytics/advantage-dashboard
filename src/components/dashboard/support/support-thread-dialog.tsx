@@ -276,7 +276,7 @@ export function SupportThreadDialog({
               id="support-about-label"
               className="text-[12px] leading-[1.5] text-[var(--ink-700)]"
             >
-              About <span className="text-[var(--ink-400)]">· optional</span>
+              About <span className="text-[var(--ink-600)]">· optional</span>
             </span>
             <MenuSelect
               label="About"
@@ -373,7 +373,7 @@ function ThreadMessages({
         <button
           type="button"
           onClick={onShowEarlier}
-          className="cursor-pointer self-start text-[12px] text-[var(--ink-600)] transition-colors duration-200 hover:text-[var(--ink-900)]"
+          className="cursor-pointer self-start text-[12px] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
         >
           Show {earlier.length} earlier · From{" "}
           {dayHeading(earlier[0].createdAt, zone)}
@@ -405,7 +405,7 @@ function ThreadMessage({
 
   if (message.authorRole === "event") {
     return (
-      <p className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+      <p className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
         {message.body}
         {time ? ` · ${time}` : ""}
       </p>
@@ -428,7 +428,7 @@ function ThreadMessage({
         <span className="shrink-0 text-[12px] font-medium text-[var(--ink-900)]">
           {author}
         </span>
-        <span className="text-[11px] whitespace-nowrap text-[var(--ink-500)] tabular-nums">
+        <span className="text-[11px] whitespace-nowrap text-[var(--ink-600)] tabular-nums">
           {time}
         </span>
       </div>

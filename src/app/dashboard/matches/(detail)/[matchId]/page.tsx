@@ -1,3 +1,4 @@
+import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
@@ -49,6 +50,7 @@ import {
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
+import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { MatchReportMoreMenu } from "@/components/dashboard/matches/match-detail/report-more-menu";
 import {
   ShareMatchButton,
@@ -64,8 +66,8 @@ import {
 import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import { playedSets } from "@/lib/ui/score-format";
+import { matchLineResult } from "@/components/dashboard/matches/match-line";
 import { getMatchVideo } from "@/lib/data/match-video-server";
-import { getMatchFilmEntry } from "@/lib/data/match-film-entry-server";
 import { countFinishedMatchesFor } from "@/lib/data/finished-match-count-server";
 import {
   markFirstReportSeen,
@@ -111,6 +113,7 @@ export async function generateMetadata({
   params,
 }: Pick<PageProps, "params">): Promise<Metadata> {
   const { matchId } = await params;
+  if (!isUuid(matchId)) return { title: "Match" };
   // A transient read error must not take the page down for the sake of a tab
   // label: the layout and page own that failure and route it to `error.tsx`.
   const data = await getMatchDetailData(matchId).catch(() => null);
@@ -130,6 +133,8 @@ export default async function MatchDetailPage({
   searchParams,
 }: PageProps) {
   const [{ matchId }, query] = await Promise.all([params, searchParams]);
+  // The layout says why; a page renders beside its layout, so both check.
+  if (!isUuid(matchId)) notFound();
   // The job read only needs `matchId`, so it rides along with the other two
   // rather than waiting for a page's worth of stats to come back first.
   // `video` joins the same wave rather than following it: it reads different
@@ -137,11 +142,6 @@ export default async function MatchDetailPage({
   // a round trip in front of a page that is otherwise ready. It resolves to
   // null for every imported match and every video job with no playable file
   // left (neither our upload nor an older vendor copy), which is most of them.
-  //
-  // `filmEntry` rides along for the same reason and answers what `video`
-  // structurally cannot: whether an attachment EXISTS (a null `video` is not
-  // the same fact), and which of Add / Replace / Adjust this viewer may take.
-  // Both are server decisions — see `match-film-entry-server.ts`.
   // `getWorkspaceContext()` is `cache()`-wrapped and the layout above this
   // page already called it once to gate sign-in, so this rides the same
   // request-scoped result rather than a second query.
@@ -149,7 +149,7 @@ export default async function MatchDetailPage({
   // check, and nothing else here depends on them. No link for every match
   // with sharing off; `canShare` false for a viewer who may see the match
   // but not publish it.
-  const [data, jobs, video, filmEntry, workspace, preferences, shareState] =
+  const [data, jobs, video, workspace, preferences, shareState] =
     await Promise.all([
       getMatchDetailData(matchId),
       createClient().then(async (supabase) => {
@@ -187,7 +187,6 @@ export default async function MatchDetailPage({
         return loadMatchAnalysis(supabase, [matchId], { reap: true });
       }),
       getMatchVideo(matchId),
-      getMatchFilmEntry(matchId),
       getWorkspaceContext(),
       getPreferences(),
       getMatchShareState(matchId),
@@ -364,9 +363,10 @@ export default async function MatchDetailPage({
     // result from the viewer's seat. `match.won` is what the scoreboard shows;
     // a score whose played sets are level decides nobody — a stopped or
     // unfinished match — and gets no result word, as the wizard's own line.
+    // Scouting film reads from seat one like any other match: `sides` pins it
+    // there, so the line reads "A vs B · Won 6-4, 6-3" in the stored order,
+    // as Home, the Matches table and Search say it.
     const lineSets = playedSets(sides.sets);
-    const setsYou = lineSets.filter((s) => s.player1 > s.player2).length;
-    const setsOpp = lineSets.filter((s) => s.player2 > s.player1).length;
     // Cancel and resend belong to whoever submitted the job: their routes
     // answer everyone else "Job not found", so no one else is offered them.
     // A lost session (no workspace) or a job with no creator reads as false.
@@ -377,12 +377,13 @@ export default async function MatchDetailPage({
       <AnalysisSteps
         analysis={analysis}
         canAct={canAct}
+        canDelete={isCreator}
         showSampleLink={workspaceKind === "personal" && neverSeenAReport}
         matchId={matchId}
         match={{
           player: sides.you.name,
           opponent: sides.opp.name,
-          won: setsYou === setsOpp ? null : match.won,
+          won: matchLineResult({ sets: lineSets, won: match.won }),
           sets: lineSets,
         }}
       />
@@ -493,6 +494,9 @@ export default async function MatchDetailPage({
                 <div className="min-w-0">
                   <MatchReportTitle />
                   <MatchReportFacts />
+                  {/* Redraws the report from the reviewed data if Advantage
+                      verifies the match while it is open. Renders nothing. */}
+                  <VerificationWatch />
                 </div>
                 <MatchReportTitleActions>
                   <MatchReportAskLink />
@@ -508,11 +512,8 @@ export default async function MatchDetailPage({
               </MatchReportWhen>
               <MatchReportWhen view="film">
                 {/* `video` is the short-lived playback SAS, or null when there
-                  is no file to serve. `entry` says which no-video case that
-                  is — genuinely none, or a storage problem over a match that
-                  has one — and which actions this viewer may take. Points
-                  come from `MatchDataProvider`. */}
-                <FilmTab video={video} entry={filmEntry} unit={unit} />
+                  is no file to serve. Points come from `MatchDataProvider`. */}
+                <FilmTab video={video} unit={unit} />
               </MatchReportWhen>
             </MatchReportPane>
           </MatchReportFrame>

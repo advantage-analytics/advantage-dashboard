@@ -30,7 +30,7 @@ export function SettingsCard({
   return (
     <div
       className={cn(
-        "flex flex-col rounded-[14px] border border-[var(--border-card)] px-6 py-[18px] shadow-[var(--shadow-card)]",
+        "flex flex-col rounded-[var(--radius-card)] border border-[var(--border-card)] px-6 py-[18px] shadow-[var(--shadow-card)]",
         className,
       )}
     >
@@ -96,7 +96,7 @@ export function SettingsCardRow({
       <div className="min-w-0 flex-1">
         <div className="text-[12px] text-[var(--ink-900)]">{label}</div>
         {description && (
-          <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+          <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-600)]">
             {description}
           </div>
         )}
@@ -121,7 +121,7 @@ export function SettingsCardFootnote({
   return (
     <span
       className={cn(
-        "mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5] text-[var(--ink-500)]",
+        "mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5] text-[var(--ink-600)]",
         className,
       )}
     >
@@ -149,10 +149,10 @@ export function SettingsSectionHeading({
 }) {
   return (
     <div className="flex items-baseline gap-3">
-      <span className="mono text-[11px] text-[var(--ink-400)]">{number}</span>
+      <span className="mono text-[11px] text-[var(--ink-600)]">{number}</span>
       <span className="text-[14px] text-[var(--ink-900)]">{title}</span>
       {note && (
-        <span className="ml-auto text-[11px] text-[var(--ink-500)]">
+        <span className="ml-auto text-[11px] text-[var(--ink-600)]">
           {note}
         </span>
       )}
@@ -228,7 +228,7 @@ export function SettingsField({
       </span>
       {children}
       {hint && (
-        <span className="text-[11px] text-[var(--ink-500)]">{hint}</span>
+        <span className="text-[11px] text-[var(--ink-600)]">{hint}</span>
       )}
     </Wrapper>
   );

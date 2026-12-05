@@ -61,10 +61,8 @@ import { FilmRoomDrawer } from "./film-room-drawer";
 import {
   readCourtMode,
   readCourtOn,
-  readDrawerOpen,
   writeCourtMode,
   writeCourtOn,
-  writeDrawerOpen,
   type CourtMode,
 } from "./film-room-prefs";
 import { boardAt, type BoardColumns } from "./film-score";
@@ -116,6 +114,7 @@ import type {
 import { useBallPaths, useBallPathsRoute } from "./use-ball-paths";
 import { useSeekSettling } from "./use-seek-settling";
 import { useFilmReadOnly } from "./film-read-only";
+import { usePlaybackFailedReport } from "./use-playback-failed-report";
 
 /**
  * The fullscreen film room (Film Room Fullscreen handoff, F1–F5).
@@ -204,7 +203,7 @@ export interface FilmFullscreenProps {
   onPlayRejected: () => void;
   /**
    * The first `play` event of each loaded source (`generation`) in this room
-   * — a view of the video (SwingVision Add video T8). See `film-player.tsx`
+   * — a play of the video. See `film-player.tsx`
    * (`positionSec` is for analytics).
    */
   onFirstPlay?: (generation: number, positionSec: number) => void;
@@ -433,6 +432,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // skipping, or not, on the way into the room. On by default.
   const [skipDead, toggleSkipDead] = useSkipDead();
   const [failed, setFailed] = useState(false);
+  // The room's own element and its own reload panel: reported here, since
+  // the report player behind it may never raise an error of its own.
+  const errorCodeRef = usePlaybackFailedReport(
+    failed ? "link" : null,
+    !p.passthrough,
+    true,
+  );
   const [chrome, setChrome] = useState(true);
   // The court and the side it is showing are viewer preferences (spec:
   // Persistence is localStorage), read once in lazy initializers so a
@@ -443,12 +449,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
   const [seekKey, setSeekKey] = useState(0);
-  // Open or closed is a viewer preference (spec: Persistence is localStorage),
-  // read once in a lazy initializer so a blocked-storage throw costs nothing
-  // per render. A drawer that was left open opens with the room.
-  const [panel, setPanel] = useState<PanelState>(() =>
-    readDrawerOpen() ? "open" : "closed",
-  );
+  // The points drawer opens with the room, every time: entering fullscreen is
+  // how a viewer goes looking for a point, so the list is there on arrival.
+  // Collapsing it lasts only for this visit.
+  const [panel, setPanel] = useState<PanelState>("open");
   const panelOpen = panel === "open";
   const [videoReady, setVideoReady] = useState(false);
   // The report player's element, mirrored over this one until this one has
@@ -512,16 +516,14 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     return () => window.clearTimeout(timer);
   }, [panel]);
 
-  // Opening and collapsing the drawer touch the drawer and the preference and
-  // nothing else — no `pause()`, no `load()`, no seek. The film keeps playing
-  // through the slide (spec: "Rules that apply to every task").
+  // Opening and collapsing the drawer touch the drawer and nothing else — no
+  // `pause()`, no `load()`, no seek. The film keeps playing through the slide
+  // (spec: "Rules that apply to every task").
   const openPanel = useCallback(() => {
     setPanel("open");
-    writeDrawerOpen(true);
   }, []);
   const collapsePanel = useCallback(() => {
     setPanel("closing");
-    writeDrawerOpen(false);
   }, []);
 
   // Showing, hiding and swapping the court touch the court and the preference
@@ -1629,7 +1631,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   /* ── Render ──────────────────────────────────────────────────────────── */
 
   const fade = cn(
-    "transition-opacity duration-200",
+    "transition-opacity duration-[var(--duration-hover)]",
     chrome ? "opacity-100" : "pointer-events-none opacity-0",
   );
 
@@ -1652,7 +1654,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         className={cn(
           // `origin-top-left`: the grow/shrink keyframes assume it (and carry
           // it); a centre origin lands the first frame beside the player.
-          "fixed inset-0 z-50 origin-top-left overflow-clip bg-black outline-none",
+          "focus-on-dark fixed inset-0 z-50 origin-top-left overflow-clip bg-black outline-none",
           // R2 counts the cursor among the operable things that go: it is the
           // one piece of chrome the viewer's own hand draws. The first pointer
           // move brings it back, which `wake` is already listening for.
@@ -1673,7 +1675,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             <span className="text-[16px] text-white">
               {ROOM_PROBLEM_TITLES[p.problem.reason]}
             </span>
-            <span className="max-w-[380px] text-[12px] text-white/60">
+            <span className="max-w-[380px] text-[12px] text-[var(--on-dark)]">
               {p.problem.message}
             </span>
             <div className="flex gap-3">
@@ -1709,7 +1711,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             {/* The body is this panel's own: the table's sentence is about a
                 stream that broke, and this one is about a credential that
                 expired, which has a different repair. */}
-            <span className="max-w-[380px] text-[12px] text-white/60">
+            <span className="max-w-[380px] text-[12px] text-[var(--on-dark)]">
               Playback links are signed for a short window and this one has run
               out. Reloading the page signs a fresh one.
             </span>
@@ -1747,7 +1749,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               data-generation={p.generation}
               data-film-seeking={settling.seeking ? "true" : undefined}
               className={cn(
-                "absolute inset-0 h-full w-full object-contain transition-opacity duration-200",
+                "absolute inset-0 h-full w-full object-contain transition-opacity duration-[var(--duration-hover)]",
                 // Not ready wins; a seek past its grace dims the held frame.
                 !videoReady
                   ? "opacity-0"
@@ -1828,9 +1830,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 mark(e.currentTarget.currentTime);
                 syncClock();
               }}
-              onError={() =>
-                p.passthrough ? setFailed(true) : p.onLoadFailure()
-              }
+              onError={(e) => {
+                errorCodeRef.current = e.currentTarget.error?.code ?? null;
+                if (p.passthrough) setFailed(true);
+                else p.onLoadFailure();
+              }}
             >
               Your browser cannot play this video.
             </video>
@@ -1842,7 +1846,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 data-testid="film-room-mirror"
                 data-film-mirror={mirrorUp ? "up" : "down"}
                 className={cn(
-                  "pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-200",
+                  "pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-[var(--duration-hover)]",
                   mirrorUp ? "opacity-100" : "opacity-0",
                 )}
               />
@@ -1924,7 +1928,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 className={cn(
                   // Safe-area insets as the transport's; 0 on a desktop. The
                   // 28px pill takes a 44px tap area on touch.
-                  "absolute top-[max(18px,env(safe-area-inset-top))] right-[max(1.5rem,env(safe-area-inset-right))] inline-flex h-7 cursor-pointer items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-200 ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+                  "absolute top-[max(18px,env(safe-area-inset-top))] right-[max(1.5rem,env(safe-area-inset-right))] inline-flex h-7 cursor-pointer items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
                   // Back as soon as the drawer starts leaving, so a quick re-open
                   // can catch the sheet mid-slide and turn it around. The slide
                   // belongs to the drawer: the chrome collapse is opacity alone,

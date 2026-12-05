@@ -860,7 +860,7 @@ export function AddPlayerDialog({
             <span className="block text-[12px] text-[var(--ink-700)]">
               Yes — share #{lineupSpot} with {nameList(spotTakenBy)} for now.
             </span>
-            <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-500)]">
+            <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-600)]">
               Nobody is moved off the line. You can change either player&rsquo;s
               spot later.
             </span>
@@ -911,7 +911,7 @@ export function AddPlayerDialog({
           <span className="block text-[12px] text-[var(--ink-700)]">
             Also send an invite to claim this profile
           </span>
-          <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-500)]">
+          <span className="mt-0.5 block text-[11px] leading-[1.5] text-[var(--ink-600)]">
             {email.trim() === ""
               ? "Needs an email address above."
               : "They keep every match you have uploaded when they take over."}

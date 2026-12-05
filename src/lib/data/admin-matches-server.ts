@@ -38,6 +38,7 @@ import {
   type JobVideoSpan,
 } from "@/lib/services/labels/video-seconds";
 import {
+  adminRowWon,
   labelJobIdFor,
   type AdminLabelState,
   type LabelJobCandidate,
@@ -591,7 +592,7 @@ export async function listAdminMatches(
       id: m.id,
       player,
       opponent,
-      won: winner === null ? null : winner === seat,
+      won: adminRowWon(winner, seat),
       sets,
       workspace:
         (m.program_id && programMap.get(m.program_id)) ||

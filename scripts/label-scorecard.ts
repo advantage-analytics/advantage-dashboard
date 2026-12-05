@@ -26,6 +26,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/admin/validation";
 import { readAllPages } from "@/lib/data/admin-range-read";
+import { readSessionUploadState } from "@/lib/services/labels/upload-edits-session";
 import { buildJobMarks, readLabelSessionRows } from "@/lib/data/labels-server";
 import {
   buildScorecard,
@@ -56,11 +57,15 @@ async function main() {
     );
   }
 
+  const { jobId } = built;
+
   // The marks as today's code raises them, every code — never a stored flag —
   // and the vendor's stroke, frozen on each row: the loader's column list
   // leaves it out, since the console never reads it. Independent reads.
   const [markFor, vendorRows] = await Promise.all([
-    buildJobMarks(db, built.jobId),
+    readSessionUploadState(db, built.id).then((state) =>
+      buildJobMarks(db, jobId, state.playersSwitched),
+    ),
     readAllPages<{ id: string; vendor: unknown }>(
       db
         .from("label_shots")

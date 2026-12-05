@@ -22,7 +22,8 @@ import { MARK_LABEL, markHover, type MarkNames } from "./marks-copy";
 import {
   drawsGhosts,
   lastCallAnswer,
-  PLACEMENT_ITEM,
+  mustBePlaced,
+  STROKE_DATA_ITEMS,
   pointRowMarkList,
   reviewFlag,
   reviewItemQuestion,
@@ -51,7 +52,7 @@ import {
   landedOnOwnSide,
   shortOfNet,
 } from "./shot-derived";
-import { isSuggestionKey } from "./suggestions";
+import { isSuggestionKey, volleyKey } from "./suggestions";
 
 // ── Writes ──────────────────────────────────────────────────────────────────
 
@@ -140,6 +141,9 @@ export const ADD_SHOT_ANSWER = "Add the shot";
 export const ADD_SECOND_SERVE_ANSWER = "Add the second serve";
 export const SPLIT_ANSWER = "Split here";
 export const SECOND_SERVE_ANSWER = "Make it a second serve";
+/** "First serve after a let?"'s answer: the serve retyped `first_serve`. */
+export const FIRST_SERVE_ANSWER = "Make it a first serve";
+export const VOLLEY_ANSWER = "Make it a volley";
 
 /** "Remove the 2 shots after" — the follow-up's other answer. */
 export function removeShotsAfterLabel(count: number): string {
@@ -206,6 +210,8 @@ export function reviewItemThenLabel(item: ReviewItem): string {
       return "check the game and serve order";
     case 7:
       return "place the shot";
+    case 8:
+      return "check whether it was a volley";
   }
 }
 
@@ -331,7 +337,8 @@ export function openReviewItems(
 }
 
 /**
- * What a jump from the grey list asks first: "Shot placement" where an amber
+ * What a jump from the grey list asks first: "Shot placement" or "Volley?"
+ * (`STROKE_DATA_ITEMS`, the first down the rally) where an amber
  * question on the same stroke would otherwise come before it, or the labeller
  * lands on that question from a list that said nothing about it. That is a
  * point in both lists (`openFlags`), or one whose settled amber question the
@@ -346,15 +353,15 @@ export function greyJumpFirstItem(
   keep?: readonly ReviewItemId[],
 ): ReviewItemId | undefined {
   const asked = openReviewItems(point, marks, points, keep);
-  const placement = asked.find((item) => item.id === PLACEMENT_ITEM);
-  if (!placement || !asked.some((item) => item.tone === "score")) {
+  const grey = asked.find((item) => STROKE_DATA_ITEMS.has(item.id));
+  if (!grey || !asked.some((item) => item.tone === "score")) {
     return undefined;
   }
   const at = rallyPosition(point, marks);
-  const gap = at(placement);
+  const gap = at(grey);
   return asked.some((item) => item.tone === "score" && at(item) < gap)
     ? undefined
-    : PLACEMENT_ITEM;
+    : grey.id;
 }
 
 // ── The step ────────────────────────────────────────────────────────────────
@@ -760,6 +767,30 @@ function stepAnswers(
         });
       }
       for (const { mark } of openMembers(item)) {
+        if (mark.code === "first_serve_after_let") {
+          answers.push({
+            id: "first-serve",
+            label: FIRST_SERVE_ANSWER,
+            kind: "plain",
+            writes: [
+              {
+                write: "shot",
+                shotId: mark.params.shotId,
+                patch: { stroke: "first_serve" },
+              },
+            ],
+          });
+        }
+        if (mark.code === "hit_before_serve") {
+          answers.push({
+            id: "remove-before-serve",
+            label: removeShotsAfterLabel(mark.params.strokes.length),
+            kind: "plain",
+            // After a let or a fault, "after" stops at the next serve
+            // (operations.ts `shotsRemovedAfter`).
+            writes: [{ write: "removeAfter", shotId: mark.params.shotId }],
+          });
+        }
         if (mark.code === "second_serve_as_first") {
           answers.push({
             id: "second-serve",
@@ -796,13 +827,24 @@ function stepAnswers(
         });
       }
       break;
+    case 8:
+      for (const { mark } of openMembers(item)) {
+        if (mark.code === "groundstroke_at_net") {
+          answers.push(volleyAnswer(mark.params));
+        }
+      }
+      break;
     case 6:
     case 7:
       break;
   }
   const dismiss = dismissAnswer(item, extraDismiss);
   if (dismiss) answers.push(dismiss);
-  if (point.checkedAt === null) {
+  // A serve landing nobody placed, an approach with no placement and a return
+  // in play landing out are not right as they are: no check closes them
+  // (`reviewFlag`), so they are placed or dismissed, never confirmed.
+  const unplaced = openMembers(item).some(({ mark }) => mustBePlaced(mark));
+  if (point.checkedAt === null && !unplaced) {
     // "Looks right" confirms what this question is about. On the point's last
     // open question that is the whole point, so it is the check tick; before
     // then it closes this question alone (its marks dismissed), so the
@@ -815,6 +857,29 @@ function stepAnswers(
     });
   }
   return answers;
+}
+
+/**
+ * "Volley?"'s yes: the stroke made a volley on its side, and the question
+ * stored as answered, so turning the stroke back into a groundstroke after
+ * watching the clip does not ask it again.
+ */
+export function volleyAnswer({
+  shotId,
+  stroke,
+}: {
+  shotId: string;
+  stroke: "forehand" | "backhand";
+}): ReviewAnswer {
+  return {
+    id: "volley",
+    label: VOLLEY_ANSWER,
+    kind: "plain",
+    writes: [
+      { write: "shot", shotId, patch: { stroke: `${stroke}_volley` } },
+      { write: "dismiss", keys: [volleyKey(shotId)] },
+    ],
+  };
 }
 
 /**

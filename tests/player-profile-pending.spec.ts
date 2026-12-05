@@ -135,9 +135,13 @@ for (const { value, label } of PROFILE_VIEWS) {
 
 test("rail: avatar, name and facts are bars, and a bar stands where New match lands", () => {
   const html = render("statistics");
-  // The 40px avatar as a round bar, inside the player block's padding.
+  // The 44px avatar (header D) as a round bar, inside the player block's
+  // padding, then the list: its names as text, its values as bars.
   expect(html).toContain("padding:18px 13px 20px");
-  expect(html).toMatch(/class="block[^"]*size-10 shrink-0 rounded-full"/);
+  expect(html).toMatch(/class="block[^"]*size-11 shrink-0 rounded-full"/);
+  expect(html).toContain("grid-cols-[56px_minmax(0,1fr)]");
+  for (const row of ["Record", "Lineup", "Plays"])
+    expect(html).toContain(`<span>${row}</span>`);
   // New match: advButton md's 36px, in the rail footer.
   expect(html).toMatch(
     /<div class="p-3"><span aria-hidden="true" class="block[^"]*h-9 /,

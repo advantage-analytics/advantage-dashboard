@@ -31,10 +31,16 @@
  */
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
+import {
+  askAllowanceOf,
+  readAskAllowance,
+  type AskAllowance,
+} from "@/lib/services/ask/allowance";
 import type { AskFeedback } from "@/lib/services/ask/feedback";
 import {
   ASK_STATUS_STAGES,
   type AskEvent,
+  type AskHelpLink,
   type AskSourceMatch,
   type AskStatusStage,
   type AskVisual,
@@ -43,6 +49,7 @@ import {
   stringOrNull,
   readAskVisual,
 } from "@/lib/services/ask/events";
+import { trackAskFlight } from "./ask-analytics";
 
 // ── Shapes ──────────────────────────────────────────────────────────────────
 
@@ -95,6 +102,8 @@ export interface AskAnswerError {
   code: string | null;
   /** `needs_clarification`: the answers the asker can pick. */
   options?: string[];
+  /** `app_help`: the page that does what was asked. */
+  link?: AskHelpLink;
 }
 
 export interface AskAnswerState {
@@ -163,9 +172,9 @@ export interface AskThreadState {
   refusal: AskRefusal | null;
   /**
    * The count from the last `done` (or a 429's detail); null until one arrives.
-   * `cap` null: a platform admin, with no limit.
+   * `cap` null: no limit is shown (`AskAllowance`).
    */
-  usage: { used: number; cap: number | null } | null;
+  usage: AskAllowance | null;
 }
 
 export type AskThreadAction =
@@ -280,6 +289,7 @@ function applyEvent(answer: AskAnswerState, event: AskEvent): AskAnswerState {
           message: event.error,
           code: event.code,
           ...(event.options ? { options: event.options } : {}),
+          ...(event.link ? { link: event.link } : {}),
         },
       };
   }
@@ -325,17 +335,24 @@ export function askThreadReducer(
           exchanges,
           inFlight: false,
           conversationId: event.conversationId,
-          usage: { used: event.used, cap: event.cap },
+          usage: askAllowanceOf(event) ?? state.usage,
         };
       }
       if (event.type === "error") {
         // The failed exchange stays in the thread, carrying its error for the
-        // answer to explain, and the question goes back to the composer.
+        // answer to explain, and the question goes back to the composer — so
+        // it can be sent again, or answered when Ask asked which was meant.
+        // An `app_help` answer is not a failure: the request was answered with
+        // the page that does it, and sending it again would only repeat the
+        // bubble above, so the composer stays as the send left it.
         return {
           ...state,
           exchanges,
           inFlight: false,
-          draft: restoreDraft(state, current.question),
+          draft:
+            event.code === "app_help"
+              ? state.draft
+              : restoreDraft(state, current.question),
         };
       }
       return { ...state, exchanges };
@@ -402,6 +419,23 @@ export function askThreadReducer(
 function readSourceMatches(value: unknown): AskSourceMatch[] | null {
   if (!Array.isArray(value)) return null;
   return value.flatMap((row) => readAskSourceMatch(row) ?? []);
+}
+
+/**
+ * An `app_help` event's link, kept only when it stays inside the dashboard:
+ * the stream is the server's, but a link the page renders is never trusted
+ * to point anywhere else (a `//host` or `/dashboard/../` path is dropped).
+ */
+function helpLinkOf(value: unknown): { link: AskHelpLink } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { href, label, kind } = value as Record<string, unknown>;
+  if (typeof href !== "string" || typeof label !== "string") return null;
+  if (!href.startsWith("/dashboard/") || href.includes("..")) return null;
+  if (label.trim() === "") return null;
+  // A kind this build does not draw is dropped; the link still stands.
+  return {
+    link: { href, label, ...(kind === "upload" ? { kind } : {}) },
+  };
 }
 
 /**
@@ -475,17 +509,14 @@ export function parseAskEvent(line: string): AskEvent | null {
       return matches ? { type: "sources", matches } : null;
     }
     case "done":
-      return typeof value.conversationId === "string" &&
-        typeof value.used === "number" &&
-        (typeof value.cap === "number" || value.cap === null)
+      return typeof value.conversationId === "string"
         ? {
             type: "done",
             conversationId: value.conversationId,
             ...(typeof value.answerId === "string"
               ? { answerId: value.answerId }
               : {}),
-            used: value.used,
-            cap: value.cap,
+            ...askAllowanceOf(value),
           }
         : null;
     case "error":
@@ -501,6 +532,7 @@ export function parseAskEvent(line: string): AskEvent | null {
             value.options.every((o) => typeof o === "string")
               ? { options: value.options as string[] }
               : {}),
+            ...(helpLinkOf(value.link) ?? {}),
           }
         : null;
     default:
@@ -589,20 +621,33 @@ export async function readAskRefusal(response: Response): Promise<{
       status: response.status,
     },
     usage:
-      detail &&
-      typeof detail.used === "number" &&
-      typeof detail.cap === "number"
-        ? { used: detail.used, cap: detail.cap }
+      // Fair use carries no figures: the month is spent, and nothing says of
+      // how many.
+      detail && detail.limit_reached === true
+        ? readAskAllowance({
+            used: typeof detail.used === "number" ? detail.used : 0,
+            cap: typeof detail.cap === "number" ? detail.cap : null,
+            scope: detail.payer,
+            limit_reached: true,
+          })
         : null,
   };
 }
 
-/** How one question ended. `done` is the only one that saved anything. */
+/**
+ * How one question ended. `done` is the only one that saved anything.
+ *
+ * `interrupted` is a response that arrived and then stopped short;
+ * `network_error` is a request that never got a response at all (offline,
+ * DNS, a blocked request). The thread shows both the same way — only
+ * analytics tells them apart.
+ */
 export type AskOutcome =
   | { status: "done"; conversationId: string }
   | { status: "error" }
-  | { status: "refused" }
+  | { status: "refused"; code: string | null; httpStatus: number }
   | { status: "interrupted" }
+  | { status: "network_error" }
   | { status: "aborted" };
 
 export interface AskRequest {
@@ -650,6 +695,7 @@ export async function streamAsk(
 ): Promise<AskOutcome> {
   const send = options.fetch ?? fetch;
   const aborted = () => options.signal?.aborted === true;
+  let responded = false;
 
   try {
     const response = await send("/api/ask", {
@@ -658,12 +704,17 @@ export async function streamAsk(
       body: JSON.stringify(askRequestBody(request)),
       signal: options.signal,
     });
+    responded = true;
 
     if (response.status !== 200) {
       const { refusal, usage } = await readAskRefusal(response);
       if (aborted()) return { status: "aborted" };
       dispatch({ type: "refused", refusal, ...(usage ? { usage } : {}) });
-      return { status: "refused" };
+      return {
+        status: "refused",
+        code: refusal.code,
+        httpStatus: refusal.status,
+      };
     }
 
     if (response.body) {
@@ -681,9 +732,10 @@ export async function streamAsk(
   }
 
   if (aborted()) return { status: "aborted" };
-  // The body ended, or the connection did, with neither `done` nor `error`.
+  // The body ended, or the connection did, with neither `done` nor `error` —
+  // or the request never got a response at all.
   dispatch({ type: "interrupted", message: ASK_INTERRUPTED_MESSAGE });
-  return { status: "interrupted" };
+  return { status: responded ? "interrupted" : "network_error" };
 }
 
 // ── Reading a saved conversation ────────────────────────────────────────────
@@ -890,9 +942,11 @@ export function useAskStream(initial: {
       nextExchange += 1;
       dispatch({ type: "asked", id: `asked-${nextExchange}`, question });
 
-      return streamAsk({ conversationId, question, programId }, dispatch, {
-        signal: controller.signal,
-      });
+      const request: AskRequest = { conversationId, question, programId };
+      return trackAskFlight(
+        request,
+        streamAsk(request, dispatch, { signal: controller.signal }),
+      );
     },
     [conversationId, draft, inFlight, programId],
   );

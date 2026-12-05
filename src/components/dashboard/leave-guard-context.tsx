@@ -148,6 +148,23 @@ export function useConfirmLeave() {
 }
 
 /**
+ * The same question for a menu row that navigates with `router.push`, with no
+ * click of its own to take over.
+ */
+export function useGuardedPush() {
+  const { confirmLeave } = useContext(LeaveGuardContext);
+  const router = useRouter();
+  return useCallback(
+    (href: string, label?: string) => {
+      void confirmLeave(label).then((leave) => {
+        if (leave) router.push(href);
+      });
+    },
+    [confirmLeave, router],
+  );
+}
+
+/**
  * The question itself. Blue, not red: leaving loses nothing — the upload keeps
  * going — only the screen that can follow and cancel it.
  */

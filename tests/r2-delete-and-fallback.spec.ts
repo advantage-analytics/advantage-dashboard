@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { choosePlaybackFile } from "@/lib/data/match-video-choice";
-import type { AttachmentPurgeDeps } from "@/lib/services/match-video/purge";
 import { purgeMatchStorage } from "@/lib/services/matches/purge-match-storage";
 import {
   MAX_DELETE_ATTEMPTS,
@@ -18,6 +17,7 @@ import {
   sampleVideoStore,
   storeOf,
 } from "@/lib/services/video-storage/stores";
+import { withEnv as withEnvKeys } from "./fixtures/with-env";
 
 /**
  * The /pr-check fixes on the R2 playback branch (docs/r2-video-storage-plan.md):
@@ -33,18 +33,11 @@ const UID = "55555555-5555-4555-8555-555555555555";
 const COPY = `playback/${UID}/${MATCH}/original.mp4`;
 const UPLOAD = `videos/${UID}/${MATCH}/original.mov`;
 
-function withEnv<T>(vars: Record<string, string | undefined>, run: () => T): T {
-  const previous = { ...process.env };
-  try {
-    for (const [k, v] of Object.entries(vars)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-    return run();
-  } finally {
-    process.env = previous;
-  }
-}
+/** Holds `vars` until `run` settles: a delete reads the environment late. */
+const withEnv = <T>(
+  vars: Record<string, string | undefined>,
+  run: () => T | Promise<T>,
+): Promise<T> => withEnvKeys(Object.keys(vars), vars, async () => run());
 
 const AZURE_ENV = {
   AZURE_STORAGE_ACCOUNT: "devstoreaccount1",
@@ -105,8 +98,8 @@ test("VIDEO_READ_STORE=azure: the chooser never asks R2", async () => {
   expect(choice).toMatchObject({ store: "azure", source: "upload" });
 });
 
-test("VIDEO_READ_STORE=azure: every signer signs Azure, sample included", () => {
-  withEnv(
+test("VIDEO_READ_STORE=azure: every signer signs Azure, sample included", async () => {
+  await withEnv(
     {
       ...AZURE_ENV,
       ...R2_ENV,
@@ -129,7 +122,7 @@ test("VIDEO_READ_STORE=azure: every signer signs Azure, sample included", () => 
     },
   );
   // And with the switch off, the same calls sign R2.
-  withEnv(
+  await withEnv(
     {
       ...AZURE_ENV,
       ...R2_ENV,
@@ -373,13 +366,6 @@ function fakeCaller(jobs: Record<string, unknown>[]) {
   };
   return client as unknown as SupabaseClient;
 }
-const attachments = {
-  async listAttachments() {
-    return [];
-  },
-  cleanup: {},
-  async schedule() {},
-} as unknown as AttachmentPurgeDeps;
 const claimPurge = async () => ({ data: true, error: null });
 
 async function purgeWith(jobs: Record<string, unknown>[]) {
@@ -392,7 +378,6 @@ async function purgeWith(jobs: Record<string, unknown>[]) {
     const caller = fakeCaller(jobs);
     await withEnv({ AZURE_STORAGE_ACCOUNT: undefined }, () =>
       purgeMatchStorage(caller, [MATCH], "account delete", {
-        attachments,
         claimPurge,
         sharedKeyReader: caller,
         queueR2Deletes: async (keys, by) => {
@@ -452,7 +437,6 @@ test("no 'remain in R2' alarm for a copy that was never in R2", async () => {
     const caller = fakeCaller([purgeJob({ playback_store: null })]);
     await withEnv({ AZURE_STORAGE_ACCOUNT: undefined }, () =>
       purgeMatchStorage(caller, [MATCH], "match delete", {
-        attachments,
         claimPurge,
         sharedKeyReader: caller,
         queueR2Deletes: async () => ({ queued: 0, error: "table missing" }),
@@ -476,7 +460,6 @@ test("a deployment without R2 queues nothing for a copy never marked R2", async 
       { AZURE_STORAGE_ACCOUNT: undefined, R2_READ_ACCESS_KEY_ID: undefined },
       () =>
         purgeMatchStorage(caller, [MATCH], "match delete", {
-          attachments,
           claimPurge,
           sharedKeyReader: caller,
           queueR2Deletes: async (keys) => {

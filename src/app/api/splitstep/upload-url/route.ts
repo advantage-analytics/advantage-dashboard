@@ -70,7 +70,9 @@ export async function POST(request: NextRequest) {
         // and a program id is whose budget this video will eventually be
         // charged to. `player1_id` and `event_entry_id` for the upload
         // contract — whose match this is, and whether it sits on a line.
-        .select("id, created_by, program_id, player1_id, event_entry_id")
+        .select(
+          "id, created_by, program_id, player1_id, event_entry_id, scouting",
+        )
         .eq("id", matchId)
         .maybeSingle();
       return {

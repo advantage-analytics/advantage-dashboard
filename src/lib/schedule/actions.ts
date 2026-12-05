@@ -221,7 +221,7 @@ export async function opponentRosterForDual(
     supabase.rpc("pooled_roster", { p_program_id: opponentProgramId }),
     supabase
       .from("matches")
-      .select("id, player2_name, opponent_player_id, match_type")
+      .select("id, player2_name, opponent_player_id, match_type, scouting")
       .eq("program_id", auth.programId),
   ]);
 
@@ -230,6 +230,7 @@ export async function opponentRosterForDual(
     player2_name: string | null;
     opponent_player_id: string | null;
     match_type: string | null;
+    scouting?: boolean | null;
   }[];
 
   const candidates = (

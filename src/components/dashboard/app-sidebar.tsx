@@ -65,7 +65,7 @@ export function AppSidebar() {
       className={cn(
         "relative z-40 flex shrink-0 flex-col overflow-hidden p-3",
         "border-r border-[var(--border-hairline)] bg-[var(--surface-card)]",
-        "transition-[width] duration-200 ease-[var(--ease-primary)] motion-reduce:transition-none",
+        "transition-[width] duration-[var(--duration-hover)] ease-[var(--ease-primary)] motion-reduce:transition-none",
       )}
       style={{
         width: expanded ? PANEL_WIDTH : RAIL_WIDTH,
@@ -187,7 +187,7 @@ function ViewerFooter({
         onClick={(event) => guardLeave(event, href, "your profile")}
         aria-label={viewer.name}
         aria-current={isActive ? "page" : undefined}
-        className="flex h-10 min-w-0 flex-1 items-center rounded-[8px] transition-colors duration-200 ease-[var(--ease-primary)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none"
+        className="flex h-10 min-w-0 flex-1 items-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none"
       >
         <span className="flex size-10 shrink-0 items-center justify-center">
           <PersonAvatar

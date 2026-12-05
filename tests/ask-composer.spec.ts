@@ -56,7 +56,15 @@ test.beforeAll(async () => {
           extensions: [".tsx", ".ts", ".jsx", ".js"],
           // No `next/navigation` alias, on purpose: the composer must bundle
           // without one.
-          alias: { "@": resolve("src") },
+          // `ask-analytics` pulls in posthog-js and the env read beside it,
+          // which a bare browser bundle has no `process` for.
+          alias: {
+            "@/lib/posthog-client$": resolve(
+              "tests/fixtures/posthog-client-browser-mock.ts",
+            ),
+            "posthog-js$": resolve("tests/fixtures/posthog-browser-mock.ts"),
+            "@": resolve("src"),
+          },
         },
       },
       (error: Error | null, stats: WebpackStats) => {
@@ -516,6 +524,19 @@ test.describe("sending", () => {
     );
     await expect(send(page)).toBeEnabled();
     await expect(count(page)).toHaveCount(0);
+  });
+
+  test("a paid plan at its fair use cannot send, and sees no count", async ({
+    page,
+  }) => {
+    await openFixture(
+      page,
+      "?quota=fair-use&used=0&text=How+is+my+second+serve%3F",
+    );
+    await expect(send(page)).toBeDisabled();
+    await expect(count(page)).toHaveCount(0);
+    await question(page).press("Enter");
+    expect(await sent(page)).toEqual([]);
   });
 
   test("one question short of the limit can still be sent", async ({

@@ -17,7 +17,9 @@ import {
   SavedViewsBand,
   type SavedViewRequest,
 } from "@/components/dashboard/matches/match-detail/shots/saved-views-band";
+import type { SavedViewActionFailure } from "@/components/dashboard/matches/match-detail/shots/saved-view-title-menu";
 import { VizBandsProvider } from "@/components/dashboard/matches/match-detail/shots/viz-bands-context";
+import { VizLobKeysProvider } from "@/components/dashboard/matches/match-detail/shots/viz-lob-keys";
 import { shotsWriteAccess } from "@/components/dashboard/matches/match-detail/shots/shots-write-access";
 import { VizEmpty } from "@/components/dashboard/matches/match-detail/shots/viz-empty";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
@@ -60,10 +62,14 @@ export function ShotsTab() {
   return (
     // `VizBandsProvider` sits inside the state provider and around both
     // surfaces: a band preset picked in the lightbox moves the bands and the
-    // percentages printed on them in the same frame.
+    // percentages printed on them in the same frame. `VizLobKeysProvider`
+    // reads the match's lob shots once for both surfaces, so the wall's
+    // Approaches card and its lightbox read the same answer.
     <VizStateProvider>
       <VizBandsProvider>
-        <ShotsTabBody />
+        <VizLobKeysProvider>
+          <ShotsTabBody />
+        </VizLobKeysProvider>
       </VizBandsProvider>
     </VizStateProvider>
   );
@@ -164,10 +170,9 @@ function ShotsTabBody() {
   const [viewRequest, setViewRequest] = useState<SavedViewRequest | null>(null);
 
   // A request the server refused: the open view says so itself.
-  const [viewFailure, setViewFailure] = useState<{
-    n: number;
-    message: string;
-  } | null>(null);
+  const [viewFailure, setViewFailure] = useState<SavedViewActionFailure | null>(
+    null,
+  );
 
   // Before anything else, so no URL can reach an empty court.
   if (points.length === 0) return <VizEmpty />;

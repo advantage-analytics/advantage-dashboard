@@ -93,7 +93,7 @@ export function KpiStripEmpty({
               wraps in a narrow tile the row grows instead of spilling out of
               the tile's padding. */}
           <div className="flex min-h-[16.5px] shrink-0 items-center">
-            <p className="text-[10px] leading-[1.4] font-normal text-[var(--ink-400)]">
+            <p className="text-[10px] leading-[1.4] font-normal text-[var(--ink-600)]">
               {hint}
             </p>
           </div>

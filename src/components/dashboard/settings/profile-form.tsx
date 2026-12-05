@@ -17,6 +17,7 @@ import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { MenuSelect } from "@/components/ui/menu-select";
 import { DateField } from "@/components/ui/date-field";
 import { todayISO } from "@/lib/schedule/format";
+import { DOB_MIN } from "@/app/onboarding/age";
 import { SUPPORT_EMAIL } from "@/lib/constants";
 import posthog from "posthog-js";
 import { isPostHogConfigured } from "@/lib/posthog-client";
@@ -180,7 +181,7 @@ export function ProfileForm({ initial }: { initial: ProfileDraft }) {
         >
           <div className="text-title-lg truncate">{displayName}</div>
           {viewer.memberSince && (
-            <div className="mono mt-1 text-[11px] text-[var(--ink-500)]">
+            <div className="mono mt-1 text-[11px] text-[var(--ink-600)]">
               since {viewer.memberSince}
             </div>
           )}
@@ -198,7 +199,7 @@ export function ProfileForm({ initial }: { initial: ProfileDraft }) {
             <span className="text-[var(--ink-900)]">
               {missing.length} field{missing.length === 1 ? "" : "s"} left
             </span>
-            <span className="text-[var(--ink-500)]">
+            <span className="text-[var(--ink-600)]">
               · {FIELD_LABELS[missing[0]]}
             </span>
           </div>
@@ -317,7 +318,7 @@ function formatBirthdate(iso: string): string {
 }
 
 function Note({ children }: { children: React.ReactNode }) {
-  return <span className="text-[11px] text-[var(--ink-500)]">{children}</span>;
+  return <span className="text-[11px] text-[var(--ink-600)]">{children}</span>;
 }
 
 function ProfileField({
@@ -370,7 +371,11 @@ function ProfileField({
           variant="underline"
           value={value}
           onChange={onChange}
+          // The same floor onboarding and the join age gate use, so a birth
+          // year accepted there can be picked here too.
+          min={DOB_MIN}
           max={maxDate}
+          yearSelect
         />
       ) : (
         <SettingsUnderlineInput

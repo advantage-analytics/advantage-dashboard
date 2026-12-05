@@ -9,9 +9,8 @@ import { createLoader, marker } from "./fixtures/vm-modules";
 
 /**
  * A match filed with no event (`tournament_name: null`, what the wizard saves
- * since T4) carries null end to end and reads "No event", muted in ink-400, on
- * the Matches list row and in its drawer — never "Unknown Event" or "Not
- * specified". The components load through `fixtures/vm-modules` so the real
+ * since T4) carries null end to end and reads "No event", in ink-600, on
+ * the Matches list row — never "Unknown Event" or "Not specified". The components load through `fixtures/vm-modules` so the real
  * `.tsx` renders offline; everything that talks to the network is stubbed.
  */
 
@@ -26,6 +25,7 @@ const ROW: DbMatch = {
   score: { player1: [6, 6], player2: [3, 4] },
   result: null,
   match_type: "Singles",
+  scouting: false,
   court_type: "hard",
   verified: false,
   duration: null,
@@ -54,12 +54,6 @@ const loader = createLoader({
         active: { myPlayerId: null },
       }),
     },
-    "@/components/dashboard/team/roster-table": {
-      profileHref: () => "/dashboard/team/roster",
-    },
-    "@/components/dashboard/matches/match-actions/match-actions-menu": {
-      MatchActionsMenu: marker("MatchActionsMenu"),
-    },
   },
 });
 
@@ -80,7 +74,7 @@ test("a list row with no event reads a muted 'No event'", () => {
   const html = render(React.createElement(MatchCardList, { match }));
 
   expect(html).toMatch(
-    /<span[^>]*style="color:var\(--ink-400\)"[^>]*>No event<\/span>/,
+    /<span[^>]*style="color:var\(--ink-600\)"[^>]*>No event<\/span>/,
   );
   expect(html).not.toContain("Unknown Event");
   expect(html).not.toContain("null");
@@ -98,36 +92,6 @@ test("a list row with an event prints the name, not 'No event'", () => {
 
   expect(html).toContain("Spring Invitational");
   expect(html).not.toContain("No event");
-});
-
-test("the drawer's date · event line reads a muted 'No event'", () => {
-  const { MatchDrawer } = loader.load(
-    "src/components/dashboard/matches/match-drawer.tsx",
-  ) as { MatchDrawer: React.ComponentType<Record<string, unknown>> };
-  const match = transformDbMatch(ROW, "viewer");
-  const noop = () => {};
-  const html = render(
-    React.createElement(MatchDrawer, {
-      match,
-      scope: "personal",
-      index: 0,
-      total: 1,
-      canPrev: false,
-      canNext: false,
-      closing: false,
-      autoFocus: false,
-      onPrev: noop,
-      onNext: noop,
-      onClose: noop,
-      onClosed: noop,
-    }),
-  );
-
-  expect(html).toMatch(
-    /<span[^>]*style="color:var\(--ink-400\)"[^>]*>No event<\/span>/,
-  );
-  expect(html).not.toContain("Unknown Event");
-  expect(html).not.toContain("Not specified");
 });
 
 test("realTournamentName still reads the legacy placeholder as no event", () => {
@@ -162,7 +126,7 @@ function paletteMatch(tournamentName: string | null) {
       score: [],
       date: "Sep 20",
       outcome: null,
-      hasScore: false,
+      marksResult: false,
       workspaceName: null,
     },
   };

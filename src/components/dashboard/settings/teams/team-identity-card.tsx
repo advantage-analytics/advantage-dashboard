@@ -214,7 +214,7 @@ export function TeamIdentityCard({
 
       {/* No rule above this note: the grid's last row already ends the block,
           and a second line two pixels under it read as a double border. */}
-      <span className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+      <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
         Default surface prefills new duals and tournaments on the schedule.
         {isOwner &&
           " Name, squad and conference are the program's directory record — changing them changes what other schools see."}

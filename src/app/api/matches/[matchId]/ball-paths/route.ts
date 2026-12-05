@@ -24,7 +24,6 @@ import {
 } from "@/lib/services/splitstep/ball-paths-access";
 import { lazyAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,7 +38,6 @@ export async function GET(
   return handleGetBallPaths(matchId, {
     ...matchVideoAccessDeps({
       supabase,
-      workspaceContext: getWorkspaceContext,
     }),
     loadBallPathsBody: supabaseBallPathsBody(lazyAdminClient()),
   });

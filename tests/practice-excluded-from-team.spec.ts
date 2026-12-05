@@ -100,6 +100,7 @@ function seasonRow(opts: {
   p1?: string | null;
   p2?: string | null;
   score?: MatchScore;
+  scouting?: boolean;
 }): DbRecentMatch {
   return {
     id: opts.id,
@@ -114,6 +115,7 @@ function seasonRow(opts: {
     tournament_name: null,
     round: null,
     match_type: opts.matchType,
+    ...(opts.scouting ? { scouting: true } : {}),
   };
 }
 
@@ -213,6 +215,40 @@ test.describe("teamSeasonKpis leaves practice out", () => {
     expect(withPractice.matchesPlayed).toBe(2);
   });
 
+  test("the strip is identical with and without a scouting row", () => {
+    // Competitive in every respect but the flag, and on a dual line, so only
+    // `scouting` can be what keeps it out.
+    const scouting = seasonRow({
+      id: "scouting-1",
+      date: "2026-03-25",
+      matchType: "Dual Match",
+      entry: S1.id,
+      scouting: true,
+    });
+    const scoutingStats = [
+      statFor("scouting-1", true, 99),
+      statFor("scouting-1", false, 1),
+    ];
+    const without = teamSeasonKpis(
+      competitive,
+      NO_JOBS,
+      competitiveStats,
+      ROSTER_IDS,
+      ON_DUAL,
+      DUALS,
+    );
+    const withScouting = teamSeasonKpis(
+      [scouting, ...competitive],
+      NO_JOBS,
+      [...scoutingStats, ...competitiveStats],
+      ROSTER_IDS,
+      ON_DUAL,
+      DUALS,
+    );
+    expect(withScouting).toEqual(without);
+    expect(withScouting.matchesPlayed).toBe(2);
+  });
+
   test("the exclusion is the match type: the same row as Singles does count", () => {
     // Proves the test above is not passing on the dual filter by accident —
     // the on-line row is a dual match in every respect but its type.
@@ -303,6 +339,21 @@ test.describe("teamMatchRow lists practice without a result", () => {
     }
   });
 
+  test("a scouting row has no result either", () => {
+    const row = teamMatchRow(
+      seasonRow({
+        id: "s",
+        date: "2026-03-20",
+        matchType: "Tournament",
+        scouting: true,
+      }),
+      NO_JOBS,
+      ROSTER_IDS,
+    );
+    expect(row.won).toBeNull();
+    expect(row.sets.length).toBeGreaterThan(0);
+  });
+
   test("the same row as any other type keeps its result and its label", () => {
     const untyped = teamMatchRow(
       seasonRow({ id: "m", date: "2026-03-20", matchType: null }),
@@ -332,6 +383,7 @@ test.describe("the roster's record, form and measures leave practice out", () =>
     p2: string | null;
     score: MatchScore;
     matchType: string | null;
+    scouting?: boolean;
   }): DbMatchRow {
     return {
       id: opts.id,
@@ -343,6 +395,7 @@ test.describe("the roster's record, form and measures leave practice out", () =>
       date: opts.date,
       tournament_name: null,
       match_type: opts.matchType,
+      ...(opts.scouting ? { scouting: true } : {}),
     };
   }
 
@@ -422,6 +475,24 @@ test.describe("the roster's record, form and measures leave practice out", () =>
     expect(recordOf(withPractice, ANA).form).toHaveLength(2);
   });
 
+  test("wins, losses and form are unchanged by a scouting row, for both seats", () => {
+    // Roster ids in both seats and a win on paper: only the flag keeps it out.
+    const scouting = rosterMatch({
+      id: "s-1",
+      date: "2026-03-21",
+      p1: ANA,
+      p2: BEN,
+      score: P1_WON,
+      matchType: "Tournament",
+      scouting: true,
+    });
+    for (const member of [ANA, BEN]) {
+      expect(recordOf([scouting, ...competitive], member)).toEqual(
+        recordOf(competitive, member),
+      );
+    }
+  });
+
   test("practice is still listed, once per player, with no result", () => {
     const filed = memberResultsByPlayer(
       [...practice, ...competitive],
@@ -462,14 +533,14 @@ test.describe("the roster's record, form and measures leave practice out", () =>
 
 // ── Every exclusion asks T1's predicate ──────────────────────────────────────
 
-test("every T8 exclusion calls isPracticeMatch, never a literal", () => {
+test("every T8 exclusion goes through countsTowardRecord, never a literal", () => {
   for (const file of [
     "src/lib/data/team-home-server.ts",
     "src/lib/data/team-roster-server.ts",
   ]) {
     const source = readFileSync(path.join(ROOT, file), "utf8");
-    expect(source).toContain(
-      'import { isPracticeMatch } from "@/lib/matches/match-type";',
+    expect(source).toMatch(
+      /import \{[^}]*\bcountsTowardRecord\b[^}]*\} from "@\/lib\/matches\/match-type";/,
     );
     expect(source).not.toMatch(/===\s*["']Practice["']/i);
   }

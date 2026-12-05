@@ -64,9 +64,8 @@ const ROW_RULES: readonly Rule[] = [
 ];
 
 /**
- * One rule per track, in `TEAM_OPPONENTS_COLUMNS` order. Only Opponent is
- * fluid, so only its rule is a fixed width; the other five are shares of
- * bounded tracks.
+ * One rule per track, in `TEAM_OPPONENTS_COLUMNS` order. The name's rule is a
+ * fixed width, as a name is; the other five are shares of their tracks.
  */
 const TEAM_ROW_RULES: readonly Rule[] = [
   { width: "128px", tone: "200", shape: "tall" }, // Opponent — the name
@@ -74,7 +73,7 @@ const TEAM_ROW_RULES: readonly Rule[] = [
   { width: "48%" }, // Faced by
   { width: "62%" }, // Plays
   { width: "64%" }, // Record — the figure and its ticks
-  { width: "72%" }, // Last match — date, result and score
+  { width: "72%" }, // Last played — the date alone
 ];
 
 function GhostRow({
@@ -166,7 +165,7 @@ export function OpponentsDayZero({
             <OpponentsToolbarStatic />
 
             {/* The populated table's own card, holding nothing: the same
-                inset, a hairline under the header only, none between rows. */}
+                inset, no hairline under the header or between rows. */}
             <div
               className="surface-card overflow-x-auto"
               style={{ padding: OPPONENTS_CARD_PADDING }}

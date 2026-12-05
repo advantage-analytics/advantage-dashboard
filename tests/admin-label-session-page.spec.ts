@@ -22,7 +22,7 @@ test("the header links the session's own match report", () => {
 test("the way back is a top-left Labels link, not a header action", () => {
   expect(source).not.toContain("Back to Labels");
   const back = source.indexOf('href="/admin/labels"');
-  const consoleAt = source.indexOf("<LabelConsole");
+  const consoleAt = source.indexOf("<LabelSessionConsole");
   expect(back).toBeGreaterThan(-1);
   // Drawn before the console, so it sits above the header.
   expect(back).toBeLessThan(consoleAt);

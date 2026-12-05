@@ -122,13 +122,13 @@ export function WorkspaceRow({ expanded }: { expanded: boolean }) {
       aria-expanded={open}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="flex h-10 w-full cursor-pointer items-center overflow-hidden rounded-[8px] transition-colors duration-200 ease-[var(--ease-primary)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none"
+      className="flex h-10 w-full cursor-pointer items-center overflow-hidden rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none"
     >
       {/* Same 40px column as every nav row, so the mark does not move. */}
       <span className="flex size-10 shrink-0 items-center justify-center">
         <WorkspaceMark
           workspace={active}
-          className="size-[26px] rounded-[6px] text-[11px]"
+          className="size-[26px] rounded-[var(--radius-button)] text-[11px]"
         />
       </span>
 
@@ -143,14 +143,14 @@ export function WorkspaceRow({ expanded }: { expanded: boolean }) {
         <span className="block truncate text-[13px] leading-tight font-medium text-[var(--ink-900)]">
           {active.name}
         </span>
-        <span className="block truncate text-[10px] leading-tight text-[var(--ink-500)]">
+        <span className="block truncate text-[10px] leading-tight text-[var(--ink-600)]">
           {subLabel}
         </span>
       </span>
 
       <ChevronsUpDown
         className={cn(
-          "mr-2.5 size-[13px] shrink-0 transition-[color,opacity] duration-200",
+          "mr-2.5 size-[13px] shrink-0 transition-[color,opacity] duration-[var(--duration-hover)]",
           hovered || open ? "text-[var(--ink-700)]" : "text-[var(--ink-400)]",
           expanded ? "opacity-100" : "opacity-0",
         )}
@@ -181,7 +181,7 @@ export function WorkspaceRow({ expanded }: { expanded: boolean }) {
         align="start"
         sideOffset={expanded ? 6 : RAIL_OFFSET}
         style={{ width: PANEL_WIDTH }}
-        className="rounded-[12px] border-[var(--border-medium)] p-1.5"
+        className="rounded-[var(--radius-dropdown)] border-[var(--border-medium)] p-1.5"
         onOpenAutoFocus={focusActiveRow}
         onKeyDown={handleMenuKeyDown}
       >
@@ -238,7 +238,7 @@ export function WorkspaceRow({ expanded }: { expanded: boolean }) {
                 onFocus={(event) => event.preventDefault()}
                 onClick={() => switchTo(workspace)}
                 className={cn(
-                  "flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-2 text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60",
+                  "flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2 py-2 text-left transition-colors duration-[var(--duration-fast)] disabled:cursor-not-allowed disabled:opacity-60",
                   // The current workspace sits bare — no wash, even on hover.
                   // The blue check is its whole mark.
                   !isActive &&
@@ -247,13 +247,13 @@ export function WorkspaceRow({ expanded }: { expanded: boolean }) {
               >
                 <WorkspaceMark
                   workspace={workspace}
-                  className="size-[22px] rounded-[6px] text-[10px]"
+                  className="size-[22px] rounded-[var(--radius-button)] text-[10px]"
                 />
 
                 <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-900)]">
                   {workspace.name}
                   {squadLabel && (
-                    <span className="text-[var(--ink-500)]">
+                    <span className="text-[var(--ink-600)]">
                       {" "}
                       · {squadLabel}
                     </span>
@@ -281,7 +281,7 @@ export function WorkspaceRow({ expanded }: { expanded: boolean }) {
             right first screen for someone adding a team from here. */}
         <Link
           href="/claim/team"
-          className="flex w-full items-center gap-2.5 rounded-[8px] px-2 py-2 text-[12px] text-[var(--ink-700)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)]"
+          className="flex w-full items-center gap-2.5 rounded-[var(--radius-element)] px-2 py-2 text-[12px] text-[var(--ink-700)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)]"
         >
           <span className="flex size-[22px] shrink-0 items-center justify-center">
             <Plus

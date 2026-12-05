@@ -9,6 +9,7 @@ import {
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { planFacts } from "@/lib/user/plan";
 import { SUPPORT_EMAIL } from "@/lib/constants";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Settings › Plan inside a TEAM workspace — what the account is entitled to,
@@ -58,12 +59,12 @@ export function TeamPlanContent() {
         <div className="text-[12px] text-[var(--ink-900)]">
           Program plans are arranged with us directly.
         </div>
-        <div className="text-[11px] leading-[1.6] text-[var(--ink-500)]">
+        <div className="text-[11px] leading-[1.6] text-[var(--ink-600)]">
           Seats, shared analysis hours and billing for {active.name} are set up
           with support rather than bought here —{" "}
           <a
             href={`mailto:${SUPPORT_EMAIL}?subject=Program%20plan`}
-            className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+            className={TEXT_LINK_CLASS}
           >
             {SUPPORT_EMAIL}
           </a>

@@ -1,8 +1,10 @@
 import { AdminPage } from "@/components/admin/admin-page";
 import { AssignedSessionsList } from "@/components/label/assigned-sessions-list";
 import { LabelBoard } from "@/components/label/label-board";
+import { LabelBoardViewed } from "@/components/label/label-board-viewed";
 import { listAssignedLabelSessions } from "@/lib/data/label-assignments-server";
 import { loadLabellerBoard } from "@/lib/data/label-queue-server";
+import { labelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
 import { requireLabeller } from "@/lib/services/labels/claim-session";
 import { requireLabelViewerOrNotFound } from "@/lib/services/programs/admin-guard";
 
@@ -33,8 +35,8 @@ export default async function LabelHomePage() {
   ]);
   const practice = sessions.filter((session) => session.practice);
   // A non-practice session the board does not show: one assigned before the
-  // queue, or on a match outside it (no job, analysed before
-  // `LABEL_QUEUE_FROM`). It still counts as the one the viewer holds, so it
+  // queue, or on a match outside it (no job, or an admin never added it to
+  // To do). It still counts as the one the viewer holds, so it
   // must stay reachable here or the board would refuse every claim with
   // nothing to finish.
   const onBoard = new Set(
@@ -55,6 +57,10 @@ export default async function LabelHomePage() {
     // chrome comes with it.
     <AdminPage className="gap-10">
       <LabelBoard board={board} now={now} canClaim={canClaim} />
+      {/* Renders nothing: one analytics event with the board's counts. */}
+      <LabelBoardViewed
+        properties={labelBoardViewedProperties(board, canClaim, now)}
+      />
       {offBoard.length > 0 ? (
         <section
           aria-labelledby="label-assigned"

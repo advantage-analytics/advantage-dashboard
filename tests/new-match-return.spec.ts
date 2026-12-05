@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import {
   askReturnHref,
-  classifyNewMatchVisit,
   WIZARD_FROM_ASK_HREF,
   wizardReturnTarget,
 } from "@/lib/matches/new-match-visit";
@@ -10,7 +9,7 @@ import {
 /**
  * The hand-off Ask makes to the wizard (roadmap 6.2): `?return=ask` is read
  * as a return target and nothing else, the way back names the match that was
- * sent, and the parameter never changes what kind of visit the page sees.
+ * sent.
  */
 
 test("wizardReturnTarget reads `ask` and nothing else", () => {
@@ -29,15 +28,6 @@ test("askReturnHref names the match it sent, or just the page", () => {
   expect(askReturnHref("a&b")).toBe("/dashboard/ask?sent=a%26b");
 });
 
-test("the hand-off link is the wizard with the return target, and `return` never changes the visit", () => {
+test("the hand-off link is the wizard with the return target", () => {
   expect(WIZARD_FROM_ASK_HREF).toBe("/dashboard/matches/new?return=ask");
-  expect(classifyNewMatchVisit({ return: "ask" })).toEqual({ kind: "create" });
-  expect(
-    classifyNewMatchVisit({ return: "ask", source: "swing-vision" }),
-  ).toEqual({ kind: "create" });
-  expect(classifyNewMatchVisit({ videoFor: "m-1", return: "ask" })).toEqual({
-    kind: "attach",
-    matchId: "m-1",
-    mode: undefined,
-  });
 });

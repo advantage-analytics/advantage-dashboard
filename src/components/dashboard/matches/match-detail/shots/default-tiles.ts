@@ -1,5 +1,5 @@
 /**
- * F4: the shared builder behind the ten default tiles (`DEFAULT_CUTS` × [you,
+ * F4: the shared builder behind the twelve default tiles (`DEFAULT_CUTS` × [you,
  * opp]) — extracted out of `viz-wall.tsx` so the wall and the focused view's
  * Views grid (a wrapping grid reached by scrolling the page, not a scrolling
  * row) draw the identical set of tiles, in the identical order, and can
@@ -17,6 +17,7 @@ import { defaultCutsFor } from "./default-cuts";
 import { wallSummaryFor, type WallSummary } from "./wall-summary";
 import {
   EMPTY_VIZ_FILTERS,
+  chartView,
   computeViz,
   computeVizStats,
   errorsJudgedIn,
@@ -61,9 +62,9 @@ export interface DefaultTile {
 }
 
 /**
- * The eight default tiles in wall order: your four (all serves, returns,
- * rally shots, unforced errors — or Errors, unjudged), then the opponent's
- * four. `hrefFor` is the caller's
+ * The twelve default tiles in wall order: your six (all serves, returns,
+ * return contact, rally shots, approaches, unforced errors — or Errors,
+ * unjudged), then the opponent's six. `hrefFor` is the caller's
  * `useVizState().hrefFor` (or an equivalent pure function in a test), applied
  * to each tile's own `VizState` to build its `href`.
  */
@@ -102,10 +103,12 @@ export function buildDefaultTiles(
         cut.chart,
         matchCtx,
       );
+      // What the card opens: the chart, which for "Return contact" is
+      // Returns with its view set to Contact (`chartView`). The card itself
+      // (`cut`, `dots`, `summary`) stays the contact court.
       const state: VizState = {
-        cut: cut.cut,
+        ...chartView(cut.cut, filters),
         chart: cut.chart,
-        filters,
         viewId: null,
       };
       tiles.push({
@@ -134,6 +137,7 @@ export function buildDefaultTiles(
                 bands.bands,
                 bands.unit,
                 matchCtx,
+                cut.chart,
               ),
               depthBandRows(bands.bands, bands.unit),
             )

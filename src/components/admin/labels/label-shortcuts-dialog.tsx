@@ -87,7 +87,7 @@ export function LabelShortcutsDialog({
                           {shortcut.action}
                         </span>
                         {shortcut.note ? (
-                          <span className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                          <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                             {shortcut.note}
                           </span>
                         ) : null}
@@ -103,7 +103,7 @@ export function LabelShortcutsDialog({
               </div>
             ))}
           </div>
-          <p className="shrink-0 text-[11px] text-[var(--ink-500)]">
+          <p className="shrink-0 text-[11px] text-[var(--ink-600)]">
             Use Ctrl instead of ⌘ on Windows and Linux.
           </p>
         </div>

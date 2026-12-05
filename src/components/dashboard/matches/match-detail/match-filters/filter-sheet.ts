@@ -21,7 +21,7 @@ import type { KeyboardEvent } from "react";
  * `DialogPrimitive.Content` (a fixed box with no transform at rest) so the
  * dialog's focus scope and outside-click rule still count them as inside.
  *
- * The shell is the roster's (`team/player-drawer.tsx`): the WIDTH runs
+ * The shell is the peek drawer's (`PeekDrawerFrame`): the WIDTH runs
  * `roster-drawer-in` / `-out` (200ms `--ease-primary`) and the sheet leaves
  * the DOM when the out animation ends.
  */
@@ -33,7 +33,7 @@ import type { KeyboardEvent } from "react";
  * it must not scroll the page underneath.
  */
 export const FILTER_SHEET_SCRIM_CLASS =
-  "fixed inset-0 z-50 cursor-default touch-none bg-black/20 transition-opacity duration-200 ease-[var(--ease-primary)] motion-reduce:transition-none starting:opacity-0";
+  "fixed inset-0 z-50 cursor-default touch-none bg-black/20 transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] motion-reduce:transition-none starting:opacity-0";
 
 /** The sheet itself, at rest; `filterSheetWidthClass` adds the slide. */
 export const FILTER_SHEET_CLASS =

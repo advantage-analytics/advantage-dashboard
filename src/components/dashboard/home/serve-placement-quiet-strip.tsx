@@ -7,6 +7,7 @@ import {
   servePlacementCaption,
   type CourtRead,
 } from "@/lib/ui/serve-placement-caption";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Round 3/4's "quiet strip" — T/Body/Wide distribution bars per court, in
@@ -183,7 +184,7 @@ export function ServePlacementQuietStrip({
           {courts && (
             <Link
               href={statisticsHref}
-              className="text-[11px] whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+              className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
             >
               Placement view
             </Link>

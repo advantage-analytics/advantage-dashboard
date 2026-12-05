@@ -37,7 +37,18 @@ import { singleMatchPreset } from "@/lib/schedule/line-choices";
  * resolves to "Myself", which is who a personal match belongs to.
  */
 export type AddVideoTarget =
-  { kind: "wizard"; preset: EventPreset } | { kind: "redirect"; href: string };
+  | { kind: "wizard"; preset: EventPreset }
+  | { kind: "redirect"; href: string }
+  /**
+   * A live job: the match page, but NOT as a server redirect. The wizard
+   * refreshes this page right after it saves, by when the match carries the
+   * job it has just created, and a redirect then moved the tab doing the
+   * upload onto the match page, which cannot show the cut's progress (the
+   * 2026-12-03 Cj v Caleb stalls). Passed to `UploadMatchFlow` as
+   * `closedHref`, which reads it only when the flow first opens — the same
+   * rule as a closed scouting refill (`scoutingRefillProps()`).
+   */
+  | { kind: "closed"; href: string };
 
 export async function getAddVideoTarget(
   matchId: string,
@@ -50,7 +61,7 @@ export async function getAddVideoTarget(
   const { data } = await supabase
     .from("matches")
     .select(
-      "id, created_by, program_id, event_entry_id, player1_name, player2_name, tournament_name, round, date, score, court_type, source_provider",
+      "id, created_by, program_id, scouting, event_entry_id, player1_name, player2_name, tournament_name, round, date, score, court_type, source_provider",
     )
     .eq("id", matchId)
     .maybeSingle();
@@ -63,7 +74,7 @@ export async function getAddVideoTarget(
   // A team match is filled by the team upload page, which keeps its program
   // and athlete: a single match by its id, an event line's match from its
   // line (`?entry=`, which also carries the round). That page applies its own
-  // staff gate. Viewed from a personal workspace, it is not this page's to take.
+  // staff gate, and opens scouting film in the scouting wizard. Viewed from a personal workspace, it is not this page's to take.
   if (data.program_id) {
     if (activeKind !== "team") return backToMatch;
     return {
@@ -76,6 +87,9 @@ export async function getAddVideoTarget(
   if (activeKind !== "personal" || data.created_by !== viewerId) {
     return backToMatch;
   }
+  // Scouting film whose team is gone. There is no personal scouting, and a
+  // preset would file it as the viewer's own match.
+  if (data.scouting) return backToMatch;
 
   if (
     data.source_provider &&
@@ -88,7 +102,7 @@ export async function getAddVideoTarget(
     await loadMatchAnalysis(supabase, [data.id], { reap: true })
   ).get(data.id);
   if (analysis && analysis.status !== "failed") {
-    return backToMatch;
+    return { kind: "closed", href: matchHref };
   }
 
   return {

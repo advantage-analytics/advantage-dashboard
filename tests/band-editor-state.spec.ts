@@ -452,6 +452,21 @@ test.describe("fix round 1: refit on a zoom change", () => {
     expect(bandEditorDirty(refit)).toBe(false);
   });
 
+  test("a gap forced at a small zoom is let go once the court has room: a drag saves only the line moved", () => {
+    const saved: BandSettings = { ...CUSTOM, depthDividersFt: [6, 9] };
+    // Both's whole length at 800x560, then the landing half it edits on.
+    const opened = initBandEditor("depth", saved, {
+      unit: "ft",
+      minGapFt: 4.5,
+    });
+    expect(opened.draft).not.toEqual([6, 9]);
+    const refit = refitBandEditor(opened, FT);
+    expect(refit.draft).toEqual([6, 9]);
+    expect(bandEditorDirty(refit)).toBe(false);
+    const dragged = setDivider(refit, 1, 12, FT);
+    expect(bandEditorPayload(dragged).depthDividersFt).toEqual([6, 12]);
+  });
+
   test("nothing to refit returns the same object", () => {
     const s = initBandEditor("depth", CUSTOM, { unit: "ft", minGapFt: 2 });
     expect(refitBandEditor(s, { unit: "ft", minGapFt: 3 })).toBe(s);

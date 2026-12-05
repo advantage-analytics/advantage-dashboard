@@ -224,6 +224,25 @@ test.describe("buildPlayerInsightPrompt", () => {
     tallies: SEASON.tallies,
   });
 
+  test("an opponent's card is written for the people about to play them", () => {
+    const opponent = buildPlayerInsightPrompt({
+      name: "Maya Chen",
+      firstName: "Maya",
+      matchesPlayed: 3,
+      analyzed: 2,
+      groups: SEASON.groups,
+      tallies: SEASON.tallies,
+      subject: "opponent",
+    });
+    expect(opponent).toContain("Maya is NOT on the reader's team");
+    expect(opponent).toContain("what that means for playing against Maya");
+    expect(opponent).not.toContain("training or match play");
+    // Every other rule, figure and key is the roster player's.
+    const rules = (text: string) => text.slice(text.indexOf("The rules below"));
+    expect(rules(opponent)).toBe(rules(prompt));
+    expect(prompt).not.toContain("NOT on the reader's team");
+  });
+
   test("names the player and the sample", () => {
     expect(prompt).toContain("Player: Maya Chen");
     expect(prompt).toContain("Matches recorded: 3");

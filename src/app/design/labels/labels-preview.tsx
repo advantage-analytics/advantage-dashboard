@@ -78,7 +78,13 @@ export function LabelsDesignPreview() {
             marks={marks}
             games={games}
             adScoring={adScoring}
-            onAdScoringChange={setAdScoring}
+            onSessionFields={(patch) => {
+              if (patch.ad_scoring !== undefined)
+                setAdScoring(patch.ad_scoring);
+            }}
+            onSwitchPlayers={async () => ({ ok: true })}
+            onSaveEdits={async () => ({ ok: true })}
+            onSaveMatch={async () => ({ ok: true })}
             names={NAMES}
             finalScore={null}
             matchScore={MATCH_SCORE}

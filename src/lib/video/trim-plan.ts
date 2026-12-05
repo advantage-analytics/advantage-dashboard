@@ -36,6 +36,19 @@
 import type { NormaliseReason } from "@/lib/match-video/playback-format";
 import { MAX_VIDEO_SIZE_BYTES } from "@/lib/services/splitstep/config";
 
+/**
+ * Which input tracks the cut carries: the primary video and audio, nothing
+ * else. The vendor and both players use exactly those two.
+ *
+ * Mediabunny's default is every track, and any video or audio track it can't
+ * carry is discarded — which the worker rightly treats as a failed cut, so
+ * the ORIGINAL goes up, uncut and unconverted. An iPhone 17 Pro adds a second,
+ * spatial-audio track (Apple's `apac`, which Mediabunny can't read) beside its
+ * AAC stereo: Jerry Shi's 5.3 GB HDR HEVC match (2026-11-25) uploaded whole,
+ * its 24 s–2164 s window ignored, and played the raw file from Canada East.
+ */
+export const CONVERSION_TRACKS = "primary" satisfies "all" | "primary";
+
 /** Handles this close to either end of the clip count as "not trimmed". */
 export const WHOLE_CLIP_TOLERANCE_SECONDS = 0.5;
 
@@ -69,9 +82,9 @@ export type PreparedMode = "remux" | "transcode";
 
 /**
  * 1080p H.264 targets: several times what ball tracking has been fine on (most
- * stored matches are ~2 Mbps) and a fraction of a 4K source. A match up to
- * about two hours gets the full rate; a longer one gives some up to stay under
- * the upload limit (`TRANSCODE_MAX_OUTPUT_BYTES`).
+ * stored matches are ~2 Mbps) and a fraction of a 4K source. At the 16 GB
+ * limit a 60 fps match up to about 3.8 hours gets the full rate; a longer one
+ * gives some up to stay under the limit (`TRANSCODE_MAX_OUTPUT_BYTES`).
  */
 export const TRANSCODE_BITRATE_30FPS = 6_000_000;
 export const TRANSCODE_BITRATE_60FPS = 8_000_000;
@@ -115,6 +128,14 @@ export interface TrimInputs {
    * limit: the copy was made and came out over it (`prepareVideoForUpload`).
    */
   forceReencode?: boolean;
+  /**
+   * Never re-encode: cut by copying, or skip. The re-encode was tried and
+   * the browser's decoder or encoder gave up mid-cut (`prepareVideoForUpload`)
+   * — a copy touches neither, and the server's playback copy converts the
+   * cut for the player as it does every upload. A window that still needs
+   * shrinking to fit the limit has no copy that does, so that skips.
+   */
+  copyOnly?: boolean;
 }
 
 export function decideTrim(input: TrimInputs): TrimDecision {
@@ -134,9 +155,9 @@ export function decideTrim(input: TrimInputs): TrimDecision {
   const shrink =
     exceedsUploadLimit(input.fileSizeBytes) &&
     (Boolean(input.forceReencode) || !copyFits);
-  const reencode = Boolean(input.normalise) || shrink;
+  const reencode = !input.copyOnly && (Boolean(input.normalise) || shrink);
 
-  if (shrink && input.canTranscode !== true) {
+  if (shrink && (input.copyOnly || input.canTranscode !== true)) {
     // A copy can't bring it under the limit, so a cut would be refused anyway.
     // Unknown counts as no: a worker that couldn't read the track has nothing
     // to hand an encoder, and would copy the whole file instead.
@@ -150,8 +171,8 @@ export function decideTrim(input: TrimInputs): TrimDecision {
   } else if (reencode && end > start) {
     if (!input.opfsAvailable) return { kind: "skip", reason: "no-opfs" };
     // The window as asked, even when it is the whole clip to within the
-    // tolerance: callers place their own clocks from the start they requested
-    // (the attachment flow's `marked − start`), so the file must begin there.
+    // tolerance: callers place their own clocks from the start they
+    // requested, so the file must begin there.
     // A very long match gives up bitrate before it gives up the upload.
     const ceiling =
       (TRANSCODE_MAX_OUTPUT_BYTES * 8) / (end - start) -
@@ -191,9 +212,9 @@ export function decideTrim(input: TrimInputs): TrimDecision {
 
 /**
  * Render a byte count the way the vendor's limit is written: decimal, not
- * binary. `MAX_VIDEO_SIZE_BYTES` is 8e9 - 1 because the vendor's bound is
+ * binary. `MAX_VIDEO_SIZE_BYTES` is 16e9 - 1 because the vendor's bound is
  * decimal and exclusive, so dividing by 1024³ printed a different number than
- * the limit it described ("7.5 GB" against a "7.5 GB" maximum).
+ * the limit it described ("14.9 GB" against a "14.9 GB" maximum).
  */
 export function formatGigabytes(bytes: number): string {
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`;

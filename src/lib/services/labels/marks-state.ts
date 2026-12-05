@@ -3,7 +3,8 @@
  * stored; the one stored piece is `label_points.dismissed`.
  *
  * Only a `count` mark (marks.ts `LabelMarkTier`) has a life: `open` until the
- * labeller changes the point (`settled`), confirms it unchanged
+ * labeller changes the point (`settled`; a move to another game settles only
+ * what asks about the game, `changeAnswers`), confirms it unchanged
  * (`checked-as-is`), does both (`checked`) or dismisses the suggestion it
  * opened (`dismissed`). Unchecking a point reopens every mark the labeller did
  * not settle. A `hint` has no state; a `hidden` mark is dropped.
@@ -16,7 +17,9 @@
 
 import type { LabelPointPatch } from "./edit";
 import { SIDE_DEAD_ZONE_M } from "../splitstep/derivation/flags";
+import { BASELINE_M, SERVICE_LINE_M } from "../splitstep/derivation/court";
 import { landingTakesContact } from "./volley-link";
+import { approachShotIndices, isAirStroke } from "./approach-shot";
 import {
   deriveEnding,
   storedEndingContradicted,
@@ -43,10 +46,12 @@ import {
   isMissedResult,
   isNonPointEnding,
   isLetServe,
+  isReplayedServe,
   isServeStroke,
   isWithdrawnAdd,
   liveShotsInOrder,
   orderLabelShots,
+  strokesBeforeNextServe,
   type LabelPoint,
   type LabelShot,
   type LabelSide,
@@ -55,6 +60,7 @@ import {
   deriveShotResult,
   effectiveShotResult,
   labellerCall,
+  hasUntouchedMissLanding,
   inServeLandingMiss,
   isServeByReceiver,
   pastNet,
@@ -65,6 +71,9 @@ import {
   hintDismissKey,
   placementKey,
   pointEndedKey,
+  returnLandingKey,
+  serveLandingKey,
+  volleyKey,
   suggestionState,
   type SuggestionNeighbour,
 } from "./suggestions";
@@ -100,7 +109,18 @@ export type MarkStatePoint = Pick<
   shots: readonly MarkStateShot[];
   /** A stored double fault ends the point for its slots (`doubleFaultAt`). */
   ending?: LabelPoint["ending"];
-};
+} & Partial<
+    Pick<
+      LabelPoint,
+      | "seed"
+      | "setNumber"
+      | "gameNumber"
+      | "server"
+      | "serveSide"
+      | "winner"
+      | "endedBy"
+    >
+  >;
 
 /**
  * Whether the labeller changed the point or any of its shots — a shot they
@@ -109,6 +129,10 @@ export type MarkStatePoint = Pick<
  */
 export function pointChanged(point: MarkStatePoint): boolean {
   if (point.status === "edited" || point.status === "added") return true;
+  return strokesChanged(point);
+}
+
+function strokesChanged(point: Pick<MarkStatePoint, "shots">): boolean {
   return point.shots.some(
     (shot) =>
       !isWithdrawnAdd(shot) &&
@@ -116,6 +140,44 @@ export function pointChanged(point: MarkStatePoint): boolean {
         shot.status === "edited" ||
         shot.status === "deleted" ||
         shot.status === "added"),
+  );
+}
+
+/**
+ * Whether the only thing the labeller changed is the game the point is in: a
+ * header dragged over it, a game shift, a set break. That answers what asks
+ * about the game (`MOVE_ANSWERS`) and nothing about the point's strokes,
+ * ending or winner, which it leaves as they were. False with no seed to
+ * compare, and for any change to a stroke (`pointChanged`).
+ */
+export function pointMovedOnly(point: MarkStatePoint): boolean {
+  const { seed } = point;
+  if (point.status !== "edited" || !seed || strokesChanged(point)) return false;
+  const moved =
+    point.setNumber !== seed.set_number ||
+    point.gameNumber !== seed.game_number;
+  return (
+    moved &&
+    point.server === seed.server &&
+    point.serveSide === seed.serve_side &&
+    point.winner === seed.winner &&
+    point.ending === seed.ending &&
+    point.endedBy === seed.ended_by
+  );
+}
+
+/** The marks that ask which game the point is in: what a move answers. */
+const MOVE_ANSWERS: ReadonlySet<LabelMarkCode> = new Set([
+  "score_side_mismatch",
+  "service_court_repeat",
+  "tiebreak_score_off_six_all",
+  "segment_proposal_differs",
+]);
+
+/** Whether what the labeller changed on the point answers `code`. */
+function changeAnswers(code: LabelMarkCode, point: MarkStatePoint): boolean {
+  return (
+    pointChanged(point) && (MOVE_ANSWERS.has(code) || !pointMovedOnly(point))
   );
 }
 
@@ -238,7 +300,7 @@ export function markState(
     return checked ? "checked-as-is" : "open";
   }
 
-  if (pointChanged(point)) return checked ? "checked" : "settled";
+  if (changeAnswers(mark.code, point)) return checked ? "checked" : "settled";
   return checked ? "checked-as-is" : "open";
 }
 
@@ -615,15 +677,22 @@ export function serveByReceiver(
  * coordinates read out or net (`deriveShotResult`). The seed stores a first
  * serve as in when a rally follows it with no second serve — it must have
  * been — but keeps the vendor's bounce, which is often the wrong one; the
- * publish writes such a serve as in with no landing and no placement
- * (apply.ts) until the bounce is placed in the box. Measured 2026-10-11 over the checked points of six
+ * publish writes such a serve as in, with no landing until one is placed by
+ * hand (apply.ts). Measured 2026-10-11 over the checked points of six
  * hand-labelled sessions: 60 such serves, the landing re-placed on 5. A
  * quiet hint, never counted: the score is right either way. The first such
- * serve in video order; a let is replayed and not read.
+ * serve in video order; a let is replayed and not read — but a serve that
+ * publishes as in with its landing untouched comes first (`untouched`,
+ * `hasUntouchedMissLanding`): the publish leaves that one off, so it is the
+ * one to place. It publishes as in only as the point's last serve
+ * (`servedAgainAfterIn`, apply.ts), and not at all off a point that counts
+ * for nothing. One of `slips` is not asked about: only its contact is wrong.
  */
 export function serveInLandingOut(
-  point: Pick<LabelPoint, "shots">,
+  point: Pick<LabelPoint, "shots"> & Partial<Pick<LabelPoint, "ending">>,
   ghosts: boolean,
+  /** `LabelMarks.contactSlips`: serves with a landing the score bears out. */
+  slips: LabelMarks["contactSlips"] = {},
 ): Extract<LabelMark, { code: "serve_in_landing_out" }> | null {
   // Cheap exit before the sort: some serve must be stored in.
   if (
@@ -633,17 +702,34 @@ export function serveInLandingOut(
   ) {
     return null;
   }
-  for (const shot of liveShotsInOrder(point, ghosts)) {
-    const landing = inServeLandingMiss(shot);
-    if (landing === null) continue;
-    return {
-      code: "serve_in_landing_out",
-      tier: "hint",
-      scope: "shot",
-      params: { shotId: shot.id, landing },
-    };
-  }
-  return null;
+  const serves = liveShotsInOrder(point, ghosts).filter((shot) =>
+    isServeStroke(shot.stroke),
+  );
+  const last = serves.findLast((shot) => !isLetServe(shot));
+  const untouched =
+    last !== undefined &&
+    !slips[last.id] &&
+    !isNonPointEnding(point.ending ?? null) &&
+    hasUntouchedMissLanding(last)
+      ? last
+      : undefined;
+  const shot =
+    untouched ??
+    serves.find(
+      (serve) => !slips[serve.id] && inServeLandingMiss(serve) !== null,
+    );
+  const landing = shot ? inServeLandingMiss(shot) : null;
+  if (!shot || landing === null) return null;
+  return {
+    code: "serve_in_landing_out",
+    tier: "hint",
+    scope: "shot",
+    params: {
+      shotId: shot.id,
+      landing,
+      ...(untouched ? { untouched: true as const } : {}),
+    },
+  };
 }
 
 /** How many strokes from the start of a point must carry their coordinates. */
@@ -680,22 +766,16 @@ export function placementMissing(
 ): Extract<LabelMark, { code: "placement_missing" }> | null {
   if (isNonPointEnding(point.ending ?? null)) return null;
   // Cheap exit before the sort: most points have every coordinate.
-  if (
-    point.shots.every(
-      (shot) =>
-        shot.contactX !== null &&
-        shot.contactY !== null &&
-        shot.landingX !== null &&
-        shot.landingY !== null,
-    )
-  ) {
-    return null;
-  }
+  if (point.shots.every(hasEveryCoordinate)) return null;
   const inOrder = liveShotsInOrder(point, ghosts);
   const last = inOrder.at(-1);
   const live = inOrder.filter((s) => !isLetServe(s));
   const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  // An approach shot is asked on its own (`approachPlacementMissing`), and
+  // no check closes it.
+  const approaches = new Set(approachShotIndices(live));
   for (const [i, shot] of live.entries()) {
+    if (approaches.has(i)) continue;
     if (i >= PLACED_FIRST_STROKES && i < live.length - PLACED_LAST_STROKES) {
       continue;
     }
@@ -725,6 +805,205 @@ export function placementMissing(
               : "shot",
         missing: contact && landing ? "both" : contact ? "contact" : "landing",
       },
+    };
+  }
+  return null;
+}
+
+const hasEveryCoordinate = (shot: LabelShot) =>
+  shot.contactX !== null &&
+  shot.contactY !== null &&
+  shot.landingX !== null &&
+  shot.landingY !== null;
+
+/**
+ * "Shot placement" on an approach shot: the stroke the match report's
+ * Approaches card plots for a side that came to the net (approach-shot.ts),
+ * missing its contact point or its landing. The card counts every approach
+ * and lists one with no placement as "not drawn: no landing recorded", so
+ * this is asked of every approach in the rally, not only the first four and
+ * last two strokes, and no check closes it (`mustBePlaced`): it is placed, or
+ * dismissed when the video doesn't show it. That includes the serve of a
+ * serve and volley and a returner's approach off the return, which
+ * `placementMissing` leaves to this.
+ *
+ * Not asked of the landing where the ball never bounced — volleyed or smashed
+ * back, or the point's last stroke ("No landing on the last shot").
+ */
+export function approachPlacementMissing(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Extract<LabelMark, { code: "placement_missing" }> | null {
+  if (isNonPointEnding(point.ending ?? null)) return null;
+  // Cheap exit before the sort: most points have every coordinate.
+  if (point.shots.every(hasEveryCoordinate)) return null;
+  const inOrder = liveShotsInOrder(point, ghosts);
+  const last = inOrder.at(-1);
+  const live = inOrder.filter((s) => !isLetServe(s));
+  for (const i of approachShotIndices(live)) {
+    const shot = live[i];
+    if (point.dismissed?.includes(placementKey(shot.id))) continue;
+    const next = live[i + 1]?.stroke;
+    const noLanding = shot === last || isAirStroke(next);
+    const landing = !noLanding && landingMissingOn(shot);
+    const contact = contactMissingOn(shot);
+    if (!landing && !contact) continue;
+    return {
+      code: "placement_missing",
+      tier: "hint",
+      scope: "shot",
+      params: {
+        shotId: shot.id,
+        stroke: "approach",
+        missing: contact && landing ? "both" : contact ? "contact" : "landing",
+      },
+    };
+  }
+  return null;
+}
+
+/**
+ * "Return in, landing outside the court": the return of a point that was
+ * played on — stored in, or with a stroke after it — whose own coordinates
+ * read out or in the net (`deriveShotResult`). The Return placement chart
+ * would draw a ball in play outside the court, so the landing (or the
+ * contact, which decides which side of the net it reads) is wrong. No check
+ * closes it (`mustBePlaced`): it is re-placed, or dismissed by its stroke
+ * when the video doesn't show it. Not asked where the next stroke took the
+ * ball out of the air: that landing is where it was met, not a bounce, and
+ * may well lie past the baseline. Nor while "Did the point end here?" asks
+ * about that same return (`pointEndedEarly`): one bounce, one question, and
+ * that one settles it first, as `serveLandingHint` does for a serve. A check
+ * closes that question without moving the landing, so a checked point is
+ * asked this one.
+ */
+export function returnInLandingOut(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed" | "checkedAt">>,
+  ghosts: boolean,
+): Extract<LabelMark, { code: "return_in_landing_out" }> | null {
+  if (isNonPointEnding(point.ending ?? null)) return null;
+  const live = liveShotsInOrder(point, ghosts).filter((s) => !isLetServe(s));
+  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  if (serveAt === -1) return null;
+  const shot = live[serveAt + 1];
+  const next = live[serveAt + 2];
+  if (!shot || !next || isServeStroke(shot.stroke)) return null;
+  if (isAirStroke(next.stroke)) return null;
+  if (shot.result !== null && shot.result !== "in") return null;
+  if (point.dismissed?.includes(returnLandingKey(shot.id))) return null;
+  const landing = deriveShotResult({
+    stroke: shot.stroke,
+    contact_x: shot.contactX,
+    contact_y: shot.contactY,
+    landing_x: shot.landingX,
+    landing_y: shot.landingY,
+  });
+  if (landing !== "out" && landing !== "net") return null;
+  // A check closes that question and not this landing, so on a checked point
+  // this one is asked.
+  if (
+    !point.checkedAt &&
+    pointEndedEarly(point, ghosts)?.params.shotId === shot.id
+  ) {
+    return null;
+  }
+  return {
+    code: "return_in_landing_out",
+    tier: "hint",
+    scope: "shot",
+    params: { shotId: shot.id, landing },
+  };
+}
+
+/**
+ * A hint about graph data a check does not close: the publish would draw it
+ * wrong or not at all, so it is placed or dismissed, never confirmed as it
+ * stands. A serve in with the seed's landing outside the box, an approach
+ * with no placement, and a return in play landing outside the court.
+ */
+export function mustBePlaced(mark: LabelMark): boolean {
+  switch (mark.code) {
+    case "serve_in_landing_out":
+      return mark.params.untouched === true;
+    case "placement_missing":
+      return mark.params.stroke === "approach";
+    case "return_in_landing_out":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * "Volley?": a vendor groundstroke hit from inside the service line — within
+ * `SERVICE_LINE_M` of the net by its contact, which is where the hitter stood
+ * — or from up to `NO_BOUNCE_VOLLEY_M` when the vendor saw no bounce on the
+ * ball before it (`noBounce`, below).
+ * The vendor most often misses a volley this way round: on the 37 complete
+ * analyst sessions (2026-11-17) labellers turned 195 vendor groundstrokes
+ * into volleys or overheads and only 11 the other way. One hit from inside
+ * the service line was made a volley 112 times in 378 (30%), against under 1%
+ * of the rest, and those 112 are 57% of every such fix. About 10 a match.
+ *
+ * Asked only while the stroke is still the vendor's: a stroke the labeller
+ * added or retyped is their call. Not a return, which can't be volleyed, nor a
+ * stroke the labeller dismissed: the next one is asked instead, like "Shot
+ * placement".
+ *
+ * The missing bounce widens the question rather than narrowing it. Requiring
+ * it INSIDE the service line was measured and left out (2026-11-17): the
+ * November 2026 vendor files give nearly every ball a bounce, fitted where
+ * none was seen, so it would rarely fire there. Past the service line it is
+ * what separates volleys: on the 11 complete sessions seeded from the
+ * November 2026 files (2026-11-19), inside the service line the question
+ * held at 57 volleys in 112 (51%); past it, a groundstroke after a vendor
+ * ball seeded with no landing was a volley 20 times in 28 out to
+ * `NO_BOUNCE_VOLLEY_M` (6.4–8 m 7/8, 8–10 m 13/20), against 22 in 79 at
+ * 6.4–8 m with a landing and under 1% everywhere else. About three a match.
+ */
+export const NO_BOUNCE_VOLLEY_M = 10;
+
+export function groundstrokeAtNet(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Extract<LabelMark, { code: "groundstroke_at_net" }> | null {
+  if (isNonPointEnding(point.ending ?? null)) return null;
+  const live = liveShotsInOrder(point, ghosts).filter((s) => !isLetServe(s));
+  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  for (const [i, shot] of live.entries()) {
+    const stroke = shot.stroke;
+    if (stroke !== "forehand" && stroke !== "backhand") continue;
+    // The return: the ball it meets has to bounce in the box first.
+    if (serveAt !== -1 && i === serveAt + 1) continue;
+    if (shot.eventId === null || shot.seed?.stroke !== stroke) continue;
+    if (shot.contactY === null) continue;
+    const fromNet = Math.abs(shot.contactY - BASELINE_M);
+    if (fromNet > NO_BOUNCE_VOLLEY_M) continue;
+    const pastServiceLine = fromNet > SERVICE_LINE_M;
+    // The ball it met: the other player's vendor stroke, seeded with no
+    // landing and given none since. A stroke the labeller added starts with
+    // no coordinates, and one whose landing they cleared had a bounce: neither
+    // is the vendor saying it saw none, which is all that was measured.
+    const before = live[i - 1];
+    const noBounce =
+      before !== undefined &&
+      !isServeStroke(before.stroke) &&
+      (before.hitter === null || before.hitter !== shot.hitter) &&
+      before.seed !== null &&
+      (before.seed.landing_x === null || before.seed.landing_y === null) &&
+      (before.landingX === null || before.landingY === null);
+    if (pastServiceLine && !noBounce) continue;
+    if (point.dismissed?.includes(volleyKey(shot.id))) continue;
+    return {
+      code: "groundstroke_at_net",
+      tier: "hint",
+      scope: "shot",
+      params: pastServiceLine
+        ? { shotId: shot.id, stroke, noBounce: true }
+        : { shotId: shot.id, stroke },
     };
   }
   return null;
@@ -785,6 +1064,69 @@ export function serveAfterServeIn(
       scope: "shot",
       params: { shotId: live[i].id },
     };
+  }
+  return null;
+}
+
+/**
+ * "Hit before the serve?": a let, or a first serve that missed, followed by
+ * live strokes that are not serves and then the same server's next serve —
+ * swings at a ball nobody was playing (`strokesBeforeNextServe`). Pressing L
+ * or marking the fault now takes them in the same write (operations.ts
+ * `deadBallsAfterMiss`); this asks about rows written before that, and about
+ * a let or fault the seed or a combine brought in. The first such serve in
+ * video order; "Remove N" takes the strokes (`writeLabelShotsRemoveAfter`
+ * reads the same rule off a replayed serve).
+ */
+export function hitBeforeServe(
+  point: Pick<LabelPoint, "shots">,
+  ghosts: boolean,
+): Extract<LabelMark, { code: "hit_before_serve" }> | null {
+  const live = liveShotsInOrder(point, ghosts);
+  for (const [i, shot] of live.entries()) {
+    if (!isReplayedServe(shot)) continue;
+    const strokes = strokesBeforeNextServe(live.slice(i + 1), shot.hitter);
+    if (strokes.length === 0) continue;
+    return {
+      code: "hit_before_serve",
+      tier: "hint",
+      scope: "shot",
+      params: { shotId: shot.id, strokes: strokes.map((s) => s.id) },
+    };
+  }
+  return null;
+}
+
+/**
+ * "First serve after a let?": a live serve typed `second_serve` with no
+ * missed serve before it in the point, only a let — a let is replayed with
+ * the serve it interrupted, so after a first serve's let comes a first serve.
+ * The first such serve in video order; the action retypes it
+ * (`{ stroke: "first_serve" }`). The inverse of "Second serve?".
+ */
+export function firstServeAfterLet(
+  point: Pick<LabelPoint, "shots">,
+  ghosts: boolean,
+): Extract<LabelMark, { code: "first_serve_after_let" }> | null {
+  let faulted = false;
+  let let_ = false;
+  for (const shot of liveShotsInOrder(point, ghosts)) {
+    if (!isServeStroke(shot.stroke)) continue;
+    if (isLetServe(shot)) {
+      // A let on a second serve replays a second serve.
+      if (shot.stroke === "first_serve") let_ = true;
+      else faulted = true;
+      continue;
+    }
+    if (shot.stroke === "second_serve" && let_ && !faulted) {
+      return {
+        code: "first_serve_after_let",
+        tier: "hint",
+        scope: "shot",
+        params: { shotId: shot.id },
+      };
+    }
+    if (isMissedResult(shot.result)) faulted = true;
   }
   return null;
 }
@@ -1006,14 +1348,18 @@ export function lastBallAgainstGame(
  * that same serve. A second serve stored in whose landing reads out raises
  * both off the one bounce, and the first is the question that settles it:
  * answered yes, the serve is a double fault and no placement is owed;
- * dismissed, this one is asked again.
+ * dismissed, this one is asked again. A check closes that question and not an
+ * untouched landing, so on a checked point this one is asked.
  */
 export function serveLandingHint(
-  point: Pick<LabelPoint, "shots"> & Partial<Pick<LabelPoint, "dismissed">>,
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "dismissed" | "checkedAt" | "ending">>,
   ghosts: boolean,
+  slips: LabelMarks["contactSlips"] = {},
 ): ReturnType<typeof serveInLandingOut> {
-  const outside = serveInLandingOut(point, ghosts);
+  const outside = serveInLandingOut(point, ghosts, slips);
   if (!outside) return null;
+  if (outside.params.untouched && point.checkedAt) return outside;
   return pointEndedEarly(point, ghosts)?.params.shotId === outside.params.shotId
     ? null
     : outside;
@@ -1125,11 +1471,16 @@ export function openHintMarks(
     endingStale(point, ghosts),
     endingContradiction(point, ghosts),
     secondServeAsFirst(point, ghosts),
+    firstServeAfterLet(point, ghosts),
     lastLandingMissing(point, ghosts),
     serveAfterServeIn(point, ghosts),
+    hitBeforeServe(point, ghosts),
     servesFromBothSides(point, ghosts),
-    serveLandingHint(point, ghosts),
+    serveLandingHint(point, ghosts, marks.contactSlips),
+    returnInLandingOut(point, ghosts),
     placementMissing(point, ghosts),
+    approachPlacementMissing(point, ghosts),
+    groundstrokeAtNet(point, ghosts),
     // Not twice: the derivation's own "Into the net?" already asks.
     own.some((mark) => mark.code === "net_by_trajectory") ||
     count.some((mark) => mark.code === "net_by_trajectory")
@@ -1144,7 +1495,8 @@ export function openHintMarks(
       : own),
     ...live.filter((mark): mark is LabelMark => mark !== null),
   ].filter((mark) => {
-    // `placementMissing` has already passed over a dismissed stroke.
+    // `placementMissing` and `groundstrokeAtNet` have already passed over a
+    // dismissed stroke.
     const key = strokeHintKey(mark) ?? hintDismissKey(mark.code);
     return !point.dismissed.includes(key);
   });
@@ -1312,11 +1664,24 @@ export function mostOpen(states: readonly MarkState[]): MarkState {
 
 // ── The review flag ─────────────────────────────────────────────────────────
 
-/** The seven questions a point's review flag can ask, by id (`REVIEW_ITEMS`). */
-export type ReviewItemId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** The eight questions a point's review flag can ask, by id (`REVIEW_ITEMS`). */
+export type ReviewItemId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 /** "Shot placement": never the score, so never the amber list's or chip's. */
 export const PLACEMENT_ITEM: ReviewItemId = 7;
+
+/** "Volley?": a stroke's type, never the score, like "Shot placement". */
+const VOLLEY_ITEM: ReviewItemId = 8;
+
+/**
+ * The items about one stroke's data alone: grey always, and beside an open
+ * amber question they split off into the grey list (`openFlags`) rather than
+ * ride on the amber chip (`reviewChip`).
+ */
+export const STROKE_DATA_ITEMS: ReadonlySet<ReviewItemId> = new Set([
+  PLACEMENT_ITEM,
+  VOLLEY_ITEM,
+]);
 
 /** One row of `REVIEW_ITEMS`: an item, its question and the codes it absorbs. */
 export interface ReviewItemDef {
@@ -1353,6 +1718,8 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
     question: REVIEW_ITEM_QUESTION[3],
     codes: [
       "second_serve_as_first",
+      "first_serve_after_let",
+      "hit_before_serve",
       "first_serve_fault_alone",
       "serve_by_receiver",
       "second_serve_called_out",
@@ -1398,9 +1765,24 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
   {
     id: 7,
     question: REVIEW_ITEM_QUESTION[7],
-    codes: ["placement_missing"],
+    codes: ["placement_missing", "return_in_landing_out"],
+  },
+  {
+    id: 8,
+    question: REVIEW_ITEM_QUESTION[8],
+    codes: ["groundstroke_at_net"],
   },
 ];
+
+/**
+ * Whether `code` belongs to a `STROKE_DATA_ITEMS` item: a hint about one
+ * stroke's data, which the well draws grey like the flag list does.
+ */
+export function isStrokeDataCode(code: LabelMarkCode): boolean {
+  return REVIEW_ITEMS.some(
+    (item) => STROKE_DATA_ITEMS.has(item.id) && item.codes.includes(code),
+  );
+}
 
 /**
  * One mark under an item, with where it is in its life and the `dismissed`
@@ -1454,6 +1836,14 @@ export function strokeHintKey(mark: LabelMark): string | undefined {
       return pointEndedKey(mark.params.shotId);
     case "placement_missing":
       return placementKey(mark.params.shotId);
+    case "return_in_landing_out":
+      return returnLandingKey(mark.params.shotId);
+    case "groundstroke_at_net":
+      return volleyKey(mark.params.shotId);
+    case "serve_in_landing_out":
+      return mark.params.untouched
+        ? serveLandingKey(mark.params.shotId)
+        : undefined;
     default:
       return undefined;
   }
@@ -1509,10 +1899,10 @@ function isDemoted(tone: MarkTone, items: readonly ReviewItem[]): boolean {
  * rate (2026-11-05); item 4
  * when a counted mark or "Was the last ball out?" for a locked game
  * (`last_ball_against_game`) sits under it, or the point's winner is the
- * player its strokes say lost; item 5 is always the score; item 6 only for "Game cut
- * differs" (unless it is on most of the match, `systemic`) or "Tiebreak
- * score, not 6–6" (the serve-side marks under it are data,
- * `DATA_MARK_CODES`); item 7 never. Like the
+ * player its strokes say lost; item 5 is always the score; item 6 for every
+ * member but a match-wide "Game cut differs" (`systemic`) — the serve-side
+ * marks under it are the score again since 2026-11-19 (marks.ts
+ * `DATA_MARK_CODES`); items 7 and 8 never. Like the
  * flag (`foldReviewItems`), an item speaks for its open members while any is
  * open, and for all of them once none is: a settled "Check the ending" does
  * not keep the grey hints still open beside it amber.
@@ -1559,15 +1949,15 @@ function reviewItemTone(
       return "score";
     case 6:
       // A match-wide "Game cut differs" (`systemic`) is the entered score
-      // more than the point, so it reads grey like the serve-side marks.
+      // more than the point, so it reads grey; every other member is amber.
       return members.some(
         ({ mark }) =>
-          mark.code === "tiebreak_score_off_six_all" ||
-          (mark.code === "segment_proposal_differs" && !mark.params.systemic),
+          mark.code !== "segment_proposal_differs" || !mark.params.systemic,
       )
         ? "score"
         : "data";
     case 7:
+    case 8:
       return "data";
   }
 }
@@ -1585,7 +1975,8 @@ function reviewItemTone(
  * when the stored ending cannot be true of the winner
  * (`storedEndingContradicted`), in the grey tone since the score is right, and
  * so does "Ending and winner disagree", which asks the same where "Different
- * ending?" has nothing to say. Only a Dismiss closes either.
+ * ending?" has nothing to say. Only a Dismiss closes either. A serve landing
+ * nobody placed (`untouched`) stays open too, until it is placed or dismissed.
  */
 export function reviewFlag(
   point: LabelPoint,
@@ -1600,6 +1991,9 @@ export function reviewFlag(
   const answered = lastBallAnswered(point, drawsGhosts(marks));
   const endingWrong = contradicted || storedEndingContradicted(point);
   const hintState = (mark: LabelMark): MarkState => {
+    // Checked or not, the publish draws it wrong or not at all until it is
+    // placed (or dismissed by its stroke).
+    if (mustBePlaced(mark)) return "open";
     if (checked) {
       return endingWrong &&
         (mark.code === "ending_stale" ||
@@ -1610,7 +2004,10 @@ export function reviewFlag(
     // "Serve replayed" asks about the point's strokes, not the last ball: like
     // the counted mark it was until 2026-11-05, any edit to the point answers
     // it (combining the replayed serve, or removing it).
-    if (HINTS_SETTLED_BY_EDIT.has(mark.code) && pointChanged(point)) {
+    if (
+      HINTS_SETTLED_BY_EDIT.has(mark.code) &&
+      changeAnswers(mark.code, point)
+    ) {
       return "settled";
     }
     return answered && LAST_BALL_HINT_CODES.has(mark.code) ? "settled" : "open";
@@ -1709,10 +2106,12 @@ export function reviewItemQuestion(
     }
   }
   if (item.id === PLACEMENT_ITEM) {
-    const gap = item.members.find(
+    // The gap no check closes first: it is the one that has to be placed.
+    const gaps = item.members.filter(
       ({ mark, state }) =>
         mark.code === "placement_missing" && state === "open",
-    )?.mark;
+    );
+    const gap = (gaps.find(({ mark }) => mustBePlaced(mark)) ?? gaps[0])?.mark;
     if (gap?.code === "placement_missing") {
       return placementQuestion(gap.params.missing);
     }
@@ -1742,15 +2141,15 @@ export interface ReviewChip {
  * finished match is not strewn with outlines. Every demoted signature is
  * hints alone, so a flag that would be demoted once checked draws nothing
  * either. Tone and state are the flag's. An amber chip does not speak for
- * "Shot placement" (`PLACEMENT_ITEM`): a gap beside a question that can move
- * the score stays the grey list's (`openFlags`).
+ * "Shot placement" or "Volley?" (`STROKE_DATA_ITEMS`): either beside a
+ * question that can move the score stays the grey list's (`openFlags`).
  */
 export function reviewChip(flag: ReviewFlag): ReviewChip | null {
   if (flag.demoted) return null;
   const open = flag.items.filter(
     (item) =>
       item.state === "open" &&
-      (flag.tone !== "score" || item.id !== PLACEMENT_ITEM),
+      (flag.tone !== "score" || !STROKE_DATA_ITEMS.has(item.id)),
   );
   if (
     open.length === 0 &&

@@ -569,7 +569,7 @@ function PipelineLine({ pipeline }: { pipeline: TodayPipeline }) {
       </span>
       <Link
         href="/admin/matches"
-        className="font-medium text-[var(--blue-hover)] hover:text-[var(--blue-hover)]"
+        className="font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
       >
         See matches
       </Link>

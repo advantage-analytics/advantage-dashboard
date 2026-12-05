@@ -8,7 +8,8 @@ import type {
 } from "./types";
 import { playerSeat } from "./viewer-side";
 import { totalErrors } from "./player-profile";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
+import { tiebreakWinner } from "@/lib/ui/score-format";
 
 /**
  * One row of `match_stats_with_percentages`, as `MATCH_STATS_VIEW_COLUMNS`
@@ -126,6 +127,7 @@ export interface SeatMatch {
   player2_id: string | null;
   /** Read only so practice can be left out — see `baselineMatches`. */
   match_type?: string | null;
+  scouting?: boolean | null;
 }
 
 /**
@@ -138,13 +140,10 @@ export interface SeatMatch {
  *
  * Pure, like `ownSeatRows`, so the rule is testable with plain objects.
  */
-export function baselineMatches<T extends Pick<SeatMatch, "id" | "match_type">>(
-  matches: readonly T[],
-  keepMatchId?: string,
-): T[] {
-  return matches.filter(
-    (m) => m.id === keepMatchId || !isPracticeMatch(m.match_type),
-  );
+export function baselineMatches<
+  T extends Pick<SeatMatch, "id" | "match_type" | "scouting">,
+>(matches: readonly T[], keepMatchId?: string): T[] {
+  return matches.filter((m) => m.id === keepMatchId || countsTowardRecord(m));
 }
 
 /**
@@ -200,7 +199,7 @@ async function fetchPlayerStatRows(
 
   let query = supabase
     .from("matches")
-    .select("id, date, player1_id, player2_id, match_type")
+    .select("id, date, player1_id, player2_id, match_type, scouting")
     .or(`player1_id.in.(${list}),player2_id.in.(${list})`);
   if (excludeMatchId) query = query.neq("id", excludeMatchId);
   const { data: matchRows } = await query;
@@ -682,52 +681,55 @@ export async function getMatchStatisticsFromSupabase(
 }
 
 function countTiebreaksWon(score: DbMatchScore | null): TiebreakCounts {
-  if (!score?.player1_tiebreaks || !score?.player2_tiebreaks) {
-    return { player1Tiebreaks: 0, player2Tiebreaks: 0 };
-  }
-
+  // T30: decided by the set's shape, the same rule `<ScoreLine>` draws with
+  // (`tiebreakOf`), never by comparing the two slots. Comparing slots counted
+  // a margin-2 set carrying stored points as a tiebreak, and would credit the
+  // LOSER of a set stored with only the loser's points.
   let player1Tiebreaks = 0;
   let player2Tiebreaks = 0;
-
-  for (let i = 0; i < score.player1_tiebreaks.length; i++) {
-    const p1 = score.player1_tiebreaks[i] ?? 0;
-    const p2 = score.player2_tiebreaks[i] ?? 0;
-    if (p1 > p2) player1Tiebreaks++;
-    else if (p2 > p1) player2Tiebreaks++;
+  const games1 = score?.player1 ?? [];
+  for (let i = 0; i < games1.length; i++) {
+    const won = tiebreakWinner({
+      player1: games1[i] ?? 0,
+      player2: score?.player2?.[i] ?? 0,
+      player1Tiebreak: score?.player1_tiebreaks?.[i] ?? null,
+      player2Tiebreak: score?.player2_tiebreaks?.[i] ?? null,
+    });
+    if (won === "player1") player1Tiebreaks++;
+    else if (won === "player2") player2Tiebreaks++;
   }
-
   return { player1Tiebreaks, player2Tiebreaks };
 }
 
 const DEFAULT_STATS: PlayerStatistics = {
   aces: null,
   doubleFaults: null,
-  firstServeInPct: 0,
-  firstServeWinPct: 0,
+  firstServeInPct: null,
+  firstServeWinPct: null,
   secondServeWinPct: null,
   breakpointsWon: 0,
   tiebreaksWon: 0,
   servicePointsWon: 0,
   serviceGamesWon: 0,
-  serviceGamesWonPct: 0,
+  serviceGamesWonPct: null,
   returnPointsWon: 0,
   firstReturnPointsWon: 0,
   secondReturnPointsWon: 0,
   returnGamesWon: 0,
   firstReturnInPct: 0,
   secondReturnInPct: 0,
-  firstReturnWonPct: 0,
-  secondReturnWonPct: 0,
-  returnGamesWonPct: 0,
-  breakpointsWonPct: 0,
+  firstReturnWonPct: null,
+  secondReturnWonPct: null,
+  returnGamesWonPct: null,
+  breakpointsWonPct: null,
   totalPoints: 0,
   totalPointsWon: 0,
   serveRating: 0,
   returnRating: 0,
   underPressureRating: 0,
-  shortRallyWonPct: 0,
-  mediumRallyWonPct: 0,
-  longRallyWonPct: 0,
+  shortRallyWonPct: null,
+  mediumRallyWonPct: null,
+  longRallyWonPct: null,
   winners: 0,
   unforcedErrors: 0,
   forcedErrors: null,
@@ -843,17 +845,15 @@ export function transformToPlayerStats(
   return {
     aces: num(row.aces),
     doubleFaults: num(row.double_faults),
-    firstServeInPct: Math.round(parseFloat(row.first_serve_pct ?? "0")),
-    firstServeWinPct: Math.round(parseFloat(row.first_serve_won_pct ?? "0")),
+    firstServeInPct: round(pct(row.first_serve_pct)),
+    firstServeWinPct: round(pct(row.first_serve_won_pct)),
     secondServeWinPct: round(pct(row.second_serve_won_pct)),
     breakpointsWon: row.break_points_converted ?? 0,
     tiebreaksWon,
     servicePointsWon:
       (row.first_serve_points_won ?? 0) + (row.second_serve_points_won ?? 0),
     serviceGamesWon: row.service_games_won ?? 0,
-    serviceGamesWonPct: Math.round(
-      parseFloat(row.service_games_won_pct ?? "0"),
-    ),
+    serviceGamesWonPct: round(pct(row.service_games_won_pct)),
     returnPointsWon:
       (row.first_return_points_won ?? 0) + (row.second_return_points_won ?? 0),
     firstReturnPointsWon: row.first_return_points_won ?? 0,
@@ -861,14 +861,10 @@ export function transformToPlayerStats(
     returnGamesWon: row.return_games_won ?? 0,
     firstReturnInPct: round(pct(row.first_return_in_pct)),
     secondReturnInPct: round(pct(row.second_return_in_pct)),
-    firstReturnWonPct: Math.round(parseFloat(row.first_return_won_pct ?? "0")),
-    secondReturnWonPct: Math.round(
-      parseFloat(row.second_return_won_pct ?? "0"),
-    ),
-    returnGamesWonPct: Math.round(parseFloat(row.return_games_won_pct ?? "0")),
-    breakpointsWonPct: Math.round(
-      parseFloat(row.break_points_converted_pct ?? "0"),
-    ),
+    firstReturnWonPct: round(pct(row.first_return_won_pct)),
+    secondReturnWonPct: round(pct(row.second_return_won_pct)),
+    returnGamesWonPct: round(pct(row.return_games_won_pct)),
+    breakpointsWonPct: round(pct(row.break_points_converted_pct)),
     totalPoints: row.total_points ?? 0,
     totalPointsWon: row.total_points_won ?? 0,
     serveRating: parseFloat(String(row.serve_rating ?? 0)),
@@ -876,9 +872,9 @@ export function transformToPlayerStats(
     underPressureRating: Math.round(
       parseFloat(row.under_pressure_rating ?? "0"),
     ),
-    shortRallyWonPct: Math.round(parseFloat(row.short_rally_won_pct ?? "0")),
-    mediumRallyWonPct: Math.round(parseFloat(row.medium_rally_won_pct ?? "0")),
-    longRallyWonPct: Math.round(parseFloat(row.long_rally_won_pct ?? "0")),
+    shortRallyWonPct: round(pct(row.short_rally_won_pct)),
+    mediumRallyWonPct: round(pct(row.medium_rally_won_pct)),
+    longRallyWonPct: round(pct(row.long_rally_won_pct)),
     winners: row.winners ?? 0,
     unforcedErrors: row.unforced_errors ?? 0,
     // Null is "not judged", never 0 forced errors.

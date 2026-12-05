@@ -10,10 +10,18 @@ import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
 import { PROVIDER_ID } from "@/lib/services/splitstep/config";
 import { readAllPages } from "@/lib/data/admin-range-read";
 import { isUuid } from "@/lib/admin/validation";
+import { switchTranscript } from "@/lib/services/labels/transcript-switch";
+import {
+  readSessionUploadState,
+  type SessionUploadState,
+} from "@/lib/services/labels/upload-edits-session";
 import type { FlagCounts } from "@/lib/services/labels/job-groups";
 import { ADMIN_REQUIRED } from "@/lib/services/labels/edit-session";
 import { parseLabelStartScore } from "@/lib/services/labels/session-fields";
-import { normalizePlayerHand } from "@/components/dashboard/matches/player-hands";
+import {
+  normalizePlayerHand,
+  playerColumnsSeat,
+} from "@/components/dashboard/matches/player-hands";
 import {
   PLAYBACK_JOB_COLUMNS,
   choosePlaybackFile,
@@ -55,6 +63,7 @@ import {
 import { cachedTranscriptForJob } from "@/lib/services/labels/transcript-cache";
 import { idChunks } from "@/lib/services/labels/chunks";
 import { labellerName } from "@/lib/services/labels/assign-session";
+import { LET_POINT_FILTER } from "@/lib/data/let-points";
 
 /** One completed job an admin could start or continue labelling. */
 export interface LabelJobRow {
@@ -313,7 +322,9 @@ async function countPointsByMatch(
       const { count, error } = await db
         .from("points")
         .select("id", { count: "exact", head: true })
-        .eq("match_id", matchId);
+        .eq("match_id", matchId)
+        // A replayed let is published to be shown, not a point.
+        .not(...LET_POINT_FILTER);
       if (error) {
         throw new Error(
           `Could not count points for ${matchId}: ${error.message}`,
@@ -476,7 +487,14 @@ export interface SessionDependencies extends Dependencies {
    * is logged and the console opens without marks. Called only when the session
    * has `marks_enabled` and a job.
    */
-  buildMarks: (db: AdminClient, jobId: string) => Promise<MarksJoin>;
+  buildMarks: (
+    db: AdminClient,
+    jobId: string,
+    /** The session's players were switched: read the transcript that way. */
+    playersSwitched?: boolean,
+  ) => Promise<MarksJoin>;
+  /** The session's switch and corrections (upload-edits-session.ts). */
+  readUploadState?: typeof readSessionUploadState;
 }
 
 /** The pure half of the marks: the derivation joined onto the built points. */
@@ -538,13 +556,21 @@ export async function getLabelSession(
   // The marks' transcript and the video need only the job id, so both run
   // beside the row reads; the marks' join waits for the built points. A failure
   // is held here and logged by `joinMarks`, never thrown.
-  const read = await readLabelSessionRows(db, sessionId, (row) =>
-    Promise.all([
-      row.marks_enabled && row.job_id
-        ? deps.buildMarks(db, row.job_id).then(
-            (join) => ({ join }),
-            (cause: unknown) => ({ cause }),
-          )
+  const read = await readLabelSessionRows(db, sessionId, (row) => {
+    // One read, shared: the marks have to know which way round the rows are.
+    const uploadState = (deps.readUploadState ?? readSessionUploadState)(
+      db,
+      row.id,
+    );
+    const jobId = row.job_id;
+    return Promise.all([
+      row.marks_enabled && jobId
+        ? uploadState
+            .then((state) => deps.buildMarks(db, jobId, state.playersSwitched))
+            .then(
+              (join) => ({ join }),
+              (cause: unknown) => ({ cause }),
+            )
         : null,
       // A session whose job is gone has no video to sign; it still opens.
       (row.job_id
@@ -558,19 +584,29 @@ export async function getLabelSession(
         return null;
       }),
       readStartOpenCounts(db, row.id),
-    ]).then(([marksFetch, video, startOpenCounts]) => ({
+      uploadState.catch((cause: unknown) => {
+        console.error("[labels] could not read the upload corrections", {
+          sessionId: row.id,
+          message: (cause as Error)?.message,
+        });
+        return null;
+      }),
+    ]).then(([marksFetch, video, startOpenCounts, upload]) => ({
       marksFetch,
       video,
       startOpenCounts,
+      upload,
       assignedTo: row.assigned_to ?? null,
-    })),
-  );
+    }));
+  });
   if (!read) return { ok: false, reason: "not-found" };
-  const { marksFetch, video, startOpenCounts, assignedTo } = read.beside;
+  const { marksFetch, video, startOpenCounts, upload, assignedTo } =
+    read.beside;
   // Whoever opens it, by either route: someone else's work to this viewer.
   read.session.assignedToOther =
     assignedTo !== null && assignedTo !== viewer.id;
   read.session.startOpenCounts = startOpenCounts;
+  if (upload) applyUploadState(read.session, upload);
 
   return {
     ok: true,
@@ -578,6 +614,25 @@ export async function getLabelSession(
     video,
     marks: marksFetch ? joinMarks(marksFetch, read.session) : null,
   };
+}
+
+/** The session as its card's corrections leave it (upload-edits.ts). */
+function applyUploadState(
+  session: LabelSession,
+  { playersSwitched, edits }: SessionUploadState,
+): void {
+  session.playersSwitched = playersSwitched;
+  if (edits.playOnLets !== undefined) session.playOnLets = edits.playOnLets;
+  for (const side of ["p1", "p2"] as const) {
+    const hand = edits.players?.[side]?.hand;
+    if (hand === undefined) continue;
+    session.enteredHands = {
+      p1: null,
+      p2: null,
+      ...session.enteredHands,
+      [side]: hand,
+    };
+  }
 }
 
 /**
@@ -721,8 +776,8 @@ async function readEnteredHands(
  * Which seat the match row's `player_*` / `opponent_*` columns describe, and
  * each seat's id. `player_*` is the account holder's ("you"), as the match
  * page reads it (`transformDbMatchToMatch`), not seat 1's: the wizard seats
- * them first, but a row with only `player2_id` set seats them second (old
- * SwingVision imports), and then the opponent — `opponent_player_id` when
+ * them first, but a row with only `player2_id` set seats them second (the
+ * legacy shape `playerColumnsSeat` names), and then the opponent — `opponent_player_id` when
  * the row names one — is seat 1.
  */
 /** What `enteredHandsFor` reads of the match row. */
@@ -739,7 +794,8 @@ function enteredSeats(match: EnteredHandsRow | null): {
   youAreP2: boolean;
   ids: Record<LabelSide, string | null>;
 } {
-  const youAreP2 = !match?.player1_id && !!match?.player2_id;
+  // The shared guard (`playerColumnsSeat`), so the match report agrees.
+  const youAreP2 = playerColumnsSeat(match) === "player2";
   const opponent = match?.opponent_player_id ?? null;
   return {
     youAreP2,
@@ -804,8 +860,13 @@ function joinMarks(
 export async function buildJobMarks(
   db: AdminClient,
   jobId: string,
+  playersSwitched = false,
 ): Promise<MarksJoin> {
-  const { transcript, rallies } = await cachedTranscriptForJob(db, jobId);
+  const cached = await cachedTranscriptForJob(db, jobId);
+  const { rallies } = cached;
+  const transcript = playersSwitched
+    ? switchTranscript(cached.transcript, rallies)
+    : cached.transcript;
   return (points, options) =>
     buildLabelMarks(transcript, rallies, points, options);
 }

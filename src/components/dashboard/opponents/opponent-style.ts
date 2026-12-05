@@ -34,7 +34,7 @@ export function opponentBackhandLabel(
 }
 
 /**
- * Hand and backhand as the team table's one "Plays" cell words them: "Right ·
+ * Hand and backhand as both tables' "Plays" cell and the profile word them: "Right ·
  * Two-handed". The column header carries the noun, so the hand drops its
  * "-handed"; the backhand keeps it, or "Two" would say nothing. Either half
  * alone is the whole cell ("Left", "One-handed"); null when neither is known,

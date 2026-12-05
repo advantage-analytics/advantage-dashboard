@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Maximize, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { Maximize, Minus, Plus, RotateCcw, Users, X } from "lucide-react";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
@@ -41,24 +41,34 @@ import {
 } from "./band-editor-state";
 import { APRON_FILL, HEAT_APRON_FILL } from "./court-art";
 import {
-  projectViewerDot,
   viewerArtPoint,
   viewerFullCourtTransform,
   viewerInitialTransform,
 } from "./court-geometry";
-import { bandKindFor } from "./cut-kinds";
+import { bandKindFor, isPlacementCut } from "./cut-kinds";
 import { HeatRampLegend, LegendMark } from "./legend-mark";
 import { LifecycleChip } from "./lifecycle-chip";
 import type { PlayerChipLabels } from "./player-chip-labels";
 import { PlayerChips } from "./player-chips";
 import { filterRailReducer } from "../match-filters/rail-state";
+import { draftCountLine } from "../match-filters/panel-draft";
+import type { Hand } from "../match-filters/shot-geometry";
 import { LightboxAdvancedDrawer } from "./lightbox-advanced-drawer";
 import { LightboxMatchesSheet } from "./lightbox-matches-sheet";
-import { LightboxCourt, type CourtOutline } from "./lightbox-court";
+import {
+  LightboxCourt,
+  framingCut,
+  markAnchor,
+  marksDrawn,
+  pairContactPoint,
+  type CourtOutline,
+  type CourtPinnedRow,
+} from "./lightbox-court";
 import {
   COUNT_NOUN,
   LegendFilter,
   LightboxFilterPanel,
+  toolbarChipsFor,
   type LightboxAdvancedFilters,
   type LightboxSeasonFilters,
 } from "./lightbox-filters";
@@ -68,14 +78,18 @@ import {
   legendCounts,
   markIsPoint,
   pointsBehind,
+  resultMarks,
+  dotMatchesStroke,
+  strokeCounts,
   type LegendPick,
+  type StrokePick,
 } from "./lightbox-points";
 import {
   LIGHTBOX_BOX_CLASS,
   LIGHTBOX_CLOSE_CLASS,
   LIGHTBOX_OVERLAY_CLASS,
 } from "./lightbox-frame";
-import { LightboxStats } from "./lightbox-stats";
+import { LightboxStats, displayGroups } from "./lightbox-stats";
 import { GLIDE_MIN_RELATIVE_ZOOM, KEY_PAN_PX } from "./pan-zoom";
 import type { StatPick } from "./stat-cut";
 import { usePanZoom } from "./use-pan-zoom";
@@ -87,18 +101,25 @@ import {
   editorContext,
 } from "./viz-bands-editor";
 import type { VizBandsOverlayProps } from "./viz-bands-overlay";
-import { legendItemsFor } from "./viz-labels";
+import { legendItemsFor, withOutcomeNames } from "./viz-labels";
 import { isMarkRovingKey } from "./viz-mark-roving";
+import { notDrawnNote } from "./wall-summary";
 import {
+  approachNoun,
   bandStatRowsForDots,
+  CONTACT_GROUP_KEY,
   type Chart,
+  type CourtEnds,
   type Cut,
   type PlayerFilter,
   type VizDot,
   type VizFilters,
+  type VizMark,
   type VizResult,
   type VizStats,
+  courtEndsFor,
 } from "./viz-model";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** What the Points column draws, handed to the host's `render`. */
 export interface LightboxPointListArgs {
@@ -137,6 +158,9 @@ export interface VizLightboxShellProps {
   unit: DistanceUnit;
   /** The saved bands drawn on court, or none. */
   bandZones: VizBandsOverlayProps | null;
+  /** A placement chart's contact bands: drawn in the near half in Contact
+   *  (in place of `bandZones`) and in Both (beside them). */
+  contactBandZones?: VizBandsOverlayProps | null;
   /** Any filter is on: the empty court offers Clear. */
   hasFilters: boolean;
   /** The marks a Statistics row stands for. Stable identity; may cache. */
@@ -146,17 +170,24 @@ export interface VizLightboxShellProps {
   /** "vs Lee · Nov 3": which match a mark is from, on a court drawn over
    *  several (the season's). Omitted on one match's court. */
   matchFor?: (dot: VizDot) => string | null;
+  /** Approaches: the hand of whoever is not the subject, which sides the
+   *  apron's wing names (`LightboxCourt`). `null`: unknown, read as right.
+   *  Omitted (the season's court, several opponents): read off the dots. */
+  opponentHand?: Hand | null;
   /**
    * The second click. A click (or Enter) on the SELECTED mark, or on its
    * Points row, watches that one point when `canWatch` says it can; the
    * first click only selects. `onWatch` is handed the strip's sentence (the
    * host's filters, then the legend's and a Statistics row's pick) to name
-   * the point by. Omitted, a second click does nothing and every hint reads
-   * "Click to focus".
+   * the point by. The selected mark's card offers the same watch as a
+   * "Watch point" button. Omitted, a second click does nothing and every
+   * card reads "No video for this point".
    */
   watch?: {
-    canWatch: (dot: VizDot) => boolean;
-    onWatch: (dot: VizDot, phrases: string[]) => void;
+    /** Handed a drawn mark, or an Approaches entry with no landing (its
+     *  Points row has no mark to select). */
+    canWatch: (dot: VizMark) => boolean;
+    onWatch: (dot: VizMark, phrases: string[]) => void;
   };
 
   /* ── Words ───────────────────────────────────────────────────────────── */
@@ -166,12 +197,23 @@ export interface VizLightboxShellProps {
    *  and zoom tooltips get it: an open tooltip is the topmost layer and
    *  would otherwise take the Esc meant for the lightbox. */
   headerAction?: (ctx: { onTooltipEscape: () => void }) => ReactNode;
+  /** Beside the title: an open shared view's "Shared with team" /
+   *  "Shared by <name>". */
+  titleTag?: string;
   /** One line under the subtitle: a change to the view the server refused. */
   notice?: string;
+  /** A text action at the notice's end — the share clash's "Rename", which
+   *  opens the rename popover. With it, the notice is the 12px inline alert
+   *  (board Final-18). */
+  noticeAction?: { label: string; onClick: () => void };
   subtitle: string;
   /** The strip's sentence for the filters (the shell adds the legend's and a
    *  Statistics row's pick). Empty: no strip unless a pick is on. */
   filterPhrases: string[];
+  /** A caveat on what the court draws ("assumes right-handed"): a quiet line
+   *  at the legend row's end, shown with or without a filter strip. Never a
+   *  strip phrase, and it stays out of the Watch hand-off's label. */
+  sentenceNote?: string;
   /** A filter beyond the baseline is on: the Filters trigger reads applied. */
   panelActive: boolean;
 
@@ -201,6 +243,10 @@ export interface VizLightboxShellProps {
   /** The control row's menus (view, chart). `enterBandEdit` opens the band
    *  editor, when `bandEditor` allows it. */
   controls?: (ctx: { enterBandEdit: () => void }) => ReactNode;
+  /** The bands menu, drawn beside the legend under the court
+   *  (`VizBandsMenu`). `enterBandEdit` as for `controls`. Omitted, or
+   *  rendering nothing (a cut without bands), no trigger is drawn. */
+  bandsMenu?: (ctx: { enterBandEdit: () => void }) => ReactNode;
   /** The band editor: who may edit, the live bands, how to save, and the
    *  receipt. Omitted, there is no editing. */
   bandEditor?: {
@@ -218,7 +264,7 @@ export interface VizLightboxShellProps {
     total: number;
     render: (args: LightboxPointListArgs) => ReactNode;
   };
-  /** Over the Statistics rows (`WatchHintNotice`). */
+  /** Atop the Statistics panel, above the figures (`WatchHintNotice`). */
   statHint?: ReactNode;
   /** The footer's actions, left and right. `null`: no footer bar. */
   footer?: (args: LightboxFooterArgs) => {
@@ -227,6 +273,15 @@ export interface VizLightboxShellProps {
   } | null;
   /** "Create view": the blank court with its prompt. */
   draft?: { readOnly: boolean; onChooseView: () => void };
+  /**
+   * The court's Placement · Contact · Both switch (plan 2026-11-25 §6),
+   * drawn beside the zoom control on Scatter. The host passes it only for a
+   * chart with both ends — Errors, Returns, Rally shots, Approaches
+   * (`isPlacementCut` of the CHART cut, never the drawn one) — and
+   * `onChange` writes `withCourtEnds` against that chart cut. Omitted (Serves,
+   * Rally position, a draft), no switch.
+   */
+  courtEnds?: { value: CourtEnds; onChange: (ends: CourtEnds) => void };
   /**
    * The frame alone, while the host's data is on its way: the header's
    * words and the two columns are drawn as a loading status named for
@@ -242,6 +297,16 @@ export interface VizLightboxShellProps {
 
 /** The close's fade, on the scrim and the box alike. */
 const LIGHTBOX_CLOSE_MS = 150;
+// Room left between a selected Approaches pair's marks and the stage's edges
+// when the glide frames both: the selected ring and a little air past it.
+const PAIR_GLIDE_MARGIN_PX = 56;
+
+/** A stroke pick in the strip, in the legend's own words. */
+const STROKE_WORD: Record<StrokePick, string> = {
+  forehand: "Forehand",
+  backhand: "Backhand",
+  other: "Forehand, serve or other",
+};
 
 /** The legend's picks, worded for the strip. */
 const LEGEND_WORD: Record<LegendPick, string> = {
@@ -277,27 +342,34 @@ export function VizLightboxShell({
   subjectName,
   unit,
   bandZones: savedBandZones,
+  contactBandZones = null,
   hasFilters,
   statRowDots,
   whereFor,
   matchFor,
+  opponentHand,
   watch,
   title,
   headerAction,
+  titleTag,
   notice,
+  noticeAction,
   subtitle,
   filterPhrases,
+  sentenceNote,
   panelActive,
   onClose,
   onClearFilters,
   player,
   filterPanel,
   controls,
+  bandsMenu,
   bandEditor,
   pointList,
   statHint,
   footer,
   draft,
+  courtEnds,
   pending = false,
 }: VizLightboxShellProps) {
   const isDraft = draft !== undefined;
@@ -362,7 +434,8 @@ export function VizLightboxShell({
   const [paneState, setPane] = useState<"points" | "stats">("stats");
   const pane = pointList ? paneState : "stats";
   /**
-   * The legend's one choice (Won · Lost · Out · Ace), local to this card.
+   * The legend's two choices — outcome (Won · Lost · Out · Ace) and stroke
+   * (Forehand · Backhand) — local to this card.
    * Stamped with the cut it was picked on: a chart-menu cut switch
    * (Placement → Contact) lets go of it, so it can never empty a court whose
    * marks it does not describe. A You | Opponent switch keeps it (canvas S08).
@@ -370,10 +443,15 @@ export function VizLightboxShell({
   const legendStamp = `${cut}:${chart}`;
   const [legendState, setLegendState] = useState<{
     stamp: string;
-    pick: LegendPick;
+    pick: LegendPick | null;
+    stroke: StrokePick | null;
   } | null>(null);
-  const setLegendPick = (pick: LegendPick | null) =>
-    setLegendState(pick === null ? null : { stamp: legendStamp, pick });
+  const setLegend = (pick: LegendPick | null, stroke: StrokePick | null) =>
+    setLegendState(
+      pick === null && stroke === null
+        ? null
+        : { stamp: legendStamp, pick, stroke },
+    );
   /** A Statistics row chosen (court and Points keep its marks) or hovered
    *  (court outlines it). Stamped with the court it was picked on. */
   const [statPick, setStatPick] = useState<{
@@ -381,6 +459,9 @@ export function VizLightboxShell({
     pick: StatPick;
   } | null>(null);
   const [statHover, setStatHover] = useState<StatPick | null>(null);
+  /** The Statistics row of a band or lane pinned on the court (plan §8):
+   *  lit as if hovered until the court lets the pin go. Never a filter. */
+  const [courtPin, setCourtPin] = useState<CourtPinnedRow | null>(null);
   const courtStamp = `${cut}:${player?.value ?? ""}`;
   // A pick whose stamp no longer matches is DROPPED, not just hidden, so
   // switching back never brings it back: the legend's on a cut change or a
@@ -391,10 +472,9 @@ export function VizLightboxShell({
   if (legendState !== null && legendState.stamp !== legendStamp)
     setLegendState(null);
   if (statPick !== null && statPick.stamp !== courtStamp) setStatPick(null);
-  const legendPick =
-    legendState !== null && legendState.stamp === legendStamp
-      ? legendState.pick
-      : null;
+  const legendLive = legendState !== null && legendState.stamp === legendStamp;
+  const legendPick = legendLive ? legendState.pick : null;
+  const strokePick = legendLive ? legendState.stroke : null;
   const activeStatPick =
     statPick !== null && statPick.stamp === courtStamp ? statPick.pick : null;
 
@@ -416,14 +496,88 @@ export function VizLightboxShell({
       result.dots.filter(
         (d) =>
           (legendPick === null || dotMatchesPick(d, legendPick)) &&
+          (strokePick === null || dotMatchesStroke(d, strokePick)) &&
           (pickIds === null || pickIds.has(d.id)),
       ),
-    [result, legendPick, pickIds],
+    [result, legendPick, strokePick, pickIds],
   );
+  // Which ends of each shot the court draws: the chart's Placement ·
+  // Contact · Both view, on Scatter — Heat and Zones draw no marks, and read
+  // each shot at its landing as they always have.
+  const storedEnds = courtEndsFor(cut, filters);
+  const ends = chart === "scatter" ? storedEnds : null;
+  // The cut whose opening frame the court is seen on (`framingCut`). The band
+  // editor frames the half it edits, clear of its own two bars: the
+  // landing half for depth (Both's whole length puts the far baseline under
+  // the top bar), the contact courts' own lower-set frame for contact (the
+  // near half puts the lines under the bottom one).
+  const [editor, setEditor] = useState<BandEditorState | null>(null);
+  const viewFrame = framingCut(cut, ends);
+  const frameCut =
+    editor === null
+      ? viewFrame
+      : editor.kind === "depth"
+        ? "returnPlacement"
+        : "returnContact";
+  // The cut whose bands are on court: the contact ones in Contact
+  // (`bandsCut`'s rule, inline: the React Compiler treats the call as able to
+  // change `ends` and then skips this whole component).
+  const bandCut: Cut =
+    ends === "contact" && bandKindFor(cut) === "depth" ? "rallyPosition" : cut;
+  // The marks the court draws: in Contact, a shot with no recorded contact
+  // has no mark. It still lists, counts and watches, as an Approaches entry
+  // with no landing does.
+  const courtDots = useMemo(
+    () => marksDrawn(cut, ends, dots),
+    [cut, ends, dots],
+  );
+  // "Contact recorded for X of Y": while the view draws contact (Contact or
+  // Both) on a placement court, of the shown marks (Y), those with a
+  // recorded contact (X, `VizDot.pair`). Only said when some have none — in
+  // Contact those are not drawn, in Both they draw their landing alone.
+  const contactLine = useMemo(() => {
+    if (!isPlacementCut(cut) || (ends !== "contact" && ends !== "both"))
+      return null;
+    const withContact = dots.filter((d) => d.pair !== undefined).length;
+    return withContact < dots.length
+      ? `Contact recorded for ${withContact} of ${dots.length}`
+      : null;
+  }, [cut, ends, dots]);
+  // Every mark the Points list stands for: the drawn ones, then the
+  // Approaches cut's counted approaches with no landing, narrowed by the
+  // same picks. They list, count and watch like a mark; the court never
+  // draws them.
+  const marks: VizMark[] = useMemo(() => {
+    const undrawn = (result.undrawn ?? []).filter(
+      (d) =>
+        (legendPick === null || dotMatchesPick(d, legendPick)) &&
+        (strokePick === null || dotMatchesStroke(d, strokePick)) &&
+        (pickIds === null || pickIds.has(d.id)),
+    );
+    return undrawn.length > 0 ? [...dots, ...undrawn] : dots;
+  }, [result, dots, legendPick, strokePick, pickIds]);
+
+  // Approaches count every approach, drawn or not (`computeApproachViz`):
+  // one with no landing counts in the Statistics but draws no mark, so the
+  // court names them — the wall card's own sentence (`notDrawnNote`) —
+  // rather than reading as fewer approaches, or as none. Off `result.dots`,
+  // not the legend-narrowed `dots`: a pick hides marks, it records nothing.
+  const notDrawnLine =
+    cut === "approaches"
+      ? notDrawnNote(result.count - result.dots.length)
+      : null;
+  const showNotDrawn = notDrawnLine !== null && result.dots.length > 0;
 
   const visibleSelectedMarkId =
-    selectedMarkId !== null && dots.some((dot) => dot.id === selectedMarkId)
+    selectedMarkId !== null && marks.some((dot) => dot.id === selectedMarkId)
       ? selectedMarkId
+      : null;
+  // The selection as the court sees it: an undrawn approach's row lights,
+  // but there is no mark to ring, nor siblings to fade.
+  const drawnSelectedMarkId =
+    visibleSelectedMarkId !== null &&
+    courtDots.some((dot) => dot.id === visibleSelectedMarkId)
+      ? visibleSelectedMarkId
       : null;
   // A selection whose mark has left the court (a filter, a legend or
   // Statistics pick, a player switch) is DROPPED, not just hidden: clearing
@@ -435,15 +589,21 @@ export function VizLightboxShell({
 
   const selectedPointId =
     visibleSelectedMarkId !== null
-      ? (dots.find((d) => d.id === visibleSelectedMarkId)?.meta?.pointId ??
+      ? (marks.find((d) => d.id === visibleSelectedMarkId)?.meta?.pointId ??
         null)
       : null;
 
   /* ── Band editor (moved from the fullscreen viewer) ───────────────────── */
 
-  const [editor, setEditor] = useState<BandEditorState | null>(null);
+  // On a placement chart the open editor's kind is kept through a switch to
+  // Heat or Zones, which draw the landings whatever the stored view is: the
+  // draft is not dropped by a chart change.
   const activeEditor =
-    editor !== null && canEdit && bandKindFor(cut) === editor.kind
+    editor !== null &&
+    canEdit &&
+    (bandKindFor(bandCut) === editor.kind ||
+      (bandKindFor(cut) === "depth" &&
+        (editor.kind === "depth" || storedEnds === "contact")))
       ? editor
       : null;
   const editing = activeEditor !== null;
@@ -458,26 +618,51 @@ export function VizLightboxShell({
     (fn: (prev: BandEditorState) => BandEditorState) => {
       setEditor((prev) => (prev === null ? prev : fn(prev)));
     },
-    [],
+    [setEditor],
   );
-  const exitEdit = useCallback(() => setEditor(null), []);
+  const exitEdit = useCallback(() => setEditor(null), [setEditor]);
 
-  const pz = usePanZoom(cut, stageRef, dropActiveMark, editing);
+  const pz = usePanZoom(frameCut, cut, stageRef, dropActiveMark, editing);
 
   /* ── Selecting a mark glides the court to it ──────────────────────────── */
 
   // Selecting (a mark's click or Enter, or a Points row) centres the mark on
   // the stage, easing in to 150% of the cut's 100% on the way when the court
   // is further out than that; deselecting leaves the court where it is.
+  //
+  // A pair is one mark drawn in two places, so it glides to the
+  // MIDPOINT of its contact and placement instead, and its zoom is capped at
+  // the scale that keeps both inside the stage with `PAIR_GLIDE_MARGIN_PX` to
+  // spare — zooming back out if the court was closer in than that. Centring
+  // on the placement alone at 150% put the contact off the stage.
   const { glideTo, stage: pzStage } = pz;
   const glideToMark = useCallback(
     (dot: VizDot) => {
       if (pzStage.w === 0 || pzStage.h === 0) return;
-      const p = projectViewerDot(cut, dot);
-      const home = viewerInitialTransform(cut, pzStage);
-      glideTo(viewerArtPoint(p.x, p.y), home.z * GLIDE_MIN_RELATIVE_ZOOM);
+      const placed = markAnchor(cut, ends, dot);
+      if (placed === null) return;
+      const p = viewerArtPoint(placed.x, placed.y);
+      const home = viewerInitialTransform(frameCut, pzStage);
+      const minZ = home.z * GLIDE_MIN_RELATIVE_ZOOM;
+      const contact = pairContactPoint(cut, dot, ends);
+      if (contact === null) {
+        glideTo(p, minZ);
+        return;
+      }
+      const c = viewerArtPoint(contact.x, contact.y);
+      const span = (d: number, room: number) =>
+        d > 0 ? Math.max(room - 2 * PAIR_GLIDE_MARGIN_PX, 1) / d : Infinity;
+      const maxZ = Math.min(
+        span(Math.abs(p.x - c.x), pzStage.w),
+        span(Math.abs(p.y - c.y), pzStage.h),
+      );
+      glideTo(
+        { x: (p.x + c.x) / 2, y: (p.y + c.y) / 2 },
+        Math.min(minZ, maxZ),
+        maxZ,
+      );
     },
-    [cut, pzStage, glideTo],
+    [cut, ends, frameCut, pzStage, glideTo],
   );
   // The host's watch and the strip's sentence, read at click time through
   // refs so `select` keeps its identity across the host's renders (the mark
@@ -492,17 +677,19 @@ export function VizLightboxShell({
   // when the host can play it — otherwise nothing. Deselecting is Esc or a
   // click on the empty court, never a second click.
   const select = useCallback(
-    (dot: VizDot) => {
+    (mark: VizMark) => {
       setActiveMarkId(null);
-      if (visibleSelectedMarkId === dot.id) {
+      if (visibleSelectedMarkId === mark.id) {
         const host = watchRef.current;
-        if (host?.canWatch(dot)) host.onWatch(dot, phrasesRef.current);
+        if (host?.canWatch(mark)) host.onWatch(mark, phrasesRef.current);
         return;
       }
-      setSelectedMarkId(dot.id);
-      glideToMark(dot);
+      setSelectedMarkId(mark.id);
+      // An undrawn approach has no place to glide to: the row lights alone.
+      const drawn = courtDots.find((d) => d.id === mark.id);
+      if (drawn) glideToMark(drawn);
     },
-    [visibleSelectedMarkId, glideToMark],
+    [visibleSelectedMarkId, glideToMark, courtDots],
   );
   const selectMark = useCallback(
     (id: string) => {
@@ -512,11 +699,12 @@ export function VizLightboxShell({
     [dots, select],
   );
   // A row selects its point's mark on the court (the first mark that stands
-  // for that point), so the row and the mark light together.
+  // for that point), so the row and the mark light together — or, for an
+  // approach with no landing, the row alone.
   const markOfPoint = useCallback(
     (point: MatchPoint) =>
-      dots.find((d) => d.meta?.pointId === point.id && markIsPoint(cut, d)),
-    [dots, cut],
+      marks.find((d) => d.meta?.pointId === point.id && markIsPoint(cut, d)),
+    [marks, cut],
   );
   const selectPoint = useCallback(
     (point: MatchPoint) => {
@@ -536,6 +724,50 @@ export function VizLightboxShell({
   // The press that may end in a click on the empty court: a press that
   // moved past the pan's dead zone was a drag, and does not deselect.
   const pressRef = useRef<{ x: number; y: number } | null>(null);
+  /** The press that ended at `at` moved past the pan's dead zone. */
+  function wasDrag(at: { clientX: number; clientY: number }) {
+    const press = pressRef.current;
+    return (
+      press !== null &&
+      Math.abs(at.clientX - press.x) + Math.abs(at.clientY - press.y) > 4
+    );
+  }
+
+  // A click on a band, serve zone or lane does what a click on its
+  // Statistics row does: picks it (the court filters to its shots, the row
+  // lights, the strip names it), or lets it go when it is the row picked.
+  // Not taken — so the court pins it instead — when the section has no row
+  // or its row has no shots (a row the panel shows disabled). A drag is
+  // taken and ignored, and so is the click that lets go of a selected mark
+  // (the stage's own click deselects it).
+  function pickCourtRow(
+    want: { group: string; row: string },
+    at: { clientX: number; clientY: number },
+  ): boolean {
+    if (editing || isDraft) return false;
+    if (wasDrag(at) || drawnSelectedMarkId !== null) return true;
+    const group = displayGroups(stats, cut).find(
+      (g) =>
+        (cut === "serve" || g.key === want.group) &&
+        g.rows.some((r) => r.key === want.row && r.count > 0),
+    );
+    const row = group?.rows.find((r) => r.key === want.row);
+    if (group === undefined || row === undefined) return false;
+    setSelectedMarkId(null);
+    const same =
+      activeStatPick !== null &&
+      activeStatPick.group === group.key &&
+      activeStatPick.row === row.key;
+    setStatPick(
+      same
+        ? null
+        : {
+            stamp: courtStamp,
+            pick: { group: group.key, row: row.key, label: row.label },
+          },
+    );
+    return true;
+  }
 
   // A resize re-fits the court while the editor is open: re-fit the draft to
   // the new zoom during render, the way a stale editor is dropped above.
@@ -547,14 +779,14 @@ export function VizLightboxShell({
 
   const enterBandEdit = useCallback(() => {
     if (!canEdit || bands === null) return;
-    const kind = bandKindFor(cut);
+    const kind = bandKindFor(bandCut);
     if (kind === null) return;
     dropActiveMark();
     editSessionRef.current += 1;
     setSaving(false);
     setEditorZ(pz.t.z);
     setEditor(initBandEditor(kind, bands, editorContext(unit, pz.t.z)));
-  }, [canEdit, cut, bands, unit, pz.t.z, dropActiveMark]);
+  }, [canEdit, bandCut, bands, unit, pz.t.z, dropActiveMark, setEditor]);
 
   function saveEdit() {
     if (activeEditor === null || saving || bands === null || !applyBands)
@@ -587,15 +819,34 @@ export function VizLightboxShell({
         editing: true,
       };
     }
+    if (bandCut !== cut) return contactBandZones;
     // A Statistics row or a legend key narrows the court: the bands count
     // the marks still drawn, so "Down the line" reads as where the
     // down-the-line returns landed. Nothing picked: the stats' own rows.
-    if (savedBandZones !== null && (pickIds !== null || legendPick !== null)) {
+    if (
+      savedBandZones !== null &&
+      (pickIds !== null || legendPick !== null || strokePick !== null)
+    ) {
       const statRows = bandStatRowsForDots(cut, savedBandZones, dots);
       if (statRows !== null) return { ...savedBandZones, statRows };
     }
     return savedBandZones;
-  }, [unit, savedBandZones, activeEditor, cut, dots, pickIds, legendPick]);
+  }, [
+    unit,
+    savedBandZones,
+    contactBandZones,
+    activeEditor,
+    bandCut,
+    cut,
+    dots,
+    pickIds,
+    legendPick,
+    strokePick,
+  ]);
+  // Both names both halves: the landing bands above, the contact bands
+  // below. The editor shows the one kind it edits.
+  const nearBands =
+    ends === "both" && activeEditor === null ? contactBandZones : null;
 
   /* ── Advanced filters drawer ─────────────────────────────────────────── */
 
@@ -636,6 +887,16 @@ export function VizLightboxShell({
     filtersTriggerRef.current?.focus({ preventScroll: true });
   }, [drawerPhase]);
   const advancedFilters = filterPanel?.advanced;
+  // The toolbar's lead chips for this chart (see the toolbar), or none.
+  const toolbarChips =
+    filterPanel &&
+    toolbarChipsFor({
+      cut,
+      filters,
+      setFilters: filterPanel.onChange,
+      errorSplitJudged: filterPanel.errorSplitJudged,
+      onTooltipEscape: escapeFromTooltip,
+    });
   const seasonFilters = filterPanel?.season;
   const drawerShown =
     drawerPhase !== "closed" &&
@@ -820,7 +1081,7 @@ export function VizLightboxShell({
   // a landing cut's half court is 100%, so "150%" is 1.5× that and the whole
   // court ("Full court") reads below 100%.
   const measured = pz.stage.w > 0 && pz.stage.h > 0;
-  const homeT = measured ? viewerInitialTransform(cut, pz.stage) : null;
+  const homeT = measured ? viewerInitialTransform(frameCut, pz.stage) : null;
   const fullT = measured ? viewerFullCourtTransform(pz.stage) : null;
   const zoomRelative = homeT ? pz.t.z / homeT.z : 1;
   const sameT = (a: { z: number; px: number; py: number } | null) =>
@@ -831,12 +1092,33 @@ export function VizLightboxShell({
   const atHome = sameT(homeT);
   const atFullCourt = sameT(fullT);
 
-  const matched = isDraft || !points ? [] : pointsBehind(cut, dots, points);
-  const legend = legendItemsFor(cut, chart);
+  const matched = isDraft || !points ? [] : pointsBehind(cut, marks, points);
+  // An empty court's one sentence, said alike by the stage and the
+  // Statistics pane: nothing matching only while a filter is in force (the
+  // card's held floor and the player switch are not filters), otherwise
+  // nothing recorded for whoever the court is about.
+  const emptyLine = hasFilters
+    ? `No ${result.noun} match these filters`
+    : `No ${result.noun} recorded for ${subjectName} yet`;
+  // What the strip and the pane count: points, but on Approaches what the
+  // cut counts ("times at the net"), the KPI's own noun.
+  const listNoun =
+    cut === "approaches"
+      ? {
+          one: approachNoun(filters.entry, 1),
+          many: approachNoun(filters.entry, 2),
+        }
+      : undefined;
+  // Named for who won the point, by the player chips' words ("JR won").
+  const legend = withOutcomeNames(
+    legendItemsFor(cut, chart),
+    player?.value,
+    player?.labels,
+  );
   const heat = chart === "heat";
 
   function clearFilters() {
-    setLegendPick(null);
+    setLegend(null, null);
     setStatPick(null);
     onClearFilters();
   }
@@ -844,14 +1126,23 @@ export function VizLightboxShell({
   // The strip's sentence: the host's filters, then the legend's pick and a
   // Statistics row — so nothing narrows or widens the court unseen.
   const phrases = [...filterPhrases];
-  if (legendPick !== null) phrases.push(LEGEND_WORD[legendPick]);
+  if (legendPick !== null) {
+    // A won / lost pick says who won, in the legend's own words ("Kim won");
+    // Out and Aces keep the strip's own.
+    const named =
+      legendPick === "won" || legendPick === "lost"
+        ? legend.find((item) => item.key === legendPick)?.label
+        : undefined;
+    phrases.push(named ?? LEGEND_WORD[legendPick]);
+  }
+  if (strokePick !== null) phrases.push(STROKE_WORD[strokePick]);
   if (activeStatPick !== null) phrases.push(activeStatPick.label);
   useEffect(() => {
     phrasesRef.current = phrases;
   });
-  const anyCut = panelActive || legendPick !== null || activeStatPick !== null;
-  const statOnly =
-    activeStatPick !== null && !panelActive && legendPick === null;
+  const legendActive = legendPick !== null || strokePick !== null;
+  const anyCut = panelActive || legendActive || activeStatPick !== null;
+  const statOnly = activeStatPick !== null && !panelActive && !legendActive;
 
   const footerActions =
     !isDraft && !pending && footer ? footer({ matched, phrases }) : null;
@@ -877,6 +1168,20 @@ export function VizLightboxShell({
         band: savedBandZones.kind,
         dividersFt: savedBandZones.dividersFt,
         index: savedBandZones.rows.findIndex((r) => r.key === outlinePick.row),
+      };
+    } else if (
+      outlinePick.group === CONTACT_GROUP_KEY &&
+      contactBandZones !== null &&
+      contactBandZones.rows.some((r) => r.key === outlinePick.row)
+    ) {
+      // A placement chart's contact band, wherever the view draws it.
+      outline = {
+        kind: "band",
+        band: "contact",
+        dividersFt: contactBandZones.dividersFt,
+        index: contactBandZones.rows.findIndex(
+          (r) => r.key === outlinePick.row,
+        ),
       };
     }
   }
@@ -938,6 +1243,19 @@ export function VizLightboxShell({
                   >
                     {pending ? <LightboxTitlePending label={title} /> : title}
                   </DialogPrimitive.Title>
+                  {titleTag && !pending && (
+                    <span
+                      data-lightbox-title-tag=""
+                      className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--ink-600)]"
+                    >
+                      <Users
+                        className="size-3"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      {titleTag}
+                    </span>
+                  )}
                 </div>
                 <p
                   id="viz-lightbox-subtitle"
@@ -948,9 +1266,24 @@ export function VizLightboxShell({
                 {notice && !pending && (
                   <p
                     role="alert"
-                    className="m-0 text-[11px] text-[var(--error)]"
+                    className={cn(
+                      "m-0 text-[var(--error)]",
+                      noticeAction ? "text-[12px]" : "text-[11px]",
+                    )}
                   >
                     {notice}
+                    {noticeAction && (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          onClick={noticeAction.onClick}
+                          className="cursor-pointer font-medium text-[var(--blue)] hover:underline focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                        >
+                          {noticeAction.label}
+                        </button>
+                      </>
+                    )}
                   </p>
                 )}
               </div>
@@ -989,7 +1322,10 @@ export function VizLightboxShell({
               >
                 {/* Court column */}
                 <div className="flex min-w-0 shrink-0 flex-col gap-3 md:min-h-0 md:max-w-[800px] md:flex-1 md:shrink">
-                  <div className="flex min-h-7 flex-wrap items-center gap-2 border-b border-[var(--border-hairline)] pb-3">
+                  <div
+                    data-lightbox-toolbar=""
+                    className="flex min-h-7 flex-wrap items-center gap-2 border-b border-[var(--border-hairline)] pb-3"
+                  >
                     {player && (
                       <PlayerChips
                         value={player.value}
@@ -998,6 +1334,34 @@ export function VizLightboxShell({
                         className="flex gap-1.5"
                       />
                     )}
+                    {/* The chart's lead chips, behind a hairline from the
+                        player chips: Returns the serve they answer, Serves
+                        1st or 2nd (board Final-04), Rally shots their rally
+                        length (Final-07), Errors their type, Approaches
+                        their way to the net. Drawn in a draft too — the
+                        Filters menu is not, and the chips hold the one
+                        control for these keys. */}
+                    {toolbarChips && (
+                      <>
+                        {player && (
+                          <span
+                            aria-hidden="true"
+                            className="h-4 w-px bg-[var(--border-medium)]"
+                          />
+                        )}
+                        {toolbarChips}
+                      </>
+                    )}
+                    {/* The spacer: the chart menu and Filters sit at the
+                        row's right end (the Final boards). The bands
+                        receipt reads into it, right-aligned beside them. */}
+                    <span
+                      aria-hidden="true"
+                      data-toolbar-spacer=""
+                      className="min-w-0 flex-1 truncate text-right text-[11px] text-[var(--ink-600)]"
+                    >
+                      {receipt?.message}
+                    </span>
                     {controls && (
                       <ControlsSlot
                         render={controls}
@@ -1014,7 +1378,6 @@ export function VizLightboxShell({
                         engaged={anyCut}
                         result={result}
                         sets={filterPanel.sets}
-                        errorSplitJudged={filterPanel.errorSplitJudged}
                         countWith={filterPanel.countWith}
                         advanced={filterPanel.advanced}
                         onOpenAdvanced={openAdvanced}
@@ -1023,14 +1386,6 @@ export function VizLightboxShell({
                         season={filterPanel.season}
                       />
                     )}
-                    {receipt !== null && (
-                      <span
-                        aria-hidden="true"
-                        className="ml-auto truncate text-[11px] text-[var(--ink-600)]"
-                      >
-                        {receipt.message}
-                      </span>
-                    )}
                   </div>
 
                   {!isDraft && (
@@ -1038,6 +1393,7 @@ export function VizLightboxShell({
                       phrases={phrases}
                       shown={pointList ? matched.length : undefined}
                       total={pointList?.total}
+                      noun={listNoun}
                       statOnly={statOnly}
                       onClear={clearFilters}
                     />
@@ -1047,7 +1403,7 @@ export function VizLightboxShell({
                     ref={setStageEl}
                     data-court-stage=""
                     className={cn(
-                      "relative h-[420px] shrink-0 overflow-hidden rounded-[10px] select-none md:h-auto md:min-h-[360px] md:flex-1 md:shrink",
+                      "relative h-[420px] shrink-0 overflow-hidden rounded-[var(--radius-dropdown)] select-none md:h-auto md:min-h-[360px] md:flex-1 md:shrink",
                       editing
                         ? "cursor-default"
                         : "cursor-grab active:cursor-grabbing",
@@ -1078,30 +1434,28 @@ export function VizLightboxShell({
                         dropActiveMark();
                         // A click on the empty court lets go of the
                         // selection — but not the end of a drag.
-                        const press = pressRef.current;
-                        const dragged =
-                          press !== null &&
-                          Math.abs(event.clientX - press.x) +
-                            Math.abs(event.clientY - press.y) >
-                            4;
-                        if (!dragged && !editing) setSelectedMarkId(null);
+                        if (!wasDrag(event) && !editing)
+                          setSelectedMarkId(null);
                       }
                     }}
                   >
                     <LightboxCourt
                       cut={cut}
                       chart={chart}
-                      dots={isDraft ? [] : dots}
+                      ends={ends}
+                      frame={frameCut}
+                      dots={isDraft ? [] : courtDots}
                       zoneStats={isDraft ? null : result.zoneStats}
                       filters={filters}
                       subjectName={subjectName}
                       bands={isDraft ? null : bandOverlay}
+                      nearBands={isDraft ? null : nearBands}
                       transform={pz.t}
                       stage={pz.stage}
                       panning={pz.panning}
-                      activeId={activeMarkId ?? visibleSelectedMarkId}
+                      activeId={activeMarkId ?? drawnSelectedMarkId}
                       focusedId={focusedMarkId}
-                      selectedId={visibleSelectedMarkId}
+                      selectedId={drawnSelectedMarkId}
                       rovingId={rovingMarkId}
                       onActivate={activateMark}
                       onDeactivate={deactivateMark}
@@ -1109,9 +1463,14 @@ export function VizLightboxShell({
                       onSelect={selectMark}
                       whereFor={whereFor}
                       matchFor={matchFor}
+                      opponentHand={opponentHand}
                       canWatchMark={canWatchMark}
+                      unit={unit}
                       focusIds={statHover !== null ? hoverIds : null}
                       outline={outline}
+                      onPinRow={setCourtPin}
+                      onPickRow={pickCourtRow}
+                      pickedRow={activeStatPick}
                       onReadoutEnter={holdReadout}
                       onReadoutLeave={releaseReadout}
                       editing={editing}
@@ -1140,28 +1499,39 @@ export function VizLightboxShell({
                         <button
                           type="button"
                           onClick={draft.onChooseView}
-                          className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                          className={TEXT_ACTION_CLASS}
                         >
                           Choose a view
                         </button>
                       </StageCard>
+                    ) : result.count === 0 ? (
+                      <StageCard>
+                        <p className="text-[12px] text-[var(--ink-600)]">
+                          {emptyLine}
+                        </p>
+                        {hasFilters && !editing && (
+                          <button
+                            type="button"
+                            onClick={clearFilters}
+                            className={TEXT_ACTION_CLASS}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </StageCard>
                     ) : (
-                      result.count === 0 && (
+                      // Every approach counted, none with a landing: the
+                      // stage says why the court is bare (the honest zero),
+                      // not "nothing happened".
+                      notDrawnLine !== null &&
+                      result.dots.length === 0 && (
                         <StageCard>
-                          <p className="text-[12px] text-[var(--ink-600)]">
-                            {hasFilters
-                              ? `No ${result.noun} match these filters`
-                              : `No ${result.noun} recorded for ${subjectName} yet`}
+                          <p
+                            data-viz-not-drawn=""
+                            className="text-[12px] text-[var(--ink-600)]"
+                          >
+                            {notDrawnLine}
                           </p>
-                          {hasFilters && !editing && (
-                            <button
-                              type="button"
-                              onClick={clearFilters}
-                              className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
-                            >
-                              Clear
-                            </button>
-                          )}
                         </StageCard>
                       )
                     )}
@@ -1173,7 +1543,7 @@ export function VizLightboxShell({
                     {activeEditor !== null && bands !== null ? (
                       <div
                         data-chrome=""
-                        className="absolute right-3 bottom-3 left-3 h-12 overflow-hidden rounded-[12px] backdrop-blur-[8px]"
+                        className="focus-on-dark absolute right-3 bottom-3 left-3 h-12 overflow-hidden rounded-[var(--radius-dropdown)] backdrop-blur-[8px]"
                         style={{ background: "rgba(13,13,13,0.72)" }}
                       >
                         <VizBandsEditorSlab
@@ -1189,6 +1559,9 @@ export function VizLightboxShell({
                     ) : (
                       !isDraft && (
                         <ZoomControls
+                          courtEnds={
+                            chart === "scatter" ? courtEnds : undefined
+                          }
                           relative={zoomRelative}
                           atHome={atHome}
                           atFullCourt={atFullCourt}
@@ -1203,37 +1576,112 @@ export function VizLightboxShell({
                   </div>
 
                   {!isDraft && (
-                    <div>
-                      {chart === "scatter" ? (
-                        <LegendFilter
-                          items={legend}
-                          counts={legendCounts(result.dots)}
-                          pick={legendPick}
-                          onPick={(next) => {
-                            setLegendPick(next);
-                            setSelectedMarkId(null);
-                          }}
-                        />
-                      ) : (
-                        // `min-h-6`: the Scatter legend's row height (its
-                        // keys are 24px buttons), so a chart switch never
-                        // changes the stage's height — a resized stage re-fits
-                        // the court (`usePanZoom`) and would throw away the
-                        // reader's pan and zoom.
-                        <div
-                          role="group"
-                          aria-label="Legend"
-                          className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5"
-                        >
-                          {legend.map((item) =>
-                            item.glyph === "ramp" ? (
-                              <HeatRampLegend key={item.key} />
-                            ) : (
-                              <span key={item.key} className="px-1">
-                                <LegendMark item={item} />
-                              </span>
-                            ),
-                          )}
+                    <div
+                      data-lightbox-legend-row=""
+                      className="flex items-center justify-between gap-3"
+                    >
+                      {/* The legend keys and its quiet notes on the left,
+                          the bands menu at the row's far right (the Final
+                          boards; plan 2026-11-25 §4: bands left the chart
+                          menu). */}
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+                        {chart === "scatter" ? (
+                          <LegendFilter
+                            items={legend}
+                            // Each group counts under the other's choice, so a
+                            // key says what choosing it would leave.
+                            counts={legendCounts(
+                              resultMarks(result).filter(
+                                (d) =>
+                                  strokePick === null ||
+                                  dotMatchesStroke(d, strokePick),
+                              ),
+                            )}
+                            pick={legendPick}
+                            onPick={(next) => {
+                              setLegend(next, strokePick);
+                              setSelectedMarkId(null);
+                            }}
+                            strokeCounts={strokeCounts(
+                              resultMarks(result).filter(
+                                (d) =>
+                                  legendPick === null ||
+                                  dotMatchesPick(d, legendPick),
+                              ),
+                            )}
+                            stroke={strokePick}
+                            onStroke={(next) => {
+                              setLegend(legendPick, next);
+                              setSelectedMarkId(null);
+                            }}
+                          />
+                        ) : (
+                          // `min-h-6`: the Scatter legend's row height (its
+                          // keys are 24px buttons), so a chart switch never
+                          // changes the stage's height — a resized stage re-fits
+                          // the court (`usePanZoom`) and would throw away the
+                          // reader's pan and zoom.
+                          <div
+                            role="group"
+                            aria-label="Legend"
+                            className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5"
+                          >
+                            {legend.map((item) =>
+                              item.glyph === "ramp" ? (
+                                <HeatRampLegend key={item.key} />
+                              ) : (
+                                <span key={item.key} className="px-1">
+                                  <LegendMark item={item} />
+                                </span>
+                              ),
+                            )}
+                          </div>
+                        )}
+                        {(showNotDrawn || sentenceNote || contactLine) && (
+                          <div className="flex shrink-0 items-center gap-3">
+                            {/* Some approaches drawn, some not: the same
+                              sentence as a quiet line at the legend's end, so
+                              the marks on court never read as every approach
+                              counted. */}
+                            {showNotDrawn && (
+                              <p
+                                data-viz-not-drawn=""
+                                className="text-micro m-0 leading-6 text-[var(--ink-600)] tabular-nums"
+                              >
+                                {notDrawnLine}
+                              </p>
+                            )}
+                            {/* A drawn mark's wing rests on a hand the match
+                              does not hold: said here, once, whether or not
+                              a filter strip is up. */}
+                            {sentenceNote && (
+                              <p
+                                data-viz-hand-assumed=""
+                                className="text-micro m-0 leading-6 text-[var(--ink-600)]"
+                              >
+                                {sentenceNote}
+                              </p>
+                            )}
+                            {/* Some shown shots have no recorded contact:
+                              said once, quietly, so a court drawing contact
+                              never reads as every shot's. */}
+                            {contactLine !== null && (
+                              <p
+                                data-viz-contact-recorded=""
+                                className="m-0 text-[11px] leading-6 text-[var(--ink-600)] tabular-nums"
+                              >
+                                {contactLine}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      {bandsMenu && (
+                        <div className="flex shrink-0 items-center">
+                          <ControlsSlot
+                            render={bandsMenu}
+                            enterBandEdit={enterBandEdit}
+                          />
                         </div>
                       )}
                     </div>
@@ -1266,8 +1714,12 @@ export function VizLightboxShell({
                     <span className="flex-1" />
                     {pane === "points" && pointList && !isDraft && (
                       <span
-                        className="mono tabular text-[10px] text-[var(--ink-400)]"
-                        aria-label={`${matched.length} of ${pointList.total} points`}
+                        className="mono tabular text-[10px] text-[var(--ink-600)]"
+                        aria-label={draftCountLine(
+                          matched.length,
+                          pointList.total,
+                          listNoun,
+                        )}
                       >
                         {matched.length}{" "}
                         <span className="text-[var(--ink-300)]">/</span>{" "}
@@ -1288,7 +1740,7 @@ export function VizLightboxShell({
                         emptyLine:
                           cut === "serve" && dots.length > 0
                             ? `${dots.length} ${dots.length === 1 ? "serve" : "serves"} went out. A fault isn't a point, so there is no clip; the court shows where they landed.`
-                            : `No ${result.noun} match these filters.`,
+                            : emptyLine,
                       })
                     ) : (
                       // `-mx-2 px-2`: a row's hover wash hangs 8px past the
@@ -1300,6 +1752,7 @@ export function VizLightboxShell({
                         <LightboxStats
                           stats={stats}
                           cut={cut}
+                          emptyLine={emptyLine}
                           pick={activeStatPick}
                           onPick={(pick) => {
                             setSelectedMarkId(null);
@@ -1310,6 +1763,7 @@ export function VizLightboxShell({
                             );
                           }}
                           onHover={setStatHover}
+                          highlight={courtPin}
                           hint={statHint}
                         />
                       </div>
@@ -1413,6 +1867,7 @@ function StageCard({ children }: { children: ReactNode }) {
  * already there.
  */
 function ZoomControls({
+  courtEnds,
   relative,
   atHome,
   atFullCourt,
@@ -1422,6 +1877,9 @@ function ZoomControls({
   onReset,
   onEscape,
 }: {
+  /** The Placement · Contact · Both switch, drawn first in the same card
+   *  (board Errors-both-2-zoom, variant B). Omitted, the zoom alone. */
+  courtEnds?: { value: CourtEnds; onChange: (ends: CourtEnds) => void };
   relative: number;
   atHome: boolean;
   atFullCourt: boolean;
@@ -1433,85 +1891,237 @@ function ZoomControls({
   onEscape: () => void;
 }) {
   const button =
-    "flex size-7 cursor-pointer items-center justify-center rounded-[8px] text-[var(--ink-700)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
+    "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-700)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
   return (
     <>
       <div
         data-chrome=""
-        role="group"
-        aria-label="Zoom"
-        className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-[10px] bg-[var(--surface-card)] p-[3px] shadow-[var(--shadow-dropdown)]"
+        className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-[var(--radius-dropdown)] bg-[var(--surface-card)] p-[3px] shadow-[var(--shadow-dropdown)]"
       >
-        <ChromeTooltip
-          label="Zoom in"
-          shortcut="+"
-          side="top"
-          onEscapeKeyDown={onEscape}
+        {courtEnds && (
+          <>
+            <CourtEndsSwitch
+              value={courtEnds.value}
+              onChange={courtEnds.onChange}
+              onEscape={onEscape}
+            />
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-4 w-px bg-[var(--border-medium)]"
+            />
+          </>
+        )}
+        <div
+          role="group"
+          aria-label="Zoom"
+          className="flex items-center gap-0.5"
         >
-          <button
-            type="button"
-            aria-label="Zoom in"
-            onClick={onZoomIn}
-            className={button}
+          <ChromeTooltip
+            label="Zoom in"
+            shortcut="+"
+            side="top"
+            onEscapeKeyDown={onEscape}
           >
-            <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
-          </button>
-        </ChromeTooltip>
-        <ChromeTooltip
-          label="Zoom out"
-          shortcut="−"
-          side="top"
-          onEscapeKeyDown={onEscape}
-        >
-          <button
-            type="button"
-            aria-label="Zoom out"
-            onClick={onZoomOut}
-            className={button}
+            <button
+              type="button"
+              aria-label="Zoom in"
+              onClick={onZoomIn}
+              className={button}
+            >
+              <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </button>
+          </ChromeTooltip>
+          <ChromeTooltip
+            label="Zoom out"
+            shortcut="−"
+            side="top"
+            onEscapeKeyDown={onEscape}
           >
-            <Minus className="size-3.5" strokeWidth={1.5} aria-hidden />
-          </button>
-        </ChromeTooltip>
-        <span
-          aria-hidden="true"
-          className="mx-0.5 h-4 w-px bg-[var(--border-medium)]"
-        />
-        <ChromeTooltip
-          label="Reset view"
-          shortcut="0"
-          side="top"
-          onEscapeKeyDown={onEscape}
-        >
-          <button
-            type="button"
-            aria-label="Reset view"
-            onClick={onReset}
-            disabled={atHome}
-            className={button}
+            <button
+              type="button"
+              aria-label="Zoom out"
+              onClick={onZoomOut}
+              className={button}
+            >
+              <Minus className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </button>
+          </ChromeTooltip>
+          <span
+            aria-hidden="true"
+            className="mx-0.5 h-4 w-px bg-[var(--border-medium)]"
+          />
+          <ChromeTooltip
+            label="Reset view"
+            shortcut="0"
+            side="top"
+            onEscapeKeyDown={onEscape}
           >
-            <RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />
-          </button>
-        </ChromeTooltip>
-        <ChromeTooltip label="Full court" side="top" onEscapeKeyDown={onEscape}>
-          <button
-            type="button"
-            aria-label="Full court"
-            onClick={onFullCourt}
-            disabled={atFullCourt}
-            className={button}
+            <button
+              type="button"
+              aria-label="Reset view"
+              onClick={onReset}
+              disabled={atHome}
+              className={button}
+            >
+              <RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </button>
+          </ChromeTooltip>
+          <ChromeTooltip
+            label="Full court"
+            side="top"
+            onEscapeKeyDown={onEscape}
           >
-            <Maximize className="size-3.5" strokeWidth={1.5} aria-hidden />
-          </button>
-        </ChromeTooltip>
+            <button
+              type="button"
+              aria-label="Full court"
+              onClick={onFullCourt}
+              disabled={atFullCourt}
+              className={button}
+            >
+              <Maximize className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </button>
+          </ChromeTooltip>
+        </div>
       </div>
       {!atHome && (
         <span
           data-chrome=""
-          className="pointer-events-none absolute bottom-3 left-3 inline-flex h-[26px] items-center rounded-[8px] bg-[var(--surface-card)] px-2.5 text-[11px] text-[var(--ink-700)] tabular-nums shadow-[var(--shadow-dropdown)]"
+          className="pointer-events-none absolute bottom-3 left-3 inline-flex h-[26px] items-center rounded-[var(--radius-element)] bg-[var(--surface-card)] px-2.5 text-[11px] text-[var(--ink-700)] tabular-nums shadow-[var(--shadow-dropdown)]"
         >
           {Math.round(relative * 100)}% · Drag to move around
         </span>
       )}
     </>
+  );
+}
+
+/** The switch's three options: its name (the button's accessible name and
+ *  the tooltip's 12/500 title), the tooltip's 11px detail line, and which
+ *  half of the court glyph is shaded. */
+const COURT_ENDS_OPTIONS: readonly {
+  ends: CourtEnds;
+  label: string;
+  detail: string;
+}[] = [
+  { ends: "placement", label: "Placement", detail: "Where it landed" },
+  { ends: "contact", label: "Contact", detail: "Where it was hit" },
+  {
+    ends: "both",
+    label: "Both",
+    detail: "Where it was hit and where it landed",
+  },
+];
+
+/**
+ * Placement · Contact · Both (plan 2026-11-25 §6): three 28px court-glyph
+ * buttons, one radio group. The checked one takes the subtle surface and
+ * ink-900, the others ink-700 on nothing. A press writes the view in place —
+ * the lightbox stays mounted and focus stays on the pressed button. Arrows
+ * move the choice, as a radio group's do, and are kept from the court's own
+ * arrow-key pan.
+ */
+function CourtEndsSwitch({
+  value,
+  onChange,
+  onEscape,
+}: {
+  value: CourtEnds;
+  onChange: (ends: CourtEnds) => void;
+  onEscape: () => void;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  function onKeyDown(e: React.KeyboardEvent, index: number) {
+    const step =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const n = COURT_ENDS_OPTIONS.length;
+    const next = (index + step + n) % n;
+    refs.current[next]?.focus();
+    onChange(COURT_ENDS_OPTIONS[next].ends);
+  }
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Court view"
+      className="flex items-center gap-0.5"
+    >
+      {COURT_ENDS_OPTIONS.map((option, index) => {
+        const checked = option.ends === value;
+        return (
+          <ChromeTooltip
+            key={option.ends}
+            label={option.label}
+            detail={option.detail}
+            side="top"
+            onEscapeKeyDown={onEscape}
+          >
+            <button
+              ref={(el) => {
+                refs.current[index] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              aria-label={option.label}
+              tabIndex={checked ? 0 : -1}
+              onClick={() => {
+                if (!checked) onChange(option.ends);
+              }}
+              onKeyDown={(e) => onKeyDown(e, index)}
+              className={cn(
+                "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+                checked
+                  ? "bg-[var(--surface-subtle)] text-[var(--ink-900)]"
+                  : "text-[var(--ink-700)]",
+              )}
+            >
+              <CourtEndsGlyph ends={option.ends} />
+            </button>
+          </ChromeTooltip>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * A 14px court seen from above, net across its middle: the far half shaded
+ * for Placement (where shots land), the near half for Contact (where they
+ * are hit from), the whole court for Both.
+ */
+function CourtEndsGlyph({ ends }: { ends: CourtEnds }) {
+  const shade =
+    ends === "placement"
+      ? { y: 1.75, height: 5.25 }
+      : ends === "contact"
+        ? { y: 7, height: 5.25 }
+        : { y: 1.75, height: 10.5 };
+  return (
+    <svg
+      viewBox="0 0 14 14"
+      className="size-3.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.25}
+      aria-hidden="true"
+    >
+      <rect
+        x={3.75}
+        y={shade.y}
+        width={6.5}
+        height={shade.height}
+        fill="currentColor"
+        stroke="none"
+        opacity={0.35}
+      />
+      <rect x={3.625} y={1.625} width={6.75} height={10.75} rx={1} />
+      <line x1={3.625} y1={7} x2={10.375} y2={7} />
+    </svg>
   );
 }

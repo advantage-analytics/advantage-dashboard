@@ -68,7 +68,7 @@ function CustomTooltip({ active, payload, format }: CustomTooltipProps) {
         {d.opponent}
       </p>
       {dateLabel && (
-        <p className="tabular text-[11px] leading-none text-white/[0.64]">
+        <p className="tabular text-[11px] leading-none text-[var(--on-dark)]">
           {dateLabel}
         </p>
       )}
@@ -97,7 +97,7 @@ export default function KpiDetailChart({
       </div>
 
       {!hasData ? (
-        <div className="flex h-[130px] items-center justify-center text-[12px] text-[#AAAAAA]">
+        <div className="flex h-[130px] items-center justify-center text-[12px] text-[var(--ink-600)]">
           Not enough match history
         </div>
       ) : (

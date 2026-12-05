@@ -66,7 +66,7 @@ export function opponentTeamColumns(
  *   meet a leftover on the row.
  * - Nothing to write is NEITHER key: an empty object, not null/null. This
  *   pass did not set a team, so it must not clear one another path set (the
- *   edit dialog, the opponent drawer) — the same rule the update follows for
+ *   edit dialog, the opponent profile) — the same rule the update follows for
  *   `opponent_player_id`.
  *
  * An insert is different and uses `opponentTeamColumns` directly: on a new

@@ -17,6 +17,8 @@ import { CardFooter } from "@/components/dashboard/shared/card-footer";
 import { RecentMatchesEmpty } from "@/components/dashboard/home/recent-matches-empty";
 import { advButton } from "@/lib/ui/adv-button";
 import { createClient } from "@/lib/supabase/client";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 type ToastState =
   | { kind: "idle" }
@@ -356,7 +358,7 @@ export default function RecentActivity({
             </p>
             <Link
               href="/dashboard/matches"
-              className="mt-3 text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+              className={`${TEXT_ACTION_CLASS} mt-3`}
             >
               Open all matches
             </Link>
@@ -422,9 +424,9 @@ export default function RecentActivity({
                 role="status"
                 onClick={toast.kind === "ready" ? handleToastClick : undefined}
                 className={
-                  "fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[12px] bg-[#0D0D0D] py-3 pr-5 pl-4 shadow-[0px_8px_32px_rgba(0,0,0,0.25),0px_0px_0px_1px_rgba(255,255,255,0.06)_inset] " +
+                  "focus-on-dark fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[var(--radius-dropdown)] bg-[#0D0D0D] py-3 pr-5 pl-4 shadow-[0px_8px_32px_rgba(0,0,0,0.25),0px_0px_0px_1px_rgba(255,255,255,0.06)_inset] " +
                   (toast.kind === "ready"
-                    ? "cursor-pointer transition-colors duration-200 hover:bg-[var(--surface-dark-hover)]"
+                    ? "cursor-pointer transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-dark-hover)]"
                     : "")
                 }
               >
@@ -517,7 +519,7 @@ export default function RecentActivity({
                         ? "Stats ready"
                         : "Analyzing match data"}
                   </p>
-                  <p className="text-[10px] leading-none font-normal text-[#888888]">
+                  <p className="text-[10px] leading-none font-normal text-[var(--on-dark)]">
                     {toast.kind === "created"
                       ? "Analyzing your stats…"
                       : toast.kind === "ready"
@@ -526,17 +528,19 @@ export default function RecentActivity({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    dismissToast();
-                  }}
-                  className="ml-1 rounded-full p-1 text-white/60 transition-colors duration-200 hover:text-white/80 focus-visible:outline-none touch:hit-area"
-                  aria-label="Dismiss notification"
-                >
-                  <X className="size-3.5" />
-                </button>
+                <ChromeTooltip label="Dismiss" side="top">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      dismissToast();
+                    }}
+                    className="ml-1 rounded-full p-1 text-[var(--on-dark)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--on-dark-strong)] focus-visible:outline-none touch:hit-area"
+                    aria-label="Dismiss notification"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </ChromeTooltip>
               </motion.div>
             )}
           </AnimatePresence>,

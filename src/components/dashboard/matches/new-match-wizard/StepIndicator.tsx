@@ -25,7 +25,7 @@ export function StepIndicator({ currentStep, totalSteps }: StepIndicatorProps) {
       {Array.from({ length: totalSteps }, (_, index) => (
         <div
           key={index}
-          className={`h-[2px] flex-1 transition-colors duration-200 ${
+          className={`h-[2px] flex-1 transition-colors duration-[var(--duration-hover)] ${
             index <= currentStep ? "bg-[var(--blue)]" : "bg-[var(--ink-100)]"
           }`}
         />

@@ -128,6 +128,45 @@ export function goesToConnector(details: OAuthAuthorizationDetails): boolean {
   }
 }
 
+/** Which connector a callback belongs to, for analytics. */
+export type ConnectorApp = "claude" | "chatgpt" | "gemini" | "cursor" | "local";
+
+/**
+ * The app a consent request returns to, named from its callback — and only
+ * a callback `isConnectorRedirectUri` accepts, so the answer is one of a
+ * fixed handful and never a string a registrant chose (the client name is
+ * free text under dynamic registration). Null for anything else.
+ */
+export function connectorApp(redirectUri: string | null): ConnectorApp | null {
+  if (!redirectUri || !isConnectorRedirectUri(redirectUri)) return null;
+  const host = new URL(redirectUri).hostname;
+  if (host === "claude.ai" || host === "claude.com") return "claude";
+  if (host === "chatgpt.com") return "chatgpt";
+  if (host === "oauth-redirect.googleusercontent.com") return "gemini";
+  if (host === "www.cursor.com") return "cursor";
+  return "local";
+}
+
+const CONNECTOR_NAMES: Record<Exclude<ConnectorApp, "local">, string> = {
+  claude: "Claude",
+  chatgpt: "ChatGPT",
+  gemini: "Gemini",
+  cursor: "Cursor",
+};
+
+/**
+ * The name the consent page prints for the asking app: this file's own word
+ * for a hosted connector, read from `connectorApp()` and so from the
+ * allowlisted callback. Never the client's registered name — under dynamic
+ * registration that is whatever the registrant typed, and anyone can type
+ * "Claude". Null for a loopback client (and for no connector), which has no
+ * callback that proves who it is: the page then says "an app calling
+ * itself…" and prints the registered name as a claim.
+ */
+export function connectorName(app: ConnectorApp | null): string | null {
+  return app && app !== "local" ? CONNECTOR_NAMES[app] : null;
+}
+
 /** The sentence a client outside the allow-list is turned away with. */
 export const UNKNOWN_CLIENT_ERROR =
   "This app can't connect to Advantage. Advantage connects to Claude (claude.ai, Claude Desktop and Claude Code), ChatGPT, Gemini and Cursor.";
@@ -185,7 +224,8 @@ interface ConsentCall {
   fetch?: typeof fetch;
 }
 
-const UNAVAILABLE =
+/** A request that could not be read for any other reason. */
+export const UNREADABLE_AUTHORIZATION_ERROR =
   "This connection request could not be read. Start again from the app you are connecting.";
 
 /** A request Supabase no longer knows: an id that expired, was used, or never was. */
@@ -228,7 +268,7 @@ async function failure(
     // Not JSON: judged on the status alone.
   }
   const status = response.status;
-  let message = UNAVAILABLE;
+  let message = UNREADABLE_AUTHORIZATION_ERROR;
   if (status >= 500 || /disabled|not enabled/.test(said)) {
     message = OAUTH_UNAVAILABLE_ERROR;
   } else if (status === 400 || status === 404 || status === 410) {
@@ -249,7 +289,7 @@ export async function getOAuthAuthorizationDetails(
   const details = parseAuthorizationDetails(await response.json());
   return details
     ? { ok: true, value: details }
-    : { ok: false, status: 502, message: UNAVAILABLE };
+    : { ok: false, status: 502, message: UNREADABLE_AUTHORIZATION_ERROR };
 }
 
 export async function decideOAuthAuthorization(
@@ -267,5 +307,5 @@ export async function decideOAuthAuthorization(
   const redirectUrl = stringOrNull(body.redirect_url);
   return redirectUrl
     ? { ok: true, value: { redirectUrl } }
-    : { ok: false, status: 502, message: UNAVAILABLE };
+    : { ok: false, status: 502, message: UNREADABLE_AUTHORIZATION_ERROR };
 }

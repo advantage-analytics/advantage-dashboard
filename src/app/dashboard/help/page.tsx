@@ -23,6 +23,14 @@ import {
   PLAN_HREF,
   packPerHour,
 } from "@/lib/services/credits/packs";
+import {
+  EXTRA_HOUR_PRICE,
+  EXTRA_HOUR_VALIDITY_MONTHS,
+  personalPlan,
+  plansHaveBegun,
+  usd,
+} from "@/lib/billing/plans";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 export const metadata = { title: "Help" };
 
@@ -46,8 +54,7 @@ const SWINGVISION_TROUBLESHOOTING_URL =
 const topicHeadingClass = "text-title-lg";
 const blockLabelClass = "text-[12px] font-medium text-[var(--ink-900)]";
 const proseClass = "text-[12px] leading-[1.65] text-[var(--ink-700)]";
-const linkClass =
-  "text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)] focus-visible:outline-none focus-visible:rounded-sm";
+const linkClass = TEXT_LINK_CLASS;
 const blockDividerClass = "border-t border-[var(--border-hairline)] pt-[22px]";
 
 // Anchor offset accounts for the 44px sticky dashboard header and breathing room.
@@ -157,8 +164,28 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
         note: "On the Film tab.",
       },
       {
-        keys: ["J", "L"],
+        keys: ["⇧", "←", "→"],
         action: "Back or forward 5 seconds",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["D"],
+        action: "Skip dead time on or off",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["L"],
+        action: "Loop this point",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["M"],
+        action: "Sound on or off",
+        note: "On the Film tab.",
+      },
+      {
+        keys: ["<", ">"],
+        action: "Slower or faster",
         note: "On the Film tab.",
       },
       {
@@ -367,8 +394,8 @@ export default function HelpCenterPage() {
                 />
                 <SourceCard
                   title="You have a SwingVision export"
-                  body="Drop the .xlsx. Stats appear as soon as it parses. Singles only. Add the film later if you have it."
-                  cost="No hours used · Instant · Video optional"
+                  body="Drop the .xlsx. Stats appear as soon as it parses. Singles only."
+                  cost="No hours used · Instant · No video"
                 />
               </div>
 
@@ -383,7 +410,7 @@ export default function HelpCenterPage() {
                     Your record against everyone you play, on Opponents
                   </FeatureRow>
                   <FeatureRow>
-                    Every point as a video clip — once the match film is on file
+                    Every point as a video clip, on a match sent as video
                   </FeatureRow>
                 </div>
               </div>
@@ -399,7 +426,7 @@ export default function HelpCenterPage() {
                 </Link>
                 <Link
                   href="/dashboard/matches/sample"
-                  className={`text-[12px] ${linkClass}`}
+                  className={`text-[12px] font-medium ${linkClass}`}
                 >
                   See a sample report
                 </Link>
@@ -472,7 +499,7 @@ export default function HelpCenterPage() {
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <figure className="flex flex-col gap-2">
-                    <div className="aspect-[3/2] overflow-hidden rounded-[8px] border border-[var(--border-card)] bg-[var(--surface-muted)]">
+                    <div className="aspect-[3/2] overflow-hidden rounded-[var(--radius-element)] border border-[var(--border-card)] bg-[var(--surface-muted)]">
                       <Image
                         src="/help/iphone-record-top.png"
                         alt="iPhone Record Video settings with 1080p HD at 30 fps selected"
@@ -481,12 +508,12 @@ export default function HelpCenterPage() {
                         className="h-auto w-full"
                       />
                     </div>
-                    <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                    <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                       01 · Camera › Record Video
                     </figcaption>
                   </figure>
                   <figure className="flex flex-col gap-2">
-                    <div className="aspect-[3/2] overflow-hidden rounded-[8px] border border-[var(--border-card)] bg-[var(--surface-muted)]">
+                    <div className="aspect-[3/2] overflow-hidden rounded-[var(--radius-element)] border border-[var(--border-card)] bg-[var(--surface-muted)]">
                       {/* Margins are a share of the width, so the crop lands
                           on HDR Video and Auto FPS at any card width. */}
                       <Image
@@ -497,7 +524,7 @@ export default function HelpCenterPage() {
                         className="-mt-[106%] h-auto w-full"
                       />
                     </div>
-                    <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                    <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                       02–03 · Further down Record Video
                     </figcaption>
                   </figure>
@@ -621,32 +648,62 @@ export default function HelpCenterPage() {
                   you can send it again. Fixing the score with Edit match on an
                   analyzed match offers Save and rebuild, which checks the
                   analysis against the new score, so its statistics can change.
-                  A SwingVision match takes its film later with Add video on the
-                  Film tab.
                 </p>
               </div>
 
               <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
                 <span className={blockLabelClass}>Video hours</span>
-                <p className={proseClass}>
-                  Each month includes {getMonthlyCapHours("individual")} free
-                  hours for your personal uploads (
-                  {PILOT_INDIVIDUAL_MONTHLY_CAP_HOURS} for pilot players),
-                  through {formatPilotEnd()}. Past that, credit packs start at{" "}
-                  {packPerHour(CREDIT_PACKS[0])} on{" "}
-                  <Link href={PLAN_HREF} className={linkClass}>
-                    Settings › Plan
-                  </Link>{" "}
-                  and last {CREDIT_VALIDITY_MONTHS} months; free hours are used
-                  first. A match uses the length of its trim, taken when you
-                  submit. A failed or cancelled analysis gives the hours back.
-                  Team uploads draw on the program&apos;s hours, never yours.
-                  What&apos;s left is on{" "}
-                  <Link href="/dashboard/settings/usage" className={linkClass}>
-                    Settings › Usage
-                  </Link>
-                  .
-                </p>
+                {plansHaveBegun() ? (
+                  // From January 1, 2027: the plans' own figures, from the
+                  // plan module — nothing here is typed.
+                  <p className={proseClass}>
+                    {personalPlan("player").name} includes{" "}
+                    {personalPlan("player").hours} hours of match video a month
+                    and {personalPlan("player-pro").name}{" "}
+                    {personalPlan("player-pro").hours}; the{" "}
+                    {personalPlan("free").name} plan has none. Extra hours are{" "}
+                    {usd(EXTRA_HOUR_PRICE)} each on{" "}
+                    <Link href={PLAN_HREF} className={linkClass}>
+                      Settings › Plan
+                    </Link>
+                    , last {EXTRA_HOUR_VALIDITY_MONTHS} months and are used
+                    after your plan&apos;s hours, which don&apos;t carry over to
+                    the next month. A match uses the length of its trim, taken
+                    when you submit. A failed or cancelled analysis gives the
+                    hours back. Team uploads draw on the team&apos;s hours,
+                    never yours. What&apos;s left is on{" "}
+                    <Link
+                      href="/dashboard/settings/usage"
+                      className={linkClass}
+                    >
+                      Settings › Usage
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  <p className={proseClass}>
+                    Each month includes {getMonthlyCapHours("individual")} free
+                    hours for your personal uploads (
+                    {PILOT_INDIVIDUAL_MONTHLY_CAP_HOURS} for pilot players),
+                    through {formatPilotEnd()}. Past that, credit packs start at{" "}
+                    {packPerHour(CREDIT_PACKS[0])} on{" "}
+                    <Link href={PLAN_HREF} className={linkClass}>
+                      Settings › Plan
+                    </Link>{" "}
+                    and last {CREDIT_VALIDITY_MONTHS} months; free hours are
+                    used first. A match uses the length of its trim, taken when
+                    you submit. A failed or cancelled analysis gives the hours
+                    back. Team uploads draw on the program&apos;s hours, never
+                    yours. What&apos;s left is on{" "}
+                    <Link
+                      href="/dashboard/settings/usage"
+                      className={linkClass}
+                    >
+                      Settings › Usage
+                    </Link>
+                    .
+                  </p>
+                )}
               </div>
             </section>
 
@@ -704,7 +761,7 @@ export default function HelpCenterPage() {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <figure className="flex flex-col gap-2">
-                  <div className="overflow-hidden rounded-[8px] border border-[var(--border-card)] bg-[var(--surface-muted)]">
+                  <div className="overflow-hidden rounded-[var(--radius-element)] border border-[var(--border-card)] bg-[var(--surface-muted)]">
                     <Image
                       src="/swingvision1.png"
                       alt="SwingVision match page showing the Export Data option"
@@ -713,12 +770,12 @@ export default function HelpCenterPage() {
                       className="h-auto w-full"
                     />
                   </div>
-                  <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                  <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                     Open the match you want to export.
                   </figcaption>
                 </figure>
                 <figure className="flex flex-col gap-2">
-                  <div className="overflow-hidden rounded-[8px] border border-[var(--border-card)] bg-[var(--surface-muted)]">
+                  <div className="overflow-hidden rounded-[var(--radius-element)] border border-[var(--border-card)] bg-[var(--surface-muted)]">
                     <Image
                       src="/swingvision2.png"
                       alt="SwingVision export confirmation showing the included sheets"
@@ -727,7 +784,7 @@ export default function HelpCenterPage() {
                       className="h-auto w-full"
                     />
                   </div>
-                  <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                  <figcaption className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                     Confirm the export and save the .xlsx file.
                   </figcaption>
                 </figure>
@@ -780,7 +837,7 @@ export default function HelpCenterPage() {
                           <div className="text-[12px] text-[var(--ink-900)]">
                             {row.title}
                           </div>
-                          <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                          <div className="mt-0.5 text-[11px] leading-[1.5] text-[var(--ink-600)]">
                             {row.detail}
                           </div>
                         </div>
@@ -821,7 +878,7 @@ export default function HelpCenterPage() {
                   and press Leave team. Team matches stay with the program; your
                   personal library leaves with you, and the staff can invite you
                   back. The owner can&apos;t leave until they hand the team to a
-                  coach or staff member with Make owner, under Members.
+                  coach or staff member with Make owner, under Staff.
                 </p>
               </div>
             </section>
@@ -868,11 +925,12 @@ export default function HelpCenterPage() {
               <div className="flex flex-col gap-2.5">
                 <span className={blockLabelClass}>Your questions</span>
                 <p className={proseClass}>
-                  Questions are counted per calendar month, across personal and
-                  team Ask; how many you have left shows beside the question
-                  box, and the count resets on the 1st. Earlier questions stay
-                  in the rail, where you can rename, pin or delete them —
-                  deleting doesn&apos;t give the question back.
+                  A free account has a set number of questions each month, a
+                  team on a season plan shares one monthly pool, and a paid
+                  player plan is unlimited, with fair use; counts reset on the
+                  1st. Earlier questions stay in the rail, where you can rename,
+                  pin or delete them — deleting doesn&apos;t give the question
+                  back.
                 </p>
               </div>
 
@@ -929,10 +987,10 @@ export default function HelpCenterPage() {
               <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
                 <span className={blockLabelClass}>What it uses</span>
                 <p className={proseClass}>
-                  Questions the app asks through Advantage count toward your
-                  monthly Ask questions and appear in your Ask history. It sees
-                  your matches and, for a team you belong to, that team&apos;s —
-                  nothing another account could not already see.
+                  Questions the app asks through Advantage count the same way as
+                  questions you ask in Ask and appear in your Ask history. It
+                  sees your matches and, for a team you belong to, that
+                  team&apos;s — nothing another account could not already see.
                 </p>
               </div>
 
@@ -983,7 +1041,7 @@ export default function HelpCenterPage() {
                             {shortcut.action}
                           </span>
                           {shortcut.note && (
-                            <span className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+                            <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                               {shortcut.note}
                             </span>
                           )}
@@ -1060,7 +1118,7 @@ export default function HelpCenterPage() {
                 — a person answers. Include the match you were looking at and we
                 can go straight to the job.
               </p>
-              <p className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
+              <p className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
                 By Clajerson Gimena, Founder
               </p>
               <a
@@ -1088,7 +1146,7 @@ function SourceCard({
   cost: string;
 }) {
   return (
-    <div className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--border-card)] p-[18px]">
+    <div className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-[var(--border-card)] p-[18px]">
       <span className="text-[13px] font-medium text-[var(--ink-900)]">
         {title}
       </span>
@@ -1141,7 +1199,7 @@ function Step({
 }) {
   return (
     <div className="flex gap-3.5">
-      <span className="mono mt-px w-[22px] shrink-0 text-[11px] text-[var(--ink-400)]">
+      <span className="mono mt-px w-[22px] shrink-0 text-[11px] text-[var(--ink-600)]">
         {number}
       </span>
       <div className="flex flex-col gap-1.5">

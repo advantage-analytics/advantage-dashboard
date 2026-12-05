@@ -12,6 +12,7 @@ import {
 import { useFingerTap, useTouchReadout } from "@/hooks/use-touch-readout";
 import { formatMatchDayShort } from "@/lib/data/match-day";
 import { surname } from "@/lib/data/match-utils";
+import { matchReadiness } from "./season-empty";
 // The axes from their import-free module and only types from the fold, so
 // neither the season fold nor the report's calculators reach this bundle.
 import {
@@ -79,7 +80,8 @@ const READOUT_EDGE = 80;
 const SHAPE_FADED = 0.25;
 const KEY_FADED = 0.4;
 
-const FADE = "transition-opacity duration-200 motion-reduce:transition-none";
+const FADE =
+  "transition-opacity duration-[var(--duration-hover)] motion-reduce:transition-none";
 
 function angleOf(axis: number): number {
   return -Math.PI / 2 + (axis * 2 * Math.PI) / GAME_PROFILE_AXES.length;
@@ -228,7 +230,7 @@ function ShapeKey({
       onMouseLeave={() => onSingleOut(null)}
       onFocus={() => onSingleOut(shape)}
       onBlur={() => onSingleOut(null)}
-      className={`-mx-1 -my-0.5 inline-flex cursor-default items-center gap-1.5 rounded px-1 py-0.5 ${FADE}`}
+      className={`-mx-1 -my-0.5 inline-flex cursor-default items-center gap-1.5 rounded-[var(--radius-cell)] px-1 py-0.5 ${FADE}`}
       style={{ opacity: active !== null && active !== shape ? KEY_FADED : 1 }}
     >
       <LineKey color={color} />
@@ -240,12 +242,16 @@ function ShapeKey({
 export function SeasonGameProfileCard({
   playerName,
   analyzed,
+  scopeEmpty = false,
   profile,
 }: {
   /** The player's full name, for the chart's description and the empty sentence. */
   playerName: string;
   /** Matches with points — what `profile` was folded from. */
   analyzed: number;
+  /** The page's match scope keeps no match: the empty sentence says so
+   *  (`analyzed` is 0 then, as on day zero). */
+  scopeEmpty?: boolean;
   /** `seasonGameProfile()` — the Overall, last match and last five shapes. */
   profile: SeasonGameProfile;
 }) {
@@ -304,7 +310,7 @@ export function SeasonGameProfileCard({
         {!empty && (
           <span
             className="text-micro whitespace-nowrap"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
             aria-live="polite"
           >
             {recentName}
@@ -319,7 +325,7 @@ export function SeasonGameProfileCard({
                 onClick={() => setFive((v) => !v)}
                 // The DS Chrome Icon Button, 28px (`reference/components.md`);
                 // the focus ring is `focus.css`'s, so none is written here.
-                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#888888] transition-colors duration-200 hover:bg-[#F5F5F5] hover:text-[#0D0D0D]"
+                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[#888888] transition-colors duration-[var(--duration-hover)] hover:bg-[#F5F5F5] hover:text-[#0D0D0D]"
               >
                 <ArrowRightLeft aria-hidden="true" className="size-3.5" />
               </button>
@@ -410,7 +416,7 @@ export function SeasonGameProfileCard({
                   Math.abs(dx) < 4 ? "middle" : dx > 0 ? "start" : "end"
                 }
                 fontSize={11}
-                fill={open === i ? "var(--ink-900)" : "var(--ink-500)"}
+                fill={open === i ? "var(--ink-900)" : "var(--ink-600)"}
                 className="tabular"
                 aria-hidden={empty ? undefined : true}
               >
@@ -500,16 +506,16 @@ export function SeasonGameProfileCard({
               <span className="text-[12px] font-medium text-white">
                 {GAME_PROFILE_AXES[open].label}
               </span>
-              <span className="tabular inline-flex items-center gap-1.5 text-[11px] text-white/[0.64]">
+              <span className="tabular inline-flex items-center gap-1.5 text-[11px] text-[var(--on-dark)]">
                 <LineKey color="var(--viz-you-mid)" width={8} />
                 {recentName} {gameProfileFigure(recent[open])}
               </span>
-              <span className="tabular inline-flex items-center gap-1.5 text-[11px] text-white/[0.64]">
+              <span className="tabular inline-flex items-center gap-1.5 text-[11px] text-[var(--on-dark)]">
                 <LineKey color="var(--viz-opp-mid)" width={8} />
                 Overall {gameProfileFigure(profile.overall[open])}
               </span>
               {openDelta && (
-                <span className="tabular text-[10px] text-white/[0.64]">
+                <span className="tabular text-[10px] text-[var(--on-dark)]">
                   {openDelta}
                 </span>
               )}
@@ -519,9 +525,9 @@ export function SeasonGameProfileCard({
       </div>
 
       {empty ? (
-        <p className="text-micro" style={{ color: "var(--ink-500)" }}>
+        <p className="text-micro" style={{ color: "var(--ink-600)" }}>
           {analyzed === 0
-            ? `Serve, return and net rates add up here once one of ${name}'s matches is analyzed.`
+            ? `Serve, return and net rates add up here once one of ${name}'s matches ${matchReadiness(scopeEmpty)}.`
             : "No point in these matches records a serve, return or net rate."}
         </p>
       ) : (

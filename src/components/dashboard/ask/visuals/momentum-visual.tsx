@@ -214,7 +214,7 @@ export function MomentumVisual({ visual }: { visual: AskMomentumVisual }) {
         {geometry.sets.length > 0 && (
           <div
             aria-hidden="true"
-            className="relative h-4 text-[10px] text-[var(--ink-500)]"
+            className="relative h-4 text-[10px] text-[var(--ink-600)]"
           >
             {geometry.sets.map((set) => (
               <span

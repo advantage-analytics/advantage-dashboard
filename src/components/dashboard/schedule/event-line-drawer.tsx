@@ -375,7 +375,7 @@ export function EventLineDrawer({
           </DrawerFact>
           <DrawerFact label="Event" icon={<Trophy />}>
             {eventLabel}
-            <span className="text-[var(--ink-500)]"> · {lineLabel}</span>
+            <span className="text-[var(--ink-600)]"> · {lineLabel}</span>
           </DrawerFact>
           {/* The Matches drawer's order: the match's own facts, then Format
               last. A line with no match draws neither. */}
@@ -524,7 +524,7 @@ export function LineContextList({
       <div className="flex items-baseline justify-between gap-3">
         <span className="eyebrow-sm">{eyebrow}</span>
         {summary ? (
-          <span className="text-[11px] text-[var(--ink-500)]">{summary}</span>
+          <span className="text-[11px] text-[var(--ink-600)]">{summary}</span>
         ) : null}
       </div>
       <div className="flex flex-col">{children}</div>
@@ -565,7 +565,7 @@ export function LineContextRow({
         current && "bg-[var(--surface-muted)]",
       )}
     >
-      <span className="mono w-[22px] shrink-0 text-[10px] text-[var(--ink-400)]">
+      <span className="mono w-[22px] shrink-0 text-[10px] text-[var(--ink-600)]">
         {label}
       </span>
       <span

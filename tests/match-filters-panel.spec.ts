@@ -21,6 +21,7 @@ import {
   isOptionSelected,
   panelActions,
   panelSections,
+  sectionNote,
   sectionSummary,
   showPointsLabel,
 } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
@@ -176,12 +177,12 @@ test.describe("FiltersPanel markup", () => {
       "Landed in",
       "Result",
     ]);
-    // Outcome is from your side and Hit by is the last shot's hitter — two
-    // groups, since "Player" used to mean both. The Result row is "Shot"
-    // (the mockup's "Zone" was a typo).
+    // Who won the point and who hit the last shot — two groups, each named
+    // for a person, never Won | Lost (canvas "Won and lost: whose side?",
+    // option A). The Result row is "Shot" (the mockup's "Zone" was a typo).
     expect(groupLabels("result")).toEqual([
-      "Outcome",
-      "Hit by",
+      "Point won by",
+      "Last shot hit by",
       "Shot",
       "Ending",
       "Missed",
@@ -191,19 +192,24 @@ test.describe("FiltersPanel markup", () => {
       "Hit by",
       "Side",
       "Stroke",
+      "Spin",
       "Direction",
       "Contact",
       "Landed in",
       "Hit",
     ]);
-    // Then is the same shot layout as Custom.
-    expect(groupLabels("then")).toEqual(groupLabels("custom"));
-    expect(pillLabels(sectionHtml(html, "then"))).toEqual(
-      pillLabels(sectionHtml(html, "custom")),
-    );
+    // Then is When, then the same shot layout as Custom.
+    expect(groupLabels("then")).toEqual(["When", ...groupLabels("custom")]);
+    expect(pillLabels(sectionHtml(html, "then"))).toEqual([
+      "Any later shot",
+      "Next shot",
+      ...pillLabels(sectionHtml(html, "custom")),
+    ]);
     expect(text(sectionHtml(html, "return"))).toContain("from the baseline");
-    expect(text(sectionHtml(html, "result"))).toContain("from your side");
-    expect(text(sectionHtml(html, "result"))).toContain("the last shot");
+    // Result names people, not sides: no "from your side" note any more.
+    expect(text(sectionHtml(html, "result"))).toContain("Point won by");
+    expect(text(sectionHtml(html, "result"))).toContain("Last shot hit by");
+    expect(text(sectionHtml(html, "result"))).not.toContain("from your side");
     expect(text(sectionHtml(html, "custom"))).toContain("1 = the serve");
 
     const score = pillLabels(sectionHtml(html, "score"));
@@ -215,6 +221,7 @@ test.describe("FiltersPanel markup", () => {
         "Break point",
         "Set point",
         "Match point",
+        "Tiebreak",
       ]),
     );
     expect(score).toEqual(
@@ -229,8 +236,9 @@ test.describe("FiltersPanel markup", () => {
 
     const result = pillLabels(sectionHtml(html, "result"));
     expect(result).toEqual([
-      "Won",
-      "Lost",
+      // Point won by: the winner's name, then Last shot hit by.
+      "Rudy Quan",
+      "Federico Gomez",
       "Rudy Quan",
       "Federico Gomez",
       "Serve",
@@ -240,8 +248,12 @@ test.describe("FiltersPanel markup", () => {
       "Volley",
       "Overhead",
       "Winner",
-      "Error",
-      "Out",
+      "Any error",
+      "Unforced error",
+      "Forced error",
+      "Long",
+      "Wide",
+      "Any out",
       "Net",
       "Short 1–4",
       "Medium 5–8",
@@ -566,6 +578,28 @@ test.describe("FiltersPanel header, summaries and footer", () => {
     ).toBe("b · backhand · down the line");
   });
 
+  test("Point won by names the winner — never Won | Lost — and its summary says who won", () => {
+    const names = { you: "Shi", opponent: "JR" };
+    const result = panelSections(fullAvailability(), names).find(
+      (sec) => sec.id === "result",
+    )!;
+    const outcome = result.groups.find((g) => g.group.key === "resultOutcome")!;
+    expect(outcome.group.label).toBe("Point won by");
+    expect(outcome.group.note).toBeUndefined();
+    // The stored values are unchanged: "won" is still your side's win.
+    expect(outcome.options).toEqual([
+      { value: "won", label: "Shi" },
+      { value: "lost", label: "JR" },
+    ]);
+    expect(
+      sectionSummary(
+        { ...EMPTY_MATCH_FILTERS, resultOutcome: ["lost"] },
+        "result",
+        names,
+      ),
+    ).toBe("JR won");
+  });
+
   test("no Any pill; Points is a 5-column grid with Ad-40 right of 40-40 and 40-Ad beneath", () => {
     const html = render(fullAvailability());
     expect(pillLabels(html)).not.toContain("Any");
@@ -600,5 +634,57 @@ test.describe("FiltersPanel header, summaries and footer", () => {
     expect(draftCountLine(9, 114)).toBe("9 of 114 points");
     expect(showPointsLabel(0)).toBe("Show 0 points");
     expect(showPointsLabel(1)).toBe("Show 1 point");
+  });
+});
+
+test.describe("Then › When", () => {
+  const names = { you: "Rudy", opponent: "Federico" };
+  const then = () =>
+    panelSections(fullAvailability(), names).find((s) => s.id === "then")!;
+  const when = () => then().groups.find((g) => g.group.key === "thenWhen")!;
+
+  test("starts on Any later shot and returns to it", () => {
+    const group = when().group;
+    const start = EMPTY_MATCH_FILTERS;
+    expect(isOptionSelected(start, group, null)).toBe(true);
+    expect(isOptionSelected(start, group, "next")).toBe(false);
+    const next = draftToggle(start, group, "next");
+    expect(next.thenWhen).toBe("next");
+    expect(isOptionSelected(next, group, null)).toBe(false);
+    // Either pill gets back.
+    expect(draftToggle(next, group, null).thenWhen).toBeNull();
+    expect(draftToggle(next, group, "next").thenWhen).toBeNull();
+    expect(draftToggle(start, group, null).thenWhen).toBeNull();
+  });
+
+  test("the section's line names the shot it lands on", () => {
+    const note = (over: Partial<MatchFilters>) =>
+      sectionNote({ ...EMPTY_MATCH_FILTERS, ...over }, "then", names);
+    expect(note({})).toContain("A later shot");
+    expect(note({ thenWhen: "next" })).toContain("Custom");
+    const custom = { customStroke: ["Backhand"] as const };
+    expect(note({ ...custom, thenWhen: "next" })).toContain(
+      "The very next shot",
+    );
+    expect(
+      note({ ...custom, thenWhen: "next", thenPlayer: "opponent" }),
+    ).toContain("Federico’s next shot");
+  });
+
+  test("Out and Error keep their plain words where nothing finer is offered", () => {
+    const labels = (key: string, options: unknown[]) =>
+      panelSections(
+        { ...emptyAvailability(), [key]: new Set(options) },
+        names,
+      )[0].groups[0].options.map((o) => o.label);
+    expect(labels("resultMissed", ["Out", "Net"])).toEqual(["Out", "Net"]);
+    expect(labels("resultMissed", ["Long", "Out"])).toEqual([
+      "Long",
+      "Any out",
+    ]);
+    expect(labels("resultEnding", ["winner", "error"])).toEqual([
+      "Winner",
+      "Error",
+    ]);
   });
 });

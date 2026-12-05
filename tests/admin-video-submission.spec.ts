@@ -432,3 +432,33 @@ test("both targets, a missing billing, another athlete or an attachment are refu
     expect(h.calls).toEqual([]);
   }
 });
+
+test("the tournament and round reach the stored request, trimmed, and only when answered", async () => {
+  const h = harness();
+  await submitAdminMatchVideo(
+    { ...input, tournamentName: " ITA All-American ", round: "Quarterfinals" },
+    h.deps,
+  );
+  expect(h.calls[0].args.p_request).toMatchObject({
+    tournamentName: "ITA All-American",
+    round: "Quarterfinals",
+  });
+  const blank = harness();
+  await submitAdminMatchVideo(
+    { ...input, tournamentName: "  ", round: null },
+    blank.deps,
+  );
+  expect(blank.calls[0].args.p_request).not.toHaveProperty("tournamentName");
+  expect(blank.calls[0].args.p_request).not.toHaveProperty("round");
+  for (const bad of [
+    { tournamentName: 4 },
+    { round: ["F"] },
+    { tournamentName: "x".repeat(201) },
+  ]) {
+    const refused = harness();
+    expect(
+      (await submitAdminMatchVideo({ ...input, ...bad }, refused.deps)).ok,
+    ).toBe(false);
+    expect(refused.calls).toEqual([]);
+  }
+});

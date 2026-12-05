@@ -95,7 +95,7 @@ export function UploadWizardPending({ pinned }: { pinned: boolean }) {
             <PendingBar className="h-3 w-10" />
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-14" />
-            <PendingBar className="h-9 w-[92px] rounded-[6px]" />
+            <PendingBar className="h-9 w-[92px] rounded-[var(--radius-button)]" />
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@ import {
   secondsSince,
   toMb,
   track,
+  type UploadChoice,
   type VideoFacts,
 } from "@/lib/analytics";
 import type { Discipline } from "@/lib/schedule/types";
@@ -49,6 +50,21 @@ export function trackFormatSelected(
   provider: string | null,
 ): void {
   track("upload_format_selected", { format, provider });
+}
+
+/**
+ * A step-1 field answered differently (Workspace, For, Source or Format).
+ * `upload_step_viewed` marks a source change only, and `upload_format_selected`
+ * a format change only — and Singles is the default while Doubles cannot be
+ * picked, so that one almost never fires. A visitor who opens the wizard,
+ * tries the fields and leaves from step 1 left no trace of what they tried.
+ * The enum only (`UploadChoice`): never a workspace's or player's id or name.
+ */
+export function trackUploadChoiceChanged(
+  choice: UploadChoice,
+  provider: string | null,
+): void {
+  track("upload_choice_changed", { ...choice, provider });
 }
 
 /**

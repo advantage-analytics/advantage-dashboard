@@ -18,7 +18,7 @@ const SIZE_CLASSES: Record<KbdSize, string> = {
  */
 const VARIANT_CLASSES: Record<KbdVariant, string> = {
   raised:
-    "bg-[var(--color-surface-raised)] border border-[var(--color-ink-200)] text-[var(--color-ink-700)]",
+    "bg-[var(--surface-raised)] border border-[var(--ink-200)] text-[var(--ink-700)]",
   flat: "bg-[var(--surface-subtle)] text-[var(--ink-500)]",
 };
 
@@ -42,7 +42,7 @@ export function Kbd({
         "inline-flex shrink-0 items-center justify-center",
         "leading-none font-medium",
         mono ? "font-mono" : "font-sans",
-        "shadow-[0_1px_0_var(--color-shadow-keycap)]",
+        "shadow-[var(--shadow-keycap)]",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

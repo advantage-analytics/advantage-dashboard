@@ -7,6 +7,7 @@ import { unpinAskAnswer } from "@/app/dashboard/ask/actions";
 import { AskVisualBlock } from "@/components/dashboard/ask/visuals/ask-visual";
 import type { AskPin } from "@/lib/data/ask-server";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 const PIN_CARD_COPY = {
   title: "Pinned from Ask",
@@ -95,7 +96,7 @@ export function AskPinCard({
         <div className="flex-1" />
         <Link
           href={askHref}
-          className="text-[11px] whitespace-nowrap text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+          className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
         >
           {PIN_CARD_COPY.openAsk}
         </Link>
@@ -123,7 +124,7 @@ export function AskPinCard({
                 {pin.conversationId && (
                   <Link
                     href={`${askHref}?c=${encodeURIComponent(pin.conversationId)}`}
-                    className="text-[12px] text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+                    className={TEXT_ACTION_CLASS}
                   >
                     {PIN_CARD_COPY.openAnswer}
                   </Link>

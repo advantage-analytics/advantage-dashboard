@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Affiliate program notes</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          a {
+            color: #3b82f6;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          .sec {
+            border: 1px solid #f3f3f3;
+            border-radius: 14px;
+            padding: 24px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+          }
+          .h {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 600;
+            color: #71717a;
+          }
+          .ol {
+            margin: 0;
+            padding-left: 18px;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #525252;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+          }
+          .b {
+            color: #0d0d0d;
+            font-weight: 500;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          min-height: 1180px;
+          box-sizing: border-box;
+          padding: 56px 64px;
+          background: #ffffff;
+          font-family: Inter, system-ui, sans-serif;
+          color: #0d0d0d;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <h1
+            style="
+              margin: 0;
+              font-size: 24px;
+              font-weight: 600;
+              letter-spacing: -0.01em;
+            "
+          >
+            Affiliate + referral program: design review
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 14px;
+              color: #525252;
+              line-height: 1.6;
+              max-width: 860px;
+            "
+          >
+            Phase 1, design only, updated for the revised handoff: the 30% first
+            month is now code-only. Nine screens drawn from the live codebase
+            (Inter, the ink ramp, Signal Blue, 14px cards with a hairline).
+            Sample data throughout. Comment on any artboard; nothing is built
+            yet.
+          </p>
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 24px;
+          "
+        >
+          <section class="sec">
+            <h2 class="h">Assumptions I made</h2>
+            <ol class="ol">
+              <li>
+                <span class="b">No orange.</span> The handoff mentions an orange
+                accent, but the codebase has no orange token and the design
+                skill bans warm tones. I kept to black, ink greys and Signal
+                Blue. Say if orange should come in, and where.
+              </li>
+              <li>
+                <span class="b">Two kinds of code, two rewards.</span> A coach
+                or creator code (Cj sets it, e.g. COACHRIVERA) gives 30% off the
+                first monthly payment and no hour. A player's own code (auto,
+                e.g. JORDAN-K4R2) gives no discount and +1 hour to each side
+                once the first payment clears.
+              </li>
+              <li>
+                <span class="b">Sign-up stays as it is today. </span>
+                A ?ref= link is saved on the account when it's created, so Free
+                sign-ups count as referred. After onboarding, a coach or creator
+                link lands on Settings › Plan with checkout open and the 30%
+                applied (1b); the offer stays on the account until the first
+                payment. Anyone who only heard a code types it at checkout (2b).
+                Cj sends coach links from the affiliate's admin page (5b);
+                players share theirs from the invite card (3).
+              </li>
+              <li>
+                <span class="b">The discount follows today's rules:</span>
+                monthly plans only, first-time subscribers only, same Stripe
+                coupon. Yearly keeps its own month free and takes no extra
+                discount.
+              </li>
+              <li>
+                <span class="b">Invite card lives on Settings › Plan</span>,
+                personal workspace only. Team workspaces don't show it.
+              </li>
+              <li>
+                <span class="b">Bonus hours last 12 months</span>, like extra
+                hours, spent after plan hours. A referrer on Free still gets
+                theirs.
+              </li>
+              <li>
+                <span class="b"
+                  >Creator bounty follows the plan on the 2nd paid invoice</span
+                >
+                ($50 Player, $100 Player Pro).
+              </li>
+              <li>
+                <span class="b">Monthly payout</span> covers every approved,
+                unpaid commission. Pay sends it through Stripe Connect (Express)
+                to each affiliate's bank; decided Dec 3. Affiliates add their
+                bank and tax details on Stripe's own form, and Stripe files the
+                1099s. Phase 2 swaps the handoff's payout_details column for the
+                affiliate's Stripe account id. That control is new;
+                /admin/labels/pay has none.
+              </li>
+              <li>
+                <span class="b">Statement email</span> goes out on the 1st, only
+                to coach and creator affiliates with activity that month.
+              </li>
+            </ol>
+          </section>
+
+          <section class="sec">
+            <h2 class="h">Questions for Cj</h2>
+            <ol class="ol">
+              <li>
+                <span class="b"
+                  >Beta accounts keep 30% until Mar 31 (Cj, Dec 2).</span
+                >
+                An account made before Jan 1, 2027 still gets 30% off its first
+                monthly payment without a code, for checkouts through Mar 31,
+                2027. Everyone else needs a coach or creator code. A beta player
+                with a code still gets one 30%, never two; the code still
+                credits the coach. Built in the pricing-notice session; codes
+                hook into its helper.
+              </li>
+              <li>
+                <span class="b">"Active paying referral"</span> for the 15%
+                tier: a referred customer whose subscription is active and paid
+                this month? Cancelled or past-due ones drop out.
+              </li>
+              <li>
+                <span class="b">Void after payout.</span> A refund after Cj
+                already paid: deduct it from the next payout (drawn in 5b and
+                5c), or write it off?
+              </li>
+              <li>
+                <span class="b">Minimum payout?</span> None drawn. A $25 floor
+                would cut tiny transfers; the rest rolls over.
+              </li>
+              <li>
+                <span class="b">Coach earnings in the app,</span> or is the
+                monthly email enough for v1? Drawn email only.
+              </li>
+              <li>
+                <span class="b">Yearly plans:</span> a coach earns 10% on a
+                $1,650 yearly invoice once, at payment, with the 60-day hold?
+              </li>
+              <li>
+                <span class="b">Invite list privacy:</span> invitees show as
+                first name and last initial. OK?
+              </li>
+              <li>
+                <span class="b">Coach's own invite card:</span> a coach with an
+                Advantage account could see their affiliate link there instead
+                of a player code. Not drawn; say if you want it.
+              </li>
+            </ol>
+          </section>
+        </div>
+
+        <section class="sec">
+          <h2 class="h">Rules these screens follow</h2>
+          <div
+            style="
+              display: grid;
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+              gap: 20px;
+              font-size: 13px;
+              line-height: 1.6;
+              color: #525252;
+            "
+          >
+            <div>
+              <span class="b" style="display: block; margin-bottom: 4px"
+                >Coach affiliates</span
+              >10% of each paid invoice for 12 months from the customer's first
+              payment, 15% on new invoices once they have 5+ active paying
+              referrals. Their customer gets 30% off the first monthly payment.
+              No bonus hour.
+            </div>
+            <div>
+              <span class="b" style="display: block; margin-bottom: 4px"
+                >Creators and players</span
+              >Creators: $50 per Player, $100 per Player Pro, approved after the
+              customer's 2nd paid invoice; their code gives the same 30%. Player
+              to player: +1 hour each when the invitee's first payment clears,
+              no cash, no discount.
+            </div>
+            <div>
+              <span class="b" style="display: block; margin-bottom: 4px"
+                >Statuses and pricing</span
+              >Pending when the invoice is paid, approved after 60 days, paid
+              when the Stripe transfer lands, void on refund or chargeback.
+              Without a coach or creator code, checkout charges list price.
+            </div>
+          </div>
+        </section>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":1180}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

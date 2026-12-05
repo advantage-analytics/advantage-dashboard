@@ -12,8 +12,8 @@ import {
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { pointSetQuery } from "@/lib/match-video/point-set";
+import { filmHandOffQuery } from "@/components/dashboard/matches/match-detail/film-hand-off";
 import { useClearMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
-import { MATCH_FILTERS_PARAM } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
 import {
   ALL_REPORT_VIEWS,
@@ -61,7 +61,7 @@ export interface MatchReportState {
 export interface MatchReportActions {
   /** One history entry per view, exactly as `match-tabs.tsx`'s `select`. */
   selectView(view: ReportView): void;
-  /** Open a timed point in the Video view. */
+  /** Open a timed point in the Video view, with no filter applied. */
   watchPoint(pointId: string): void;
   /**
    * Open the Video view on a statistic's cut: its `MatchFilters` keys land
@@ -182,12 +182,19 @@ export interface MatchReportMeta {
    */
   sample: boolean;
   /**
-   * Where the Video view renews its short-lived playback credential, when that
-   * is not the match's own `/api/matches/${matchId}/video` — the sample
-   * match's clip is minted by `/api/sample-match/video`, since its placeholder
-   * id names no row. `null` means the match's own route. Defaults to `null`.
+   * Where the Video view renews its short-lived playback credential — the
+   * sample match's clip is minted by `/api/sample-match/video`. `null` for a
+   * real match, whose URL is not renewed. Defaults to `null`.
    */
   playbackEndpoint: string | null;
+  /**
+   * Where the report asks whether the match has been Verified by Advantage
+   * since it rendered (`VerificationWatch`), when the reader cannot ask the
+   * database themselves — the share link's `/api/share/${token}/verification`,
+   * since its reader has no session. `null` reads `matches.verified_at`
+   * through the reader's own browser client. Defaults to `null`.
+   */
+  verificationEndpoint: string | null;
   /**
    * The views this report offers, in rail order. All three under
    * `/dashboard`; on `/m/[token]` only what the link carries. The rail
@@ -232,6 +239,7 @@ export interface MatchReportProviderProps extends Omit<
   | "readOnly"
   | "sample"
   | "playbackEndpoint"
+  | "verificationEndpoint"
   | "statsUnavailable"
   | "foldUnreconciled"
   | "views"
@@ -248,6 +256,8 @@ export interface MatchReportProviderProps extends Omit<
   sample?: boolean;
   /** See `MatchReportMeta.playbackEndpoint`. Defaults to `null`. */
   playbackEndpoint?: string | null;
+  /** See `MatchReportMeta.verificationEndpoint`. Defaults to `null`. */
+  verificationEndpoint?: string | null;
   /**
    * Where a read-only mount reads the match's ball-paths file. The match's own
    * `/api/matches/${matchId}/ball-paths` asks the reader's session whether
@@ -293,6 +303,7 @@ export function MatchReportProvider({
   readOnly = false,
   sample = false,
   playbackEndpoint = null,
+  verificationEndpoint = null,
   ballPathsEndpoint = null,
   recordView = true,
   views = ALL_REPORT_VIEWS,
@@ -338,9 +349,11 @@ export function MatchReportProvider({
   const [pendingCut, setPendingCut] = useState<FilmCutIntent | null>(null);
   const clearPendingCut = useCallback(() => setPendingCut(null), []);
 
-  // `watchPointSet` clears the shared filters: the Video list must show
-  // exactly the points it hands over, not those points AND whatever `?f=`
-  // still holds.
+  // Every hand-off to Video starts from nothing applied: the list shows what
+  // was clicked, never that AND whatever an earlier visit left behind. The
+  // layers go in state AND in the pushed URL (`filmHandOffQuery`), so neither
+  // the provider's mirror nor the film tab's arrival effects put one back.
+  // Back returns to the entry that still carries them.
   const clearFilters = useClearMatchFilters();
 
   const actions = useMemo<MatchReportActions>(
@@ -360,31 +373,20 @@ export function MatchReportProvider({
         );
       },
       watchPoint(pointId) {
-        const query = new URLSearchParams(window.location.search);
-        query.set("tab", "film");
+        clearFilters();
+        const query = filmHandOffQuery(window.location.search);
         query.set("point", pointId);
-        query.delete("fullscreen");
         window.history.pushState(null, "", `${pathname}?${query.toString()}`);
       },
       watchPointSet(pointNumbers, label) {
         if (!hasPlayableVideo || pointNumbers.length === 0) return;
-        // The set IS the cut: the shared layer goes for this hand-off, the
-        // way a statistic's `watchCut` writes its own. Cleared in state AND
-        // in the pushed URL, so the provider's mirror has nothing to put
-        // back; Back returns to the entry that still carries `?f=`.
         clearFilters();
-        const query = new URLSearchParams(
-          pointSetQuery(
-            window.location.search.replace(/^\?/, ""),
-            pointNumbers,
-            label,
-          ),
+        const query = pointSetQuery(
+          filmHandOffQuery(window.location.search),
+          pointNumbers,
+          label,
         );
-        query.set("tab", "film");
-        query.delete(MATCH_FILTERS_PARAM);
-        query.delete("point");
-        query.delete("fullscreen");
-        window.history.pushState(null, "", `${pathname}?${query.toString()}`);
+        window.history.pushState(null, "", `${pathname}?${query}`);
       },
       watchCut(cut, label, section) {
         if (!hasPlayableVideo) return;
@@ -395,10 +397,9 @@ export function MatchReportProvider({
           stat_name: label.split(" · ")[0],
           section: section ?? "unknown",
         });
+        clearFilters();
         setPendingCut({ cut, label });
-        const query = new URLSearchParams(window.location.search);
-        query.set("tab", "film");
-        query.delete("fullscreen");
+        const query = filmHandOffQuery(window.location.search);
         window.history.pushState(null, "", `${pathname}?${query.toString()}`);
       },
       collapseInsight() {
@@ -438,6 +439,7 @@ export function MatchReportProvider({
       readOnly,
       sample,
       playbackEndpoint,
+      verificationEndpoint,
       views,
     }),
     [
@@ -458,6 +460,7 @@ export function MatchReportProvider({
       readOnly,
       sample,
       playbackEndpoint,
+      verificationEndpoint,
       views,
     ],
   );

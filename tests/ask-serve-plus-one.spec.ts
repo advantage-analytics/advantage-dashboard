@@ -421,6 +421,8 @@ function input(over: Partial<AskQuestionInput>): AskQuestionInput {
       usageId: "aaaaaaaa-0000-4000-8000-000000000001",
       used: 0,
       cap: 20,
+      payer: "personal",
+      limitReached: false,
       resetsOn: "2026-11-01",
     },
     scope: TEAM,

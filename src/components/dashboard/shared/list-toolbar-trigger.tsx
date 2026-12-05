@@ -15,7 +15,7 @@ function Trigger({ engaged = false, className, style, ...props }: Props) {
       type="button"
       {...props}
       className={cn(
-        "flex h-7 items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-[12px] transition-colors duration-150",
+        "flex h-7 items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-[12px] transition-colors duration-[var(--duration-fast)]",
         !engaged && "hover:bg-[var(--surface-subtle)]",
         className,
       )}
@@ -35,7 +35,7 @@ export function FilterTrigger({ engaged = false, ...props }: Props) {
       <SlidersHorizontal
         className="size-3.5"
         strokeWidth={1.5}
-        style={{ color: engaged ? "var(--ink-700)" : "var(--ink-500)" }}
+        style={{ color: engaged ? "var(--ink-700)" : "var(--ink-600)" }}
         aria-hidden="true"
       />
       Filters

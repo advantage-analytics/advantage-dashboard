@@ -31,7 +31,6 @@ import type { Hand } from "@/components/dashboard/matches/match-detail/match-fil
 import type { MatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
-import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { useFilmReadOnly } from "./film-read-only";
 import { cn } from "@/lib/utils";
 import { pointScoreLabel } from "@/lib/ui/score-format";
@@ -79,6 +78,8 @@ import {
   WELL_TONE,
   type FilmListTone,
 } from "./point-list-tone";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { useViewerMark } from "./use-viewer-mark";
 
 // The keep-in-view and hold-intent constants moved with their effects into
 // `use-follow-scroll.ts`; re-exported so the specs that read them here still do.
@@ -176,6 +177,7 @@ export type { FilmListTone } from "./point-list-tone";
 
 /** One frozen empty slice, so "no well" never re-renders a memoized row. */
 const NO_STOPS: ShotStop[] = [];
+const NO_LETS: MatchPoint[] = [];
 
 /** A list with no owner of the focus state simply follows. */
 const FOLLOW: PointFocus = { mode: "follow" };
@@ -275,6 +277,27 @@ interface PointListProps {
    * Stable identity, please — the list is memoized on it.
    */
   nowPlaying?: { id: string; index: number | null } | null;
+  /**
+   * Replayed lets (`letReplayed`, let-points.ts), drawn among the points as
+   * "Let · Replayed" while nothing is filtered. Never in `allPoints` or
+   * `visiblePoints`, so no count, filter or walk sees one. Stable identity.
+   */
+  letPoints?: MatchPoint[];
+}
+
+/** The let rows' title: what the labeller called it, and nothing more. */
+export const LET_ROW_TITLE = "Let · Replayed";
+
+/**
+ * The points with the replayed lets slotted in where they were played, by
+ * `pointNumber`. Only for an unfiltered list: a let matches no filter.
+ */
+export function withLetRows(
+  points: MatchPoint[],
+  lets: readonly MatchPoint[],
+): MatchPoint[] {
+  if (lets.length === 0) return points;
+  return [...points, ...lets].sort((a, b) => a.pointNumber - b.pointNumber);
 }
 
 export interface GameGroup {
@@ -391,6 +414,7 @@ export const PointList = memo(function PointList({
   onHoldPoint = NOOP,
   onFollow = NOOP,
   nowPlaying = null,
+  letPoints = NO_LETS,
 }: PointListProps) {
   const t = LIST_TONE[tone];
   const displayedPointId =
@@ -402,7 +426,7 @@ export const PointList = memo(function PointList({
   // as yours at a glance; the opponent's rows lead with their team's crest,
   // or their initials without one. Null on the public share page, which has no
   // workspace: the viewer's rows then read like the opponent's.
-  const workspace = useOptionalWorkspace()?.active ?? null;
+  const workspace = useViewerMark();
   // A row's words are the filters' own: an unreturned serve is named "Ace"
   // on a derived match (`pointResultLabel`), as the head-to-head Aces row
   // that opens it counts it, and its direction reads Inside Out / Inside In
@@ -425,17 +449,28 @@ export const PointList = memo(function PointList({
   const { hasGameScore: showGameScore, hasPointScore: showPointScore } =
     useMemo(() => scoreColumns(allPoints), [allPoints]);
 
+  // The rows drawn: the cut, with the replayed lets back among them while
+  // nothing is filtered and there are points to sit between — lets alone
+  // leave the list to its empty state. The count still reads `visiblePoints`.
+  const rowPoints = useMemo(
+    () =>
+      filtered || visiblePoints.length === 0
+        ? visiblePoints
+        : withLetRows(visiblePoints, letPoints),
+    [filtered, visiblePoints, letPoints],
+  );
+
   const groups = useMemo(
     () =>
       groupPointsByGame(
-        visiblePoints,
+        rowPoints,
         allPoints,
         youIsPlayer1,
         youName,
         oppName,
         showGameScore,
       ),
-    [allPoints, visiblePoints, youIsPlayer1, youName, oppName, showGameScore],
+    [allPoints, rowPoints, youIsPlayer1, youName, oppName, showGameScore],
   );
 
   const clearAll = filmFilters.clearAll;
@@ -602,18 +637,20 @@ export const PointList = memo(function PointList({
             the report column has nowhere to collapse to, so it passes no
             handler and the header ends at the count. */}
             {onCollapse && (
-              <button
-                type="button"
-                onClick={onCollapse}
-                aria-label="Collapse point list"
-                className={t.collapse}
-              >
-                <PanelRightClose
-                  className={t.collapseIcon}
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-              </button>
+              <ChromeTooltip label="Collapse point list">
+                <button
+                  type="button"
+                  onClick={onCollapse}
+                  aria-label="Collapse point list"
+                  className={t.collapse}
+                >
+                  <PanelRightClose
+                    className={t.collapseIcon}
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                </button>
+              </ChromeTooltip>
             )}
           </div>
 
@@ -661,6 +698,16 @@ export const PointList = memo(function PointList({
                     </div>
 
                     {group.points.map((point) => {
+                      if (point.letReplayed) {
+                        return (
+                          <LetRow
+                            key={point.id}
+                            point={point}
+                            showPointScore={showPointScore}
+                            tone={tone}
+                          />
+                        );
+                      }
                       const isYou = point.wonByPlayer1 === youIsPlayer1;
                       const isActive = point.id === activePointId;
                       const isOpen = point.id === displayedPointId && wellOpen;
@@ -951,7 +998,7 @@ function FollowPill({
         }
       }}
       className={cn(
-        "inline-flex h-7 items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-200 ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        "focus-on-dark inline-flex h-7 items-center gap-[7px] rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 text-[11px] font-medium text-white transition-[opacity,transform,background-color] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:bg-[rgba(13,13,13,0.9)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         "absolute left-1/2 -translate-x-1/2 cursor-pointer whitespace-nowrap active:scale-[0.97]",
         tone === "light"
           ? "shadow-[var(--shadow-floating)]"
@@ -969,7 +1016,7 @@ function FollowPill({
       {shown.label}
       {Chevron && (
         <Chevron
-          className="size-3 text-white/85"
+          className="size-3 text-[var(--on-dark-strong)]"
           strokeWidth={1.6}
           aria-hidden="true"
         />
@@ -1041,10 +1088,10 @@ export const PointRow = memo(function PointRow({
    *  it takes the wash without the 2px progress rule. */
   showProgress?: boolean;
   /**
-   * The lightbox's list too: the row sits 8px in from the column's edges
-   * with the DS's rounded hover wash (8px, as the Statistics rows beside
-   * it), its content still on the 14px line. The Video tab keeps the room's
-   * full-bleed row.
+   * The lightbox's list too: the row's content stays on the 14px line and
+   * its rounded hover wash reaches 8px past it, as the Statistics rows'
+   * beside it do (`-mx-2 px-2`), so the two columns' washes and their right
+   * edges read as one grid. The Video tab keeps the room's full-bleed row.
    */
   inset?: boolean;
 }) {
@@ -1054,6 +1101,10 @@ export const PointRow = memo(function PointRow({
   // A point with no `videoTime` has nowhere to seek to. It still reads, it
   // just cannot be clicked — imports predating video timing are full of them.
   const seekable = selectable || point.videoTime != null;
+  // The bookmark is drawn only where saving is possible: not on a read-only
+  // report, and not in the Visualizations lightbox's list, which passes no
+  // `onToggleSaved`. Without it the score has nothing to make room for.
+  const canSave = !readOnly && onToggleSaved !== undefined;
 
   return (
     <div
@@ -1101,8 +1152,12 @@ export const PointRow = memo(function PointRow({
       }}
       className={cn(
         t.root,
-        inset && "mx-2 rounded-[8px] px-[6px]",
+        inset && "mx-[6px] rounded-[var(--radius-element)] px-2",
         seekable ? t.seekable : "cursor-default opacity-45",
+        // The lightbox's rows wash as the Statistics rows beside them do:
+        // `--surface-page` on hover, the deeper `--surface-subtle` kept for
+        // the selected row (`t.playing`), so one hover reads in both panes.
+        inset && seekable && !isActive && "hover:bg-[var(--surface-page)]",
         isActive && t.playing,
       )}
     >
@@ -1148,7 +1203,8 @@ export const PointRow = memo(function PointRow({
             t.score,
             // A saved point's bookmark stays lit, so its score stays aside
             // for it rather than sliding back under it when the hover ends.
-            point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH,
+            canSave &&
+              (point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH),
           )}
           style={t.scoreStyle}
         >
@@ -1164,32 +1220,36 @@ export const PointRow = memo(function PointRow({
         </span>
       )}
 
-      {!readOnly && onToggleSaved && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleSaved(point.id);
-          }}
-          aria-label={point.saved ? "Remove bookmark" : "Bookmark this point"}
-          aria-pressed={point.saved}
-          className={cn(
-            t.save,
-            // The room's row: the bookmark sits over the row's right edge and
-            // fades in as the score slides aside; a saved point's stays lit.
-            point.saved ? FILM_ROW_ACTION_HELD : FILM_ROW_ACTION_ON_REACH,
-          )}
+      {canSave && (
+        <ChromeTooltip
+          label={point.saved ? "Remove bookmark" : "Bookmark this point"}
         >
-          <Bookmark
-            className="h-[13px] w-[13px]"
-            strokeWidth={1.6}
-            style={{
-              color: point.saved ? t.savedInk : t.restingInk,
-              fill: point.saved ? t.savedInk : "none",
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSaved(point.id);
             }}
-            aria-hidden="true"
-          />
-        </button>
+            aria-label={point.saved ? "Remove bookmark" : "Bookmark this point"}
+            aria-pressed={point.saved}
+            className={cn(
+              t.save,
+              // The room's row: the bookmark sits over the row's right edge and
+              // fades in as the score slides aside; a saved point's stays lit.
+              point.saved ? FILM_ROW_ACTION_HELD : FILM_ROW_ACTION_ON_REACH,
+            )}
+          >
+            <Bookmark
+              className="h-[13px] w-[13px]"
+              strokeWidth={1.6}
+              style={{
+                color: point.saved ? t.savedInk : t.restingInk,
+                fill: point.saved ? t.savedInk : "none",
+              }}
+              aria-hidden="true"
+            />
+          </button>
+        </ChromeTooltip>
       )}
 
       {/* The playing row's rule, as the room draws it (`PanelRow`): a bare
@@ -1201,6 +1261,51 @@ export const PointRow = memo(function PointRow({
           className="absolute bottom-0 left-0 h-0.5 bg-[var(--blue)]"
           style={{ width: filmProgressWidth(activeStart, activeEnd) }}
         />
+      )}
+    </div>
+  );
+});
+
+/**
+ * A replayed let among the points: played on the video, then replayed, so it
+ * is no point. It names nobody — no winner's mark, no detail line, since its
+ * `wonByPlayer1` is a placeholder — and carries the score it was played at,
+ * which the point that replays it starts from too. Not a seek target: the
+ * film's stops are built from the points alone.
+ */
+const LetRow = memo(function LetRow({
+  point,
+  showPointScore,
+  tone,
+}: {
+  point: MatchPoint;
+  showPointScore: boolean;
+  tone: FilmListTone;
+}) {
+  const t = ROW_TONE[tone];
+  const pointScore = readPointScore(point);
+  return (
+    <div
+      data-point-id={point.id}
+      data-let-replayed=""
+      className={cn(t.root, "cursor-default")}
+    >
+      {/* The mark's column, empty, so the title lines up with the points'. */}
+      <span aria-hidden="true" className="shrink-0 basis-[34px]" />
+      <span className="flex min-w-0 flex-col gap-px">
+        <span className={t.detail} style={t.detailStyle}>
+          {LET_ROW_TITLE}
+        </span>
+      </span>
+      <div className="flex-1" />
+      {showPointScore && pointScore !== null && (
+        <span
+          className={t.score}
+          // The detail's ink, not the score's: nothing on the row is a fact.
+          style={{ ...t.scoreStyle, color: t.detailStyle.color }}
+        >
+          {pointScoreLabel(pointScore)}
+        </span>
       )}
     </div>
   );
@@ -1336,7 +1441,7 @@ const ShotWellRow = memo(function ShotWellRow({
       // above and replays nothing.
       style={{ animationDelay: `${shotRowRevealDelay(order)}ms` }}
       className={cn(
-        "film-shot-row-in grid h-[34px] w-full shrink-0 cursor-pointer items-center gap-x-2 text-left transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        "film-shot-row-in grid h-[34px] w-full shrink-0 cursor-pointer items-center gap-x-2 text-left transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         w.rowPad,
         SHOT_COLUMNS,
         isLit ? w.lit : w.rest,
@@ -1466,7 +1571,7 @@ const EMPTY_TONE = {
     root: "flex flex-1 flex-col items-center justify-center gap-1.5 px-7 pt-[22px] pb-6 text-center",
     title: "text-[13px] text-[var(--ink-900)]",
     body: "max-w-[40ch] text-[11px] leading-[1.55]",
-    bodyStyle: { color: "var(--ink-500)" } as const,
+    bodyStyle: { color: "var(--ink-600)" } as const,
     action:
       "mt-[3px] w-fit cursor-pointer text-[11px] font-medium text-[var(--blue)]",
   },
@@ -1475,11 +1580,11 @@ const EMPTY_TONE = {
     root: "flex flex-col gap-[7px] px-[14px] pt-[22px] pb-5",
     title: "text-[13px] font-medium text-white",
     body: "max-w-[40ch] text-[11px] leading-[1.55]",
-    bodyStyle: { color: "rgba(255,255,255,0.45)" } as const,
+    bodyStyle: { color: "var(--on-dark-muted)" } as const,
     // White, not blue: on the dark scope blue is the progress rule's, and a
     // blue word in a drawer of white text would read as a second accent.
     action:
-      "mt-[3px] w-fit cursor-pointer text-[11px] font-medium text-white/70 transition-colors duration-200 hover:text-white",
+      "mt-[3px] w-fit cursor-pointer text-[11px] font-medium text-[var(--on-dark)] transition-colors duration-[var(--duration-hover)] hover:text-white",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
 

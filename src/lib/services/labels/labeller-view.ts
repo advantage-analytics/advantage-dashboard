@@ -17,7 +17,11 @@ import { homeShotSuggestions, type LabelMarks } from "./marks";
 import { openFlags, scoreStop, slotStops, stepFlag } from "./flag-nav";
 import { labelScores } from "./score";
 import { withLiveScoreMarks } from "./score-marks";
-import { matchTiebreakSet, sessionScoreMismatch } from "./set-scores";
+import {
+  enteredScore,
+  matchTiebreakSet,
+  sessionScoreMismatch,
+} from "./set-scores";
 import type { LabelSession, LabelSide } from "./session";
 
 /** The labeller's words for each side, in every place the console prints one. */
@@ -63,6 +67,7 @@ export function firstAmberStop(
     adScoring,
     matchTiebreakSet(session.matchScore, session.bestOf),
     startScore,
+    enteredScore(session.finalScore, session.matchScore),
   );
   const stops: { pointId: string }[] = [...slots];
   if (marks) {

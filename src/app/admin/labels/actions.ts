@@ -51,6 +51,12 @@ import {
   type LabelDismissSuggestionResult,
 } from "@/lib/services/labels/suggestions-session";
 import type { InsertPosition } from "@/lib/services/labels/point-insert";
+import {
+  excludeAutoTodoWorkspace,
+  includeAutoTodoWorkspace,
+  setAutoTodoEnabled,
+  type AutoTodoWriteResult,
+} from "@/lib/services/labels/auto-todo-session";
 import type { GameBoundaryLock } from "@/lib/services/labels/game-boundary";
 import {
   insertLabelPoint,
@@ -112,9 +118,9 @@ import {
   type LabelOpenCountsResult,
 } from "@/lib/services/labels/open-counts-session";
 import {
-  recordLabelWorkBeat,
-  type LabelWorkBeatResult,
-} from "@/lib/services/labels/work-beats-session";
+  recordLabelConsoleBeat,
+  type LabelConsoleBeatResult,
+} from "@/lib/services/labels/console-beat-session";
 import {
   assignLabelSession,
   listLabellers,
@@ -126,7 +132,20 @@ import {
   deletePracticeCopy,
   type CreatePracticeCopiesResult,
 } from "@/lib/services/labels/practice-session";
+import {
+  addToLabelTodo,
+  removeFromLabelTodo,
+  type TodoAddResult,
+  type TodoRemoveResult,
+} from "@/lib/services/labels/todo-session";
 import { revalidatePath } from "next/cache";
+import {
+  saveLabelMatchFields,
+  readLabelPlayersSwitched,
+  saveLabelUploadEdits,
+  switchLabelSessionPlayers,
+  type LabelUploadWriteResult,
+} from "@/lib/services/labels/upload-edits-session";
 import { withLabelOp } from "@/lib/supabase/op-context";
 import type { LabelGame } from "@/lib/services/labels/operations";
 import type { LabelGameType, LabelSide } from "@/lib/services/labels/session";
@@ -543,6 +562,48 @@ export async function switchLabelPointsPlayersAction(
 }
 
 /**
+ * The overview card's whole-match switch: every point's server, winner and
+ * strokes, in one database call, with the undo journal emptied
+ * (upload-edits-session.ts). `to` is the state asked for, so a second click
+ * changes nothing. The page is read again for the flipped rows and marks.
+ */
+export async function switchLabelSessionPlayersAction(
+  sessionId: string,
+  to: boolean,
+): Promise<LabelUploadWriteResult> {
+  const result = await switchLabelSessionPlayers(sessionId, to);
+  if ("ok" in result) revalidatePath(`/admin/labels/${sessionId}`);
+  return result;
+}
+
+/** Whether a console open since before a switch is out of date. */
+export async function readLabelPlayersSwitchedAction(
+  sessionId: string,
+): Promise<boolean | null> {
+  return readLabelPlayersSwitched(sessionId);
+}
+
+/** The card's corrections kept with the session (upload-edits.ts). */
+export async function saveLabelUploadEditsAction(
+  sessionId: string,
+  patch: Record<string, unknown>,
+): Promise<LabelUploadWriteResult> {
+  const result = await saveLabelUploadEdits(sessionId, patch);
+  if ("ok" in result) revalidatePath(`/admin/labels/${sessionId}`);
+  return result;
+}
+
+/** The card's match-record fields, by Edit match's rules. An admin's alone. */
+export async function saveLabelMatchFieldsAction(
+  sessionId: string,
+  patch: Record<string, unknown>,
+): Promise<LabelUploadWriteResult> {
+  const result = await saveLabelMatchFields(sessionId, patch);
+  if ("ok" in result) revalidatePath(`/admin/labels/${sessionId}`);
+  return result;
+}
+
+/**
  * The "Score doesn't add up" banner's answers (board 08m): `final_score`
  * (the match's score as the labeller reads it, `[p1, p2]` games per set) and
  * `video_ends_early`, on `label_sessions` and nothing else — `matches` is
@@ -683,6 +744,60 @@ export async function assignLabelSessionAction(
 }
 
 /**
+ * Put analysed matches in the labellers' To do (Not in To do › Add). The
+ * service re-reads which of them are still on offer and skips the rest.
+ */
+export async function addToLabelTodoAction(
+  jobIds: string[],
+): Promise<TodoAddResult> {
+  const result = await addToLabelTodo(jobIds);
+  if ("ok" in result) {
+    revalidatePath("/admin/labels");
+    revalidatePath("/label");
+  }
+  return result;
+}
+
+/** Admin › Labels › Automatic To do: the switch. */
+export async function setAutoTodoEnabledAction(
+  enabled: boolean,
+): Promise<AutoTodoWriteResult> {
+  const result = await setAutoTodoEnabled(enabled);
+  if ("ok" in result) revalidatePath("/admin/labels");
+  return result;
+}
+
+/** Automatic To do: never add this team's or player's matches by itself. */
+export async function excludeAutoTodoWorkspaceAction(
+  key: string,
+): Promise<AutoTodoWriteResult> {
+  const result = await excludeAutoTodoWorkspace(key);
+  if ("ok" in result) revalidatePath("/admin/labels");
+  return result;
+}
+
+/** Automatic To do: include a left-out workspace again. */
+export async function includeAutoTodoWorkspaceAction(
+  key: string,
+): Promise<AutoTodoWriteResult> {
+  const result = await includeAutoTodoWorkspace(key);
+  if ("ok" in result) revalidatePath("/admin/labels");
+  return result;
+}
+
+/** Take one match out of To do (a To do row's Remove), while nobody holds it. */
+export async function removeFromLabelTodoAction(
+  jobId: string,
+): Promise<TodoRemoveResult> {
+  const result = await removeFromLabelTodo(jobId);
+  if ("ok" in result) {
+    revalidatePath("/admin/labels");
+    revalidatePath("/label");
+  }
+  return result;
+}
+
+/**
  * Every labeller, `{ id, name, email }`, for the Assign menu. Admin only:
  * it reads other users' names and emails service-role.
  */
@@ -694,12 +809,15 @@ export async function listLabellersAction(): Promise<ListLabellersResult> {
  * The console's active-time heartbeat (use-work-beat.ts): one row in
  * `label_work_beats` for the caller, this session and the current minute —
  * the server's minute, never the client's. A second beat in the same minute
- * is ignored. Not a step to undo: outside `withLabelOp`.
+ * is ignored. The same request carries the open counts when they changed
+ * and answers which way round the players are (console-beat-session.ts).
+ * Not a step to undo: outside `withLabelOp`.
  */
 export async function recordLabelWorkBeatAction(
   sessionId: string,
-): Promise<LabelWorkBeatResult> {
-  return recordLabelWorkBeat(sessionId);
+  counts?: LabelOpenCounts | null,
+): Promise<LabelConsoleBeatResult> {
+  return recordLabelConsoleBeat(sessionId, counts);
 }
 
 /** Practice copies of a completed analyst session, one per labeller. Admin-only. */

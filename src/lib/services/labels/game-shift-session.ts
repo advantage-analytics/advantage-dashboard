@@ -197,6 +197,11 @@ async function runGamePlan(
      * labelled without marks, which is not held against it.
      */
     entered: number[][] | null,
+    /**
+     * The same score with or without marks: where each set's tiebreak comes
+     * (set-scores.ts `setTiebreakGames`), as the console's slots read it.
+     */
+    sets: number[][] | null,
   ) => GamePlan,
   failed: string,
 ): Promise<LabelGameShiftResult> {
@@ -250,10 +255,11 @@ async function runGamePlan(
   );
   // Where the video starts in the match, as the console counts from it.
   const start = parseLabelStartScore(session.start_score ?? null);
-  const entered =
-    session.marks_enabled === true
-      ? enteredScore(parseFinalScore(session.final_score ?? null), matchScore)
-      : null;
+  const sets = enteredScore(
+    parseFinalScore(session.final_score ?? null),
+    matchScore,
+  );
+  const entered = session.marks_enabled === true ? sets : null;
 
   // The plan with no shots yet says whether any point moves under a new
   // server. Only then are shots read — the whole session's, not the moved
@@ -264,7 +270,7 @@ async function runGamePlan(
     ...toGamePoint(row),
     shots: [],
   }));
-  const dry = plan(shiftPoints, adScoring, tiebreakSet, start, entered);
+  const dry = plan(shiftPoints, adScoring, tiebreakSet, start, entered, sets);
   if ("error" in dry) return dry;
   const byId = new Map(shiftPoints.map((point) => [point.id, point]));
   const switching = dry.writes.some(
@@ -275,7 +281,14 @@ async function runGamePlan(
     const owned = await readShotsOfSession(supabase, sessionId);
     if ("error" in owned) return owned;
     shiftPoints = withShots(shiftPoints, owned.shots);
-    const full = plan(shiftPoints, adScoring, tiebreakSet, start, entered);
+    const full = plan(
+      shiftPoints,
+      adScoring,
+      tiebreakSet,
+      start,
+      entered,
+      sets,
+    );
     if ("error" in full) return full;
     planned = full;
   }
@@ -420,14 +433,18 @@ export async function writeLabelTiebreakFold(params: {
   return runGamePlan(
     params.supabase,
     sessionId,
-    (points, adScoring, tiebreakSet, start) => {
-      const fold = tiebreakFolds(points, adScoring, tiebreakSet, start).find(
-        (f) => f.setNumber === setNumber,
-      );
+    (points, adScoring, tiebreakSet, start, _entered, sets) => {
+      const fold = tiebreakFolds(
+        points,
+        adScoring,
+        tiebreakSet,
+        start,
+        sets,
+      ).find((f) => f.setNumber === setNumber);
       if (!fold) {
         return {
           error:
-            "That set is not at 6–6 before an ordinary game, and the entered score does not make it a match tiebreak.",
+            "That set is not level at its tiebreak before an ordinary game, and the entered score does not make it a match tiebreak.",
         };
       }
       return planTiebreakFold(points, fold);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { SETTINGS_SECTIONS, settingsSection } from "@/lib/dashboard/nav";
+import { settingsSection, visibleSettingsSections } from "@/lib/dashboard/nav";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { useUnsavedChanges } from "@/components/dashboard/settings/unsaved-changes-context";
 
@@ -19,8 +19,14 @@ import { useUnsavedChanges } from "@/components/dashboard/settings/unsaved-chang
  * Teams appears only for someone who belongs to at least one program. That is
  * presentation, not authorization — each `/dashboard/settings/teams/[id]`
  * re-checks membership on the server, and decides per role what to show.
+ * Affiliate appears only for a coach or creator affiliate (`isAffiliate`, read
+ * on the server by the settings layout); its page re-reads the row too.
  */
-export function SettingsNavigation(): React.ReactElement {
+export function SettingsNavigation({
+  isAffiliate = false,
+}: {
+  isAffiliate?: boolean;
+}): React.ReactElement {
   const pathname = usePathname();
   const router = useRouter();
   const { available } = useWorkspace();
@@ -28,9 +34,7 @@ export function SettingsNavigation(): React.ReactElement {
 
   const activeId = settingsSection(pathname ?? "")?.id ?? "profile";
   const hasTeam = available.some((workspace) => workspace.kind === "team");
-  const sections = SETTINGS_SECTIONS.filter(
-    (section) => !section.teamMemberOnly || hasTeam,
-  );
+  const sections = visibleSettingsSections({ hasTeam, isAffiliate });
 
   const handleClick = (
     event: React.MouseEvent,
@@ -60,7 +64,7 @@ export function SettingsNavigation(): React.ReactElement {
               onClick={(event) => handleClick(event, href, isActive)}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "rounded-[8px] px-2.5 py-[7px] text-[12px] whitespace-nowrap transition-colors duration-150",
+                "rounded-[var(--radius-element)] px-2.5 py-[7px] text-[12px] whitespace-nowrap transition-colors duration-[var(--duration-fast)]",
                 "focus-visible:outline-none",
                 isActive
                   ? "bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]"

@@ -12,7 +12,6 @@ import {
 } from "@/lib/sample-match";
 import { mintSampleVideoCredential } from "@/lib/services/sample-match/video";
 import { mintSampleVideo } from "@/lib/services/video-storage/stores";
-import { NO_FILM_ENTRY } from "@/lib/match-video/film-entry";
 
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
 // By their named exports, not the `MatchReport` object — this is a Server
@@ -239,13 +238,8 @@ export default async function SampleMatchPage({ searchParams }: PageProps) {
                     <ShotsTab />
                   </MatchReportWhen>
                   <MatchReportWhen view="film">
-                    {/* `NO_FILM_ENTRY`: no Add / Replace / Align for a clip
-                        that is nobody's. Points come from `MatchDataProvider`. */}
-                    <FilmTab
-                      video={video}
-                      entry={NO_FILM_ENTRY}
-                      unit={preferences.unit}
-                    />
+                    {/* Points come from `MatchDataProvider`. */}
+                    <FilmTab video={video} unit={preferences.unit} />
                   </MatchReportWhen>
                 </MatchReportPane>
               </MatchReportFrame>

@@ -6,17 +6,22 @@ import { useMatchReport } from "@/components/dashboard/matches/match-detail/matc
 import { advButton } from "@/lib/ui/adv-button";
 import { MAX_POINT_SET } from "@/lib/match-video/point-set";
 import { depthBandRows } from "@/lib/data/viz-bands";
-import { canManageSavedView } from "@/lib/data/saved-views-logic";
+import {
+  canManageSavedView,
+  sharedViewTag,
+} from "@/lib/data/saved-views-logic";
 
 import { ChartMenu } from "./chart-menu";
+import { VizBandsMenu } from "./viz-bands-menu";
 import { CutMenu } from "./cut-menu";
 import { defaultCutsFor } from "./default-cuts";
-import { isPlayable, pointsBehind } from "./lightbox-points";
+import { isPlayable, pointsBehind, resultMarks } from "./lightbox-points";
 import { LightboxPointList } from "./lightbox-point-list";
 import { SaveAsViewButton } from "./save-as-view-button";
 import {
   SavedViewTitleMenu,
   type SavedViewAction,
+  type SavedViewActionFailure,
 } from "./saved-view-title-menu";
 import { shotsWriteAccess } from "./shots-write-access";
 import { serveRowDotIds, statPickDotIds, type StatPick } from "./stat-cut";
@@ -32,10 +37,15 @@ import {
   EMPTY_VIZ_FILTERS,
   collapseErrorFilter,
   computeViz,
+  bandsCut,
+  courtEndsFor,
   errorsJudgedIn,
   filterKeysFor,
+  HAND_ASSUMED_NOTE,
+  LOOSENED_LABEL,
+  courtEndsControl,
   type PlayerFilter,
-  type VizDot,
+  type VizMark,
   type VizFilters,
 } from "./viz-model";
 import { activeFilterEntries, courtFor, sameFilterValue } from "./viz-url";
@@ -44,20 +54,6 @@ import {
   useFiltersPanelData,
 } from "../match-filters/provider";
 import { lightboxCountLine } from "./wall-summary";
-
-/** A saved view's filter group, named when the reader loosens it to "any". */
-const LOOSENED_LABEL: Partial<Record<keyof VizFilters, string>> = {
-  ball: "Serve",
-  court: "Court",
-  set: "Set",
-  zone: "Zone",
-  result: "Result",
-  pressure: "Score",
-  rally: "Rally",
-  game: "Game",
-  error: "Error type",
-  match: "Advanced filters",
-};
 
 /** Opens the Video tab on the points the lightbox shows, by point number,
  *  named by `label` in its strip. */
@@ -75,7 +71,8 @@ export type WatchPoints = (pointNumbers: number[], label: string) => void;
  * sentence and "Clear filter"'s target against the card's or saved view's
  * baseline, and hands all of it to `VizLightboxShell`, which draws it and
  * keeps the reading state (zoom, selection, picks, pane, Esc). The footer's
- * N is `pointsBehind()` over the same marks the court draws.
+ * N is `pointsBehind()` over the same marks the court draws, and the
+ * approaches it counts but cannot draw (`resultMarks`).
  */
 export function VizLightbox({
   wallPlayer,
@@ -96,7 +93,7 @@ export function VizLightbox({
    *  Saved wall's band. Omitted, there is no ⋯ beside the name. */
   onViewAction?: (action: SavedViewAction) => void;
   /** The last `onViewAction` the server refused (numbered per ask). */
-  viewActionFailure?: { n: number; message: string } | null;
+  viewActionFailure?: SavedViewActionFailure | null;
 }) {
   const { state, setState } = useVizState();
   const { meta } = useMatchReport();
@@ -114,6 +111,7 @@ export function VizLightbox({
     isDraft,
     bands,
     bandZones,
+    contactBandZones,
     unit,
   } = useVizView();
   const { receipt, canEdit, applyBands } = useVizBands();
@@ -131,12 +129,21 @@ export function VizLightbox({
   // said under the title (the wall's own line is behind the scrim), and a
   // rename it refused is taken back. Render-phase, as the wall's player is.
   const [failureSeen, setFailureSeen] = useState(viewActionFailure?.n ?? 0);
-  const [failureShown, setFailureShown] = useState<string | null>(null);
+  const [failureShown, setFailureShown] = useState<{
+    message: string;
+    renameFirst: boolean;
+  } | null>(null);
   if (viewActionFailure && viewActionFailure.n !== failureSeen) {
     setFailureSeen(viewActionFailure.n);
-    setFailureShown(viewActionFailure.message);
+    setFailureShown({
+      message: viewActionFailure.message,
+      renameFirst: viewActionFailure.renameFirst === true,
+    });
     setRenamed(null);
   }
+  // The open view's Rename popover, held here so the share clash's "Rename"
+  // under the title can open it as the ⋯ menu's row does.
+  const [renameOpen, setRenameOpen] = useState(false);
 
   const errorSplitJudged = useErrorSplitJudged();
   // The court's filters as the URL would read them: a store pick (a saved
@@ -177,6 +184,7 @@ export function VizLightbox({
         result.dots,
         pick,
         bands,
+        result.undrawn,
       );
     };
   }, [points, cut, state.filters, subjectIsPlayer1, matchCtx, result, bands]);
@@ -209,7 +217,7 @@ export function VizLightbox({
   // the match has a video to play and the point a clip in it.
   const canWatchFilm = meta.hasPlayableVideo && onWatchPoints !== undefined;
   const canWatchDot = useCallback(
-    (dot: VizDot) => {
+    (dot: VizMark) => {
       if (!canWatchFilm || !dot.meta?.pointId) return false;
       const point = pointById.get(dot.meta.pointId);
       return point !== undefined && isPlayable(point);
@@ -229,8 +237,10 @@ export function VizLightbox({
     baseViewId !== null
       ? (meta.savedViews.find((v) => v.id === baseViewId) ?? null)
       : null;
+  // The card for the court drawn (`cut`): Returns in Contact is the Return
+  // contact card, so its name is the title.
   const defaultCut = defaultCutsFor(errorsJudgedIn(matchCtx)).find(
-    (c) => c.cut === state.cut,
+    (c) => c.cut === cut,
   );
   // The court's baseline: a saved view's own filters, else the wall card's
   // ("First serves" is first serves), always for the player on court. While
@@ -267,6 +277,8 @@ export function VizLightbox({
             ).filter(
               (key) =>
                 key !== "player" &&
+                // Which ends the court draws is not a filter of the view.
+                key !== "ends" &&
                 !sameFilterValue(key, filters, EMPTY_VIZ_FILTERS),
             ),
             view: {
@@ -287,6 +299,33 @@ export function VizLightbox({
             view: null,
           }
         : null;
+  // The default card's floor (`DefaultCut.floor`): the filters that make the
+  // card what it is — Approaches is approach shots — which "Clear filter"
+  // always comes back to, even once loosened. A saved view has none: Clear
+  // goes back to the view itself.
+  const floor: Partial<VizFilters> =
+    baseline !== null && baseline.view === null
+      ? (defaultCut?.floor ?? {})
+      : {};
+  const floorFilters: VizFilters = {
+    ...EMPTY_VIZ_FILTERS,
+    ...floor,
+    player: state.filters.player,
+  };
+  const floorKeys = Object.keys(floor) as (keyof VizFilters)[];
+  // The floor, while the court still holds it, is the card and not a filter
+  // on it: the strip never names it, and an empty court under it has nothing
+  // recorded rather than nothing matching.
+  const floorHeld = (key: keyof VizFilters) =>
+    floorKeys.includes(key) && sameFilterValue(key, liveFilters, floorFilters);
+  // Nor is the player switch: the opponent's court is the other side of the
+  // match, not a narrowing of it, and Clear keeps the player — an empty
+  // court there has none recorded, with nothing for Clear to remove.
+  const stageHasFilters =
+    hasFilters &&
+    activeFilterEntries(state).some(
+      (e) => e.key !== "player" && !floorHeld(e.key),
+    );
   const cardFilters: VizFilters | null = baseline?.filters ?? null;
   const cardKeys = baseline?.keys ?? [];
   const onCard =
@@ -311,7 +350,7 @@ export function VizLightbox({
       "scatter",
       matchCtx,
     );
-    return pointsBehind(cut, all.dots, points);
+    return pointsBehind(cut, resultMarks(all), points);
     // `denominatorFilters` is rebuilt every render; its content is keyed by
     // these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -441,16 +480,26 @@ export function VizLightbox({
 
   // What "Clear filter" leaves: a saved view's own filters, always — Clear
   // goes back to the view; the card's while the title still names the card;
-  // otherwise nothing but the player. Exactly the filters the strip names
-  // are removed.
-  const clearTarget: VizFilters =
-    baseline !== null && (onCard || baseline.view !== null)
+  // otherwise nothing but the player and the card's floor (Approaches is
+  // approach shots again). Exactly the filters the strip names are removed.
+  // Which ends the court draws is not a filter: Clear keeps the reader's
+  // Placement · Contact · Both, as `clearedFilters` does.
+  const clearTarget: VizFilters = {
+    ...(baseline !== null && (onCard || baseline.view !== null)
       ? baseline.filters
-      : { ...EMPTY_VIZ_FILTERS, player: state.filters.player };
+      : floorFilters),
+    ends: state.filters.ends ?? null,
+  };
   // Back on the view's filters for the view's own player, the court IS the
-  // view again: keep its id, so its title, Saved highlight and link return.
+  // view again: keep its id, so its title, Saved highlight and link return —
+  // but only when it also draws the view's own ends; otherwise it is still
+  // an edit of the view.
   const clearViewId =
-    baseline?.view != null && baseline.view.player === state.filters.player
+    baseline?.view != null &&
+    baseline.view.player === state.filters.player &&
+    state.cut !== null &&
+    courtEndsFor(state.cut, state.filters) ===
+      courtEndsFor(state.cut, baseline.filters)
       ? baseline.view.id
       : null;
 
@@ -474,6 +523,13 @@ export function VizLightbox({
     setState((prev) => ({ ...prev, filters: next, viewId: null }));
   }
 
+  // The court's Placement · Contact · Both, on a chart with both ends. Set
+  // against the CHART cut (`state.cut`: Returns, never the contact court it
+  // may be drawn as). It is saved with a view, so a change edits an open
+  // view exactly as a filter does (`viewId` dropped, `editedFrom` kept).
+  const chartCut = state.cut ?? cut;
+  const courtEnds = courtEndsControl(chartCut, state.filters, setState);
+
   // Any filter the court is under beyond what "Clear filter" leaves —
   // including the advanced (`match`), Result, Rally and Game groups a saved
   // view or a `?f=` link can carry, which the panel does not edit.
@@ -490,12 +546,17 @@ export function VizLightbox({
   const names = { you: you.shortName, opponent: opp.shortName };
   const onView = baseline !== null && baseline.view !== null;
   const unchangedBaseKey = (key: keyof VizFilters) =>
-    cardFilters !== null &&
-    cardKeys.includes(key) &&
-    (onView ? sameFilterValue(key, liveFilters, cardFilters) : onCard);
+    (cardFilters !== null &&
+      cardKeys.includes(key) &&
+      (onView ? sameFilterValue(key, liveFilters, cardFilters) : onCard)) ||
+    // The card's floor, while the court still holds it, is never named:
+    // "To their backhand", not "Approach · To their backhand".
+    floorHeld(key);
   const phrases = activeFilterEntries(state, names, {
     errorSplitJudged,
     bandLabels: bandLabelsOf(matchCtx),
+    // "Park won", as the legend and the chips say it.
+    winnerNames: chipLabels,
   })
     .filter((e) => e.key !== "player" && !unchangedBaseKey(e.key))
     .map((e) => e.label);
@@ -506,6 +567,19 @@ export function VizLightbox({
         sameFilterValue(key, liveFilters, EMPTY_VIZ_FILTERS)
       )
         phrases.push(`${LOOSENED_LABEL[key] ?? "Filter"}: any`);
+  // The floor let go of entirely (every way to the net, say) is a change
+  // Clear undoes, so it is named too.
+  for (const key of floorKeys)
+    if (
+      !sameFilterValue(key, floorFilters, EMPTY_VIZ_FILTERS) &&
+      sameFilterValue(key, liveFilters, EMPTY_VIZ_FILTERS)
+    )
+      phrases.push(`${LOOSENED_LABEL[key] ?? "Filter"}: any`);
+  // Wing words ("To their backhand") rest on the opponent's hand; where any
+  // shown approach had to assume it, the sentence says so.
+  const sentenceNote = result.dots.some((d) => d.meta?.handAssumed === true)
+    ? HAND_ASSUMED_NOTE
+    : undefined;
 
   return (
     <VizLightboxShell
@@ -517,9 +591,17 @@ export function VizLightbox({
       subjectName={subjectName}
       unit={unit}
       bandZones={bandZones}
-      hasFilters={hasFilters}
+      contactBandZones={contactBandZones}
+      hasFilters={stageHasFilters}
       statRowDots={statRowDots}
       whereFor={whereFor}
+      // The apron's "Their FH" / "Their BH" follow the hand of whoever the
+      // court is NOT about: the opponent's, or the player's on the
+      // opponent's court. `ctx.hands` is seat-correct (`playerHands`).
+      opponentHand={
+        (subjectIsPlayer1 ? matchCtx.hands.player2 : matchCtx.hands.player1) ??
+        null
+      }
       watch={{
         canWatch: canWatchDot,
         onWatch: (dot, sentence) => {
@@ -531,7 +613,15 @@ export function VizLightbox({
         },
       }}
       title={title}
-      notice={failureShown ?? undefined}
+      titleTag={
+        savedView !== null ? (sharedViewTag(savedView) ?? undefined) : undefined
+      }
+      notice={failureShown?.message}
+      noticeAction={
+        failureShown?.renameFirst && canManageOpenView
+          ? { label: "Rename", onClick: () => setRenameOpen(true) }
+          : undefined
+      }
       headerAction={
         canManageOpenView && savedView !== null
           ? ({ onTooltipEscape }) => (
@@ -543,12 +633,15 @@ export function VizLightbox({
                 workspaceKind={meta.workspaceKind}
                 workspaceRole={meta.workspaceRole}
                 onAction={handleViewAction}
+                renameOpen={renameOpen}
+                onRenameOpenChange={setRenameOpen}
               />
             )
           : undefined
       }
       subtitle={subtitle}
       filterPhrases={phrases}
+      sentenceNote={sentenceNote}
       panelActive={panelActive}
       onClose={close}
       onClearFilters={clearFilters}
@@ -572,7 +665,7 @@ export function VizLightbox({
           ).count,
         advanced,
       }}
-      controls={({ enterBandEdit }) => (
+      controls={() => (
         <>
           {isDraft && (
             <CutMenu
@@ -580,12 +673,23 @@ export function VizLightbox({
               triggerRef={cutMenuTriggerRef}
             />
           )}
-          <ChartMenu
-            showBands={!isDraft}
-            onEditBands={meta.readOnly ? undefined : enterBandEdit}
-          />
+          <ChartMenu />
         </>
       )}
+      bandsMenu={({ enterBandEdit }) =>
+        isDraft ? null : (
+          <VizBandsMenu
+            // The bands the court is drawing: Contact's on a Contact view.
+            cut={bandsCut(
+              cut,
+              state.chart === "scatter"
+                ? courtEndsFor(cut, state.filters)
+                : null,
+            )}
+            onEditBands={meta.readOnly ? undefined : enterBandEdit}
+          />
+        )
+      }
       bandEditor={{ canEdit, bands, applyBands, receipt }}
       pointList={{
         all: points,
@@ -610,7 +714,9 @@ export function VizLightbox({
             <>
               {canSaveViews && (
                 <SaveAsViewButton
-                  cut={cut}
+                  // The chart, not the court drawn: Returns in Contact
+                  // saves as Returns with its ends.
+                  cut={state.cut ?? cut}
                   chart={state.chart}
                   filters={state.filters}
                   savedViews={meta.savedViews}
@@ -644,6 +750,7 @@ export function VizLightbox({
           ),
         };
       }}
+      courtEnds={isDraft ? undefined : courtEnds}
       draft={
         isDraft
           ? {

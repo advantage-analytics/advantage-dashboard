@@ -27,7 +27,7 @@ export function TeamsList({
         <span className="text-[13px] font-medium text-[var(--ink-900)]">
           Your teams
         </span>
-        <span className="text-[11px] text-[var(--ink-500)]">
+        <span className="text-[11px] text-[var(--ink-600)]">
           {rows.length} {rows.length === 1 ? "program" : "programs"}
         </span>
       </div>
@@ -46,7 +46,7 @@ export function TeamsList({
             key={row.id}
             href={`/dashboard/settings/teams/${row.id}`}
             className={[
-              "relative -mx-2.5 flex items-center gap-3.5 rounded-[8px] px-2.5 py-[13px] transition-colors duration-150",
+              "relative -mx-2.5 flex items-center gap-3.5 rounded-[var(--radius-element)] px-2.5 py-[13px] transition-colors duration-[var(--duration-fast)]",
               "hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none",
               // A hairline between rows that steps aside for the hover wash,
               // so the hovered row reads as one block rather than a stripe.
@@ -67,7 +67,7 @@ export function TeamsList({
               <span className="truncate text-[13px] font-medium text-[var(--ink-900)]">
                 {row.name}
               </span>
-              <span className="text-[11px] text-[var(--ink-500)]">{meta}</span>
+              <span className="text-[11px] text-[var(--ink-600)]">{meta}</span>
             </span>
             <RolePill role={row.role} />
             <ChevronRight

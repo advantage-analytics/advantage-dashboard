@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { SettingsUnderlineInput } from "@/components/dashboard/settings/settings-card";
 import { MenuSelect } from "@/components/ui/menu-select";
 import { roundOptionsFor } from "@/lib/matches/round-options";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The Edit Match dialog's two event rows, split out so they render offline
@@ -14,8 +15,7 @@ import { roundOptionsFor } from "@/lib/matches/round-options";
  * Both text actions — "Add to an event" and "Remove from event" — share one
  * class list: blue text, `--blue-hover` on hover, no pill, no border.
  */
-export const EVENT_ACTION_CLS =
-  "inline-flex cursor-pointer items-center gap-[3px] text-[11px] font-medium text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]";
+export const EVENT_ACTION_CLS = `${TEXT_ACTION_CLASS} inline-flex items-center gap-[3px]`;
 
 /** What the Event field holds once a match is loaded: its stored name, or empty. */
 export function eventFieldValue(match: {
@@ -107,7 +107,7 @@ export function EventField({
         />
       )}
       {teamMatch && !picker && (
-        <span className="flex flex-wrap items-center gap-x-2 pt-0.5 text-[11px] text-[var(--ink-500)]">
+        <span className="flex flex-wrap items-center gap-x-2 pt-0.5 text-[11px] text-[var(--ink-600)]">
           {canAttach ? (
             <>
               <span>One-off · Not on the schedule</span>

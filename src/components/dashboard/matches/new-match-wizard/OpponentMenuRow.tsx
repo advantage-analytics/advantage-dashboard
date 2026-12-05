@@ -62,7 +62,7 @@ export function OpponentMenuRow({
         </span>
         <span
           data-opponent-meta=""
-          className="shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-500)]"
+          className="shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-600)]"
         >
           {meta}
         </span>
@@ -88,7 +88,7 @@ export function OpponentNewRow({
         {label}
       </span>
       <span className="flex-1" />
-      <span className="shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+      <span className="shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
         {hint}
       </span>
     </button>

@@ -177,10 +177,10 @@ test.describe("shotDirection", () => {
             hand,
           ),
         ).toBe("Crosscourt");
-        // Middle is no direction, from anywhere.
+        // Middle is Middle from anywhere, never Inside-*.
         expect(
           shotDirection(from(end, backhand, { zone: "Middle" }), hand),
-        ).toBeNull();
+        ).toBe("Middle");
       });
     }
   }
@@ -198,11 +198,8 @@ test.describe("shotDirection", () => {
     }
   });
 
-  test("null, Middle and serve zones return null", () => {
+  test("null and serve zones return null", () => {
     expect(shotDirection(from("low", "ad", { zone: null }), "right")).toBe(
-      null,
-    );
-    expect(shotDirection(from("low", "ad", { zone: "Middle" }), "right")).toBe(
       null,
     );
     expect(

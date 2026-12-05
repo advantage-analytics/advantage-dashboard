@@ -72,6 +72,7 @@ export function useWizardGates(
         isProcessingProvider,
         hasAnySetScore,
         playerSubjectIsRoster: whoPlayed.subject?.kind === "roster",
+        scouting: whoPlayed.subject?.kind === "scouting",
         opponentName: formData.opponentName,
         date: formData.date,
         playerName: formData.playerName,

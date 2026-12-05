@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { lazyAdminClient } from "@/lib/supabase/admin";
@@ -48,6 +49,77 @@ import {
   type BandSettingsDbRow,
 } from "@/lib/data/viz-bands";
 import { BAND_COLUMNS } from "@/lib/data/viz-bands-write";
+import {
+  showsVerificationPending,
+  verificationFor,
+  verificationPendingFor,
+} from "@/lib/data/match-verification";
+import { jobVideoSeconds } from "@/lib/services/labels/video-seconds";
+
+/**
+ * Whether the label queue holds this match — `match_label_states()`'s answer,
+ * read for a reader with no account. That function answers only for
+ * `visible_match_ids()`, which is empty on the service role, so the share
+ * link reads the same two facts itself: the latest completed job (when its
+ * results landed, and whether it covers any video) and whether a labeller
+ * holds the match. Only the boolean leaves this loader; never a labeller,
+ * a session id or a due time. A failed read is "not pending", as on the
+ * dashboard (`loadVerificationPending`).
+ */
+async function resolveSharedLabelPending(
+  admin: SupabaseClient,
+  dbRow: DbMatch,
+): Promise<boolean> {
+  // Only a video match ever enters the label queue.
+  if (verificationFor(dbRow) || dbRow.source_provider !== "splitstep") {
+    return false;
+  }
+  try {
+    return await readSharedLabelPending(admin, dbRow);
+  } catch (error) {
+    console.error("[match-share] could not read the label state", {
+      matchId: dbRow.id,
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+async function readSharedLabelPending(
+  admin: SupabaseClient,
+  dbRow: DbMatch,
+): Promise<boolean> {
+  const [job, session] = await Promise.all([
+    admin
+      .from("processing_jobs")
+      .select(
+        "completed_at, start_time_seconds, end_time_seconds, billable_seconds",
+      )
+      .eq("match_id", dbRow.id)
+      .eq("status", "completed")
+      .not("completed_at", "is", null)
+      .order("completed_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from("label_sessions")
+      .select("id")
+      .eq("match_id", dbRow.id)
+      .eq("kind", "analyst")
+      .in("status", ["labelling", "submitted"])
+      .not("assigned_to", "is", null)
+      .limit(1),
+  ]);
+  // Thrown so `resolveSharedLabelPending` logs it once and reads "not pending".
+  if (job.error || session.error) throw job.error ?? session.error;
+  if (!job.data) return false;
+  return verificationPendingFor({
+    results_at: job.data.completed_at as string | null,
+    has_video: jobVideoSeconds(job.data) > 0,
+    labelling: (session.data ?? []).length > 0,
+  });
+}
 
 /**
  * Public read-only match links (`/m/[token]`).
@@ -70,13 +142,16 @@ import { BAND_COLUMNS } from "@/lib/data/viz-bands-write";
  * login plus any roster profile they have claimed), through the same `youSeat`
  * the dashboard uses, so a match reads the same way up on both pages. A match
  * shared by a coach falls to the roster seat, exactly as the coach sees it.
+ * A scouting match is pinned to seat one for every sharer and is nobody's
+ * "you" (`resolveYouSide`); seat one's crest is its own school's, never the
+ * sharing program's (`match-crests.ts`).
  * The columns are read as stored and never reordered (guardrails §4).
  *
  * A link carries the Statistics view always and the Visualizations view when
  * its maker left that on (`include_visualizations`); the shot rows the court
  * charts read are sent only then. The match video is on it only when someone
- * allowed to (`can_share_match_video`: staff, or players where the program
- * lets them) ticked `include_video` — and only while `sharedVideoAllowed`
+ * allowed to (`can_share_match_video`: staff, a platform admin on a match of
+ * their own, or players where the program lets them) ticked `include_video` — and only while `sharedVideoAllowed`
  * still holds for that person (`video_shared_by`), asked again on every read.
  *
  * What the public page does NOT get: point bookmarks (they carry teammates'
@@ -123,6 +198,11 @@ export type ShareAudience =
   | {
       kind: "team";
       /**
+       * Scouting film: owner, coaches and staff can open it and the players
+       * cannot, so the rung counts and names staff alone.
+       */
+      staffOnly?: boolean;
+      /**
        * `programs.school_name` — the workspace's own name. Null when the
        * viewer cannot read the program (a custom org they are not in).
        */
@@ -164,8 +244,8 @@ export interface MatchShareState {
   /**
    * May this viewer put the match's video on its public link? The database's
    * rule (`can_share_match_video`), asked rather than re-derived: on a team
-   * match that is the program's staff, and its players only where the program
-   * allows it. Taking the video off again is anyone's who `canShare`.
+   * match that is the program's staff, a platform admin on a match of their
+   * own, and its players only where the program allows it. Taking the video off again is anyone's who `canShare`.
    */
   canShareVideo: boolean;
   audience: ShareAudience;
@@ -208,6 +288,7 @@ async function loadTeamAudience(
   supabase: SupabaseClient,
   matchId: string,
   programId: string,
+  staffOnly: boolean,
 ): Promise<ShareAudience> {
   const [programResult, roleResult, rosterResult, avatars] = await Promise.all([
     supabase
@@ -228,6 +309,7 @@ async function loadTeamAudience(
     });
     return {
       kind: "team",
+      staffOnly,
       programName,
       teamUrl: null,
       memberCount: null,
@@ -235,13 +317,17 @@ async function loadTeamAudience(
     };
   }
   logShareError("read the team roster", rosterResult.error, { programId });
-  const roster = (rosterResult.data ?? []) as {
-    user_id: string;
-    display_name: string | null;
-    email: string | null;
-  }[];
+  const roster = (
+    (rosterResult.data ?? []) as {
+      user_id: string;
+      display_name: string | null;
+      email: string | null;
+      role: string | null;
+    }[]
+  ).filter((member) => !staffOnly || member.role !== "player");
   return {
     kind: "team",
+    staffOnly,
     programName,
     teamUrl: matchPageUrl(matchId),
     memberCount: rosterResult.error ? null : roster.length,
@@ -288,7 +374,7 @@ export async function getMatchShareState(
     supabase.rpc("can_share_match_video", { p_match_id: matchId }),
     supabase
       .from("matches")
-      .select("program_id")
+      .select("program_id, scouting")
       .eq("id", matchId)
       .maybeSingle(),
     getWorkspaceContext(),
@@ -310,7 +396,12 @@ export async function getMatchShareState(
 
   const [audience, madeBy, linkExists] = await Promise.all([
     programId
-      ? loadTeamAudience(supabase, matchId, programId)
+      ? loadTeamAudience(
+          supabase,
+          matchId,
+          programId,
+          isScoutingMatch(matchResult.data ?? {}),
+        )
       : Promise.resolve<ShareAudience>({ kind: "personal" }),
     resolveLinkMaker(createdBy, viewer),
     // Only a viewer who could not read the row needs asking, and only once
@@ -507,7 +598,7 @@ interface SharedVideoSubject {
   sharerId: string | null;
   match: Pick<
     DbMatch,
-    "created_by" | "player1_id" | "player2_id" | "program_id"
+    "created_by" | "player1_id" | "player2_id" | "program_id" | "scouting"
   >;
 }
 
@@ -527,7 +618,7 @@ async function videoStillAllowed(
 ): Promise<boolean> {
   if (!sharerId) return false;
   const programId = match.program_id;
-  const [profiles, member, program] = await Promise.all([
+  const [profiles, member, program, account] = await Promise.all([
     admin
       .from("program_players")
       .select("id")
@@ -548,8 +639,12 @@ async function videoStillAllowed(
           .eq("id", programId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    programId
+      ? admin.from("users").select("is_admin").eq("id", sharerId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
-  const failed = profiles.error ?? member.error ?? program.error;
+  const failed =
+    profiles.error ?? member.error ?? program.error ?? account.error;
   if (failed) {
     logShareError("read who may share the video", failed, { programId });
     return false;
@@ -567,46 +662,46 @@ async function videoStillAllowed(
       (match.player1_id !== null && playerIds.has(match.player1_id)) ||
       (match.player2_id !== null && playerIds.has(match.player2_id)),
     playersCanShareVideo: program.data?.players_can_share_video === true,
+    sharerIsAdmin: account.data?.is_admin === true,
+    scouting: isScoutingMatch(match),
   });
 }
 
 /**
- * The match a share token may play the video of, or null — the gate in front
- * of `getSharedMatchVideo` and of `GET /api/share/[token]/video`. One null
- * covers a bad token, a link without the video and a link whose video was
- * added by someone who may no longer share it, so the route cannot tell a
- * stranger which it was.
+ * When the match behind a share token was Verified by Advantage — the one
+ * fact `GET /api/share/[token]/verification` answers, so an open share page
+ * can tell that a review has landed since it rendered (`VerificationWatch`).
+ * `undefined` for a token that names no live link (the route's single 404);
+ * `null` for a match nobody has verified, or one mid-republish.
  */
-export async function sharedVideoMatchId(
+export async function sharedMatchVerifiedAt(
   token: string,
-): Promise<string | null> {
-  if (!token || token.length > 128) return null;
+): Promise<string | null | undefined> {
+  if (!token || token.length > 128) return undefined;
   const admin = lazyAdminClient();
   const { data: link, error } = await admin
     .from("match_share_links")
-    .select("match_id, video_shared_by, include_video")
+    .select("match_id")
     .eq("token", token)
     .maybeSingle();
   if (error) {
-    logShareError("resolve a share token for video", error, {});
-    return null;
+    logShareError("resolve a share token for verification", error, {});
+    return undefined;
   }
-  if (!link || link.include_video !== true) return null;
+  if (!link) return undefined;
   const matchId = link.match_id as string;
   const { data: match, error: matchError } = await admin
     .from("matches")
-    .select("created_by, player1_id, player2_id, program_id")
+    .select("verified, verified_at")
     .eq("id", matchId)
     .maybeSingle();
   if (matchError || !match) {
-    logShareError("read the shared match's program", matchError, { matchId });
-    return null;
+    logShareError("read the shared match's verification", matchError, {
+      matchId,
+    });
+    return undefined;
   }
-  const allowed = await videoStillAllowed(admin, {
-    sharerId: (link.video_shared_by as string | null) ?? null,
-    match: match as SharedVideoSubject["match"],
-  });
-  return allowed ? matchId : null;
+  return verificationFor(match)?.verifiedAt ?? null;
 }
 
 /**
@@ -666,6 +761,7 @@ export const getSharedMatchData = cache(
       videoAllowed,
       jobs,
       opponentPlayerOnRoster,
+      labelPending,
     ] = await Promise.all([
       getMatchStatisticsFromSupabase(matchId, admin),
       getMatchPointsFromSupabase(matchId, admin, { includeBookmarks: false }),
@@ -698,6 +794,9 @@ export const getSharedMatchData = cache(
       // on the match's own roster, spent only when `opponent_player_id` is not
       // already a seat. Only the boolean leaves this loader.
       resolveOpponentPlayerOnRoster(admin, dbRow),
+      // "Verification pending" for a reader with no account (a coach's
+      // forwarded link is exactly where a badge must not go missing).
+      resolveSharedLabelPending(admin, dbRow),
     ]);
 
     // A failed points read is unknown, not zero points: same as every other
@@ -778,6 +877,13 @@ export const getSharedMatchData = cache(
         ...jobAnalysis,
         status: withStatsPublished(jobAnalysis.status, statsPublished),
       }) !== "steps";
+    // The dashboard's rule (`resolveVerificationPending`): never while a
+    // reprocess is in flight, never on a match whose statistics were refused.
+    match.verificationPending = showsVerificationPending({
+      verification: match.verification,
+      pending: labelPending,
+      analysis: jobAnalysis,
+    });
     const showsVisualizations = includesVisualizations && settled;
     const videoShared = videoAllowed && settled;
 

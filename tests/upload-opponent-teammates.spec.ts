@@ -217,7 +217,7 @@ test("teammate rows use the RosterRow grammar, no pill and no 'Teammate' text", 
   const html = body({ playedShown: [], chosenTeammateId: "pp-ben" });
   const section = html.slice(at(html, 'data-menu-section="teammates"'));
   expect(section).toContain(
-    "px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--ink-400)]",
+    "px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--ink-600)]",
   );
   expect(section).toContain(LABEL);
   expect(section).toContain("h-[38px]");
@@ -232,7 +232,7 @@ test("teammate rows use the RosterRow grammar, no pill and no 'Teammate' text", 
   // Cal has no ladder spot or class: no meta span on that row at all.
   const cal = section.slice(at(section, "Cal Invite"));
   expect(cal.slice(0, cal.indexOf("</button>"))).not.toContain(
-    "text-[11px] text-[var(--ink-500)]",
+    "text-[11px] text-[var(--ink-600)]",
   );
   // Only the row the form names is chosen; no standing fill on it.
   expect(section.match(/aria-selected="true"/g)).toHaveLength(1);

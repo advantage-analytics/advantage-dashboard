@@ -153,7 +153,49 @@ const PERSONAL_STATS = [
   ...PERSONAL_PRACTICE.map((m) => statRow(m.id as string, 99)),
 ];
 
+// A scouting match is competitive on paper (a win dated after every other row,
+// against a listed opponent and against a name met nowhere else): only the
+// flag keeps it out.
+const PERSONAL_SCOUTING: Row[] = [
+  {
+    ...personalMatch("s1", "2026-11-03", "Ana Castillo", WON, "Tournament"),
+    scouting: true,
+  },
+  {
+    ...personalMatch("s2", "2026-11-04", "Scout-Only Sam", WON, "Tournament"),
+    scouting: true,
+  },
+];
+const PERSONAL_SCOUTING_STATS = PERSONAL_SCOUTING.map((m) =>
+  statRow(m.id as string, 99),
+);
+
 test.describe("loadPersonalOpponents", () => {
+  test("an added scouting match changes nothing, and is dropped before the statistics read", async () => {
+    const without = await loadPersonalOpponents(
+      fakeClient(PERSONAL_COMPETITIVE, PERSONAL_STATS).client,
+      VIEWER,
+      [VIEWER],
+      NOW,
+    );
+    const fake = fakeClient(
+      [...PERSONAL_SCOUTING, ...PERSONAL_COMPETITIVE],
+      [...PERSONAL_SCOUTING_STATS, ...PERSONAL_STATS],
+    );
+    const withScouting = await loadPersonalOpponents(
+      fake.client,
+      VIEWER,
+      [VIEWER],
+      NOW,
+    );
+    expect(withScouting).toEqual(without);
+    expect(withScouting.opponents.map((o) => o.name)).not.toContain(
+      "Scout-Only Sam",
+    );
+    expect(fake.selected[0]).toContain("scouting");
+    expect(fake.statsAsked).toEqual([["c1", "c2", "c3", "c4"]]);
+  });
+
   test("an added practice match changes no opponent's matches, wins or losses", async () => {
     const without = await loadPersonalOpponents(
       fakeClient(PERSONAL_COMPETITIVE, PERSONAL_STATS).client,
@@ -327,7 +369,112 @@ const TEAM_STATS = TEAM_ROWS.map((m) =>
   statRow(m.id as string, TEAM_COMPETITIVE.includes(m) ? 50 : 99),
 );
 
+// Film of two outside players: no roster seat (`player1_id` null by the
+// shape CHECK), each a win dated after every meeting with statistics far from
+// every competitive figure, so a leak would move a record or a measure.
+const TEAM_SCOUTING: Row[] = [
+  // Fay is the team's own `scouted_players` row on both films; seat two is
+  // name-only on the first and a scouted row on the second.
+  teamMatch("ts1", "2026-11-03", "Ana Castillo", WON, "Dual Match", {
+    scouting: true,
+    player1_id: null,
+    player1_name: "Fay Film",
+    scouted_player1_id: "sp-fay",
+    scouted_player2_id: null,
+  }),
+  teamMatch("ts2", "2026-11-04", "Scout-Only Sam", WON, "Tournament", {
+    scouting: true,
+    player1_id: null,
+    player1_name: "Fay Film",
+    scouted_player1_id: "sp-fay",
+    scouted_player2_id: "sp-sam",
+  }),
+];
+
 test.describe("loadTeamOpponents", () => {
+  test("an added scouting match lists its seats and changes no record", async () => {
+    const without = await loadTeamOpponents(
+      fakeClient(TEAM_COMPETITIVE, TEAM_STATS, ROSTER_ROWS).client,
+      PROGRAM,
+      "u-coach",
+      new Map(),
+      NOW,
+    );
+    const fake = fakeClient(
+      [...TEAM_SCOUTING, ...TEAM_COMPETITIVE],
+      [...TEAM_SCOUTING.map((m) => statRow(m.id as string, 99)), ...TEAM_STATS],
+      ROSTER_ROWS,
+    );
+    const withScouting = await loadTeamOpponents(
+      fake.client,
+      PROGRAM,
+      "u-coach",
+      new Map(),
+      NOW,
+    );
+
+    // Both seats of the film are listed; only the two met on film alone are
+    // scouting-only, and Ana, also faced, carries the film beside her record.
+    expect(withScouting.opponents.map((o) => o.name).sort()).toEqual([
+      "Ana Castillo",
+      "Dee Moss",
+      "Fay Film",
+      "Scout-Only Sam",
+    ]);
+    expect(
+      withScouting.opponents
+        .filter((o) => o.scoutingOnly)
+        .map((o) => o.name)
+        .sort(),
+    ).toEqual(["Fay Film", "Scout-Only Sam"]);
+    expect(
+      withScouting.opponents.find((o) => o.name === "Ana Castillo")
+        ?.scoutingMatchIds,
+    ).toEqual(["ts1"]);
+
+    // Every faced row is the competitive page's, figure for figure.
+    const faced = (data: typeof without) =>
+      data.opponents
+        .filter((o) => !o.scoutingOnly)
+        .map((o) => ({
+          ...o,
+          scoutingMatchIds: [],
+          scoutingSeats: {},
+          scoutedPlayerId: null,
+        }));
+    expect(faced(withScouting)).toEqual(faced(without));
+
+    // Each seat is keyed by the team's own scouted row, with the seat it sat
+    // in on each film; Ana, faced and filmed, keeps her meeting's key.
+    const row = (name: string) =>
+      withScouting.opponents.find((o) => o.name === name)!;
+    expect(row("Fay Film")).toMatchObject({
+      key: "scouted:sp-fay",
+      opponentPlayerId: null,
+      scoutedPlayerId: "sp-fay",
+      scoutingMatchIds: ["ts2", "ts1"],
+      scoutingSeats: { ts1: 1, ts2: 1 },
+    });
+    expect(row("Scout-Only Sam")).toMatchObject({
+      key: "scouted:sp-sam",
+      scoutedPlayerId: "sp-sam",
+      scoutingSeats: { ts2: 2 },
+    });
+    expect(row("Ana Castillo")).toMatchObject({
+      key: "name:ana castillo",
+      scoutedPlayerId: null,
+      scoutingSeats: { ts1: 2 },
+    });
+    expect(fake.selected[0]).toContain("scouted_player1_id");
+    expect(fake.selected[0]).toContain("scouted_player2_id");
+    expect(withScouting.totals).toEqual({ ...without.totals, opponents: 4 });
+    expect(withScouting.totals.unattributed).toBe(0);
+
+    expect(fake.selected[0]).toContain("scouting");
+    expect(fake.statsAsked[0]).not.toContain("ts1");
+    expect(fake.statsAsked[0]).not.toContain("ts2");
+  });
+
   test("practice and teammates change nothing: the page equals the competitive one", async () => {
     const without = await loadTeamOpponents(
       fakeClient(TEAM_COMPETITIVE, TEAM_STATS, ROSTER_ROWS).client,
@@ -456,6 +603,36 @@ test.describe("opponents-server head-to-head", () => {
       match_type: "practice",
     },
   ];
+
+  test("headToHeadRows and opponentPlayerMatches count no scouting row", () => {
+    const withScouting = [
+      ...rows,
+      {
+        id: "h5",
+        player2_name: "Ana Castillo",
+        opponent_player_id: "pp-them",
+        match_type: "Tournament",
+        scouting: true,
+      },
+      {
+        id: "h6",
+        player2_name: "Ana Castillo",
+        opponent_player_id: null,
+        match_type: "Dual Match",
+        scouting: true,
+      },
+    ];
+    expect(headToHeadRows(withScouting, roster).map((m) => m.id)).toEqual(
+      headToHeadRows(rows, roster).map((m) => m.id),
+    );
+    expect(
+      opponentPlayerMatches(withScouting, "pp-them", "Ana Castillo").map(
+        (m) => m.id,
+      ),
+    ).toEqual(
+      opponentPlayerMatches(rows, "pp-them", "Ana Castillo").map((m) => m.id),
+    );
+  });
 
   test("headToHeadRows counts no practice row, by id or by name", () => {
     expect(headToHeadRows(rows, roster).map((m) => m.id)).toEqual(["h1", "h2"]);

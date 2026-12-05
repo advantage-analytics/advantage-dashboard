@@ -59,8 +59,11 @@ export function ProfileStatisticsView({
   tallies,
   evidence,
   insightSignature,
+  seasonAnalyzed = analyzed,
+  scopeEmpty = false,
+  insightSubject = "player",
 }: {
-  /** The roster's own id (`profile.playerId`) — what the insight route resolves. */
+  /** The roster's own id, or the opponent profile's: what the insight route resolves. */
   playerId: string;
   /** The player's full name; the cards show their surname. */
   playerName: string;
@@ -76,18 +79,36 @@ export function ProfileStatisticsView({
   evidence: SeasonEvidence | null;
   /** `seasonInsightSignature(season)` — keys the card's session cache. */
   insightSignature: string;
+  /**
+   * The WHOLE season's analyzed matches, when the page's match scope folded
+   * the cards over fewer (`analyzed`). The insight card is the whole
+   * season's, so a difference puts its scope note on it. Defaults to
+   * `analyzed`: no scope, no note.
+   */
+  seasonAnalyzed?: number;
+  /** The page's match scope keeps no match: no Advantage Intelligence
+   *  card at all (nothing in the scope to sum up), and every card in its
+   *  day-zero state, its sentence saying no match fits the scope. */
+  scopeEmpty?: boolean;
+  /**
+   * Who the insight card is asked about: a roster player by `playerId`, or
+   * the opponent a profile address names (`/api/player-insight`).
+   */
+  insightSubject?: "player" | "opponent";
 }) {
   return (
     <>
-      {analyzed > 0 && evidence ? (
+      {scopeEmpty ? null : seasonAnalyzed > 0 && evidence ? (
         // Keyed on the signature: a season that changes under the card
         // remounts it, so its cache lookup and stream start over cleanly.
         <ProfileInsightCard
           key={`${playerId}:${insightSignature}`}
           playerId={playerId}
+          subject={insightSubject}
           firstName={firstName}
           evidence={evidence.parts}
           signature={insightSignature}
+          scopeNote={insightScopeNote(seasonAnalyzed, analyzed)}
         />
       ) : (
         <ProfileInsightEmpty firstName={firstName} />
@@ -106,6 +127,7 @@ export function ProfileStatisticsView({
           <SeasonDifferentialCard
             playerName={playerName}
             analyzed={analyzed}
+            scopeEmpty={scopeEmpty}
             outcomes={tallies.outcomes}
           />
         </div>
@@ -114,25 +136,44 @@ export function ProfileStatisticsView({
           <SeasonGameProfileCard
             playerName={playerName}
             analyzed={analyzed}
+            scopeEmpty={scopeEmpty}
             profile={tallies.gameProfile}
           />
           <SeasonPointEndingsCard
             playerName={playerName}
             analyzed={analyzed}
+            scopeEmpty={scopeEmpty}
             outcomes={tallies.outcomes}
           />
           <SeasonRallyLengthCard
             playerName={playerName}
             analyzed={analyzed}
+            scopeEmpty={scopeEmpty}
             rallyBands={tallies.rallyBands}
           />
           <SeasonNetGameCard
             playerName={playerName}
             analyzed={analyzed}
+            scopeEmpty={scopeEmpty}
             netGame={tallies.netGame}
           />
         </div>
       </div>
     </>
   );
+}
+
+/**
+ * The insight card's scope note: the card speaks for the whole season, the
+ * rest of the tab for the `shown` matches the page's scope keeps — "Covers
+ * all 3 analyzed matches, not just the 2 shown." Null when nothing is left
+ * out.
+ */
+export function insightScopeNote(
+  seasonAnalyzed: number,
+  shown: number,
+): string | null {
+  if (shown >= seasonAnalyzed) return null;
+  const noun = seasonAnalyzed === 1 ? "match" : "matches";
+  return `Covers all ${seasonAnalyzed} analyzed ${noun}, not just the ${shown} shown.`;
 }

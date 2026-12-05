@@ -15,6 +15,7 @@ import {
   type MatchFilterContext,
   type MatchFilters,
   type PlayerSide,
+  type ScoreType,
 } from "../match-filters/model";
 import {
   filmCutExtras,
@@ -185,53 +186,104 @@ export function filmListActive(f: {
 
 /* ── The quick menu's vocabulary ─────────────────────────────────────────── */
 
+/** The quick menu's "Show points" choices, one tap each. */
+export type QuickShow = "all" | "pressure" | "break" | "setMatch" | "saved";
+
+/**
+ * The score moments the quick menu can apply, each as the exact Score type
+ * set it writes to the shared filters. "Set & match points" is both flags:
+ * a match point is nearly always a set point too, and match points alone
+ * are empty in most matches.
+ */
+const QUICK_MOMENTS = {
+  pressure: ["pressure"],
+  break: ["breakpoint"],
+  setMatch: ["setPoint", "matchPoint"],
+} as const satisfies Record<string, readonly ScoreType[]>;
+
+type QuickMoment = keyof typeof QUICK_MOMENTS;
+
+/** Every Score type the quick menu owns — the ones its rows switch between. */
+const QUICK_SCORE_TYPES: ReadonlySet<ScoreType> = new Set(
+  Object.values(QUICK_MOMENTS).flat(),
+);
+
+/** The moment `scoreType` is exactly, in any order, or null. */
+function momentOf(scoreType: readonly ScoreType[]): QuickMoment | null {
+  for (const [moment, types] of Object.entries(QUICK_MOMENTS) as [
+    QuickMoment,
+    readonly ScoreType[],
+  ][]) {
+    if (
+      scoreType.length === types.length &&
+      types.every((t) => scoreType.includes(t))
+    ) {
+      return moment;
+    }
+  }
+  return null;
+}
+
 /**
  * The quick menu's "Show points" choice, read off the layers: "Saved only" is
- * the local toggle, "Break points" is Score › Breakpoint in the shared
- * filters. Saved wins when both are on, as the old menu's `show` did.
+ * the local toggle, a moment is Score type set to exactly that moment's
+ * types. Saved wins when both are on, as the old menu's `show` did. Any
+ * other Score type pick (from Advanced filters) is "custom": no row is it.
  */
 export function quickShow(f: {
   shared: MatchFilters;
   savedOnly: boolean;
-}): "all" | "break" | "saved" {
+}): QuickShow | "custom" {
   if (f.savedOnly) return "saved";
-  if (f.shared.scoreType.includes("breakpoint")) return "break";
-  return "all";
+  if (f.shared.scoreType.length === 0) return "all";
+  return momentOf(f.shared.scoreType) ?? "custom";
 }
 
 /**
- * The shared filters with the quick menu's "Show points" choice made: "Break
- * points" is Score type exactly Breakpoint; "All points" and "Saved only"
- * take Breakpoint out (the three rows are one choice). Every other group is
- * left as it is.
+ * The shared filters with the quick menu's "Show points" choice made: a
+ * moment sets Score type to exactly its types; "All points" and "Saved only"
+ * take the menu's own types out (the rows are one choice). Every other
+ * group is left as it is.
  */
 export function withQuickShow(
   shared: MatchFilters,
-  show: "all" | "break" | "saved",
+  show: QuickShow,
 ): MatchFilters {
-  if (show === "break") return { ...shared, scoreType: ["breakpoint"] };
-  if (!shared.scoreType.includes("breakpoint")) return shared;
+  if (show !== "all" && show !== "saved") {
+    return { ...shared, scoreType: [...QUICK_MOMENTS[show]] };
+  }
+  if (!shared.scoreType.some((t) => QUICK_SCORE_TYPES.has(t))) return shared;
   return {
     ...shared,
-    scoreType: shared.scoreType.filter((t) => t !== "breakpoint"),
+    scoreType: shared.scoreType.filter((t) => !QUICK_SCORE_TYPES.has(t)),
   };
 }
 
 /**
  * Whether `shared` holds nothing beyond the quick menu's own two groups:
- * zero out Serve › Player and Score › Breakpoint (the menu's own axes) and
- * ask the shared model whether anything is still active — the same
- * "what counts as empty" rule every other reading of `MatchFilters` uses.
+ * zero out Serve › Player, and Score type when it is exactly one of the
+ * menu's moments, and ask the shared model whether anything is still
+ * active — the same "what counts as empty" rule every other reading of
+ * `MatchFilters` uses.
  */
 function quickOnly(shared: MatchFilters): boolean {
   return (
     activeFilterCount({
       ...shared,
       server: null,
-      scoreType: shared.scoreType.filter((t) => t !== "breakpoint"),
+      scoreType: momentOf(shared.scoreType) ? [] : shared.scoreType,
     }) === 0
   );
 }
+
+/** Each quick choice's name, as its menu row and the trigger read it. */
+export const QUICK_SHOW_LABEL: Record<QuickShow, string> = {
+  all: "All points",
+  pressure: "Pressure points",
+  break: "Break points",
+  setMatch: "Set & match points",
+  saved: "Saved only",
+};
 
 /**
  * The quick-menu trigger's name for what is applied: the menu's own labels
@@ -253,7 +305,7 @@ export function filmListName(
   }
   const show = quickShow(f);
   const showName =
-    show === "saved" ? "Saved only" : show === "break" ? "Break points" : null;
+    show === "all" || show === "custom" ? null : QUICK_SHOW_LABEL[show];
   const server = f.shared.server;
   const serverName =
     server === null ? null : `${playerNameOf(server, names)} serving`;

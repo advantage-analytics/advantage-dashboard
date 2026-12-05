@@ -18,6 +18,8 @@ function harness(
     purgeThrows?: boolean;
     matchDelete?: Failure;
     authDelete?: Failure;
+    /** Subscriptions ended, or `"failed"` when Stripe could not be asked. */
+    billing?: number | "failed";
   } = {},
 ) {
   const effects: string[] = [];
@@ -112,6 +114,16 @@ function harness(
             "Matches recorded, analyzed or hand-labeled through the admin console cannot be deleted here. Contact support to remove them.",
           );
         }
+      },
+    },
+    // Its own spec is `billing-account-deletion.spec.ts`; here, only its place.
+    "@/lib/services/billing/end-billing": {
+      endBillingForDeletion: async (_: unknown, userId: string) => {
+        expect(userId).toBe("actor");
+        effects.push("end-billing");
+        return scenario.billing === "failed"
+          ? { ok: false }
+          : { ok: true, cancelled: scenario.billing ?? 0 };
       },
     },
     // The shared release helper, forwarding to the same admin-client RPC the
@@ -225,6 +237,7 @@ test("a purge refusal releases both claims after the purge", async () => {
     "prepare",
     "admin-client",
     "list-matches",
+    "end-billing",
     "purge",
     "release-account",
     "release-purge",
@@ -245,6 +258,7 @@ test("a failed match delete releases both claims and keeps its message", async (
     "prepare",
     "admin-client",
     "list-matches",
+    "end-billing",
     "purge",
     "delete-matches",
     "release-account",
@@ -266,6 +280,7 @@ test("a failed auth delete releases both claims after every deletion step", asyn
     "prepare",
     "admin-client",
     "list-matches",
+    "end-billing",
     "purge",
     "delete-matches",
     "delete-processing_jobs",
@@ -284,6 +299,7 @@ test("a completed deletion releases nothing — the cascades already did", async
     "prepare",
     "admin-client",
     "list-matches",
+    "end-billing",
     "purge",
     "delete-matches",
     "delete-processing_jobs",
@@ -306,6 +322,7 @@ test("an account with no personal matches releases only the account claim on fai
     "prepare",
     "admin-client",
     "list-matches",
+    "end-billing",
     "purge",
     "delete-processing_jobs",
     "delete-processing_usage",
@@ -313,4 +330,40 @@ test("an account with no personal matches releases only the account claim on fai
     "release-account",
   ]);
   expect(h.released).toEqual([]);
+});
+
+/* =========================================================================
+ * A paid plan ends before anything is purged
+ * ====================================================================== */
+
+test("a plan that could not be cancelled refuses: nothing purged, the claim given back", async () => {
+  const h = harness({ prepare: "ok", billing: "failed" });
+  expect(await h.run()).toEqual({
+    ok: false,
+    error: "We could not cancel your plan, so nothing was deleted. Try again.",
+  });
+  expect(h.effects).toEqual([
+    "prepare",
+    "admin-client",
+    "list-matches",
+    "end-billing",
+    "release-account",
+  ]);
+  expect(h.released).toEqual([]);
+});
+
+test("a failure after the plan was cancelled says so", async () => {
+  for (const scenario of [
+    { matchDelete: { message: "deadlock detected" } },
+    { purgeThrows: true },
+  ]) {
+    const paid = await harness({
+      prepare: "ok",
+      billing: 1,
+      ...scenario,
+    }).run();
+    expect(paid?.error).toContain("Your plan was cancelled.");
+    const free = await harness({ prepare: "ok", ...scenario }).run();
+    expect(free?.error).not.toContain("Your plan was cancelled.");
+  }
 });

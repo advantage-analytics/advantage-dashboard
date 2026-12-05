@@ -8,9 +8,7 @@ import { advButton } from "@/lib/ui/adv-button";
  * arrives and how, and at most one way onward. Text only — the design
  * system's rule for a region whose whole shape would otherwise be empty
  * cards ("a dashboard of empty widgets goes text-only rather than repeating
- * an icon per card"), and the same left-aligned, top-weighted shape
- * `film-unavailable-state.tsx` already gives the Video view, so the three
- * views' empties read as one family.
+ * an icon per card"), left-aligned and top-weighted.
  *
  * Never a skeleton (nothing is arriving) and never a sample figure (a number
  * here is a claim about this match). A match still being analysed never

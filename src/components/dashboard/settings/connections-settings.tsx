@@ -18,6 +18,7 @@ import { MCP_GUIDE_URL } from "@/lib/constants";
 import { formatShortDate } from "@/lib/ui/date-format";
 
 import { disconnectApp } from "./connections-actions";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Settings › Connections: the Ask MCP connector's two cards — the viewer's
@@ -75,7 +76,7 @@ export function ConnectionsSettings({
               href={MCP_GUIDE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+              className={`${TEXT_ACTION_CLASS} flex shrink-0 items-center gap-1`}
             >
               Setup guide
               <span className="sr-only"> (opens in a new tab)</span>
@@ -108,7 +109,7 @@ export function ConnectionsSettings({
                     href={`${MCP_GUIDE_URL}#${app.id}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)]"
+                    className={TEXT_LINK_CLASS}
                   >
                     {app.label}
                     <span className="sr-only"> (opens in a new tab)</span>
@@ -308,7 +309,7 @@ function CopyField({ value }: { value: string }) {
     }
   }
   return (
-    <div className="flex items-center gap-2 rounded-[8px] border border-[var(--border-field)] bg-[var(--surface-card)] py-1.5 pr-1.5 pl-3">
+    <div className="flex items-center gap-2 rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] py-1.5 pr-1.5 pl-3">
       <code className="mono min-w-0 flex-1 truncate text-[11px] text-[var(--ink-900)]">
         {value}
       </code>

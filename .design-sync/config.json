@@ -97,9 +97,6 @@
     "CardEmpty": {
       "cardMode": "column"
     },
-    "WidgetCard": {
-      "cardMode": "column"
-    },
     "PendingFrame": {
       "cardMode": "column"
     },

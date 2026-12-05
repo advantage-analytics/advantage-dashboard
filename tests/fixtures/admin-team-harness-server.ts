@@ -56,6 +56,7 @@ export async function serveHarness(
             "@/lib/services/programs/admin-pilot-actions$": ACTIONS,
             "@/lib/data/admin-search-server$": ACTIONS,
             "@/app/admin/labels/actions$": ACTIONS,
+            "@/app/label/actions$": ACTIONS,
             "@/components/admin/teams-actions$": ACTIONS,
             "@/app/admin/seen-actions$": ACTIONS,
             "@/components/dashboard/settings/team-actions$": ACTIONS,
@@ -140,3 +141,6 @@ export const boundaryErrors = (page: Page) =>
 
 export const capturedExceptions = (page: Page) =>
   page.evaluate(() => window.capturedExceptions ?? []);
+
+export const capturedEvents = (page: Page) =>
+  page.evaluate(() => window.capturedEvents ?? []);

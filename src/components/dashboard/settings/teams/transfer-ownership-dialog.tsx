@@ -214,7 +214,7 @@ function SwapRow({
       </span>
       {you && <YouPill />}
       <span className="flex-1" />
-      <span className="text-[11px] text-[var(--ink-500)]">
+      <span className="text-[11px] text-[var(--ink-600)]">
         was {PROGRAM_ROLE_LABEL[was]}
       </span>
       <RolePill role={now} />

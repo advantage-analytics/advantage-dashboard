@@ -221,7 +221,7 @@ export function HelpToc() {
                   href={`#${item.id}`}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "block rounded-[8px] px-2.5 py-1.5 text-[12px] leading-[1.5] transition-colors duration-150",
+                    "block rounded-[var(--radius-element)] px-2.5 py-1.5 text-[12px] leading-[1.5] transition-colors duration-[var(--duration-fast)]",
                     "focus-visible:outline-none",
                     isActive
                       ? "bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]"

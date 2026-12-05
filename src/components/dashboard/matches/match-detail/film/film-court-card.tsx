@@ -232,7 +232,7 @@ function HeaderButton({
       aria-hidden={hidden || undefined}
       tabIndex={hidden ? -1 : undefined}
       onClick={onClick}
-      className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-cell)] transition-opacity duration-200 hover:bg-white/[0.08] touch:hit-area"
+      className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-cell)] transition-opacity duration-[var(--duration-hover)] hover:bg-white/[0.08] touch:hit-area"
       style={{ opacity: hidden ? 0 : 1 }}
     >
       {children}
@@ -363,14 +363,14 @@ export function FilmCourt({
           <Layers
             aria-hidden="true"
             strokeWidth={1.6}
-            style={{ width: 11, height: 11, color: "rgba(255,255,255,0.7)" }}
+            style={{ width: 11, height: 11, color: "var(--on-dark)" }}
           />
         </HeaderButton>
         <HeaderButton label="Hide the court" hidden={hidden} onClick={onHide}>
           <X
             aria-hidden="true"
             strokeWidth={1.6}
-            style={{ width: 11, height: 11, color: "rgba(255,255,255,0.7)" }}
+            style={{ width: 11, height: 11, color: "var(--on-dark)" }}
           />
         </HeaderButton>
       </div>
@@ -581,7 +581,7 @@ export function FilmCourt({
         <div className="flex-1" />
         <span
           className="mono tabular shrink-0"
-          style={{ fontSize: 9.5, color: "rgba(255,255,255,0.45)" }}
+          style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
         >
           {footNote}
         </span>

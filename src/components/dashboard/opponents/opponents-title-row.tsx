@@ -41,7 +41,7 @@ export function OpponentsTitleRow({
         <div className="mt-[9px] flex h-[18px] items-baseline gap-3">
           <span className="text-body-sm tabular">{subline}</span>
           <span
-            className={`text-micro tabular transition-opacity duration-300 ${dateText ? "opacity-100" : "opacity-0"}`}
+            className={`text-micro tabular transition-opacity duration-[var(--duration-enter)] ${dateText ? "opacity-100" : "opacity-0"}`}
           >
             {dateText || " "}
           </span>

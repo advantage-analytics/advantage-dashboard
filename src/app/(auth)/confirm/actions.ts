@@ -2,6 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { rememberPlanIntent } from "@/lib/billing/plan-intent-server";
+import { rememberReferral } from "@/lib/billing/referral-server";
 import { toAuthError } from "@/lib/auth/error-messages";
 import {
   MISSING_TOKEN_ERROR,
@@ -54,7 +56,10 @@ export async function confirmLinkForm(formData: FormData): Promise<void> {
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (user) redirect(link.next);
+      if (user) {
+        await rememberPlanIntent(link.next);
+        redirect(link.next);
+      }
     }
 
     // Translated here — the error page renders whatever it is handed, and raw
@@ -62,6 +67,16 @@ export async function confirmLinkForm(formData: FormData): Promise<void> {
     redirect(errorHref(toAuthError(error).message));
   }
 
+  // A plan picked on the landing site rides `next` this far; a new account is
+  // about to be sent through onboarding, which drops it, so leave it a note.
+  await rememberPlanIntent(link.next);
+  // An affiliate link followed before signing up (`?ref=`, kept by the
+  // proxy). Saved only for an account that has not finished onboarding;
+  // onboarding tries again if this browser does not carry the cookie.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user) await rememberReferral(user);
   redirect(link.next);
 }
 

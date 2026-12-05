@@ -119,6 +119,8 @@ test.describe("the thread", () => {
         answerId: ID,
         used: 1,
         cap: 20,
+        payer: "personal",
+        limitReached: false,
       },
     });
     expect(state.exchanges[0].answer.answerId).toBe(ID);
@@ -150,7 +152,14 @@ test.describe("the thread", () => {
     });
     state = askThreadReducer(state, {
       type: "event",
-      event: { type: "done", conversationId: "c1", used: 1, cap: 20 },
+      event: {
+        type: "done",
+        conversationId: "c1",
+        used: 1,
+        cap: 20,
+        payer: "personal",
+        limitReached: false,
+      },
     });
     expect(state.exchanges[0].answer.answerId).toBeNull();
   });

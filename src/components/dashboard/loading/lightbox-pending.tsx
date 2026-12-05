@@ -81,7 +81,7 @@ export function LightboxBodyPending({ label }: { label: string }) {
           <PendingBar className="h-[26px] w-[72px] rounded-[var(--radius-pill)]" />
         </div>
         <div className="flex h-[420px] w-full shrink-0 md:h-auto md:min-h-[360px] md:flex-1 md:shrink">
-          <PendingBar className="h-full w-full rounded-[10px]" />
+          <PendingBar className="h-full w-full rounded-[var(--radius-dropdown)]" />
         </div>
         {/* The legend row: 24px, the landed legend's on every chart. */}
         <div className="flex h-6 items-center gap-x-[14px]">

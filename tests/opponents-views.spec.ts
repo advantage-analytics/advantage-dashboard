@@ -5,6 +5,7 @@ import {
   OPPONENT_BACKHAND_OPTIONS,
   OPPONENT_HAND_OPTIONS,
   OPPONENT_SORTS,
+  OPPONENT_SOURCE_OPTIONS,
   OPPONENT_VIEWS,
   RESTING_OPPONENT_CUT,
   NO_PROGRAM_KEY,
@@ -19,6 +20,7 @@ import {
   matchesOpponentFilters,
   matchesOpponentView,
   matchesProgramFilter,
+  matchesSourceFilter,
   opponentFacedByChoices,
   opponentProgramChoices,
   opponentProgramKey,
@@ -570,6 +572,7 @@ test.describe("the team page's Program and Faced-by facets", () => {
         {
           hand: "left",
           backhand: null,
+          source: null,
           programs: [NO_PROGRAM_KEY, STATE_KEY],
           facedBy: ["p-bea"],
         },
@@ -667,5 +670,105 @@ test.describe("the team page's Program and Faced-by facets", () => {
     ).toBe(
       "1 of 1 opponent · 0 of 1 match analyzed · 2 more matches with no roster player",
     );
+  });
+});
+
+test.describe("the team page's Source facet", () => {
+  const ROSTER: TeamOpponentRosterPlayer[] = [
+    { playerId: "p-ada", userId: null, name: "Ada Okafor", photoUrl: null },
+  ];
+
+  let sourceId = 0;
+  function sourceMatch(
+    overrides: Partial<TeamOpponentMatchInput>,
+  ): TeamOpponentMatchInput {
+    sourceId += 1;
+    return {
+      id: `s${sourceId}`,
+      date: "2026-09-01",
+      player1_id: "p-ada",
+      player1_name: "Ada Okafor",
+      player2_name: "Ana Castillo",
+      created_by: null,
+      opponent_player_id: null,
+      opponent_hand: null,
+      opponent_backhand: null,
+      score: WON,
+      values: null,
+      opponent_program: null,
+      opponent_school: null,
+      ...overrides,
+    };
+  }
+
+  // Ana is faced and also on film; Zoe and Yara are on film alone.
+  const { opponents: LISTED } = groupTeamOpponents(
+    [
+      sourceMatch({ date: "2026-09-10" }),
+      sourceMatch({
+        scouting: true,
+        player1_id: null,
+        player1_name: "Zoe Quinn",
+        player2_name: "Ana Castillo",
+        opponent_hand: "left",
+        date: "2026-09-20",
+      }),
+      sourceMatch({
+        scouting: true,
+        player1_id: null,
+        player1_name: "Yara Ito",
+        player2_name: "Zoe Quinn",
+        date: "2026-09-15",
+      }),
+    ],
+    ROSTER,
+    SEASON,
+  );
+
+  test("the facet offers Any, Faced and Scouting, Any resting", () => {
+    expect(OPPONENT_SOURCE_OPTIONS.map((o) => o.label)).toEqual([
+      "Any",
+      "Faced",
+      "Scouting",
+    ]);
+    expect(OPPONENT_SOURCE_OPTIONS[0].value).toBeNull();
+    expect(NO_OPPONENT_FILTERS.source).toBeNull();
+  });
+
+  test("Faced and Scouting partition the list; Any keeps both", () => {
+    const cut = (source: OpponentFilters["source"]) =>
+      names(
+        applyOpponentCut(LISTED, {
+          ...RESTING_OPPONENT_CUT,
+          filters: { ...NO_OPPONENT_FILTERS, source },
+        }).visible,
+      ).sort();
+    expect(cut(null)).toEqual(["Ana Castillo", "Yara Ito", "Zoe Quinn"]);
+    expect(cut("faced")).toEqual(["Ana Castillo"]);
+    expect(cut("scouting")).toEqual(["Yara Ito", "Zoe Quinn"]);
+  });
+
+  test("a row with no flag, every personal row, is faced", () => {
+    expect(matchesSourceFilter({}, "faced")).toBe(true);
+    expect(matchesSourceFilter({}, "scouting")).toBe(false);
+    expect(matchesSourceFilter({ scoutingOnly: true }, null)).toBe(true);
+  });
+
+  test("a Source choice is a filter, named in the strip and the empty sentence", () => {
+    const filters: OpponentFilters = {
+      ...NO_OPPONENT_FILTERS,
+      source: "scouting",
+    };
+    expect(hasOpponentFilters(filters)).toBe(true);
+    expect(describeOpponentFilters({ ...filters, hand: "left" })).toBe(
+      "Scouting only · Left-handed",
+    );
+    expect(emptyOpponentCut({ view: "all", filters }).title).toBe(
+      "No scouted opponents",
+    );
+    expect(
+      emptyOpponentCut({ view: "all", filters: { ...filters, hand: "left" } })
+        .title,
+    ).toBe("No left-handed scouted opponents");
   });
 });

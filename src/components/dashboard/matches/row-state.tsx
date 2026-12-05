@@ -62,7 +62,7 @@ export function RowLifecycle({
 
   if (status === "uploading") {
     const percent = analysis.uploadPercent;
-    // Quiet for twenty minutes: still uploading as far as the job goes, but
+    // Quiet for five minutes: still uploading as far as the job goes, but
     // not moving. Waiting, not working — the still ring, a grey bar frozen
     // where it stopped, and words that do not claim progress.
     if (isUploadPaused(analysis)) {

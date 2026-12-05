@@ -1,0 +1,1126 @@
+/**
+ * Plan and extra-hours checkout — server only.
+ *
+ * The dialog draws the page itself around Stripe's own card and address fields
+ * (`ui_mode: "elements"`) and never redirects: the upload wizard's picked
+ * video is an in-memory `File`, and a redirect would lose it. Stripe Tax is
+ * on, cards only (so nothing needs a return address), and the statement
+ * descriptor is the account's own setting.
+ *
+ * Two kinds, one endpoint (`POST /api/billing/checkout`):
+ *
+ *   { kind: "plan", plan, period }   `mode: "subscription"` on that plan's
+ *                                    Price. The first-month discount is added
+ *                                    HERE and only here — see `firstMonth`.
+ *   { kind: "hours", hours }         `mode: "payment"`, 1–50 whole hours of
+ *                                    the $35 Price. Anyone can buy, plan or not.
+ *
+ * Nothing in the body names an account, a price, an amount or a discount:
+ * the buyer is the signed-in user and every figure is the plan module's.
+ *
+ * Fulfilment has two callers that must agree — the webhook and
+ * `/api/billing/confirm` — and do by sharing `fulfilHoursCheckout()` (one
+ * `video_credits` row per Checkout Session, by its unique columns) and
+ * `syncSubscription()` (a pure function of what Stripe holds). Whichever
+ * arrives second changes nothing.
+ *
+ * `already_subscribed` below is checked when a session is created, which two
+ * checkouts open at once both pass. The second one PAID is caught where the
+ * row is written: `syncSubscription()` cancels and refunds it.
+ */
+
+import type Stripe from "stripe";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import {
+  betaFirstMonthOpen,
+  EXTRA_HOUR_VALIDITY_MONTHS,
+  personalPlan,
+  plansOnSale,
+  type PlanPeriod,
+} from "@/lib/billing/plans";
+import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
+import { expandableId } from "@/lib/services/credits/checkout";
+import { PROVIDER_DISPLAY_NAME } from "@/lib/services/splitstep/config";
+import { isMissingColumn } from "@/lib/supabase/missing-function";
+import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
+import { checkCode } from "@/lib/services/affiliates/code-check";
+import {
+  databaseCodeAttemptLimiter,
+  type CodeAttemptLimiter,
+} from "@/lib/services/affiliates/code-attempts";
+import type { AffiliateType } from "@/lib/services/affiliates/types";
+import { parseReferralCode } from "@/lib/billing/referral";
+import { codeEntryAllowed, codeRefusal } from "./checkout-code";
+import {
+  EXTRA_HOUR_LOOKUP_KEY,
+  extraHourPriceId,
+  firstMonthCouponId,
+  isPaidPlanId,
+  isPlanPeriod,
+  planLookupKey,
+  priceIdFor,
+  type PaidPlanId,
+} from "@/lib/stripe/prices";
+import {
+  billingRefusal,
+  SIGN_IN_REFUSAL,
+  errorMessage,
+  refuse,
+  type BillingRefusal,
+  type BillingResult,
+} from "./http";
+import {
+  isMissingResource,
+  readBillingUser,
+  refundLatestInvoice,
+  subscriptionOccupies,
+  syncSubscription,
+  type BillingUser,
+  type SyncOutcome,
+} from "./subscription";
+
+/** `metadata.kind` on our sessions — the webhook and confirm branch on it. */
+export const PLAN_CHECKOUT_KIND = "plan";
+export const HOURS_CHECKOUT_KIND = "hours";
+
+/** Whole hours one purchase may hold. */
+export const MIN_EXTRA_HOURS = 1;
+export const MAX_EXTRA_HOURS = 50;
+
+/**
+ * The API version the session is created in, for that one call only. The
+ * client pins an older one, which refuses `ui_mode: "elements"`; this is the
+ * release the installed Stripe.js belongs to (`@stripe/stripe-js` loads the
+ * `dahlia` script), so the two move together. Nothing else reads a shape from
+ * it: confirm and the webhook read the session in their own versions.
+ */
+export const ELEMENTS_API_VERSION = "2026-03-25.dahlia";
+
+/** The installed SDK's types predate `elements` and `wallet_options`. */
+type ElementsParams = Omit<Stripe.Checkout.SessionCreateParams, "ui_mode"> & {
+  ui_mode: "elements";
+  wallet_options: { link: { display: "never" } };
+};
+
+/** What both kinds share: our own page, cards only, Stripe Tax. */
+function elementsBase(customerId: string, userId: string) {
+  return {
+    ui_mode: "elements",
+    payment_method_types: ["card"],
+    wallet_options: { link: { display: "never" } },
+    automatic_tax: { enabled: true },
+    customer: customerId,
+    // Stripe Tax needs an address on the Customer; the form collects it and
+    // this lets it save what it collected.
+    customer_update: { address: "auto", name: "auto" },
+    client_reference_id: userId,
+  } as const satisfies Partial<ElementsParams>;
+}
+
+function createSession(
+  stripe: Stripe,
+  params: ElementsParams,
+): Promise<Stripe.Checkout.Session> {
+  return stripe.checkout.sessions.create(
+    params as unknown as Stripe.Checkout.SessionCreateParams,
+    { apiVersion: ELEMENTS_API_VERSION },
+  );
+}
+
+export type CheckoutUser = {
+  id: string;
+  email: string | null;
+  /**
+   * `auth.users.created_at`, which the user cannot write. Decides the beta
+   * first-month offer (`betaFirstMonthOpen`); absent reads as not beta.
+   */
+  createdAt?: string | null;
+};
+
+export type CheckoutRequest =
+  | { kind: "plan"; plan: PaidPlanId; period: PlanPeriod }
+  | { kind: "hours"; hours: number };
+
+/** The body as a request, or null when it is not one. Never throws. */
+export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
+  if (typeof body !== "object" || body === null) return null;
+  const b = body as Record<string, unknown>;
+  if (b.kind === PLAN_CHECKOUT_KIND) {
+    return isPaidPlanId(b.plan) && isPlanPeriod(b.period)
+      ? { kind: "plan", plan: b.plan, period: b.period }
+      : null;
+  }
+  if (b.kind === HOURS_CHECKOUT_KIND) {
+    return typeof b.hours === "number" &&
+      Number.isInteger(b.hours) &&
+      b.hours >= MIN_EXTRA_HOURS &&
+      b.hours <= MAX_EXTRA_HOURS
+      ? { kind: "hours", hours: b.hours }
+      : null;
+  }
+  return null;
+}
+
+const UNAVAILABLE = (detail: string) =>
+  refuse(
+    "checkout_unavailable",
+    502,
+    "Checkout couldn't open. Try again in a moment.",
+    detail,
+  );
+
+/** Whether Stripe, in the mode this key is for, still has the customer. */
+async function customerExists(
+  stripe: Stripe,
+  customerId: string,
+): Promise<boolean> {
+  try {
+    return (await stripe.customers.retrieve(customerId)).deleted !== true;
+  } catch (error) {
+    if (isMissingResource(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * The user's Stripe customer, created and stored if there is none.
+ *
+ * A stored id Stripe does not have — deleted, or made in the other mode (a
+ * test-mode id on a live account) — would fail every checkout for good, so it
+ * is checked, replaced, and the replacement counts as just created.
+ *
+ * Created with an idempotency key on the user id (and the id it replaces, so
+ * Stripe never replays the customer that is gone), and stored only where the
+ * column still holds what was read, then read back: two tabs opening checkout
+ * at once end on ONE customer, whichever wrote first.
+ */
+export async function ensureCustomer(params: {
+  admin: SupabaseClient;
+  stripe: Stripe;
+  user: CheckoutUser;
+  row: BillingUser;
+}): Promise<{ customerId: string; created: boolean }> {
+  const { admin, stripe, user, row } = params;
+  const stored = row.stripe_customer_id;
+  if (stored && (await customerExists(stripe, stored))) {
+    return { customerId: stored, created: false };
+  }
+
+  const customer = await stripe.customers.create(
+    {
+      ...(user.email ? { email: user.email } : {}),
+      metadata: { user_id: user.id },
+    },
+    {
+      idempotencyKey: stored
+        ? `customer:${user.id}:replaces:${stored}`
+        : `customer:${user.id}`,
+    },
+  );
+
+  const mine = admin
+    .from("users")
+    .update({ stripe_customer_id: customer.id })
+    .eq("id", user.id);
+  const { error } = await (stored
+    ? mine.eq("stripe_customer_id", stored)
+    : mine.is("stripe_customer_id", null));
+  if (error) {
+    throw new Error(`Could not store the customer: ${error.message}`, {
+      cause: error,
+    });
+  }
+  const after = await readBillingUser(admin, "id", user.id);
+  const customerId = after?.stripe_customer_id ?? customer.id;
+  return { customerId, created: customerId === customer.id };
+}
+
+/**
+ * Whether this customer gets the first-month discount, and whether they are
+ * already subscribed — both from Stripe AND our own row, never from the
+ * request.
+ *
+ * First-time means: our row has never held a subscription, Stripe has no
+ * subscription for the customer in any status (canceled included) but the
+ * two that were never paid for — `incomplete` and `incomplete_expired`, a
+ * first payment declined or walked away from — and no paid invoice above zero.
+ *
+ * `unpaid` lists the `incomplete` ones. They do not count as subscribed: the
+ * checkout cancels them and goes on, or a declined card would lock the buyer
+ * out until Stripe expires it, about 23 hours later.
+ */
+async function customerHistory(params: {
+  stripe: Stripe;
+  customerId: string;
+  /** Just created by this request: Stripe has no history to read. */
+  created: boolean;
+  row: BillingUser;
+}): Promise<{ subscribed: boolean; firstTime: boolean; unpaid: string[] }> {
+  const { stripe, customerId, created, row } = params;
+  const everOurs =
+    row.stripe_subscription_id !== null ||
+    row.plan_status !== null ||
+    isPaidPlanId(row.plan);
+  const subscribedOurs =
+    isPaidPlanId(row.plan) && row.plan_status !== "canceled";
+  if (created) {
+    return { subscribed: subscribedOurs, firstTime: !everOurs, unpaid: [] };
+  }
+
+  const [subscriptions, invoices] = await Promise.all([
+    stripe.subscriptions.list({
+      customer: customerId,
+      status: "all",
+      limit: 100,
+    }),
+    stripe.invoices.list({ customer: customerId, status: "paid", limit: 100 }),
+  ]);
+  const paidBefore = invoices.data.some(
+    (invoice) => (invoice.amount_paid ?? 0) > 0,
+  );
+  const unpaid = subscriptions.data.filter((s) => s.status === "incomplete");
+  const neverPaid = (s: Stripe.Subscription) =>
+    s.status === "incomplete" || s.status === "incomplete_expired";
+  return {
+    subscribed:
+      subscribedOurs ||
+      subscriptions.data.some((s) => subscriptionOccupies(s) && !neverPaid(s)),
+    firstTime: !everOurs && subscriptions.data.every(neverPaid) && !paidBefore,
+    unpaid: unpaid.map((s) => s.id),
+  };
+}
+
+/**
+ * Cancel the first payments that never went through. False when one could
+ * not be cancelled, for any reason but being gone already: it may still be
+ * paid, so a second plan must not be sold beside it.
+ *
+ * One of them can be paid in another tab between the list and the cancel. It
+ * is read again first, and left alone unless still `incomplete`; and a cancel
+ * that ended a PAID one after all (Stripe answers `canceled`, where an unpaid
+ * one answers `incomplete_expired`) gives that payment back. Both refuse.
+ */
+async function cancelUnpaid(
+  stripe: Stripe,
+  userId: string,
+  subscriptionIds: string[],
+): Promise<boolean> {
+  for (const subscriptionId of subscriptionIds) {
+    try {
+      const now = await stripe.subscriptions.retrieve(subscriptionId);
+      if (now.status === "incomplete_expired") continue;
+      if (now.status !== "incomplete") return false;
+      const ended = await stripe.subscriptions.cancel(subscriptionId);
+      if (ended.status === "canceled") {
+        const refund = await refundLatestInvoice(stripe, ended, null);
+        if (refund !== "nothing_paid") {
+          console.error(
+            "[billing] a first payment settled as it was cancelled",
+            {
+              userId,
+              subscriptionId,
+              refund,
+            },
+          );
+          return false;
+        }
+      }
+    } catch (error) {
+      if (isMissingResource(error)) continue;
+      console.error("[billing] could not cancel an unpaid first payment", {
+        userId,
+        subscriptionId,
+        error: errorMessage(error),
+      });
+      return false;
+    }
+  }
+  return true;
+}
+
+export function planProductName(plan: PaidPlanId, period: PlanPeriod): string {
+  return `Advantage ${personalPlan(plan).name}, ${period}`;
+}
+
+export function hoursProductName(hours: number): string {
+  return `${PROVIDER_DISPLAY_NAME} — ${hours} video ${hours === 1 ? "hour" : "hours"}`;
+}
+
+export interface CheckoutStarted {
+  clientSecret: string;
+  sessionId: string;
+  /** Whether the first-month discount is on this session. Plans only. */
+  firstMonthDiscount: boolean;
+  /**
+   * The code this checkout counts, for the strip under the plans: the one
+   * saved on the account (`saved`, no Remove), or the one typed this time.
+   * Null with none. Plans only.
+   */
+  referral: CheckoutReferral | null;
+}
+
+export interface CheckoutReferral {
+  affiliateType: AffiliateType;
+  /** "Coach Rivera": the strip names the person, not the code. */
+  ownerName: string;
+  saved: boolean;
+}
+
+/**
+ * Close the checkout a new one takes the place of: one whose payment's answer
+ * was lost, so it may still be paid. Stripe will not expire a session that
+ * completed, so after this it can never be paid as well as the new one.
+ */
+async function retireSession(
+  stripe: Stripe,
+  user: CheckoutUser,
+  sessionId: unknown,
+): Promise<{ ok: false; error: BillingRefusal } | null> {
+  if (!isSessionId(sessionId)) {
+    return refuse(
+      "invalid_request",
+      400,
+      "Checkout couldn't open. Try again in a moment.",
+      "bad_replaces",
+    );
+  }
+  const read = () => stripe.checkout.sessions.retrieve(sessionId);
+  try {
+    let session = await read();
+    const owner = session.metadata?.user_id || session.client_reference_id;
+    // Another account's, left in this browser: nothing of this buyer's to close.
+    if (owner !== user.id) return null;
+    if (session.status === "open") {
+      try {
+        await stripe.checkout.sessions.expire(sessionId);
+        return null;
+      } catch {
+        // It completed or expired meanwhile: its state says which.
+        session = await read();
+      }
+    }
+    if (session.status === "expired") return null;
+    if (session.status === "complete") {
+      return refuse(
+        "payment_found",
+        409,
+        "Your last payment went through.",
+        "replaced_session_complete",
+      );
+    }
+    return UNAVAILABLE("replaced_session_open");
+  } catch (error) {
+    // One Stripe does not have (the other mode's) can never be paid.
+    if (isMissingResource(error)) return null;
+    console.error("[billing] could not close the checkout being replaced", {
+      userId: user.id,
+      sessionId,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("replace_failed");
+  }
+}
+
+/** A Checkout Session id. */
+function isSessionId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(value)
+  );
+}
+
+/**
+ * Open a checkout for `user`. Every refusal is a `BillingRefusal` with its
+ * own `code`; a Stripe or database failure is `checkout_unavailable`.
+ */
+export async function startCheckout(params: {
+  stripe: Stripe;
+  admin: SupabaseClient;
+  user: CheckoutUser | null;
+  body: unknown;
+  now?: Date;
+  /** The typed-code limit "Apply" uses; the database one by default. */
+  limiter?: CodeAttemptLimiter;
+}): Promise<BillingResult<CheckoutStarted>> {
+  const { stripe, admin, user, now = new Date() } = params;
+  if (!user) return { ok: false, error: SIGN_IN_REFUSAL };
+
+  const request = parseCheckoutBody(params.body);
+  if (!request) {
+    const hours =
+      (params.body as { kind?: unknown } | null)?.kind === HOURS_CHECKOUT_KIND;
+    return refuse(
+      "invalid_request",
+      400,
+      hours
+        ? `Pick ${MIN_EXTRA_HOURS} to ${MAX_EXTRA_HOURS} hours.`
+        : "Pick a plan to continue.",
+      hours ? "bad_hours" : "bad_body",
+    );
+  }
+
+  if (!plansOnSale(now)) {
+    return refuse(
+      "plans_not_on_sale",
+      409,
+      "Plans open on January 1.",
+      "before_plans_on_sale",
+    );
+  }
+
+  const replaces = (params.body as { replaces?: unknown }).replaces;
+  if (replaces !== undefined) {
+    const refusal = await retireSession(stripe, user, replaces);
+    if (refusal) return refusal;
+  }
+
+  // Found by lookup key (one cached `prices.list`), before anything is
+  // created: a key the account lacks, or one sitting on another product's
+  // price, refuses rather than charge another price.
+  let priceId: string | null;
+  try {
+    priceId =
+      request.kind === "plan"
+        ? await priceIdFor(stripe, request.plan, request.period, now.getTime())
+        : await extraHourPriceId(stripe, now.getTime());
+  } catch (error) {
+    console.error("[billing] could not look up the price", {
+      userId: user.id,
+      kind: request.kind,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("price_lookup");
+  }
+  if (!priceId) {
+    return refuse(
+      "price_not_configured",
+      503,
+      "Checkout isn't available yet. Try again later.",
+      request.kind === "plan"
+        ? planLookupKey(request.plan, request.period)
+        : EXTRA_HOUR_LOOKUP_KEY,
+    );
+  }
+
+  let row: BillingUser | null;
+  try {
+    row = await readBillingUser(admin, "id", user.id);
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string } }).cause;
+    console.error("[billing] could not read the buyer", {
+      userId: user.id,
+      error: errorMessage(error),
+    });
+    // The plan-model migration is not on this database yet.
+    return UNAVAILABLE(
+      cause && isMissingColumn(cause) ? "plan_model_missing" : "user_read",
+    );
+  }
+  if (!row) return UNAVAILABLE("no_user_row");
+
+  try {
+    const { customerId, created } = await ensureCustomer({
+      admin,
+      stripe,
+      user,
+      row,
+    });
+    const base = elementsBase(customerId, user.id);
+
+    if (request.kind === "hours") {
+      const metadata = {
+        kind: HOURS_CHECKOUT_KIND,
+        hours: String(request.hours),
+        user_id: user.id,
+      };
+      const sessionParams: ElementsParams = {
+        ...base,
+        mode: "payment",
+        line_items: [{ price: priceId, quantity: request.hours }],
+        metadata,
+        payment_intent_data: {
+          metadata,
+          description: hoursProductName(request.hours),
+          ...(user.email ? { receipt_email: user.email } : {}),
+        },
+      };
+      return started(await createSession(stripe, sessionParams), false, null);
+    }
+
+    const history = await customerHistory({ stripe, customerId, created, row });
+    if (
+      history.subscribed ||
+      !(await cancelUnpaid(stripe, user.id, history.unpaid))
+    ) {
+      return refuse(
+        "already_subscribed",
+        409,
+        "You already have a plan. Change it from Settings.",
+        "has_subscription",
+      );
+    }
+
+    // The first-month 30%: one decision, `firstMonthDiscount()`. The flag
+    // the dialog shows is `coupon !== null` from this same call, so the two
+    // cannot disagree. The coupon's id is fixed, so it is not looked up: a
+    // Stripe account without it answers the session below with "no such
+    // coupon".
+    // The code this checkout counts: the account's saved one, else one typed
+    // at checkout ("Have a code?"), checked again here. A typed code is for a
+    // first plan only, and is saved when the first invoice is paid.
+    const referral = await readReferral(
+      admin,
+      user,
+      params.body,
+      history.firstTime,
+      params.limiter ?? databaseCodeAttemptLimiter(admin),
+    );
+    if (!referral.ok) return referral;
+
+    const firstMonth = firstMonthDiscount({
+      period: request.period,
+      firstTime: history.firstTime,
+      betaOpen: betaFirstMonthOpen(user.createdAt, now),
+      referral: referral.value?.affiliateType ?? null,
+    });
+    const coupon = firstMonth ? firstMonthCouponId() : null;
+
+    // The webhook saves a typed code, and credits the affiliate, from these.
+    const affiliateMetadata = referral.value
+      ? {
+          affiliate_id: referral.value.affiliateId,
+          ...(referral.value.saved ? {} : { affiliate_typed: "1" }),
+        }
+      : {};
+    const metadata = {
+      kind: PLAN_CHECKOUT_KIND,
+      plan: request.plan,
+      period: request.period,
+      user_id: user.id,
+      ...affiliateMetadata,
+    };
+    const sessionParams: ElementsParams = {
+      ...base,
+      mode: "subscription",
+      line_items: [{ price: priceId, quantity: 1 }],
+      metadata,
+      subscription_data: {
+        metadata: {
+          user_id: user.id,
+          ...affiliateMetadata,
+        },
+        description: planProductName(request.plan, request.period),
+      },
+      ...(coupon ? { discounts: [{ coupon }] } : {}),
+    };
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await createSession(stripe, sessionParams);
+    } catch (error) {
+      if (!coupon || !isMissingCoupon(error)) throw error;
+      // The paywall promised the discount; never charge full price instead.
+      console.error("[billing] the first-month coupon is not on this account", {
+        userId: user.id,
+        coupon,
+      });
+      return refuse(
+        "price_not_configured",
+        503,
+        "Checkout isn't available yet. Try again later.",
+        coupon,
+      );
+    }
+    return started(
+      session,
+      coupon !== null,
+      referral.value && {
+        affiliateType: referral.value.affiliateType,
+        ownerName: referral.value.ownerName,
+        saved: referral.value.saved,
+      },
+    );
+  } catch (error) {
+    console.error("[billing] could not create checkout session", {
+      userId: user.id,
+      kind: request.kind,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("stripe_error");
+  }
+}
+
+/**
+ * Whether a plan checkout gets `FIRST_MONTH_DISCOUNT_PERCENT` off its first
+ * month — the only place this is decided (docs/plans/affiliate-program.md):
+ *
+ *   (a beta account while the offer is open, OR a coach or creator code on
+ *    the account) AND monthly AND a first-time customer.
+ *
+ * At most one discount: the two reasons are or-ed into one coupon, never
+ * stacked. Yearly never gets it (it already has a month free).
+ */
+export function firstMonthDiscount(input: {
+  period: PlanPeriod;
+  firstTime: boolean;
+  betaOpen: boolean;
+  referral: AffiliateType | null;
+}): boolean {
+  return (
+    input.period === "monthly" &&
+    input.firstTime &&
+    (input.betaOpen || referralGivesFirstMonth(input.referral))
+  );
+}
+
+interface ReferralForCheckout {
+  affiliateId: string;
+  affiliateType: AffiliateType;
+  ownerName: string;
+  saved: boolean;
+}
+
+/**
+ * The code a plan checkout counts. A saved one wins and counts only while its
+ * affiliate is active; a typed one (`body.code`) is checked as "Apply"
+ * checked it, and refused the same way, under the same refusal limit, so
+ * this route is no way round it.
+ */
+async function readReferral(
+  admin: SupabaseClient,
+  user: CheckoutUser,
+  body: unknown,
+  firstTime: boolean,
+  limiter: CodeAttemptLimiter,
+): Promise<
+  | { ok: true; value: ReferralForCheckout | null }
+  | { ok: false; error: BillingRefusal }
+> {
+  const { data, error } = await admin
+    .from("users")
+    .select("referred_by_affiliate_id")
+    .eq("id", user.id)
+    .maybeSingle<{ referred_by_affiliate_id?: string | null }>();
+  if (error) throw new Error(`referral read: ${error.message}`);
+
+  const savedId = data?.referred_by_affiliate_id ?? null;
+  if (savedId) {
+    const saved = await admin
+      .from("affiliates")
+      .select("id, type, name, active")
+      .eq("id", savedId)
+      .maybeSingle<{
+        id: string;
+        type: AffiliateType;
+        name: string;
+        active: boolean;
+      }>();
+    if (saved.error) throw new Error(`referral read: ${saved.error.message}`);
+    return {
+      ok: true,
+      value:
+        saved.data && saved.data.active
+          ? {
+              affiliateId: saved.data.id,
+              affiliateType: saved.data.type,
+              ownerName: saved.data.name,
+              saved: true,
+            }
+          : null,
+    };
+  }
+
+  const typed = (body as { code?: unknown } | null)?.code;
+  if (typed === undefined || typed === null || typed === "") {
+    return { ok: true, value: null };
+  }
+  if (!firstTime) {
+    return refuse(
+      "code_not_allowed",
+      409,
+      "Codes are for your first plan.",
+      "has_paid",
+    );
+  }
+  if (!(await limiter.allowed(user.id))) {
+    return refuse(
+      "rate_limited",
+      429,
+      "Too many tries. Try again later.",
+      "code_refusals",
+    );
+  }
+  // The same rule Apply runs: Stripe's invoices miss an hour pack bought
+  // outright, so an account that has paid for hours is no first-timer.
+  const entry = await codeEntryAllowed(admin, user.id);
+  if (entry === "has_paid" || entry === "has_code") {
+    return refuse(
+      "code_not_allowed",
+      409,
+      entry === "has_code"
+        ? "Your account already has a code."
+        : "Codes are for your first plan.",
+      entry,
+    );
+  }
+  const code = parseReferralCode(typed);
+  const checked = code
+    ? await checkCode(admin, user, code)
+    : ({ ok: false, reason: "malformed" } as const);
+  if (!checked.ok) {
+    await limiter.refused(user.id);
+    return codeRefusal(checked.reason);
+  }
+  return {
+    ok: true,
+    value: {
+      affiliateId: checked.affiliate.id,
+      affiliateType: checked.affiliate.type,
+      ownerName: checked.affiliate.name,
+      saved: false,
+    },
+  };
+}
+
+/**
+ * Stripe's answer to a session naming a coupon the account does not have:
+ * `resource_missing` on the `discounts[…][coupon]` parameter ("No such
+ * coupon: '…'").
+ */
+export function isMissingCoupon(error: unknown): boolean {
+  const e = error as { code?: unknown; param?: unknown; message?: unknown };
+  if (e?.code !== "resource_missing") return false;
+  return (
+    (typeof e.param === "string" && e.param.includes("coupon")) ||
+    (typeof e.message === "string" && /no such coupon/i.test(e.message))
+  );
+}
+
+function started(
+  session: Stripe.Checkout.Session,
+  firstMonthDiscount: boolean,
+  referral: CheckoutReferral | null,
+): BillingResult<CheckoutStarted> {
+  if (!session.client_secret) {
+    throw new Error("Stripe returned no client secret for the session");
+  }
+  return {
+    ok: true,
+    value: {
+      clientSecret: session.client_secret,
+      sessionId: session.id,
+      firstMonthDiscount,
+      referral,
+    },
+  };
+}
+
+/* ---------- Extra hours: one `video_credits` row per session ---------- */
+
+/** When hours bought at `from` expire. UTC calendar months. */
+export function extraHoursExpiry(from: Date): Date {
+  return addMonthsUtc(from, EXTRA_HOUR_VALIDITY_MONTHS);
+}
+
+export type HoursFulfilResult =
+  | {
+      ok: true;
+      created: boolean;
+      hours: number;
+      seconds: number;
+      expiresAt: string;
+    }
+  | {
+      ok: false;
+      /** `user_gone`: see `fulfilCreditCheckout()` — acknowledged, not retried. */
+      reason:
+        "not_hours" | "unpaid" | "bad_metadata" | "wrong_user" | "user_gone";
+    };
+
+/**
+ * Turn a paid extra-hours session into a `video_credits` row, so the one
+ * spend path (`reserve_personal_quota`, soonest-expiring first) covers old
+ * credits and new hours alike.
+ *
+ * The row is `source = 'purchase'` with NO `pack`: a pack names one of the
+ * two retired bundles, and by-the-hour purchases are told apart by its
+ * absence. That also needs no change to the live `pack` check.
+ *
+ * Idempotent on the session: `stripe_checkout_session`,
+ * `stripe_payment_intent` and `stripe_event_id` are each unique, so the
+ * webhook racing `/api/billing/confirm` ends with one row and the loser's
+ * unique violation (23505) reads as "already recorded". `expectedUserId` is
+ * confirm's: a player cannot confirm someone else's session onto themselves.
+ */
+export async function fulfilHoursCheckout(params: {
+  admin: SupabaseClient;
+  session: Stripe.Checkout.Session;
+  eventId?: string | null;
+  expectedUserId?: string;
+}): Promise<HoursFulfilResult> {
+  const { admin, session, eventId, expectedUserId } = params;
+  const metadata = session.metadata ?? {};
+
+  if (metadata.kind !== HOURS_CHECKOUT_KIND) {
+    return { ok: false, reason: "not_hours" };
+  }
+  const hours = Number(metadata.hours);
+  const userId = metadata.user_id;
+  if (
+    !userId ||
+    session.mode !== "payment" ||
+    !Number.isInteger(hours) ||
+    hours < MIN_EXTRA_HOURS ||
+    hours > MAX_EXTRA_HOURS
+  ) {
+    return { ok: false, reason: "bad_metadata" };
+  }
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    return { ok: false, reason: "wrong_user" };
+  }
+  if (session.payment_status !== "paid") {
+    return { ok: false, reason: "unpaid" };
+  }
+
+  const seconds = hours * 3600;
+  // From when Stripe created the session, not when this runs: a webhook
+  // retried days later must not stretch the 12 months.
+  const expiresAt = extraHoursExpiry(
+    new Date(session.created * 1000),
+  ).toISOString();
+  const recorded = (created: boolean): HoursFulfilResult => ({
+    ok: true,
+    created,
+    hours,
+    seconds,
+    expiresAt,
+  });
+
+  const existing = await admin
+    .from("video_credits")
+    .select("id")
+    .eq("stripe_checkout_session", session.id)
+    .maybeSingle();
+  if (existing.error) {
+    throw new Error(`Could not read video credits: ${existing.error.message}`);
+  }
+  if (existing.data) return recorded(false);
+
+  const { error } = await admin.from("video_credits").insert({
+    user_id: userId,
+    seconds,
+    remaining_seconds: seconds,
+    expires_at: expiresAt,
+    source: "purchase",
+    pack: null,
+    stripe_checkout_session: session.id,
+    stripe_payment_intent: expandableId(session.payment_intent),
+    stripe_event_id: eventId ?? null,
+    amount_cents: session.amount_total,
+    currency: session.currency,
+  });
+
+  if (error?.code === "23505") return recorded(false);
+  if (error?.code === "23503") return { ok: false, reason: "user_gone" };
+  if (error) {
+    throw new Error(`Could not record video hours: ${error.message}`);
+  }
+  return recorded(true);
+}
+
+/* ---------- A completed plan session ---------- */
+
+export type PlanFulfilResult =
+  | { ok: true; sync: SyncOutcome }
+  | {
+      ok: false;
+      reason: "not_plan" | "unpaid" | "bad_metadata" | "wrong_user";
+    };
+
+/**
+ * Write the plan a completed subscription session bought, through
+ * `syncSubscription()`. The session only says WHICH subscription and whose;
+ * the plan, period and dates come from the subscription itself.
+ */
+export async function fulfilPlanCheckout(params: {
+  admin: SupabaseClient;
+  stripe: Stripe;
+  session: Stripe.Checkout.Session;
+  expectedUserId?: string;
+}): Promise<PlanFulfilResult> {
+  const { admin, stripe, session, expectedUserId } = params;
+  const metadata = session.metadata ?? {};
+  if (metadata.kind !== PLAN_CHECKOUT_KIND) {
+    return { ok: false, reason: "not_plan" };
+  }
+  const userId = metadata.user_id || session.client_reference_id;
+  if (!userId || session.mode !== "subscription") {
+    return { ok: false, reason: "bad_metadata" };
+  }
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    return { ok: false, reason: "wrong_user" };
+  }
+  // Before the subscription is looked for: Stripe makes it only when the
+  // session completes, so an open or expired one has none.
+  if (session.status !== "complete" || session.payment_status === "unpaid") {
+    return { ok: false, reason: "unpaid" };
+  }
+  const subscriptionId = expandableId(
+    session.subscription as string | { id: string } | null,
+  );
+  if (!subscriptionId) return { ok: false, reason: "bad_metadata" };
+  return {
+    ok: true,
+    sync: await syncSubscription({
+      admin,
+      stripe,
+      subscriptionId,
+      userIdHint: userId,
+    }),
+  };
+}
+
+/* ---------- `/api/billing/confirm` ---------- */
+
+export type ConfirmValue =
+  | { kind: "hours"; hours: number; seconds: number; expiresAt: string }
+  | {
+      kind: "plan";
+      plan: string | null;
+      period: string | null;
+      status: string | null;
+    };
+
+const NOT_FOUND = (detail: string) =>
+  refuse("not_found", 404, "That purchase wasn't found.", detail);
+
+/**
+ * Record a just-completed session for its own buyer, now rather than when
+ * the webhook lands. The session is fetched from Stripe (the browser's word
+ * is not proof of payment) and must be this user's.
+ */
+export async function confirmCheckout(params: {
+  stripe: Stripe;
+  admin: SupabaseClient;
+  user: CheckoutUser | null;
+  sessionId: unknown;
+}): Promise<BillingResult<ConfirmValue>> {
+  const { stripe, admin, user, sessionId } = params;
+  if (!user) return { ok: false, error: SIGN_IN_REFUSAL };
+  if (!isSessionId(sessionId)) {
+    return NOT_FOUND("bad_session_id");
+  }
+
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await stripe.checkout.sessions.retrieve(sessionId);
+  } catch {
+    return NOT_FOUND("stripe_lookup");
+  }
+
+  // The session's own state goes with it: the dialog may offer the same
+  // session's Pay again only while Stripe has it open and unpaid.
+  const pending = (what: string): { ok: false; error: BillingRefusal } => ({
+    ok: false,
+    error: {
+      ...billingRefusal(
+        "not_paid",
+        409,
+        `The payment hasn't gone through yet. Your ${what} will appear as soon as it does.`,
+        "unpaid",
+      ),
+      clientDetail: {
+        status: session.status,
+        paymentStatus: session.payment_status,
+      },
+    },
+  });
+  // The payment stands; the webhook will record it. Say so rather than fail.
+  const later = (what: string, error: unknown) => {
+    console.error("[billing] confirm could not record the purchase", {
+      userId: user.id,
+      sessionId: session.id,
+      error: errorMessage(error),
+    });
+    return refuse(
+      "checkout_unavailable",
+      503,
+      `Your payment went through. Your ${what} will appear in a minute.`,
+      "record_failed",
+    );
+  };
+
+  const kind = session.metadata?.kind;
+  if (kind === HOURS_CHECKOUT_KIND) {
+    let result: HoursFulfilResult;
+    try {
+      result = await fulfilHoursCheckout({
+        admin,
+        session,
+        expectedUserId: user.id,
+      });
+    } catch (error) {
+      return later("hours", error);
+    }
+    if (result.ok) {
+      return {
+        ok: true,
+        value: {
+          kind: "hours",
+          hours: result.hours,
+          seconds: result.seconds,
+          expiresAt: result.expiresAt,
+        },
+      };
+    }
+    // `wrong_user` reads as not found: whose session it is is not ours to say.
+    return result.reason === "unpaid"
+      ? pending("hours")
+      : NOT_FOUND(result.reason);
+  }
+
+  if (kind === PLAN_CHECKOUT_KIND) {
+    let result: PlanFulfilResult;
+    try {
+      result = await fulfilPlanCheckout({
+        admin,
+        stripe,
+        session,
+        expectedUserId: user.id,
+      });
+    } catch (error) {
+      return later("plan", error);
+    }
+    if (!result.ok) {
+      return result.reason === "unpaid"
+        ? pending("plan")
+        : NOT_FOUND(result.reason);
+    }
+    const sync = result.sync;
+    if (sync.outcome === "pending") return pending("plan");
+    if (sync.outcome === "duplicate") {
+      // A second plan paid for while the first is live: not written, and
+      // cancelled and refunded by the sync (or about to be, by its retry).
+      return refuse(
+        "already_subscribed",
+        409,
+        sync.cancelled && sync.refunded
+          ? "You already have a plan, so this second payment was refunded."
+          : "You already have a plan. This second payment will be refunded.",
+        "duplicate_subscription",
+      );
+    }
+    if (sync.outcome !== "synced") return later("plan", sync.outcome);
+    return {
+      ok: true,
+      value: {
+        kind: "plan",
+        plan: sync.plan,
+        period: sync.period,
+        status: sync.status,
+      },
+    };
+  }
+
+  return NOT_FOUND("not_ours");
+}

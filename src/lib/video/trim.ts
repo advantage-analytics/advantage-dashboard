@@ -7,6 +7,12 @@ import {
   type PreparedMode,
   type TrimSkipReason,
 } from "./trim-plan";
+import {
+  errorSignature,
+  safeErrorName,
+  type TrimDiscardedTrack,
+  type TrimFailureCause,
+} from "./trim-diagnostics";
 import type { TrimWorkerRequest, TrimWorkerResponse } from "./trim-protocol";
 
 /**
@@ -45,8 +51,28 @@ export type PreparedVideo =
       mode: PreparedMode;
       /** OPFS name, for `discardPreparedVideo`. */
       storageName: string;
+      /**
+       * Set when this is the copy-only cut made after the re-encode failed:
+       * why the re-encode failed. For `reportTrimFallback`.
+       */
+      fellBackFrom?: TrimFailureCause;
     }
-  | { trimmed: false; file: File; reason: TrimSkipReason };
+  | {
+      trimmed: false;
+      file: File;
+      reason: TrimSkipReason;
+      /**
+       * The video/audio tracks the conversion would have dropped, when that
+       * is why it was skipped. For `reportTrimSkip`; absent otherwise.
+       */
+      discarded?: TrimDiscardedTrack[];
+      /** What went wrong, when an error is why. For `reportTrimSkip`. */
+      cause?: TrimFailureCause;
+      /** The error's name, vetted by `safeErrorName`. For `reportTrimSkip`. */
+      errorName?: string;
+      /** The error's message as `errorSignature` reduces it. For `reportTrimSkip`. */
+      errorSignature?: string;
+    };
 
 /**
  * The file to upload would be over `MAX_VIDEO_SIZE_BYTES`: it was picked that
@@ -67,10 +93,33 @@ export async function prepareVideoForUpload(
   file: File,
   options: Parameters<typeof prepareInBrowser>[1],
 ): Promise<PreparedVideo> {
-  let prepared = await prepareInBrowser(file, options);
+  let transcoding = false;
+  let prepared = await prepareInBrowser(file, {
+    ...options,
+    onMode: (mode) => {
+      transcoding = mode === "transcode";
+      options.onMode?.(mode);
+    },
+  });
+  if (!prepared.trimmed && prepared.reason === "failed" && transcoding) {
+    // The re-encode started and the browser gave up part-way — on
+    // 2026-12-03 Safari failed a 2048×1536 HEVC camera file four times with
+    // `codec-error`, and each time the whole 66-minute recording went up
+    // untrimmed. A copy-only cut touches no decoder or encoder (the same
+    // window copied in 0.2 s where the re-encode ran for minutes), so it keeps
+    // the trim; the server's playback copy converts it for the player, as it
+    // does every upload. Skipped when the window needs shrinking to fit, where
+    // no copy can help.
+    const failure = prepared.cause ?? "other";
+    const copied = await prepareInBrowser(file, { ...options, copyOnly: true });
+    prepared = copied.trimmed ? { ...copied, fellBackFrom: failure } : prepared;
+  }
   if (
     prepared.trimmed &&
     prepared.mode === "remux" &&
+    // A fallback copy exists because the re-encode already failed here;
+    // running it again would only fail again, minutes later.
+    !prepared.fellBackFrom &&
     exceedsUploadLimit(file.size) &&
     exceedsUploadLimit(prepared.file.size)
   ) {
@@ -88,7 +137,7 @@ export async function prepareVideoForUpload(
   // A cut that came out larger than a picked file which already fit: send
   // the original, as for any other cut that didn't work.
   if (!exceedsUploadLimit(file.size)) {
-    return { trimmed: false, file, reason: "failed" };
+    return { trimmed: false, file, reason: "failed", cause: "cut-over-limit" };
   }
   throw new OversizeVideoError(
     file.size,
@@ -105,6 +154,7 @@ async function prepareInBrowser(
     onMode,
     signal,
     forceReencode,
+    copyOnly,
   }: {
     startSeconds: number;
     endSeconds: number;
@@ -115,6 +165,8 @@ async function prepareInBrowser(
     signal?: AbortSignal;
     /** Re-encode even where a copy was estimated to fit; see `TrimInputs`. */
     forceReencode?: boolean;
+    /** Never re-encode; see `TrimInputs`. */
+    copyOnly?: boolean;
   },
 ): Promise<PreparedVideo> {
   if (signal?.aborted) throw new TrimCancelledError();
@@ -153,7 +205,12 @@ async function prepareInBrowser(
     };
     worker.onerror = (event) => {
       signal?.removeEventListener("abort", onAbort);
-      resolve({ type: "skip", reason: "failed", detail: event.message });
+      resolve({
+        type: "skip",
+        reason: "failed",
+        cause: "worker-crash",
+        detail: event.message,
+      });
     };
 
     worker.postMessage({
@@ -163,6 +220,7 @@ async function prepareInBrowser(
       endSeconds,
       outputName: storageName,
       forceReencode,
+      copyOnly,
     } satisfies TrimWorkerRequest);
   });
   worker.terminate();
@@ -181,7 +239,21 @@ async function prepareInBrowser(
         result.detail,
       );
     }
-    return { trimmed: false, file, reason };
+    const { discarded, cause, detail, errorName } =
+      result.type === "skip" ? result : {};
+    // Reduced here, where the file's name is known, so the signature can
+    // leave out every word of it.
+    const name = safeErrorName(errorName);
+    const signature = errorSignature(detail, file.name);
+    return {
+      trimmed: false,
+      file,
+      reason,
+      ...(discarded?.length ? { discarded } : {}),
+      ...(cause ? { cause } : {}),
+      ...(name ? { errorName: name } : {}),
+      ...(signature ? { errorSignature: signature } : {}),
+    };
   }
 
   try {
@@ -203,7 +275,7 @@ async function prepareInBrowser(
   } catch (error) {
     await discardPreparedVideo(storageName);
     console.warn("Uploading the original video — cut file unreadable:", error);
-    return { trimmed: false, file, reason: "failed" };
+    return { trimmed: false, file, reason: "failed", cause: "cut-unreadable" };
   }
 }
 

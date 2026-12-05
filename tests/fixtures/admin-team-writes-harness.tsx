@@ -119,6 +119,7 @@ createRoot(document.getElementById("root")!).render(
         roster={[unclaimed]}
         invites={[invite]}
         seats={seats}
+        policies={{ uploadPolicy: "everyone", eventsPolicy: "staff" }}
         claim={null}
       />
     </div>

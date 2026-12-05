@@ -35,7 +35,13 @@
  * §3.3), and previewed on `/design`.
  */
 
-import { useEffect, useId, useState, useTransition } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -60,6 +66,7 @@ import {
   CancelAnalysisDialog,
   requestResubmit,
 } from "./cancel-analysis-dialog";
+import { DeleteMatchDialog } from "../match-actions/delete-match-dialog";
 import {
   STEPPER_COPY,
   analysisStepsView,
@@ -90,9 +97,12 @@ export function AnalysisSteps({
   match,
   snapshotAt,
   canAct = false,
+  canDelete = false,
   showSampleLink = false,
   onCancel,
   onResend,
+  uploadActions,
+  ownsUpload = false,
 }: {
   analysis: MatchAnalysis;
   /** Subscribed to so this page and the matches list cannot disagree. */
@@ -115,6 +125,13 @@ export function AnalysisSteps({
    */
   canAct?: boolean;
   /**
+   * The viewer created the match, so "Delete match" under a failed step is
+   * theirs: `DELETE /api/matches/[id]` takes a match from its creator alone.
+   * A failed match has no report, so its ⋯ menu (the only other Delete on
+   * this page) never draws. Decided by the caller; false by default.
+   */
+  canDelete?: boolean;
+  /**
    * The viewer is a personal player who has never seen a report — the match
    * page decides, from `hasSeenAReport()`. The column adds two gates of its
    * own before drawing "While you wait, see a sample report": `canAct` (only
@@ -126,11 +143,21 @@ export function AnalysisSteps({
   onCancel?: () => void;
   /** Replaces the cancelled step's "Send for analysis again" (the resubmit). */
   onResend?: () => void;
+  /**
+   * The admin console's own way back for an upload it started, drawn under
+   * the video step while the upload is unfinished and in place of a failed
+   * one's `RecoveryAction`, whose link opens a wizard that is refused there.
+   */
+  uploadActions?: ReactNode;
+  /** With `uploadActions`: the viewer's own tab is the one uploading. */
+  ownsUpload?: boolean;
 }): React.JSX.Element {
   const snapshot = snapshotAt !== undefined;
   // null until first asked: the dialog (and its router) mounts on the first
   // "Cancel analysis", then stays mounted for the job.
   const [cancelOpen, setCancelOpen] = useState<boolean | null>(null);
+  // The same: the delete dialog (and its router) mounts on first ask.
+  const [deleteOpen, setDeleteOpen] = useState<boolean | null>(null);
 
   // Gated on isLiveUpdating so a match parked at `processed` does not hold a
   // socket open for a row that cannot change until Phase 2 ships. Keyed off the
@@ -171,6 +198,14 @@ export function AnalysisSteps({
 
   const view = analysisStepsView(analysis, snapshotAt ?? clock);
   const jobId = analysis.jobId;
+  // Read with the page: a job that has since failed past its upload has its
+  // own retry, and these would hide it.
+  const liveUploadActions =
+    analysis.status !== serverAnalysis.status &&
+    analysis.status === "failed" &&
+    analysis.recovery !== "upload_again"
+      ? undefined
+      : uploadActions;
 
   return (
     <section
@@ -202,6 +237,9 @@ export function AnalysisSteps({
                   matchId={matchId}
                   onCancel={onCancel ?? (() => setCancelOpen(true))}
                   onResend={onResend}
+                  onDelete={canDelete ? () => setDeleteOpen(true) : undefined}
+                  uploadActions={liveUploadActions}
+                  ownsUpload={ownsUpload}
                 />
               )}
             </VerticalStep>
@@ -211,7 +249,7 @@ export function AnalysisSteps({
         {showSampleLink && canAct && view.waiting && (
           <Link
             href="/dashboard/matches/sample?tour=1"
-            className="mt-8 self-start rounded-[4px] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+            className="mt-8 self-start rounded-[var(--radius-cell)] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--blue-hover)]"
           >
             While you wait, see a sample report
           </Link>
@@ -229,6 +267,14 @@ export function AnalysisSteps({
           onOpenChange={setCancelOpen}
         />
       )}
+      {canDelete && deleteOpen !== null && (
+        <DeleteMatchDialog
+          matchId={matchId}
+          matchLabel={`${match.player} vs ${match.opponent}`}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+        />
+      )}
     </section>
   );
 }
@@ -240,6 +286,9 @@ function StepBody({
   matchId,
   onCancel,
   onResend,
+  onDelete,
+  uploadActions,
+  ownsUpload = false,
 }: {
   body: AnalysisStepBody;
   canAct: boolean;
@@ -247,6 +296,11 @@ function StepBody({
   matchId: string;
   onCancel?: () => void;
   onResend?: () => void;
+  /** Set only for the match's creator; drawn under a failed step alone. */
+  onDelete?: () => void;
+  uploadActions?: ReactNode;
+  /** With `uploadActions`: the viewer's own tab is the one uploading. */
+  ownsUpload?: boolean;
 }): React.JSX.Element {
   switch (body.kind) {
     case "upload":
@@ -260,11 +314,12 @@ function StepBody({
           {/* Derived from elapsed time against percent moved — absent until
               there is enough of the transfer to project from. */}
           {body.eta && (
-            <p className="-mt-1 text-[11px] text-[var(--ink-400)] tabular-nums">
+            <p className="-mt-1 text-[11px] text-[var(--ink-600)] tabular-nums">
               {body.eta}
             </p>
           )}
           <UploadKeepOpenNote />
+          {uploadActions}
         </>
       );
 
@@ -279,10 +334,15 @@ function StepBody({
             label={STEPPER_COPY.steps.videoPaused}
           />
           <p className={cn(NOTE, "mt-1")}>
-            {canAct ? STEPPER_COPY.paused.note : STEPPER_COPY.paused.noteViewer}
+            {!(canAct || ownsUpload)
+              ? STEPPER_COPY.paused.noteViewer
+              : body.restartable
+                ? STEPPER_COPY.paused.note
+                : STEPPER_COPY.paused.noteEarly}
           </p>
+          {uploadActions}
           {/* Only the person who started it: restarting ends their job. */}
-          {canAct && jobId && (
+          {canAct && jobId && body.restartable && (
             <div className="mt-1 flex">
               <RestartUpload
                 jobId={jobId}
@@ -307,7 +367,7 @@ function StepBody({
           <div className="flex flex-col gap-2">
             <p className={NOTE}>{body.text}</p>
             {body.meta && (
-              <p className="text-[11px] leading-4 text-[var(--ink-400)] tabular-nums">
+              <p className="text-[11px] leading-4 text-[var(--ink-600)] tabular-nums">
                 {body.meta}
               </p>
             )}
@@ -350,15 +410,29 @@ function StepBody({
           <p className={NOTE}>{body.body}</p>
           {/* RecoveryAction owns retry-vs-link-vs-nothing. Its retry button
               brings its own top margin; the step body's rhythm replaces it. */}
-          <div className="[&>a]:mt-2 [&>div]:mt-2">
-            <RecoveryAction
-              recovery={body.recovery}
-              jobId={jobId}
-              matchId={matchId}
-              variant="card"
-              stalled={body.stalled}
+          {uploadActions && !body.stalled ? (
+            uploadActions
+          ) : (
+            <div className="[&>a]:mt-2 [&>div]:mt-2">
+              <RecoveryAction
+                recovery={body.recovery}
+                jobId={jobId}
+                matchId={matchId}
+                variant="card"
+                stalled={body.stalled}
+              />
+            </div>
+          )}
+          {/* A failed match has no report, so no ⋯ menu: this is its one way
+              out. Never under a stalled step, which may still recover. */}
+          {onDelete && !body.stalled && (
+            <QuietAction
+              label={STEPPER_COPY.delete.action}
+              consequence={STEPPER_COPY.delete.consequence}
+              tone="danger"
+              onClick={onDelete}
             />
-          </div>
+          )}
         </div>
       );
   }
@@ -450,7 +524,7 @@ function QuietAction({
         aria-busy={pending || undefined}
         aria-describedby={consequence ? id : undefined}
         className={cn(
-          "cursor-pointer rounded-[4px] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-150",
+          "cursor-pointer rounded-[var(--radius-cell)] text-[12px] leading-4 font-medium text-[var(--ink-700)] transition-colors duration-[var(--duration-fast)]",
           tone === "danger"
             ? "hover:text-[var(--danger)]"
             : "hover:text-[var(--blue-hover)]",
@@ -461,7 +535,7 @@ function QuietAction({
       {consequence && (
         <p
           id={id}
-          className="text-[11px] leading-4 text-[var(--ink-400)] tabular-nums"
+          className="text-[11px] leading-4 text-[var(--ink-600)] tabular-nums"
         >
           {consequence}
         </p>

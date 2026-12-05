@@ -21,6 +21,7 @@ import {
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { SUPPORT_EMAIL } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Settings › Account.
@@ -99,33 +100,33 @@ export default function AccountPage() {
       {/* Sign-in */}
       <SettingsCard>
         <SettingsCardTitle className="pb-2">Sign-in</SettingsCardTitle>
-        <FactRow label="Account email">
+        <AccountFactRow label="Account email">
           <span className="truncate text-[13px] text-[var(--ink-900)]">
             {viewer.email}
           </span>
           <a
             href={`mailto:${SUPPORT_EMAIL}?subject=Change%20account%20email`}
-            className="ml-auto shrink-0 text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+            className={`${TEXT_ACTION_CLASS} ml-auto shrink-0`}
           >
             Contact support
           </a>
-        </FactRow>
+        </AccountFactRow>
 
-        <FactRow label="Method">
+        <AccountFactRow label="Method">
           <span className="text-[13px] text-[var(--ink-900)]">
             Email &amp; password
           </span>
-          <span className="ml-auto shrink-0 text-[11px] text-[var(--ink-500)]">
+          <span className="ml-auto shrink-0 text-[11px] text-[var(--ink-600)]">
             Magic link also enabled
           </span>
-        </FactRow>
+        </AccountFactRow>
 
-        <FactRow label="Password">
+        <AccountFactRow label="Password">
           <div className="flex flex-col gap-0.5">
             <span className="text-[13px] text-[var(--ink-900)]">
               Reset by email
             </span>
-            <span className="text-[11px] text-[var(--ink-500)]">
+            <span className="text-[11px] text-[var(--ink-600)]">
               We email a one-time link; it expires in an hour.
             </span>
           </div>
@@ -138,7 +139,7 @@ export default function AccountPage() {
           >
             Reset password
           </SettingsButton>
-        </FactRow>
+        </AccountFactRow>
       </SettingsCard>
 
       {/* Sessions.
@@ -190,7 +191,7 @@ export default function AccountPage() {
         </span>
 
         {ownsProgram && (
-          <div className="flex items-start gap-3 rounded-[8px] bg-[var(--surface-muted)] px-3.5 py-3">
+          <div className="flex items-start gap-3 rounded-[var(--radius-element)] bg-[var(--surface-muted)] px-3.5 py-3">
             <Users
               className="mt-0.5 size-[13px] shrink-0 text-[var(--ink-600)]"
               strokeWidth={1.5}
@@ -204,7 +205,7 @@ export default function AccountPage() {
                 Deletion is blocked until you transfer ownership.{" "}
                 <Link
                   href="/dashboard/settings/teams"
-                  className="text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                  className={TEXT_LINK_CLASS}
                 >
                   Team settings
                 </Link>
@@ -224,7 +225,7 @@ export default function AccountPage() {
             event.preventDefault();
             if (canDelete && !isDeleting) handleDelete();
           }}
-          className="-mx-6 mt-1 -mb-[18px] flex flex-wrap items-center gap-3 rounded-b-[14px] border-t border-[var(--border-hairline)] bg-[var(--surface-muted)] px-6 py-3.5"
+          className="-mx-6 mt-1 -mb-[18px] flex flex-wrap items-center gap-3 rounded-b-[var(--radius-card)] border-t border-[var(--border-hairline)] bg-[var(--surface-muted)] px-6 py-3.5"
         >
           <label
             htmlFor="confirm-delete"
@@ -240,7 +241,7 @@ export default function AccountPage() {
             value={confirmText}
             onChange={(event) => setConfirmText(event.target.value)}
             placeholder={viewer.email}
-            className="h-[30px] w-[220px] rounded-[6px] border border-[var(--border-field)] bg-[var(--surface-card)] px-3 text-[12px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)] focus:border-[var(--danger)]"
+            className="h-[30px] w-[220px] rounded-[var(--radius-button)] border border-[var(--border-field)] bg-[var(--surface-card)] px-3 text-[12px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)] focus:border-[var(--danger)]"
           />
           <SettingsButton
             type="submit"
@@ -282,14 +283,14 @@ function SessionRow({
       />
       <div className="min-w-0">
         <div className="text-[12px] text-[var(--ink-900)]">{title}</div>
-        <div className="mt-0.5 text-[11px] text-[var(--ink-500)]">{detail}</div>
+        <div className="mt-0.5 text-[11px] text-[var(--ink-600)]">{detail}</div>
       </div>
       <div className="ml-auto shrink-0">{children}</div>
     </div>
   );
 }
 
-function FactRow({
+function AccountFactRow({
   label,
   children,
   className,

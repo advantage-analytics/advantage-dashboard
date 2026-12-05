@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   MatchesFilterPanel,
   type FilterPanelSection,
@@ -11,17 +11,21 @@ import {
   type MatchFilters,
 } from "../match-filters/model";
 import type { CountNoun } from "../match-filters/panel-draft";
-import { cn } from "@/lib/utils";
+import { isReturnCut, marksAreShots } from "./cut-kinds";
 import { LegendMark } from "./legend-mark";
-import { LEGEND_PICKS, type LegendPick } from "./lightbox-points";
+import { LifecycleChip } from "./lifecycle-chip";
+import { LegendKey, TooltipChip } from "./lightbox-filter-keys";
+import type { LegendPick, StrokePick } from "./lightbox-points";
 import type { LegendItem } from "./viz-labels";
 import {
   filterKeysFor,
   type Cut,
+  type PressureValue,
   type VizFilters,
   type VizResult,
 } from "./viz-model";
 import {
+  errorChipLabel,
   errorOptionsFor,
   OPTIONS,
   seasonMatchKept,
@@ -33,7 +37,48 @@ import { matchesMenuValueLabel } from "./lightbox-matches-sheet";
 
 /* ── Filters panel ─────────────────────────────────────────────────────── */
 
-type PanelKey = "ball" | "court" | "set" | "zone" | "pressure" | "error";
+type PanelKey =
+  | "court"
+  | "set"
+  | "zone"
+  | "pressure"
+  | "rally"
+  | "approachTo"
+  | "approachDir";
+
+/** Rally length's segments and what each one counts (board Final-03).
+ *  `name` heads a chip's tooltip, which says the chip is a rally length. */
+const RALLY_SEGMENTS = [
+  {
+    value: "short",
+    label: "Short",
+    name: "Short rallies",
+    tooltip: "1–4 shots",
+  },
+  {
+    value: "medium",
+    label: "Medium",
+    name: "Medium rallies",
+    tooltip: "5–8 shots",
+  },
+  {
+    value: "long",
+    label: "Long",
+    name: "Long rallies",
+    tooltip: "9 or more shots",
+  },
+] as const;
+
+const PRESSURE_VALUES: PressureValue[] = ["pressure", "break", "setMatch"];
+
+/** The scores "Pressure points" means (`isPressurePoint`). */
+const PRESSURE_POINTS_SCORES = "30–30, 30–40, 40–30, deuce and ad points";
+
+/** A segmented row's value when the key holds several: matches no option. */
+const MIXED_SEGMENT = "__mixed__";
+
+type ApproachToValue = keyof typeof OPTIONS.approachTo;
+type ApproachDirValue = keyof typeof OPTIONS.approachDir;
 
 /** One of a season's matches, as the Matches sheet lists it. */
 export interface SeasonSheetMatch {
@@ -96,6 +141,7 @@ const NOUN: Record<VizResult["noun"], { singular: string; plural: string }> = {
   returns: { singular: "return", plural: "returns" },
   shots: { singular: "shot", plural: "shots" },
   errors: { singular: "error", plural: "errors" },
+  approaches: { singular: "approach", plural: "approaches" },
 };
 
 /** "Show 9 serves": the advanced drawer's count noun for the court's noun. */
@@ -104,6 +150,7 @@ export const COUNT_NOUN: Record<VizResult["noun"], CountNoun> = {
   returns: { one: "return", many: "returns" },
   shots: { one: "shot", many: "shots" },
   errors: { one: "error", many: "errors" },
+  approaches: { one: "approach", many: "approaches" },
 };
 
 /**
@@ -126,13 +173,22 @@ export interface LightboxAdvancedFilters {
 }
 
 /**
- * The lightbox's Filters (canvas S15): the Matches list's own panel
- * (`MatchesFilterPanel`, Data Table rule 6) over the cut's existing
- * `VizFilters` keys only — Serve, Court and Set as segmented rows, Zone,
- * Score and Error type as checklists with the count each option alone would
- * leave — applied live, with Clear and the live count in the footer. Only
- * the keys `filterKeysFor(cut)` allows appear, so a pick can never be one the
- * court then ignores.
+ * The lightbox's Filters (canvas S15; sections per chart, boards Final-03…09):
+ * the Matches list's own panel (`MatchesFilterPanel`, Data Table rule 6) over
+ * the cut's existing `VizFilters` keys only. The chart's own lead sections
+ * come first — Serves' Zone (Any · Wide · Body · T), Approaches' Approach to
+ * and Direction (checklists: the model's groups are multi-select, plan
+ * decision Q7) — then Rally length (Any · Short · Medium · Long; not on
+ * Rally shots, whose toolbar carries it as `toolbarChipsFor`), Pressure,
+ * Court and Set, with Advanced filters last. Errors' type and Approaches'
+ * way to the net are toolbar chips (`toolbarChipsFor`), not
+ * sections. No chart has a Serve row: the serve is a
+ * toolbar chip or Advanced filters › Serve › Type. Segmented
+ * rows carry no counts; a checklist option carries the count it alone would
+ * leave. Applied live,
+ * with Clear and the live count in the footer. Only the keys
+ * `filterKeysFor(cut)` allows appear, so a pick can never be one the court
+ * then ignores.
  */
 export function LightboxFilterPanel({
   cut,
@@ -143,7 +199,6 @@ export function LightboxFilterPanel({
   engaged,
   result,
   sets,
-  errorSplitJudged,
   countWith,
   advanced,
   onOpenAdvanced,
@@ -163,9 +218,6 @@ export function LightboxFilterPanel({
   result: Pick<VizResult, "count" | "total" | "noun">;
   /** The sets there are to pick (the Set row shows only with two or more). */
   sets: readonly number[];
-  /** The match's errors are judged: Error type offers Unforced and Forced
-   *  apart, not one "Errors" option (`errorOptionsFor`). */
-  errorSplitJudged: boolean;
   /** How many marks the court would hold with `patch` applied over the live
    *  filters — each checklist option's count. The match report runs
    *  `computeViz`; a host with no points in the browser answers its own way. */
@@ -184,22 +236,71 @@ export function LightboxFilterPanel({
   onOpenMatches?: () => void;
 }) {
   const keys = new Set(filterKeysFor(cut));
-  const errorOptions = errorOptionsFor(errorSplitJudged);
 
   const sections: FilterPanelSection<PanelKey>[] = [];
-  if (keys.has("ball"))
+  // The chart's own lead sections first — they say what the court is:
+  // Serves' Zone, Approaches' target and direction. (Errors' type and
+  // Approaches' way to the net are the toolbar's lead chips.)
+  if (keys.has("zone"))
+    // One lane at a time (board Final-03). The key stays a list, as the
+    // Statistics rows and saved views write it; a pick here replaces it with
+    // the one lane, and a list of two leaves no segment lit.
     sections.push({
-      label: "Serve",
+      label: "Zone",
       segmented: [
         {
-          key: "ball",
+          key: "zone",
           options: [
             { value: null, label: "Any" },
-            { value: "first", label: OPTIONS.ball.first },
-            { value: "second", label: OPTIONS.ball.second },
+            { value: "wide", label: OPTIONS.zone.wide },
+            { value: "body", label: OPTIONS.zone.body },
+            { value: "t", label: OPTIONS.zone.t },
           ],
         },
       ],
+    });
+  if (keys.has("approachTo"))
+    sections.push({
+      label: "Approach to",
+      checklist: {
+        key: "approachTo",
+        values: Object.keys(OPTIONS.approachTo),
+        displayValue: (v) => OPTIONS.approachTo[v as ApproachToValue],
+        count: (v) => countWith({ approachTo: [v as ApproachToValue] }),
+      },
+    });
+  if (keys.has("approachDir"))
+    sections.push({
+      label: "Direction",
+      checklist: {
+        key: "approachDir",
+        values: Object.keys(OPTIONS.approachDir),
+        displayValue: (v) => OPTIONS.approachDir[v as ApproachDirValue],
+        count: (v) => countWith({ approachDir: [v as ApproachDirValue] }),
+      },
+    });
+  // Then the shared run: Rally length, Pressure, Court, Set. Rally shots
+  // carry Rally length as toolbar chips instead (board Final-07).
+  if (keys.has("rally") && !marksAreShots(cut))
+    sections.push({
+      label: "Rally length",
+      segmented: [
+        {
+          key: "rally",
+          options: [{ value: null, label: "Any" }, ...RALLY_SEGMENTS],
+        },
+      ],
+    });
+  if (keys.has("pressure"))
+    sections.push({
+      label: "Pressure",
+      checklist: {
+        key: "pressure",
+        values: PRESSURE_VALUES,
+        displayValue: (v) => OPTIONS.pressure[v as PressureValue],
+        count: (v) => countWith({ pressure: [v as PressureValue] }),
+        tooltip: (v) => (v === "pressure" ? PRESSURE_POINTS_SCORES : undefined),
+      },
     });
   if (keys.has("court"))
     sections.push({
@@ -228,57 +329,13 @@ export function LightboxFilterPanel({
         },
       ],
     });
-  if (keys.has("zone"))
-    sections.push({
-      label: "Zone",
-      checklist: {
-        key: "zone",
-        values: ["t", "body", "wide"],
-        displayValue: (v) => OPTIONS.zone[v as "t" | "body" | "wide"],
-        count: (v) => countWith({ zone: [v as "t" | "body" | "wide"] }),
-      },
-    });
-  if (keys.has("pressure"))
-    sections.push({
-      label: "Score",
-      checklist: {
-        key: "pressure",
-        values: ["break", "setMatch"],
-        displayValue: (v) => OPTIONS.pressure[v as "break" | "setMatch"],
-        count: (v) => countWith({ pressure: [v as "break" | "setMatch"] }),
-      },
-    });
-  if (keys.has("error"))
-    sections.push({
-      label: "Error type",
-      checklist: {
-        key: "error",
-        values: errorOptions.map((_, i) => String(i)),
-        displayValue: (v) => errorOptions[Number(v)].label,
-        count: (v) => countWith({ error: [...errorOptions[Number(v)].values] }),
-      },
-    });
-
   function isChecklistActive(key: PanelKey, value: string): boolean {
-    if (key === "error") {
-      const option = errorOptions[Number(value)];
-      return option.values.every((v) => filters.error.includes(v));
-    }
     return (filters[key as keyof VizFilters] as readonly string[]).includes(
       value,
     );
   }
 
   function toggleChecklist(key: PanelKey, value: string) {
-    if (key === "error") {
-      const option = errorOptions[Number(value)];
-      const on = isChecklistActive(key, value);
-      const next = on
-        ? filters.error.filter((v) => !option.values.includes(v))
-        : [...filters.error, ...option.values];
-      setFilters({ ...filters, error: [...new Set(next)] });
-      return;
-    }
     const current = filters[key as keyof VizFilters] as readonly string[];
     const next = current.includes(value)
       ? current.filter((v) => v !== value)
@@ -290,6 +347,9 @@ export function LightboxFilterPanel({
     const current = filters[key as keyof VizFilters] as readonly (
       string | number
     )[];
+    // A list of two or more (a Statistics row, a saved view) is no single
+    // segment: none is lit, not "Any", which would say nothing is applied.
+    if (current.length > 1) return MIXED_SEGMENT;
     return current.length === 1 ? String(current[0]) : null;
   }
 
@@ -339,6 +399,216 @@ export function LightboxFilterPanel({
   );
 }
 
+/* ── Toolbar chips ─────────────────────────────────────────────────────── */
+
+/** One chip group's options: `null` is "All", which empties the key. A
+ *  `tooltip` names what a bare word means ("Short" is a rally length). */
+type ChipOption<V extends string> = {
+  value: V | null;
+  label: string;
+  tooltip?: { label: string; detail: string };
+};
+
+/**
+ * A toolbar's lead chips (board Final-04): one key's options as
+ * `LifecycleChip`s, one at a time. A pick replaces the key with that one
+ * value; All empties it. A list of two or more (a saved view, a Statistics
+ * row) lights none, as the panel's segmented rows do.
+ */
+function FilterChips<K extends "ball" | "rally" | "entry">({
+  label,
+  filterKey,
+  options,
+  filters,
+  setFilters,
+  onTooltipEscape,
+}: {
+  label: string;
+  filterKey: K;
+  options: readonly ChipOption<VizFilters[K][number]>[];
+  filters: VizFilters;
+  setFilters: (next: VizFilters) => void;
+  onTooltipEscape?: () => void;
+}) {
+  const values = filters[filterKey] as readonly string[];
+  const current =
+    values.length === 0
+      ? null
+      : values.length === 1
+        ? values[0]
+        : MIXED_SEGMENT;
+  return (
+    <div className="flex gap-1.5" role="group" aria-label={label}>
+      {options.map((option) => {
+        const pressed = current === option.value;
+        const pick = () =>
+          setFilters({
+            ...filters,
+            [filterKey]: option.value === null ? [] : [option.value],
+          });
+        return option.tooltip ? (
+          <TooltipChip
+            key={option.label}
+            pressed={pressed}
+            onClick={pick}
+            tooltip={option.tooltip}
+            onTooltipEscape={onTooltipEscape}
+          >
+            {option.label}
+          </TooltipChip>
+        ) : (
+          <LifecycleChip key={option.label} pressed={pressed} onClick={pick}>
+            {option.label}
+          </LifecycleChip>
+        );
+      })}
+    </div>
+  );
+}
+
+const SERVE_RETURNED = [
+  { value: null, label: "All" },
+  { value: "first", label: "vs 1st serve" },
+  { value: "second", label: "vs 2nd serve" },
+] as const;
+
+const SERVE_CHIPS = [
+  { value: null, label: "All" },
+  { value: "first", label: "1st serve" },
+  { value: "second", label: "2nd serve" },
+] as const;
+
+const RALLY_CHIPS = [
+  { value: null, label: "All" },
+  ...RALLY_SEGMENTS.map(({ value, label, name, tooltip }) => ({
+    value,
+    label,
+    tooltip: { label: name, detail: tooltip },
+  })),
+] as const;
+
+const ENTRY_CHIPS = [
+  { value: null, label: "All" },
+  ...(Object.keys(OPTIONS.entry) as (keyof typeof OPTIONS.entry)[]).map(
+    (value) => ({ value, label: OPTIONS.entry[value] }),
+  ),
+];
+
+/**
+ * A chart's toolbar lead chips (boards Final-04…09), or none: Returns'
+ * "Serve returned" (All · vs 1st serve · vs 2nd serve over the `ball` key,
+ * which on a return cut already reads the serve being returned), Serves'
+ * 1st/2nd serve, Rally shots' Rally length, Approaches' Way to the net (a
+ * list of two lights no chip, as the Zone row does) and Errors' type. Their
+ * Filters menus carry no such row: this is where each is chosen.
+ */
+export function toolbarChipsFor({
+  cut,
+  filters,
+  setFilters,
+  errorSplitJudged,
+  onTooltipEscape,
+}: {
+  cut: Cut;
+  filters: VizFilters;
+  setFilters: (next: VizFilters) => void;
+  errorSplitJudged: boolean;
+  /** A chip tooltip's Esc, forwarded to the lightbox (`escapeFromTooltip`). */
+  onTooltipEscape?: () => void;
+}): ReactNode {
+  if (cut === "errors")
+    return (
+      <ErrorTypeChips
+        filters={filters}
+        setFilters={setFilters}
+        errorSplitJudged={errorSplitJudged}
+      />
+    );
+  const chipProps = { filters, setFilters };
+  if (isReturnCut(cut))
+    return (
+      <FilterChips
+        label="Serve returned"
+        filterKey="ball"
+        options={SERVE_RETURNED}
+        {...chipProps}
+      />
+    );
+  if (cut === "serve")
+    return (
+      <FilterChips
+        label="Serve"
+        filterKey="ball"
+        options={SERVE_CHIPS}
+        {...chipProps}
+      />
+    );
+  if (marksAreShots(cut))
+    return (
+      <FilterChips
+        label="Rally length"
+        filterKey="rally"
+        options={RALLY_CHIPS}
+        onTooltipEscape={onTooltipEscape}
+        {...chipProps}
+      />
+    );
+  if (cut === "approaches")
+    return (
+      <FilterChips
+        label="Way to the net"
+        filterKey="entry"
+        options={ENTRY_CHIPS}
+        {...chipProps}
+      />
+    );
+  return null;
+}
+
+/**
+ * Errors' toolbar chips (the Final boards): All, then the Error type options
+ * the menu used to offer (`errorOptionsFor`) — Unforced · Forced · Double
+ * faults on a match whose errors are judged; on one whose are not, the one
+ * "Errors" option that holds both kinds, then Double faults, so no chip can
+ * draw a court nobody judged. A pick replaces the `error` key with that
+ * option's values; All empties it. A chip is lit only when the key holds
+ * exactly its values, so a list no single chip stands for lights none.
+ */
+function ErrorTypeChips({
+  filters,
+  setFilters,
+  errorSplitJudged,
+}: {
+  filters: VizFilters;
+  setFilters: (next: VizFilters) => void;
+  errorSplitJudged: boolean;
+}) {
+  const options = errorOptionsFor(errorSplitJudged);
+  const current = new Set<string>(filters.error);
+
+  const holdsExactly = (values: readonly string[]) =>
+    values.length === current.size && values.every((v) => current.has(v));
+  return (
+    <div className="flex gap-1.5" role="group" aria-label="Error type">
+      <LifecycleChip
+        pressed={current.size === 0}
+        onClick={() => setFilters({ ...filters, error: [] })}
+      >
+        All
+      </LifecycleChip>
+      {options.map((option) => (
+        <LifecycleChip
+          key={option.label}
+          pressed={holdsExactly(option.values)}
+          onClick={() => setFilters({ ...filters, error: [...option.values] })}
+        >
+          {errorChipLabel(option)}
+        </LifecycleChip>
+      ))}
+    </div>
+  );
+}
+
 /** The Advanced filters row's quiet line: what it holds, or what is in it. */
 function advancedSummary(match: MatchFilters): string {
   const n = activeFilterCount(match);
@@ -355,63 +625,98 @@ const PICK_FOR_ITEM: Record<string, LegendPick> = {
   ace: "ace",
 };
 
+/** The stroke keys a pick stands for. On Errors the circle is "Forehand,
+ *  serve or other" (`other-stroke`). */
+const STROKE_FOR_ITEM: Record<string, StrokePick> = {
+  forehand: "forehand",
+  "other-stroke": "other",
+  backhand: "backhand",
+};
+
 /**
- * The court's legend (canvas S06/S07): the outcome keys — Won · Lost · Out ·
- * Ace, each with its count — are one single-choice filter. The chosen key
- * keeps full ink and the others sit back at 35%; choosing it again clears it.
- * Shape keys (Forehand, Backhand) stay plain legend. A key with no marks is
- * not offered as a filter.
+ * The court's legend (canvas S06/S07) as two single-choice filters, each key
+ * with its count: the OUTCOME keys (Won · Lost · Out · Ace) and, behind a
+ * hairline, the STROKE keys (Forehand · Backhand), which a mark's shape says.
+ * They combine — one of each — so "Park won" and "Backhand" is the backhands
+ * Park won. A chosen key keeps full ink and its group's others sit back at
+ * 35%; choosing it again clears it. A key with no marks is not offered, and a
+ * key that stands for every mark (Errors' "Error") stays plain legend.
  */
 export function LegendFilter({
   items,
   counts,
   pick,
   onPick,
+  strokeCounts,
+  stroke,
+  onStroke,
 }: {
   items: LegendItem[];
   counts: Record<LegendPick, number>;
   pick: LegendPick | null;
   onPick: (pick: LegendPick | null) => void;
+  strokeCounts: Record<StrokePick, number>;
+  stroke: StrokePick | null;
+  onStroke: (pick: StrokePick | null) => void;
 }) {
+  const strokeItems = items.filter((i) => STROKE_FOR_ITEM[i.key] !== undefined);
+  const outcomeItems = items.filter(
+    (i) => STROKE_FOR_ITEM[i.key] === undefined,
+  );
+  const group = "flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5";
   return (
-    <div
-      role="group"
-      aria-label="Filter by outcome"
-      className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5"
-    >
-      {items.map((item) => {
-        const key = PICK_FOR_ITEM[item.key];
-        if (key === undefined)
+    <div className={group}>
+      <div role="group" aria-label="Filter by outcome" className={group}>
+        {outcomeItems.map((item) => {
+          const key = PICK_FOR_ITEM[item.key];
+          if (key === undefined)
+            return (
+              <span
+                key={item.key}
+                className="inline-flex h-6 items-center px-1"
+              >
+                <LegendMark item={item} />
+              </span>
+            );
+          const on = pick === key;
           return (
-            <span key={item.key} className="px-1">
-              <LegendMark item={item} />
-            </span>
+            // The item's own word: Won | Lost arrive named for the winner
+            // (`withOutcomeNames`).
+            <LegendKey
+              key={item.key}
+              item={item}
+              count={counts[key]}
+              on={on}
+              dimmed={pick !== null && !on}
+              onClick={() => onPick(on ? null : key)}
+            />
           );
-        const label = LEGEND_PICKS.find((p) => p.key === key)!.label;
-        const on = pick === key;
-        return (
-          <button
-            key={item.key}
-            type="button"
-            aria-pressed={on}
-            disabled={counts[key] === 0 && !on}
-            onClick={() => onPick(on ? null : key)}
-            className={cn(
-              "-mx-0.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-[11px] transition-[background-color,color,opacity] duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent",
-              on
-                ? "font-medium text-[var(--ink-900)]"
-                : "text-[var(--ink-600)]",
-              pick !== null && !on && "opacity-35",
-            )}
-          >
-            <LegendMark item={item} glyphOnly />
-            {label}
-            <span className="font-normal text-[var(--ink-400)] tabular-nums">
-              {counts[key]}
-            </span>
-          </button>
-        );
-      })}
+        })}
+      </div>
+      {strokeItems.length > 0 && (
+        <>
+          <span
+            aria-hidden="true"
+            className="mx-1 h-3 w-px bg-[var(--border-card)]"
+          />
+          <div role="group" aria-label="Filter by stroke" className={group}>
+            {strokeItems.map((item) => {
+              const key = STROKE_FOR_ITEM[item.key];
+              const on = stroke === key;
+              return (
+                <LegendKey
+                  key={item.key}
+                  item={item}
+                  count={strokeCounts[key]}
+                  on={on}
+                  dimmed={stroke !== null && !on}
+                  onClick={() => onStroke(on ? null : key)}
+                />
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

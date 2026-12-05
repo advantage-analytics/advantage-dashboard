@@ -276,7 +276,7 @@ export function SeasonKpiStrip({
             <button
               type="button"
               aria-label="Customize season tiles"
-              className="absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded-lg text-[#8A8A8E] opacity-0 transition-[opacity,color,background-color] duration-200 group-hover:opacity-100 hover:bg-[#F5F5F5] hover:text-[#3C3C43] focus-visible:opacity-100 focus-visible:outline-none data-[state=open]:bg-[#F5F5F5] data-[state=open]:text-[#0D0D0D] data-[state=open]:opacity-100 touch:hit-area touch:opacity-100"
+              className="absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded-[var(--radius-element)] text-[#8A8A8E] opacity-0 transition-[opacity,color,background-color] duration-[var(--duration-hover)] group-hover:opacity-100 hover:bg-[#F5F5F5] hover:text-[#3C3C43] focus-visible:opacity-100 focus-visible:outline-none data-[state=open]:bg-[#F5F5F5] data-[state=open]:text-[#0D0D0D] data-[state=open]:opacity-100 touch:hit-area touch:opacity-100"
             >
               <Settings2 className="size-3.5" strokeWidth={1.5} />
             </button>
@@ -285,14 +285,14 @@ export function SeasonKpiStrip({
         <PopoverContent
           align="end"
           sideOffset={6}
-          className="w-[280px] overflow-hidden rounded-xl border border-[#E5E5EA] p-0 shadow-[0_8px_30px_rgba(0,0,0,0.08),0_1px_3px_rgba(0,0,0,0.04)]"
+          className="w-[280px] overflow-hidden rounded-[var(--radius-dropdown)] border border-[#E5E5EA] p-0 shadow-[0_8px_30px_rgba(0,0,0,0.08),0_1px_3px_rgba(0,0,0,0.04)]"
         >
           <div className="px-4 pt-3.5 pb-3">
             <div className="flex items-baseline justify-between">
               <p className="text-[13px] leading-none font-medium text-[var(--ink-900)]">
                 Customize tiles
               </p>
-              <p className="tabular text-[11px] leading-none text-[#AAAAAA]">
+              <p className="tabular text-[11px] leading-none text-[var(--ink-600)]">
                 <span className="font-medium text-[#0D0D0D]">
                   {visibleKeys.length}
                 </span>
@@ -308,7 +308,7 @@ export function SeasonKpiStrip({
               {Array.from({ length: SEASON_KPI_MAX }).map((_, i) => (
                 <span
                   key={i}
-                  className={`h-[3px] flex-1 rounded-full transition-colors duration-200 ${
+                  className={`h-[3px] flex-1 rounded-full transition-colors duration-[var(--duration-hover)] ${
                     i < visibleKeys.length
                       ? "bg-[#3B82F6]"
                       : "bg-[var(--ink-200)]"
@@ -324,7 +324,7 @@ export function SeasonKpiStrip({
             {grouped.map((group, gi) => (
               <div key={group.category} className={gi > 0 ? "mt-1" : ""}>
                 <div className="px-2.5 pt-2 pb-1.5">
-                  <p className="text-[11px] text-[var(--ink-400)]">
+                  <p className="text-[11px] text-[var(--ink-600)]">
                     {group.category}
                   </p>
                 </div>
@@ -340,7 +340,7 @@ export function SeasonKpiStrip({
                       aria-disabled={disabled}
                       disabled={disabled}
                       onClick={() => toggle(spec.key)}
-                      className={`group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors duration-100 focus-visible:bg-[#F5F5F5] focus-visible:outline-none ${
+                      className={`group relative flex w-full items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 py-2 text-left text-[13px] transition-colors duration-100 focus-visible:bg-[#F5F5F5] focus-visible:outline-none ${
                         disabled
                           ? "cursor-not-allowed opacity-40"
                           : "cursor-pointer hover:bg-[#F5F5F5] active:bg-[var(--ink-200)]"
@@ -370,7 +370,7 @@ export function SeasonKpiStrip({
           <div className="mx-2 h-px bg-[#E5E5EA]" />
 
           <div className="flex items-center justify-between gap-2 px-4 py-2.5">
-            <p className="flex-1 text-[11px] leading-[1.45] text-[#888888]">
+            <p className="flex-1 text-[11px] leading-[1.45] text-[var(--ink-600)]">
               {atMax
                 ? "All slots full — uncheck to swap."
                 : atMin
@@ -380,7 +380,7 @@ export function SeasonKpiStrip({
             <button
               type="button"
               onClick={() => persist([...SEASON_KPI_DEFAULT_KEYS])}
-              className="inline-flex items-center gap-1 rounded-sm text-[11px] font-medium text-[#525252] transition-colors duration-200 hover:text-[#2563EB] focus-visible:text-[#2563EB] focus-visible:outline-none"
+              className="inline-flex items-center gap-1 rounded-[var(--radius-button)] text-[11px] font-medium text-[#525252] transition-colors duration-[var(--duration-hover)] hover:text-[#2563EB] focus-visible:text-[#2563EB] focus-visible:outline-none"
             >
               <RotateCcw className="size-3" strokeWidth={1.5} />
               Reset

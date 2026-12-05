@@ -13,7 +13,7 @@ import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canUploadForProgram } from "@/lib/workspace/types";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import {
   type DbMatch,
   type DisplayMatch,
@@ -25,7 +25,13 @@ import { MatchesDayZeroPage } from "@/components/dashboard/matches/matches-day-z
 import { PresenceReport } from "@/components/dashboard/presence-provider";
 import { MatchesSkeleton } from "@/components/dashboard/matches/matches-skeleton";
 import { matchesListShape } from "@/components/dashboard/matches/match-list-layout";
-import { MatchDrawerSlot } from "@/components/dashboard/matches/match-drawer-slot";
+import { draftHref } from "@/components/dashboard/matches/draft-href";
+import {
+  OPPONENT_MATCHES_PARAM,
+  opponentMatchesCut,
+  type OpponentMatchesCut,
+} from "@/lib/data/opponent-profile";
+import { getOpponentRows } from "@/lib/data/opponent-profile-server";
 import { listMatchDrafts } from "@/lib/wizard/actions";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
@@ -63,16 +69,44 @@ export const metadata = { title: "Matches" };
  * closing the gap properly means a program column on `processing_jobs`, not a
  * fan-out of per-match channels.
  */
-export default async function MatchesPage(): Promise<React.JSX.Element> {
+const RECORD_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function MatchesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    match?: string | string[];
+    draft?: string | string[];
+    [OPPONENT_MATCHES_PARAM]?: string | string[];
+  }>;
+}): Promise<React.JSX.Element> {
   const workspace = await getWorkspaceContext();
   if (!workspace) redirect(await loginRedirectPath("/dashboard"));
+  // `?match=` and `?draft=` opened the list's peek drawer until 2026-11-17.
+  // The rows travel now, so a link saved from then lands where its row goes:
+  // the match's report (below, once the rows are read: a match this workspace
+  // does not list stays on the list), or the draft's wizard.
+  const {
+    match: linkedMatch,
+    draft: linkedDraft,
+    [OPPONENT_MATCHES_PARAM]: versus,
+  } = await searchParams;
+  if (typeof linkedDraft === "string" && RECORD_ID.test(linkedDraft)) {
+    redirect(
+      draftHref(
+        linkedDraft,
+        workspace.active.kind === "team" ? "team" : "personal",
+      ),
+    );
+  }
   const user = workspace.viewer;
   const supabase = await createClient();
   const isTeam = workspace.active.kind === "team";
   const query = supabase
     .from("matches")
     .select(
-      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, court_type, verified, verified_at, duration, source_provider, player2_id",
+      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id",
     )
     .order("date", { ascending: false });
   const [drafts, { data, error }] = await Promise.all([
@@ -82,6 +116,12 @@ export default async function MatchesPage(): Promise<React.JSX.Element> {
       : query.eq("created_by", user.id).is("program_id", null),
   ]);
   if (error) throw new Error("Could not load matches", { cause: error });
+  if (
+    typeof linkedMatch === "string" &&
+    (data ?? []).some((row) => row.id === linkedMatch)
+  ) {
+    redirect(`/dashboard/matches/${linkedMatch}`);
+  }
   const rows = (data ?? []) as (DbMatch & {
     player2_id: string | null;
     created_by: string | null;
@@ -144,6 +184,19 @@ export default async function MatchesPage(): Promise<React.JSX.Element> {
       : withViewerSide(rows, user.id, enrichMatches(supabase, rows, user)),
     pending,
   );
+  // An opponent profile's "Matches" link: which matches that id is about is
+  // the Opponents page's own answer, read only when the link asks. A read that
+  // fails lists everything rather than failing the page.
+  const opponentCut =
+    isTeam && typeof versus === "string"
+      ? getOpponentRows(workspace.active.id, user.id).then(
+          ({ opponents }) => opponentMatchesCut(opponents, versus),
+          (cause) => {
+            console.error("[matches] could not read the opponent cut", cause);
+            return null;
+          },
+        )
+      : Promise.resolve(null);
   const scope = isTeam ? "team" : "personal";
   const canUpload = !isTeam || canUploadForProgram(workspace.active);
   const scopeKey = `${user.id}:${workspace.active.id}`;
@@ -152,8 +205,6 @@ export default async function MatchesPage(): Promise<React.JSX.Element> {
     matches.map((m) => m.date),
     drafts.map((d) => d.matchDate),
   );
-  // A row: the page column, then the slot the match drawer portals into — so
-  // the rail sits beside the column and the table reflows, as on the Roster.
   return (
     <div className="flex w-full flex-1 bg-[var(--surface-card)]">
       {report}
@@ -177,11 +228,11 @@ export default async function MatchesPage(): Promise<React.JSX.Element> {
               userId={user.id}
               scope={scope}
               scopeKey={scopeKey}
+              opponentCut={opponentCut}
             />
           </Suspense>
         </WidgetBoundary>
       </div>
-      <MatchDrawerSlot />
     </div>
   );
 }
@@ -199,6 +250,7 @@ async function MatchesResolvedTitle({
     id: m.id,
     status: m.analysis?.status,
     practice: isPracticeMatch(m.matchType),
+    scouting: isScoutingMatch(m),
   }));
   return (
     <MatchesTitleRow
@@ -214,17 +266,21 @@ async function MatchesResolvedContent({
   userId,
   scope,
   scopeKey,
+  opponentCut,
 }: {
   enriched: Promise<DisplayMatch[]>;
   drafts: Awaited<ReturnType<typeof listMatchDrafts>>;
   userId: string;
   scope: "team" | "personal";
   scopeKey: string;
+  opponentCut: Promise<OpponentMatchesCut | null>;
 }) {
+  const [matches, cut] = await Promise.all([enriched, opponentCut]);
   return (
     <MatchesPageContent
       key={scopeKey}
-      matches={await enriched}
+      opponentCut={cut}
+      matches={matches}
       drafts={drafts}
       userId={userId}
       scope={scope}

@@ -1,5 +1,5 @@
 import type { ProviderId } from "@/lib/services/upload";
-import type { FormData } from "./types";
+import type { EventPreset, FormData } from "./types";
 
 export type ScoreArrayField =
   "playerScores" | "opponentScores" | "playerTiebreaks" | "opponentTiebreaks";
@@ -376,4 +376,29 @@ export function sameRecordedScore(
     same(form.playerScores, score.player1) &&
     same(form.opponentScores, score.player2)
   );
+}
+
+/**
+ * A recorded score's tiebreak POINTS as the form's two tiebreak rows, or
+ * nothing when the record has none (a score saved before the tiebreak cells
+ * existed) — then the rows stay as they are, which on a first seed or after a
+ * swap is `DEFAULT_FORM_DATA`'s nulls.
+ *
+ * Copied cell for cell, side for side: `player1_tiebreaks` is our row, and the
+ * points stay on whichever side the record put them (the set's loser). Games
+ * never come from here and points never go into the games — guardrails §4.3.
+ * Padded to at least three cells, the default's length, so a two-set score
+ * still has a third tiebreak cell.
+ */
+export function presetTiebreaks(
+  score: NonNullable<EventPreset["score"]>,
+): Partial<Pick<FormData, "playerTiebreaks" | "opponentTiebreaks">> {
+  if (!score.player1_tiebreaks && !score.player2_tiebreaks) return {};
+  const size = Math.max(score.player1.length, 3);
+  const row = (points: (number | null)[] | undefined) =>
+    Array.from({ length: size }, (_, i) => points?.[i] ?? null);
+  return {
+    playerTiebreaks: row(score.player1_tiebreaks),
+    opponentTiebreaks: row(score.player2_tiebreaks),
+  };
 }

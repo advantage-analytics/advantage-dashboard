@@ -24,6 +24,8 @@ import {
   formatOptions,
   type DualFormat,
 } from "@/components/dashboard/schedule/static/event-fact-fields";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /**
  * `3c`, taken apart: the tournament draft, the weekend, and the field.
@@ -843,7 +845,7 @@ export function TournamentFieldStep({
 
   if (roster.length === 0) {
     return (
-      <p className="text-micro" style={{ color: "var(--ink-500)" }}>
+      <p className="text-micro" style={{ color: "var(--ink-600)" }}>
         No players on the roster yet.
       </p>
     );
@@ -900,7 +902,7 @@ export function TournamentFieldStep({
                 {index === 0 && !held ? (
                   <p
                     className="flex h-11 items-center border-b border-[var(--border-hairline)] text-[12px]"
-                    style={{ color: "var(--ink-500)" }}
+                    style={{ color: "var(--ink-600)" }}
                   >
                     No entries yet — add players from the roster below.
                   </p>
@@ -918,7 +920,7 @@ export function TournamentFieldStep({
                               onEnter(player, MAIN_DRAW);
                             }
                           }}
-                          className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+                          className={`${TEXT_ACTION_CLASS} flex items-center gap-1`}
                         >
                           <Plus
                             className="size-[11px]"
@@ -934,7 +936,7 @@ export function TournamentFieldStep({
                   {index === sequence.length - 1 ? (
                     <p
                       className="flex h-10 items-center text-[12px]"
-                      style={{ color: "var(--ink-500)" }}
+                      style={{ color: "var(--ink-600)" }}
                     >
                       Everyone on the roster is entered.
                     </p>
@@ -1053,7 +1055,7 @@ function TableHeading({
     <div className="mb-4 flex h-5 items-center justify-between">
       <span className="flex items-baseline gap-2.5">
         <span className="eyebrow">{title}</span>
-        <span className="tabular text-[11px] text-[var(--ink-500)]">
+        <span className="tabular text-[11px] text-[var(--ink-600)]">
           {meta}
         </span>
       </span>
@@ -1119,26 +1121,28 @@ function FieldItem({
   const grip = locked ? (
     <span aria-hidden="true" />
   ) : (
-    <button
-      id={fieldGripId(id)}
-      type="button"
-      aria-label={`Move ${name}, ${inField ? "in entries" : "on the roster"}`}
-      aria-pressed={held}
-      onPointerDown={(event) => {
-        event.currentTarget.focus({ preventScroll: true });
-        controls.start(event);
-      }}
-      onKeyDown={onKey}
-      className={cn(
-        "-ml-0.5 inline-flex h-7 w-5 cursor-grab touch-none items-center justify-center rounded-[5px] transition-colors duration-[var(--duration-hover)] active:cursor-grabbing",
-        "focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-        held
-          ? "text-[var(--ink-900)]"
-          : "text-[var(--ink-300)] group-hover:text-[var(--ink-600)]",
-      )}
-    >
-      <GripVertical className="size-3.5" strokeWidth={1.5} aria-hidden />
-    </button>
+    <ChromeTooltip label="Move" hidden={held}>
+      <button
+        id={fieldGripId(id)}
+        type="button"
+        aria-label={`Move ${name}, ${inField ? "in entries" : "on the roster"}`}
+        aria-pressed={held}
+        onPointerDown={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          controls.start(event);
+        }}
+        onKeyDown={onKey}
+        className={cn(
+          "-ml-0.5 inline-flex h-7 w-5 cursor-grab touch-none items-center justify-center rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] active:cursor-grabbing",
+          "focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+          held
+            ? "text-[var(--ink-900)]"
+            : "text-[var(--ink-300)] group-hover:text-[var(--ink-600)]",
+        )}
+      >
+        <GripVertical className="size-3.5" strokeWidth={1.5} aria-hidden />
+      </button>
+    </ChromeTooltip>
   );
   return (
     <Reorder.Item
@@ -1159,10 +1163,10 @@ function FieldItem({
         // hairline gone, because a radius on a resting row curls its hairline
         // up at both ends (`lineup-rows.tsx`, LIT). `-mx-2 px-2` gives the
         // rounded wash room past the text.
-        "group relative -mx-2 bg-[var(--surface-card)] px-2 transition-[background-color,box-shadow] duration-[var(--duration-hover)] hover:rounded-[8px] hover:border-transparent hover:bg-[var(--surface-subtle)]",
+        "group relative -mx-2 bg-[var(--surface-card)] px-2 transition-[background-color,box-shadow] duration-[var(--duration-hover)] hover:rounded-[var(--radius-element)] hover:border-transparent hover:bg-[var(--surface-subtle)]",
         !last && "border-b border-[var(--border-hairline)]",
         held &&
-          "z-[3]! rounded-[8px] border-transparent shadow-[0_0_0_2px_var(--blue),var(--shadow-card-emphasis)]!",
+          "z-[3]! rounded-[var(--radius-element)] border-transparent shadow-[0_0_0_2px_var(--blue),var(--shadow-card-emphasis)]!",
       )}
     >
       {children(grip)}
@@ -1279,7 +1283,7 @@ function FieldRow({
             "w-fit cursor-pointer border-b border-dotted border-[var(--ink-300)] text-left text-[12px] transition-colors duration-[var(--duration-hover)] hover:border-[var(--ink-600)]",
             seeded
               ? "mono tabular text-[var(--ink-900)]"
-              : "text-[var(--ink-400)]",
+              : "text-[var(--ink-600)]",
           )}
         >
           {seeded ? entry.seed : "Add seed"}
@@ -1287,7 +1291,7 @@ function FieldRow({
       )}
 
       {locked ? (
-        <span className="text-micro flex items-center justify-end gap-1 text-[var(--ink-500)]">
+        <span className="text-micro flex items-center justify-end gap-1 text-[var(--ink-600)]">
           <LockKeyhole
             className="size-3.5"
             strokeWidth={1.5}
@@ -1296,14 +1300,16 @@ function FieldRow({
           {locked === "forfeited" ? "Forfeited" : "Played"}
         </span>
       ) : (
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={`Remove ${name} from tournament`}
-          className="inline-flex size-[26px] cursor-pointer items-center justify-center justify-self-end rounded-[6px] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-        >
-          <X className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
-        </button>
+        <ChromeTooltip label="Remove from tournament">
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove ${name} from tournament`}
+            className="inline-flex size-[26px] cursor-pointer items-center justify-center justify-self-end rounded-[var(--radius-button)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+          >
+            <X className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+          </button>
+        </ChromeTooltip>
       )}
     </div>
   );
@@ -1335,7 +1341,7 @@ function BenchRow({
         type="button"
         onClick={onAdd}
         aria-label={`Add ${player.name} to tournament`}
-        className="flex cursor-pointer items-center gap-1 rounded-[5px] px-1 py-1 text-[11px] font-medium text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+        className="flex cursor-pointer items-center gap-1 rounded-[var(--radius-cell)] px-1 py-1 text-[11px] font-medium text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
       >
         <Plus className="size-[11px]" strokeWidth={2} aria-hidden="true" />
         Add

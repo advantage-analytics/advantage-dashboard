@@ -10,28 +10,35 @@ import {
   useState,
   type LazyExoticComponent,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { LightboxChunkPending } from "@/components/dashboard/loading/lightbox-pending";
 import { useVizState } from "@/components/dashboard/matches/match-detail/shots/use-viz-state";
 import { CUT_LABEL } from "@/components/dashboard/matches/match-detail/shots/viz-labels";
 import {
   EMPTY_VIZ_FILTERS,
+  courtEndsControl,
+  drawnCut,
   type Chart,
   type Cut,
   type PlayerFilter,
   type VizDot,
   type VizFilters,
+  type VizMark,
 } from "@/components/dashboard/matches/match-detail/shots/viz-model";
 import {
   courtFor,
   normalizeSeasonFilters,
+  parseMatchScope,
   withoutSeasonFilters,
   type SeasonFilters,
 } from "@/components/dashboard/matches/match-detail/shots/viz-url";
 import { ChartMenu } from "@/components/dashboard/matches/match-detail/shots/chart-menu";
 import type { SavedViewRow } from "@/lib/data/saved-views-server";
-import { canManageSavedView } from "@/lib/data/saved-views-logic";
+import {
+  canManageSavedView,
+  sharedViewTag,
+} from "@/lib/data/saved-views-logic";
 import type { ProgramRole } from "@/lib/workspace/types";
 import type { SeasonSavedViewActions } from "./use-season-saved-views";
 import type { LightboxSeasonFilters } from "@/components/dashboard/matches/match-detail/shots/lightbox-filters";
@@ -41,6 +48,7 @@ import {
   courtSignature,
   cutNoun,
   decodeStatRowDots,
+  matchScopeWords,
   optionCountKey,
   seasonAdvancedOptions,
   statPickKey,
@@ -54,16 +62,18 @@ import { formatMatchDayShort } from "@/lib/data/match-day";
 import { pointSetQuery } from "@/lib/match-video/point-set";
 
 /**
- * The season's opened card: `VizLightboxShell` over data the page computed
- * on the server (`buildSeasonLightbox`, `lib/data/player-season-viz.ts`).
+ * The season's opened card: `VizLightboxShell` over data folded by
+ * `buildSeasonLightbox` (`lib/data/player-season-viz.ts`): by the view above
+ * it in the browser once the season is there, else by the page on
+ * the server. "The server's answer" below is whichever of the two.
  *
  * This container owns nothing but the hand-off. It turns the server's two
  * lookups into the functions the shell wants — `statRowDots` from the
  * per-row mark positions, `countWith` from the per-option counts — and every
  * change the reader makes (a filter, "Clear filter", You | Opponent, close)
  * goes to the URL through the tab's one store (`useVizState`, `viz-url.ts`),
- * so the page's Server Component recomputes and hands new props back. It
- * never sees a point and never re-derives a figure.
+ * which folds the court again and hands new props back. It never sees a
+ * point and never re-derives a figure.
  *
  * Read-only by decision (2026-11-08): no Points column, no band editor, no
  * draft — the shell draws court, legend filter, Filters and Statistics. The
@@ -229,6 +239,7 @@ function emptyCourt(
     },
     stats: { title: label, subtitle: "", groups: [], sentence: null, total: 0 },
     bandZones: null,
+    contactBandZones: null,
     bands: last?.bands ?? DEFAULT_BANDS,
     subjectName: "",
     unit: last?.unit ?? "ft",
@@ -236,6 +247,7 @@ function emptyCourt(
     title: label,
     subtitle: "",
     filterPhrases: [],
+    sentenceNote: null,
     panelActive: false,
     clearFilters: { ...EMPTY_VIZ_FILTERS, player: filters.player },
     sets: [],
@@ -301,6 +313,13 @@ export function SeasonVizLightbox({
   const { state, setState } = useVizState();
   const mounted = useMounted();
   const router = useRouter();
+  // The page's match scope (`?sres=` …), which a view opened on this page
+  // reads its matches under — the Save popover's Matches row names it.
+  const searchParams = useSearchParams();
+  const pageScope = useMemo(
+    () => parseMatchScope(new URLSearchParams(searchParams.toString())),
+    [searchParams],
+  );
 
   // Each mark's match and point, by mark id and by point id (a point id is
   // unique across matches, as a mark id is).
@@ -350,7 +369,7 @@ export function SeasonVizLightbox({
     [refs, seasonMatches],
   );
   const canWatch = useCallback(
-    (dot: VizDot): boolean => {
+    (dot: VizMark): boolean => {
       const ref = refs.byDot.get(dot.id);
       if (!ref || ref[1] <= 0) return false;
       return seasonMatches?.[ref[0]]?.hasPlayableVideo === true;
@@ -415,6 +434,9 @@ export function SeasonVizLightbox({
           errorSplitJudged,
           state.season,
         );
+  // The open view's Rename popover, held here so the share clash's "Rename"
+  // under the title can open it too.
+  const [renameOpen, setRenameOpen] = useState(false);
   const [opening, setOpening] = useState(() => ({
     // Which opening this is — the shell's `key`, so a chart or return-half
     // switch inside the card keeps the one dialog.
@@ -462,7 +484,13 @@ export function SeasonVizLightbox({
       ),
     )
       ? data
-      : emptyCourt(cut, state.chart, state.filters, data);
+      : // The court the chart draws, as the server will answer (`drawnCut`).
+        emptyCourt(
+          drawnCut(cut, state.filters),
+          state.chart,
+          state.filters,
+          data,
+        );
   const pending = court !== data;
 
   // The saved view the court IS (not one it was edited from), when the
@@ -476,13 +504,27 @@ export function SeasonVizLightbox({
         ) ?? null)
       : null;
 
+  // The saved view the court IS, whoever may manage it: its "Shared with
+  // team" / "Shared by …" tag shows to every reader.
+  const shownView =
+    state.viewId !== null
+      ? (saveView?.savedViews.find((v) => v.id === state.viewId) ?? null)
+      : null;
+
   const countWith = (patch: Partial<VizFilters>): number =>
     court.optionCounts[optionCountKey(patch)] ?? 0;
 
   function clearFilters() {
+    // The card's Matches row goes back to where it started — the PAGE's
+    // scope (`?sres=` / `?sopp=` / `?ssurf=` / `?sm=`, read from the URL
+    // now), which a card opened from the wall carries in — never to the
+    // whole season under a scoped page. No scope: the whole season.
     setState((prev) => ({
       ...withoutSeasonFilters(prev),
-      filters: court.clearFilters,
+      ...(pageScope ? { season: pageScope } : {}),
+      // Which ends the court draws is not a filter: Clear keeps the
+      // reader's Placement · Contact · Both, as `clearedFilters` does.
+      filters: { ...court.clearFilters, ends: prev.filters.ends ?? null },
       viewId: null,
     }));
   }
@@ -506,6 +548,11 @@ export function SeasonVizLightbox({
     setState((prev) => ({ ...prev, filters: next, viewId: null }));
   }
 
+  // The court's Placement · Contact · Both, on a chart with both ends: set
+  // against the chart cut, saved with a view, so a change edits an open view
+  // as a filter does.
+  const courtEnds = courtEndsControl(cut, state.filters, setState);
+
   function choosePlayer(player: PlayerFilter) {
     setState((prev) => ({
       ...prev,
@@ -516,7 +563,12 @@ export function SeasonVizLightbox({
 
   return (
     <Suspense
-      fallback={<LightboxChunkPending label={CUT_LABEL[cut]} onClose={close} />}
+      fallback={
+        <LightboxChunkPending
+          label={CUT_LABEL[drawnCut(cut, state.filters)]}
+          onClose={close}
+        />
+      }
     >
       <Shell
         // One dialog per opening: the same mount from pending to landed and
@@ -525,12 +577,14 @@ export function SeasonVizLightbox({
         pending={pending}
         cut={court.cut}
         chart={court.chart}
+        courtEnds={courtEnds}
         filters={state.filters}
         result={court.result}
         stats={court.stats}
         subjectName={court.subjectName}
         unit={court.unit}
         bandZones={court.bandZones}
+        contactBandZones={court.contactBandZones}
         hasFilters={court.hasFilters}
         statRowDots={pending ? noDots : statRowDots}
         whereFor={pending ? undefined : whereFor}
@@ -578,6 +632,8 @@ export function SeasonVizLightbox({
                       if (action.kind === "delete") close();
                       manage.run(action, openView);
                     }}
+                    renameOpen={renameOpen}
+                    onRenameOpenChange={setRenameOpen}
                   />
                 </Suspense>
               )
@@ -585,13 +641,28 @@ export function SeasonVizLightbox({
         }
         // A change to the open view the server refused: the wall's own line
         // is behind the scrim, so it is said here.
+        titleTag={
+          shownView !== null
+            ? (sharedViewTag(shownView) ?? undefined)
+            : undefined
+        }
         notice={
           openView !== null && manage?.status?.failed
             ? manage.status.text
             : undefined
         }
+        // Sharing met a shared view with the same name: Rename opens the
+        // popover under the title, as the ⋯ menu's row does.
+        noticeAction={
+          openView !== null &&
+          manage?.status?.failed &&
+          manage.status.renameFirst
+            ? { label: "Rename", onClick: () => setRenameOpen(true) }
+            : undefined
+        }
         subtitle={court.subtitle}
         filterPhrases={court.filterPhrases}
+        sentenceNote={court.sentenceNote ?? undefined}
         panelActive={court.panelActive}
         onClose={close}
         onClearFilters={clearFilters}
@@ -615,7 +686,9 @@ export function SeasonVizLightbox({
                 end: (
                   <Suspense fallback={<SaveAsViewPending />}>
                     <LazySaveAsViewButton
-                      cut={court.cut}
+                      // The chart, not the court drawn: Returns in
+                      // Contact saves as Returns with its ends.
+                      cut={cut}
                       chart={court.chart}
                       filters={state.filters}
                       savedViews={saveView.savedViews}
@@ -632,6 +705,10 @@ export function SeasonVizLightbox({
                           ? "The Matches filters are not part of a view."
                           : undefined
                       }
+                      matchScope={matchScopeWords(
+                        court.seasonOptions.matches,
+                        pageScope,
+                      )}
                     />
                   </Suspense>
                 ),

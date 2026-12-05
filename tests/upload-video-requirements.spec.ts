@@ -55,7 +55,7 @@ function probe(overrides: Partial<VideoProbe> = {}): VideoProbe {
   };
 }
 
-test.describe("size boundary — the guide's 'under 8,000,000,000 bytes'", () => {
+test.describe("size boundary — the 'under 16,000,000,000 bytes' limit", () => {
   test("accepts the largest permitted file and refuses the first byte over", () => {
     expect(
       checkVideoFileBasics({ name: "m.mp4", size: MAX_VIDEO_SIZE_BYTES }),
@@ -66,16 +66,19 @@ test.describe("size boundary — the guide's 'under 8,000,000,000 bytes'", () =>
       size: MAX_VIDEO_SIZE_BYTES + 1,
     });
     expect(over?.success).toBe(false);
-    expect(over?.error).toContain("8.0 GB");
+    expect(over?.error).toContain("16.0 GB");
   });
 
   test("a refusal names two different figures the user can act on", () => {
-    // Regression: rendered in binary GB, an 8.1e9-byte file read "Video is
-    // 7.5 GB. The maximum is 7.5 GB." — the same number twice, and neither of
-    // them the "Under 8 GB" shown beside the drop zone.
-    const result = checkVideoFileBasics({ name: "m.mp4", size: 8_100_000_000 });
-    expect(result?.error).toContain("This video is 8.1 GB");
-    expect(result?.error).toContain("maximum is 8.0 GB");
+    // Regression: rendered in binary GB, a file just over the cap read "Video
+    // is 7.5 GB. The maximum is 7.5 GB." (at the old 8 GB cap) — the same
+    // number twice, and neither of them the "Under N GB" beside the drop zone.
+    const result = checkVideoFileBasics({
+      name: "m.mp4",
+      size: 16_100_000_000,
+    });
+    expect(result?.error).toContain("This video is 16.1 GB");
+    expect(result?.error).toContain("maximum is 16.0 GB");
   });
 });
 
@@ -97,7 +100,7 @@ test.describe("over the limit — shrunk in the tab when it can be", () => {
     // A notice, not a warning: the requirement rows stay green.
     expect(result.warnings).toBeUndefined();
     const said = result.notices?.join(" ") ?? "";
-    expect(said).toContain("This video is 23.0 GB, over the 8 GB limit");
+    expect(said).toContain("This video is 23.0 GB, over the 16 GB limit");
     expect(said).toContain("Keep the tab open");
   });
 
@@ -105,7 +108,7 @@ test.describe("over the limit — shrunk in the tab when it can be", () => {
     for (const canConvert of [false, null, undefined]) {
       const result = evaluateVideoProbe(probe({ ...big, canConvert }));
       expect(result.success).toBe(false);
-      expect(result.error).toContain("over the 8 GB limit");
+      expect(result.error).toContain("over the 16 GB limit");
       expect(result.error).toContain("under the limit and add it again");
     }
     expect(
@@ -210,10 +213,10 @@ test.describe("resolution boundary — the guide's 1080p minimum", () => {
     const result = evaluateVideoProbe(probe({ width: 1280, height: 720 }));
     expect(result.reason).toBe("resolution");
     expect(result.error?.startsWith("This video is 720p. ")).toBe(true);
-    expect(result.error).toContain(
-      "download the original file, not the stream",
+    expect(result.error).toContain("download the original file, not a stream");
+    expect(result.error).not.toMatch(
+      /splitstep|swingvision|computer vision|playsight|cizr/i,
     );
-    expect(result.error).not.toMatch(/splitstep|swingvision|computer vision/i);
   });
 
   test("an odd size quotes its dimensions against the full 1920×1080", () => {
@@ -418,6 +421,43 @@ test.describe("frame-rate boundary", () => {
     expect(result.error).toContain("24 fps");
   });
 
+  test("a constant 24 or 25 fps file is refused as recorded too low, not as variable", () => {
+    // 2026-12-02: a 25 fps recording (sample 25, average 25) was told to
+    // "export at a constant 30 fps", which only duplicates frames. A steady
+    // sub-30 rate gets the first check's reason and fix.
+    const cases: Array<[Partial<VideoProbe>, string]> = [
+      [{ fps: 25, averageFps: 25 }, "25 fps"],
+      [{ fps: 24, averageFps: 24 }, "24 fps"],
+      [{ fps: 23.976, averageFps: 23.98 }, "24 fps"],
+      [{ fps: null, averageFps: 25 }, "25 fps"],
+    ];
+    for (const [overrides, shown] of cases) {
+      const result = evaluateVideoProbe(probe(overrides));
+      const label = JSON.stringify(overrides);
+      expect(result.success, label).toBe(false);
+      expect(result.reason, label).toBe("frame_rate");
+      expect(result.error, label).toContain(`This video is ${shown}.`);
+      expect(result.error, label).toContain("ask for the original recording");
+      expect(result.error, label).not.toContain("constant 30 fps");
+    }
+  });
+
+  test("a variable-rate file under the floor keeps the export-at-constant-30 fix", () => {
+    const cases: Array<Partial<VideoProbe>> = [
+      { fps: 30, averageFps: 25 },
+      { fps: 30, averageFps: 24 },
+      { fps: 25, averageFps: 27.3 },
+      { fps: null, averageFps: 27.3 },
+    ];
+    for (const overrides of cases) {
+      const result = evaluateVideoProbe(probe(overrides));
+      const label = JSON.stringify(overrides);
+      expect(result.success, label).toBe(false);
+      expect(result.reason, label).toBe("frame_rate_variable");
+      expect(result.error, label).toContain("constant 30 fps");
+    }
+  });
+
   test("with no sampled rate, a constant 29.97 average passes and reads as 30", () => {
     const p = probe({ fps: null, averageFps: 29.97 });
     const result = evaluateVideoProbe(p);
@@ -469,8 +509,8 @@ test.describe("a portrait recording", () => {
       result.error?.startsWith("This video is 1080×1920, filmed upright. "),
     ).toBe(true);
     expect(result.error).toContain("Turn the camera sideways");
-    // PlaySight and CIZR don't film upright: their clause would mislead here.
-    expect(result.error).not.toContain("PlaySight");
+    // It already recorded at 1080p: the stream clause would mislead here.
+    expect(result.error).not.toContain("stream");
   });
 });
 

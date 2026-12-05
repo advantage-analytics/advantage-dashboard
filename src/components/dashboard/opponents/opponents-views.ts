@@ -77,6 +77,12 @@ export function matchesOpponentView(
 
 export type OpponentHandFilter = "right" | "left";
 export type OpponentBackhandFilter = "one-handed" | "two-handed";
+/**
+ * Where an opponent is known from: a meeting with the roster ("faced"), or
+ * scouting film alone ("scouting"). The two partition the team list, so Any
+ * is exactly Faced plus Scouting.
+ */
+export type OpponentSourceFilter = "faced" | "scouting";
 
 /**
  * `null` is a segmented facet's "Any"; an empty list is a checklist facet's.
@@ -85,6 +91,8 @@ export type OpponentBackhandFilter = "one-handed" | "two-handed";
 export interface OpponentFilters {
   hand: OpponentHandFilter | null;
   backhand: OpponentBackhandFilter | null;
+  /** Team page only — faced, scouting-only, or either (`null`). */
+  source: OpponentSourceFilter | null;
   /** Team page only — `opponentProgramKey` values. */
   programs: readonly string[];
   /** Team page only — roster `playerId`s. */
@@ -92,7 +100,7 @@ export interface OpponentFilters {
 }
 
 /** The two-or-three-option facets, drawn as segmented rows. */
-export type OpponentSegmentedFacetKey = "hand" | "backhand";
+export type OpponentSegmentedFacetKey = "hand" | "backhand" | "source";
 /** The open, data-driven facets, drawn as checklists. */
 export type OpponentChecklistFacetKey = "programs" | "facedBy";
 export type OpponentFacetKey =
@@ -101,6 +109,7 @@ export type OpponentFacetKey =
 export const NO_OPPONENT_FILTERS: OpponentFilters = {
   hand: null,
   backhand: null,
+  source: null,
   programs: [],
   facedBy: [],
 };
@@ -128,6 +137,14 @@ export const OPPONENT_BACKHAND_OPTIONS: readonly FacetOption<OpponentBackhandFil
     { value: "two-handed", label: "Two-handed" },
   ];
 
+/** Source: Any · Faced · Scouting — the team page's only. */
+export const OPPONENT_SOURCE_OPTIONS: readonly FacetOption<OpponentSourceFilter>[] =
+  [
+    { value: null, label: "Any" },
+    { value: "faced", label: "Faced" },
+    { value: "scouting", label: "Scouting" },
+  ];
+
 /** Each facet value as the table's own cell words it — and as the strip does. */
 const HAND_PHRASE: Record<OpponentHandFilter, "Right-handed" | "Left-handed"> =
   { right: "Right-handed", left: "Left-handed" };
@@ -141,6 +158,7 @@ export function hasOpponentFilters(filters: OpponentFilters): boolean {
   return (
     filters.hand !== null ||
     filters.backhand !== null ||
+    filters.source !== null ||
     filters.programs.length > 0 ||
     filters.facedBy.length > 0
   );
@@ -169,6 +187,80 @@ export function matchesBackhandFilter(
 ): boolean {
   if (backhand === null) return true;
   return opponentBackhandLabel(opponent.backhand) === BACKHAND_PHRASE[backhand];
+}
+
+/* ── Source — faced, or seen only on scouting film ───────────────────────── */
+
+/** Whether an opponent is known from film alone, as the Source facet reads it. */
+interface SourceFields {
+  /** Team rows only (`TeamOpponent.scoutingOnly`); absent reads as faced. */
+  scoutingOnly?: boolean;
+  /** Team rows only: this player's film, faced or not. */
+  scoutingMatchIds?: readonly string[];
+}
+
+/**
+ * The Source phrase in the applied strip, beside the facet's own labels —
+ * "Scouting only · 0 of 7" (design frame 2c): the strip names a cut, and
+ * "only" is what tells it from the Scouting badge's word.
+ */
+const SOURCE_PHRASE: Record<OpponentSourceFilter, string> = {
+  faced: "Faced only",
+  scouting: "Scouting only",
+};
+
+/**
+ * The divider over the scouting-only group (design frame 2a‴), before its
+ * " · N" count. Roster's bench divider in words and in weight.
+ */
+export const SCOUTED_GROUP_LABEL = "Scouted, not yet faced";
+
+/**
+ * A stable partition: every faced row in its sorted order, then every
+ * scouting-only row in its sorted order. Scouted players are grouped last
+ * under their own divider whatever the sort, so the drawer's ↑/↓ walks the
+ * rows in the order the table draws them. A personal row carries no flag, so
+ * the personal list comes back in the order it went in.
+ */
+export function groupScoutedLast<T extends SourceFields>(
+  opponents: readonly T[],
+): T[] {
+  return [
+    ...opponents.filter((o) => o.scoutingOnly !== true),
+    ...opponents.filter((o) => o.scoutingOnly === true),
+  ];
+}
+
+/**
+ * Whether the table body should be the Scouting empty state (frame 2c) rather
+ * than the generic empty cut: Source is Scouting and the program holds no
+ * scouting film at all — not "this cut left none", which the generic sentence
+ * already names ("No left-handed scouted opponents").
+ */
+export function isScoutingFilmEmpty(
+  opponents: readonly SourceFields[],
+  filters: Pick<OpponentFilters, "source">,
+): boolean {
+  return (
+    filters.source === "scouting" &&
+    !opponents.some(
+      (o) => o.scoutingOnly === true || (o.scoutingMatchIds?.length ?? 0) > 0,
+    )
+  );
+}
+
+/**
+ * The Source facet. "Faced" is anyone the roster has met, however much film
+ * there is of them too; "Scouting" is somebody seen only on film. A personal
+ * row carries no flag and so is always faced.
+ */
+export function matchesSourceFilter(
+  opponent: SourceFields,
+  source: OpponentSourceFilter | null,
+): boolean {
+  if (source === null) return true;
+  const scoutingOnly = opponent.scoutingOnly === true;
+  return source === "scouting" ? scoutingOnly : !scoutingOnly;
 }
 
 /* ── Program and Faced by — the team page's two checklist facets ─────────── */
@@ -301,7 +393,7 @@ export function toggleFacetValue(
     : [...values, value];
 }
 
-type FilterFields = StyleFields & ProgramFields & FacedByFields;
+type FilterFields = StyleFields & SourceFields & ProgramFields & FacedByFields;
 
 /** Every facet at once — they AND. */
 export function matchesOpponentFilters(
@@ -311,6 +403,7 @@ export function matchesOpponentFilters(
   return (
     matchesHandFilter(opponent, filters.hand) &&
     matchesBackhandFilter(opponent, filters.backhand) &&
+    matchesSourceFilter(opponent, filters.source) &&
     matchesProgramFilter(opponent, filters.programs) &&
     matchesFacedByFilter(opponent, filters.facedBy)
   );
@@ -342,6 +435,7 @@ export function describeOpponentFilters(
   } = {},
 ): string {
   const phrases: string[] = [];
+  if (filters.source) phrases.push(SOURCE_PHRASE[filters.source]);
   if (filters.facedBy.length > 0) {
     const names = chosenLabels(filters.facedBy, choices.facedBy);
     phrases.push(
@@ -478,7 +572,8 @@ export function initialOpponentCut(
 type CutFields = ViewFields & FilterFields & SortFields;
 
 /**
- * The list a cut leaves, in the order the table draws it, plus the size of the
+ * The list a cut leaves, in the order the table draws it (sorted, then the
+ * scouting-only rows grouped last — `groupScoutedLast`), plus the size of the
  * chip's own set — the "M" the filter's "N of M" reads against.
  */
 export function applyOpponentCut<T extends CutFields>(
@@ -492,7 +587,7 @@ export function applyOpponentCut<T extends CutFields>(
     matchesOpponentFilters(opponent, cut.filters),
   );
   return {
-    visible: sortOpponents(filtered, cut.sort),
+    visible: groupScoutedLast(sortOpponents(filtered, cut.sort)),
     inView: viewed.length,
   };
 }
@@ -517,9 +612,15 @@ export function emptyOpponentCut(cut: Pick<OpponentCut, "view" | "filters">): {
   action: { label: string; undo: Pick<OpponentCut, "view" | "filters"> };
 } {
   const { view, filters } = cut;
+  const noun =
+    filters.source === "scouting"
+      ? "scouted opponents"
+      : filters.source === "faced"
+        ? "faced opponents"
+        : "opponents";
   const subject = filters.hand
-    ? `${HAND_PHRASE[filters.hand].toLowerCase()} opponents`
-    : "opponents";
+    ? `${HAND_PHRASE[filters.hand].toLowerCase()} ${noun}`
+    : noun;
   const backhand = filters.backhand
     ? ` with a ${BACKHAND_PHRASE[filters.backhand].toLowerCase()} backhand`
     : "";

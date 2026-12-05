@@ -19,6 +19,7 @@ import type { InviteResult } from "@/components/dashboard/settings/team-actions"
 import type { ActionResult } from "@/components/dashboard/settings/actions";
 import type { JoinRequest } from "@/lib/data/join-requests-server";
 import type { SeatUsage } from "@/lib/data/team-roster-server";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The people who asked to join, and the two ways to answer them.
@@ -136,7 +137,7 @@ function RequestNote({ note }: { note: string }) {
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((current) => !current)}
-          className="self-start text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+          className={`${TEXT_ACTION_CLASS} self-start`}
         >
           {expanded ? "Show less" : "Show more"}
         </button>
@@ -242,7 +243,7 @@ export function JoinRequestsCard({
             setError(null);
             setOpen(true);
           }}
-          className="inline-flex items-center gap-1 text-[12px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+          className={`${TEXT_ACTION_CLASS} inline-flex items-center gap-1 whitespace-nowrap`}
         >
           Review requests
           <ArrowRight className="size-3" strokeWidth={1.5} aria-hidden />
@@ -296,7 +297,7 @@ export function JoinRequestsCard({
                       on screen and nothing here opens it, so an ellipsis would
                       hide the one thing a coach approves on. `break-all`
                       because an address has no spaces to break at. */}
-                  <span className="text-[11px] break-all text-[var(--ink-500)]">
+                  <span className="text-[11px] break-all text-[var(--ink-600)]">
                     {request.email}
                   </span>
 

@@ -20,6 +20,7 @@ export function useDraftSaving(
     | "draftSaving"
     | "draftSaveError"
     | "lastChangedAt"
+    | "whoPlayed"
   >,
   exitHref: string,
 ): () => Promise<void> {
@@ -31,7 +32,9 @@ export function useDraftSaving(
     draftSaving,
     draftSaveError,
     lastChangedAt,
+    whoPlayed,
   } = wizard;
+  const scouting = whoPlayed.subject?.kind === "scouting";
   const router = useRouter();
 
   // Saving a draft is a fact, not an event: the wizard autosaves as you answer
@@ -66,7 +69,7 @@ export function useDraftSaving(
    * out. Then it goes where Cancel would.
    */
   const handleSaveDraft = useCallback(async () => {
-    saveFormDataToStorage(formData, storageWorkspaceKey);
+    saveFormDataToStorage(formData, storageWorkspaceKey, scouting);
     if (selectedProvider) {
       localStorage.setItem(STORAGE_KEYS.SELECTED_PROVIDER, selectedProvider);
     }
@@ -84,6 +87,7 @@ export function useDraftSaving(
   }, [
     formData,
     storageWorkspaceKey,
+    scouting,
     selectedProvider,
     saveDraft,
     router,

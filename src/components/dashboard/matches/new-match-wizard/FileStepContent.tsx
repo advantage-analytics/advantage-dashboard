@@ -52,9 +52,11 @@ import { NoticeText } from "./NoticeText";
 import { FieldCaption } from "./FieldCaption";
 import { noteSuggestion } from "./validation";
 import { formatResolution, formatTimecode, getNumberOfSets } from "./utils";
-import { VideoRequirements, VideoRequirementsFacts } from "./VideoRequirements";
+import { VideoRequirements } from "./VideoRequirements";
 import { controlName } from "@/lib/ui/control-name";
 import { formatProbeFps } from "@/lib/services/upload/validators/splitstep-validator";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 export interface FileStepContentProps {
   kind: ProviderKind;
@@ -69,13 +71,19 @@ export interface FileStepContentProps {
   probe: VideoProbeSummary | null;
   /** Probe warnings — the file passed, with a caution. Drawn yellow. */
   warnings: string[];
-  /** Facts about the file that are not cautions. They join the resolution row's line. */
+  /** Facts about the file that are not cautions. They join row 1's line. */
   notes?: string[];
   /**
    * What this tab will do to the file before it uploads. Grey, under the file,
    * in place of "Nothing is uploading yet" — it says when, too.
    */
   notices?: string[];
+  /**
+   * The step's one-line hours note (`FileHoursNote`), or null when hours are
+   * not the news. It takes the grey strip's slot under the drop zone / file
+   * row, in place of "Nothing is uploading yet" — one grey strip per place.
+   */
+  hoursNote?: React.ReactNode;
   /** Probing a video, validating or reading an export. */
   busy: boolean;
   /** Why the file was refused. */
@@ -270,7 +278,7 @@ function FoundInExport({ formData }: { formData: FormData }) {
               className="mx-1 h-5 w-px bg-[var(--border-medium)]"
               aria-hidden="true"
             />
-            <span className="mono tabular shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+            <span className="mono tabular shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
               {formatTimecode(durationSeconds)}
             </span>
           </>
@@ -289,6 +297,7 @@ function FileStepContentImpl({
   warnings,
   notes = [],
   notices = [],
+  hoursNote = null,
   busy,
   error,
   parsingState,
@@ -322,7 +331,7 @@ function FileStepContentImpl({
 
   const videoFacts = videoFileFacts(probe, uploadedFile?.size, "checked");
 
-  // What the requirements' resolution row reports once a video has passed the check.
+  // What row 1 of the requirements reports once a video has passed the check.
   // Nothing for a refused file: the wizard holds no probe for one, and the red
   // strip under the drop zone already says what was wrong.
   //
@@ -362,10 +371,6 @@ function FileStepContentImpl({
 
   return (
     <div className="flex flex-col gap-9">
-      {/* Read before the file is picked: the wrong download (a cut export, a
-          720p stream) is decided in another app before this page sees it. */}
-      {isVideo && <VideoRequirements result={videoResult} />}
-
       {!hasFile ? (
         <div className="flex flex-col gap-3.5">
           {/* The column's width on the page tone with a 1px dashed hairline —
@@ -386,7 +391,7 @@ function FileStepContentImpl({
             onDragLeave={onDragLeave}
             onDrop={onDrop}
             aria-label={`Drop ${whose} ${noun} here, or browse`}
-            className={`flex h-[280px] cursor-pointer flex-col items-center justify-center gap-3.5 rounded-[var(--radius-card)] border border-dashed transition-colors duration-200 ease-[var(--ease-primary)] ${
+            className={`flex h-[280px] cursor-pointer flex-col items-center justify-center gap-3.5 rounded-[var(--radius-card)] border border-dashed transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)] ${
               isOver
                 ? "border-[var(--blue)] bg-[var(--blue-tint-08)]"
                 : "border-[var(--border-medium)] bg-[var(--surface-page)] hover:border-[var(--ink-300)]"
@@ -468,6 +473,8 @@ function FileStepContentImpl({
               )}
             </div>
           )}
+
+          {hoursNote}
         </div>
       ) : (
         <div className="flex flex-col gap-3.5">
@@ -514,23 +521,25 @@ function FileStepContentImpl({
               type="button"
               onClick={browse}
               {...controlName("wizard_replace_file")}
-              className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-150 hover:text-[var(--blue-hover)]"
+              className={TEXT_ACTION_CLASS}
             >
               Replace
             </button>
-            <button
-              type="button"
-              onClick={onRemove}
-              aria-label={isVideo ? "Remove video" : "Remove export"}
-              {...controlName("wizard_remove_file")}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] touch:hit-area"
-            >
-              <X
-                className="size-3.5 text-[var(--ink-500)]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </button>
+            <ChromeTooltip label={isVideo ? "Remove video" : "Remove export"}>
+              <button
+                type="button"
+                onClick={onRemove}
+                aria-label={isVideo ? "Remove video" : "Remove export"}
+                {...controlName("wizard_remove_file")}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] touch:hit-area"
+              >
+                <X
+                  className="size-3.5 text-[var(--ink-500)]"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
             {input}
           </CheckedFileRow>
 
@@ -559,20 +568,23 @@ function FileStepContentImpl({
             </div>
           ))}
 
-          {isVideo && warnings.length === 0 && notices.length === 0 && (
-            /* The honest thing about timing: nothing has left the machine. */
-            <div className={noteStripCls}>
-              <Info
-                className="mt-0.5 size-[13px] shrink-0 text-[var(--ink-400)]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <span>
-                Nothing is uploading yet. The upload starts when the match is
-                saved — trimming and details come first.
-              </span>
-            </div>
-          )}
+          {/* The step's one grey-strip slot: the hours note when hours are
+              the news, otherwise the idle note. */}
+          {hoursNote ??
+            (isVideo && warnings.length === 0 && notices.length === 0 && (
+              /* The honest thing about timing: nothing has left the machine. */
+              <div className={noteStripCls}>
+                <Info
+                  className="mt-0.5 size-[13px] shrink-0 text-[var(--ink-400)]"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span>
+                  Nothing is uploading yet. The upload starts when the match is
+                  saved — trimming and details come first.
+                </span>
+              </div>
+            ))}
 
           {parsingState.parseWarnings.map((w) => (
             <div key={w} className={warningStripCls}>
@@ -603,13 +615,13 @@ function FileStepContentImpl({
         </div>
       )}
 
-      {/* A video's requirements sit above; only their facts line is here.
-          Under a read export they have been met, and the block beneath says
-          what was found instead. */}
+      {/* The requirements stay under a checked video — the trim still has to
+          honour them. Under a read export they have been met, and the block
+          beneath says what was found instead. */}
       {hasFile && !isVideo && parsingState.parseSuccess ? (
         <FoundInExport formData={formData} />
       ) : isVideo ? (
-        <VideoRequirementsFacts />
+        <VideoRequirements result={videoResult} />
       ) : (
         <div className="flex flex-col gap-3.5">
           <span className="eyebrow">What the export needs</span>

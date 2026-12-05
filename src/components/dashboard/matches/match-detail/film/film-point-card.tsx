@@ -42,6 +42,8 @@ import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
 import { rallyNumbering } from "./film-shots";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { useViewerMark } from "./use-viewer-mark";
 
 /**
  * "This point" — the card under the report player (canvas "W-E chat · tags +
@@ -88,11 +90,11 @@ export interface PointTagsControl {
 const THREAD_TAIL = 3;
 
 const ICON_BUTTON =
-  "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--nav-fg)] transition-colors duration-200 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
+  "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--nav-fg)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
 
 /** The shipped grey pill (`lifecycle-chips.tsx`): 26px, hairline at rest. */
 const PILL =
-  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
+  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
 
 export const FilmPointCard = memo(function FilmPointCard({
   point,
@@ -172,7 +174,7 @@ export const FilmPointCard = memo(function FilmPointCard({
         <StepButton direction={-1} disabled={!position} onStep={onStep} />
         <span
           className="mono tabular min-w-10 text-center text-[10px] whitespace-nowrap"
-          style={{ color: "var(--ink-500)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {position ? `${position.index} / ${position.total}` : "– / –"}
         </span>
@@ -243,7 +245,7 @@ function NoPointYet({
         <button
           type="button"
           onClick={onStart}
-          className="mt-3 w-fit shrink-0 cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+          className={`${TEXT_ACTION_CLASS} mt-3 w-fit shrink-0`}
         >
           Go to the first point
         </button>
@@ -259,7 +261,7 @@ function NoPointYet({
             <span
               className={cn(
                 PILL,
-                "mt-3 w-fit cursor-default border border-dashed border-[var(--border-field)] text-[var(--ink-500)]",
+                "mt-3 w-fit cursor-default border border-dashed border-[var(--border-field)] text-[var(--ink-600)]",
               )}
             >
               <Plus className="size-3" strokeWidth={1.5} />
@@ -269,7 +271,7 @@ function NoPointYet({
           {showNotes && (
             <>
               <div className="mt-4 flex-1 border-t border-[var(--border-hairline)] @min-[720px]:min-h-20" />
-              <div className="mt-3 flex h-10 shrink-0 items-center rounded-[var(--radius-element)] border border-[var(--border-field)] pl-3 text-[12px] text-[var(--ink-500)]">
+              <div className="mt-3 flex h-10 shrink-0 items-center rounded-[var(--radius-element)] border border-[var(--border-field)] pl-3 text-[12px] text-[var(--ink-600)]">
                 Notes open when a point plays
               </div>
             </>
@@ -288,7 +290,7 @@ function NoPointYet({
  */
 function EmptyThread() {
   return (
-    <p className="text-[12px] text-[var(--ink-500)]">
+    <p className="text-[12px] text-[var(--ink-600)]">
       No notes on this point yet.
     </p>
   );
@@ -373,7 +375,7 @@ function CopyPointLink({
 function PointSummary({ point }: { point: MatchPoint }) {
   const sides = useMatchSides();
   const { context: filterContext } = useMatchFilters();
-  const workspace = useOptionalWorkspace()?.active ?? null;
+  const workspace = useViewerMark();
   const youIsPlayer1 = sides.you.isPlayer1;
   const isYou = point.wonByPlayer1 === youIsPlayer1;
   const winner = isYou ? sides.you : sides.opp;
@@ -479,7 +481,7 @@ function TagRow({ tags }: { tags: PointTagsControl }) {
             aria-expanded={open}
             className={cn(
               PILL,
-              "border border-dashed border-[var(--border-field)] text-[var(--ink-500)] hover:bg-[var(--surface-subtle)]",
+              "border border-dashed border-[var(--border-field)] text-[var(--ink-600)] hover:bg-[var(--surface-subtle)]",
             )}
           >
             <Plus className="size-2.5" strokeWidth={2} aria-hidden="true" />
@@ -571,7 +573,7 @@ function Thread({ notes }: { notes: NotesThread }) {
           <button
             type="button"
             onClick={notes.onRetry}
-            className="cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+            className={TEXT_ACTION_CLASS}
           >
             Try again
           </button>
@@ -593,7 +595,7 @@ function Thread({ notes }: { notes: NotesThread }) {
               <button
                 type="button"
                 onClick={() => setExpanded(true)}
-                className="w-fit cursor-pointer text-[11px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+                className={`${TEXT_ACTION_CLASS} w-fit`}
               >
                 Show {hidden} earlier {hidden === 1 ? "note" : "notes"}
               </button>
@@ -649,28 +651,33 @@ function NoteRow({
         </p>
       </div>
       {mine && (
-        <FloatMenu
-          open={menuOpen}
-          onOpenChange={setMenuOpen}
-          width={160}
-          label="Note actions"
-          trigger={
-            <button
-              type="button"
-              aria-label="Note actions"
-              aria-expanded={menuOpen}
-              className={cn(
-                ICON_BUTTON,
-                "opacity-0 group-hover/note:opacity-100 focus-visible:opacity-100 touch:opacity-100",
-                menuOpen && "opacity-100",
-              )}
+        <ChromeTooltip label="Note actions" hidden={menuOpen}>
+          {/* Tooltip and popover each want the trigger's props, so the tooltip anchors to this span. */}
+          <span className="inline-flex">
+            <FloatMenu
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              width={160}
+              label="Note actions"
+              trigger={
+                <button
+                  type="button"
+                  aria-label="Note actions"
+                  aria-expanded={menuOpen}
+                  className={cn(
+                    ICON_BUTTON,
+                    "opacity-0 group-hover/note:opacity-100 focus-visible:opacity-100 touch:opacity-100",
+                    menuOpen && "opacity-100",
+                  )}
+                >
+                  <MoreHorizontal className="size-3.5" strokeWidth={1.5} />
+                </button>
+              }
             >
-              <MoreHorizontal className="size-3.5" strokeWidth={1.5} />
-            </button>
-          }
-        >
-          <FloatMenuItem label="Delete note" onSelect={onDelete} />
-        </FloatMenu>
+              <FloatMenuItem label="Delete note" onSelect={onDelete} />
+            </FloatMenu>
+          </span>
+        </ChromeTooltip>
       )}
     </div>
   );
@@ -701,7 +708,7 @@ function Composer({
         e.preventDefault();
         void send();
       }}
-      className="mt-3 flex h-10 shrink-0 items-center gap-2 rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] pr-1.5 pl-3 transition-[border-color,box-shadow] duration-200 focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
+      className="mt-3 flex h-10 shrink-0 items-center gap-2 rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] pr-1.5 pl-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
     >
       <input
         // The bordered form is the field and draws the ring; without this the

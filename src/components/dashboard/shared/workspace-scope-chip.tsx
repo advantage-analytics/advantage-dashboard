@@ -32,7 +32,7 @@ export function WorkspaceScopeChip({
   return (
     <span
       className={cn(
-        "flex h-5 shrink-0 items-center rounded-[6px] px-[7px] text-[11px]",
+        "flex h-5 shrink-0 items-center rounded-[var(--radius-button)] px-[7px] text-[11px]",
         wide
           ? "bg-[var(--blue-soft)] font-medium text-[var(--blue)]"
           : "bg-[var(--surface-subtle)] text-[var(--ink-700)]",

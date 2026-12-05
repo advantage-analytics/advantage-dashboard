@@ -43,14 +43,14 @@ const DialogContent = React.forwardRef<
         // `outline-none`, as the popover primitive already has: Radix focuses
         // the content on open, and the browser drew its ring around the whole
         // panel until each consumer suppressed it by hand.
-        "fixed top-[50%] left-[50%] z-50 grid w-full max-w-2xl translate-x-[-50%] translate-y-[-50%] gap-4 border bg-[var(--surface-card)] shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]",
+        "fixed top-[50%] left-[50%] z-50 grid w-full max-w-2xl translate-x-[-50%] translate-y-[-50%] gap-4 border bg-[var(--surface-card)] shadow-lg duration-[var(--duration-hover)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]",
         className,
       )}
       {...props}
     >
       {children}
       {!hideCloseButton && (
-        <DialogPrimitive.Close className="absolute top-4 right-4 rounded-sm opacity-70 ring-offset-[var(--surface-card)] transition-opacity hover:opacity-100 focus:ring-2 focus:ring-[var(--field-ring)] focus:ring-offset-2 focus:outline-none disabled:pointer-events-none data-[state=open]:bg-[var(--surface-subtle)] data-[state=open]:text-[var(--ink-500)] touch:hit-area">
+        <DialogPrimitive.Close className="absolute top-4 right-4 rounded-[var(--radius-button)] opacity-70 ring-offset-[var(--surface-card)] transition-opacity hover:opacity-100 focus:ring-2 focus:ring-[var(--field-ring)] focus:ring-offset-2 focus:outline-none disabled:pointer-events-none data-[state=open]:bg-[var(--surface-subtle)] data-[state=open]:text-[var(--ink-500)] touch:hit-area">
           <XIcon className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -100,7 +100,10 @@ const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn("text-center text-sm font-normal text-[#888888]", className)}
+    className={cn(
+      "text-center text-sm font-normal text-[var(--ink-600)]",
+      className,
+    )}
     {...props}
   />
 ));

@@ -54,10 +54,13 @@ export function AskFeedbackControl({
   feedback,
   onRate,
   lead,
+  trailing,
 }: {
   feedback: AskFeedback | null;
   /** The answer's signature, drawn first on the thumbs' row. */
   lead?: React.ReactNode;
+  /** Drawn after the thumbs on the same row: the answer's ⋯ menu. */
+  trailing?: React.ReactNode;
   /** Saves (or with null, takes back) the thumb; resolves true when it was saved. */
   onRate: (feedback: AskFeedback | null) => Promise<boolean>;
 }) {
@@ -116,12 +119,13 @@ export function AskFeedbackControl({
               aria-hidden="true"
             />
           </Thumb>
+          {trailing}
         </div>
         <p role="status" className="text-micro">
           {said && (
             <span
               style={{
-                color: said === "failed" ? "var(--danger)" : "var(--ink-500)",
+                color: said === "failed" ? "var(--danger)" : "var(--ink-600)",
               }}
             >
               {ASK_FEEDBACK_COPY[said]}
@@ -182,7 +186,7 @@ export function AskFeedbackControl({
             onChange={(event) => setNote(event.target.value)}
             className="w-full resize-none rounded-[var(--radius-button)] border border-[var(--border-field)] bg-[var(--surface-card)] px-3 py-2 text-[13px] text-[var(--ink-900)] placeholder:text-[var(--ink-400)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           />
-          <p className="text-micro" style={{ color: "var(--ink-500)" }}>
+          <p className="text-micro" style={{ color: "var(--ink-600)" }}>
             {ASK_FEEDBACK_KEPT}
           </p>
           <div>

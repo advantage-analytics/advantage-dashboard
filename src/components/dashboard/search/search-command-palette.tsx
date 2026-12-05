@@ -34,19 +34,18 @@ import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
 import { WorkspaceScopeChip } from "@/components/dashboard/shared/workspace-scope-chip";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
-import { scoreSetsFrom, type ScoreLineSet } from "@/lib/ui/score-format";
+import { type ScoreLineSet } from "@/lib/ui/score-format";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { createClient } from "@/lib/supabase/client";
 import {
   PERSONAL_BOTTOM,
   PERSONAL_NAV,
-  SETTINGS_SECTIONS,
+  visibleSettingsSections,
   TEAM_BOTTOM,
   TEAM_NAV,
   navLabel,
   settingsSection,
 } from "@/lib/dashboard/nav";
-import { matchOutcome, setTally } from "@/lib/data/match-utils";
 import {
   rosterPlayerOptions,
   type RosterFullRow,
@@ -62,12 +61,17 @@ import { youSeat } from "@/lib/data/viewer-side";
 import { askEntryHref } from "@/lib/services/ask/entry";
 import { PERSONAL_ASK_SCOPE, type AskScope } from "@/lib/services/ask/scope";
 import { countEvents } from "@/components/dashboard/search/event-counts";
+import {
+  countOpponents,
+  paletteMatchSides,
+} from "@/components/dashboard/search/match-rows";
 import { cn } from "@/lib/utils";
 import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { SCHEDULE_ENABLED } from "@/lib/schedule/availability";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 /**
  * ⌘K. Finds things, and — since it is already the fastest surface in the
@@ -188,13 +192,14 @@ interface MatchResult {
   score: ScoreLineSet[];
   date: string;
   /**
-   * `matchOutcome`'s answer — won, lost, or null for level — and `hasScore`
+   * `matchOutcome`'s answer — won, lost, or null for level — and `marksResult`
    * beside it, because null also means "no score yet". An upload still
    * analysing is undecided, not level, and draws no mark at all; it used to
-   * fall through to "lost".
+   * fall through to "lost". A scouting match never draws one: nobody in it is
+   * the viewer's side (`paletteMatchSides`).
    */
   outcome: boolean | null;
-  hasScore: boolean;
+  marksResult: boolean;
   /** Which workspace the match belongs to — the group label when scope is wide. */
   workspaceName: string;
 }
@@ -427,9 +432,12 @@ export function pagesFor(active: Workspace, hasTeam: boolean): PageLink[] {
       group: "workspace",
       area: active.name,
     }));
-  const settings: PageLink[] = SETTINGS_SECTIONS.filter(
-    (section) => !section.teamMemberOnly || hasTeam,
-  ).map((section) => ({
+  // Affiliate is left out: the palette does not know who is one, and a
+  // shortcut that 404s for everyone else is worse than none.
+  const settings: PageLink[] = visibleSettingsSections({
+    hasTeam,
+    isAffiliate: false,
+  }).map((section) => ({
     id: section.href,
     label: section.label,
     href: section.href,
@@ -465,7 +473,7 @@ function GroupLabel({ children }: { children: React.ReactNode }) {
 }
 
 const ROW_CLASS =
-  "flex w-full items-center gap-3 rounded-[8px] px-2 py-[9px] text-left transition-colors duration-150";
+  "flex w-full items-center gap-3 rounded-[var(--radius-element)] px-2 py-[9px] text-left transition-colors duration-[var(--duration-fast)]";
 
 // --- Component ---
 
@@ -611,7 +619,7 @@ export function SearchCommandPalette({
       let scoped = supabase
         .from("matches")
         .select(
-          "id, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, program_id",
+          "id, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, program_id, scouting",
           { count: "exact" },
         )
         .or(needle)
@@ -702,7 +710,8 @@ export function SearchCommandPalette({
       const rows = data ?? [];
 
       // `youSeat` — the match page's own rule: the viewer's seat, else a seat
-      // held by a roster profile, else seat two. A coach sits in neither
+      // held by a roster profile, else seat two. A scouting match is pinned
+      // to seat one, which is why the select above carries `scouting`. A coach sits in neither
       // seat, so without the roster step their search drew the opponent as
       // "us". Same lookup as `resolveRosterSeatIds`, once for all the rows;
       // archived profiles count, since a removed player's matches keep the id.
@@ -743,28 +752,19 @@ export function SearchCommandPalette({
       const matches: MatchResult[] = rows
         .slice(0, allWorkspaces ? MAX_MATCHES : MAX_PER_CATEGORY)
         .map((m) => {
-          const isP1 = isP1Row(m);
           return {
             id: m.id,
-            playerName: isP1 ? m.player1_name : m.player2_name,
-            opponentName: isP1 ? m.player2_name : m.player1_name,
+            // Turned the viewer's way round — names, game counts and
+            // tiebreaks together — with no mark on a scouting match.
+            ...paletteMatchSides(m, isP1Row(m)),
             tournamentName: m.tournament_name,
-            // `swap` when the viewer is stored as player2, so the row reads
-            // from their side — game counts and tiebreaks flipped together.
-            score: scoreSetsFrom(m.score, { swap: !isP1 }),
             date: formatMatchDayShortYear(m.date),
-            outcome: matchOutcome(m.score, isP1),
-            hasScore: setTally(m.score) !== null,
             workspaceName: workspaceNames(m.program_id),
           };
         });
 
-      const oppCounts = new Map<string, number>();
+      const oppCounts = countOpponents(rows, isP1Row);
       const eventCounts = countEvents(rows);
-      for (const m of rows) {
-        const opp = isP1Row(m) ? m.player2_name : m.player1_name;
-        oppCounts.set(opp, (oppCounts.get(opp) ?? 0) + 1);
-      }
       const topCounts = (counts: Map<string, number>): GroupedResult[] =>
         Array.from(counts.entries())
           .sort((a, b) => b[1] - a[1])
@@ -1017,9 +1017,8 @@ export function SearchCommandPalette({
           router.push(`/dashboard/matches/${item.data.id}`);
           return;
         case "roster":
-          // The Roster page opens the drawer for a `?player` it is handed.
           router.push(
-            `/dashboard/team/roster?player=${encodeURIComponent(item.data.playerId)}`,
+            `/dashboard/team/roster/${encodeURIComponent(item.data.playerId)}`,
           );
           return;
         default:
@@ -1121,7 +1120,7 @@ export function SearchCommandPalette({
           two menus this opens beside now draw the same one. The shadow is the
           token, not a copy of its value. */}
       <DialogContent
-        className="overflow-hidden border border-[var(--border-hairline)] p-0 shadow-[var(--shadow-dropdown)] sm:top-[20%] sm:max-w-[480px] sm:translate-y-0 sm:rounded-[14px]"
+        className="overflow-hidden border border-[var(--border-hairline)] p-0 shadow-[var(--shadow-dropdown)] sm:top-[20%] sm:max-w-[480px] sm:translate-y-0 sm:rounded-[var(--radius-card)]"
         hideCloseButton
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
@@ -1142,7 +1141,7 @@ export function SearchCommandPalette({
 
           {/* What you are looking for. */}
           {mode && (
-            <span className="flex h-5 shrink-0 items-center gap-1 rounded-[6px] bg-[var(--blue-soft)] px-[7px] text-[11px] font-medium text-[var(--blue)]">
+            <span className="flex h-5 shrink-0 items-center gap-1 rounded-[var(--radius-button)] bg-[var(--blue-soft)] px-[7px] text-[11px] font-medium text-[var(--blue)]">
               <span className="font-mono">{mode}</span>
               {MODES[mode].label}
             </span>
@@ -1167,18 +1166,23 @@ export function SearchCommandPalette({
             className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)]"
           />
           {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="shrink-0 cursor-pointer rounded-[6px] p-1 transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
-              aria-label="Clear search"
+            <ChromeTooltip
+              label="Clear search"
+              onEscapeKeyDown={() => onOpenChange(false)}
             >
-              <X
-                className="size-3.5 text-[var(--ink-400)]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </button>
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="shrink-0 cursor-pointer rounded-[var(--radius-button)] p-1 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
+                aria-label="Clear search"
+              >
+                <X
+                  className="size-3.5 text-[var(--ink-400)]"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
           ) : (
             <Kbd size="xs" variant="flat">
               esc
@@ -1226,7 +1230,7 @@ export function SearchCommandPalette({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15, ease: EASE_CURVE }}
-                className="px-4 py-5 text-[12px] text-[var(--ink-500)]"
+                className="px-4 py-5 text-[12px] text-[var(--ink-600)]"
               >
                 {modeHint}
               </motion.p>
@@ -1246,13 +1250,13 @@ export function SearchCommandPalette({
                   {hasScope &&
                     !allWorkspaces &&
                     !(mode && MODES[mode].local) && (
-                      <span className="font-normal text-[var(--ink-500)]">
+                      <span className="font-normal text-[var(--ink-600)]">
                         {" "}
                         in {active.name}
                       </span>
                     )}
                 </p>
-                <p className="text-[12px] leading-[1.6] text-[var(--ink-500)]">
+                <p className="text-[12px] leading-[1.6] text-[var(--ink-600)]">
                   {mode === ">"
                     ? "No command by that name"
                     : mode === "/"
@@ -1349,7 +1353,7 @@ export function SearchCommandPalette({
             pages
           </FooterHint>
           {hasScope && (
-            <span className="ml-auto">
+            <span className="ml-auto flex">
               <FooterHint keycap="⇧↵">
                 {allWorkspaces ? "this workspace" : "all workspaces"}
               </FooterHint>
@@ -1371,7 +1375,7 @@ function FooterHint({
   children: React.ReactNode;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-400)]">
+    <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-600)]">
       <Kbd size="xs" variant="flat" mono={mono}>
         {keycap}
       </Kbd>
@@ -1387,13 +1391,13 @@ export function ResultRow({ item }: { item: FlatItem }) {
       const Icon = item.data.icon;
       return (
         <>
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
+          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[var(--radius-element)] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
             <Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.label}
           </span>
-          <span className="shrink-0 text-[11px] text-[var(--ink-400)]">
+          <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
             {hintFor(item.data.href)}
           </span>
         </>
@@ -1403,14 +1407,14 @@ export function ResultRow({ item }: { item: FlatItem }) {
       const Icon = item.data.icon;
       return (
         <>
-          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
+          <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[var(--radius-element)] bg-[var(--surface-subtle)] text-[var(--ink-700)]">
             <Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.label}
           </span>
           {item.hint && (
-            <span className="shrink-0 text-[11px] text-[var(--ink-400)]">
+            <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
               {item.hint}
             </span>
           )}
@@ -1429,16 +1433,17 @@ export function ResultRow({ item }: { item: FlatItem }) {
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate text-[13px] text-[var(--ink-900)]">
                 {item.data.playerName}{" "}
-                <span className="text-[var(--ink-500)]">vs.</span>{" "}
+                <span className="text-[var(--ink-600)]">vs.</span>{" "}
                 {item.data.opponentName}
               </span>
               {/* The one outcome register — see `ResultMark`. Nothing for an
-                  unscored match: undecided is not a result. */}
-              {item.data.hasScore && (
+                  unscored match (undecided is not a result) or a scouting
+                  one (nobody in it is the viewer's side). */}
+              {item.data.marksResult && (
                 <ResultMark won={item.data.outcome} className="shrink-0" />
               )}
             </span>
-            <span className="text-[12px] text-[var(--ink-500)]">
+            <span className="text-[12px] text-[var(--ink-600)]">
               {/* No event, no segment — the line starts at the score. */}
               {item.data.tournamentName && (
                 <>
@@ -1464,7 +1469,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.label}
           </span>
-          <span className="shrink-0 text-[11px] text-[var(--ink-400)]">
+          <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
             Ask
           </span>
         </>
@@ -1480,7 +1485,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.name}
           </span>
-          <span className="shrink-0 text-[12px] text-[var(--ink-500)]">
+          <span className="shrink-0 text-[12px] text-[var(--ink-600)]">
             {item.data.spot ? `Roster · ${item.data.spot}` : "Roster"}
           </span>
         </>
@@ -1498,7 +1503,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.name}
           </span>
-          <span className="shrink-0 text-[12px] text-[var(--ink-500)] tabular-nums">
+          <span className="shrink-0 text-[12px] text-[var(--ink-600)] tabular-nums">
             {pluralize(item.data.matchCount, "match", "matches")}
           </span>
         </>

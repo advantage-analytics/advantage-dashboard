@@ -21,12 +21,14 @@ import {
   panelActions,
   panelSections,
   pointGridCell,
+  sectionNote,
   sectionSummary,
   showPointsLabel,
   type CountNoun,
   type PanelGroup,
   type PanelSection,
 } from "./panel-draft";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The shared match filters panel — Score / Serve / Return / Result / Custom /
@@ -208,6 +210,7 @@ export function FiltersPanel({
                 setOpen((prev) => (prev === section.id ? null : section.id))
               }
               summary={sectionSummary(draft, section.id, names, bandLabels)}
+              note={sectionNote(draft, section.id, names)}
               draft={draft}
               onToggleOption={actions.toggle}
               pad={pad}
@@ -223,8 +226,8 @@ export function FiltersPanel({
           className={cn(
             "shrink-0 cursor-pointer text-[12px] font-medium whitespace-nowrap transition-colors duration-[var(--duration-hover)]",
             tone === "dark"
-              ? "text-white/70 hover:text-white"
-              : "text-[var(--blue)] hover:text-[var(--blue-hover)]",
+              ? "text-[var(--on-dark)] hover:text-white"
+              : TEXT_ACTION_CLASS,
           )}
         >
           Clear all
@@ -235,7 +238,7 @@ export function FiltersPanel({
           <span
             aria-live="polite"
             className="min-w-0 flex-1 text-right text-[11px] whitespace-nowrap tabular-nums"
-            style={{ color: "var(--ink-500)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {draftCountLine(count, total, noun)}
           </span>
@@ -263,6 +266,7 @@ function FilterSection({
   draft,
   onToggleOption,
   pad,
+  note,
 }: {
   section: PanelSection;
   open: boolean;
@@ -273,6 +277,8 @@ function FilterSection({
   onToggleOption: (group: PanelGroup["group"], value: unknown) => void;
   /** The rows' side inset — the drawer's 20px, or the host's own. */
   pad: string;
+  /** The line above the groups (`sectionNote`). */
+  note: string | null;
 }) {
   const bodyId = useId();
   return (
@@ -299,7 +305,7 @@ function FilterSection({
         <span
           data-summary=""
           className="min-w-0 flex-1 truncate text-right text-[11px]"
-          style={{ color: summary ? "var(--ink-500)" : "var(--ink-400)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {open ? "" : (summary ?? "Any")}
         </span>
@@ -318,16 +324,7 @@ function FilterSection({
         hidden={!open}
         className={cn("flex flex-col gap-4 pb-4", pad)}
       >
-        {section.id === "custom" && (
-          <p className="text-micro">
-            One shot in the rally has to match every choice here.
-          </p>
-        )}
-        {section.id === "then" && (
-          <p className="text-micro">
-            A later shot in the same point, matching every choice here.
-          </p>
-        )}
+        {note && <p className="text-micro">{note}</p>}
         {section.groups.map((g) => (
           <FilterGroup
             key={`${section.id}-${g.group.key}`}
@@ -361,7 +358,7 @@ function FilterGroup({
         {group.group.note && (
           <span
             className="text-[11px] leading-[1.4]"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {group.group.note}
           </span>

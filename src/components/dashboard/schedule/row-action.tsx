@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The inline action at the end of a row — "Add score", "Add video", "Report".
@@ -9,7 +10,7 @@ import { cn } from "@/lib/utils";
  *
  *   colour     Signal Blue (`--blue`), so a row action reads as the same accent
  *              as every other link on the page. It once used the darker
- *              `--blue-text` (#2563EB) for contrast — `--blue` is 3.68:1 on
+ *              a darker resting blue (#2563EB) for contrast — `--blue` is 3.68:1 on
  *              white, under WCAG 1.4.3 AA for 11px text — but that darker blue
  *              read as a second, off tone beside the regular blue everywhere
  *              else, so the design owner reverted it to `--blue`. If AA on these
@@ -23,10 +24,10 @@ import { cn } from "@/lib/utils";
  *              target grows, the layout does not move.
  */
 const ACTION_CLS = cn(
-  "relative inline-flex cursor-pointer items-center rounded-[4px]",
+  "relative inline-flex cursor-pointer items-center rounded-[var(--radius-cell)]",
   "text-[11px] leading-none font-medium",
   // A blue word: --blue at rest, --blue-hover on hover (colors.css).
-  "text-[var(--blue)] hover:text-[var(--blue-hover)]",
+  TEXT_LINK_CLASS,
   "transition-colors duration-[var(--duration-hover)] outline-none",
   "focus-visible:shadow-[var(--focus-ring)]",
   // Invisible target centred on the label. The label itself renders 11px tall

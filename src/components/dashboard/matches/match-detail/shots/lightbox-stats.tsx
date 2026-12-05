@@ -21,7 +21,7 @@ const SERVE_ZONE_ORDER = ["t", "body", "wide"] as const;
  * T · Body · Wide (as the shipped stats card drew them); every other cut's
  * groups are `computeVizStats`' own.
  */
-function displayGroups(stats: VizStats, cut: Cut): StatGroup[] {
+export function displayGroups(stats: VizStats, cut: Cut): StatGroup[] {
   if (cut !== "serve") return stats.groups;
   const rows = stats.groups.flatMap((group) => group.rows);
   return (["deuce", "ad"] as const).map((side) => ({
@@ -53,6 +53,8 @@ interface Figure {
   label: string;
   count: number;
   of: number;
+  /** A bare count over its label (the Approaches tile), not a rate. */
+  bare?: boolean;
 }
 
 /**
@@ -70,6 +72,15 @@ interface Figure {
  * shots". There it is "Shots won", the words the rows' own tooltips use.
  */
 function summaryFigures(stats: VizStats, cut: Cut): Figure[] {
+  // The Approaches cut's KPI tiles (`VizStats.kpi`): its groups each lift
+  // their own filter, so none of them sums to the approaches shown.
+  if (stats.kpi) {
+    const { count, countLabel, won } = stats.kpi;
+    return [
+      { key: "count", label: countLabel, count, of: count, bare: true },
+      { key: "won", label: wonFigureLabel(cut), count: won, of: count },
+    ];
+  }
   const figures: Figure[] = [];
   const first = stats.groups.find((g) => g.rows.length > 0);
   if (first && !first.rows.some((r) => r.share)) {
@@ -130,17 +141,29 @@ interface TipAnchor {
 export function LightboxStats({
   stats,
   cut,
+  emptyLine,
   pick,
   onPick,
   onHover,
+  highlight = null,
   hint = null,
 }: {
   stats: VizStats;
   cut: Cut;
+  /** What the column says when nothing is counted: the stage's own line
+   *  ("No approaches recorded for … yet", or "… match these filters" only
+   *  while a filter is in force), so the two never disagree. */
+  emptyLine: string;
   pick: StatPick | null;
   onPick: (pick: StatPick | null) => void;
   onHover: (pick: StatPick | null) => void;
-  /** Drawn above the rows (`WatchHintNotice`): how to watch what a row picks. */
+  /**
+   * The row of a band or approach lane pinned on the court (plan §8): drawn
+   * as if hovered — the same wash and ink — while the pin holds.
+   */
+  highlight?: { group: string; row: string } | null;
+  /** Drawn under the top spacer, above the summary figures
+   *  (`WatchHintNotice`): how to watch what a row picks. */
   hint?: ReactNode;
 }) {
   // The readout's content outlives the hover by its fade: `open` goes, the
@@ -153,8 +176,11 @@ export function LightboxStats({
   const [tipOpen, setTipOpen] = useState<string | null>(null);
   if (statsAreEmpty(stats)) {
     return (
-      <p className="py-5 text-[12px] leading-[1.6] text-[var(--ink-600)]">
-        No points match these filters
+      <p
+        data-stats-empty=""
+        className="py-5 text-[12px] leading-[1.6] text-[var(--ink-600)]"
+      >
+        {emptyLine}
       </p>
     );
   }
@@ -179,7 +205,6 @@ export function LightboxStats({
       : null;
   return (
     <div className="flex min-h-full flex-col">
-      {hint}
       {tip !== null &&
         tipContent !== null &&
         createPortal(
@@ -208,7 +233,7 @@ export function LightboxStats({
                     {tipContent.title}
                   </span>
                   {tipContent.value !== null && (
-                    <span className="ml-auto pl-3.5 text-[11px] leading-[1.35] text-white/[0.64] tabular-nums">
+                    <span className="ml-auto pl-3.5 text-[11px] leading-[1.35] text-[var(--on-dark)] tabular-nums">
                       {tipContent.value}
                     </span>
                   )}
@@ -216,12 +241,12 @@ export function LightboxStats({
                 {tipContent.lines.map((line) => (
                   <span
                     key={line}
-                    className="text-[11px] leading-[1.45] text-white/[0.64] tabular-nums"
+                    className="text-[11px] leading-[1.45] text-[var(--on-dark)] tabular-nums"
                   >
                     {line}
                   </span>
                 ))}
-                <span className="mt-1 border-t border-[rgba(255,255,255,0.12)] pt-1.5 text-[11px] leading-[1.45] text-white/[0.64]">
+                <span className="mt-1 border-t border-[rgba(255,255,255,0.12)] pt-1.5 text-[11px] leading-[1.45] text-[var(--on-dark)]">
                   {tipContent.hint}
                 </span>
               </span>
@@ -230,20 +255,27 @@ export function LightboxStats({
           tip.anchor.host,
         )}
       <GroupSpacer edge="top" />
+      {/* Under the top spacer, not over it: the column has no padding of its
+          own, so above it the strip sat flush on the tab row's hairline. */}
+      {hint}
       {figures.length > 0 && (
         <>
           <div
             data-stat-summary=""
             className="grid grid-cols-2 gap-x-3 gap-y-4"
           >
-            {figures.map((f) => (
-              <SummaryFigure
-                key={f.key}
-                label={f.label}
-                count={f.count}
-                of={f.of}
-              />
-            ))}
+            {figures.map((f) =>
+              f.bare ? (
+                <CountFigure key={f.key} label={f.label} count={f.count} />
+              ) : (
+                <SummaryFigure
+                  key={f.key}
+                  label={f.label}
+                  count={f.count}
+                  of={f.of}
+                />
+              ),
+            )}
           </div>
           <GroupSpacer edge="between" />
         </>
@@ -280,6 +312,10 @@ export function LightboxStats({
                       }
                       pressed={
                         pick?.group === group.key && pick.row === row.key
+                      }
+                      highlighted={
+                        highlight?.group === group.key &&
+                        highlight.row === row.key
                       }
                       onClick={() => {
                         const next = {
@@ -358,11 +394,17 @@ function GroupSpacer({ edge }: { edge: "top" | "between" | "bottom" }) {
   );
 }
 
+/** A figure that counts to its value. One line, on its own paint layer: Safari
+ *  repaints only part of a glyph as a counting figure grows ("68%" with the
+ *  6 shaved), and a layer is repainted whole. */
+const FIGURE = "whitespace-nowrap [transform:translateZ(0)]";
+
 function StatRowButton({
   row,
   cut,
   best,
   pressed,
+  highlighted = false,
   onClick,
   onHover,
 }: {
@@ -372,6 +414,8 @@ function StatRowButton({
   /** The group's best win rate: its % reads 13/500 ink-900, the rest grey. */
   best: boolean;
   pressed: boolean;
+  /** Pinned on the court: the row wears its hover look without the pointer. */
+  highlighted?: boolean;
   onClick: () => void;
   /** The row's element while hovered or focused, `null` as it lets go. */
   onHover: (el: HTMLElement | null) => void;
@@ -385,6 +429,7 @@ function StatRowButton({
     <button
       type="button"
       aria-pressed={pressed}
+      data-highlighted={highlighted && !pressed ? "" : undefined}
       aria-label={statRowAnnouncement(row, cut)}
       disabled={empty}
       onClick={onClick}
@@ -393,35 +438,38 @@ function StatRowButton({
       onFocus={(e) => onHover(e.currentTarget)}
       onBlur={() => onHover(null)}
       className={cn(
-        "group -mx-2 flex w-[calc(100%+16px)] cursor-pointer flex-col items-stretch gap-[5px] rounded-[8px] px-2 pt-1.5 pb-2 text-left transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
+        "group -mx-2 flex w-[calc(100%+16px)] cursor-pointer flex-col items-stretch gap-[5px] rounded-[var(--radius-element)] px-2 pt-1.5 pb-2 text-left transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
         pressed
           ? "bg-[var(--surface-subtle)]"
-          : "hover:bg-[var(--surface-page)]",
+          : highlighted
+            ? "bg-[var(--surface-page)]"
+            : "hover:bg-[var(--surface-page)]",
       )}
     >
       <span
         aria-hidden="true"
-        className="grid grid-cols-[minmax(0,1fr)_56px_40px] items-baseline gap-2.5"
+        className="grid grid-cols-[minmax(0,1fr)_72px_44px] items-baseline gap-2.5"
       >
         <span
           className={cn(
-            "truncate text-[12px] transition-colors duration-200",
-            pressed
+            "truncate text-[12px] transition-colors duration-[var(--duration-hover)]",
+            pressed || highlighted
               ? "text-[var(--ink-900)]"
               : "text-[var(--ink-600)] group-hover:text-[var(--ink-900)] group-focus-visible:text-[var(--ink-900)]",
           )}
         >
           {row.label}
         </span>
-        <span className="text-micro text-right tabular-nums">
+        <span className={cn("text-micro text-right tabular-nums", FIGURE)}>
           {row.share ? shownCount : `${shownWon} of ${shownCount}`}
         </span>
         <span
           className={cn(
-            "text-right text-[13px] tabular-nums",
+            "pr-px text-right text-[13px] tabular-nums",
+            FIGURE,
             best
               ? "font-medium text-[var(--ink-900)]"
-              : "text-[var(--ink-500)]",
+              : "text-[var(--ink-600)]",
           )}
         >
           {shownPct === null ? "—" : `${shownPct}%`}
@@ -454,6 +502,31 @@ function StatBar({ pct }: { pct: number | null }) {
   );
 }
 
+/** A count over what it counts ("6 · of 9 approaches"), in the summary
+ *  figure's type, with no rate and so no bar. */
+function CountFigure({ label, count }: { label: string; count: number }) {
+  const shownCount = useTweenedNumber(count);
+  return (
+    <p className="m-0 flex min-w-0 flex-col gap-0.5">
+      <span className="sr-only">
+        {count} {label}
+      </span>
+      <span
+        aria-hidden="true"
+        className="text-[16px] leading-[1.35] text-[var(--ink-900)] tabular-nums"
+      >
+        {shownCount}
+      </span>
+      <span
+        aria-hidden="true"
+        className="text-micro text-[var(--ink-600)] tabular-nums"
+      >
+        {label}
+      </span>
+    </p>
+  );
+}
+
 /** One of the summary's two figures ("51% · Points won · 113 of 223"),
  *  counting to a new value as the rows do. */
 function SummaryFigure({
@@ -476,7 +549,10 @@ function SummaryFigure({
       </span>
       <span
         aria-hidden="true"
-        className="text-[16px] leading-[1.35] text-[var(--ink-900)] tabular-nums"
+        className={cn(
+          "text-[16px] leading-[1.35] text-[var(--ink-900)] tabular-nums",
+          FIGURE,
+        )}
       >
         {shownPct === null ? "—" : `${shownPct}%`}
       </span>

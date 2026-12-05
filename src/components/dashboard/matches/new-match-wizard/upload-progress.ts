@@ -57,6 +57,18 @@ export interface UploadState {
 }
 
 /**
+ * A failed transfer's word to whatever page the person is on by then: the
+ * toast `UploadFailureListener` raises. The match is standing, so it is named.
+ */
+export function announceUploadFailure(matchId: string) {
+  return (error: string) => {
+    window.dispatchEvent(
+      new CustomEvent("match-upload-failed", { detail: { matchId, error } }),
+    );
+  };
+}
+
+/**
  * Folds one event from the wizard's upload closure into the uploads map.
  *
  * Keyed by match so an event can only ever change the match it belongs to — a

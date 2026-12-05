@@ -9,7 +9,7 @@ import {
   type ServeDot,
   type ServePointInput,
 } from "@/lib/data/serve-zones";
-import { isPracticeMatch } from "@/lib/matches/match-type";
+import { countsTowardRecord } from "@/lib/matches/match-type";
 
 export interface HomeServeData {
   dots: ServeDot[];
@@ -23,6 +23,7 @@ export const HOME_SERVE_MATCHES = 4;
 export interface HomeServeMatch {
   id: string;
   match_type?: string | null;
+  scouting?: boolean | null;
 }
 
 /**
@@ -43,7 +44,7 @@ export async function loadHomeServes(
     ? { data: initialMatches, error: null }
     : await supabase
         .from("matches")
-        .select("id, match_type")
+        .select("id, match_type, scouting")
         .eq("created_by", userId)
         // AND no program. `/dashboard` is the personal home — same predicate as
         // the matches list (`matches/page.tsx`), for the same reason:
@@ -56,7 +57,7 @@ export async function loadHomeServes(
 
   if (matchError) throw new Error(matchError.message);
   const matches = ((rows ?? []) as readonly HomeServeMatch[])
-    .filter((m) => !isPracticeMatch(m.match_type))
+    .filter((m) => countsTowardRecord(m))
     .slice(0, HOME_SERVE_MATCHES);
   if (matches.length === 0) return { dots: [], matchCount: 0 };
   const matchIds = matches.map((m) => m.id);

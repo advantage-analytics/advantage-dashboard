@@ -46,6 +46,7 @@ import {
   floatMenuRowCls,
   focusRingCls,
 } from "./styles";
+import { TEXT_ACTION_BOXED_CLASS } from "@/lib/ui/text-action";
 
 const STATE_LABEL: Record<LineChoice["state"], string> = {
   result: "Result in · No video",
@@ -85,7 +86,7 @@ export function PinnedLineBar({
       {preset.round && (
         <Link
           href={preset.eventHref}
-          className="text-[11px] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
+          className="text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
         >
           {preset.round}
         </Link>
@@ -140,7 +141,7 @@ export function PinnedLineBar({
           <button
             type="button"
             className={cn(
-              "inline-flex h-[22px] cursor-pointer items-center rounded-[var(--radius-button)] px-2 text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]",
+              `${TEXT_ACTION_BOXED_CLASS} inline-flex h-[22px] items-center rounded-[var(--radius-button)] px-2`,
               // Engagement is the wash, not a colour change: white reads on the
               // bar's own surface-subtle.
               open && "bg-white",
@@ -182,7 +183,7 @@ export function PinnedLineBar({
                   disabled && "cursor-default hover:bg-transparent",
                 )}
               >
-                <span className="mono w-[22px] shrink-0 text-[11px] text-[var(--ink-500)]">
+                <span className="mono w-[22px] shrink-0 text-[11px] text-[var(--ink-600)]">
                   {line.slot}
                 </span>
                 <span
@@ -193,14 +194,7 @@ export function PinnedLineBar({
                 >
                   {line.playerName ?? "—"}
                 </span>
-                <span
-                  className={cn(
-                    "shrink-0 text-[11px] whitespace-nowrap",
-                    line.state === "unset"
-                      ? "text-[var(--ink-400)]"
-                      : "text-[var(--ink-500)]",
-                  )}
-                >
+                <span className="shrink-0 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
                   {isCurrent
                     ? ""
                     : line.state === "unset" && !line.playerName

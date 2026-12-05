@@ -38,7 +38,10 @@ import {
 import { pointChanged } from "@/lib/services/labels/marks-state";
 import { pointResetScope } from "@/lib/services/labels/reset";
 import { TIEBREAK_TARGET } from "@/lib/services/labels/score";
-import type { TiebreakFold } from "@/lib/services/labels/tiebreak-fold";
+import {
+  tiebreakFoldTitle,
+  type TiebreakFold,
+} from "@/lib/services/labels/tiebreak-fold";
 import {
   tiebreakServeReason,
   type TiebreakServeOrder,
@@ -796,10 +799,11 @@ export const BlackGameOverflow = memo(function BlackGameOverflow({
 });
 
 /**
- * The tiebreak at 6–6, or the entered match tiebreak (tiebreak-fold.ts): a
- * slot above the game after 6–6 — or above the deciding set the entered
- * score spells as a 10-point match tiebreak — saying which of the vendor's
- * games the tiebreak spans and the count they make, player 1 first. "Make
+ * A set's tiebreak (6–6, or 7–7 in an 8-game pro set), or the entered match
+ * tiebreak (tiebreak-fold.ts): a slot above the game after the level score —
+ * or above the deciding set the entered score spells as a 10-point match
+ * tiebreak — saying which of the vendor's games the tiebreak spans and the
+ * count they make, player 1 first. "Make
  * it a tiebreak" / "Make it a match tiebreak" folds them into one tiebreak
  * game with its 1-2-2 serve order.
  */
@@ -851,7 +855,7 @@ export const BlackTiebreakFold = memo(function BlackTiebreakFold({
     icon: Merge,
     row: "tiebreak-fold",
     anchor: fold.pointIds[0] ?? "",
-    title: match ? "Match tiebreak?" : "Tiebreak at 6–6?",
+    title: tiebreakFoldTitle(fold),
     reason,
     action: operations?.onFoldTiebreak ? button : null,
     actionLabel: label,

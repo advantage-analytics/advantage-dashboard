@@ -9,7 +9,7 @@ import type {
 import { ASK_REVIEW_SQL } from "@/lib/services/ask/review";
 import { compareSql } from "@/lib/services/ask/compare";
 import type { AskEvent } from "@/lib/services/ask/events";
-import { losingPlaysSql } from "@/lib/services/ask/plays";
+import { bothPlaysSql, losingPlaysSql } from "@/lib/services/ask/plays";
 import {
   askRunProperties,
   askRunRoute,
@@ -155,6 +155,48 @@ test.describe("recordAskRun", () => {
     ]);
   });
 
+  test("the model's rewrite flag reaches the orchestrator through the wrapper", async () => {
+    const { db } = fakeDb();
+    const systems: string[] = [];
+    const flagged: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async (system) => {
+        systems.push(system);
+        throw new Error("stop after the plan call");
+      },
+    };
+    await collect(recordAskRun(input(db, flagged), { onRun: () => {} }));
+    expect(systems[0]).toContain("standalone_question");
+  });
+
+  test("a stage's model is the one the model says served it, else the configured one", async () => {
+    const { db } = fakeDb();
+    const runs: AskRunRecord[] = [];
+    // A plan stage that failed over to Gemini; an answer stage no call reached.
+    const served: AskModel = {
+      ...unconfigured,
+      servedModel: (stage) =>
+        stage === "plan" ? "gemini-3.5-flash-lite" : undefined,
+    };
+    await collect(
+      recordAskRun(input(db, served), {
+        onRun: (run) => {
+          runs.push(run);
+        },
+        planModel: "claude-opus-5-5",
+        answerModel: "claude-sonnet-5-5",
+      }),
+    );
+    expect(runs).toHaveLength(1);
+    expect(runs[0].planModel).toBe("gemini-3.5-flash-lite");
+    expect(runs[0].answerModel).toBe("claude-sonnet-5-5");
+    expect(askRunRow(runs[0])).toMatchObject({
+      plan_model: "gemini-3.5-flash-lite",
+      answer_model: "claude-sonnet-5-5",
+    });
+  });
+
   test("a reader that stops early records an abandoned run, once", async () => {
     const { db } = fakeDb();
     const runs: AskRunRecord[] = [];
@@ -239,6 +281,9 @@ test.describe("askRunRoute", () => {
       askRunRoute({ ...base, team: true, sql: compareSql("players", true) }),
     ).toBe("compare");
     expect(askRunRoute({ ...base, sql: losingPlaysSql("mine") })).toBe("plays");
+    expect(
+      askRunRoute({ ...base, sql: bothPlaysSql("mine", null, "Ad", "second") }),
+    ).toBe("plays");
     expect(
       askRunRoute({
         ...base,

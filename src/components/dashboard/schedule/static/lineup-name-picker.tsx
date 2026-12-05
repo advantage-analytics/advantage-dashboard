@@ -471,7 +471,7 @@ function RosterTypeahead({
       {!open && clashWith !== undefined ? (
         <span
           className="text-micro pointer-events-none absolute top-[calc(100%-4px)] left-0 block max-w-full truncate"
-          style={{ color: "var(--ink-500)", lineHeight: 1 }}
+          style={{ color: "var(--ink-600)", lineHeight: 1 }}
         >
           already on {clashWith} · Choose another player
         </span>
@@ -480,7 +480,7 @@ function RosterTypeahead({
           className="text-micro pointer-events-none absolute top-[calc(100%-4px)] left-0 block max-w-full truncate"
           // Inline: `.text-micro` is unlayered and beats a Tailwind leading
           // utility, and its 1.4 line box would hang past the 44px line.
-          style={{ color: "var(--ink-500)", lineHeight: 1 }}
+          style={{ color: "var(--ink-600)", lineHeight: 1 }}
         >
           {UNMATCHED_NOTE}
         </span>
@@ -514,7 +514,7 @@ function RosterTypeahead({
                   fact that separates two players with similar names. */}
               <span
                 className="mono shrink-0 text-[11px]"
-                style={{ color: "var(--ink-500)" }}
+                style={{ color: "var(--ink-600)" }}
               >
                 {player.ladderPosition !== null
                   ? `S${player.ladderPosition}`
@@ -584,7 +584,7 @@ function RosterTypeahead({
                   No player
                 </span>
                 <span className="flex-1" />
-                <span className="shrink-0 text-[11px] text-[var(--ink-500)]">
+                <span className="shrink-0 text-[11px] text-[var(--ink-600)]">
                   Counts as a forfeit
                 </span>
               </li>
@@ -594,7 +594,7 @@ function RosterTypeahead({
           {elsewhere.length > 0 ? (
             <li
               role="presentation"
-              className="px-2.5 pt-1.5 pb-0.5 text-[11px] text-[var(--ink-500)]"
+              className="px-2.5 pt-1.5 pb-0.5 text-[11px] text-[var(--ink-600)]"
             >
               {elsewhere
                 .slice(0, 2)

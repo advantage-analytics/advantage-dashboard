@@ -108,7 +108,7 @@ test("the overview is the match's data, read: no film, no court, no rail, one wa
   expect(text(html)).toContain("The upload’s inputs could not be read.");
 });
 
-test("the admin's overview is one column: flags left, the publish checklist, the upload's inputs", () => {
+test("the admin's overview is one column: flags left, the upload's inputs, the publish checklist", () => {
   const upload = {
     playedAt: "2026-08-27T19:10:00Z",
     event: "vs Columbia University",
@@ -119,10 +119,17 @@ test("the admin's overview is one column: flags left, the publish checklist, the
     adScoring: false,
     playOnLets: true,
     enteredScore: "4–6, 6–0, 5–2",
+    score: { player1: [4, 6, 5], player2: [6, 0, 2] },
+    gamesTo: null,
+    onScheduledLine: false,
+    verified: false,
     player1: { hand: "right", backhand: "two-handed" },
     player2: { hand: null, backhand: null },
     fixedCamera: true,
     topPlayerIsPlayer1: false,
+    playersSwitched: false,
+    switchedBy: null,
+    nextAnalysis: {},
     trim: { start: 26.3, end: 7044.2 },
     submittedAt: "2026-08-29T19:02:36Z",
     analysedAt: "2026-08-29T20:14:18Z",
@@ -142,7 +149,7 @@ test("the admin's overview is one column: flags left, the publish checklist, the
   // upload's inputs. No Left to check, no statistics and no Score card.
   expect(
     [...html.matchAll(/data-dashboard-card="([^"]*)"/g)].map((m) => m[1]),
-  ).toEqual(["Progress", "Before you publish", "Entered at upload"]);
+  ).toEqual(["Progress", "Entered at upload", "Before you publish"]);
   // Full width, like Matches and Teams: no centred max-width column.
   expect(html).toMatch(
     /data-label-dashboard=""[^>]*>\s*<div class="flex w-full flex-col gap-7">/,
@@ -153,15 +160,16 @@ test("the admin's overview is one column: flags left, the publish checklist, the
   // The inputs, as entered: the side that decides who every stroke is by,
   // the raw style values in words, and what was left blank said so.
   const out = text(html);
-  expect(out).toContain("Starts on the far side");
-  expect(out).toContain("Elena Vargas");
-  expect(out).toContain("Right-handed, two-handed backhand");
-  expect(out).toContain("Best of 3, no-ad scoring, lets played on");
-  // Read-only here (no operations): the scoring these labels count, as words.
-  expect(out).toContain("Labels counted as");
-  expect(out).toContain("0:26 to 1:57:24");
-  expect(out).toContain("Not entered");
-  expect(out).toContain("Uploaded by Sam Uploader on Aug 29, 2026");
+  expect(out).toContain("Far Elena Vargas Not entered Not entered");
+  expect(out).toContain("Near Jordan Lee Right Two-handed");
+  expect(out).toContain("Score 4–6, 6–0, 5–2");
+  expect(out).toContain("Format Best of 3");
+  expect(out).toContain("Let serves Play on");
+  expect(out).toContain("Court Hard · Indoor");
+  // Read-only here (no operations): values as words, and no switch.
+  expect(out).toContain("Scoring Ad");
+  expect(out).toContain("Analysed 0:26 to 1:57:24");
+  expect(html).not.toContain("data-switch-session-players");
   // The header names the program beside both players.
   expect(
     html.slice(
@@ -194,13 +202,6 @@ test("the admin's overview is one column: flags left, the publish checklist, the
   const dashboard = html.slice(html.indexOf("data-label-dashboard"));
   expect(text(dashboard)).not.toContain("points checked");
   expect(dashboard).not.toContain('role="img" aria-label="1 of 3');
-  // The upload's inputs are one row, closed, its summary the three facts:
-  // the scoring these labels count by (this session counts ad), who starts
-  // on the far side and best-of. Opened, the facts are all still there.
-  expect(tagOf(html, "data-upload-details")).not.toContain(" open");
-  expect(out).toContain(
-    "Entered at upload Ad scoring · Vargas starts on the far side · best of 3",
-  );
 });
 
 test("a video that ends early holds no set to the record", () => {
@@ -2041,7 +2042,7 @@ test.describe("the admin's overview, read off the design fixture", () => {
   const progressLine = (html: string) =>
     html.slice(
       html.indexOf('data-dashboard-card="Progress"'),
-      html.indexOf('data-dashboard-card="Before you publish"'),
+      html.indexOf('data-dashboard-card="Entered at upload"'),
     );
 
   test("the progress line counts flags left, with no bar", () => {
@@ -2127,15 +2128,6 @@ test.describe("the admin's overview, read off the design fixture", () => {
     expect(raised).toContain('aria-valuemax="2"');
   });
 
-  test("the labeller's overview draws no flags-resolved line, start or none", () => {
-    const { html } = page("labeller", false, {
-      startOpenCounts: { amber: 8, grey: 70 },
-    });
-    expect(html).not.toContain("data-flags-left");
-    expect(html).not.toContain('role="progressbar"');
-    expect(text(html)).not.toContain("flags resolved");
-  });
-
   test("a complete session reads Published, with no flags-left line above it", () => {
     const { html } = page("admin", true);
     expect(html).not.toContain("data-flags-left");
@@ -2145,19 +2137,46 @@ test.describe("the admin's overview, read off the design fixture", () => {
     expect(out).toContain("Published");
   });
 
-  test("the labeller's overview keeps its cards and Every point checked", () => {
-    const { html } = page("labeller");
-    expect(
-      [...html.matchAll(/data-dashboard-card="([^"]*)"/g)].map((m) => m[1]),
-    ).toEqual([
-      "Left to check",
-      "Statistics from the labels",
+  test("the labeller's overview is the admin's, with what it must not show left out", () => {
+    const cards = (html: string) =>
+      [...html.matchAll(/data-dashboard-card="([^"]*)"/g)].map((m) => m[1]);
+    const admin = page("admin").html;
+    const labeller = page("labeller").html;
+    expect(cards(labeller)).toEqual(cards(admin));
+    expect(cards(labeller)).toEqual([
       "Progress",
-      "Before you publish",
-      "Score",
       "Entered at upload",
+      "Before you publish",
     ]);
-    expect(text(html)).toContain("Every point checked");
-    expect(html).not.toContain("data-check-target");
+    expect(text(labeller)).not.toContain("Every point checked");
+    expect(labeller).toContain("data-check-target");
+    const fields = (html: string) =>
+      [...html.matchAll(/data-upload-field="([^"]*)"/g)].map((m) => m[1]);
+    expect(fields(admin)).toEqual([
+      "Score",
+      "Event",
+      "Round",
+      "Played",
+      "Type",
+      "Court",
+      "Format",
+      "Scoring",
+      "Let serves",
+      "Video starts",
+      "Video ends",
+      "Camera",
+      "Analysed",
+    ]);
+    expect(fields(labeller)).toEqual([
+      "Score",
+      "Court",
+      "Format",
+      "Scoring",
+      "Let serves",
+      "Video starts",
+      "Video ends",
+      "Camera",
+      "Analysed",
+    ]);
   });
 });

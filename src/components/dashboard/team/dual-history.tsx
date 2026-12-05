@@ -10,6 +10,7 @@ import {
 } from "@/components/dashboard/home/day-zero-shape";
 import { siteTitle } from "@/lib/schedule/format";
 import type { DualHistoryRow } from "@/lib/data/team-home-server";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Dual match history — the 340px rail on Team Home (Platform Audit Ta3,
@@ -28,7 +29,7 @@ import type { DualHistoryRow } from "@/lib/data/team-home-server";
  * ghost rows and a footer saying when it fills.
  */
 const ROW =
-  "grid h-[52px] grid-cols-[32px_minmax(0,1fr)_15px_44px] items-center gap-3 rounded-[var(--radius-element)] px-2 -mx-2 transition-colors duration-150 hover:bg-[var(--surface-muted)] has-[:focus-visible]:bg-[var(--surface-muted)]";
+  "grid h-[52px] grid-cols-[32px_minmax(0,1fr)_15px_44px] items-center gap-3 rounded-[var(--radius-element)] px-2 -mx-2 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-muted)] has-[:focus-visible]:bg-[var(--surface-muted)]";
 
 /** The fade the product's day-zero rows share — see `GHOST_OPACITY`. */
 const GHOST_ROWS = GHOST_OPACITY.slice(0, 3);
@@ -109,7 +110,7 @@ function Row({ row }: { row: DualHistoryRow }) {
         <span className="truncate text-[13px] text-[var(--ink-900)]">
           {row.opponent}
         </span>
-        <span className="text-[11px] whitespace-nowrap text-[var(--ink-500)]">
+        <span className="text-[11px] whitespace-nowrap text-[var(--ink-600)]">
           {siteTitle(row.site)} · <span className="mono">{row.date}</span>
         </span>
       </span>
@@ -126,7 +127,7 @@ function Score({ us, them, won }: { us: number; them: number; won: boolean }) {
     <span className="flex items-baseline justify-end gap-[3px] whitespace-nowrap">
       <span
         className={figure}
-        style={{ color: won ? "var(--ink-900)" : "var(--ink-500)" }}
+        style={{ color: won ? "var(--ink-900)" : "var(--ink-600)" }}
       >
         {us}
       </span>
@@ -135,7 +136,7 @@ function Score({ us, them, won }: { us: number; them: number; won: boolean }) {
       </span>
       <span
         className={figure}
-        style={{ color: won ? "var(--ink-500)" : "var(--ink-900)" }}
+        style={{ color: won ? "var(--ink-600)" : "var(--ink-900)" }}
       >
         {them}
       </span>
@@ -164,10 +165,7 @@ export function DualHistoryFrame({
         <span className="eyebrow">Dual match history</span>
         <div className="flex-1" />
         {!isPreview && (
-          <Link
-            href="/dashboard/team/schedule"
-            className="text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
-          >
+          <Link href="/dashboard/team/schedule" className={TEXT_ACTION_CLASS}>
             All duals
           </Link>
         )}

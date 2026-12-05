@@ -26,6 +26,7 @@ import {
 import type { LadderPlayer } from "@/lib/data/roster-server";
 import type { ProgramSearchResult } from "@/lib/data/programs-server";
 import { useProgramSearch } from "@/components/dashboard/schedule/static/use-program-search";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * Everything `/dashboard/team/schedule/new/dual` reads, for both of its steps.
@@ -406,7 +407,7 @@ export function DualSchoolStep({
         />
         <span
           className="text-micro tabular shrink-0"
-          style={{ color: "var(--ink-500)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {directoryTotal === null
             ? // No total rather than a made-up one, on the one path where
@@ -438,7 +439,7 @@ export function DualSchoolStep({
           />
           <div className="flex-1" />
           {/* `--blue` at rest, `--blue-hover` on hover — the rule for every
-              blue word since the darker resting `--blue-text` was retired.
+              blue word since the darker resting blue was retired.
               11px blue on white measures 3.68:1 and fails WCAG 1.4.3 AA; drawn
               as drawn, and recorded on the token. */}
           {moved ? (
@@ -449,7 +450,7 @@ export function DualSchoolStep({
                 setConference(home.conference);
                 setPicked(null);
               }}
-              className="cursor-pointer text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
+              className={TEXT_ACTION_CLASS}
             >
               Reset
             </button>
@@ -461,7 +462,7 @@ export function DualSchoolStep({
         <>
           <div
             className="eyebrow-sm pt-[22px] pb-1.5"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             {scopeHeading}
           </div>
@@ -483,7 +484,7 @@ export function DualSchoolStep({
         <>
           <div
             className="eyebrow-sm pt-5 pb-1.5"
-            style={{ color: "var(--ink-400)" }}
+            style={{ color: "var(--ink-600)" }}
           >
             Other programs
           </div>
@@ -621,7 +622,7 @@ function SchoolRow({
       </span>
       <span
         className="mono text-right text-[11px]"
-        style={{ color: "var(--ink-500)" }}
+        style={{ color: "var(--ink-600)" }}
       >
         {/* "04-12", not `formatLastPlayed`'s "12 Apr". The artboard's cell is
             month and day with no year, so the year on `lastPlayedOn` is sliced

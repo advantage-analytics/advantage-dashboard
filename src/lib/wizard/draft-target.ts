@@ -14,10 +14,12 @@
  * only.
  */
 
-/** The two draft fields that can name an existing match. */
+/** The draft fields that can name an existing match. */
 export interface DraftTargetSource {
   preset?: { matchId?: string | null } | null;
   attachedLine?: { matchId?: string | null } | null;
+  /** The scouting match a refill's draft uploads a new video for. */
+  scoutingMatchId?: string | null;
 }
 
 /**
@@ -25,10 +27,16 @@ export interface DraftTargetSource {
  *
  * The page's preset wins; the accepted line offer answers when the preset
  * names no match. A preset with a null `matchId` (an unscored line) falls
- * through to the offer rather than masking it.
+ * through to the offer rather than masking it. A scouting refill has neither,
+ * and names its match itself.
  */
 export function draftTargetMatchId(draft: DraftTargetSource): string | null {
-  return draft.preset?.matchId ?? draft.attachedLine?.matchId ?? null;
+  return (
+    draft.preset?.matchId ??
+    draft.attachedLine?.matchId ??
+    draft.scoutingMatchId ??
+    null
+  );
 }
 
 /**
@@ -36,12 +44,13 @@ export function draftTargetMatchId(draft: DraftTargetSource): string | null {
  * `payload` jsonb: `->>` answers text, and null where either level is absent.
  */
 export const DRAFT_TARGET_SELECT =
-  "preset_match_id:payload->preset->>matchId, line_match_id:payload->attachedLine->>matchId";
+  "preset_match_id:payload->preset->>matchId, line_match_id:payload->attachedLine->>matchId, scouting_match_id:payload->>scoutingMatchId";
 
-/** The two columns `DRAFT_TARGET_SELECT` adds to a row. */
+/** The columns `DRAFT_TARGET_SELECT` adds to a row. */
 export interface DraftTargetColumns {
   preset_match_id: string | null;
   line_match_id: string | null;
+  scouting_match_id?: string | null;
 }
 
 /** `draftTargetMatchId`, answered from the JSON-path columns. */
@@ -49,6 +58,7 @@ export function draftTargetFromColumns(row: DraftTargetColumns): string | null {
   return draftTargetMatchId({
     preset: { matchId: row.preset_match_id },
     attachedLine: { matchId: row.line_match_id },
+    scoutingMatchId: row.scouting_match_id,
   });
 }
 
@@ -56,6 +66,11 @@ export function draftTargetFromColumns(row: DraftTargetColumns): string | null {
 export interface FoldableDraft {
   matchId: string | null;
   updatedAt: string;
+  /**
+   * The draft uploads a scouting match's video AGAIN, so the job that match
+   * already carries is the one being replaced, not proof the draft is stale.
+   */
+  replacesVideo?: boolean;
 }
 
 /**
@@ -69,7 +84,8 @@ export interface FoldableDraft {
  * discard. `standalone` keeps the input order.
  *
  * A draft whose match is in `staleMatchIds` is neither: it is dropped (see
- * `matchIdsWithJob`). Offering "Continue upload" on a match whose video was
+ * `matchIdsWithJob`), unless it replaces that video (`replacesVideo`).
+ * Offering "Continue upload" on a match whose video was
  * already submitted would start a second job for one court.
  */
 export function foldDrafts<T extends FoldableDraft>(
@@ -80,7 +96,8 @@ export function foldDrafts<T extends FoldableDraft>(
   const listed = new Set(matchIds);
   const stale = new Set(staleMatchIds);
   const live = drafts.filter(
-    (draft) => !draft.matchId || !stale.has(draft.matchId),
+    (draft) =>
+      !draft.matchId || draft.replacesVideo || !stale.has(draft.matchId),
   );
   const byMatchId = new Map<string, T>();
   for (const draft of live) {

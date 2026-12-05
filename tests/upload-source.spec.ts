@@ -28,6 +28,7 @@ import {
   stepBusyLabel,
 } from "@/components/dashboard/matches/new-match-wizard/wizard-view";
 import { SUPPORT_EMAIL } from "@/lib/constants";
+import * as textAction from "@/lib/ui/text-action";
 
 /**
  * Step 1's three selects — Workspace, For, Source — rendered for real.
@@ -270,6 +271,7 @@ const stepModule = (() => {
       if (id === "@/lib/services/upload") return { providerKindOrNull };
       if (id === "@/lib/workspace/types")
         return { canUploadForProgram, explainVideoRefusal };
+      if (id === "@/lib/ui/text-action") return textAction;
       if (id === "./styles")
         return { noteStripCls, noteIconCls, errorStripCls };
       // The pending-team note is rendered for real: its copy and email link
@@ -293,6 +295,7 @@ const stepModule = (() => {
               if (dep === "react/jsx-runtime") return jsx;
               if (dep === "lucide-react") return icons;
               if (dep === "@/lib/constants") return { SUPPORT_EMAIL };
+              if (dep === "@/lib/ui/text-action") return textAction;
               if (dep === "./styles") return { noteIconCls, noteStripCls };
               throw new Error(`unexpected import in the pending note: ${dep}`);
             },
@@ -859,7 +862,8 @@ test("Format opens on Singles, and says doubles can't be analysed while closed",
   const html = render();
   const rows = menu(html, FORMAT_MENU);
   expect(rows.map((r) => r.text.split(" ")[0])).toEqual(["Singles", "Doubles"]);
-  expectSharedTreatment(rows, 0);
+  // Doubles is disabled (Coming soon), so only Singles takes the shared treatment.
+  expectSharedTreatment(rows.slice(0, 1), 0);
   // The closed row carries the limit, for the many who never open the menu.
   expect(strip(html)).toContain(
     "One player each side · Doubles can't be analysed yet",
@@ -867,13 +871,13 @@ test("Format opens on Singles, and says doubles can't be analysed while closed",
   expect(html).not.toContain(errorStripCls);
 });
 
-test("Doubles is an ordinary, pickable row: no lock, no Coming soon", () => {
+test("Doubles is a disabled Coming soon row", () => {
   const doubles = menu(render(), FORMAT_MENU)[1];
   expect(doubles.html).toContain('role="option"');
-  expect(doubles.html).not.toContain("disabled");
-  expect(doubles.html).not.toContain('data-icon="Lock"');
-  expect(doubles.text).toContain("Two players each side · Not analysed yet");
-  expect(doubles.text).not.toMatch(/coming soon/i);
+  expect(doubles.html).toContain("disabled");
+  expect(doubles.html).toContain('aria-disabled="true"');
+  expect(doubles.text).toContain("Two players each side");
+  expect(doubles.text).toMatch(/coming soon/i);
 });
 
 test("Doubles chosen brings the red refusal strip, in the video words", () => {

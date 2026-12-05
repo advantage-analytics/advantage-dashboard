@@ -34,6 +34,7 @@ import {
   rowDate,
 } from "./opponent-drawer-shared";
 import { opponentBackhandLabel, opponentHandLabel } from "./opponent-style";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The personal Opponents page's 340px peek drawer — one opponent, read from
@@ -193,8 +194,7 @@ export function OpponentDrawer({
             </h2>
             {/* "Right-handed · Two-handed backhand". Half recorded keeps the
                 one dash for the missing half; nothing recorded is said once,
-                in words — "— · —" read as a rendering fault (the team
-                drawer's rule, `team-opponent-drawer.tsx`). */}
+                in words — "— · —" read as a rendering fault. */}
             <span className="text-[12px] text-[var(--ink-600)]">
               {hand || backhand ? (
                 <>
@@ -264,10 +264,7 @@ export function OpponentDrawer({
             <span className="eyebrow-sm flex-1">Recent matches</span>
             {/* "All 0" is a link to nothing. */}
             {opponent.played > 0 && (
-              <Link
-                href={allMatchesHref}
-                className="rounded-sm text-[11px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-              >
+              <Link href={allMatchesHref} className={TEXT_ACTION_CLASS}>
                 All {opponent.played}
               </Link>
             )}
@@ -294,7 +291,7 @@ export function OpponentDrawer({
                     drawer does — never a bare "Match", which names nothing. */}
                 <span className="truncate text-[12px] text-[var(--ink-900)]">
                   {match.event ?? (
-                    <span style={{ color: "var(--ink-400)" }}>No event</span>
+                    <span style={{ color: "var(--ink-600)" }}>No event</span>
                   )}
                 </span>
                 {sets.length > 0 ? (
@@ -307,7 +304,7 @@ export function OpponentDrawer({
                     <EmptyMark label="No score" />
                   </span>
                 )}
-                <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-400)]">
+                <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-600)]">
                   {match.date ? (
                     rowDate(match.date)
                   ) : (
@@ -325,7 +322,7 @@ export function OpponentDrawer({
           {/* The labels the pills would have carried, in a sentence, since the
               pills are gone. */}
           {!hasStats && (
-            <p className="pt-2 text-[12px] leading-[1.6] text-[var(--ink-500)]">
+            <p className="pt-2 text-[12px] leading-[1.6] text-[var(--ink-600)]">
               Your numbers against {firstName} appear here once a match against
               them is analyzed.
             </p>

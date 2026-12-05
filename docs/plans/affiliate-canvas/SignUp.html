@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sign-up, unchanged</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          a {
+            color: #3b82f6;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          .mesh {
+            background:
+              radial-gradient(at 18% 22%, #60a5fa 0, transparent 48%),
+              radial-gradient(at 82% 12%, #38bdf8 0, transparent 42%),
+              radial-gradient(at 72% 78%, #a78bfa 0, transparent 50%),
+              radial-gradient(at 12% 88%, #818cf8 0, transparent 50%),
+              linear-gradient(135deg, #5b8def, #7ba4f7, #818cf8);
+          }
+          .eyebrow {
+            font-size: 10px;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: #aaaaaa;
+          }
+          .lbl {
+            font-size: 11px;
+            color: #71717a;
+          }
+          .inp {
+            font-size: 14px;
+            color: #0d0d0d;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #f3f3f3;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+          }
+          .cap {
+            font-size: 12px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .capsub {
+            font-size: 12px;
+            line-height: 1.6;
+            color: #525252;
+          }
+          .step {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+          }
+          .n {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #f5f5f5;
+            color: #525252;
+            font-size: 11px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+          }
+          code {
+            font-family: "Roboto Mono", ui-monospace, monospace;
+            font-size: 11px;
+            color: #0d0d0d;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 820px;
+          display: flex;
+          font-family: Inter, system-ui, sans-serif;
+          color: #0d0d0d;
+          background: #ffffff;
+        "
+      >
+        <div
+          class="mesh"
+          style="
+            width: 360px;
+            flex-shrink: 0;
+            padding: 32px 40px 40px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            color: #fff;
+          "
+        >
+          <img
+            src="/_blob/9881fb3b13004e85b47319c4f141ce98"
+            alt="Advantage"
+            style="
+              height: 24px;
+              width: auto;
+              align-self: flex-start;
+              filter: brightness(0) invert(1);
+            "
+          />
+          <div style="display: flex; flex-direction: column; gap: 24px">
+            <div
+              style="
+                font-size: 40px;
+                font-weight: 300;
+                line-height: 1.02;
+                letter-spacing: -1.2px;
+              "
+            >
+              Performance<br />Intelligence<br />for Competitive<br />Tennis.
+            </div>
+            <div
+              style="
+                font-size: 14px;
+                line-height: 1.6;
+                color: rgba(255, 255, 255, 0.7);
+              "
+            >
+              AI-powered match analysis and performance tracking to elevate your
+              game and outsmart opponents.
+            </div>
+          </div>
+          <div
+            style="
+              font-size: 12px;
+              line-height: 1.7;
+              color: rgba(255, 255, 255, 0.62);
+            "
+          >
+            Built by former collegiate players.<br />Designed for competitive
+            advantage.
+          </div>
+        </div>
+
+        <div
+          style="
+            width: 480px;
+            flex-shrink: 0;
+            padding: 72px 60px;
+            border-right: 1px solid #f3f3f3;
+          "
+        >
+          <div
+            style="
+              width: 360px;
+              display: flex;
+              flex-direction: column;
+              gap: 24px;
+            "
+          >
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <span class="eyebrow">Sign up</span>
+              <h1
+                style="
+                  margin: 0;
+                  padding-top: 4px;
+                  font-size: 24px;
+                  font-weight: 300;
+                  line-height: 1.2;
+                  letter-spacing: -0.4px;
+                "
+              >
+                Create Account.
+              </h1>
+              <p
+                style="
+                  margin: 0;
+                  font-size: 13px;
+                  line-height: 1.5;
+                  color: #525252;
+                "
+              >
+                Unlock data-driven insights and performance tracking for your
+                game.
+              </p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 20px">
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span class="lbl">Email</span>
+                <div class="inp">jordan.lee@gmail.com</div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span class="lbl">Password</span>
+                <div class="inp">
+                  ••••••••••••<svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#888"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"
+                    />
+                    <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+                    <path
+                      d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"
+                    />
+                    <path d="m2 2 20 20" />
+                  </svg>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span class="lbl">Confirm password</span>
+                <div class="inp">
+                  ••••••••••••<svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#888"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"
+                    />
+                    <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+                    <path
+                      d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"
+                    />
+                    <path d="m2 2 20 20" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div style="font-size: 12px; line-height: 1.5; color: #525252">
+              Password must be 8+ characters, include a number and a special
+              character.
+            </div>
+            <div style="display: flex; gap: 10px; align-items: flex-start">
+              <span
+                style="
+                  width: 16px;
+                  height: 16px;
+                  border-radius: 4px;
+                  background: #3b82f6;
+                  display: inline-flex;
+                  align-items: center;
+                  justify-content: center;
+                  flex-shrink: 0;
+                "
+                ><svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#fff"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" /></svg
+              ></span>
+              <span style="font-size: 11px; color: #525252; line-height: 1.5"
+                >By signing up, you agree to our <a href="#">Terms</a> and
+                <a href="#">Privacy Policy.</a></span
+              >
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 16px">
+              <button
+                type="button"
+                style="
+                  height: 44px;
+                  width: 100%;
+                  border: 0;
+                  border-radius: 6px;
+                  background: #3b82f6;
+                  color: #fff;
+                  font:
+                    500 13px Inter,
+                    sans-serif;
+                  box-shadow: 0 1px 3px rgba(57, 134, 243, 0.25);
+                "
+              >
+                Create Account
+              </button>
+              <div
+                style="
+                  text-align: center;
+                  font-size: 12px;
+                  color: #525252;
+                  padding-top: 8px;
+                "
+              >
+                Already have an account? <a href="#">Sign in</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          style="
+            flex: 1;
+            padding: 72px 48px;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+          "
+        >
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span class="cap">Today's form, unchanged</span>
+            <span class="capsub"
+              >Nothing on this page mentions a code. The link does its work out
+              of sight.</span
+            >
+          </div>
+          <div class="step">
+            <span class="n">1</span
+            ><span class="capsub"
+              >They open <code>advantage-analytics.com/?ref=COACHRIVERA</code>.
+              The code is kept for 90 days, on any landing or app page.</span
+            >
+          </div>
+          <div class="step">
+            <span class="n">2</span
+            ><span class="capsub"
+              >Creating the account saves the code on it. They count as referred
+              from now, even if they stay on Free: the coach's "referred" count
+              and the player's Pending list read this.</span
+            >
+          </div>
+          <div class="step">
+            <span class="n">3</span
+            ><span class="capsub"
+              >The confirmation email and onboarding run as today. The code
+              rides along the same way a landing-page <code>?plan=</code> pick
+              already does.</span
+            >
+          </div>
+          <div class="step">
+            <span class="n">4</span
+            ><span class="capsub"
+              >Onboarding ends on Settings › Plan with checkout open and the 30%
+              applied (board 1b). Coach and creator links only; a player's
+              invite lands on Home as usual.</span
+            >
+          </div>
+          <div
+            style="
+              border-radius: 8px;
+              background: #f5f5f5;
+              padding: 10px 12px;
+              font-size: 11px;
+              line-height: 1.6;
+              color: #525252;
+            "
+          >
+            A bad, inactive or self-owned code is dropped without a word;
+            sign-up never fails on it. No link at all? Someone who heard a code
+            types it at checkout (board 2b).
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":820}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

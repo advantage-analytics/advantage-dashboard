@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { AdminAccountMenu } from "@/components/admin/admin-account-menu";
+import { useConfirmLeave } from "@/components/dashboard/leave-guard-context";
 import { AdminSearch } from "@/components/admin/admin-search";
 
 /**
@@ -16,7 +17,7 @@ import { AdminSearch } from "@/components/admin/admin-search";
  * divider before the area's name, the ghost Search trigger that says the word
  * "Search", and the 26px account circle at the right edge.
  *
- * Four tabs: Today · Labels · Matches · Teams. Requests, Messages and Ask are
+ * Five tabs: Today · Labels · Matches · Teams · Affiliates. Requests, Messages and Ask are
  * reached from Today's rows; those three plus Conferences, Pilots, Outreach and
  * the Pay report are also in the account menu, so they stay reachable when
  * Today is empty.
@@ -34,6 +35,7 @@ export const ADMIN_TABS = [
   { href: "/admin/labels", label: "Labels", key: "labels" },
   { href: "/admin/matches", label: "Matches", key: "matches" },
   { href: "/admin/teams", label: "Teams", key: "teams" },
+  { href: "/admin/affiliates", label: "Affiliates", key: "affiliates" },
 ] as const;
 
 type TabKey = (typeof ADMIN_TABS)[number]["key"];
@@ -72,12 +74,18 @@ export function AdminHeader({
   };
 }) {
   const pathname = usePathname();
+  // Asks first while an upload screen is busy, as the dashboard's chrome does.
+  const guardLeave = useConfirmLeave();
 
   return (
     <header className="sticky top-0 z-30 grid h-[var(--header-h)] shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-[var(--surface-card)] px-6">
       {/* Wordmark · divider · area name */}
       <div className="flex min-w-0 items-center gap-2.5">
-        <Link href="/admin" className="flex items-center">
+        <Link
+          href="/admin"
+          onClick={(event) => guardLeave(event, "/admin", "Today")}
+          className="flex items-center"
+        >
           <Image
             src="/logos/logo4.svg"
             alt="Advantage"
@@ -91,7 +99,7 @@ export function AdminHeader({
           aria-hidden="true"
           className="h-[14px] w-px shrink-0 bg-[var(--border-medium)]"
         />
-        <span className="text-[12px] whitespace-nowrap text-[var(--ink-500)]">
+        <span className="text-[12px] whitespace-nowrap text-[var(--ink-600)]">
           Admin
         </span>
       </div>
@@ -104,6 +112,7 @@ export function AdminHeader({
             <Link
               key={tab.href}
               href={tab.href}
+              onClick={(event) => guardLeave(event, tab.href, tab.label)}
               aria-current={active ? "page" : undefined}
               className={cn(TAB_CLASS, active ? TAB_ON : TAB_OFF)}
             >

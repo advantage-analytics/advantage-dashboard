@@ -13,17 +13,20 @@ import type { DistanceUnit } from "@/lib/format/distance";
 import type { MatchFilterContext } from "../match-filters/model";
 import { useMatchFilters } from "../match-filters/provider";
 import { useVizState } from "./use-viz-state";
-import { useVizBands } from "./viz-bands-context";
+import { useVizBands } from "@/components/dashboard/matches/match-detail/shots/viz-bands-context";
+import { useVizLobKeys } from "./viz-lob-keys-context";
 import {
   bandZonesFor,
   type VizBandZones,
   computeViz,
   computeVizStats,
+  drawnCut,
   subjectFor,
   type Cut,
   type VizResult,
   type VizStats,
 } from "./viz-model";
+import { bandKindFor } from "./cut-kinds";
 import { activeFilterEntries } from "./viz-url";
 
 /**
@@ -54,11 +57,16 @@ import { activeFilterEntries } from "./viz-url";
  * between a URL commit and an unmount must not throw.
  */
 export interface VizView {
+  /** The court DRAWN (`drawnCut`): `returnContact` for Returns in Contact.
+   *  The chart itself is `useVizState().state.cut`. */
   cut: Cut | null;
   /** `computeViz(points, cut, filters, subjectIsPlayer1, chart)`. */
   result: VizResult | null;
   stats: VizStats | null;
   bandZones: VizBandZones | null;
+  /** The contact bands of a placement chart — what its Contact and Both
+   *  views draw in the near half; `null` on a chart without bands. */
+  contactBandZones: VizBandZones | null;
   /** The resolved `subjectIsPlayer1` — pass this down, never re-derive it. */
   subjectIsPlayer1: boolean;
   /** The subject's display name (the `player` filter applied to you/opp). */
@@ -82,12 +90,35 @@ export interface VizView {
  * The report's filter context (`useMatchFilters().context`) with the LIVE
  * bands laid in — a band edit applies here before its save lands — so the
  * advanced filters' Contact and Landed in bucket by exactly the bands the
- * court draws and counts with.
+ * court draws and counts with; and the match's lob shots
+ * (`viz-lob-keys.tsx`), so the Approaches cut tells a lob from a pass.
+ *
+ * The ONE context the tab computes with: the wall's cards (`viz-wall.tsx`),
+ * the Saved cards (`saved-views-band.tsx`) and the opened view
+ * (`viz-lightbox.tsx`, `useVizView`) all read it, so a card and its lightbox
+ * cannot disagree. `lobKeys` is left out (not set to `null`) until known —
+ * the same "unknown" either way.
  */
 export function useVizFilterContext(): MatchFilterContext {
   const { context } = useMatchFilters();
   const { bands, unit } = useVizBands();
-  return useMemo(() => ({ ...context, bands, unit }), [context, bands, unit]);
+  const lobKeys = useVizLobKeys();
+  return useMemo(
+    () => vizFilterContext(context, bands, unit, lobKeys),
+    [context, bands, unit, lobKeys],
+  );
+}
+
+/** {@link useVizFilterContext}'s merge, pure. */
+export function vizFilterContext(
+  context: MatchFilterContext,
+  bands: BandSettings,
+  unit: DistanceUnit,
+  lobKeys: ReadonlySet<number> | null,
+): MatchFilterContext {
+  return lobKeys
+    ? { ...context, bands, unit, lobKeys }
+    : { ...context, bands, unit };
 }
 
 export function useVizView(): VizView {
@@ -97,7 +128,9 @@ export function useVizView(): VizView {
   const { bands, unit, contactHidden } = useVizBands();
   const context = useVizFilterContext();
 
-  const cut = state.cut;
+  // The court the chart draws: Returns in Contact is computed and drawn as
+  // the contact court (`drawnCut`), while `state.cut` stays the chart.
+  const cut = state.cut === null ? null : drawnCut(state.cut, state.filters);
   const subjectIsPlayer1 = subjectFor(state.filters, you.isPlayer1);
 
   const result = useMemo(
@@ -125,9 +158,23 @@ export function useVizView(): VizView {
             result ?? undefined,
             bands,
             unit,
+            // The Approaches rail reads hands and lob keys off it, as the
+            // court does (`computeViz` above).
+            context,
+            state.chart,
           )
         : null,
-    [points, cut, state.filters, subjectIsPlayer1, result, bands, unit],
+    [
+      points,
+      cut,
+      state.filters,
+      subjectIsPlayer1,
+      result,
+      bands,
+      unit,
+      context,
+      state.chart,
+    ],
   );
 
   const bandZones = useMemo(
@@ -135,11 +182,20 @@ export function useVizView(): VizView {
     [cut, bands, unit, stats, contactHidden],
   );
 
+  const contactBandZones = useMemo(
+    () =>
+      cut !== null && bandKindFor(cut) === "depth"
+        ? bandZonesFor("rallyPosition", bands, unit, null, contactHidden)
+        : null,
+    [cut, bands, unit, contactHidden],
+  );
+
   return {
     cut,
     result,
     stats,
     bandZones,
+    contactBandZones,
     subjectIsPlayer1,
     subjectName: state.filters.player === "you" ? you.name : opp.name,
     you,

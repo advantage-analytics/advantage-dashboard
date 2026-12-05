@@ -10,6 +10,7 @@ import {
   claimVerifyAddressEmail,
   inviteRequestReceivedEmail,
   joinRequestOwnerNoticeEmail,
+  unlistedProgramReceivedEmail,
 } from "@/lib/services/email";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { checkClaimEmail } from "./domain-match";
@@ -17,6 +18,7 @@ import { toClaimRole, type ClaimRoleValue } from "./claim-roles";
 import { nextClaimStatus, reviewReason, type ClaimStatus } from "./claim-state";
 import { getProgramOwner } from "./program-owner";
 import { TERMS_NOT_ACCEPTED_SQLSTATE } from "./pilot-terms";
+import { termsRefusal } from "./pilot-terms-server";
 import { wantsNotification } from "@/lib/services/notifications/should-notify";
 import { notifyAdminsReviewNeeded } from "@/lib/services/notifications/admin-review-mail";
 import {
@@ -703,10 +705,11 @@ export type ClaimFailure =
   | "taken"
   | "failed"
   /**
-   * No `pilot_terms_acceptances` row for the current `PILOT_TERMS_VERSION`
-   * (`./pilot-terms.ts`). Both completion RPCs raise
-   * `TERMS_NOT_ACCEPTED_SQLSTATE` once the enforcement migration is applied;
-   * the pending claim is left intact for a retry after the coach accepts.
+   * No `pilot_terms_acceptances` row at the version THIS claim is made under
+   * (`./pilot-terms.ts`). Both completions check that themselves before their
+   * RPC (`termsRefusal`), and the RPCs raise `TERMS_NOT_ACCEPTED_SQLSTATE`
+   * for a coach with no acceptance at any live version; either way the
+   * pending claim is left intact for a retry after the coach accepts.
    */
   | "terms-not-accepted"
   // The two endings only the signed-in token path can reach.
@@ -888,6 +891,13 @@ export async function completeClaim(): Promise<CompleteClaimResult> {
 
   if (!program) return { ok: false, reason: "unknown-program" };
 
+  // The terms this claim is made under, for the program it is FOR. Asked
+  // here and not only on the screens: this is a server action, so a browser
+  // can call it without ever seeing `/claim/verify`'s detour, and the
+  // database accepts either live version.
+  const refusal = await termsRefusal(supabase, user.id, pending.programKey);
+  if (refusal) return { ok: false, reason: refusal };
+
   // Against the verified session address, not the one typed into the form.
   const check = checkClaimEmail(email, program);
 
@@ -1063,6 +1073,15 @@ export async function completeClaimWithToken(
     .maybeSingle();
 
   if (!program) return { ok: false, reason: "unknown-program" };
+
+  // As in `completeClaim`: the terms of the program this token was issued
+  // for, checked here because a browser can call this action directly.
+  const refusal = await termsRefusal(
+    supabase,
+    user.id,
+    row.program_key as string,
+  );
+  if (refusal) return { ok: false, reason: refusal };
 
   // Against the address the token proved — the school one — never the login
   // address the session happens to carry.
@@ -1529,9 +1548,14 @@ export async function submitUnlistedProgram(input: {
   school: string;
   team: string;
   email: string;
+  /** Asked on the form since 2026-11-21; optional here for an older tab. */
+  name?: string;
+  /** One of `CLAIM_ROLES`, or absent. Anything else files as "no role". */
+  role?: string;
 }): Promise<ActionOutcome> {
   const school = input.school.trim();
   const email = input.email.trim();
+  const name = input.name?.trim();
 
   if (!school) return { ok: false, error: "Add the school name." };
   if (!email) return { ok: false, error: "Add an email address." };
@@ -1541,6 +1565,8 @@ export async function submitUnlistedProgram(input: {
   const filed = await fileRequest({
     kind: "unlisted_program",
     email,
+    name: input.name,
+    role: toClaimRole(input.role),
     schoolName: school,
     team: input.team,
   });
@@ -1558,11 +1584,46 @@ export async function submitUnlistedProgram(input: {
         kind: "request",
         id: requestId,
         programName,
-        requesterName: email,
+        requesterName: name || email,
         requesterEmail: email.toLowerCase(),
         reason: "New unlisted-program submission — not yet in the directory",
       });
     });
+  }
+
+  // The receipt follows `requestInvite`'s rule exactly, for the same reason:
+  // this form works signed out and takes any address, so mailing whatever was
+  // typed would let anyone send our email — carrying a school name they chose
+  // — to any inbox. It goes only to a signed-in caller's OWN account address.
+  // A signed-out requester has the on-screen confirmation, and the answer
+  // (claim invite or decline) still reaches the address they gave, because a
+  // person decides that one. Sent whether or not the row was new: the same
+  // two facts decide it either way, so it reveals nothing about the queue.
+  //
+  // The session is read here, during the request, where its cookies are; only
+  // the Resend round trip is deferred with `after()`, so the confirmation
+  // screen never waits on mail.
+  if (filed.ok) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const accountEmail = user?.email?.trim();
+    if (accountEmail && accountEmail.toLowerCase() === email.toLowerCase()) {
+      const receipt = unlistedProgramReceivedEmail({
+        to: accountEmail,
+        programName: programDisplayName(school, input.team),
+        requesterName: name || null,
+      });
+      after(async () => {
+        const sent = await sendEmail(receipt);
+        if (!sent.ok) {
+          console.warn("[claim] unlisted-program receipt not sent", {
+            school,
+          });
+        }
+      });
+    }
   }
 
   return toActionOutcome(filed);

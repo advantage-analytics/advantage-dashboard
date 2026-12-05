@@ -2,7 +2,7 @@ import { StatePill } from "@/components/ui/state-pill";
 
 /**
  * The viewer's own row, marked — "You" straight after their name, on every
- * surface that can show the person reading it: the Members card, the roster,
+ * surface that can show the person reading it: the Staff and Players cards, the roster,
  * the hours breakdown, a transfer receipt, the wizard's roster menu and player
  * field, a player profile.
  *

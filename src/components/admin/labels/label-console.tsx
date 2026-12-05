@@ -15,9 +15,12 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import type { LabelUploadWriteResult } from "@/lib/services/labels/upload-edits-session";
 import {
   labelProgress,
+  isLetServe,
   isMissedResult,
+  isReplayedServe,
   liveShotsInOrder,
   orderLabelShots,
   type LabelErrorKind,
@@ -109,7 +112,7 @@ import {
   applyShotsRestored,
   destinationServerIn,
   gameInSetOf,
-  liveShotsAfter,
+  shotsRemovedAfter,
   moveNeedsServerSwitch,
   ADD_SHOT_AT_START,
   planAddedShot,
@@ -208,6 +211,11 @@ import {
   errorMarkingReady,
 } from "@/lib/services/labels/session-status";
 import type { LabelSessionStatusResult } from "@/lib/services/labels/session-status-session";
+import {
+  CONNECTION_DROPPED,
+  labelSessionSubmittedProperties,
+} from "@/lib/services/labels/session-submitted";
+import { track } from "@/lib/analytics";
 import { advButton } from "@/lib/ui/adv-button";
 import { applySiteRemovalRestore } from "@/lib/services/labels/site-removal";
 import type { LabelSiteRemovalRestoreResult } from "@/lib/services/labels/site-removal-session";
@@ -706,8 +714,6 @@ export function LabelConsole({
       return [{ pointId: s.pointId, afterShotId: s.afterShotId }];
     });
   }, [liveMarks, points]);
-  // Minutes worked for the Labels list: a beat a minute while someone works.
-  useWorkBeat(session.id, operations?.recordWorkBeat);
   // The deciding set the match record spells as a 10-point match tiebreak
   // (set-scores.ts) — never the labeller's own `final_score`, which is games
   // only. "Make it a match tiebreak" offers to fold it, and the shift and
@@ -1696,7 +1702,7 @@ export function LabelConsole({
     // A draft point's insert is still in flight: its rows settle by the id
     // the server gives it, which this call could not name.
     if (pointId.startsWith(PENDING_POINT_PREFIX)) return;
-    const after = liveShotsAfter(point.shots, shotId, drawsGhosts(marks));
+    const after = shotsRemovedAfter(point.shots, shotId, drawsGhosts(marks));
     if (after.length === 0) return;
     const ids = new Set(after.map((shot) => shot.id));
     const reason = deadBallReason(
@@ -1899,9 +1905,10 @@ export function LabelConsole({
   }
 
   /**
-   * The tiebreak at 6–6 (`tiebreak-fold.ts`): the game after it becomes a
-   * tiebreak, the vendor's split games fold into it, and its serve order is
-   * set — planned here on the rows as they stand, written by the server.
+   * A set's tiebreak (`tiebreak-fold.ts`) — at 6–6, or where the entered score
+   * puts it: the game after it becomes a tiebreak, the vendor's split games
+   * fold into it, and its serve order is set — planned here on the rows as
+   * they stand, written by the server.
    */
   function foldTiebreak(setNumber: number) {
     if (!operations?.foldTiebreak) return;
@@ -1910,10 +1917,11 @@ export function LabelConsole({
       adScoring,
       matchTiebreakSetNumber,
       startScore,
+      enteredScore(sessionFields.finalScore, session.matchScore),
     ).find((f) => f.setNumber === setNumber);
     if (!fold) {
       return refuse(
-        "That set is not at 6–6 before an ordinary game, and the entered score does not make it a match tiebreak.",
+        "That set is not level at its tiebreak before an ordinary game, and the entered score does not make it a match tiebreak.",
       );
     }
     const plan = planTiebreakFold(points, fold);
@@ -2305,6 +2313,13 @@ export function LabelConsole({
     dispatchSave({ type: "start" });
     const result = await settle(write(session.id));
     setStatusSaving(false);
+    // The labeller's submit only: an admin's Publish and Reopen send nothing.
+    if (labeller && action === "publish") {
+      track(
+        "label_session_submitted",
+        labelSessionSubmittedProperties(session.id, result),
+      );
+    }
     if ("error" in result) {
       dispatchSave({ type: "failure", message: result.error });
       return;
@@ -3117,6 +3132,9 @@ export function LabelConsole({
   }
 
   const operable = editable && operations !== undefined;
+  // The overview card's writes (label-upload-card.tsx).
+  const { switchSessionPlayers, saveUploadEdits, saveMatchFields } =
+    operations ?? {};
 
   /** A confirm's second way out ("Mark errors", "Only this shot"). */
   function confirmAlternative(question: LabelConfirm) {
@@ -3360,16 +3378,47 @@ export function LabelConsole({
         : null,
     [liveMarks, flagStops, slotJumpStops],
   );
+  // Saved for the Labels list, but not with a request of their own while the
+  // heartbeat runs: the next beat carries them (`takeOpenCounts`), and what
+  // is still unsent goes when the tab is hidden or the console closes. A
+  // cache: a failed save leaves the list a step behind, nothing more.
   const recordOpenCounts = operations?.recordOpenCounts;
+  const beatCarriesCounts = Boolean(operations?.recordWorkBeat);
   const recordedCounts = useRef<string | null>(null);
+  const latestCounts = useRef(openCounts);
   useEffect(() => {
-    if (!openCounts || !recordOpenCounts) return;
-    const key = `${openCounts.amber}/${openCounts.grey}`;
-    if (recordedCounts.current === key) return;
+    latestCounts.current = openCounts;
+  }, [openCounts]);
+  const takeOpenCounts = useCallback((): LabelOpenCounts | undefined => {
+    const counts = latestCounts.current;
+    if (!counts) return undefined;
+    const key = `${counts.amber}/${counts.grey}`;
+    if (recordedCounts.current === key) return undefined;
     recordedCounts.current = key;
-    // A cache: a failed save leaves the list a step behind, nothing more.
-    void recordOpenCounts(session.id, openCounts).catch(() => {});
-  }, [openCounts, recordOpenCounts, session.id]);
+    return counts;
+  }, []);
+  const sendOpenCounts = useCallback(() => {
+    const counts = takeOpenCounts();
+    if (counts && recordOpenCounts) {
+      void recordOpenCounts(session.id, counts).catch(() => {});
+    }
+  }, [recordOpenCounts, session.id, takeOpenCounts]);
+  useEffect(() => {
+    if (!beatCarriesCounts && openCounts) sendOpenCounts();
+  }, [openCounts, beatCarriesCounts, sendOpenCounts]);
+  useEffect(() => {
+    if (!recordOpenCounts || !beatCarriesCounts) return;
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") sendOpenCounts();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      sendOpenCounts();
+    };
+  }, [recordOpenCounts, beatCarriesCounts, sendOpenCounts]);
+  // Minutes worked for the Labels list: a beat a minute while someone works.
+  useWorkBeat(session.id, operations?.recordWorkBeat, takeOpenCounts);
   // What Publish would list. Memoised: the console re-renders on every
   // film tick while it plays.
   const sessionWarnings = useMemo(
@@ -3800,7 +3849,25 @@ export function LabelConsole({
       const shot = keyShot((s) => patchFor(s) !== null);
       const patch = shot && patchFor(shot);
       if (!shot || !patch) return false;
-      requestPatchShot(shot.id, patch);
+      // L again takes a let back. Unless the serve is still one hit again (a
+      // first serve its landing reads out), the swings the let removed
+      // before the replay come back with it (`deadBallRun`), after the let's
+      // own write has landed — as N does for a miss.
+      const owner = pointOfShot(points, shot.id);
+      const run =
+        owner &&
+        isLetServe(shot) &&
+        "result" in patch &&
+        !isReplayedServe({ stroke: shot.stroke, result: patch.result ?? null })
+          ? deadBallRun(owner.shots, shot.id, drawsGhosts(marks))
+          : [];
+      if (!owner || run.length === 0) {
+        requestPatchShot(shot.id, patch);
+        return true;
+      }
+      void patchShot(shot.id, patch).then((saved) => {
+        if (saved) restoreShots(owner.id, run);
+      });
       return true;
     };
     // N calls the selected stroke Net, and again gives it back the result its
@@ -4697,11 +4764,6 @@ export function LabelConsole({
             // rally, never the people in it (labeller-view.ts).
             <div className="flex min-w-0 flex-col gap-1.5">
               <h1 className="text-display truncate">Label match</h1>
-              <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--ink-600)]">
-                <span className="tabular">
-                  {checked} of {total} points checked
-                </span>
-              </p>
             </div>
           ) : (
             <div className="flex min-w-0 items-center gap-4">
@@ -4897,9 +4959,34 @@ export function LabelConsole({
           onMarkErrors={operable ? startMarkingErrors : undefined}
           complete={status === "complete"}
           upload={upload}
-          onAdScoringChange={
-            operable
-              ? (next) => void updateSessionFields({ ad_scoring: next })
+          playerNames={{ p1: session.player1Name, p2: session.player2Name }}
+          video={video}
+          onSessionFields={
+            operable ? (patch) => void updateSessionFields(patch) : undefined
+          }
+          onSwitchPlayers={
+            // Only once the rows are known to be one way round.
+            operable &&
+            !practice &&
+            session.playersSwitched !== undefined &&
+            switchSessionPlayers
+              ? (to) =>
+                  // An edit in flight carries the players as they were.
+                  saveStatus.pending > 0
+                    ? Promise.resolve({
+                        error: "A change is still saving. Try again.",
+                      })
+                    : switchSessionPlayers(session.id, to)
+              : undefined
+          }
+          onSaveEdits={
+            operable && saveUploadEdits
+              ? (patch) => saveUploadEdits(session.id, patch)
+              : undefined
+          }
+          onSaveMatch={
+            operable && !practice && saveMatchFields
+              ? (patch) => saveMatchFields(session.id, patch)
               : undefined
           }
           onOpen={(pointId) => {
@@ -5118,6 +5205,21 @@ export interface LabelConsoleOperations {
     sessionId: string,
     patch: LabelSessionFieldsPatch,
   ) => Promise<LabelSessionFieldsResult>;
+  /** The whole match's players, switched to the state asked for. */
+  switchSessionPlayers?: (
+    sessionId: string,
+    to: boolean,
+  ) => Promise<LabelUploadWriteResult>;
+  /** The overview card's corrections, kept with the session. */
+  saveUploadEdits?: (
+    sessionId: string,
+    patch: Record<string, unknown>,
+  ) => Promise<LabelUploadWriteResult>;
+  /** The card's match-record fields. Absent for a labeller. */
+  saveMatchFields?: (
+    sessionId: string,
+    patch: Record<string, unknown>,
+  ) => Promise<LabelUploadWriteResult>;
   /** `label_sessions.status` to `complete`. Absent: no admin "Publish". */
   completeSession?: (sessionId: string) => Promise<LabelSessionStatusResult>;
   /**
@@ -5159,10 +5261,14 @@ export interface LabelConsoleOperations {
   ) => Promise<LabelOpenCountsResult>;
   /**
    * One minute of active work on the session (work-beats-session.ts), posted
-   * by the heartbeat (use-work-beat.ts) at most once a minute. Absent: no
-   * time is recorded.
+   * by the heartbeat (use-work-beat.ts) at most once a minute, with the open
+   * counts when they changed since the last beat. Absent: no time is
+   * recorded, and the counts are saved as they change.
    */
-  recordWorkBeat?: (sessionId: string) => Promise<LabelWorkBeatResult>;
+  recordWorkBeat?: (
+    sessionId: string,
+    counts?: LabelOpenCounts,
+  ) => Promise<LabelWorkBeatResult & { playersSwitched?: boolean | null }>;
 }
 
 function defaultPoint(points: readonly LabelPoint[]): LabelPoint | null {
@@ -5427,6 +5533,6 @@ async function settle<T extends object>(
   try {
     return await pending;
   } catch {
-    return { error: "the connection dropped. Try again." };
+    return { error: CONNECTION_DROPPED };
   }
 }

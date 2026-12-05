@@ -14,6 +14,7 @@ import { netPathX } from "../net-crossing";
 import {
   countedShots,
   isFeedShotType,
+  isLetResult,
   isServeShotType,
   pickRallyShots,
   pickServeShotBy,
@@ -21,6 +22,7 @@ import {
 import {
   classifyPointResult,
   ZONES,
+  ZONE_NAME,
   type ServeDot,
   type ServePointInput,
   type ZoneKey,
@@ -44,16 +46,32 @@ import {
   hasCustom,
   hasNet,
   hasThen,
+  lastShotMatchesSequence,
   shotMatchesCustom,
   shotMatchesNet,
   shotMatchesThen,
   finalShotOf,
+  handOf,
+  isPressurePoint,
   lastShotOf,
   type MatchFilterContext,
   type MatchFilterKey,
   type MatchFilters,
 } from "../match-filters/model";
-import { bandKindFor, marksAreShots } from "./cut-kinds";
+import {
+  APPROACH_BUCKET_LABEL,
+  approachLateralM,
+  approachOf,
+  LATERAL_THIRD_M,
+  SINGLES_HALF_M,
+  type Approach,
+  type ApproachDirection,
+  type ApproachEndingBucket,
+  type ApproachWing,
+} from "../match-filters/approach";
+import type { NetEnding, NetEntry } from "../match-filters/net-game";
+import { hitterHalf, type Hand } from "../match-filters/shot-geometry";
+import { bandKindFor, isPlacementCut, marksAreShots } from "./cut-kinds";
 
 /* ── Types ──────────────────────────────────────────────────────────────── */
 
@@ -63,9 +81,148 @@ export type Cut =
   | "returnContact"
   | "rallyPosition"
   | "rallyPlacement"
-  | "errors";
+  | "errors"
+  | "approaches";
 export type Chart = "scatter" | "zones" | "heat";
 export type PlayerFilter = "you" | "opponent";
+
+/**
+ * Which end of each shot a court draws: where it landed (`placement`), where
+ * it was hit from (`contact`), or the two as a pair (`both`). Not a filter —
+ * it never narrows which shots are plotted — but it lives on `VizFilters`
+ * (`ends`) so a saved view stores it inside its `filters` JSON with no
+ * column of its own.
+ */
+export type CourtEnds = "placement" | "contact" | "both";
+
+export const COURT_ENDS: readonly CourtEnds[] = [
+  "placement",
+  "contact",
+  "both",
+];
+
+/**
+ * The ends `cut` draws when nothing says otherwise: Both for Approaches,
+ * Placement for Errors, Returns and Rally shots. `null` for Serves, which
+ * has no such choice (a serve's contact is the baseline).
+ */
+export function defaultCourtEnds(cut: Cut): CourtEnds | null {
+  if (cut === "serve") return null;
+  return cut === "approaches" ? "both" : "placement";
+}
+
+/**
+ * `ends` as `VizFilters.ends` holds it for `cut`: the value when it is a
+ * real choice away from the cut's default, otherwise `null` — on Serves,
+ * for the default itself, and for anything that is not a `CourtEnds`. One
+ * stored form per drawn court, so equal courts are equal states and a
+ * default never reaches the URL or a saved row.
+ */
+export function storedCourtEnds(
+  cut: Cut,
+  ends: CourtEnds | null | undefined,
+): CourtEnds | null {
+  const fallback = defaultCourtEnds(cut);
+  if (fallback === null || ends == null || ends === fallback) return null;
+  return COURT_ENDS.includes(ends) ? ends : null;
+}
+
+/**
+ * The ends `cut`'s court draws under `filters`: the stored choice, else the
+ * cut's default. `null` only for Serves. Read the value through this, never
+ * `filters.ends` directly — an absent value (an old saved row, a link built
+ * before the switch existed) means the default, which differs by cut.
+ */
+export function courtEndsFor(
+  cut: Cut,
+  filters: { ends?: CourtEnds | null },
+): CourtEnds | null {
+  return storedCourtEnds(cut, filters.ends) ?? defaultCourtEnds(cut);
+}
+
+/**
+ * Returns is ONE chart. Its id is `returnPlacement`, and which end it draws
+ * is `ends`: Placement (its default) is where the return landed, Contact
+ * where it was struck. `returnContact` stays a loadable id — an old link, a
+ * saved view stored before the merge, an MCP link or an Ask action — and
+ * means Returns in Contact: this is the one rewrite, run wherever a cut and
+ * its filters come in from outside (`parseVizState`, the wall's cards).
+ * Every other cut is returned as given.
+ */
+export function chartView(
+  cut: Cut,
+  filters: VizFilters,
+): { cut: Cut; filters: VizFilters } {
+  if (cut !== "returnContact") return { cut, filters };
+  return {
+    cut: "returnPlacement",
+    filters: withCourtEnds(filters, "returnPlacement", "contact"),
+  };
+}
+
+/**
+ * The cut a chart's court is computed and drawn as: `cut` itself, except
+ * Returns in Contact, which is the contact court (`returnContact` — the id
+ * `computeViz`, the stats, the bands and the court art still read). Returns
+ * in Both stays the placement court, whose marks carry their contact as
+ * `VizDot.pair`; Rally shots, Errors and Approaches have no court switch at
+ * all — theirs draws either end, or both, off the same marks.
+ */
+export function drawnCut(cut: Cut, filters: { ends?: CourtEnds | null }): Cut {
+  return cut === "returnPlacement" && courtEndsFor(cut, filters) === "contact"
+    ? "returnContact"
+    : cut;
+}
+
+/**
+ * The cut whose BANDS a placement chart shows under `ends`: its own depth
+ * bands, except in Contact, where the court is the near half and the bands
+ * are the contact ones (`rallyPosition`'s, as Returns in Contact has).
+ * Charts with no bands (Serves, Errors) keep having none.
+ */
+export function bandsCut(cut: Cut, ends: CourtEnds | null): Cut {
+  return ends === "contact" && bandKindFor(cut) === "depth"
+    ? "rallyPosition"
+    : cut;
+}
+
+/** `filters` drawing `ends` on `cut`, kept in stored form (`storedCourtEnds`). */
+export function withCourtEnds(
+  filters: VizFilters,
+  cut: Cut,
+  ends: CourtEnds | null,
+): VizFilters {
+  const stored = storedCourtEnds(cut, ends);
+  return stored === (filters.ends ?? null)
+    ? filters
+    : { ...filters, ends: stored };
+}
+
+/**
+ * The court's Placement · Contact · Both control for `chartCut` (the CHART
+ * cut: Returns, never the contact court it may be drawn as), or `undefined`
+ * on a chart with one end. `ends` is saved with a view, so a change edits an
+ * open view exactly as a filter does (`viewId` dropped).
+ */
+export function courtEndsControl<
+  S extends { filters: VizFilters; viewId: string | null },
+>(
+  chartCut: Cut,
+  filters: VizFilters,
+  setState: (update: (prev: S) => S) => void,
+): { value: CourtEnds; onChange: (ends: CourtEnds) => void } | undefined {
+  if (!isPlacementCut(chartCut)) return undefined;
+  return {
+    value: courtEndsFor(chartCut, filters) ?? "placement",
+    onChange: (ends) =>
+      setState((prev) => {
+        const next = withCourtEnds(prev.filters, chartCut, ends);
+        return next === prev.filters
+          ? prev
+          : { ...prev, filters: next, viewId: null };
+      }),
+  };
+}
 
 // Every dimension below is multi-select: an empty list means "any" (no
 // narrowing), and a non-empty list is OR'd — a point matches the group when
@@ -75,7 +232,12 @@ export type GameValue = "serving" | "returning";
 export type BallValue = "first" | "second";
 export type CourtSideValue = "deuce" | "ad";
 export type ZoneValue = "t" | "body" | "wide";
-export type PressureValue = "break" | "setMatch";
+/**
+ * `pressure` is the score a point was played at (`isPressurePoint`: 30–30,
+ * 30–40, 40–30, deuce and every advantage); `break` and `setMatch` read the
+ * point's own flags, at whatever score.
+ */
+export type PressureValue = "pressure" | "break" | "setMatch";
 export type ResultValue = "won" | "lost" | "ace";
 export type RallyValue = "short" | "medium" | "long";
 /** The errors cut's error kinds, read off the point's free-text result type. */
@@ -90,6 +252,9 @@ export type PressureFilter = readonly PressureValue[];
 export type ResultFilter = readonly ResultValue[];
 export type RallyFilter = readonly RallyValue[];
 export type ErrorFilter = readonly ErrorValue[];
+export type EntryFilter = readonly NetEntry[];
+export type ApproachToFilter = readonly ApproachWing[];
+export type ApproachDirFilter = readonly ApproachDirection[];
 
 export interface ShotFilterState {
   set: SetFilter;
@@ -106,12 +271,25 @@ export interface VizFilters extends ShotFilterState {
   player: PlayerFilter;
   /** Errors cut only: which errors are plotted. Empty = every error. */
   error: ErrorFilter;
+  /** Approaches cut only: how the subject came in. Empty = every entry. */
+  entry: EntryFilter;
+  /** Approaches cut only: the opponent's wing the approach went to. */
+  approachTo: ApproachToFilter;
+  /** Approaches cut only: the approach shot's direction. */
+  approachDir: ApproachDirFilter;
   /**
    * The Video tab's advanced filters (`match-filters/model.ts`), edited
    * through the same `FiltersPanel`. AND'd with every group above. Its
    * players are you/opponent-relative — never the court's subject.
    */
   match: MatchFilters;
+  /**
+   * Which end of each shot the court draws, when it is not the cut's default
+   * (`null`). Not a filter: no `filterKeysFor` list holds it and it never
+   * counts as applied. Read it with `courtEndsFor`, write it with
+   * `withCourtEnds`.
+   */
+  ends: CourtEnds | null;
 }
 
 export const EMPTY_VIZ_FILTERS: VizFilters = {
@@ -125,7 +303,11 @@ export const EMPTY_VIZ_FILTERS: VizFilters = {
   result: [],
   rally: [],
   error: [],
+  entry: [],
+  approachTo: [],
+  approachDir: [],
   match: EMPTY_MATCH_FILTERS,
+  ends: null,
 };
 
 export type Outcome = "won" | "lost" | "miss";
@@ -168,6 +350,33 @@ export interface VizDotMeta {
    * always agree on a point. Absent everywhere else.
    */
   stroke?: string;
+  /**
+   * Errors cut only: the kind of error, for the readout's title
+   * ("Forehand unforced error"). Read as stored on a match whose errors are
+   * judged; on one that is not, only a double fault has a kind — calling
+   * the rest "unforced" would claim a judgement nobody made.
+   */
+  errorKind?: ErrorValue | null;
+  /** Approaches cut only: how the subject came in (`netEntryOf`). */
+  entry?: NetEntry;
+  /** Approaches cut only: the opponent's wing the approach went to. */
+  wing?: ApproachWing | null;
+  /** Approaches cut only: the approach shot's direction; null for a serve. */
+  direction?: ApproachDirection | null;
+  /** Approaches cut only: how the point ended (`netEndingOf`). */
+  ending?: NetEnding;
+  /** Approaches cut only: the "How it ended" row `ending` falls in. */
+  bucket?: ApproachEndingBucket;
+  /** Approaches cut only: `wing` assumes a right-handed opponent. */
+  handAssumed?: boolean;
+  /**
+   * Approaches cut only: the hand `wing` was worked out from — the seat the
+   * subject approached against — or null where the match does not give it
+   * (`handAssumed`). Carried so a court over several opponents (the
+   * season's) can tell whether they share one hand, which a middle-lane
+   * wing alone cannot say (`approachLeftLaneSide`, `court-art.tsx`).
+   */
+  opponentHand?: Hand | null;
 }
 
 /**
@@ -217,6 +426,14 @@ export interface VizDot {
   lateralM: number;
   depthM: number;
   atNet: boolean;
+  /**
+   * The placement cuts' landing marks (Returns, Rally shots, Errors,
+   * Approaches): where that shot was struck, in `contactMetrics`' frame. The
+   * dot's own `lateralM`/`depthM` stay the placement, so code that reads one
+   * position per dot is unaffected. Absent when the contact is unmeasured,
+   * and on Serves and the contact cuts, whose mark is one end alone.
+   */
+  pair?: { lateralM: number; depthM: number };
   /** Optional (every existing fixture that hand-builds a `VizDot`
    *  without it stays valid) — `computeViz`/`computeRallyViz` always set it
    *  for a real point/shot; only absent for a caller-constructed test dot
@@ -224,19 +441,36 @@ export interface VizDot {
   meta?: VizDotMeta;
 }
 
+/**
+ * What a list or a count needs of a mark, without a place on court: a
+ * `VizDot` is one, and so is an Approaches entry with no landing
+ * (`VizResult.undrawn`).
+ */
+export type VizMark = Pick<VizDot, "id" | "outcome" | "shape" | "meta">;
+
 export interface VizResult {
   dots: VizDot[];
+  /**
+   * Approaches cut only: the counted approaches with no placement, in match
+   * order — counted in `count` but never drawn, so `count - dots.length` is
+   * their number. The lightbox's Points list, its count and Watch read them
+   * with the dots (`resultMarks`); the court never does. Absent on every
+   * other cut.
+   */
+  undrawn?: VizMark[];
   count: number; // points matching the filters (rallyPosition: matching SHOTS)
   total: number; // drawable points in the cut's pool (rallyPosition: drawable SHOTS)
-  noun: "serves" | "returns" | "shots" | "errors";
+  noun: "serves" | "returns" | "shots" | "errors" | "approaches";
   zoneStats: Record<ZoneKey, ZoneStats> | null; // serve cut only
   /** Drawable out/net serves, excluded from the service-zone denominator. */
   serveOutOrNetCount?: number;
 }
 
 /** All three chart types support every visualization cut except Errors,
- * which has no service boxes or bands to count into — scatter and heat. */
+ * which has no service boxes or bands to count into — scatter and heat —
+ * and Approaches, whose dot is a contact/placement pair — scatter only. */
 export function chartAllowedOn(cut: Cut, chart: Chart): boolean {
+  if (cut === "approaches") return chart === "scatter";
   if (cut === "errors") return chart === "scatter" || chart === "heat";
   return (
     [
@@ -249,13 +483,20 @@ export function chartAllowedOn(cut: Cut, chart: Chart): boolean {
   );
 }
 
+const CHARTS: readonly Chart[] = ["scatter", "zones", "heat"];
+
+/** The charts `cut` can be drawn as (`chartAllowedOn`), in menu order. */
+export function chartsFor(cut: Cut): Chart[] {
+  return CHARTS.filter((chart) => chartAllowedOn(cut, chart));
+}
+
 /* ── Helpers moved from the retired shot-filters hook ────────────────────── */
 
 const REAL_NET_Y = 11.885;
 const REAL_COURT_LENGTH = 23.77;
 const REAL_SERVICE_Y = 5.485;
 const SERVE_BOX_DEPTH_M = REAL_NET_Y - REAL_SERVICE_Y; // ≈6.4
-const SERVE_BOX_HALF_WIDTH_M = 4.115;
+const SERVE_BOX_HALF_WIDTH_M = SINGLES_HALF_M; // the box spans the singles width
 const SERVE_LINE_TOL_M = 0.2;
 
 /* ── Serve placement metrics ───────────────────────────────────────────────
@@ -428,7 +669,10 @@ function resolvedServe(p: MatchPoint) {
  * played serve was the second.
  */
 function firstServeStruck(p: MatchPoint) {
-  const serves = (p.shots ?? []).filter((s) => isServeShotType(s.shotType));
+  // A let is no serve struck: it is replayed, and draws on no court.
+  const serves = (p.shots ?? []).filter(
+    (s) => isServeShotType(s.shotType) && !isLetResult(s.result),
+  );
   if (serves.length === 0) {
     // No serve rows: the flattened fields are the played serve, which is
     // the first serve only when it is labelled one.
@@ -483,9 +727,65 @@ function serveFromShot(p: MatchPoint, shot: MatchShot | undefined) {
   return { shot, metrics };
 }
 
-function serveLandingSide(p: MatchPoint): "deuce" | "ad" | null {
-  const serve = resolvedServe(p);
-  return serve ? (serve.metrics.lateralM < 0 ? "deuce" : "ad") : null;
+const GAME_RUNG: Record<string, number> = {
+  "0": 0,
+  "15": 1,
+  "30": 2,
+  "40": 3,
+  A: 4,
+  AD: 4,
+};
+
+/**
+ * The service court a point's score puts the server in: the parity of the
+ * rungs in a game (0-0, 15-15, 30-0, 40-40 deuce; 15-0, 30-15, Ad-40 ad), the
+ * parity of the points played in a tiebreak (game score 6-6, or a count that
+ * is no game rung). Null when the score was never read (`pointScoreRaw`
+ * null), was frozen, or does not parse — never a guess from a defaulted "0-0".
+ */
+function scoreServeSide(p: MatchPoint): "deuce" | "ad" | null {
+  if (p.scoreFrozen) return null;
+  const raw = readPointScore(p);
+  if (raw == null) return null;
+  const s = raw.toUpperCase().trim();
+  if (s === "DEUCE") return "deuce";
+  const parts = s.split("-").map((x) => x.trim());
+  if (parts.length !== 2) return null;
+  const games = (p.gameScore ?? "").split("-").map((x) => Number(x.trim()));
+  const tiebreak = games.length === 2 && games[0] >= 6 && games[0] === games[1];
+  const asInt = parts.map((x) => (/^\d+$/.test(x) ? Number(x) : null));
+  const asRung = parts.map((x) => GAME_RUNG[x] ?? null);
+  const counts = tiebreak || asRung.some((r) => r === null) ? asInt : asRung;
+  if (counts[0] === null || counts[1] === null) return null;
+  return (counts[0] + counts[1]) % 2 === 0 ? "deuce" : "ad";
+}
+
+/**
+ * The service court the server served FROM — the side the Court filter and
+ * the serve stat rows mean. A serve that landed in can only have landed in
+ * the box diagonal to the server, so its landing answers it (and outranks a
+ * score the vendor may have misread). A fault is different: it can land in
+ * the other box — an ad-court serve long and wide lands in the deuce box —
+ * so reading its landing put it under the wrong side. For a fault the score
+ * is the rule; where it is unread, the server's own contact position
+ * (`hitterHalf`, which faces the net from either end); only then the landing,
+ * and last the defaulted score.
+ */
+function serveSideOf(
+  p: MatchPoint,
+  serve: ReturnType<typeof serveFromShot> = resolvedServe(p),
+): "deuce" | "ad" {
+  const landed = serve ? (serve.metrics.lateralM < 0 ? "deuce" : "ad") : null;
+  if (serve?.metrics.kind === "in" && landed) return landed;
+  const fromScore = scoreServeSide(p);
+  if (fromScore) return fromScore;
+  const contact = serve?.shot ? hitterHalf(serve.shot) : null;
+  return contact ?? landed ?? getPointSide(p.pointScore);
+}
+
+/** `serveSideOf` for a dot whose point may be missing (defaults like no score). */
+function servedFromSide(p: MatchPoint | undefined): "deuce" | "ad" {
+  return p ? serveSideOf(p) : getPointSide(null);
 }
 
 function serveZone(p: MatchPoint): "t" | "body" | "wide" | null {
@@ -520,6 +820,7 @@ function computeServeZoneStats(
     ]),
   ) as Record<ZoneKey, ZoneStats>;
   for (const { metrics, first, result } of eligible) {
+    // In-serves only, so the landing's side IS the side served from.
     const side = metrics.lateralM < 0 ? "deuce" : "ad";
     const zone = stats[`${side}-${deriveZoneFromX(metrics.lateralM)}`];
     zone.count++;
@@ -767,13 +1068,36 @@ export function pointToReturnDots(
 }
 
 /**
+ * One Pressure option over a point. "pressure" is the score it was played
+ * at — the Video tab's Score › Pressure, one predicate (`isPressurePoint`) —
+ * and never a break, set or match point at another score; those are `break`
+ * and `setMatch`, which read the point's flags.
+ */
+export function pointMatchesPressure(
+  p: Pick<
+    MatchPoint,
+    | "pointScoreRaw"
+    | "gameScore"
+    | "isBreakPoint"
+    | "isSetPoint"
+    | "isMatchPoint"
+  >,
+  value: PressureValue,
+): boolean {
+  if (value === "pressure") return isPressurePoint(p);
+  if (value === "break") return p.isBreakPoint;
+  return p.isSetPoint || p.isMatchPoint;
+}
+
+/**
  * Every group below is OR'd within itself (an empty list means "any", a
  * non-empty list matches when the point satisfies AT LEAST ONE selected
  * value) and the groups are AND'd against each other — a point must clear
  * every non-empty group to match. `pressure` and `result` aren't a single
  * derived value compared against the list (unlike `game`/`ball`/`court`/
  * `zone`/`rally`): each selected value is its own predicate over the point,
- * and any one of them being true is enough (`break` OR `setMatch`; `won`/
+ * and any one of them being true is enough (`pressure` OR `break` OR
+ * `setMatch` — see `pointMatchesPressure`; `won`/
  * `lost` relative to the subject OR the orthogonal `ace` check).
  */
 export function pointMatchesFilters(
@@ -782,14 +1106,11 @@ export function pointMatchesFilters(
   frame: "serve" | "return",
   subjectIsPlayer1: boolean,
   /**
-   * The frame the `court` filter reads, independent of `frame` (which only
-   * governs `ball`'s first/second-serve meaning). Defaults to `frame`, which
-   * is correct for the serve and return cuts (their `court` and `ball`
-   * agree). `computeRallyViz` is the one caller that diverges: it passes
-   * `frame: "serve"` purely for `ball`'s meaning (which serve started the
-   * point) while the rally shot itself has no serve-box landing side of its
-   * own, so `court` must stay score-based — pass `courtFrame: "return"`
-   * there, same as the other non-serve cuts.
+   * Whether `ball` in the serve frame reads the serve actually struck
+   * (`"serve"`, the serve cut) or the point's flattened first-serve label
+   * (`"return"`, every other cut — `computeRallyViz` passes `frame: "serve"`
+   * only for `ball`'s meaning). `court` no longer depends on it: every cut
+   * reads the court the point was served FROM (`serveSideOf`).
    */
   courtFrame: "serve" | "return" = frame,
 ): boolean {
@@ -818,11 +1139,9 @@ export function pointMatchesFilters(
   }
 
   if (filters.court.length) {
-    const side =
-      courtFrame === "serve"
-        ? (serveLandingSide(p) ?? getPointSide(p.pointScore))
-        : getPointSide(p.pointScore);
-    if (!filters.court.includes(side)) return false;
+    // The court the point was served FROM, in either frame — a fault that
+    // drifted into the other box stays on the side it was struck from.
+    if (!filters.court.includes(serveSideOf(p))) return false;
   }
 
   // Zone is a serve-box concept — the group is hidden in return mode and the
@@ -833,9 +1152,7 @@ export function pointMatchesFilters(
   }
 
   if (filters.pressure.length) {
-    const matches = filters.pressure.some((v) =>
-      v === "break" ? p.isBreakPoint : p.isSetPoint || p.isMatchPoint,
-    );
+    const matches = filters.pressure.some((v) => pointMatchesPressure(p, v));
     if (!matches) return false;
   }
 
@@ -881,6 +1198,9 @@ const BASE_KEYS = [
 export function filterKeysFor(cut: Cut): (keyof VizFilters)[] {
   if (cut === "serve") return [...BASE_KEYS, "zone", "match"];
   if (cut === "errors") return [...BASE_KEYS, "error", "match"];
+  if (cut === "approaches") {
+    return [...BASE_KEYS, "entry", "approachTo", "approachDir", "match"];
+  }
   return [...BASE_KEYS, "match"];
 }
 
@@ -920,7 +1240,12 @@ function matchFilterPass(
         ? (s, p) => shotMatchesNet(s, p, match, context)
         : null,
     shot: hasCustom(match)
-      ? (s) => shotMatchesCustom(s, match, context)
+      ? (s, p) => shotMatchesCustom(s, match, context, p)
+      : hasThen(match)
+        ? (s) => shotMatchesThen(s, match, context)
+        : null,
+    lastShot: hasCustom(match)
+      ? (s, p) => lastShotMatchesSequence(s, match, context, p)
       : hasThen(match)
         ? (s) => shotMatchesThen(s, match, context)
         : null,
@@ -936,7 +1261,10 @@ interface MatchPass {
   point: (p: MatchPoint) => boolean;
   /** Rally cuts only: the Net filter's approach shot (`shotMatchesNet`). */
   rallyShot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
-  shot: ((s: MatchShot) => boolean) | null;
+  shot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
+  /** The errors cut's `shot`: it draws each point's last shot
+   *  (`lastShotMatchesSequence`). */
+  lastShot: ((s: MatchShot, p: MatchPoint) => boolean) | null;
 }
 
 /** The pill groups the advanced filters replaced in the Filters popover. */
@@ -1018,9 +1346,11 @@ export function foldedMatchFilters(
     "scoreType",
     base.scoreType,
     filters.pressure.flatMap((v) =>
-      v === "break"
-        ? (["breakpoint"] as const)
-        : (["setPoint", "matchPoint"] as const),
+      v === "pressure"
+        ? (["pressure"] as const)
+        : v === "break"
+          ? (["breakpoint"] as const)
+          : (["setPoint", "matchPoint"] as const),
     ),
     (v) => (match.scoreType = v),
   );
@@ -1162,7 +1492,7 @@ function rallyLandingMetrics(shot: MatchShot) {
   const miss =
     atNet ||
     shot.result === "Out" ||
-    Math.abs(lateralM) > REAL_SINGLES_HALF_M + IN_COURT_EPS ||
+    Math.abs(lateralM) > SINGLES_HALF_M + IN_COURT_EPS ||
     depthM > REAL_NET_Y + IN_COURT_EPS;
   // After `miss` has read the landing's own lateral: a net ball is drawn on
   // its path at the net (`netDotLateralM`), which is position only.
@@ -1206,9 +1536,8 @@ function computeRallyViz(
   for (const p of points) {
     // "ball" reads as the serve-frame meaning here (first/second serve
     // point) — the rally itself has no "first/second" concept of its own,
-    // it's whichever serve started the point that's being asked about. But
-    // "court" must stay score-based (courtFrame: "return") — a rally shot
-    // has no serve-box landing side of its own, unlike the actual serve cut.
+    // it's whichever serve started the point that's being asked about, read
+    // from the point's labels (courtFrame: "return"), not a struck serve.
     const passes =
       pointMatchesFilters(p, filters, "serve", subjectIsPlayer1, "return") &&
       (matchPass === null || matchPass.point(p));
@@ -1230,10 +1559,14 @@ function computeRallyViz(
 
       total++;
       if (!passes) continue;
-      if (matchPass?.shot && !matchPass.shot(shot)) continue;
+      if (matchPass?.shot && !matchPass.shot(shot, p)) continue;
       if (matchPass?.rallyShot && !matchPass.rallyShot(shot, p)) continue;
       count++;
 
+      // A landing mark carries where it was struck (`VizDot.pair`).
+      const contact = placement
+        ? contactMetrics(shot.contactX, shot.contactY)
+        : null;
       dots.push({
         id: shot.id,
         lateralM: metrics.lateralM,
@@ -1241,6 +1574,7 @@ function computeRallyViz(
         outcome: landing?.miss ? "miss" : subjectWon ? "won" : "lost",
         shape: shapeFromShotType(shot.shotType),
         atNet: landing?.atNet ?? false,
+        ...(contact ? { pair: contact } : {}),
         meta: pointDotMeta(p, subjectIsPlayer1, shot),
       });
     }
@@ -1302,7 +1636,7 @@ function computeErrorsViz(
     }
     if (matchPass !== null) {
       if (!matchPass.point(p)) continue;
-      if (matchPass.shot && !matchPass.shot(shot)) continue;
+      if (matchPass.lastShot && !matchPass.lastShot(shot, p)) continue;
     }
     if (wantedErrors.length) {
       // Strictly by the recorded result type — the rule the Point endings
@@ -1314,6 +1648,8 @@ function computeErrorsViz(
     }
     count++;
 
+    const contact = contactMetrics(shot.contactX, shot.contactY);
+    const storedKind = errorKindOf(p, true);
     dots.push({
       id: p.id,
       lateralM: landing.lateralM,
@@ -1321,14 +1657,171 @@ function computeErrorsViz(
       outcome: "lost",
       shape: shapeFromShotType(shot.shotType),
       atNet: landing.atNet,
+      ...(contact ? { pair: contact } : {}),
       meta: {
         ...pointDotMeta(p, subjectIsPlayer1, shot),
         stroke: finalShotOf(p)?.kind ?? "Other",
+        errorKind:
+          storedKind === "doubleFault" || errorSplitJudged ? storedKind : null,
       },
     });
   }
 
   return { dots, count, total, noun: "errors", zoneStats: null };
+}
+
+/**
+ * Approaches cut: one entry per point the SUBJECT came to the net on
+ * (`approachOf`, so this cut and the Net game card count the same points the
+ * same way). Unlike the other cuts, a point with no drawable placement still
+ * counts in `count` and `total` (the statistics are about the approach, not
+ * its landing); it only draws no dot.
+ *
+ * A dot is the approach shot's placement in the opponent's court, from behind
+ * the hitter (`approachLateralM`, `rallyLandingMetrics`' depth), with the
+ * contact as its `pair` when measured. `entry`, `approachTo` and
+ * `approachDir` narrow; an approach with no wing or direction matches neither
+ * filter once it is set. The wing is the hand of the seat the subject is
+ * approaching against, so on the opponent's court it is the player's.
+ */
+function computeApproachViz(
+  points: MatchPoint[],
+  filters: VizFilters,
+  subjectIsPlayer1: boolean,
+  matchPass: MatchPass | null,
+  matchCtx: MatchFilterContext | undefined,
+): VizResult {
+  const { total, pool } = approachPool(
+    points,
+    filters,
+    subjectIsPlayer1,
+    matchPass,
+    matchCtx,
+  );
+  const opponentHand = approachOpponentHand(subjectIsPlayer1, matchCtx);
+  let count = 0;
+  const dots: VizDot[] = [];
+  const undrawn: VizMark[] = [];
+
+  for (const { point: p, approach } of pool) {
+    if (!approachToPasses(approach, filters)) continue;
+    if (!approachDirPasses(approach, filters)) continue;
+    count++;
+    const { shot } = approach;
+    const mark: VizMark = {
+      id: p.id,
+      outcome: p.wonByPlayer1 === subjectIsPlayer1 ? "won" : "lost",
+      shape: shapeFromShotType(shot.shotType),
+      meta: {
+        ...pointDotMeta(p, subjectIsPlayer1, shot),
+        entry: approach.entry,
+        wing: approach.wing,
+        direction: approach.direction,
+        ending: approach.ending,
+        bucket: approach.bucket,
+        handAssumed: approach.handAssumed,
+        opponentHand,
+      },
+    };
+
+    // The placement, by the classifier's own rule: null when unmeasured or
+    // the ball never crossed, exactly where `approach.lane` is null. Without
+    // one the approach is listed, not drawn.
+    const lateralM = approachLateralM(shot);
+    const landing = lateralM === null ? null : rallyLandingMetrics(shot);
+    if (lateralM === null || !landing) {
+      undrawn.push(mark);
+      continue;
+    }
+    const contact = contactMetrics(shot.contactX, shot.contactY);
+
+    dots.push({
+      ...mark,
+      lateralM,
+      depthM: landing.depthM,
+      atNet: false,
+      ...(contact ? { pair: contact } : {}),
+    });
+  }
+
+  return { dots, undrawn, count, total, noun: "approaches", zoneStats: null };
+}
+
+/** The hand of the seat the subject approaches against; null when unknown. */
+function approachOpponentHand(
+  subjectIsPlayer1: boolean,
+  matchCtx: MatchFilterContext | undefined,
+): Hand | null {
+  return matchCtx ? handOf(!subjectIsPlayer1, matchCtx) : null;
+}
+
+interface PooledApproach {
+  point: MatchPoint;
+  approach: Approach;
+}
+
+/**
+ * The Approaches cut's pool before its two placement filters: every one of
+ * the SUBJECT's net points (`total`), those `entry` keeps (`entryTotal`, the
+ * cut's own baseline: what the Statistics rail's count reads "of"), and
+ * those the base pills and the advanced filters keep as well (`pool`). `approachTo` and `approachDir`
+ * are left to the caller, so the Statistics rail can lift one at a time
+ * (`approachStats`). One pass for the court and the rail, so the two can
+ * never count different points.
+ */
+function approachPool(
+  points: MatchPoint[],
+  filters: VizFilters,
+  subjectIsPlayer1: boolean,
+  matchPass: MatchPass | null,
+  matchCtx: MatchFilterContext | undefined,
+): { total: number; entryTotal: number; pool: PooledApproach[] } {
+  let total = 0;
+  let entryTotal = 0;
+  const pool: PooledApproach[] = [];
+  const opponentHand = approachOpponentHand(subjectIsPlayer1, matchCtx);
+
+  for (const p of points) {
+    const approach = approachOf(
+      p,
+      subjectIsPlayer1,
+      matchCtx?.lobKeys,
+      opponentHand,
+    );
+    if (!approach) continue;
+
+    total++;
+    if (filters.entry.length && !filters.entry.includes(approach.entry)) {
+      continue;
+    }
+    entryTotal++;
+    if (!pointMatchesFilters(p, filters, "serve", subjectIsPlayer1, "return")) {
+      continue;
+    }
+    if (matchPass !== null) {
+      if (!matchPass.point(p)) continue;
+      if (matchPass.shot && !matchPass.shot(approach.shot, p)) continue;
+    }
+    pool.push({ point: p, approach });
+  }
+  return { total, entryTotal, pool };
+}
+
+/** `approachTo`: an approach with no wing matches no choice once it is set. */
+function approachToPasses(approach: Approach, filters: VizFilters): boolean {
+  return (
+    !filters.approachTo.length ||
+    (approach.wing !== null && filters.approachTo.includes(approach.wing))
+  );
+}
+
+/** `approachDir`: a serve (no direction) matches no choice once it is set. */
+function approachDirPasses(approach: Approach, filters: VizFilters): boolean {
+  return (
+    !filters.approachDir.length ||
+    (approach.direction !== null &&
+      filters.approachDir.includes(approach.direction))
+  );
 }
 
 /**
@@ -1414,6 +1907,15 @@ export function computeViz(
       errorsJudgedIn(matchCtx),
     );
   }
+  if (cut === "approaches") {
+    return computeApproachViz(
+      points,
+      filters,
+      subjectIsPlayer1,
+      matchPass,
+      matchCtx,
+    );
+  }
 
   const frame = cutFrame(cut);
   const everyFirst = firstServesStruck(cut, filters.ball);
@@ -1438,7 +1940,7 @@ export function computeViz(
         // and the rest of the filters run without them.
         if (
           filters.court.length &&
-          !filters.court.includes(metrics.lateralM < 0 ? "deuce" : "ad")
+          !filters.court.includes(serveSideOf(p, serve))
         )
           continue;
         if (filters.zone.length) {
@@ -1540,6 +2042,11 @@ export function computeViz(
         shotType: returnShot?.shotType ?? p.secondShotType ?? null,
         result: returnShot?.result ?? p.secondShotResult ?? null,
       };
+      // A landing mark carries where the return was struck (`VizDot.pair`).
+      const contact =
+        want === "landing"
+          ? contactMetrics(p.secondShotContactX, p.secondShotContactY)
+          : null;
       for (const d of mine) {
         dots.push({
           id: d.id,
@@ -1548,6 +2055,7 @@ export function computeViz(
           outcome: o === "outnet" ? "miss" : o,
           shape: d.shape,
           atNet: d.atNet,
+          ...(contact ? { pair: contact } : {}),
           meta: pointDotMeta(p, subjectIsPlayer1, returnMetaShot),
         });
       }
@@ -1620,8 +2128,9 @@ export interface StatRow {
  */
 export function statRowAnnouncement(row: StatRow, cut: Cut): string {
   if (row.share) {
-    if (row.count === 0) return `${row.label}: no errors`;
-    return `${row.label}: ${row.winPct}% of errors, ${row.count}`;
+    const of = cut === "approaches" ? "approaches" : "errors";
+    if (row.count === 0) return `${row.label}: no ${of}`;
+    return `${row.label}: ${row.winPct}% of ${of}, ${row.count}`;
   }
   const noun = marksAreShots(cut) ? "shots" : "points";
   if (row.winPct === null) return `${row.label}: no ${noun}`;
@@ -1647,6 +2156,23 @@ export interface VizStats {
    * contact cuts and errors, which have no landing to count.
    */
   landed?: { count: number; of: number };
+  /**
+   * The Approaches cut's two KPI tiles (`approachStats`): how many approaches
+   * are shown, labelled "of N …" only when a filter narrows the cut's own
+   * pool, and how many of them were won. Absent on every other cut, whose
+   * figures read off the groups.
+   */
+  kpi?: StatKpi;
+}
+
+export interface StatKpi {
+  /** The approaches shown: `computeViz(...).count`. */
+  count: number;
+  /** The count tile's label: "approaches", or "of 9 approaches" when narrowed. */
+  countLabel: string;
+  won: number;
+  /** `won` of `count`, rounded; `null` when `count === 0`. */
+  winPct: number | null;
 }
 
 /**
@@ -1662,22 +2188,39 @@ export function statsAreEmpty(stats: VizStats): boolean {
   return stats.groups.every((g) => g.rows.every((r) => r.count === 0));
 }
 
-const ZONE_ROWS: { key: ZoneKey; label: string }[] = [
-  { key: "deuce-wide", label: "Deuce wide" },
-  { key: "deuce-body", label: "Deuce body" },
-  { key: "deuce-t", label: "Deuce T" },
-  { key: "ad-t", label: "Ad T" },
-  { key: "ad-body", label: "Ad body" },
-  { key: "ad-wide", label: "Ad wide" },
-];
+const ZONE_ROWS: { key: ZoneKey; label: string }[] = (
+  Object.keys(ZONE_NAME) as ZoneKey[]
+).map((key) => ({ key, label: ZONE_NAME[key] }));
 
 // Singles court is 8.23m wide — 4.115m either side of the center line. Same
 // value `court-geometry.ts`'s `SINGLES_HALF_WIDTH_M` uses for the drawn
-// court; kept as a local constant here rather than imported, since that file
-// is a client-adjacent geometry/SVG module and this one stays plain.
-const REAL_SINGLES_HALF_M = 4.115;
-const LATERAL_THIRD_M = REAL_SINGLES_HALF_M / 3; // ≈1.372m
+// court; taken from `approach.ts` rather than that file, which is a
+// client-adjacent geometry/SVG module while this one stays plain.
 const IN_COURT_EPS = 1e-6;
+
+/** A saved view's filter group, named when the reader loosens it to "any". */
+export const LOOSENED_LABEL: Partial<Record<keyof VizFilters, string>> = {
+  ball: "Serve",
+  court: "Court",
+  set: "Set",
+  zone: "Zone",
+  result: "Result",
+  pressure: "Score",
+  rally: "Rally",
+  game: "Game",
+  error: "Error type",
+  entry: "Way to the net",
+  approachTo: "Approach to",
+  approachDir: "Direction",
+  match: "Advanced filters",
+};
+
+/**
+ * The applied sentence's last word on the Approaches cut: "Their backhand"
+ * and "Their forehand" are worked out from the opponent's hand, and where
+ * the match does not record it the court reads them as right-handed.
+ */
+export const HAND_ASSUMED_NOTE = "assumes right-handed";
 
 function makeRow(
   key: string,
@@ -1708,6 +2251,19 @@ function rowTieBreak(a: StatRow, b: StatRow): number {
  * list that reshuffled with the numbers made the reader find "Deep" again
  * on every filter change, and put the rows out of step with the court
  * beside them. */
+/** Groups whose rows keep the order they were built in, whatever the rates. */
+const APPROACH_GROUP_KEYS = [
+  "approach-to",
+  "approach-direction",
+  "approach-ended",
+] as const;
+const FIXED_ORDER_GROUPS: ReadonlySet<string> = new Set([
+  "depth",
+  // A placement chart's contact bands (`CONTACT_GROUP_KEY`), near to far.
+  "contact",
+  ...APPROACH_GROUP_KEYS,
+]);
+
 function sortRows(rows: StatRow[]): StatRow[] {
   return [...rows].sort((a, b) => {
     if (a.winPct === null && b.winPct === null) return rowTieBreak(a, b);
@@ -1722,17 +2278,43 @@ function sortRows(rows: StatRow[]): StatRow[] {
  * The order `computeVizStats` gives a group's rows, for a caller that has
  * summed rows from several matches and must put them back in it (the player
  * profile's season fold, `lib/data/player-season-viz.ts`): a "Depth" group
- * as it came (band order — see `sortRows`), share rows (the errors cut's,
+ * and the Approaches cut's three groups as they came (court and fixed order
+ * — see `sortRows` and `approachStats`), share rows (the errors cut's,
  * `errorStats`) by count, every other group by win rate (`sortRows`).
  * `tests/player-season-viz.spec.ts` pins that one match merged with itself
  * comes back in `computeVizStats`' own order.
  */
 export function orderStatRows(rows: StatRow[], groupKey: string): StatRow[] {
-  if (groupKey === "depth") return rows;
+  if (FIXED_ORDER_GROUPS.has(groupKey)) return rows;
   if (rows.some((row) => row.share)) {
     return [...rows].sort((a, b) => b.count - a.count || rowTieBreak(a, b));
   }
   return sortRows(rows);
+}
+
+/** The Approaches cut's groups in the order `approachStats` builds them. */
+const APPROACH_GROUP_RANK: ReadonlyMap<string, number> = new Map(
+  APPROACH_GROUP_KEYS.map((key, i) => [key, i]),
+);
+
+/**
+ * Groups put back in `computeVizStats`' own order, for a caller that unites
+ * several matches' groups in first-seen order (`mergeVizStats`): a match
+ * with no wing has no "Approach to", so a season whose first match lacks one
+ * would otherwise list "How it ended" above it. Only the Approaches groups
+ * have a fixed order; every other group keeps its place.
+ */
+export function orderStatGroups<G extends { key: string }>(groups: G[]): G[] {
+  const ranked = groups
+    .filter((g) => APPROACH_GROUP_RANK.has(g.key))
+    .sort(
+      (a, b) =>
+        APPROACH_GROUP_RANK.get(a.key)! - APPROACH_GROUP_RANK.get(b.key)!,
+    );
+  let next = 0;
+  return groups.map((g) =>
+    APPROACH_GROUP_RANK.has(g.key) ? ranked[next++] : g,
+  );
 }
 
 /**
@@ -1838,7 +2420,7 @@ function serveStatsGroup(
 function isPlacementRow(d: VizDot): boolean {
   if (d.outcome === "miss") return false;
   return (
-    Math.abs(d.lateralM) <= REAL_SINGLES_HALF_M + IN_COURT_EPS &&
+    Math.abs(d.lateralM) <= SINGLES_HALF_M + IN_COURT_EPS &&
     d.depthM >= -IN_COURT_EPS &&
     d.depthM <= REAL_NET_Y + IN_COURT_EPS
   );
@@ -1848,8 +2430,8 @@ function isPlacementRow(d: VizDot): boolean {
  * Direction (Crosscourt / Middle / Down the line): a return's landing sits
  * in one of three lateral thirds of the landing half's singles width. Which
  * outer third counts as "crosscourt" depends on which side the SERVE was
- * hit from/to (`getPointSide`, "deuce" ⇒ the serve landed with a negative
- * world-x, "ad" ⇒ positive — `serveLandingSide`'s own convention above).
+ * hit from (`serveSideOf`, the Court filter's own answer: "deuce" ⇒ an in
+ * serve lands with a negative world-x, "ad" ⇒ positive).
  * `lateralM` is mirrored to read from BEHIND the returner
  * (`pointToReturnDots`'s doc comment), so `-lateralM` recovers that same
  * world-x sign. A return whose landing half matches the serve's side is
@@ -1909,7 +2491,9 @@ function returnPlacementStats(
   for (const d of eligible) {
     const wonInc = d.outcome === "won" ? 1 : 0;
     const point = pointById.get(d.id);
-    const serveSide = getPointSide(point?.pointScore);
+    // Same served-from answer as the Court filter, so a return kept under
+    // Ad is never split as if Deuce.
+    const serveSide = servedFromSide(point);
     const dKey = directionKey(d.lateralM, serveSide);
     direction[dKey].count++;
     direction[dKey].won += wonInc;
@@ -2041,10 +2625,111 @@ export function computeVizStats(
   unit: DistanceUnit,
   /** For the fallback `computeViz` only — see that function's `matchCtx`. */
   matchCtx?: MatchFilterContext,
+  /** The chart shown: only Scatter draws a shot's contact (Heat and Zones
+   *  read each shot at its landing), so only Scatter adds Contact rows. */
+  chart: Chart = "scatter",
 ): VizStats {
   const result =
     precomputed ??
     computeViz(points, cut, filters, subjectIsPlayer1, "scatter", matchCtx);
+  const stats = cutStats(
+    points,
+    cut,
+    filters,
+    result,
+    bands,
+    unit,
+    subjectIsPlayer1,
+    matchCtx,
+  );
+  const ends = chart === "scatter" ? courtEndsFor(cut, filters) : null;
+  if (bandKindFor(cut) !== "depth" || (ends !== "contact" && ends !== "both"))
+    return stats;
+  // A placement chart drawing where its shots were struck: its contact
+  // bands get rows of their own, so each band on the court has a row to
+  // pick. In Contact, Rally shots' landing Depth rows describe nothing on
+  // the court, so Contact takes their place; Returns in Contact is the
+  // contact court itself (`drawnCut`) and never reaches here.
+  const contact = contactGroupOf(result, bands, unit);
+  // No shot with a recorded contact: no rows to show, as Approaches leaves
+  // out a group nothing in its pool has (three "0 of 0" rows would read as
+  // "struck nowhere"). The court says so too ("Contact recorded for 0 of N").
+  if (contact.rows.every((r) => r.count === 0)) return stats;
+  if (ends === "contact" && cut === "rallyPlacement") {
+    // Counted where they were struck, so the header says so: no "landed
+    // in" over rows that are not landings.
+    const struck = contact.rows.reduce((n, r) => n + r.count, 0);
+    const groups = [...stats.groups.filter((g) => g.key !== "depth"), contact];
+    return {
+      ...stats,
+      title: "Where rally shots were struck",
+      subtitle:
+        struck === result.count
+          ? `Points won by contact point · ${struck} shots`
+          : `Points won by contact point · ${struck} of ${result.count} shots with a contact recorded`,
+      groups,
+      sentence: buildSentence(groups, "shots"),
+      landed: undefined,
+    };
+  }
+  return { ...stats, groups: [...stats.groups, contact] };
+}
+
+/** The Statistics group of a placement chart's contact bands. */
+export const CONTACT_GROUP_KEY = "contact";
+
+/**
+ * Contact rows for a placement chart: its shots by where they were struck
+ * (`VizDot.pair`), in the contact bands the court draws in the near half
+ * (`contactBandRows`, as Rally position and Return contact bucket theirs). A
+ * shot with no recorded contact is in no row.
+ */
+function contactGroupOf(
+  result: VizResult,
+  bands: BandSettings,
+  unit: DistanceUnit,
+): StatGroup {
+  const rows = contactBandRows(bands, unit);
+  const acc = bandRowAccumulator(rows);
+  const bucket = makeContactBucketer(bands);
+  for (const d of result.dots) {
+    if (d.pair === undefined) continue;
+    const key = rows[bucket(d.pair.depthM)].key;
+    acc[key].count++;
+    if (d.outcome === "won") acc[key].won++;
+  }
+  return {
+    key: CONTACT_GROUP_KEY,
+    label: "Contact",
+    rows: rows.map((r) =>
+      makeRow(r.key, r.label, acc[r.key].count, acc[r.key].won),
+    ),
+  };
+}
+
+/** The contact row a placement chart's shot counts toward, or `null` when
+ *  its contact was not recorded — `contactGroupOf`'s rule, per mark. */
+export function contactRowKeyOf(
+  dot: VizMark,
+  bands: BandSettings,
+): string | null {
+  const pair = (dot as Partial<VizDot>).pair;
+  if (pair === undefined) return null;
+  const rows = contactBandRows(bands, "ft");
+  return rows[makeContactBucketer(bands)(pair.depthM)].key;
+}
+
+/** `computeVizStats` for each cut's own groups, before any Contact rows. */
+function cutStats(
+  points: MatchPoint[],
+  cut: Cut,
+  filters: VizFilters,
+  result: VizResult,
+  bands: BandSettings,
+  unit: DistanceUnit,
+  subjectIsPlayer1: boolean,
+  matchCtx: MatchFilterContext | undefined,
+): VizStats {
   const total = result.count;
 
   if (cut === "serve") {
@@ -2129,6 +2814,10 @@ export function computeVizStats(
     };
   }
 
+  if (cut === "approaches") {
+    return approachStats(points, filters, subjectIsPlayer1, matchCtx);
+  }
+
   if (cut === "errors") {
     const groups = errorStats(result);
     const noun = total === 1 ? "error" : "errors";
@@ -2188,14 +2877,13 @@ function errorMissKey(dot: VizDot): "net" | "long" | "wide" | "in" {
     return dot.depthM > SERVE_BOX_DEPTH_M + IN_COURT_EPS ? "long" : "wide";
   }
   if (dot.depthM > REAL_NET_Y + IN_COURT_EPS) return "long";
-  if (Math.abs(dot.lateralM) > REAL_SINGLES_HALF_M + IN_COURT_EPS)
-    return "wide";
+  if (Math.abs(dot.lateralM) > SINGLES_HALF_M + IN_COURT_EPS) return "wide";
   if (dot.meta?.result === "Out") {
     // The tracker's call is the authority (as `rallyLandingMetrics`'s): an
     // Out whose landing reads just inside — imputed onto a line — is out
     // over whichever line it sits nearer.
     const toBaseline = REAL_NET_Y - dot.depthM;
-    const toSideline = REAL_SINGLES_HALF_M - Math.abs(dot.lateralM);
+    const toSideline = SINGLES_HALF_M - Math.abs(dot.lateralM);
     return toBaseline <= toSideline ? "long" : "wide";
   }
   return "in";
@@ -2219,16 +2907,18 @@ export function statRowKeyOf(
   point: MatchPoint | undefined,
   bands: BandSettings,
 ): string | null {
+  if (groupKey === CONTACT_GROUP_KEY) return contactRowKeyOf(dot, bands);
   if (cut === "errors") {
     if (groupKey === "miss") return errorMissKey(dot);
     if (groupKey === "stroke")
       return (dot.meta?.stroke ?? "Other").toLowerCase();
     return null;
   }
+  if (cut === "approaches") return approachRowKeyOf(groupKey, dot);
   if (cut === "returnPlacement" || cut === "rallyPlacement") {
     if (!isPlacementRow(dot)) return null;
     if (groupKey === "direction" && cut === "returnPlacement")
-      return directionKey(dot.lateralM, getPointSide(point?.pointScore));
+      return directionKey(dot.lateralM, servedFromSide(point));
     if (groupKey === "depth") {
       const rows = depthBandRows(bands, "ft");
       if (rows.length === 0) return null;
@@ -2246,6 +2936,214 @@ export function statRowKeyOf(
     return null;
   }
   return null;
+}
+
+/**
+ * `statRowKeyOf` for the Approaches cut, which reads only a mark's `meta`, so
+ * an approach with no landing (`VizResult.undrawn`) is bucketed by the same
+ * rule: no wing or direction means no Approach to or Direction row; How it
+ * ended still has one.
+ */
+export function approachRowKeyOf(
+  groupKey: string,
+  mark: VizMark,
+): string | null {
+  const meta = mark.meta;
+  if (groupKey === "approach-to") return meta?.wing ?? null;
+  if (groupKey === "approach-direction") {
+    return meta?.direction ? APPROACH_DIRECTION_KEY[meta.direction] : null;
+  }
+  if (groupKey === "approach-ended") return meta?.bucket ?? null;
+  return null;
+}
+
+const APPROACH_WING_ROWS: { key: ApproachWing; label: string }[] = [
+  { key: "backhand", label: "Their backhand" },
+  { key: "middle", label: "Middle" },
+  { key: "forehand", label: "Their forehand" },
+];
+
+const APPROACH_DIRECTION_KEY: Record<ApproachDirection, string> = {
+  Crosscourt: "crosscourt",
+  Middle: "middle",
+  "Down the Line": "dtl",
+};
+
+const APPROACH_DIRECTION_ROWS: { key: ApproachDirection; label: string }[] = [
+  { key: "Crosscourt", label: "Crosscourt" },
+  { key: "Middle", label: "Middle" },
+  { key: "Down the Line", label: "Down the line" },
+];
+
+/** "How it ended", in the rail's order; the lob split only when lobs are known. */
+const APPROACH_ENDED_ROWS = {
+  lobsKnown: [
+    "passed-dtl",
+    "passed-crosscourt",
+    "lobbed",
+    "won-at-net",
+    "own-error",
+  ],
+  lobsUnknown: [
+    "passed-or-lobbed-dtl",
+    "passed-or-lobbed-crosscourt",
+    "won-at-net",
+    "own-error",
+  ],
+} as const satisfies Record<string, readonly ApproachEndingBucket[]>;
+
+/**
+ * What the Approaches cut counts, named for the `entry` choice it is
+ * narrowed to (the design's rail): "approaches" for approach shots alone,
+ * "serve-and-volley points", "times drawn in", and "times at the net" for
+ * any mix, or none chosen (all three).
+ */
+export function approachNoun(entry: EntryFilter, n: number): string {
+  const one = n === 1;
+  const only = entry.length === 1 ? entry[0] : null;
+  if (only === "approach") return one ? "approach" : "approaches";
+  if (only === "serve-volley") {
+    return one ? "serve-and-volley point" : "serve-and-volley points";
+  }
+  if (only === "drawn-in") return one ? "time drawn in" : "times drawn in";
+  return one ? "time at the net" : "times at the net";
+}
+
+/**
+ * The Approaches cut's Statistics rail (design: KPI tiles, then "Approach
+ * to", "Direction" and "How it ended"), from the same pool `computeViz`
+ * draws (`approachPool`), so the rail counts every approach the court does —
+ * an approach with no placement included, though it draws no dot.
+ *
+ * - **KPI:** the approaches shown and how many were won. The count reads
+ *   "of N …" only when a filter narrows the cut's own pool (its `entry`).
+ * - **Approach to** (their backhand, middle, their forehand) ignores the
+ *   `approachTo` filter and follows the others, so every wing stays there to
+ *   compare and switch to; likewise **Direction** (crosscourt, middle, down
+ *   the line) ignores `approachDir`. Each is left out when nothing in the
+ *   pool has one: a wing needs a landing, so a match with no coordinates has
+ *   no Approach to (three "0 of 0" rows under a KPI of N would read as "you
+ *   hit none"); a serve has no direction, so a serve-and-volley-only pool
+ *   has no Direction. Decided from the pool, not the filtered rows, so a
+ *   group never drops because of its own filter.
+ * - **How it ended** follows every filter: each row is a count and its share
+ *   of the KPI count, and the rows sum to it. With lob keys unknown the two
+ *   passing rows read "Passed or lobbed …" and there is no Lobbed row.
+ *
+ * Every group keeps its rows in a fixed order (`FIXED_ORDER_GROUPS`): they
+ * are places on the court and an ordered list of endings, not a ranking.
+ */
+function approachStats(
+  points: MatchPoint[],
+  filters: VizFilters,
+  subjectIsPlayer1: boolean,
+  matchCtx: MatchFilterContext | undefined,
+): VizStats {
+  const matchPass = matchFilterPass(
+    points,
+    filters,
+    subjectIsPlayer1,
+    matchCtx,
+  );
+  const { entryTotal, pool } = approachPool(
+    points,
+    filters,
+    subjectIsPlayer1,
+    matchPass,
+    matchCtx,
+  );
+  const won = (e: PooledApproach) =>
+    e.point.wonByPlayer1 === subjectIsPlayer1 ? 1 : 0;
+
+  const shown = pool.filter(
+    (e) =>
+      approachToPasses(e.approach, filters) &&
+      approachDirPasses(e.approach, filters),
+  );
+  const count = shown.length;
+  const wonCount = shown.reduce((n, e) => n + won(e), 0);
+  const noun = approachNoun(filters.entry, count);
+  const kpi: StatKpi = {
+    count,
+    countLabel:
+      count === entryTotal
+        ? noun
+        : `of ${entryTotal} ${approachNoun(filters.entry, entryTotal)}`,
+    won: wonCount,
+    winPct: count === 0 ? null : Math.round((wonCount / count) * 100),
+  };
+
+  const groups: StatGroup[] = [];
+
+  // Approach to: every filter but its own; absent with no wing to show.
+  if (pool.some((e) => e.approach.wing !== null)) {
+    const byWing = pool.filter((e) => approachDirPasses(e.approach, filters));
+    groups.push({
+      key: "approach-to",
+      label: "Approach to",
+      rows: APPROACH_WING_ROWS.map(({ key, label }) => {
+        const rows = byWing.filter((e) => e.approach.wing === key);
+        return makeRow(
+          key,
+          label,
+          rows.length,
+          rows.reduce((n, e) => n + won(e), 0),
+        );
+      }),
+    });
+  }
+
+  // Direction: every filter but its own; absent with no direction to show.
+  if (pool.some((e) => e.approach.direction !== null)) {
+    const byDir = pool.filter((e) => approachToPasses(e.approach, filters));
+    groups.push({
+      key: "approach-direction",
+      label: "Direction",
+      rows: APPROACH_DIRECTION_ROWS.map(({ key, label }) => {
+        const rows = byDir.filter((e) => e.approach.direction === key);
+        return makeRow(
+          APPROACH_DIRECTION_KEY[key],
+          label,
+          rows.length,
+          rows.reduce((n, e) => n + won(e), 0),
+        );
+      }),
+    });
+  }
+
+  // How it ended: every filter; a share of the approaches shown.
+  const lobsKnown = !!matchCtx?.lobKeys;
+  const buckets = lobsKnown
+    ? APPROACH_ENDED_ROWS.lobsKnown
+    : APPROACH_ENDED_ROWS.lobsUnknown;
+  groups.push({
+    key: "approach-ended",
+    label: "How it ended",
+    rows: buckets.map((bucket): StatRow => {
+      const n = shown.filter((e) => e.approach.bucket === bucket).length;
+      return {
+        key: bucket,
+        label: APPROACH_BUCKET_LABEL[bucket],
+        count: n,
+        won: 0,
+        winPct: count === 0 ? null : Math.round((n / count) * 100),
+        share: true,
+      };
+    }),
+  });
+
+  return {
+    title: "Where the approaches went",
+    subtitle: `Points won by approach · ${count} ${noun}`,
+    groups,
+    // The won-rate groups only: "How it ended" is a share, not a win rate.
+    sentence: buildSentence(
+      groups.filter((g) => g.key !== "approach-ended"),
+      approachNoun(filters.entry, 2),
+    ),
+    total: count,
+    kpi,
+  };
 }
 
 /**

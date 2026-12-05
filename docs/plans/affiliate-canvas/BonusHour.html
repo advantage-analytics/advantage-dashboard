@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bonus hour, where each side sees it</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;family=Roboto+Mono:wght@400&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          a {
+            color: #3b82f6;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          @keyframes spin {
+            to {
+              transform: rotate(360deg);
+            }
+          }
+          .card {
+            background: #fff;
+            border: 1px solid #f3f3f3;
+            border-radius: 14px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            padding: 18px 24px;
+          }
+          .ct {
+            font-size: 13px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .mi {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #71717a;
+          }
+          .lab {
+            font-size: 12px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .labsub {
+            font-weight: 400;
+            color: #71717a;
+          }
+          .strip {
+            display: flex;
+            gap: 8px;
+            align-items: flex-start;
+            border-radius: 8px;
+            background: #f5f5f5;
+            padding: 10px 12px;
+            font-size: 11px;
+            line-height: 1.6;
+            color: #525252;
+            white-space: nowrap;
+          }
+          .b {
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .tray {
+            width: 360px;
+            border-radius: 14px;
+            border: 1px solid #f3f3f3;
+            background: #fff;
+            box-shadow:
+              0 8px 30px rgba(0, 0, 0, 0.08),
+              0 1px 3px rgba(0, 0, 0, 0.04);
+            overflow: hidden;
+          }
+          .list {
+            padding: 6px;
+          }
+          .trow {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            padding: 12px 10px;
+            border-radius: 8px;
+            color: #0d0d0d;
+          }
+          .trow.hover {
+            background: #f5f5f5;
+          }
+          .lead {
+            width: 14px;
+            flex-shrink: 0;
+            display: flex;
+            justify-content: center;
+            padding-top: 1px;
+          }
+          .ttext {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+          }
+          .tmain {
+            font-size: 12px;
+            color: #0d0d0d;
+          }
+          .tdetail {
+            margin-top: 3px;
+            font-size: 11px;
+            color: #71717a;
+          }
+          .spin {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 1.5px solid #e5e5ea;
+            border-top-color: #3b82f6;
+            animation: spin 0.8s linear infinite;
+          }
+          .th {
+            font-size: 9px;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: #888;
+            padding: 0 0 8px;
+            text-align: left;
+            font-weight: 400;
+          }
+          .td {
+            border-top: 1px solid #f3f3f3;
+            padding: 10px 0;
+            font-size: 12px;
+            color: #0d0d0d;
+          }
+          .inv {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+          }
+          .av {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: #f3f3f3;
+            color: #525252;
+            font-size: 10px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+          }
+          .st {
+            display: inline-flex;
+            align-items: center;
+            height: 18px;
+            padding: 0 7px;
+            border-radius: 9999px;
+            background: #f5f5f5;
+            font-size: 10px;
+            font-weight: 500;
+            color: #525252;
+          }
+          .why {
+            font-size: 12px;
+            line-height: 1.6;
+            color: #525252;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 1000px;
+          background: #fafafa;
+          padding: 40px 56px;
+          font-family: Inter, system-ui, sans-serif;
+          color: #0d0d0d;
+          display: flex;
+          flex-direction: column;
+          gap: 32px;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-width: 880px;
+          "
+        >
+          <span style="font-size: 16px; letter-spacing: -0.4px"
+            >The bonus hour shows up where each person already looks. No
+            toast.</span
+          >
+          <span class="why"
+            >A toast answers something you just did, and it's gone in 5 seconds.
+            The person who paid already gets a confirmation. The person who
+            invited them is usually away when the hour lands, so a toast would
+            fire on some later page load, out of context, and vanish. Both get a
+            quiet line that stays.</span
+          >
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 48px;
+          "
+        >
+          <!-- The person who paid -->
+          <div style="display: flex; flex-direction: column; gap: 24px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <span class="lab"
+                >The friend who paid
+                <span class="labsub">· right after checkout</span></span
+              >
+              <span class="mi"
+                >Checkout already returns them to Settings › Plan with a success
+                line. The hour joins that line.</span
+              >
+            </div>
+            <div
+              style="
+                display: flex;
+                flex-direction: column;
+                gap: 20px;
+                width: 560px;
+              "
+            >
+              <div class="strip">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#AAAAAA"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  style="flex-shrink: 0; margin-top: 3px"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+                <span
+                  ><span class="b">You're on Player.</span> 6 hours this month,
+                  1 of them from Jordan L.'s invite.</span
+                >
+              </div>
+              <div
+                class="card"
+                style="display: flex; flex-direction: column; gap: 8px"
+              >
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: baseline;
+                  "
+                >
+                  <span class="ct">Video hours</span
+                  ><a href="#" style="font-size: 12px; font-weight: 500"
+                    >See usage ↗</a
+                  >
+                </div>
+                <div style="display: flex; align-items: baseline; gap: 8px">
+                  <span
+                    style="
+                      font-size: 24px;
+                      font-weight: 300;
+                      letter-spacing: -0.4px;
+                    "
+                    >6h</span
+                  ><span style="font-size: 12px; color: #71717a"
+                    >left this month</span
+                  >
+                </div>
+                <span style="font-size: 12px; color: #71717a"
+                  >5h of Player · 1h from an invite, lasts until Dec 9,
+                  2027</span
+                >
+              </div>
+              <div
+                class="card"
+                style="
+                  display: flex;
+                  flex-direction: column;
+                  gap: 8px;
+                  opacity: 0.45;
+                "
+              >
+                <span class="ct">Plan</span>
+                <span style="font-size: 12px; color: #525252"
+                  >Player · Monthly</span
+                >
+              </div>
+            </div>
+            <span class="mi" style="max-width: 560px"
+              >Coach and creator codes give no hour, so their success line stays
+              today's. If the payment lands later (webhook first), the strip
+              still shows on their next visit to Plan, once.</span
+            >
+          </div>
+
+          <!-- The person who invited -->
+          <div style="display: flex; flex-direction: column; gap: 24px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <span class="lab"
+                >The player who invited them
+                <span class="labsub">· whenever they next look</span></span
+              >
+              <span class="mi"
+                >A news row in the Activity tray, built like "joined the team":
+                a grey glyph, no trailing word, and it never lights the tray's
+                dot.</span
+              >
+            </div>
+
+            <div style="display: flex; gap: 24px; align-items: flex-start">
+              <div class="tray">
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    padding: 14px 16px;
+                    border-bottom: 1px solid #f3f3f3;
+                  "
+                >
+                  <span style="font-size: 13px; font-weight: 500"
+                    >Activity</span
+                  >
+                  <span class="st">Personal</span>
+                </div>
+                <div class="list">
+                  <div class="trow">
+                    <span class="lead"><span class="spin"></span></span>
+                    <div class="ttext" style="gap: 6px">
+                      <span class="tmain" style="font-weight: 500"
+                        >vs. D. Alvarez</span
+                      >
+                      <div
+                        style="
+                          height: 3px;
+                          border-radius: 2px;
+                          background: #ebf2fd;
+                        "
+                      >
+                        <div
+                          style="
+                            width: 58%;
+                            height: 3px;
+                            border-radius: 2px;
+                            background: #3b82f6;
+                          "
+                        ></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style="height: 1px; background: #f3f3f3; margin: 4px 10px"
+                  ></div>
+                  <a href="#" class="trow hover">
+                    <span class="lead"
+                      ><svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#AAAAAA"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="8" width="18" height="4" rx="1" />
+                        <path d="M12 8v13" />
+                        <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
+                        <path
+                          d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"
+                        /></svg
+                    ></span>
+                    <span class="ttext"
+                      ><span class="tmain"
+                        ><span class="b">Maya K.</span> subscribed with your
+                        link</span
+                      ><span class="tdetail"
+                        >1 hour added · lasts until Dec 9, 2027</span
+                      ></span
+                    >
+                  </a>
+                </div>
+                <div style="padding: 12px 16px; border-top: 1px solid #f3f3f3">
+                  <a href="#" style="font-size: 12px; font-weight: 500"
+                    >Everything that finished</a
+                  >
+                </div>
+              </div>
+
+              <div
+                style="
+                  width: 176px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 6px;
+                  padding-top: 140px;
+                "
+              >
+                <span class="lab">Shown hovered</span>
+                <span class="mi"
+                  >The whole row takes the #F5F5F5 wash at 150ms, radius 8: the
+                  tray's own row hover. Keyboard focus looks the same. Click
+                  opens Settings › Usage and closes the tray.</span
+                >
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <span class="lab"
+                >And on the invite card
+                <span class="labsub">· board 3</span></span
+              >
+              <div
+                class="inv"
+                style="
+                  width: 560px;
+                  background: #fff;
+                  padding: 12px 16px;
+                  border: 1px solid #f3f3f3;
+                  border-radius: 14px;
+                "
+              >
+                <span class="av">MK</span>
+                <div
+                  style="
+                    flex: 1;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 2px;
+                    font-size: 12px;
+                  "
+                >
+                  Maya K.<span class="mi"
+                    >Subscribed Dec 9 · 1 hour added for you</span
+                  >
+                </div>
+                <span class="st">Subscribed</span>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <span class="lab"
+                >And on Settings › Usage
+                <span class="labsub">· both people, no hover</span></span
+              >
+              <div
+                class="card"
+                style="
+                  width: 560px;
+                  padding: 20px 24px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 12px;
+                "
+              >
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: baseline;
+                  "
+                >
+                  <span class="ct">Your analysis time</span
+                  ><span
+                    style="
+                      font-family:
+                        &quot;Roboto Mono&quot;, ui-monospace, monospace;
+                      font-size: 11px;
+                      color: #71717a;
+                    "
+                    >4h 50m left</span
+                  >
+                </div>
+                <div
+                  style="
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #ebf2fd;
+                    display: flex;
+                    overflow: hidden;
+                  "
+                >
+                  <div style="width: 63%; background: #3b82f6"></div>
+                  <div
+                    style="
+                      width: 13%;
+                      background: #60a5fa;
+                      border-left: 1px solid #fff;
+                    "
+                  ></div>
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    color: #71717a;
+                  "
+                >
+                  <span>3h 50m of Player · 1h extra, from inviting Maya K.</span
+                  ><a href="#" style="font-size: 12px">Manage on Plan →</a>
+                </div>
+                <div
+                  style="
+                    border-top: 1px solid #f3f3f3;
+                    padding-top: 12px;
+                    display: flex;
+                    justify-content: space-between;
+                  "
+                >
+                  <span style="font-size: 12px; font-weight: 500"
+                    >This month</span
+                  ><span class="mi">1 match</span>
+                </div>
+                <div style="display: flex; align-items: center; padding: 8px 0">
+                  <span style="font-size: 12px">vs. D. Alvarez</span
+                  ><span class="mi" style="margin-left: 8px">Dec 6</span
+                  ><span
+                    style="
+                      margin-left: auto;
+                      font-family:
+                        &quot;Roboto Mono&quot;, ui-monospace, monospace;
+                      font-size: 11px;
+                      color: #525252;
+                    "
+                    >1h 10m</span
+                  >
+                </div>
+              </div>
+              <span class="mi" style="width: 560px"
+                >Today's Usage card, unchanged in shape. The hour joins the
+                light-blue extra-hours part of the meter, and the line under it
+                names where it came from. Its rows are read-only, like today: no
+                hover, nothing to click. The friend's line reads "1h extra, from
+                Jordan L.'s invite".</span
+              >
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":1000}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

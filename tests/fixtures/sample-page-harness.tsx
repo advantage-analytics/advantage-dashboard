@@ -30,7 +30,6 @@ import {
 } from "@/components/dashboard/onboarding/sample-title";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
-import { NO_FILM_ENTRY } from "@/lib/match-video/film-entry";
 import {
   SAMPLE_MATCH_ID,
   sampleMatchData,
@@ -201,7 +200,7 @@ function SampleReport() {
                     <ShotsTab />
                   </MatchReportWhen>
                   <MatchReportWhen view="film">
-                    <FilmTab video={video} entry={NO_FILM_ENTRY} unit="ft" />
+                    <FilmTab video={video} unit="ft" />
                   </MatchReportWhen>
                 </MatchReportPane>
               </MatchReportFrame>

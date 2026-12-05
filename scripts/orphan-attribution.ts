@@ -97,11 +97,9 @@ function layoutFrom(label: string, sampleKey: string): KeyLayout {
 }
 
 /**
- * Azure container layouts. `match-video/…` is deliberately absent: those blobs
- * belong to the attachment lifecycle, which has its own worker with leases, a
- * SAS-expiry margin and copy-abort-before-delete ordering that this sweeper
- * cannot replicate. Deleting one here mid-copy can recreate it as an untracked
- * object, which is worse than leaving it.
+ * Azure container layouts. `match-video/…` is absent: it held the videos
+ * attached to SwingVision matches, a feature that has been removed. Its rows
+ * were all collected before the removal, so nothing should remain there.
  */
 export const VIDEO_LAYOUTS: KeyLayout[] = [
   layoutFrom(

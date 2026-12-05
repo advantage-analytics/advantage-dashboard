@@ -14,10 +14,12 @@ import {
   type DbSeasonMatch,
   type RosterProgress,
 } from "@/lib/data/team-home-server";
-import type { AnalysisStatus, MatchAnalysis } from "@/lib/data/match-analysis";
+import type { MatchAnalysis } from "@/lib/data/match-analysis";
 import type { DbStatRow } from "@/lib/data/player-profile";
 import type { MatchScore } from "@/lib/data/match-utils";
 import type { EventEntry, ProgramEvent } from "@/lib/schedule/types";
+
+import { jobsFor, recentMatch, seasonMatch } from "./fixtures/team-home";
 
 /**
  * The strip reads dual matches only, so a season row reaches a card through
@@ -142,65 +144,25 @@ const firstServe = ({ kpis }: ReturnType<typeof teamSeasonKpis>) =>
   kpis.find((kpi) => kpi.key === "first_serve_pct");
 
 /**
- * The list's row, carrying `ourId` in whichever column the caller names.
+ * The list's row preset: Ana against a rival, a finished SwingVision import.
  *
- * `event_entry_id` is null throughout — that is the point. The column is
- * `programSide`'s SECOND clause, and a row that has one is attributed to
- * `player1` whether or not any id is recognised. Leaving it null is what makes
- * every assertion below a test of the id rule rather than of the fallback.
+ * `event_entry_id` is null throughout (the shared builder's default), and that
+ * is the point. The column is `programSide`'s SECOND clause, and a row that has
+ * one is attributed to `player1` whether or not any id is recognised. Leaving
+ * it null is what makes every assertion below a test of the id rule rather
+ * than of the fallback. `side` names the column `ourId` sits in.
  */
-function recentMatch(opts: {
-  id?: string;
-  ourId: string;
-  column?: "player1" | "player2";
-  provider?: string | null;
-}): DbRecentMatch {
-  const column = opts.column ?? "player1";
-  return {
-    id: opts.id ?? "pre-claim",
-    player1_id: column === "player1" ? opts.ourId : "stranger-1",
-    player2_id: column === "player2" ? opts.ourId : "stranger-2",
-    event_entry_id: null,
-    player1_name: column === "player1" ? "Ana Vasquez" : "Rival One",
-    player2_name: column === "player2" ? "Ana Vasquez" : "Rival Two",
-    score: P1_WON,
-    tournament_name: "Spring Invitational",
-    round: "QF",
-    date: "2026-03-20",
-    match_type: "singles",
-    source_provider:
-      opts.provider === undefined ? "swingvision" : opts.provider,
-  };
-}
-
-/**
- * The same row as the season read holds it — which is to say, the same row.
- *
- * `DbRecentMatch extends DbSeasonMatch`, so the recent row IS a season row
- * plus the three columns `matchContext` prints. This used to hand-copy field
- * by field, and had to launder `player1_name ?? ''` because the two types
- * disagreed about nullability; making the extension explicit in the loader
- * retired both the copy and the laundering. Kept as a named alias so the
- * tests below still read as "the season read's view of this match".
- */
-function seasonMatch(opts: {
-  id?: string;
-  ourId: string;
-  column?: "player1" | "player2";
-}): DbSeasonMatch {
-  return recentMatch(opts);
-}
-
-function jobsFor(
-  entries: { id: string; status: AnalysisStatus }[],
-): Map<string, MatchAnalysis> {
-  return new Map(
-    entries.map((entry) => [
-      entry.id,
-      { status: entry.status, providerId: "splitstep" } as MatchAnalysis,
-    ]),
-  );
-}
+const ROW = {
+  id: "pre-claim",
+  ourName: "Ana Vasquez",
+  theirNames: ["Rival One", "Rival Two"],
+  score: P1_WON,
+  tournamentName: "Spring Invitational",
+  round: "QF",
+  date: "2026-03-20",
+  matchType: "singles",
+  provider: "swingvision",
+} as const;
 
 /** No invitations outstanding — the alert list's other half, silenced. */
 const NO_INVITES: RosterProgress = {
@@ -250,7 +212,7 @@ test.describe("a match carrying the pre-claim user id", () => {
     // `won` IS the mark. Null is the empty slot the row printed before: right
     // names, right score, nothing saying the program won it.
     const row = teamMatchRow(
-      recentMatch({ ourId: ANA_USER }),
+      recentMatch({ ...ROW, ourId: ANA_USER }),
       NO_JOBS,
       ROSTER_IDS,
     );
@@ -267,7 +229,7 @@ test.describe("a match carrying the pre-claim user id", () => {
   test("it counts toward the first-serve card, on our side", () => {
     const card = firstServe(
       teamSeasonKpis(
-        [onDual(seasonMatch({ ourId: ANA_USER }))],
+        [onDual(seasonMatch({ ...ROW, ourId: ANA_USER }))],
         NO_JOBS,
         bothSides("pre-claim", true),
         ROSTER_IDS,
@@ -289,7 +251,7 @@ test.describe("a match carrying the pre-claim user id", () => {
     // print the right title for the wrong reason and pass either way. Only a
     // row whose side was established reverses it.
     const report = teamFirstReport(
-      [seasonMatch({ ourId: ANA_USER, column: "player2" })],
+      [seasonMatch({ ...ROW, ourId: ANA_USER, side: "player2" })],
       NO_JOBS,
       ROSTER_IDS,
     );
@@ -307,7 +269,7 @@ test.describe("a match carrying the pre-claim user id", () => {
     // Stored `player2` for the same reason as the receipt above: the stored
     // order already names Ana first, so only a row that was attributed flips.
     const failed = teamMatchRow(
-      recentMatch({ id: "broken", ourId: ANA_USER, column: "player2" }),
+      recentMatch({ ...ROW, id: "broken", ourId: ANA_USER, side: "player2" }),
       jobsFor([{ id: "broken", status: "failed" }]),
       ROSTER_IDS,
     );
@@ -332,7 +294,7 @@ test.describe("which side, not merely whose match", () => {
     // membership fix must not touch the side — this is the assertion that says
     // so.
     const row = teamMatchRow(
-      recentMatch({ ourId: ANA_USER, column: "player2" }),
+      recentMatch({ ...ROW, ourId: ANA_USER, side: "player2" }),
       NO_JOBS,
       ROSTER_IDS,
     );
@@ -351,7 +313,7 @@ test.describe("which side, not merely whose match", () => {
     // list's business above, and contributes nothing to the average.
     const card = firstServe(
       teamSeasonKpis(
-        [seasonMatch({ ourId: ANA_USER, column: "player2" })],
+        [seasonMatch({ ...ROW, ourId: ANA_USER, side: "player2" })],
         NO_JOBS,
         bothSides("pre-claim", false),
         ROSTER_IDS,
@@ -365,12 +327,15 @@ test.describe("which side, not merely whose match", () => {
   test("the profile id keeps working on both sides", () => {
     // The era the loader already handled. Nothing about the fix may change it.
     expect(
-      teamMatchRow(recentMatch({ ourId: ANA_PROFILE }), NO_JOBS, ROSTER_IDS)
-        .won,
+      teamMatchRow(
+        recentMatch({ ...ROW, ourId: ANA_PROFILE }),
+        NO_JOBS,
+        ROSTER_IDS,
+      ).won,
     ).toBe(true);
     expect(
       teamMatchRow(
-        recentMatch({ ourId: ANA_PROFILE, column: "player2" }),
+        recentMatch({ ...ROW, ourId: ANA_PROFILE, side: "player2" }),
         NO_JOBS,
         ROSTER_IDS,
       ).won,
@@ -383,7 +348,7 @@ test.describe("staff seats keep working exactly as they do now", () => {
     // The case the old `player_id`-only rule got right, and the reason it hid:
     // a staff seat has the same value in both columns.
     const row = teamMatchRow(
-      recentMatch({ ourId: COACH }),
+      recentMatch({ ...ROW, ourId: COACH }),
       NO_JOBS,
       ROSTER_IDS,
     );
@@ -392,7 +357,7 @@ test.describe("staff seats keep working exactly as they do now", () => {
     // On the strip, the same upload counts once it is on a dual's lineup.
     const card = firstServe(
       teamSeasonKpis(
-        [onDual(seasonMatch({ ourId: COACH }))],
+        [onDual(seasonMatch({ ...ROW, ourId: COACH }))],
         NO_JOBS,
         bothSides("pre-claim", true),
         ROSTER_IDS,
@@ -405,8 +370,11 @@ test.describe("staff seats keep working exactly as they do now", () => {
 
   test("an unclaimed coach-managed player is still our side", () => {
     expect(
-      teamMatchRow(recentMatch({ ourId: BEN_PROFILE }), NO_JOBS, ROSTER_IDS)
-        .won,
+      teamMatchRow(
+        recentMatch({ ...ROW, ourId: BEN_PROFILE }),
+        NO_JOBS,
+        ROSTER_IDS,
+      ).won,
     ).toBe(true);
   });
 
@@ -414,7 +382,7 @@ test.describe("staff seats keep working exactly as they do now", () => {
     // The refusal has to survive the fix: widening the id set must not widen it
     // to everyone. No id of ours and no `event_entry_id` means no mark.
     const row = teamMatchRow(
-      { ...recentMatch({ ourId: ANA_USER }), player1_id: "stranger-1" },
+      { ...recentMatch({ ...ROW, ourId: ANA_USER }), player1_id: "stranger-1" },
       NO_JOBS,
       ROSTER_IDS,
     );
@@ -424,7 +392,12 @@ test.describe("staff seats keep working exactly as they do now", () => {
     // the match are on file and are NOT read, because no side is ours.
     const card = firstServe(
       teamSeasonKpis(
-        [{ ...seasonMatch({ ourId: ANA_USER }), player1_id: "stranger-1" }],
+        [
+          {
+            ...seasonMatch({ ...ROW, ourId: ANA_USER }),
+            player1_id: "stranger-1",
+          },
+        ],
         NO_JOBS,
         bothSides("pre-claim", true),
         ROSTER_IDS,

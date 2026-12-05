@@ -33,11 +33,7 @@ export interface AskShowPoint {
 export type AskShowFilm =
   | {
       state: "ready";
-      /**
-       * Both lineages play `playback.url` as signed here. Only an attachment
-       * can renew a lapsed one (`GET /api/matches/[id]/video`); a job's is final.
-       */
-      source: "attachment" | "job";
+      /** `playback.url` plays as signed here and is not renewed. */
       playback: {
         url: string;
         /** ISO 8601. */
@@ -47,8 +43,6 @@ export type AskShowFilm =
         durationSeconds: number | null;
       };
     }
-  /** The video was removed for going a year unwatched (`filmEntryView`). */
-  | { state: "expired"; expiredAt: string | null }
   | { state: "none" };
 
 export type AskShowResponse =
@@ -80,19 +74,9 @@ export type AskShowResponse =
 function readFilm(value: unknown): AskShowFilm | null {
   if (!isRecord(value)) return null;
   if (value.state === "none") return { state: "none" };
-  if (value.state === "expired") {
-    return { state: "expired", expiredAt: stringOrNull(value.expiredAt) };
-  }
   if (value.state !== "ready" || !isRecord(value.playback)) return null;
-  const source =
-    value.source === "attachment"
-      ? "attachment"
-      : value.source === "job"
-        ? "job"
-        : null;
   const { url, expiresAt, offsetSeconds, durationSeconds } = value.playback;
   if (
-    source === null ||
     typeof url !== "string" ||
     typeof expiresAt !== "string" ||
     typeof offsetSeconds !== "number"
@@ -101,7 +85,6 @@ function readFilm(value: unknown): AskShowFilm | null {
   }
   return {
     state: "ready",
-    source,
     playback: {
       url,
       expiresAt,

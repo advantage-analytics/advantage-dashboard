@@ -8,6 +8,8 @@
  * server-only (`next/server`, a node built-in, a Supabase client).
  */
 
+import type { AskAllowance } from "@/lib/services/ask/allowance";
+
 /**
  * The longest question `POST /api/ask` accepts, in characters (UTF-16 code
  * units, after trimming). Sized to the route's 4096-byte body cap: a
@@ -39,7 +41,13 @@ export type AskErrorCode =
   | "llm_unavailable"
   | "answer_failed"
   /** Not a failure: Ask asks which was meant (`error` is the question, `options` the choices). */
-  | "needs_clarification";
+  | "needs_clarification"
+  /**
+   * Not a failure: the question asked how to use the app ("I want to upload
+   * a match"), which no match records. `error` says where that is done and
+   * `link` goes there (`app-help.ts`).
+   */
+  | "app_help";
 
 /**
  * One match an answer was computed from, as the `ask.matches` view states it.
@@ -473,14 +481,15 @@ export interface AskSourcesEvent {
   matches: AskSourceMatch[];
 }
 
-/** The answer is saved; `used` of `cap` questions are spent this month (`cap` null: no limit). */
-export interface AskDoneEvent {
+/**
+ * The answer is saved; what is left of the month that paid for it
+ * (`allowance.ts`), or nothing about it when the count could not be read.
+ */
+export interface AskDoneEvent extends Partial<AskAllowance> {
   type: "done";
   conversationId: string;
   /** The saved answer's `ask_messages` id, for feedback on it. Absent if it could not be read. */
   answerId?: string;
-  used: number;
-  cap: number | null;
 }
 
 /** The answer failed. `error` is the sentence to show, `code` the slug to branch on. */
@@ -494,6 +503,19 @@ export interface AskErrorEvent {
    * holds, never from free model text beyond a short label.
    */
   options?: string[];
+  /** `app_help` only: the in-app page that does what was asked. */
+  link?: AskHelpLink;
+}
+
+/**
+ * A link an `app_help` answer carries. `href` is always an in-app path under
+ * `/dashboard/`; `kind` says what the page is for, so the answer can lead
+ * with its mark without reading the address.
+ */
+export interface AskHelpLink {
+  href: string;
+  label: string;
+  kind?: "upload";
 }
 
 export type AskEvent =

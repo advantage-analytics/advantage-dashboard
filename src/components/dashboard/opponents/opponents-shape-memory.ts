@@ -26,6 +26,11 @@ interface OpponentsShape {
   rows: number;
   /** Day zero's "N matches name no opponent" count, which picks its headline. */
   unnamed?: number;
+  /**
+   * Of `rows`, how many were scouting-only — drawn last under the scouted
+   * divider, which is ~40px the skeleton must hold open too. Absent reads 0.
+   */
+  scouted?: number;
 }
 
 /** Before anything has been counted. */
@@ -42,26 +47,37 @@ function isOpponentsShape(value: unknown): value is OpponentsShape {
   return (
     !!shape &&
     isCount(shape.rows) &&
-    (shape.unnamed === undefined || isCount(shape.unnamed))
+    (shape.unnamed === undefined || isCount(shape.unnamed)) &&
+    (shape.scouted === undefined || isCount(shape.scouted))
   );
 }
 
 const surface = (scope: OpponentsScope) => `opponents:${scope}`;
 
-/** What the skeleton should draw: day zero, or this many rows. */
+/**
+ * What the skeleton should draw: day zero, or this many rows — `scouted` of
+ * them under the scouted divider. Capped as a whole, faced rows first, so a
+ * long faced list pushes the scouted group below the fold the way the page
+ * does.
+ */
 export function useRecalledOpponentsShape(scope: OpponentsScope): {
   dayZero: boolean;
   rows: number;
+  scouted: number;
   unnamed: number;
 } {
   const { active } = useWorkspace();
   const shape = useRecalledShape(surface(scope), active.id, isOpponentsShape);
   if (shape?.rows === 0) {
-    return { dayZero: true, rows: 0, unnamed: shape.unnamed ?? 0 };
+    return { dayZero: true, rows: 0, scouted: 0, unnamed: shape.unnamed ?? 0 };
   }
+  const total = shape?.rows ?? DEFAULT_OPPONENTS_ROWS;
+  const scouted = Math.min(shape?.scouted ?? 0, total);
+  const faced = Math.min(total - scouted, MAX_PENDING_ROWS);
   return {
     dayZero: false,
-    rows: Math.min(shape?.rows ?? DEFAULT_OPPONENTS_ROWS, MAX_PENDING_ROWS),
+    rows: faced + Math.min(scouted, MAX_PENDING_ROWS - faced),
+    scouted: Math.min(scouted, MAX_PENDING_ROWS - faced),
     unnamed: 0,
   };
 }
@@ -70,15 +86,20 @@ export function useRememberOpponentsRows<
   T extends Parameters<typeof applyOpponentCut>[0][number],
 >(scope: OpponentsScope, opponents: readonly T[]): void {
   const { active } = useWorkspace();
-  const rows = useMemo(
-    () => applyOpponentCut(opponents, RESTING_OPPONENT_CUT).visible.length,
-    [opponents],
-  );
+  const { rows, scouted } = useMemo(() => {
+    const { visible } = applyOpponentCut(opponents, RESTING_OPPONENT_CUT);
+    return {
+      rows: visible.length,
+      scouted: visible.filter((o) => o.scoutingOnly === true).length,
+    };
+  }, [opponents]);
   // Zero rows at rest with opponents to list is a default view that hides
   // them all — not day zero, so the skeleton keeps its default row count.
-  useRememberShape(surface(scope), active.id, {
-    rows: rows || DEFAULT_OPPONENTS_ROWS,
-  });
+  useRememberShape(
+    surface(scope),
+    active.id,
+    rows > 0 ? { rows, scouted } : { rows: DEFAULT_OPPONENTS_ROWS },
+  );
 }
 
 /**

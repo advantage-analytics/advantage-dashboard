@@ -121,7 +121,7 @@ function Bar({
           "w-14 shrink-0 text-right text-[13px] leading-4 whitespace-nowrap tabular-nums",
           strong
             ? "font-medium text-[var(--ink-900)]"
-            : "text-[var(--ink-500)]",
+            : "text-[var(--ink-600)]",
         )}
       >
         {/* The bar's colour says which series this is; a reader who cannot

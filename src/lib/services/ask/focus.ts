@@ -2,7 +2,7 @@ import { ASK_SCHEMA, type AskViewName } from "@/lib/services/ask/schema";
 import { ASK_VIEWS } from "@/lib/services/ask/sql-guard";
 
 /**
- * Schema routing (roadmap 1.7): which of the five `ask` views a question
+ * Schema routing (roadmap 1.7): which of the six `ask` views a question
  * most likely needs, and which of their columns its words point to.
  *
  * The plan prompt's schema block is 19k characters (`ask.match_stats` alone
@@ -44,6 +44,7 @@ const KEY_COLUMNS: Record<AskViewName, readonly string[]> = {
   points: ["match_id", "point_number", "i_won", "i_served"],
   shots: ["match_id", "point_number", "mine", "shot_type", "result"],
   point_plays: ["match_id", "point_number", "i_won", "i_served", "has_shots"],
+  scouting_stats: ["match_id", "player_name", "opponent_name"],
 };
 
 /** One line on each view, for the views left off the shortlist. */
@@ -56,7 +57,17 @@ export const ASK_VIEW_ONE_LINERS: Record<AskViewName, string> = {
   shots: "one row per shot: stroke, spin, zone, direction, result",
   point_plays:
     "one row per point with its serve, return, +1 shot and last shot as columns",
+  scouting_stats:
+    "two rows per scouting match, one per scouted player (player_name, no side): the counters and _pct columns",
 };
+
+/** The views a scope's planner is shown: a `teamOnly` view in a program scope alone. */
+function viewsForScope(team: boolean): AskViewName[] {
+  return ASK_VIEWS.filter(
+    (view) =>
+      team || !ASK_SCHEMA.find((entry) => entry.view === view)?.teamOnly,
+  );
+}
 
 /**
  * Keyword rules, each naming the views a family of words points to. A rule
@@ -97,6 +108,14 @@ const VIEW_RULES: readonly {
     views: ["matches"],
   },
   {
+    // Scouting film: another program's players, filmed by the staff. Weighs
+    // two so "how does Ortiz serve in our scouting" reads the view that holds
+    // her figures rather than ask.match_stats, which has no scouting rows.
+    pattern: /\bscout(?:s|ed|ing)?\b/i,
+    views: ["scouting_stats"],
+    weight: 2,
+  },
+  {
     // The match statistics.
     pattern:
       /\b(?:serves?|serving|server|returns?|returning|aces?|double[- ]?faults?|breaks?|winners?|unforced|errors?|net points?|at the net|holds?|held|first serves?|second serves?|percentages?|percent|share|rate|rall(?:y|ies)|total points|points won|forehand|backhand|volley)\b/i,
@@ -104,7 +123,8 @@ const VIEW_RULES: readonly {
   },
 ];
 
-const VIEW_IN_SQL = /\bask\.(matches|match_stats|points|shots|point_plays)\b/g;
+const VIEW_IN_SQL =
+  /\bask\.(matches|match_stats|points|shots|point_plays|scouting_stats)\b/g;
 
 /** The `ask` views a query text reads, once each, in the schema's order. */
 export function viewsReadBySql(sql: string | null | undefined): AskViewName[] {
@@ -297,11 +317,11 @@ export function askSchemaFocus(input: {
   /** The replies of the retrieved examples, each a text that may read `ask.` views. */
   exampleReplies?: readonly string[];
 }): AskSchemaFocus {
-  const scores = new Map<AskViewName, number>(
-    ASK_VIEWS.map((view) => [view, 0]),
-  );
-  const bump = (view: AskViewName, by = 1) =>
-    scores.set(view, (scores.get(view) ?? 0) + by);
+  const shown = viewsForScope(input.team);
+  const scores = new Map<AskViewName, number>(shown.map((view) => [view, 0]));
+  const bump = (view: AskViewName, by = 1) => {
+    if (scores.has(view)) scores.set(view, (scores.get(view) ?? 0) + by);
+  };
   for (const rule of VIEW_RULES) {
     if (rule.pattern.test(input.question)) {
       for (const view of rule.views) bump(view, rule.weight ?? 1);
@@ -313,7 +333,7 @@ export function askSchemaFocus(input: {
   }
   // Highest score first; ties in the schema's order (matches before
   // match_stats before the per-point views).
-  const ranked = [...ASK_VIEWS]
+  const ranked = shown
     .map((view, order) => ({ view, order, score: scores.get(view) ?? 0 }))
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score || a.order - b.order)
@@ -322,7 +342,7 @@ export function askSchemaFocus(input: {
   const views: AskViewName[] =
     ranked.length === 0
       ? ["matches", "match_stats"]
-      : ASK_VIEWS.filter((view) => ranked.includes(view));
+      : shown.filter((view) => ranked.includes(view));
 
   const tokens = focusTokens(input.question);
   const columns: Partial<Record<AskViewName, string[]>> = {};
@@ -357,11 +377,15 @@ export function askSchemaFocus(input: {
 }
 
 /** The shortlist as the plan prompt prints it, under its own heading. */
-export function renderAskSchemaFocus(focus: AskSchemaFocus): string {
+export function renderAskSchemaFocus(
+  focus: AskSchemaFocus,
+  { team = false }: { team?: boolean } = {},
+): string {
   const listed = focus.views
     .map((view) => `- ask.${view}: ${(focus.columns[view] ?? []).join(", ")}`)
     .join("\n");
-  const rest = ASK_VIEWS.filter((view) => !focus.views.includes(view))
+  const rest = viewsForScope(team)
+    .filter((view) => !focus.views.includes(view))
     .map((view) => `ask.${view} (${ASK_VIEW_ONE_LINERS[view]})`)
     .join("; ");
   return `Every column of every view is listed under "The data" above. This is the shortlist the question's words point to — read a column's type and meaning from the full list, and use another view when the question needs it.

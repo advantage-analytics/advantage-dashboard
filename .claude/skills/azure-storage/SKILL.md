@@ -76,7 +76,7 @@ az storage blob download --account-name "$ACCT" --container-name "$CONT" \
   --name "$BLOB" --auth-mode login --file /tmp/probe.mp4
 ```
 
-Source videos run **1–8 GB**. Check `contentLength` before downloading, and
+Source videos run **1–16 GB**. Check `contentLength` before downloading, and
 write to a scratch directory, never into the repo.
 
 ## Deleting

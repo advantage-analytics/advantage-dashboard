@@ -313,6 +313,109 @@ test.describe("writeLabelSessionComplete", () => {
     }
   });
 
+  test("the 'now Verified by Advantage' mail goes only when this publish verified a match that was not verified before", async () => {
+    const WITH_JOB = {
+      status: "labelling",
+      marks_enabled: true,
+      match_id: MATCH_ID,
+      job_id: "job-1",
+      published_at: null,
+    };
+    const run = async (
+      badgeRemoved: boolean | null | undefined,
+      rows: Parameters<typeof fakeClient>[0] = { session: WITH_JOB },
+    ) => {
+      const fake = fakeClient(rows);
+      const notices: string[] = [];
+      const result = await writeLabelSessionComplete({
+        actorId: ACTOR,
+        supabase: fake.supabase,
+        sessionId: SESSION_ID,
+        publish: async () => ({ ...(await PUBLISHED()), badgeRemoved }),
+        verifiedNotice: async (_db, target) => {
+          // After the close: the session is already complete.
+          expect(updates(fake).at(-1)?.values).toMatchObject({
+            status: "complete",
+          });
+          expect(target).toEqual({
+            jobId: target.jobId,
+            matchId: MATCH_ID,
+            sessionId: SESSION_ID,
+          });
+          notices.push(target.jobId);
+        },
+      });
+      return { result, notices };
+    };
+
+    // Unverified before, verified now: the session's job is named.
+    const first = await run(false);
+    expect(first.result).toMatchObject({ ok: true, status: "complete" });
+    expect(first.notices).toEqual(["job-1"]);
+
+    // A re-publish of a verified match (and anything verified before this
+    // shipped), or a stamp the publish could not read: nobody is mailed.
+    expect((await run(true)).notices).toEqual([]);
+    expect((await run(null)).notices).toEqual([]);
+    expect((await run(undefined)).notices).toEqual([]);
+
+    // A session that published before (a Reopen, or a retry after a publish
+    // that took the badge off and then failed to verify) is never news.
+    expect(
+      (
+        await run(false, {
+          session: { ...WITH_JOB, published_at: "2026-11-17T07:37:00Z" },
+        })
+      ).notices,
+    ).toEqual([]);
+
+    // A session with no job has no ready mail to follow.
+    expect(
+      (
+        await run(false, {
+          session: { ...WITH_JOB, job_id: null },
+        })
+      ).notices,
+    ).toEqual([]);
+
+    // A failed verify or a failed close announces nothing.
+    expect(
+      (await run(false, { session: WITH_JOB, failRpc: ["verify_match"] }))
+        .notices,
+    ).toEqual([]);
+    expect(
+      (await run(false, { session: WITH_JOB, failFromUpdate: 0 })).notices,
+    ).toEqual([]);
+  });
+
+  test("a notice that throws never turns a finished publish into a failure", async () => {
+    const fake = fakeClient({
+      session: {
+        status: "labelling",
+        marks_enabled: true,
+        match_id: MATCH_ID,
+        job_id: "job-1",
+        published_at: null,
+      },
+    });
+    const saved = console.error;
+    console.error = () => undefined;
+    try {
+      const result = await writeLabelSessionComplete({
+        actorId: ACTOR,
+        supabase: fake.supabase,
+        sessionId: SESSION_ID,
+        publish: async () => ({ ...(await PUBLISHED()), badgeRemoved: false }),
+        verifiedNotice: async () => {
+          throw new Error("email stack failed to load");
+        },
+      });
+      expect(result).toMatchObject({ ok: true, status: "complete" });
+    } finally {
+      console.error = saved;
+    }
+  });
+
   test("a close that fails after the verify keeps Verified by Advantage", async () => {
     const fake = fakeClient({ failFromUpdate: 0 });
     const result = await writeLabelSessionComplete({
@@ -677,6 +780,55 @@ test.describe("completeWarnings", () => {
     ).toEqual([
       "2 errors have no shots to mark, so this match shows Errors only",
     ]);
+  });
+
+  test("a serve in whose landing nobody placed is outside the box is named, checked or not", () => {
+    const session = labelSessionFixture();
+    const serve = (pointId: string) => {
+      const shot = labelShot(`s-${pointId}`, pointId, {
+        eventId: 7,
+        hitter: "p1",
+        stroke: "first_serve",
+        result: "in",
+        contactX: 1,
+        contactY: 0,
+        landingX: -1,
+        landingY: 23,
+        videoTime: 10,
+      });
+      return {
+        ...shot,
+        seed: {
+          hitter: shot.hitter,
+          stroke: shot.stroke,
+          result: shot.result,
+          spin: shot.spin,
+          contact_x: 1,
+          contact_y: 0,
+          landing_x: -1,
+          landing_y: 23,
+          video_time: 10,
+        },
+      };
+    };
+    const at = (id: string, index: number, dismissed: string[] = []) =>
+      labelPoint(id, index, {
+        checkedAt: "2026-11-29T00:00:00.000Z",
+        dismissed,
+        shots: [serve(id)],
+      });
+    const lines = (points: LabelSession["points"]) =>
+      warningsOf(
+        { ...session, points: [...session.points, ...points] },
+        EMPTY_MARKS,
+      ).filter((w) => w.includes("outside the box"));
+    expect(lines([at("x", 9)])).toEqual([
+      "1 serve in with its landing outside the box, published without it",
+    ]);
+    expect(lines([at("x", 9), at("y", 10)])).toEqual([
+      "2 serves in with their landing outside the box, published without it",
+    ]);
+    expect(lines([at("x", 9, ["serve_landing:s-x"])])).toEqual([]);
   });
 
   test("a stored ending that cannot be true of its winner is named, dismissed hint or not", () => {

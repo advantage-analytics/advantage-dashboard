@@ -25,6 +25,9 @@ export function safeNext(value: string | null): string {
     // Anything absolute, protocol-relative, or non-http lands on a different
     // origin (javascript: and data: resolve to the opaque origin "null").
     if (url.origin !== base) return FALLBACK;
+    // Same origin here, but `/.//evil.com` parses to the path `//evil.com`,
+    // which the NEXT parse (the Location header's) reads as another host.
+    if (url.pathname.startsWith("//")) return FALLBACK;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return FALLBACK;

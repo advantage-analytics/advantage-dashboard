@@ -1,8 +1,10 @@
 /**
- * Layout constants for the roster drawer, in a module with no JSX and no
- * `"use client"`.
+ * Layout constants for a drawer's recent-match rows, in a module with no JSX
+ * and no `"use client"`. Written for the roster's player drawer (retired
+ * 2026-11-17, when roster rows began opening the player page) and still the
+ * track the personal Opponents drawer draws.
  *
- * They live apart from `player-drawer.tsx` so a test can import a value
+ * They live apart from the components so a test can import a value
  * without pulling the whole component graph — framer-motion, icons, hooks and
  * every sibling those reach — into the Node process running the spec. Reading
  * one string should not depend on a client component evaluating cleanly
@@ -27,14 +29,3 @@
  */
 export const RECENT_MATCH_GRID =
   "grid-cols-[14px_minmax(0,1fr)_minmax(72px,max-content)_40px_12px]";
-
-/**
- * The same row with a roster face in it — the team opponent drawer's recent
- * matches, where the first thing a coach reads is who of theirs played.
- *
- * `RECENT_MATCH_GRID` with one 18px track after the result mark and before
- * the event; every other track, the score's self-sizing one included, is
- * unchanged, so the two rows keep their score and date on the same reasoning.
- */
-export const RECENT_MATCH_GRID_WITH_FACE =
-  "grid-cols-[14px_18px_minmax(0,1fr)_minmax(72px,max-content)_40px_12px]";

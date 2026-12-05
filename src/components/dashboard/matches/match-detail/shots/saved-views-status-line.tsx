@@ -1,3 +1,4 @@
+import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 /**
  * The line above the Saved cards: what just happened to a view, and its Undo
  * when there is one. Shared by the match report's wall (`saved-views-band.tsx`)
@@ -25,7 +26,7 @@ export function SavedViewsStatusLine({
             onDismiss();
             undo?.();
           }}
-          className="cursor-pointer font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
+          className={`${TEXT_LINK_CLASS} font-medium`}
         >
           Undo
         </button>

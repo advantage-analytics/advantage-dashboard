@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { OutArrow } from "@/components/ui/out-arrow";
 import { useParams } from "next/navigation";
 import {
   SETTINGS_FACT_FIGURE,
@@ -13,10 +14,16 @@ import {
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
-import { MATCH_VIDEOS_FOOTNOTE } from "@/components/dashboard/settings/match-videos-usage-card";
+import { useRecalledMembersShape } from "@/components/dashboard/settings/teams/members-shape-memory";
 import { SUPPORT_EMAIL } from "@/lib/constants";
-import { MATCH_VIDEO_ACTIVE_LIMIT } from "@/lib/match-video/limits";
-import { planFacts } from "@/lib/user/plan";
+import { plansHaveBegun, plansOnSale } from "@/lib/billing/plans";
+import {
+  planHoursView,
+  planStandingFor,
+  plansApplyTo,
+} from "@/lib/billing/plan-copy";
+import { isUnlimitedCap } from "@/lib/data/usage-format";
+import { isPaidPlan, planFacts, planFor } from "@/lib/user/plan";
 import { capitalize, cn } from "@/lib/utils";
 import { teamLabel, uploadPolicyLabel } from "@/lib/workspace/types";
 
@@ -104,7 +111,7 @@ function Button({
       >
         {children}
       </div>
-      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[6px]" />
+      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[var(--radius-button)]" />
     </div>
   );
 }
@@ -120,7 +127,7 @@ function PillSelect({ children }: { children: ReactNode }) {
         {children}
         <ChevronDown className="size-3" aria-hidden="true" />
       </div>
-      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[6px]" />
+      <PendingBar className="col-start-1 row-start-1 h-full w-full rounded-[var(--radius-button)]" />
     </div>
   );
 }
@@ -178,7 +185,7 @@ function Column({
 /* ------------------------------------------------------------ molecules */
 
 /** `SettingsField` over an underline control: caption, rule, optional hint. */
-function Field({
+function SettingsFieldPending({
   label,
   value,
   height = 34,
@@ -253,7 +260,7 @@ const SAMPLE = {
 /** Preferences' in-card group label — real copy, since it is chrome. */
 function GroupLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="pt-3 pb-1 text-[11px] font-medium text-[var(--ink-500)]">
+    <div className="pt-3 pb-1 text-[11px] font-medium text-[var(--ink-600)]">
       {children}
     </div>
   );
@@ -280,12 +287,12 @@ export function SettingsProfilePending() {
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {viewer.avatarUrl ? (
                 <>
-                  <Text className="text-[11px] font-medium">Replace photo</Text>
-                  <Text className="text-[11px] font-medium">Adjust</Text>
-                  <Text className="text-[11px] font-medium">Remove</Text>
+                  <Text className="text-[12px] font-medium">Replace photo</Text>
+                  <Text className="text-[12px] font-medium">Adjust</Text>
+                  <Text className="text-[12px] font-medium">Remove</Text>
                 </>
               ) : (
-                <Text className="text-[11px] font-medium">Upload a photo</Text>
+                <Text className="text-[12px] font-medium">Upload a photo</Text>
               )}
               <Text className="text-[11px]">
                 PNG, JPG or WebP · Cropped to a circle
@@ -306,10 +313,16 @@ export function SettingsProfilePending() {
           General information
         </SettingsCardTitle>
         <div className="grid grid-cols-1 gap-5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2 sm:gap-x-6">
-          <Field label="First name" value={SAMPLE.personName.split(" ")[0]} />
-          <Field label="Last name" value={SAMPLE.personName.split(" ")[1]} />
-          <Field label="Date of birth" value={SAMPLE.date} />
-          <Field
+          <SettingsFieldPending
+            label="First name"
+            value={SAMPLE.personName.split(" ")[0]}
+          />
+          <SettingsFieldPending
+            label="Last name"
+            value={SAMPLE.personName.split(" ")[1]}
+          />
+          <SettingsFieldPending label="Date of birth" value={SAMPLE.date} />
+          <SettingsFieldPending
             label="Phone number"
             value={SAMPLE.phone}
             hint="Used only for account recovery."
@@ -320,10 +333,10 @@ export function SettingsProfilePending() {
       <SettingsCard className="gap-[18px]">
         <SettingsCardTitle>Tennis profile</SettingsCardTitle>
         <div className="grid grid-cols-1 gap-5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2 sm:gap-x-6">
-          <Field label="Country" value={SAMPLE.country} />
-          <Field label="State / region" value={SAMPLE.region} />
-          <Field label="Playing hand" value={SAMPLE.hand} />
-          <Field label="Backhand" value={SAMPLE.backhand} />
+          <SettingsFieldPending label="Country" value={SAMPLE.country} />
+          <SettingsFieldPending label="State / region" value={SAMPLE.region} />
+          <SettingsFieldPending label="Playing hand" value={SAMPLE.hand} />
+          <SettingsFieldPending label="Backhand" value={SAMPLE.backhand} />
         </div>
       </SettingsCard>
     </Column>
@@ -341,19 +354,19 @@ export function SettingsAccountPending() {
     <Column label="account" width={660}>
       <SettingsCard>
         <SettingsCardTitle className="pb-2">Sign-in</SettingsCardTitle>
-        <FactRow label="Account email">
+        <FactRowPending label="Account email">
           <Text className="truncate text-[13px]">{viewer.email}</Text>
-          <Text className="ml-auto shrink-0 text-[11px] font-medium">
+          <Text className="ml-auto shrink-0 text-[12px] font-medium">
             Contact support
           </Text>
-        </FactRow>
-        <FactRow label="Method">
+        </FactRowPending>
+        <FactRowPending label="Method">
           <Text className="text-[13px]">Email &amp; password</Text>
           <Text className="ml-auto shrink-0 text-[11px]">
             Magic link also enabled
           </Text>
-        </FactRow>
-        <FactRow label="Password">
+        </FactRowPending>
+        <FactRowPending label="Password">
           <div className="flex flex-col gap-0.5">
             <Text className="text-[13px]">Reset by email</Text>
             <Text className="text-[11px]">
@@ -361,7 +374,7 @@ export function SettingsAccountPending() {
             </Text>
           </div>
           <Button className="ml-auto">Reset password</Button>
-        </FactRow>
+        </FactRowPending>
       </SettingsCard>
 
       <SettingsCard>
@@ -391,7 +404,7 @@ export function SettingsAccountPending() {
         </Text>
 
         {owned.length > 0 && (
-          <div className="flex items-start gap-3 rounded-[8px] bg-[var(--surface-muted)] px-3.5 py-3">
+          <div className="flex items-start gap-3 rounded-[var(--radius-element)] bg-[var(--surface-muted)] px-3.5 py-3">
             <Box className="mt-0.5 size-[13px] rounded-[3px]" />
             <div>
               <Text className="text-[12px]">
@@ -404,9 +417,9 @@ export function SettingsAccountPending() {
           </div>
         )}
 
-        <div className="-mx-6 mt-1 -mb-[18px] flex flex-wrap items-center gap-3 rounded-b-[14px] border-t border-[var(--border-hairline)] bg-[var(--surface-muted)] px-6 py-3.5">
+        <div className="-mx-6 mt-1 -mb-[18px] flex flex-wrap items-center gap-3 rounded-b-[var(--radius-card)] border-t border-[var(--border-hairline)] bg-[var(--surface-muted)] px-6 py-3.5">
           <Text className="text-[11px]">Type your email to confirm</Text>
-          <Box className="h-[30px] w-[220px] rounded-[6px]" />
+          <Box className="h-[30px] w-[220px] rounded-[var(--radius-button)]" />
           <Button size="md" className="ml-auto">
             Delete account
           </Button>
@@ -416,7 +429,13 @@ export function SettingsAccountPending() {
   );
 }
 
-function FactRow({ label, children }: { label: string; children: ReactNode }) {
+function FactRowPending({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex items-center gap-4 border-t border-[var(--border-hairline)] py-3.5">
       <Text className="w-[130px] shrink-0 text-[11px]">{label}</Text>
@@ -466,7 +485,7 @@ export function SettingsConnectionsPending() {
         <div className="flex flex-col gap-4 pt-1 pl-[30px]">
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Copy your address</Text>
-            <Box className="h-[38px] rounded-[8px]" />
+            <Box className="h-[38px] rounded-[var(--radius-element)]" />
           </div>
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Add it to your app</Text>
@@ -474,7 +493,7 @@ export function SettingsConnectionsPending() {
               Steps for Claude · Claude Code · ChatGPT · Cursor · VS Code ·
               other apps
             </Text>
-            <Box className="mt-0.5 h-[56px] rounded-[8px]" />
+            <Box className="mt-0.5 h-[56px] rounded-[var(--radius-element)]" />
           </div>
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Sign in here and choose Allow</Text>
@@ -505,6 +524,77 @@ export function SettingsConnectionsPending() {
 export function SettingsPlanPending() {
   const { active, viewer } = useWorkspace();
   const facts = planFacts(active, viewer);
+
+  // Plans on sale, or an account already on one: the two cards of
+  // `PlanSettings`, in every workspace. The plan is in the workspace context,
+  // so the Plan card draws the rows that plan gets before any request.
+  if (plansOnSale() || isPaidPlan(viewer.plan)) {
+    const paid = isPaidPlan(viewer.plan);
+    return (
+      <Column label="plan">
+        <SettingsCard className="gap-2">
+          <SettingsCardTitle
+            trailing={
+              <Text className="text-[12px]">
+                See usage
+                <OutArrow />
+              </Text>
+            }
+          >
+            Video hours
+          </SettingsCardTitle>
+          <Text className="text-title-lg">4h 12m left this month</Text>
+          <Text className="text-[12px]">
+            {paid
+              ? "3h 12m of Player this month · Resets Feb 14"
+              : "No plan hours or extra hours yet"}
+          </Text>
+        </SettingsCard>
+        <SettingsCard>
+          <SettingsCardTitle className="mb-3">Plan</SettingsCardTitle>
+          <CardRow
+            label={planFor(viewer.plan).name}
+            description={
+              paid
+                ? "About 3 verified matches a month · 5 hours of match video"
+                : "Free for SwingVision users · 20 Ask questions a month"
+            }
+            control={
+              planFor(viewer.plan).id === "player-pro" ? null : (
+                <Button>
+                  {paid ? "Upgrade to Player Pro" : "Choose a plan"}
+                </Button>
+              )
+            }
+          />
+          <CardRow
+            label="Extra hours"
+            description="$35 an hour (about $60 per extra match) · Last 12 months · No plan needed"
+            control={<Button>Buy hours</Button>}
+          />
+          {paid && (
+            <CardRow
+              label="Billing"
+              description="Renews Feb 14 at $150"
+              control={
+                <Button>
+                  Manage billing
+                  <ArrowUpRight className="size-3.5" strokeWidth={1.5} />
+                </Button>
+              }
+            />
+          )}
+          {paid && (
+            <CardRow
+              label="Cancel plan"
+              description="You keep Player until Feb 14."
+              control={<Button>Cancel plan</Button>}
+            />
+          )}
+        </SettingsCard>
+      </Column>
+    );
+  }
 
   if (active.kind !== "team") {
     return (
@@ -593,8 +683,8 @@ export function SettingsPreferencesPending() {
         <SettingsCardTitle className="pb-2">Notifications</SettingsCardTitle>
         <GroupLabel>Your matches</GroupLabel>
         <CardRow
-          label="Email me when analysis is ready"
-          description="Processing has no fixed turnaround — this is how you'll know."
+          label="Email me when analysis is ready or verified"
+          description="Processing has no fixed turnaround — this is how you'll know. We also email when a match is Verified by Advantage."
           control={<Toggle />}
         />
         <CardRow
@@ -644,34 +734,89 @@ export function SettingsPreferencesPending() {
         <div className="min-w-0 flex-1">
           <Text className="text-[12px]">Plan: {capitalize(viewer.plan)}</Text>
         </div>
-        <Text className="shrink-0 text-[11px] font-medium">Manage plan</Text>
+        <Text className="shrink-0 text-[12px] font-medium">Manage plan</Text>
       </SettingsCard>
     </Column>
   );
 }
 
-/** Usage: your own meter, then one card per program you belong to. */
+/**
+ * Usage: your own meter, then — until January 1, 2027 — one card per program
+ * you belong to. Once plans apply to the viewer the personal card is the
+ * plan's: the same frame with the "This month" list, whose heading is known
+ * and whose rows are a typical two for a subscriber and none for Free.
+ */
 export function SettingsUsagePending() {
   const { active, available } = useWorkspace();
-  const teams = available
+  const personal =
+    available.find((workspace) => workspace.kind === "personal") ?? active;
+  const plans = plansApplyTo(personal);
+  const standing = plans ? planStandingFor(personal) : null;
+  const paid = isPaidPlan(personal.plan);
+  // After January 1 a team's hours are on its own page, not here.
+  const teams = (plansHaveBegun() ? [] : available)
     .filter((workspace) => workspace.kind === "team")
     .sort((a, b) => Number(b.id === active.id) - Number(a.id === active.id));
 
   return (
     <Column label="usage">
-      <SettingsCard className="gap-3 py-5">
-        <SettingsCardTitle
-          trailing={<Text className="mono text-[11px]">{SAMPLE.clock}</Text>}
-        >
-          Your analysis time
-        </SettingsCardTitle>
-        <Box className="h-1.5 w-full rounded-[3px]" />
-        <Text className="text-[11px]">Credits: none · Manage on Plan</Text>
-        <Text className="mt-0.5 border-t border-[var(--border-hairline)] pt-3 text-[11px]">
-          Personal uploads only · Free hours reset Nov 1 · Free through Dec 31,
-          2026
-        </Text>
-      </SettingsCard>
+      {standing ? (
+        <SettingsCard className="gap-3 py-5">
+          <SettingsCardTitle
+            trailing={<Text className="mono text-[11px]">4h 12m left</Text>}
+          >
+            Your analysis time
+          </SettingsCardTitle>
+          {!isUnlimitedCap(standing.capSeconds) && (
+            <Box className="h-1.5 w-full rounded-[3px]" />
+          )}
+          <Text className="text-[11px]">
+            {paid
+              ? `${standing.name}: 3h 12m of 5h this month · Extra: none · Manage on Plan`
+              : "Plan: none · Extra: none · Choose a plan on Plan"}
+          </Text>
+          <div className="flex flex-col border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-baseline justify-between pb-1">
+              <span className="text-[12px] font-medium text-[var(--ink-900)]">
+                This month
+              </span>
+              <Text className="text-[11px]">
+                {paid ? "2 matches" : "Nothing analyzed yet"}
+              </Text>
+            </div>
+            {paid &&
+              [0, 1].map((i) => (
+                <div
+                  key={i}
+                  className="flex items-center border-b border-[var(--border-hairline)] py-2 last:border-b-0"
+                >
+                  <Text className="text-[12px]">v. {SAMPLE.shortName}</Text>
+                  <Text className="ml-2 text-[11px]">Jan 18</Text>
+                  <Text className="mono ml-auto text-[11px]">1:03</Text>
+                </div>
+              ))}
+          </div>
+          <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
+            {paid
+              ? `Personal uploads only · ${standing.name} hours reset Feb 14 · Extra hours are used after plan hours`
+              : `Personal uploads only · ${standing.name} plan`}
+          </Text>
+        </SettingsCard>
+      ) : (
+        <SettingsCard className="gap-3 py-5">
+          <SettingsCardTitle
+            trailing={<Text className="mono text-[11px]">{SAMPLE.clock}</Text>}
+          >
+            Your analysis time
+          </SettingsCardTitle>
+          <Box className="h-1.5 w-full rounded-[3px]" />
+          <Text className="text-[11px]">Credits: none · Manage on Plan</Text>
+          <Text className="mt-0.5 border-t border-[var(--border-hairline)] pt-3 text-[11px]">
+            Personal uploads only · Free hours reset Nov 1 · Free through Dec
+            31, 2026
+          </Text>
+        </SettingsCard>
+      )}
 
       {teams.map((team) => {
         const squad = teamLabel(team.team);
@@ -680,16 +825,16 @@ export function SettingsUsagePending() {
             <SettingsCardTitle
               trailing={
                 <div className="flex items-center gap-2.5">
-                  <Box className="size-5 rounded-[8px]" />
+                  <Box className="size-5 rounded-[var(--radius-element)]" />
                   <Text className="mono min-w-[64px] text-center text-[11px]">
                     {SAMPLE.month}
                   </Text>
-                  <Box className="size-5 rounded-[8px]" />
+                  <Box className="size-5 rounded-[var(--radius-element)]" />
                 </div>
               }
             >
               <span className="flex min-w-0 items-center gap-3">
-                <Box className="size-8 rounded-[8px]" />
+                <Box className="size-8 rounded-[var(--radius-element)]" />
                 <span className="flex min-w-0 flex-col">
                   <Text className="truncate text-[13px] font-medium">
                     {team.name}
@@ -729,64 +874,7 @@ export function SettingsUsagePending() {
           </SettingsCard>
         );
       })}
-
-      <MatchVideosPendingCard />
     </Column>
-  );
-}
-
-/**
- * The match-videos card, traced: it follows the ACTIVE workspace, so the
- * title and cap are already known — only the count and the rows wait.
- */
-function MatchVideosPendingCard() {
-  const { active } = useWorkspace();
-  const isTeam = active.kind === "team";
-  const squad = teamLabel(active.team);
-  const cap = MATCH_VIDEO_ACTIVE_LIMIT[active.kind];
-
-  return (
-    <SettingsCard className="gap-3">
-      <SettingsCardTitle>
-        {isTeam ? (
-          <span className="flex min-w-0 items-center gap-3">
-            <Box className="size-8 rounded-[8px]" />
-            <span className="truncate text-[13px] font-medium text-[var(--ink-900)]">
-              {squad
-                ? `${active.name} · ${squad} · Match videos`
-                : `${active.name} · Match videos`}
-            </span>
-          </span>
-        ) : (
-          "Your match videos"
-        )}
-      </SettingsCardTitle>
-
-      <div className="flex items-center gap-3">
-        <Box className="h-1.5 flex-1 rounded-[3px]" />
-        <Text className="mono text-[11px]">{`${cap} / ${cap}`}</Text>
-      </div>
-
-      <div className="mt-0.5 flex flex-col">
-        {(isTeam
-          ? [SAMPLE.personName, SAMPLE.shortName]
-          : [SAMPLE.personName]
-        ).map((name, i) => (
-          <div
-            key={i}
-            className="flex items-center gap-2 border-b border-[var(--border-hairline)] py-2 last:border-b-0"
-          >
-            <Box className="size-3 rounded-[3px]" />
-            <Text className="text-[12px]">{name}</Text>
-            <Text className="text-[11px]">· 2 videos · 0.0 GB</Text>
-          </div>
-        ))}
-      </div>
-
-      <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
-        {MATCH_VIDEOS_FOOTNOTE}
-      </Text>
-    </SettingsCard>
   );
 }
 
@@ -814,7 +902,7 @@ export function SettingsTeamsPending() {
                 i > 0 && "shadow-[inset_0_1px_0_var(--border-hairline)]",
               )}
             >
-              <Box className="size-[38px] rounded-[8px]" />
+              <Box className="size-[38px] rounded-[var(--radius-element)]" />
               <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
                 <Text className="truncate text-[13px] font-medium">
                   {team.name}
@@ -824,13 +912,57 @@ export function SettingsTeamsPending() {
                 </Text>
               </div>
               <Pill>{capitalize(team.role)}</Pill>
-              <Box className="size-4 rounded-[4px]" />
+              <Box className="size-4 rounded-[var(--radius-cell)]" />
             </div>
           );
         })}
       </SettingsCard>
     </Column>
   );
+}
+
+/**
+ * The Staff and Players cards' rows: 42px, name left, role right, as many as
+ * the program's page last drew.
+ */
+function MemberRows({
+  count,
+  first,
+  rest,
+  viewerRole,
+}: {
+  count: number;
+  /** The row the viewer leads, where this card is theirs. */
+  first: { you: boolean; role: string };
+  /** Every other row's role. */
+  rest: string;
+  viewerRole: string;
+}) {
+  return Array.from({ length: count }, (_, i) => {
+    const member = i === 0 ? first : { you: false, role: rest };
+    return (
+      <div
+        key={i}
+        className="flex min-h-[42px] items-center gap-2.5 border-t border-[var(--border-hairline)] py-1.5"
+      >
+        <Box className="size-[22px] rounded-full" />
+        <Text className="truncate text-[12px] font-medium">
+          {i % 2 === 0 ? SAMPLE.personName : SAMPLE.shortName}
+        </Text>
+        {member.you && <Pill>You</Pill>}
+        <span className="flex-1" />
+        {/* The owner edits every other row's role, a coach the players'; those
+          rows carry a word. Everything else is a pill. */}
+        {!member.you &&
+        (viewerRole === "owner" ||
+          (viewerRole === "coach" && member.role === "player")) ? (
+          <Text className="text-[12px]">{capitalize(member.role)}</Text>
+        ) : (
+          <Pill>{capitalize(member.role)}</Pill>
+        )}
+      </div>
+    );
+  });
 }
 
 /**
@@ -848,6 +980,7 @@ export function SettingsTeamDetailPending() {
   const role = program?.role ?? "coach";
   const isOwner = role === "owner";
   const isStaff = role !== "player";
+  const shape = useRecalledMembersShape(programId ?? "");
   const name = program?.name ?? "Program name";
   const squadName = teamLabel(program?.team ?? null);
   const squad = squadName ? `${squadName} tennis` : "Not set";
@@ -855,34 +988,89 @@ export function SettingsTeamDetailPending() {
   // A college owner picks Conference from the directory (a 34px select); a
   // club or high school, with no directory, types it (a 32px input).
   const conferenceIsSelect = isOwner && program?.orgType === "college";
+  // Figures wait on the ledger; which card it is does not.
+  const planHours =
+    program && plansHaveBegun()
+      ? planHoursView({
+          standing: planStandingFor(program),
+          usedSeconds: 0,
+          capSeconds: 0,
+        })
+      : null;
 
   return (
     <Column label="team">
-      {/* Program hours */}
-      <SettingsCard className="gap-3.5">
-        <div className="flex items-baseline gap-2.5">
-          <CardTitle>Program hours</CardTitle>
-          <span className="flex-1" />
-          <Text className="text-[11px]">Resets Oct 1 · in 18 days</Text>
-        </div>
-        <div className="flex flex-wrap items-baseline gap-2">
-          <Text className="text-title-lg">{SAMPLE.hours}</Text>
-          <Text className="text-[12px]">left of {SAMPLE.hours}</Text>
-        </div>
-        <Box className="h-1.5 w-full rounded-[3px]" />
-        <div className="flex items-center gap-2.5">
-          <Text className="text-[11px]">3h used · 4 matches · 3 people</Text>
-          <span className="flex-1" />
-          <Text className="text-[11px] font-medium">Breakdown by person</Text>
-          <Box className="size-[11px] rounded-[3px]" />
-        </div>
-      </SettingsCard>
+      {/* The program's hours: Plan & hours from January 1, 2027 — the state
+          is the workspace's own, so the card that will load is known. */}
+      {planHours ? (
+        <SettingsCard className="gap-3 bg-[var(--surface-card)]">
+          <SettingsCardTitle
+            trailing={<Text className="text-[11px]">{planHours.trailing}</Text>}
+          >
+            Plan &amp; hours
+          </SettingsCardTitle>
+          {planHours.kind === "none" ? (
+            <>
+              <div className="flex flex-col gap-1">
+                <Text className="text-title">{planHours.title}</Text>
+                <Text className="max-w-[46ch] text-[12px] leading-[1.6]">
+                  {isStaff ? planHours.staffLine : planHours.playerLine}
+                </Text>
+              </div>
+              {isStaff && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button>See plans</Button>
+                  <Text className="text-[12px]">
+                    or book a call
+                    <OutArrow />
+                  </Text>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <Text className="text-title-lg">{SAMPLE.hours}</Text>
+                <Text className="text-[12px]">
+                  left of {SAMPLE.hours} this month
+                </Text>
+              </div>
+              <Box className="h-1.5 w-full rounded-[3px]" />
+              <Text className="self-start text-[12px]">
+                Breakdown by person ›
+              </Text>
+              <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
+                {`${planHours.footnoteLead}${SUPPORT_EMAIL}.`}
+              </Text>
+            </>
+          )}
+        </SettingsCard>
+      ) : (
+        <SettingsCard className="gap-3.5">
+          <div className="flex items-baseline gap-2.5">
+            <CardTitle>Program hours</CardTitle>
+            <span className="flex-1" />
+            <Text className="text-[11px]">Resets Oct 1 · in 18 days</Text>
+          </div>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <Text className="text-title-lg">{SAMPLE.hours}</Text>
+            <Text className="text-[12px]">left of {SAMPLE.hours}</Text>
+          </div>
+          <Box className="h-1.5 w-full rounded-[3px]" />
+          <div className="flex items-center gap-2.5">
+            <Text className="text-[11px]">3h used · 4 matches · 3 people</Text>
+            <span className="flex-1" />
+            <Text className="text-[12px] font-medium">Breakdown by person</Text>
+            <Box className="size-[11px] rounded-[3px]" />
+          </div>
+        </SettingsCard>
+      )}
 
       {/* Team identity */}
       {isStaff ? (
         <SettingsCard className="gap-[18px]">
           <div className="flex items-center gap-4">
-            <Box className="size-[52px] rounded-[8px]" />
+            <Box className="size-[52px] rounded-[var(--radius-element)]" />
             <div className="min-w-0 flex-1">
               <CardTitle>Team identity</CardTitle>
               <Text className="mt-[3px] text-[11px]">
@@ -890,7 +1078,7 @@ export function SettingsTeamDetailPending() {
                 roster and shared reports.
               </Text>
               <div className="mt-[7px] flex items-center gap-3">
-                <Text className="text-[11px] font-medium">Upload a crest</Text>
+                <Text className="text-[12px] font-medium">Upload a crest</Text>
                 <Text className="text-[11px]">
                   PNG, JPG, WebP or SVG · Under 512 KB
                 </Text>
@@ -900,18 +1088,22 @@ export function SettingsTeamDetailPending() {
           <div className="grid grid-cols-1 gap-5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2 sm:gap-x-6">
             {isOwner ? (
               <>
-                <Field label="Program name" value={name} height={32} />
-                <Field label="Squad" value={squad} />
+                <SettingsFieldPending
+                  label="Program name"
+                  value={name}
+                  height={32}
+                />
+                <SettingsFieldPending label="Squad" value={squad} />
               </>
             ) : (
               <>
-                <Field
+                <SettingsFieldPending
                   label="Program name"
                   value={name}
                   height={32}
                   hint={lockedHint}
                 />
-                <Field
+                <SettingsFieldPending
                   label="Squad"
                   value={squad}
                   height={32}
@@ -919,15 +1111,19 @@ export function SettingsTeamDetailPending() {
                 />
               </>
             )}
-            <Field label="Home venue" value={SAMPLE.venue} height={32} />
-            <Field label="Default surface" value="Hard" />
-            <Field
+            <SettingsFieldPending
+              label="Home venue"
+              value={SAMPLE.venue}
+              height={32}
+            />
+            <SettingsFieldPending label="Default surface" value="Hard" />
+            <SettingsFieldPending
               label="Conference"
               value={SAMPLE.conference}
               height={conferenceIsSelect ? 34 : 32}
               hint={isOwner ? undefined : lockedHint}
             />
-            <Field
+            <SettingsFieldPending
               label="Season"
               value="2026–27"
               height={32}
@@ -943,7 +1139,7 @@ export function SettingsTeamDetailPending() {
       ) : (
         <SettingsCard className="gap-3.5">
           <div className="flex items-center gap-4">
-            <Box className="size-[52px] rounded-[8px]" />
+            <Box className="size-[52px] rounded-[var(--radius-element)]" />
             <CardTitle>Team identity</CardTitle>
           </div>
           <div className="grid grid-cols-1 gap-3.5 border-t border-[var(--border-hairline)] pt-3.5 sm:grid-cols-2 sm:gap-x-6">
@@ -962,67 +1158,63 @@ export function SettingsTeamDetailPending() {
         </SettingsCard>
       )}
 
-      {/* Members */}
-      <SettingsCard>
-        <div className="flex items-center gap-2.5">
-          <CardTitle>Members</CardTitle>
+      {/* Staff */}
+      <SettingsCard className="pb-2.5">
+        <div className="flex min-h-8 items-center gap-2.5 pb-2.5">
+          <CardTitle>Staff</CardTitle>
+          <span className="flex-1" />
           {isStaff && (
-            <div className="flex flex-1 items-center justify-end gap-2.5">
-              <Button>
-                <span className="size-3" />
-                Invite link
-              </Button>
-              <Button>
-                <span className="size-3" />
-                Invite staff
-              </Button>
+            <Button>
+              <span className="size-3" />
+              Invite staff
+            </Button>
+          )}
+        </div>
+        <MemberRows
+          count={shape.staff}
+          first={{ you: isStaff, role: isStaff ? role : "owner" }}
+          rest="coach"
+          viewerRole={role}
+        />
+        {(role === "coach" || role === "staff") && (
+          <Text className="border-t border-[var(--border-hairline)] pt-3 pb-2 text-[11px] leading-[1.5]">
+            {role === "coach"
+              ? "Only the owner can change a coach's role."
+              : "Only the owner and coaches can change roles."}
+          </Text>
+        )}
+      </SettingsCard>
+
+      {/* Players */}
+      <SettingsCard>
+        <div className="flex min-h-8 flex-wrap items-center gap-2">
+          <CardTitle>Players</CardTitle>
+          <span className="flex-1" />
+          {isStaff && (
+            <div className="flex max-w-full items-center gap-2">
+              <Text className="text-[12px]">Anyone can join</Text>
+              <Box className="h-8 w-[118px] rounded-[var(--radius-button)]" />
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3 pt-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2.5 pb-3.5">
           <div className="flex flex-wrap gap-1">
             {Array.from({ length: 8 }, (_, i) => (
               <Box key={i} className="size-2 rounded-[2px]" />
             ))}
           </div>
-          <Text className="text-[11px]">4 of 8 player seats</Text>
+          <Text className="text-[11px]">21 of 25 seats left</Text>
         </div>
-        <div className="pt-2">
-          {[
-            { name: SAMPLE.personName, you: true, role },
-            { name: SAMPLE.shortName, role: "coach" },
-            { name: SAMPLE.personName, role: "player" },
-            { name: SAMPLE.shortName, role: "player" },
-          ].map((member, i) => (
-            <div
-              key={i}
-              className="flex items-center gap-2.5 border-t border-[var(--border-hairline)] py-[9px]"
-            >
-              <Box className="size-[22px] rounded-full" />
-              <Text className="truncate text-[12px] font-medium">
-                {member.name}
-              </Text>
-              {member.you && <Pill>You</Pill>}
-              <span className="flex-1" />
-              {/* The owner edits every other row's role from a 28px menu;
-                  other staff edit the players'. Everything else is a pill. */}
-              {!member.you &&
-              (isOwner || (isStaff && member.role === "player")) ? (
-                <Box className="h-7 w-[92px] rounded-[6px]" />
-              ) : (
-                <Pill>{capitalize(member.role)}</Pill>
-              )}
-            </div>
-          ))}
-        </div>
-        <Text className="mt-3.5 text-[11px] leading-[1.5]">
-          {isOwner
-            ? "A role change takes effect at once. Players are invited and removed on the Roster. Ownership moves by transfer from a member's row."
-            : role === "coach"
-              ? "You can move people between staff and player; coaches and the owner are the owner's to change. Players are invited and removed on the Roster."
-              : isStaff
-                ? "Role changes are for the owner and coaches. Players are invited and removed on the Roster."
-                : "Only the coaching staff can invite people or change roles on this team."}
+        <MemberRows
+          count={shape.players}
+          first={{ you: !isStaff, role: "player" }}
+          rest="player"
+          viewerRole={role}
+        />
+        <Text className="border-t border-[var(--border-hairline)] pt-3 text-[11px] leading-[1.5]">
+          {isStaff
+            ? "Add or remove players on the Roster"
+            : "Only the coaching staff can invite people or change roles."}
         </Text>
       </SettingsCard>
 
@@ -1071,7 +1263,7 @@ export function SettingsTeamDetailPending() {
                 matches stay with the athlete.
               </Text>
             </div>
-            <Text className="text-[11px] font-medium">Ask support</Text>
+            <Text className="text-[12px] font-medium">Ask support</Text>
           </div>
         </SettingsCard>
       )}
@@ -1081,7 +1273,7 @@ export function SettingsTeamDetailPending() {
           <Text className="text-[12px]">Leave team</Text>
           <Text className="mt-0.5 text-[11px] leading-[1.5]">
             You own {name}, so you can&apos;t leave it yet. Use Make owner on a
-            coach or staff member under Members, then leave as a coach.
+            coach or staff member under Staff, then leave as a coach.
           </Text>
         </SettingsCard>
       ) : (
@@ -1114,4 +1306,86 @@ export function SettingsTeamDetailPending() {
 /** Same caveat `TeamPoliciesCard` appends for anyone but the owner. */
 function withOwnerNote(base: string, canEdit: boolean): string {
   return canEdit ? base : `${base} Only the owner can change this.`;
+}
+
+/**
+ * Affiliate: the link card, the three earnings rows and a few players. The
+ * link and amounts are the viewer's own, so they trace as same-length samples.
+ */
+export function SettingsAffiliatePending() {
+  return (
+    <Column label="affiliate">
+      <SettingsCard className="gap-3">
+        <SettingsCardTitle>Your link</SettingsCardTitle>
+        <div className="flex items-center gap-2">
+          <Box className="h-[34px] flex-1 rounded-[var(--radius-element)]" />
+          <Button>Copy</Button>
+        </div>
+        <Text className="text-[11px] leading-[1.5]">
+          Players who sign up with it get 30% off their first month. Or give
+          them your code at checkout: COACHRIVERA. Say you&apos;re paid when you
+          share it.
+        </Text>
+      </SettingsCard>
+      <SettingsCard className="pb-2">
+        <SettingsCardTitle
+          className="pb-3"
+          trailing={
+            <Text className="text-[11px]">
+              15% on new invoices · 7 players paying
+            </Text>
+          }
+        >
+          Earnings
+        </SettingsCardTitle>
+        {[
+          ["Pending", "Each payment waits 60 days in case of a refund"],
+          ["Next payout", "Approved, sent to your bank around Apr 1"],
+          ["Paid to date", "Last paid Mar 1"],
+        ].map(([label, detail]) => (
+          <div
+            key={label}
+            className="flex items-center gap-6 border-t border-[var(--border-hairline)] py-3"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] text-[var(--ink-900)]">{label}</div>
+              <Text className="mt-0.5 text-[11px] leading-[1.5]">{detail}</Text>
+            </div>
+            <Text className="text-[13px]">$82.50</Text>
+          </div>
+        ))}
+      </SettingsCard>
+      <SettingsCard className="pb-2">
+        <SettingsCardTitle className="pb-3">Payouts</SettingsCardTitle>
+        <div className="flex items-center gap-6 border-t border-[var(--border-hairline)] py-3">
+          <div className="min-w-0 flex-1">
+            <Text className="text-[12px]">Chase checking ••4410</Text>
+            <Text className="mt-0.5 text-[11px] leading-[1.5]">
+              Paid through Stripe. Your tax form comes from Stripe in January.
+            </Text>
+          </div>
+          <Button>Manage in Stripe ↗</Button>
+        </div>
+      </SettingsCard>
+      <SettingsCard className="gap-2">
+        <SettingsCardTitle
+          className="pb-1"
+          trailing={<Text className="text-[11px]">9 signed up · 7 paying</Text>}
+        >
+          Players
+        </SettingsCardTitle>
+        {Array.from({ length: 4 }, (_, i) => (
+          <div
+            key={i}
+            className="flex items-center gap-4 border-t border-[var(--border-hairline)] py-2.5"
+          >
+            <Text className="flex-1 text-[12px]">Maya K.</Text>
+            <Text className="flex-1 text-[12px]">Player Pro</Text>
+            <Text className="flex-1 text-[12px]">Jan 3</Text>
+            <Text className="text-[12px]">$52.50</Text>
+          </div>
+        ))}
+      </SettingsCard>
+    </Column>
+  );
 }

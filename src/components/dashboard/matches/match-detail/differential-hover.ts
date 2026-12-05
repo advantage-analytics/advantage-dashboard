@@ -17,7 +17,8 @@ import { useFingerTap, useTouchReadout } from "@/hooks/use-touch-readout";
  */
 
 /** The cards' hover/focus easing. */
-export const EASE = "duration-200 ease-[var(--ease-primary)]";
+export const EASE =
+  "duration-[var(--duration-hover)] ease-[var(--ease-primary)]";
 
 /** Whether a legend key other than `half`'s is hovered (the keys fade). */
 export function isKeyDimmed(hovered: string | null, half: string): boolean {

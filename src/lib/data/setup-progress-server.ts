@@ -4,10 +4,12 @@ import {
   isAnalysisReady,
   isInFlight,
   manualAnalysis,
+  type MatchAnalysis,
 } from "@/lib/data/match-analysis";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { getTeamHomePresence } from "@/lib/data/team-home-server";
 import { hasSeenAReport } from "@/lib/onboarding/tours";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 import {
   isProgramStaff,
   type Viewer,
@@ -109,7 +111,7 @@ async function hasSentMatch(
   for (let from = 0; ; from += SENT_MATCH_PAGE) {
     const { data, error } = await supabase
       .from("matches")
-      .select("id, source_provider")
+      .select("id, source_provider, scouting")
       .eq("program_id", programId)
       .order("date", { ascending: false, nullsFirst: false })
       .order("id")
@@ -121,15 +123,37 @@ async function hasSentMatch(
       supabase,
       rows.map((row) => row.id),
     );
-    const sent = rows.some((row) => {
-      const analysis =
-        jobs.get(row.id) ??
-        (row.source_provider
-          ? importedAnalysis(row.source_provider)
-          : manualAnalysis());
-      return isAnalysisReady(analysis.status) || isInFlight(analysis.status);
-    });
+    const sent = anySentMatch(rows, jobs);
     if (sent) return true;
     if (rows.length < SENT_MATCH_PAGE) return false;
   }
+}
+
+/**
+ * Whether any of `rows` is a sent match: its report is back or on its way,
+ * resolved the way Team Home resolves it — its job, else an import, else a
+ * manual entry.
+ *
+ * **A scouting match never counts.** It is staff film of two opponents, so
+ * sending one is not the program setting up its own season, and the step stays
+ * open until one of the program's own matches is sent. Exported for
+ * `tests/scouting-excluded.spec.ts`.
+ */
+export function anySentMatch(
+  rows: {
+    id: string;
+    source_provider: string | null;
+    scouting?: boolean | null;
+  }[],
+  jobs: Map<string, MatchAnalysis>,
+): boolean {
+  return rows.some((row) => {
+    if (isScoutingMatch(row)) return false;
+    const analysis =
+      jobs.get(row.id) ??
+      (row.source_provider
+        ? importedAnalysis(row.source_provider)
+        : manualAnalysis());
+    return isAnalysisReady(analysis.status) || isInFlight(analysis.status);
+  });
 }

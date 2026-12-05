@@ -9,6 +9,10 @@
  * byte offset — the MP4 writer back-patches earlier regions, so chunks must be
  * placed, never appended.
  *
+ * Only the primary video and audio tracks are converted (`CONVERSION_TRACKS`):
+ * the extra tracks a phone adds are not ours to keep, and one Mediabunny can't
+ * read would otherwise be discarded and fail the whole cut.
+ *
  * Copy only (`mode: 'forced'`) for a file that is already 1080p-or-less H.264:
  * a track that can't be copied is DISCARDED by Mediabunny, and a discarded
  * video or audio track is reported back as "unsupported" so the caller uploads
@@ -45,7 +49,17 @@ import {
   type NormaliseReason,
 } from "@/lib/match-video/playback-format";
 
-import { decideTrim, exceedsUploadLimit, type PreparedMode } from "./trim-plan";
+import {
+  CONVERSION_TRACKS,
+  decideTrim,
+  exceedsUploadLimit,
+  type PreparedMode,
+} from "./trim-plan";
+import {
+  describeDiscardedTrack,
+  ShortWriteError,
+  trimFailureCause,
+} from "./trim-diagnostics";
 import type { TrimWorkerRequest, TrimWorkerResponse } from "./trim-protocol";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -173,6 +187,17 @@ function transcodeVideoOptions(
   };
 }
 
+/**
+ * What a thrown error says about itself, raw. The main thread reduces both
+ * before anything leaves the browser (`safeErrorName`, `errorSignature`).
+ */
+function errorFacts(error: unknown): { detail: string; errorName?: string } {
+  if (error instanceof Error) {
+    return { detail: error.message, errorName: error.name };
+  }
+  return { detail: String(error) };
+}
+
 scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
   const msg = event.data;
   if (msg.type === "cancel") {
@@ -193,8 +218,15 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
     let sourceDurationSeconds: number;
     try {
       sourceDurationSeconds = await input.computeDuration();
-    } catch {
-      post({ type: "skip", reason: "unsupported" });
+    } catch (error) {
+      // The cause tells a file that stopped being readable (moved, its drive
+      // unplugged) from one in a format Mediabunny can't read.
+      post({
+        type: "skip",
+        reason: "unsupported",
+        cause: trimFailureCause(error),
+        ...errorFacts(error),
+      });
       return;
     }
 
@@ -234,6 +266,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       frameRate: sourceVideo?.frameRate ?? null,
       canTranscode: sourceVideo?.canTranscode,
       forceReencode: msg.forceReencode,
+      copyOnly: msg.copyOnly,
     });
     if (decision.kind === "skip" || !root) {
       post({
@@ -266,8 +299,10 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
         // falls back to uploading the original.
         const written = access.write(chunk.data, { at: chunk.position });
         if (written !== chunk.data.byteLength) {
-          throw new Error(
-            `short write: ${written} of ${chunk.data.byteLength} bytes at ${chunk.position}`,
+          throw new ShortWriteError(
+            written,
+            chunk.data.byteLength,
+            chunk.position,
           );
         }
       },
@@ -319,6 +354,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
     conversion = await Conversion.init({
       input,
       output,
+      tracks: CONVERSION_TRACKS,
       trim: { start: decision.startSeconds, end: decision.endSeconds },
       ...how,
       showWarnings: false,
@@ -338,7 +374,11 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
               d.reason === "undecodable_source_codec" ||
               d.reason === "no_encodable_target_codec",
           ));
-      post({ type: "skip", reason: noCodec ? "no-encoder" : "unsupported" });
+      post({
+        type: "skip",
+        reason: noCodec ? "no-encoder" : "unsupported",
+        discarded: await Promise.all(lost.map(describeDiscardedTrack)),
+      });
       return;
     }
 
@@ -382,7 +422,8 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       post({
         type: "skip",
         reason: "failed",
-        detail: error instanceof Error ? error.message : String(error),
+        cause: trimFailureCause(error),
+        ...errorFacts(error),
       });
     }
   } finally {

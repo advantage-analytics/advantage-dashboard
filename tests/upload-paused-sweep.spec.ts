@@ -12,6 +12,7 @@ import {
   transferNeverFinished,
   UPLOAD_ABANDONED_AFTER,
   UPLOAD_PAUSED_AFTER_MS,
+  UPLOAD_PAUSED_MAIL_AFTER_MS,
 } from "@/lib/data/match-analysis";
 import { uploadPausedEmail } from "@/lib/services/email";
 import type { EmailMessage } from "@/lib/services/email";
@@ -88,15 +89,21 @@ test("a reaped upload is upload_again even though its row carries a video key", 
 const NOW = Date.parse("2026-10-11T14:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
-test("an upload is paused after twenty minutes without a progress write, and only then", () => {
-  expect(UPLOAD_PAUSED_AFTER_MS).toBe(20 * 60 * 1000);
+test("an upload is paused on screen after five minutes without a progress write, and only then", () => {
+  expect(UPLOAD_PAUSED_AFTER_MS).toBe(5 * 60 * 1000);
   const uploading = (minutes: number) =>
     isUploadPaused({ status: "uploading", updatedAt: ago(minutes) }, NOW);
-  // The transfer writes at least once a minute: a slow upload is never quiet.
+  // The transfer and the cut's heartbeat write at least once a minute: a
+  // slow upload is never quiet.
   expect(uploading(1)).toBe(false);
-  expect(uploading(19)).toBe(false);
-  expect(uploading(21)).toBe(true);
+  expect(uploading(4)).toBe(false);
+  expect(uploading(6)).toBe(true);
   expect(uploading(240)).toBe(true);
+});
+
+test("the email waits twenty minutes, longer than the screen", () => {
+  expect(UPLOAD_PAUSED_MAIL_AFTER_MS).toBe(20 * 60 * 1000);
+  expect(UPLOAD_PAUSED_MAIL_AFTER_MS).toBeGreaterThan(UPLOAD_PAUSED_AFTER_MS);
 });
 
 test("only a job that is still uploading can be paused", () => {

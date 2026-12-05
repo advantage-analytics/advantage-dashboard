@@ -38,11 +38,11 @@ export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
  * do not overlap (chrome.md, "Touch"). A mouse sees none of it.
  */
 const GLYPH =
-  "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-white/85 transition-opacity duration-200 hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area";
+  "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] transition-opacity duration-[var(--duration-hover)] hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area";
 
 /** The two 14px point chevrons in the title row. */
 const CHEVRON =
-  "block h-3.5 w-3.5 shrink-0 cursor-pointer rounded-[2px] text-white/70 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area";
+  "block h-3.5 w-3.5 shrink-0 cursor-pointer rounded-[2px] text-[var(--on-dark)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area";
 
 /**
  * An icon-only control: `aria-label` plus the design system's dark tooltip
@@ -215,7 +215,7 @@ export function FilmTransport(p: FilmTransportProps) {
             {p.title}
           </span>
           {p.subtitle && (
-            <span className="truncate text-[10px] text-white/55">
+            <span className="truncate text-[10px] text-[var(--on-dark-muted)]">
               {p.subtitle}
             </span>
           )}
@@ -226,7 +226,7 @@ export function FilmTransport(p: FilmTransportProps) {
           style={{ textShadow: "0 1px 4px rgba(0,0,0,0.8)" }}
         >
           {p.position && (
-            <span className="mono text-[9px] tracking-[1.4px] text-white/50 uppercase">
+            <span className="mono text-[9px] tracking-[1.4px] text-[var(--on-dark-muted)] uppercase">
               Point {p.position.index} / {p.position.total}
             </span>
           )}
@@ -342,7 +342,7 @@ export function FilmTransport(p: FilmTransportProps) {
         )}
         {/* Opening (R11): nothing is measured yet, so the slot reads one dash
             rather than the false precision of "0:00 / 0:00". */}
-        <span className="mono tabular text-[11px] text-white/75">
+        <span className="mono tabular text-[11px] text-[var(--on-dark)]">
           {p.duration > 0
             ? `${formatClock(p.currentTime)} / ${formatClock(p.duration)}`
             : "—"}
@@ -397,7 +397,7 @@ export function FilmTransport(p: FilmTransportProps) {
             // optional direction, and a bare `onClick={p.onCycleRate}` would
             // hand it the click event.
             onClick={() => p.onCycleRate()}
-            className="mono cursor-pointer rounded-[2px] text-[11px] font-medium text-white/85 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+            className="mono cursor-pointer rounded-[2px] text-[11px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
           >
             {p.rate}×
           </button>
@@ -453,7 +453,7 @@ export function FilmTransport(p: FilmTransportProps) {
             label={p.courtOn ? "Show the court — on" : "Show the court — off"}
             shortcut="C"
             pressed={p.courtOn}
-            className={p.courtOn ? "text-white" : "text-white/45"}
+            className={p.courtOn ? "text-white" : "text-[var(--on-dark-muted)]"}
             onClick={p.onToggleCourt}
           >
             <Grid2x2
@@ -481,7 +481,7 @@ export function FilmTransport(p: FilmTransportProps) {
               type="button"
               aria-disabled="true"
               aria-label="More — not available yet"
-              className="block h-[15px] w-[15px] cursor-default rounded-[2px] text-white/85 opacity-45 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+              className="block h-[15px] w-[15px] cursor-default rounded-[2px] text-[var(--on-dark-strong)] opacity-45 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
             >
               <MoreVertical
                 className="h-full w-full"

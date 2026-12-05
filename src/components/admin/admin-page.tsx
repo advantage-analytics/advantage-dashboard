@@ -12,14 +12,21 @@ import { cn } from "@/lib/utils";
  *
  * `flex-1 min-w-0` is what lets the column yield the rail's width and still
  * truncate its own tables instead of overflowing.
+ *
+ * `centred` is an opt-in for the affiliate pages alone (boards 5a–5d): the
+ * content column caps at 1192px and sits in the middle of the white ground.
+ * Every other admin page runs the full width, as before.
  */
 export function AdminPage({
   children,
   className,
   rail,
+  centred = false,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** Cap the content at 1192px and centre it (the affiliate pages only). */
+  centred?: boolean;
   /** A full-height right rail — a peek drawer — seated on the screen edge. */
   rail?: React.ReactNode;
 }) {
@@ -31,7 +38,16 @@ export function AdminPage({
           className,
         )}
       >
-        {children}
+        {centred ? (
+          <div
+            data-centred-column=""
+            className="mx-auto flex w-full max-w-[1192px] min-w-0 flex-col"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
       </main>
       {rail}
     </>

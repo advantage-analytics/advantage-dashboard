@@ -8,10 +8,23 @@ import { usePublishHeaderSlot } from "@/components/dashboard/header-slot";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 import { profileHref } from "@/components/dashboard/team/roster-table";
 
+/** The trail's first crumb: the list this profile was reached from. */
+export interface ProfileTrailRoot {
+  href: string;
+  label: string;
+}
+
+const ROSTER_ROOT: ProfileTrailRoot = {
+  href: "/dashboard/team/roster",
+  label: "Roster",
+};
+
 export interface SwitcherPlayer {
   id: string;
   name: string;
   lineupSpot: number | null;
+  /** Where the row goes; the roster's player page when it names none. */
+  href?: string;
 }
 
 /**
@@ -28,20 +41,28 @@ export interface SwitcherPlayer {
  * from the other side. The **You** pill on the identity row still marks
  * whose page it is.
  *
+ * `root` is the first crumb, the roster's by default. The opponent profile
+ * passes Opponents, and the opponents list as the walk: each row carries its
+ * own `href`, since an opponent's page is not the roster's.
+ *
  * Renders nothing itself; the header draws what this publishes.
  */
 export function ProfileHeaderSlot({
   name,
   playerId,
   players,
+  root = ROSTER_ROOT,
 }: {
   name: string;
   playerId: string;
   players: SwitcherPlayer[];
+  root?: ProfileTrailRoot;
 }) {
   const node = useMemo(
-    () => <Trail name={name} playerId={playerId} players={players} />,
-    [name, playerId, players],
+    () => (
+      <Trail name={name} playerId={playerId} players={players} root={root} />
+    ),
+    [name, playerId, players, root],
   );
   usePublishHeaderSlot(node);
   return null;
@@ -51,10 +72,12 @@ function Trail({
   name,
   playerId,
   players,
+  root,
 }: {
   name: string;
   playerId: string;
   players: SwitcherPlayer[];
+  root: ProfileTrailRoot;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -67,10 +90,10 @@ function Trail({
       className="flex min-w-0 items-center gap-0.5 text-[11px]"
     >
       <Link
-        href="/dashboard/team/roster"
-        className="shrink-0 text-[#888888] transition-colors duration-200 hover:text-[#525252]"
+        href={root.href}
+        className="shrink-0 text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[#525252]"
       >
-        Roster
+        {root.label}
       </Link>
       <ChevronRight
         className="h-3 w-3 shrink-0 text-[#CCCCCC]"
@@ -90,7 +113,7 @@ function Trail({
                 type="button"
                 aria-expanded={open}
                 aria-label={`${name}. Switch player`}
-                className="-mx-1 flex h-[26px] cursor-pointer items-center gap-[5px] rounded-[var(--radius-element)] pr-1 pl-2 transition-colors duration-150 hover:bg-[var(--surface-muted)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+                className="-mx-1 flex h-[26px] cursor-pointer items-center gap-[5px] rounded-[var(--radius-element)] pr-1 pl-2 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-muted)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
               >
                 <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
                   {name}
@@ -116,12 +139,12 @@ function Trail({
                 onSelect={() => {
                   setOpen(false);
                   if (player.id !== playerId)
-                    router.push(profileHref(player.id));
+                    router.push(player.href ?? profileHref(player.id));
                 }}
               />
             ))}
           </FloatMenu>
-          <span className="ml-1.5 shrink-0 text-[11px] text-[var(--ink-400)]">
+          <span className="ml-1.5 shrink-0 text-[11px] text-[var(--ink-600)]">
             <span className="tabular">{position + 1}</span> /{" "}
             <span className="tabular">{players.length}</span>
           </span>

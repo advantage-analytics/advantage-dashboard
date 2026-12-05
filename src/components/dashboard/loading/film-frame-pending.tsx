@@ -25,7 +25,7 @@ export function FilmFramePending({
   overlay?: boolean;
   caption?: string;
 }) {
-  const corners = overlay ? "rounded-none" : "rounded-[14px]";
+  const corners = overlay ? "rounded-none" : "rounded-[var(--radius-card)]";
   return (
     <PendingRegion
       label="video"
@@ -39,7 +39,7 @@ export function FilmFramePending({
       {caption ? (
         <span
           className="text-micro relative px-4 pb-3"
-          style={{ color: "var(--ink-500)" }}
+          style={{ color: "var(--ink-600)" }}
         >
           {caption}
         </span>
