@@ -7,7 +7,12 @@ import {
   type PreparedMode,
   type TrimSkipReason,
 } from "./trim-plan";
-import type { TrimDiscardedTrack, TrimFailureCause } from "./trim-diagnostics";
+import {
+  errorSignature,
+  safeErrorName,
+  type TrimDiscardedTrack,
+  type TrimFailureCause,
+} from "./trim-diagnostics";
 import type { TrimWorkerRequest, TrimWorkerResponse } from "./trim-protocol";
 
 /**
@@ -63,6 +68,10 @@ export type PreparedVideo =
       discarded?: TrimDiscardedTrack[];
       /** What went wrong, when an error is why. For `reportTrimSkip`. */
       cause?: TrimFailureCause;
+      /** The error's name, vetted by `safeErrorName`. For `reportTrimSkip`. */
+      errorName?: string;
+      /** The error's message as `errorSignature` reduces it. For `reportTrimSkip`. */
+      errorSignature?: string;
     };
 
 /**
@@ -108,6 +117,9 @@ export async function prepareVideoForUpload(
   if (
     prepared.trimmed &&
     prepared.mode === "remux" &&
+    // A fallback copy exists because the re-encode already failed here;
+    // running it again would only fail again, minutes later.
+    !prepared.fellBackFrom &&
     exceedsUploadLimit(file.size) &&
     exceedsUploadLimit(prepared.file.size)
   ) {
@@ -227,13 +239,20 @@ async function prepareInBrowser(
         result.detail,
       );
     }
-    const { discarded, cause } = result.type === "skip" ? result : {};
+    const { discarded, cause, detail, errorName } =
+      result.type === "skip" ? result : {};
+    // Reduced here, where the file's name is known, so the signature can
+    // leave out every word of it.
+    const name = safeErrorName(errorName);
+    const signature = errorSignature(detail, file.name);
     return {
       trimmed: false,
       file,
       reason,
       ...(discarded?.length ? { discarded } : {}),
       ...(cause ? { cause } : {}),
+      ...(name ? { errorName: name } : {}),
+      ...(signature ? { errorSignature: signature } : {}),
     };
   }
 

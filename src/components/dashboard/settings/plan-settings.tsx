@@ -34,11 +34,14 @@ import {
 } from "@/lib/billing/plan-page-view";
 import { PLAN_SETTINGS_PATH } from "@/lib/billing/plan-intent";
 import { firstMonthEligible } from "@/lib/billing/plan-fields";
+import type { CheckoutCodeAccount } from "@/lib/billing/checkout-code-view";
 import { requestPlanEnding } from "@/lib/billing/cancel-client";
 import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { InviteCard } from "@/components/dashboard/settings/invite-card";
+import type { InviteCardView } from "@/lib/data/invite-view";
 
 const USAGE_HREF = "/dashboard/settings/usage";
 
@@ -70,8 +73,20 @@ export function PlanSettings({
   cleanUrl = false,
   preview,
   yearlyPreview,
+  checkoutCode = null,
+  invite = null,
+  invitedBy = null,
   ...page
 }: PlanPageInput & {
+  /** The invite card (board 3): personal workspace only, last on the page. */
+  invite?: InviteCardView | null;
+  /**
+   * "Jordan L.", when this account signed up with a player's invite and has
+   * not had its hour yet: the success line names it (board 4).
+   */
+  invitedBy?: string | null;
+  /** A code for a first plan, saved or to type (boards 2 and 2b). */
+  checkoutCode?: CheckoutCodeAccount | null;
   /** The dialog to open on arrival. */
   initialDialog?: CheckoutMode | null;
   /** The URL carried `?plan=` / `?period=`: drop them once read. */
@@ -137,6 +152,7 @@ export function PlanSettings({
     extraSeconds: input.extraSeconds,
     resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
     firstMonthEligible: firstMonthEligible(input.billing),
+    code: checkoutCode,
     pastDue: input.plan !== "free" && input.billing.status === "past_due",
   };
 
@@ -239,7 +255,7 @@ export function PlanSettings({
   };
 
   const note = done
-    ? purchaseNote(done)
+    ? purchaseNote(done, invitedBy)
     : justCanceled
       ? endingNote(input)
       : null;
@@ -325,6 +341,8 @@ export function PlanSettings({
           />
         ))}
       </SettingsCard>
+
+      {invite && <InviteCard view={invite} />}
 
       {cancelCopy && (
         <CancelPlanDialog

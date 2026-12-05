@@ -16,6 +16,7 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import { PendingFrame } from "@/components/dashboard/loading/pending";
 import { AdminFileSubmissionStatus } from "./AdminFileSubmissionStatus";
 import { useAdminWizardMode } from "./admin-mode";
 import { adminResumeUploadHref } from "@/lib/admin/uploads/recovery";
@@ -218,9 +219,14 @@ export function UploadMatchFlow({
   // view below is sent from a child's effect, and a child's effects run before
   // its parent's: as a plain effect this would start the clock after the
   // first step had already been timed against the previous run's.
+  //
+  // Not for a closed visit: that flow never opens, it only moves on to the
+  // match (`closedHref`), and an upload_started with no upload behind it
+  // skews the wizard's funnel.
   useLayoutEffect(() => {
+    if (closedAtOpen) return;
     trackUploadStarted(initialProvider ?? null);
-  }, [runId, initialProvider]);
+  }, [runId, initialProvider, closedAtOpen]);
 
   // A tab that closed mid-upload leaves its trimmed copy in this origin's
   // private storage. Clear stale ones whenever the wizard opens.
@@ -322,7 +328,16 @@ export function UploadMatchFlow({
     );
   }
 
-  if (closedAtOpen) return null;
+  // On its way to the match: the match page's own first frame (its route
+  // group's `loading.tsx`), so the move lands on the ground it started from
+  // and is announced, rather than an empty, silent page.
+  if (closedAtOpen) {
+    return (
+      <PendingFrame label="match" className="h-[calc(100dvh-var(--header-h))]">
+        {null}
+      </PendingFrame>
+    );
+  }
 
   return (
     <UploadMatchWizard

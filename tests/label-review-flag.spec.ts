@@ -78,6 +78,7 @@ const SAMPLES: { [C in LabelMarkCode]: LabelMarkParams[C] } = {
   last_shot_unresolved: {},
   first_serve_fault_alone: {},
   serve_in_landing_out: { shotId: "s1", landing: "out" },
+  return_in_landing_out: { shotId: "s2", landing: "out" },
   serve_after_serve_in: { shotId: "s1" },
   hit_before_serve: { shotId: "s1", strokes: ["s2"] },
   first_serve_after_let: { shotId: "s1" },
@@ -435,7 +436,7 @@ test.describe("the item table", () => {
         "tiebreak_score_off_six_all",
         "segment_proposal_differs",
       ],
-      ["placement_missing"],
+      ["placement_missing", "return_in_landing_out"],
       ["groundstroke_at_net"],
     ]);
   });

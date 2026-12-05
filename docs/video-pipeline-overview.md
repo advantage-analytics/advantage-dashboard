@@ -65,7 +65,7 @@ you read the payload before anything is spent.
 
 | Artifact                                                       | Where                                                                                         | Why there                                                                                                               |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Uploaded video (cut to the selected window), 1–8 GB            | **Azure Blob** `advantage-videos`, `videos/…`                                                 | the only host the vendor's `VideoUrl` accepts (§3); kept and played                                                     |
+| Uploaded video (cut to the selected window), 1–16 GB           | **Azure Blob** `advantage-videos`, `videos/…`                                                 | the only host the vendor's `VideoUrl` accepts (§3); kept and played                                                     |
 | Vendor's trimmed video, 0.2–1.5 GB                             | **Azure Blob** `advantage-videos`, `trimmed/…`                                                | copied server-side again since 2026-10-10 (§2 note); the archive and the fallback, played only where no upload survives |
 | Raw strokes JSON, ~1 MB                                        | **Supabase Storage** `match-results` (private)                                                | beside `match-data`, and next to the Edge Function that will read it                                                    |
 | Per-frame players / trajectories JSON (Sept 2026 API), 2–80 MB | **Supabase Storage** `match-results`, `…/{job}.players.json.gz` / `…/{job}.trajectories.json` | players gzipped (the bucket caps an object at 50 MB); trajectories feed ball paths; a daily cron retries misses         |
@@ -151,7 +151,7 @@ that is the cost of the move:
 
 | Driver            | Under the Worker                                                                                                                                     | Now                                                                                                                                                                                                 |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Cost**          | zero R2 egress on 1–8 GB pulls                                                                                                                       | ~$0.09/match. Real, and irrelevant at pilot volume                                                                                                                                                  |
+| **Cost**          | zero R2 egress on 1–16 GB pulls                                                                                                                      | ~$0.09/match. Real, and irrelevant at pilot volume                                                                                                                                                  |
 | **Observability** | `vendor_first_downloaded_at`, written by `resolve_video_access_token()` on every fetch — the "processing started" signal the vendor declined to send | **lost.** The replacement is their own `GET {BASE_URL}/jobs/{job_id}`, which is a better signal anyway — their actual queue state instead of our inference from a download log. Not wired yet (§10) |
 | **Revocability**  | kill one job's URL on demand                                                                                                                         | **lost.** See below                                                                                                                                                                                 |
 
@@ -195,9 +195,10 @@ ownership checked with the admin client, returns a `cw` SAS for one blob name.
 
 - `cw` — create and write, the minimum Put Block and Put Block List need. No read, no
   delete, no list. Whoever holds the URL can put bytes at exactly one name.
-- **Six hours**, not the one hour the R2 presign used. The validator accepts just under
-  8 GB; at 10 Mbps that transfer takes ~1.8 hours, so the old window would have expired
-  mid-upload with nothing but a 403 on a block PUT to explain it.
+- **Twelve hours**, not the one hour the R2 presign used (six until the cap went to
+  16 GB on 2026-12-05). A just-under-16 GB file takes ~3.6 hours at 10 Mbps and ~7.1 at
+  5 Mbps, and a window that expires mid-upload fails with nothing but a 403 on a block
+  PUT to explain it. Twelve hours covers a full-size file down to ~3 Mbps.
 - The blob name comes from `videoObjectKey()`, which **throws** on a container outside
   `.mp4`/`.mov`. The old edge function's regex silently defaulted an unrecognised name
   to `.mp4`, producing a blob whose extension disagreed with its bytes.
@@ -214,7 +215,7 @@ PUT {sas}&comp=blocklist             once, naming the ids in order
 
 Three things worth knowing:
 
-- **A single PUT could never have worked.** Azure's Put Blob caps below the ~7.45 GB the
+- **A single PUT could never have worked.** Azure's Put Blob caps below the ~14.9 GiB the
   validator accepts. So did R2's 5 GiB single-PUT ceiling — the old path had the same
   defect and nobody had hit it yet.
 - **Nothing is visible at the blob name until the block list commits.** An abandoned
@@ -599,10 +600,10 @@ ordering, and match-deletion cleanup. What remains is almost entirely vendor-sid
   set on Vercel for **Preview only** — Production submissions 503. A real 86-minute match
   has since gone end-to-end
   (browser → Azure → vendor → signed webhook → results + trimmed video).
-- **The 8,000,000,000-byte size limit is unconfirmed for our account.** Their docs mark
-  it "Enforced"; an earlier call put it at 10–12 GB. `MAX_VIDEO_SIZE_BYTES` takes the
-  documented number, because rejecting at the file picker is recoverable and having the
-  vendor refuse an uploaded file is not. Ask before raising it back.
+- ~~**The 8,000,000,000-byte size limit is unconfirmed for our account.**~~ Settled
+  2026-12-05: SplitStep raised our limit to 16 GB, and `MAX_VIDEO_SIZE_BYTES` is now
+  16e9 − 1. Rejecting at the file picker is recoverable and having the vendor refuse an
+  uploaded file is not, so confirm with the vendor before raising it again.
 - **Phase 2 (derivation) is gated on three answers** — see §11.
 
 **Ours, not blocking:**

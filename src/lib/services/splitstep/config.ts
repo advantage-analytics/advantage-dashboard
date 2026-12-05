@@ -22,25 +22,24 @@ export const PROVIDER_ID = "splitstep" as const;
 /**
  * Maximum accepted video size — the largest file we will take, in bytes.
  *
- * The vendor's published API docs now state a limit of "less than 8,000,000,000
- * bytes", marked "Enforced". That supersedes the earlier verbal "5 GB is soft,
- * negotiable to 10–12 GB", which this constant was set from and which nobody has
- * re-confirmed since the docs were published.
+ * 16 GB, raised from 8 GB on 2026-12-05 when SplitStep increased our upload
+ * limit (confirmed by Cj). The earlier bound was the vendor's published "less
+ * than 8,000,000,000 bytes", marked "Enforced".
  *
- * We take the documented number because the two failure modes are not
- * symmetric. Too low rejects at the file picker: instant, legible, recoverable.
- * Too high lets someone spend an hour uploading a file the vendor refuses at
- * submit — after we have already paid to store it. Ask before raising it back.
+ * The two failure modes are not symmetric. Too low rejects at the file picker:
+ * instant, legible, recoverable. Too high lets someone spend hours uploading a
+ * file the vendor refuses at submit — after we have already paid to store it.
+ * Only raise this again once the vendor has confirmed the new number.
  *
- * Note the units. The vendor's bound is decimal and exclusive, so this is
- * 8e9 - 1 and NOT `8 * 1024 ** 3` (8.59e9, which would exceed it by 7%).
+ * Note the units. The bound is taken as decimal and exclusive, like the old
+ * one, so this is 16e9 - 1 and NOT `16 * 1024 ** 3` (17.18e9, 7% over).
  *
  * Unrelated to `MAX_COMPRESS_SIZE` in src/lib/video/compress.ts (2 GB) — that
  * governs the ffmpeg.wasm path, which SplitStep uploads never take. They are
  * cut to the selected window by `src/lib/video/trim.ts` instead: a remux that
  * reads the file lazily, so this cap still applies to the picked file.
  */
-export const MAX_VIDEO_SIZE_BYTES = 8_000_000_000 - 1;
+export const MAX_VIDEO_SIZE_BYTES = 16_000_000_000 - 1;
 
 /**
  * Resolution floor. Hard — this is a model constraint, not a policy one, and

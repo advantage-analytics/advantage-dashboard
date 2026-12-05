@@ -31,6 +31,21 @@ const RESIZE_OBSERVER_LOOP =
 const NOISE = [SCANNER_REJECTION, RESIZE_OBSERVER_LOOP];
 
 /**
+ * "Script error." is all a browser reports to `window.onerror` when the
+ * script that threw came from another origin without CORS: message, file,
+ * line and error object are blanked, so there is no stack and nothing to fix.
+ * Next serves its chunks from our origin and posthog-js loads its extensions
+ * with `crossOrigin="anonymous"`, but Stripe.js comes from js.stripe.com with
+ * no CORS, so on the checkout and credits pages a muted "Script error." can be
+ * a real payment failure. PostHog issue 01a23f28 was an anonymous Safari
+ * viewer watching shared film, the page working. So only a visitor nobody has
+ * signed in as is filtered (payment pages need a signed-in person), and only
+ * the exact message with no stack frames: a real error whose text happens to
+ * read "Script error." but carries a stack still reports.
+ */
+const CROSS_ORIGIN_SCRIPT_ERROR = /^Script error\.?$/;
+
+/**
  * A desktop browser whose page fills the whole screen, to the pixel: no tab
  * strip, no address bar, no taskbar. People rarely browse like that; the
  * sandboxed Chrome a link scanner opens a mailed link in did every time.
@@ -81,14 +96,41 @@ function isScannerVisit(properties: CaptureResult["properties"]): boolean {
   );
 }
 
-function exceptionEntries(
-  event: CaptureResult,
-): { type?: unknown; value?: unknown }[] {
+type ExceptionEntry = {
+  type?: unknown;
+  value?: unknown;
+  stacktrace?: { frames?: unknown } | null;
+};
+
+function hasStackFrames({ stacktrace }: ExceptionEntry): boolean {
+  const frames = stacktrace?.frames;
+  return Array.isArray(frames) && frames.length > 0;
+}
+
+function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
   const list = event.properties?.$exception_list;
   if (!Array.isArray(list)) return [];
   return list.filter(
-    (entry: unknown): entry is { type?: unknown; value?: unknown } =>
+    (entry: unknown): entry is ExceptionEntry =>
       typeof entry === "object" && entry !== null,
+  );
+}
+
+/** Anonymous visitor, and every chained entry is a stackless "Script error.". */
+function isAnonymousCrossOriginScriptError(
+  event: CaptureResult,
+  entries: ExceptionEntry[],
+): boolean {
+  return (
+    event.properties?.$is_identified !== true &&
+    entries.length > 0 &&
+    entries.length === event.properties?.$exception_list?.length &&
+    entries.every(
+      (entry) =>
+        typeof entry.value === "string" &&
+        CROSS_ORIGIN_SCRIPT_ERROR.test(entry.value) &&
+        !hasStackFrames(entry),
+    )
   );
 }
 
@@ -104,6 +146,7 @@ export function isUnfixableNoise(event: CaptureResult): boolean {
     )
   )
     return true;
+  if (isAnonymousCrossOriginScriptError(event, entries)) return true;
   // A lazy chunk that would not load, in a link scanner's sandbox (PostHog
   // issue 01a1cc8b): every occurrence was an anonymous visit to a shared
   // /m/<token> report from a Microsoft Azure IP (Boydton VA, Des Moines IA;

@@ -143,9 +143,11 @@ test('the invitation path is untouched — "Someone new" still sends', () => {
 
   // Send still calls `submit`, and `submit` still calls the same action with
   // the same three arguments — a null target still means an unbound invite.
+  // Which `playerId` each address gets is `inviteRequests` (T26), tested in
+  // roster-invite-plan.spec.ts.
   expect(INVITE).toMatch(/disabled=\{!ready\}\s*onClick=\{submit\}/);
   expect(INVITE).toMatch(
-    /const result = await inviteMember\(\{\s*email: address,\s*role,\s*playerId: target\?\.profileId \?\? null,\s*\}\);/,
+    /const result = await inviteMember\(\{\s*email: address,\s*role,\s*playerId\s*\}\);/,
   );
   // Readiness is "there is an address, nothing in flight, and the list fits
   // the free seats" — the offer added no condition to it. The seat clause came

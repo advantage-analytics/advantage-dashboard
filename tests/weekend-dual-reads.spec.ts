@@ -12,6 +12,8 @@ import type {
   ProgramEvent,
 } from "@/lib/schedule/types";
 
+import { seasonMatch } from "./fixtures/team-home";
+
 /**
  * The dual sheet and the KPI strip, off a full read.
  *
@@ -153,19 +155,14 @@ test.describe("buildWeekendDual · a coach reading the whole card", () => {
 const ANALYZED: MatchAnalysis = { status: "imported", providerId: null };
 
 /** One analyzed match in the program's season, ours in `player1`. */
-function seasonMatch(id: string, date: string): DbSeasonMatch {
-  return {
-    id,
-    player1_name: "Ana Vasquez",
-    player2_name: "Rival Player",
-    player1_id: "ana-user",
-    player2_id: null,
-    event_entry_id: null,
-    score: { player1: [6, 6], player2: [3, 4] },
-    date,
-    source_provider: "swingvision",
-  };
-}
+const ROW = {
+  ourId: "ana-user",
+  ourName: "Ana Vasquez",
+  theirNames: ["Rival Player", "Rival Player"],
+  theirIds: [null, null],
+  provider: "swingvision",
+} as const;
+const SCORE = { player1: [6, 6], player2: [3, 4] };
 
 /**
  * Three analyzed matches, each on a court of the Rival State dual — the strip
@@ -177,15 +174,30 @@ const ON_DUAL = new Map(
 );
 const SEASON = [
   {
-    ...seasonMatch("m-1", "2026-03-14T00:00:00.000Z"),
+    ...seasonMatch({
+      ...ROW,
+      score: SCORE,
+      id: "m-1",
+      date: "2026-03-14T00:00:00.000Z",
+    }),
     event_entry_id: "entry-S1",
   },
   {
-    ...seasonMatch("m-2", "2026-03-17T00:00:00.000Z"),
+    ...seasonMatch({
+      ...ROW,
+      score: SCORE,
+      id: "m-2",
+      date: "2026-03-17T00:00:00.000Z",
+    }),
     event_entry_id: "entry-S2",
   },
   {
-    ...seasonMatch("m-3", "2026-03-20T00:00:00.000Z"),
+    ...seasonMatch({
+      ...ROW,
+      score: SCORE,
+      id: "m-3",
+      date: "2026-03-20T00:00:00.000Z",
+    }),
     event_entry_id: "entry-S3",
   },
 ];
@@ -268,12 +280,27 @@ test.describe("teamSeasonKpis · the strip over a full read", () => {
     const tournamentEntry = entry("T1", "singles", 0, [match("m-3", "us")]);
     const season = [
       {
-        ...seasonMatch("m-1", "2026-03-14T00:00:00.000Z"),
+        ...seasonMatch({
+          ...ROW,
+          score: SCORE,
+          id: "m-1",
+          date: "2026-03-14T00:00:00.000Z",
+        }),
         event_entry_id: "entry-S1",
       },
-      seasonMatch("m-2", "2026-03-17T00:00:00.000Z"),
+      seasonMatch({
+        ...ROW,
+        score: SCORE,
+        id: "m-2",
+        date: "2026-03-17T00:00:00.000Z",
+      }),
       {
-        ...seasonMatch("m-3", "2026-03-20T00:00:00.000Z"),
+        ...seasonMatch({
+          ...ROW,
+          score: SCORE,
+          id: "m-3",
+          date: "2026-03-20T00:00:00.000Z",
+        }),
         event_entry_id: tournamentEntry.id,
       },
     ];

@@ -40,6 +40,8 @@ import {
   billingWorkspaceFor,
   explainVideoRefusal,
   NO_BILLING_WORKSPACE_REFUSAL,
+  WORKSPACE_UNRESOLVED_REFUSAL,
+  workspacesUnresolved,
   type Workspace,
 } from "@/lib/workspace/types";
 
@@ -231,10 +233,21 @@ export async function handleUploadUrl(
   // above proves the caller created this match; it does not prove the budget it
   // bills is open to them, which is a different question with three answers:
   // the program's claim state and the two upload switches.
+  // T8: an empty list is "could not resolve", not "not a member" — see
+  // `workspacesUnresolved()`. 503 keeps the job retryable.
+  const available = adminVideo?.workspace
+    ? null
+    : await deps.availableWorkspaces();
+  if (available && workspacesUnresolved(available)) {
+    return NextResponse.json(
+      { error: WORKSPACE_UNRESOLVED_REFUSAL, code: "WORKSPACE_UNRESOLVED" },
+      { status: 503 },
+    );
+  }
   const billingWorkspace =
     adminVideo?.workspace ??
     billingWorkspaceFor(
-      await deps.availableWorkspaces(),
+      available ?? [],
       match.program_id, // NULL = personal upload
     );
 

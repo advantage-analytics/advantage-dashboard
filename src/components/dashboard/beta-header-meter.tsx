@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
@@ -423,7 +423,14 @@ function outOfHoursDetail(
  * Loading happens once per workspace. A navigation re-reads behind the figure
  * already showing, and a re-read that fails keeps it, so the pill neither
  * flickers on every page nor drops a good number for a bad request.
+ *
+ * A navigation re-reads only when the figure is older than `REREAD_AFTER_MS`:
+ * every read is a billed function run, and someone clicking through the
+ * dashboard was making one per page for a number that had not moved. A new
+ * workspace, a plan change and bought hours still read at once.
  */
+const REREAD_AFTER_MS = 120_000;
+
 function useHoursLeft(): HoursLeft | "loading" | null {
   const { active } = useWorkspace();
   const pathname = usePathname();
@@ -436,8 +443,33 @@ function useHoursLeft(): HoursLeft | "loading" | null {
   const [bought, setBought] = useState(0);
   useEffect(() => onHoursBought(() => setBought((n) => n + 1)), []);
 
+  /** What the last good read was for, and when it landed. */
+  const fresh = useRef<{ key: string; at: number } | null>(null);
+  const readKey = [
+    active.id,
+    active.plan,
+    active.planPeriod,
+    active.planPeriodStart,
+    active.planPeriodEnd,
+    active.planStatus,
+    bought,
+  ].join("|");
+
   useEffect(() => {
     const workspaceId = active.id;
+    const last = fresh.current;
+    if (
+      last &&
+      last.key === readKey &&
+      Date.now() - last.at < REREAD_AFTER_MS
+    ) {
+      // Only the page changed, and the figure is recent: keep it.
+      return;
+    }
+    // A read is starting: nothing is fresh until it lands. Otherwise a failed
+    // read for another workspace would leave this one's old stamp standing,
+    // and coming back would skip the read with no figure to show.
+    fresh.current = null;
     const controller = new AbortController();
     const fail = () =>
       setRead((prev) =>
@@ -453,6 +485,7 @@ function useHoursLeft(): HoursLeft | "loading" | null {
         // An answer for another workspace (the server's cookie moved under
         // us) is not this one's.
         if (body?.workspaceId === workspaceId) {
+          fresh.current = { key: readKey, at: Date.now() };
           setRead({ workspaceId, hours: body });
         } else {
           fail();
@@ -472,6 +505,7 @@ function useHoursLeft(): HoursLeft | "loading" | null {
     active.planStatus,
     bought,
     pathname,
+    readKey,
   ]);
 
   return read?.workspaceId === active.id ? read.hours : "loading";

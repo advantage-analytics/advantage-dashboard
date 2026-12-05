@@ -6,7 +6,9 @@ import {
 } from "@/lib/video/trim-telemetry";
 import {
   describeDiscardedTrack,
+  errorSignature,
   safeCodecId,
+  safeErrorName,
   ShortWriteError,
   trimFailureCause,
 } from "@/lib/video/trim-diagnostics";
@@ -66,6 +68,8 @@ for (const reason of SKIPS) {
           surface: "wizard",
           reason,
           failure_cause: null,
+          error_name: null,
+          error_signature: null,
           match_id: CONTEXT.matchId,
           job_id: CONTEXT.jobId,
           file_size_mb: 5427.2,
@@ -224,4 +228,83 @@ test("the worker sends a cause when the picked file can't be read", () => {
   expect(worker).toMatch(
     /computeDuration\(\);\s*\} catch \(error\) \{[^}]*reason: "unsupported",\s*cause: trimFailureCause\(error\)/,
   );
+});
+
+// Watson Dong v Sean Park (2026-12-04) logged `failed`/`other`: Mediabunny's
+// errors are a plain `Error`, so the cause alone named nothing.
+test("an error's message travels as words, without the file's name or numbers", () => {
+  const fileName =
+    "Save My Play Stream - Bates College Wallach Tennis Center.mp4";
+  expect(
+    errorSignature(
+      "Timestamps cannot be smaller than the largest timestamp of the previous GOP (a GOP begins with a key packet and ends right before the next key packet). Got 94.17907427777754s, but largest timestamp is 94.17971872222188s.",
+      fileName,
+    ),
+  ).toBe(
+    "timestamps cannot be smaller than the largest timestamp of the previous gop a gop begins with a key",
+  );
+  const quoted = errorSignature(
+    `Could not read /Users/someone/Downloads/${fileName} (error 42)`,
+    fileName,
+  );
+  expect(quoted).toBe("could not read");
+  for (const word of [
+    "users",
+    "someone",
+    "downloads",
+    "bates",
+    "wallach",
+    "mp",
+  ]) {
+    expect(quoted).not.toContain(word);
+  }
+  // A folder's name with spaces in it: no word of it survives, nor anything
+  // after the path, since no character reliably ends one.
+  const spaced = errorSignature(
+    "Could not open /Volumes/Sean Park Tennis/match.mp4 (O'Neil's copy) twice",
+    fileName,
+  );
+  expect(spaced).toBe("could not open");
+  expect(
+    errorSignature("Failed at C:\\Users\\Jo Ann Smith\\clip.mov", fileName),
+  ).toBe("failed at");
+  expect(
+    errorSignature("Fetch failed for https://example.com/a b c", fileName),
+  ).toBe("fetch failed for");
+  expect(errorSignature("", fileName)).toBeNull();
+  expect(errorSignature(undefined, fileName)).toBeNull();
+  expect(errorSignature("12345 !!!", fileName)).toBeNull();
+  expect(
+    errorSignature("a ".repeat(200), fileName)?.length,
+  ).toBeLessThanOrEqual(100);
+});
+
+test("only a name shaped like an error's travels", () => {
+  expect(safeErrorName("Error")).toBe("Error");
+  expect(safeErrorName("TypeError")).toBe("TypeError");
+  expect(safeErrorName("QuotaExceededError")).toBe("QuotaExceededError");
+  expect(safeErrorName("secret-file.mov")).toBeNull();
+  expect(safeErrorName("My Match Error")).toBeNull();
+  expect(safeErrorName(undefined)).toBeNull();
+});
+
+test("the error's name and signature travel with a failed skip", () => {
+  const properties = trimSkipProperties(
+    {
+      reason: "failed",
+      cause: "other",
+      errorName: "Error",
+      errorSignature: "timestamps cannot be smaller",
+    },
+    CONTEXT,
+  );
+  expect(properties).toMatchObject({
+    failure_cause: "other",
+    error_name: "Error",
+    error_signature: "timestamps cannot be smaller",
+  });
+  expect(trimSkipProperties({ reason: "no-opfs" }, CONTEXT)).toMatchObject({
+    error_name: null,
+    error_signature: null,
+  });
 });

@@ -50,6 +50,21 @@ export function askStageModels(): {
 }
 
 /**
+ * Whether the planner rewrites each question to stand alone
+ * (`ASK_STANDALONE_QUESTION_RULE`). On when the plan stage runs on Claude;
+ * on Gemini Flash Lite the same rule lost four or five follow-ups of the
+ * eval (docs/plans/2026-11-25-ask-follow-up-context.md, step 3).
+ * `ASK_STANDALONE_QUESTION` set to `1` or `0` forces it either way, so the
+ * eval can measure both on one model.
+ */
+export function askRewritesStandaloneQuestion(): boolean {
+  const forced = process.env.ASK_STANDALONE_QUESTION?.trim().toLowerCase();
+  if (forced === "1" || forced === "true" || forced === "on") return true;
+  if (forced === "0" || forced === "false" || forced === "off") return false;
+  return askStageModels().plan?.startsWith("claude-") ?? false;
+}
+
+/**
  * A reply cut off by an abort, as an error. Both SDKs end an aborted stream
  * quietly, so half an answer would read as a whole one and be saved and paid
  * for.
@@ -78,6 +93,7 @@ export function askAdapterModel(input: {
   };
   return {
     configured: isLLMConfigured(),
+    standaloneQuestion: askRewritesStandaloneQuestion(),
     stream: async (systemPrompt, messages, call) => {
       const chunks = await getLLMStream(systemPrompt, messages, observability, {
         span: call ? `ask.${call.stage}` : "ask",
@@ -89,6 +105,7 @@ export function askAdapterModel(input: {
         effort: call?.stage === "answer" ? "low" : "medium",
         jsonSchema: call?.jsonSchema,
         staticPrefixLength: call?.staticPrefixLength,
+        onFailover: call?.onFailover,
         signal: input.signal,
         onServed: record(call?.stage === "answer" ? "answer" : "plan"),
       });

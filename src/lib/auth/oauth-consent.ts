@@ -147,6 +147,26 @@ export function connectorApp(redirectUri: string | null): ConnectorApp | null {
   return "local";
 }
 
+const CONNECTOR_NAMES: Record<Exclude<ConnectorApp, "local">, string> = {
+  claude: "Claude",
+  chatgpt: "ChatGPT",
+  gemini: "Gemini",
+  cursor: "Cursor",
+};
+
+/**
+ * The name the consent page prints for the asking app: this file's own word
+ * for a hosted connector, read from `connectorApp()` and so from the
+ * allowlisted callback. Never the client's registered name — under dynamic
+ * registration that is whatever the registrant typed, and anyone can type
+ * "Claude". Null for a loopback client (and for no connector), which has no
+ * callback that proves who it is: the page then says "an app calling
+ * itself…" and prints the registered name as a claim.
+ */
+export function connectorName(app: ConnectorApp | null): string | null {
+  return app && app !== "local" ? CONNECTOR_NAMES[app] : null;
+}
+
 /** The sentence a client outside the allow-list is turned away with. */
 export const UNKNOWN_CLIENT_ERROR =
   "This app can't connect to Advantage. Advantage connects to Claude (claude.ai, Claude Desktop and Claude Code), ChatGPT, Gemini and Cursor.";

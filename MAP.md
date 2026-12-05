@@ -25,6 +25,9 @@ markers is hand-written — edit it as things move.
 | `/sign-up` | [`src/app/(auth)/sign-up/page.tsx`](src/app/(auth)/sign-up/page.tsx) |
 | `/update-password` | [`src/app/(auth)/update-password/page.tsx`](src/app/(auth)/update-password/page.tsx) |
 | `/admin` | [`src/app/admin/(today)/page.tsx`](src/app/admin/(today)/page.tsx) |
+| `/admin/affiliates` | [`src/app/admin/affiliates/(list)/page.tsx`](src/app/admin/affiliates/(list)/page.tsx) |
+| `/admin/affiliates/[affiliateId]` | [`src/app/admin/affiliates/[affiliateId]/page.tsx`](src/app/admin/affiliates/[affiliateId]/page.tsx) |
+| `/admin/affiliates/payout` | [`src/app/admin/affiliates/payout/page.tsx`](src/app/admin/affiliates/payout/page.tsx) |
 | `/admin/ask` | [`src/app/admin/ask/page.tsx`](src/app/admin/ask/page.tsx) |
 | `/admin/conferences` | [`src/app/admin/conferences/(list)/page.tsx`](src/app/admin/conferences/(list)/page.tsx) |
 | `/admin/conferences/[conferenceId]` | [`src/app/admin/conferences/[conferenceId]/page.tsx`](src/app/admin/conferences/[conferenceId]/page.tsx) |
@@ -74,6 +77,7 @@ markers is hand-written — edit it as things move.
 | `/dashboard/opponents/[playerId]` | [`src/app/dashboard/opponents/[playerId]/page.tsx`](src/app/dashboard/opponents/[playerId]/page.tsx) |
 | `/dashboard/opponents` | [`src/app/dashboard/opponents/page.tsx`](src/app/dashboard/opponents/page.tsx) |
 | `/dashboard/settings/account` | [`src/app/dashboard/settings/account/page.tsx`](src/app/dashboard/settings/account/page.tsx) |
+| `/dashboard/settings/affiliate` | [`src/app/dashboard/settings/affiliate/page.tsx`](src/app/dashboard/settings/affiliate/page.tsx) |
 | `/dashboard/settings/connections` | [`src/app/dashboard/settings/connections/page.tsx`](src/app/dashboard/settings/connections/page.tsx) |
 | `/dashboard/settings` | [`src/app/dashboard/settings/page.tsx`](src/app/dashboard/settings/page.tsx) |
 | `/dashboard/settings/plan` | [`src/app/dashboard/settings/plan/page.tsx`](src/app/dashboard/settings/plan/page.tsx) |
@@ -104,12 +108,14 @@ markers is hand-written — edit it as things move.
 | `/design/ask-limits` | [`src/app/design/ask-limits/page.tsx`](src/app/design/ask-limits/page.tsx) |
 | `/design/ask/answers` | [`src/app/design/ask/answers/page.tsx`](src/app/design/ask/answers/page.tsx) |
 | `/design/ask` | [`src/app/design/ask/page.tsx`](src/app/design/ask/page.tsx) |
+| `/design/ask/plays` | [`src/app/design/ask/plays/page.tsx`](src/app/design/ask/plays/page.tsx) |
 | `/design/ask/polish` | [`src/app/design/ask/polish/page.tsx`](src/app/design/ask/polish/page.tsx) |
 | `/design/feedback` | [`src/app/design/feedback/page.tsx`](src/app/design/feedback/page.tsx) |
 | `/design/file-step` | [`src/app/design/file-step/page.tsx`](src/app/design/file-step/page.tsx) |
 | `/design/ipad` | [`src/app/design/ipad/page.tsx`](src/app/design/ipad/page.tsx) |
 | `/design/labels-auto` | [`src/app/design/labels-auto/page.tsx`](src/app/design/labels-auto/page.tsx) |
 | `/design/labels` | [`src/app/design/labels/page.tsx`](src/app/design/labels/page.tsx) |
+| `/design/oauth-consent` | [`src/app/design/oauth-consent/page.tsx`](src/app/design/oauth-consent/page.tsx) |
 | `/design` | [`src/app/design/page.tsx`](src/app/design/page.tsx) |
 | `/design/plans-2027` | [`src/app/design/plans-2027/page.tsx`](src/app/design/plans-2027/page.tsx) |
 | `/design/request-create-team/full` | [`src/app/design/request-create-team/full/page.tsx`](src/app/design/request-create-team/full/page.tsx) |

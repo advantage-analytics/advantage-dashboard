@@ -43,6 +43,15 @@ import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import { expandableId } from "@/lib/services/credits/checkout";
 import { PROVIDER_DISPLAY_NAME } from "@/lib/services/splitstep/config";
 import { isMissingColumn } from "@/lib/supabase/missing-function";
+import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
+import { checkCode } from "@/lib/services/affiliates/code-check";
+import {
+  databaseCodeAttemptLimiter,
+  type CodeAttemptLimiter,
+} from "@/lib/services/affiliates/code-attempts";
+import type { AffiliateType } from "@/lib/services/affiliates/types";
+import { parseReferralCode } from "@/lib/billing/referral";
+import { codeEntryAllowed, codeRefusal } from "./checkout-code";
 import {
   EXTRA_HOUR_LOOKUP_KEY,
   extraHourPriceId,
@@ -343,6 +352,19 @@ export interface CheckoutStarted {
   sessionId: string;
   /** Whether the first-month discount is on this session. Plans only. */
   firstMonthDiscount: boolean;
+  /**
+   * The code this checkout counts, for the strip under the plans: the one
+   * saved on the account (`saved`, no Remove), or the one typed this time.
+   * Null with none. Plans only.
+   */
+  referral: CheckoutReferral | null;
+}
+
+export interface CheckoutReferral {
+  affiliateType: AffiliateType;
+  /** "Coach Rivera": the strip names the person, not the code. */
+  ownerName: string;
+  saved: boolean;
 }
 
 /**
@@ -418,6 +440,8 @@ export async function startCheckout(params: {
   user: CheckoutUser | null;
   body: unknown;
   now?: Date;
+  /** The typed-code limit "Apply" uses; the database one by default. */
+  limiter?: CodeAttemptLimiter;
 }): Promise<BillingResult<CheckoutStarted>> {
   const { stripe, admin, user, now = new Date() } = params;
   if (!user) return { ok: false, error: SIGN_IN_REFUSAL };
@@ -521,7 +545,7 @@ export async function startCheckout(params: {
           ...(user.email ? { receipt_email: user.email } : {}),
         },
       };
-      return started(await createSession(stripe, sessionParams), false);
+      return started(await createSession(stripe, sessionParams), false, null);
     }
 
     const history = await customerHistory({ stripe, customerId, created, row });
@@ -537,22 +561,44 @@ export async function startCheckout(params: {
       );
     }
 
-    // `FIRST_MONTH_DISCOUNT_PERCENT` off the first month, monthly only, first-time
-    // customers only, and only for a beta account until the offer ends.
-    // Yearly already has a month free.
-    // The coupon's id is fixed, so it is not looked up: a Stripe account
-    // without it answers the session below with "no such coupon".
-    const firstMonth =
-      request.period === "monthly" &&
-      history.firstTime &&
-      betaFirstMonthOpen(user.createdAt, now);
+    // The first-month 30%: one decision, `firstMonthDiscount()`. The flag
+    // the dialog shows is `coupon !== null` from this same call, so the two
+    // cannot disagree. The coupon's id is fixed, so it is not looked up: a
+    // Stripe account without it answers the session below with "no such
+    // coupon".
+    // The code this checkout counts: the account's saved one, else one typed
+    // at checkout ("Have a code?"), checked again here. A typed code is for a
+    // first plan only, and is saved when the first invoice is paid.
+    const referral = await readReferral(
+      admin,
+      user,
+      params.body,
+      history.firstTime,
+      params.limiter ?? databaseCodeAttemptLimiter(admin),
+    );
+    if (!referral.ok) return referral;
+
+    const firstMonth = firstMonthDiscount({
+      period: request.period,
+      firstTime: history.firstTime,
+      betaOpen: betaFirstMonthOpen(user.createdAt, now),
+      referral: referral.value?.affiliateType ?? null,
+    });
     const coupon = firstMonth ? firstMonthCouponId() : null;
 
+    // The webhook saves a typed code, and credits the affiliate, from these.
+    const affiliateMetadata = referral.value
+      ? {
+          affiliate_id: referral.value.affiliateId,
+          ...(referral.value.saved ? {} : { affiliate_typed: "1" }),
+        }
+      : {};
     const metadata = {
       kind: PLAN_CHECKOUT_KIND,
       plan: request.plan,
       period: request.period,
       user_id: user.id,
+      ...affiliateMetadata,
     };
     const sessionParams: ElementsParams = {
       ...base,
@@ -560,7 +606,10 @@ export async function startCheckout(params: {
       line_items: [{ price: priceId, quantity: 1 }],
       metadata,
       subscription_data: {
-        metadata: { user_id: user.id },
+        metadata: {
+          user_id: user.id,
+          ...affiliateMetadata,
+        },
         description: planProductName(request.plan, request.period),
       },
       ...(coupon ? { discounts: [{ coupon }] } : {}),
@@ -582,7 +631,15 @@ export async function startCheckout(params: {
         coupon,
       );
     }
-    return started(session, coupon !== null);
+    return started(
+      session,
+      coupon !== null,
+      referral.value && {
+        affiliateType: referral.value.affiliateType,
+        ownerName: referral.value.ownerName,
+        saved: referral.value.saved,
+      },
+    );
   } catch (error) {
     console.error("[billing] could not create checkout session", {
       userId: user.id,
@@ -591,6 +648,138 @@ export async function startCheckout(params: {
     });
     return UNAVAILABLE("stripe_error");
   }
+}
+
+/**
+ * Whether a plan checkout gets `FIRST_MONTH_DISCOUNT_PERCENT` off its first
+ * month — the only place this is decided (docs/plans/affiliate-program.md):
+ *
+ *   (a beta account while the offer is open, OR a coach or creator code on
+ *    the account) AND monthly AND a first-time customer.
+ *
+ * At most one discount: the two reasons are or-ed into one coupon, never
+ * stacked. Yearly never gets it (it already has a month free).
+ */
+export function firstMonthDiscount(input: {
+  period: PlanPeriod;
+  firstTime: boolean;
+  betaOpen: boolean;
+  referral: AffiliateType | null;
+}): boolean {
+  return (
+    input.period === "monthly" &&
+    input.firstTime &&
+    (input.betaOpen || referralGivesFirstMonth(input.referral))
+  );
+}
+
+interface ReferralForCheckout {
+  affiliateId: string;
+  affiliateType: AffiliateType;
+  ownerName: string;
+  saved: boolean;
+}
+
+/**
+ * The code a plan checkout counts. A saved one wins and counts only while its
+ * affiliate is active; a typed one (`body.code`) is checked as "Apply"
+ * checked it, and refused the same way, under the same refusal limit, so
+ * this route is no way round it.
+ */
+async function readReferral(
+  admin: SupabaseClient,
+  user: CheckoutUser,
+  body: unknown,
+  firstTime: boolean,
+  limiter: CodeAttemptLimiter,
+): Promise<
+  | { ok: true; value: ReferralForCheckout | null }
+  | { ok: false; error: BillingRefusal }
+> {
+  const { data, error } = await admin
+    .from("users")
+    .select("referred_by_affiliate_id")
+    .eq("id", user.id)
+    .maybeSingle<{ referred_by_affiliate_id?: string | null }>();
+  if (error) throw new Error(`referral read: ${error.message}`);
+
+  const savedId = data?.referred_by_affiliate_id ?? null;
+  if (savedId) {
+    const saved = await admin
+      .from("affiliates")
+      .select("id, type, name, active")
+      .eq("id", savedId)
+      .maybeSingle<{
+        id: string;
+        type: AffiliateType;
+        name: string;
+        active: boolean;
+      }>();
+    if (saved.error) throw new Error(`referral read: ${saved.error.message}`);
+    return {
+      ok: true,
+      value:
+        saved.data && saved.data.active
+          ? {
+              affiliateId: saved.data.id,
+              affiliateType: saved.data.type,
+              ownerName: saved.data.name,
+              saved: true,
+            }
+          : null,
+    };
+  }
+
+  const typed = (body as { code?: unknown } | null)?.code;
+  if (typed === undefined || typed === null || typed === "") {
+    return { ok: true, value: null };
+  }
+  if (!firstTime) {
+    return refuse(
+      "code_not_allowed",
+      409,
+      "Codes are for your first plan.",
+      "has_paid",
+    );
+  }
+  if (!(await limiter.allowed(user.id))) {
+    return refuse(
+      "rate_limited",
+      429,
+      "Too many tries. Try again later.",
+      "code_refusals",
+    );
+  }
+  // The same rule Apply runs: Stripe's invoices miss an hour pack bought
+  // outright, so an account that has paid for hours is no first-timer.
+  const entry = await codeEntryAllowed(admin, user.id);
+  if (entry === "has_paid" || entry === "has_code") {
+    return refuse(
+      "code_not_allowed",
+      409,
+      entry === "has_code"
+        ? "Your account already has a code."
+        : "Codes are for your first plan.",
+      entry,
+    );
+  }
+  const code = parseReferralCode(typed);
+  const checked = code
+    ? await checkCode(admin, user, code)
+    : ({ ok: false, reason: "malformed" } as const);
+  if (!checked.ok) {
+    await limiter.refused(user.id);
+    return codeRefusal(checked.reason);
+  }
+  return {
+    ok: true,
+    value: {
+      affiliateId: checked.affiliate.id,
+      affiliateType: checked.affiliate.type,
+      ownerName: checked.affiliate.name,
+      saved: false,
+    },
+  };
 }
 
 /**
@@ -610,6 +799,7 @@ export function isMissingCoupon(error: unknown): boolean {
 function started(
   session: Stripe.Checkout.Session,
   firstMonthDiscount: boolean,
+  referral: CheckoutReferral | null,
 ): BillingResult<CheckoutStarted> {
   if (!session.client_secret) {
     throw new Error("Stripe returned no client secret for the session");
@@ -620,6 +810,7 @@ function started(
       clientSecret: session.client_secret,
       sessionId: session.id,
       firstMonthDiscount,
+      referral,
     },
   };
 }

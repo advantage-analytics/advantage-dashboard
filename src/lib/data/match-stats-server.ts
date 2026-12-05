@@ -9,6 +9,7 @@ import type {
 import { playerSeat } from "./viewer-side";
 import { totalErrors } from "./player-profile";
 import { countsTowardRecord } from "@/lib/matches/match-type";
+import { tiebreakWinner } from "@/lib/ui/score-format";
 
 /**
  * One row of `match_stats_with_percentages`, as `MATCH_STATS_VIEW_COLUMNS`
@@ -680,20 +681,23 @@ export async function getMatchStatisticsFromSupabase(
 }
 
 function countTiebreaksWon(score: DbMatchScore | null): TiebreakCounts {
-  if (!score?.player1_tiebreaks || !score?.player2_tiebreaks) {
-    return { player1Tiebreaks: 0, player2Tiebreaks: 0 };
-  }
-
+  // T30: decided by the set's shape, the same rule `<ScoreLine>` draws with
+  // (`tiebreakOf`), never by comparing the two slots. Comparing slots counted
+  // a margin-2 set carrying stored points as a tiebreak, and would credit the
+  // LOSER of a set stored with only the loser's points.
   let player1Tiebreaks = 0;
   let player2Tiebreaks = 0;
-
-  for (let i = 0; i < score.player1_tiebreaks.length; i++) {
-    const p1 = score.player1_tiebreaks[i] ?? 0;
-    const p2 = score.player2_tiebreaks[i] ?? 0;
-    if (p1 > p2) player1Tiebreaks++;
-    else if (p2 > p1) player2Tiebreaks++;
+  const games1 = score?.player1 ?? [];
+  for (let i = 0; i < games1.length; i++) {
+    const won = tiebreakWinner({
+      player1: games1[i] ?? 0,
+      player2: score?.player2?.[i] ?? 0,
+      player1Tiebreak: score?.player1_tiebreaks?.[i] ?? null,
+      player2Tiebreak: score?.player2_tiebreaks?.[i] ?? null,
+    });
+    if (won === "player1") player1Tiebreaks++;
+    else if (won === "player2") player2Tiebreaks++;
   }
-
   return { player1Tiebreaks, player2Tiebreaks };
 }
 

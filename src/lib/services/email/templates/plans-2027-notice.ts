@@ -37,8 +37,10 @@ import type { EmailMessage } from "../send";
  * Coach Pro, half off"; the plans were renamed Player / Player Pro and the
  * offer set to 30% before the send, which only swaps those words. On
  * 2026-12-02 Cj made the 30% a beta thank-you, open to accounts made before
- * January 1 until March 31, and the sentence says so; every recipient here
- * already has an account, so every one of them qualifies.)
+ * January 1 until March 31, and the sentence says so. On 2026-12-04 he
+ * approved the thank-you rewrite: three paragraphs, the discount framed as
+ * thanks for the beta, and a preheader that leads with it. An account that
+ * paid us before is still refused the discount at checkout.)
  */
 
 /** Flip to true only once Cj has approved the pilot wording below. */
@@ -55,26 +57,32 @@ export function plans2027NoticeEmail(
   input: Plans2027NoticeInput,
 ): EmailMessage {
   const content: EmailContent = {
-    preheader:
-      "From January 1, a new match needs a plan or extra hours. Everything you've uploaded stays.",
+    preheader: `Everything you've uploaded stays, and your first month of a plan is ${FIRST_MONTH_DISCOUNT_PERCENT}% off as our thanks.`,
     eyebrow: EYEBROW,
     heading: SUBJECT,
     body: [
       [
         {
-          text: "From January 1, analyzing a new match needs a plan or extra hours. ",
+          text: "From January 1, analyzing a new match needs a plan or extra hours.",
         },
+      ],
+      [
         { text: "Everything you've already uploaded stays", strong: true },
         {
-          text: ": your matches, reports and film. SwingVision imports stay free. As a thank-you for trying the beta, your first month of a monthly plan is ",
+          text: ": your matches, reports and film. SwingVision imports stay free.",
+        },
+      ],
+      [
+        {
+          text: "Thank you for being part of the beta. You helped shape Advantage, so your first month of a monthly plan is ",
         },
         { text: `${FIRST_MONTH_DISCOUNT_PERCENT}% off`, strong: true },
-        { text: ` if you choose one by ${betaOfferLastDay()}.` },
+        { text: ` when you choose one by ${betaOfferLastDay()}.` },
       ],
     ],
     facts: planFacts(),
     cta: { label: "Choose a plan", url: planUrl() },
-    note: "You're getting this because you have an Advantage account. Nothing is charged until you choose a plan.",
+    note: "You're getting this because you're part of the Advantage beta. Nothing is charged until you choose a plan.",
   };
 
   return {

@@ -7,6 +7,7 @@ import {
   ASK_VISUAL_LINE_PREFIX,
   type AskRow,
 } from "@/lib/services/ask/answer-render";
+import { asksForTable } from "@/lib/services/ask/chart-request";
 import { ASK_TABLE_ROWS, MAX_ASK_TABLE_ROWS } from "@/lib/services/ask/events";
 import type { AskPromptTag } from "@/lib/services/ask/prompts";
 import {
@@ -58,7 +59,7 @@ export function asksForLosingPlays(question: string): boolean {
 }
 
 const OTHER_POSSESSIVE =
-  /\b(?:his|her|their|opponent'?s|(?:this|that) player'?s)\b/i;
+  /\b(?:his|her|their|opponent['’]?s|(?:this|that) player['’]?s)\b/i;
 const OWN_POSSESSIVE = /\b(?:my|our)\b/i;
 const ABOUT_THE_OPPONENT =
   /\b(?:opponents?|(?:this|that) players?|he|she|him|they|them)\b/i;
@@ -66,7 +67,39 @@ const ABOUT_ME = /\b(?:i|me|mine|we|us)\b/i;
 // The opponent's, as a possessive: "the opponent's serve", "his opponents'
 // misses". A bare "opponents" ("Rudy versus all his opponents") names who the
 // program's player played, not whose shots the question is about.
-const OPPONENT_WORD = /\bopponent(?:'s|s')/i;
+const OPPONENT_WORD = /\bopponent(?:['’]s|s['’])/i;
+
+/**
+ * The side a question names in its own words ("my", "his", "the
+ * opponent's"), or null when it names none: the rules of
+ * `losingPlaysSubject()` without its fallback to the tags and to the
+ * viewer. In a team, only a word for the opponent names a side.
+ */
+export function namedPlaysSubject(
+  question: string,
+  team = false,
+  /** Only "my", "his" and their kin: a correction's "I meant" names no side. */
+  possessiveOnly = false,
+): AskPlaysSubject | null {
+  if (team) return OPPONENT_WORD.test(question) ? "opponent" : null;
+  // In a correction ("No, I meant my opponent's plays") "my" names whose
+  // opponent, not whose plays. Only there: elsewhere the first-word rule
+  // stands as it was ("where did my opponent beat me" is about me).
+  const text = possessiveOnly
+    ? question.replace(/\b(?:my|our)\s+(?=opponents?\b)/gi, "")
+    : question;
+  const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
+    const a = text.search(own);
+    const b = text.search(other);
+    if (a < 0 && b < 0) return null;
+    if (b < 0 || (a >= 0 && a < b)) return "mine";
+    return "opponent";
+  };
+  const possessive = first(OWN_POSSESSIVE, OTHER_POSSESSIVE);
+  return possessiveOnly
+    ? possessive
+    : (possessive ?? first(ABOUT_ME, ABOUT_THE_OPPONENT));
+}
 
 /**
  * Whose losing plays the question is about. Whose plays they are is read
@@ -89,18 +122,13 @@ export function losingPlaysSubject(
     const playerTag = tags.some((tag) => tag.kind === "player");
     return opponentTag && !playerTag ? "opponent" : "mine";
   }
+  // "My opponent's winners" is the opponent's: the "my" is whose opponent.
+  if (/\b(?:my|our)\s+opponent(?:['’]s|s['’])/i.test(question))
+    return "opponent";
   // Each rule names a side by the word for it that comes FIRST: "which shots
   // do I miss against him" is about me, "where does he beat me" about him.
-  const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
-    const a = question.search(own);
-    const b = question.search(other);
-    if (a < 0 && b < 0) return null;
-    if (b < 0 || (a >= 0 && a < b)) return "mine";
-    return "opponent";
-  };
   return (
-    first(OWN_POSSESSIVE, OTHER_POSSESSIVE) ??
-    first(ABOUT_ME, ABOUT_THE_OPPONENT) ??
+    namedPlaysSubject(question) ??
     (tags.some((tag) => tag.kind === "opponent") ? "opponent" : "mine")
   );
 }
@@ -128,12 +156,13 @@ export function losingPlaysSql(
   subject: AskPlaysSubject,
   rally: AskRallyLength | null = null,
   court: AskPlaysCourt | null = null,
+  serve: AskPlaysServe | null = null,
 ): string {
   // `mine` is the viewer's side; `i_won` is too.
   const theirs = subject === "mine" ? "true" : "false";
   const lost = subject === "mine" ? "false" : "true";
-  const filter = pointFilter(rally, court);
-  // A rally length or a side narrows the shots to the points that have it.
+  const filter = pointFilter(rally, court, serve);
+  // A rally length, a side or a serve narrows the shots to the points that have it.
   const shotPoints =
     filter === ""
       ? ""
@@ -192,14 +221,9 @@ where place <= ${MAX_ASK_PLAYS_ROWS}
 order by case section when 'total' then 0 when 'rally' then 1 when 'serve' then 2 when 'lost_error' then 3 else 4 end, place`;
 }
 
-/** Whether `sql` is one of the losing-plays queries, with or without a rally length or a side. */
+/** Whether `sql` is one of the losing-plays queries, whatever it is narrowed to. */
 export function isLosingPlaysSql(sql: string): boolean {
-  const rally = rallyLengthOfPlaysSql(sql);
-  const court = courtOfPlaysSql(sql);
-  return (
-    sql === losingPlaysSql("mine", rally, court) ||
-    sql === losingPlaysSql("opponent", rally, court)
-  );
+  return playsRequestOfSql(sql)?.kind === "losing";
 }
 
 // ── Writing the answer ───────────────────────────────────────────────────────
@@ -311,8 +335,11 @@ export function buildLosingPlaysAnswer(
   matchCount: number,
   rallyLength: AskRallyLength | null = null,
   court: AskPlaysCourt | null = null,
+  serveFilter: AskPlaysServe | null = null,
+  /** "In a table": the rally shots as a table, never the tree. */
+  asTable = false,
 ): string | null {
-  const within = playsFilterPhrase(rallyLength, court);
+  const within = playsFilterPhrase(rallyLength, court, serveFilter);
   const indexed = rows.map((row, index) => ({ row, ref: `r${index + 1}` }));
   const total = indexed.find((entry) => entry.row.section === "total");
   if (!total || count(total.row.missed) === 0) return null;
@@ -352,11 +379,15 @@ export function buildLosingPlaysAnswer(
   // the miss rate as the bar — most missed first; the table when a row
   // cannot be a branch ──
   const caption = `${sentenceCase(voice.possessive)} rally shots${within} by direction, most often missed first.`;
-  // The Video filter has the rally bands and no side: a narrowed answer
-  // links only when its film would hold exactly the points it counted.
+  // The Video filter has the rally bands and no side, and the tree's links
+  // carry no serve: a narrowed answer links only when its film would hold
+  // exactly the points it counted.
   const band = rallyLength === null ? undefined : rallyFilterBand(rallyLength);
   const linkable =
-    voice.subject !== undefined && court === null && band !== null;
+    voice.subject !== undefined &&
+    court === null &&
+    serveFilter === null &&
+    band !== null;
   const shown = rally.slice(0, ASK_TABLE_ROWS);
   const branches = shown.map((entry) => ({
     entry,
@@ -367,7 +398,7 @@ export function buildLosingPlaysAnswer(
   const table =
     rally.length === 0
       ? []
-      : branches.every((branch) => branch.steps !== null)
+      : !asTable && branches.every((branch) => branch.steps !== null)
         ? [
             `${ASK_VISUAL_LINE_PREFIX} tree ${S} ${caption}`,
             `COLUMNS: Stroke ${S} Direction`,
@@ -504,6 +535,25 @@ export function winningPlaysSubject(
 }
 
 /**
+ * The `ended` CTE the winning and both-ends plays queries open with: every
+ * point in scope that the rally, side and serve filters keep, with its last
+ * shot and the one before it.
+ */
+function endedPointsCte(
+  rally: AskRallyLength | null,
+  court: AskPlaysCourt | null,
+  serve: AskPlaysServe | null,
+): string {
+  return `with ended as (
+  select p.match_id, p.has_shots, p.i_won,
+    p.last_mine, p.last_shot_type, p.last_direction, p.last_result,
+    p.prev_mine, p.prev_shot_type, p.prev_direction
+  from ask.point_plays p
+  where p.match_id in (select match_id from scope)${pointFilter(rally, court, serve)}
+)`;
+}
+
+/**
  * The query, over `scope`. A `total` row first — `points` the subject won,
  * `winners` how many of those a play below accounts for, `errors_drawn`
  * how many matches have shots — then one `play` row per stroke and
@@ -520,15 +570,10 @@ export function winningPlaysSql(
   subject: AskPlaysSubject,
   rally: AskRallyLength | null = null,
   court: AskPlaysCourt | null = null,
+  serve: AskPlaysServe | null = null,
 ): string {
   const theirs = subject === "mine" ? "true" : "false";
-  return `with ended as (
-  select p.match_id, p.has_shots, p.i_won,
-    p.last_mine, p.last_shot_type, p.last_direction, p.last_result,
-    p.prev_mine, p.prev_shot_type, p.prev_direction
-  from ask.point_plays p
-  where p.match_id in (select match_id from scope)${pointFilter(rally, court)}
-),
+  return `${endedPointsCte(rally, court, serve)},
 credited as (
   select last_shot_type as stroke, last_direction as direction, 'winner' as kind
   from ended
@@ -568,14 +613,182 @@ from ranked
 where place <= ${MAX_ASK_TABLE_ROWS}`;
 }
 
-/** Whether `sql` is one of the winning-plays queries, with or without a rally length or a side. */
+/** Whether `sql` is one of the winning-plays queries, whatever it is narrowed to. */
 export function isWinningPlaysSql(sql: string): boolean {
+  return playsRequestOfSql(sql)?.kind === "winning";
+}
+
+/** Which plays answer: the shots that won points, the ones that lost them, or both side by side. */
+export type AskPlaysKind = "winning" | "losing" | "both";
+
+/** One of the server's plays answers: which, whose, and the points it is narrowed to. */
+export interface AskPlaysRequest {
+  kind: AskPlaysKind;
+  subject: AskPlaysSubject;
+  rally: AskRallyLength | null;
+  court: AskPlaysCourt | null;
+  serve: AskPlaysServe | null;
+}
+
+/**
+ * The plays answer `sql` is the query of, read back from the sql itself —
+ * the server knows its own queries by rebuilding them — or null for any
+ * other query. How a follow-up to a plays answer keeps what it does not
+ * change.
+ */
+export function playsRequestOfSql(sql: string | null): AskPlaysRequest | null {
+  if (!sql) return null;
   const rally = rallyLengthOfPlaysSql(sql);
   const court = courtOfPlaysSql(sql);
-  return (
-    sql === winningPlaysSql("mine", rally, court) ||
-    sql === winningPlaysSql("opponent", rally, court)
-  );
+  const serve = serveOfPlaysSql(sql);
+  for (const kind of ["winning", "losing", "both"] as const) {
+    for (const subject of ["mine", "opponent"] as const) {
+      if (sql === playsSql({ kind, subject, rally, court, serve })) {
+        return { kind, subject, rally, court, serve };
+      }
+    }
+  }
+  return null;
+}
+
+/** The query of a plays answer. */
+export function playsSql(request: AskPlaysRequest): string {
+  const { subject, rally, court, serve } = request;
+  return request.kind === "winning"
+    ? winningPlaysSql(subject, rally, court, serve)
+    : request.kind === "losing"
+      ? losingPlaysSql(subject, rally, court, serve)
+      : bothPlaysSql(subject, rally, court, serve);
+}
+
+// ── Winning and losing, side by side ─────────────────────────────────────────
+
+const BOTH_PLAYS =
+  /\b(?:winning|best|good|strong(?:est)?|top)\b[^?.!]{0,40}\b(?:and|or|vs\.?|versus|&)\b[^?.!]{0,20}\b(?:losing|worst|bad|weak(?:est)?)\b|\b(?:losing|worst|bad|weak(?:est)?)\b[^?.!]{0,40}\b(?:and|or|vs\.?|versus|&)\b[^?.!]{0,20}\b(?:winning|best|good|strong(?:est)?|top)\b|\bstrengths?\s+(?:and|or|vs\.?|versus|&)\s+weakness(?:es)?\b|\bweakness(?:es)?\s+(?:and|or|vs\.?|versus|&)\s+strengths?\b/i;
+
+/**
+ * Whether the question asks for the winning and the losing plays together:
+ * "winning and losing plays", "best and worst shots", "strengths and
+ * weaknesses". Asked before either alone, since each one's words are in it.
+ */
+export function asksForBothPlays(question: string): boolean {
+  return BOTH_PLAYS.test(question) && ABOUT_PLAYS.test(question);
+}
+
+/**
+ * The query, over `scope`: every stroke and direction with the points the
+ * subject won with it (`points_won`: their own winner, or the shot before
+ * the other side's miss — the winning plays' count) beside the points they
+ * lost on it (`points_lost`: their own miss that ended the point — the
+ * losing plays' `lost_error`), and the difference (`net`). A `total` row
+ * first: the points won and lost that have shots, and in `net` how many
+ * matches have any. Most points either way first.
+ *
+ * Per point, from ask.point_plays, as the winning plays read it.
+ */
+export function bothPlaysSql(
+  subject: AskPlaysSubject,
+  rally: AskRallyLength | null = null,
+  court: AskPlaysCourt | null = null,
+  serve: AskPlaysServe | null = null,
+): string {
+  const theirs = subject === "mine" ? "true" : "false";
+  const lost = subject === "mine" ? "false" : "true";
+  return `${endedPointsCte(rally, court, serve)},
+credited as (
+  select last_shot_type as stroke, last_direction as direction, 'won' as kind
+  from ended
+  where has_shots and i_won = ${theirs} and last_mine = ${theirs} and last_result = 'In'
+  union all
+  select prev_shot_type, prev_direction, 'won'
+  from ended
+  where has_shots and i_won = ${theirs} and last_mine <> ${theirs} and last_result in ('Out', 'Net')
+    and prev_mine = ${theirs}
+  union all
+  select last_shot_type, last_direction, 'lost'
+  from ended
+  where has_shots and i_won = ${lost} and last_mine = ${theirs} and last_result in ('Out', 'Net')
+),
+plays as (
+  select stroke, direction,
+    count(*) filter (where kind = 'won') as points_won,
+    count(*) filter (where kind = 'lost') as points_lost
+  from credited
+  where stroke is not null and direction is not null
+    and stroke in ('Forehand', 'Backhand', 'Volley', 'Overhead', 'First Serve', 'Second Serve')
+  group by stroke, direction
+),
+ranked as (
+  select 'play' as section, stroke, direction, points_won, points_lost,
+    points_won - points_lost as net,
+    row_number() over (order by points_won + points_lost desc, points_won desc) as place
+  from plays
+)
+select 'total' as section, null as stroke, null as direction,
+  (select count(*) from ended where has_shots and i_won = ${theirs}) as points_won,
+  (select count(*) from ended where has_shots and i_won = ${lost}) as points_lost,
+  (select count(distinct match_id) from ended where has_shots) as net
+union all
+select section, stroke, direction, points_won, points_lost, net
+from ranked
+where place <= ${MAX_ASK_TABLE_ROWS}`;
+}
+
+/**
+ * The answer from `bothPlaysSql()`'s rows — one table, a row per play: the
+ * points won with it, the points lost on it, and the difference — or null
+ * when no point in scope ended on a recorded shot of the subject's. Every
+ * figure is a cell reference.
+ */
+export function buildBothPlaysAnswer(
+  rows: readonly AskRow[],
+  voice: AskPlaysVoice,
+  matchCount: number,
+  rally: AskRallyLength | null = null,
+  court: AskPlaysCourt | null = null,
+  serve: AskPlaysServe | null = null,
+): string | null {
+  const within = playsFilterPhrase(rally, court, serve);
+  const indexed = rows.map((row, index) => ({ row, ref: `r${index + 1}` }));
+  const total = indexed.find((entry) => entry.row.section === "total");
+  const plays = indexed.filter((entry) => entry.row.section === "play");
+  if (!total || plays.length === 0) return null;
+  const cell = (ref: string, column: string) => `{{${ref}.${column}}}`;
+  const most = (column: "points_won" | "points_lost") =>
+    plays.reduce((best, entry) =>
+      count(entry.row[column]) > count(best.row[column]) ? entry : best,
+    );
+  const won = most("points_won");
+  const lostMost = most("points_lost");
+  const yours = voice.second ? "your" : "their";
+  const headline =
+    count(lostMost.row.points_lost) === 0
+      ? `${sentenceCase(voice.possessive)} ${phrase(won.row)} won the most points${within}: ${cell(won.ref, "points_won")}.`
+      : count(won.row.points_won) === 0
+        ? `${sentenceCase(voice.possessive)} ${phrase(lostMost.row)} lost the most points${within}: ${cell(lostMost.ref, "points_lost")}.`
+        : `${sentenceCase(voice.possessive)} ${phrase(won.row)} won the most points${within} (${cell(won.ref, "points_won")}) and the ${phrase(lostMost.row)} lost the most (${cell(lostMost.ref, "points_lost")}).`;
+  const table = [
+    `${ASK_VISUAL_LINE_PREFIX} table ${S} ${sentenceCase(voice.possessive)} plays${within}, by stroke and direction: points won with each, and points lost on it.`,
+    `COLUMNS: Points won ${S} Points lost ${S} Net`,
+    ...plays
+      .slice(0, ASK_TABLE_ROWS)
+      .map(
+        (entry) =>
+          `ROW: ${label(entry.row)} ${S} ${cell(entry.ref, "points_won")} ${S} ${cell(entry.ref, "points_lost")} ${S} ${cell(entry.ref, "net")}`,
+      ),
+  ];
+  const withShots = count(total.row.net);
+  const paragraphs = [
+    `A play's points won are its winners and the errors it drew; its points lost are ${yours} own misses with it that ended the point. A ball hit past ${voice.second ? "you" : voice.name} for a winner is no play of ${voice.second ? "yours" : "theirs"}, so the two columns do not add up to every point: ${voice.name} won ${cell(total.ref, "points_won")} and lost ${cell(total.ref, "points_lost")}${within}.`,
+    withShots < matchCount
+      ? `Counted from the shots of ${cell(total.ref, "net")} of the ${cell(total.ref, "matches_in_scope")} matches here; the others have ${within === "" ? "no shot-by-shot data" : `no recorded shot${within}`}.`
+      : withShots === 1
+        ? "Counted from the shots of this one match."
+        : `Counted from the shots of ${cell(total.ref, "net")} matches.`,
+  ];
+  return [headline, ...table, "", ...paragraphs.flatMap((p) => [p, ""])]
+    .join("\n")
+    .trimEnd();
 }
 
 // ── Rally length ─────────────────────────────────────────────────────────────
@@ -710,14 +923,27 @@ function rallyFilter(rally: AskRallyLength): string {
 /** The service court a plays question is narrowed to, as ask.point_plays.court spells it. */
 export type AskPlaysCourt = "Deuce" | "Ad";
 
-/** The query's lines that keep only the points a rally length and a side name; "" for neither. */
+/**
+ * The serve a plays question is narrowed to: the one that started the
+ * rally (ask.point_plays.serve_type), whoever served it. "Best plays on
+ * second serves" is every point played behind a second serve.
+ */
+export type AskPlaysServe = "first" | "second";
+
+/** The query's lines that keep only the points a rally length, a side and a serve name; "" for none. */
 function pointFilter(
   rally: AskRallyLength | null,
   court: AskPlaysCourt | null,
+  serve: AskPlaysServe | null = null,
 ): string {
   return [
     ...(rally === null ? [] : [rallyFilter(rally)]),
     ...(court === null ? [] : [`    and p.court = '${court}'`]),
+    ...(serve === null
+      ? []
+      : [
+          `    and p.serve_type = '${serve === "first" ? "First Serve" : "Second Serve"}'`,
+        ]),
   ]
     .map((line) => `\n${line}`)
     .join("");
@@ -742,12 +968,53 @@ export function courtOfPlaysSql(sql: string): AskPlaysCourt | null {
   return court ? (court[1] as AskPlaysCourt) : null;
 }
 
-/** " in rallies of up to four shots on the ad side", or "" for no filter. */
+/**
+ * The serve a plays question names, when it names exactly one: "on second
+ * serves", "behind my first serve". Both ("by first and second serve") is a
+ * split, which the plays queries do not draw.
+ */
+export function playsServeOf(question: string): AskPlaysServe | null {
+  // "First and second serve" names both with one "serve".
+  if (
+    /\b(?:first|1st)\s*(?:and|or|vs\.?|versus|&|\/)\s*(?:second|2nd)\b/i.test(
+      question,
+    )
+  ) {
+    return null;
+  }
+  const first = /\b(?:first|1st)[- ]serves?\b/i.test(question);
+  const second = /\b(?:second|2nd)[- ]serves?\b/i.test(question);
+  if (first === second) return null;
+  return first ? "first" : "second";
+}
+
+/** The serve a plays query was narrowed to, read back from its sql. */
+export function serveOfPlaysSql(sql: string): AskPlaysServe | null {
+  const serve = /\n {4}and p\.serve_type = '(First|Second) Serve'\n/.exec(sql);
+  return serve ? (serve[1] === "First" ? "first" : "second") : null;
+}
+
+/** " in rallies of up to four shots on second-serve points on the ad side", or "" for no filter. */
 export function playsFilterPhrase(
   rally: AskRallyLength | null,
   court: AskPlaysCourt | null,
+  serve: AskPlaysServe | null = null,
 ): string {
-  return `${rally === null ? "" : ` in ${rallyPhrase(rally)}`}${court === null ? "" : ` on the ${court === "Ad" ? "ad" : "deuce"} side`}`;
+  return `${rally === null ? "" : ` in ${rallyPhrase(rally)}`}${serve === null ? "" : ` on ${serve}-serve points`}${court === null ? "" : ` on the ${court === "Ad" ? "ad" : "deuce"} side`}`;
+}
+
+/**
+ * Whether a follow-up to a plays answer asks for the same answer narrowed
+ * or redrawn — "for short rallies", "on second serves", "on the ad side",
+ * "in a table" — and nothing that is a question of its own.
+ */
+export function continuesPlays(question: string): boolean {
+  return (
+    rallyLengthOf(question) !== null ||
+    playsCourtOf(question) !== null ||
+    playsServeOf(question) !== null ||
+    asksForTable(question)
+  );
 }
 
 /** The rally length a plays query was narrowed to, read back from its sql. */
@@ -799,8 +1066,11 @@ export function buildWinningPlaysAnswer(
   matchCount: number,
   rally: AskRallyLength | null = null,
   court: AskPlaysCourt | null = null,
+  serve: AskPlaysServe | null = null,
+  /** "In a table": the plays as a table, never the tree. */
+  asTable = false,
 ): string | null {
-  const within = playsFilterPhrase(rally, court);
+  const within = playsFilterPhrase(rally, court, serve);
   const indexed = rows.map((row, index) => ({ row, ref: `r${index + 1}` }));
   const total = indexed.find((entry) => entry.row.section === "total");
   const plays = indexed.filter((entry) => entry.row.section === "play");
@@ -823,9 +1093,10 @@ export function buildWinningPlaysAnswer(
     return steps ? [{ entry, steps }] : [];
   });
   const band = rally === null ? undefined : rallyFilterBand(rally);
-  // The Video filter has no side: a side-narrowed answer draws no links.
+  // The Video filter has no side and the links carry no serve: an answer
+  // narrowed to either draws no links.
   const watch: AskTreeWatch | null =
-    voice.subject && band !== null && court === null
+    voice.subject && band !== null && court === null && serve === null
       ? {
           kind: "plays",
           subject: voice.subject,
@@ -837,21 +1108,34 @@ export function buildWinningPlaysAnswer(
   // (`tree-visual.tsx`), and a serve or a middle is no Custom shot the
   // Video filter offers.
   const linked =
+    !asTable &&
     watch !== null &&
     matchCount === 1 &&
     branches.some(({ entry }) => treeBranchWatch(watch, entry.row) !== null);
-  const tree = [
-    `${ASK_VISUAL_LINE_PREFIX} tree ${S} ${caption}`,
-    `COLUMNS: Stroke ${S} Direction`,
-    `SERIES: Points won ${S} Winners ${S} Share of points won`,
-    ...(watch
-      ? [`${ASK_VISUAL_WATCH_PREFIX} ${treeWatchFields(watch).join(` ${S} `)}`]
-      : []),
-    ...branches.map(
-      ({ entry, steps }) =>
-        `ROW: ${steps.join(` ${S} `)} ${S} ${cell(entry.ref, "points")} ${S} ${cell(entry.ref, "winners")} ${S} ${cell(entry.ref, "points_pct")}`,
-    ),
-  ];
+  const cells = (entry: { ref: string }) =>
+    `${cell(entry.ref, "points")} ${S} ${cell(entry.ref, "winners")} ${S} ${cell(entry.ref, "points_pct")}`;
+  const tree = asTable
+    ? [
+        `${ASK_VISUAL_LINE_PREFIX} table ${S} ${caption}`,
+        `COLUMNS: Points won ${S} Winners ${S} Share of points won`,
+        ...branches.map(
+          ({ entry }) => `ROW: ${label(entry.row)} ${S} ${cells(entry)}`,
+        ),
+      ]
+    : [
+        `${ASK_VISUAL_LINE_PREFIX} tree ${S} ${caption}`,
+        `COLUMNS: Stroke ${S} Direction`,
+        `SERIES: Points won ${S} Winners ${S} Share of points won`,
+        ...(watch
+          ? [
+              `${ASK_VISUAL_WATCH_PREFIX} ${treeWatchFields(watch).join(` ${S} `)}`,
+            ]
+          : []),
+        ...branches.map(
+          ({ entry, steps }) =>
+            `ROW: ${steps.join(` ${S} `)} ${S} ${cells(entry)}`,
+        ),
+      ];
 
   const paragraphs: string[] = [];
   paragraphs.push(
@@ -895,3 +1179,98 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
   "Serve +1 patterns",
   "Return +1 patterns",
 ] as const;
+
+/**
+ * The plays a correction routed by its rewrite (`routingQuestion()`) asks
+ * for, or null when the server should not force them and the question is the
+ * planner's, as it was before the rewrite. Forced only when the correction
+ * keeps whose plays they are and changes what is asked of them: the same
+ * side, and another rally length, court or serve, read from the rewrite ("No
+ * I meant for only rallies that went up to 4 shots"), or the other kind when
+ * the correction itself names it ("No, I meant losing plays"). Left unforced,
+ * that one would be routed by the correction's bare words, which name no
+ * side and carry no narrowing.
+ *
+ * Anything that might change whose plays they are is the planner's: a side
+ * named in the correction or its rewrite ("my", "his", "opponent's"), a
+ * player or opponent tag, or no plays answer to correct. So is a rewrite
+ * that narrows as the corrected plays already did ("bad answer", rewritten
+ * as the question before): forced, it would return the answer just
+ * rejected, past the repeat check.
+ */
+export function correctionNarrowsPlays(
+  question: string,
+  rewrite: string,
+  tags: readonly AskPromptTag[],
+  team: boolean,
+  corrected: AskPlaysRequest | null,
+): AskPlaysRequest | null {
+  if (corrected === null) return null;
+  // Both ends are their own route, which reads the question as asked.
+  if (corrected.kind === "both" || asksForBothPlays(rewrite)) return null;
+  // The order the routes test them in.
+  const kind = asksForLosingPlays(rewrite) ? "losing" : "winning";
+  // Another kind is forced only when the correction's own words ask for it:
+  // a rewrite that turned "No, long rallies" into the other kind guessed.
+  if (
+    kind !== corrected.kind &&
+    !(kind === "losing"
+      ? asksForLosingPlays(question)
+      : asksForWinningPlays(question))
+  ) {
+    return null;
+  }
+  if (tags.some((tag) => tag.kind === "player" || tag.kind === "opponent")) {
+    return null;
+  }
+  if (!keepsPlaysSide(question, team, corrected.subject)) return null;
+  // The rewrite usually names the player ("Rudy Quan's best plays"): only
+  // its side words are read, never a name.
+  if (!keepsPlaysSide(rewrite, team, corrected.subject, false)) return null;
+  const next: AskPlaysRequest = {
+    kind,
+    subject: corrected.subject,
+    // A filter the rewrite leaves out is kept: "bad answer", rewritten
+    // without the corrected plays' serve, is the same plays, not every serve.
+    rally: rallyLengthOf(rewrite) ?? corrected.rally,
+    court: playsCourtOf(rewrite) ?? corrected.court,
+    serve: playsServeOf(rewrite) ?? corrected.serve,
+  };
+  const flat = (sql: string) => sql.replace(/\s+/g, " ");
+  return flat(playsSql(corrected)) === flat(playsSql(next)) ? null : next;
+}
+
+/** "Rudy's", "Mara Sokolov's": a capitalised word's possessive that is not a contraction. */
+const NAME_POSSESSIVE =
+  /\b(?!(?:What|That|It|Let|There|Here|Who|He|She|Where|How)['’]s\b)[A-Z][\w-]*['’]s\b/;
+
+/**
+ * Whether the words name no side of the plays other than `subject`: a
+ * follow-up or correction that names the same side ("his second serves",
+ * after his plays) keeps them; one naming the other side is the planner's.
+ * On a team page "his" and "her" may be either player, so only a word for
+ * the opponent is read there; any other possessive is the planner's.
+ */
+export function keepsPlaysSide(
+  words: string,
+  team: boolean,
+  subject: AskPlaysSubject,
+  readNames = true,
+): boolean {
+  // A name's possessive ("Rudy's best plays") may be either side.
+  if (readNames && NAME_POSSESSIVE.test(words)) return false;
+  // Who the plays were against names no side: "against my opponents",
+  // "against her".
+  const own = words
+    .replace(
+      /\b(?:against|vs\.?|versus|beat|beats)\s+(?:(?:my|our|his|her|their|the)\s+)?(?:opponents?(?!['’])|her|him|them)\b/gi,
+      "",
+    )
+    .replace(/\b(?:(?:my|our|his|her|their|the)\s+)?opponents\b(?!['’])/gi, "");
+  const named = namedPlaysSubject(own, false, true);
+  if (named === null) return true;
+  if (!team) return named === subject;
+  return (
+    namedPlaysSubject(own, true, true) === "opponent" && subject === "opponent"
+  );
+}

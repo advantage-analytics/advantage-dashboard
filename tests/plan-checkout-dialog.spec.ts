@@ -187,7 +187,7 @@ test("Choose a plan: the band, the pills, both plans with the full price struck 
   expect(html).toContain(
     '<span class="whitespace-nowrap text-white tabular-nums">Player</span>',
   );
-  expect(html).toContain("30% off your first month");
+  expect(html).toContain("Beta offer: 30% off, ends March 31");
   expect(html).toContain("$105 today, then $150 a month");
   expect(radios(html)).toEqual([
     "Monthly",
@@ -244,6 +244,7 @@ test("Upload paywall, a subscriber: extra hours, the upgrade, and the draft asid
     "Pay $70 and send",
   ]);
   // No first-month offer is made to someone already subscribed.
+  expect(html).not.toContain("Beta offer");
   expect(html).not.toContain("off your first month");
 });
 
@@ -549,5 +550,45 @@ test.describe("Update card when the browser will not open a tab", () => {
     );
     // One open, inside the click: no second `window.open` after an await.
     expect(source).not.toContain("window.open(");
+  });
+});
+
+test.describe("the code strip (board 2b)", () => {
+  test("an account that may add a code sees Have a code?, under the rows", () => {
+    const html = draw(
+      { kind: "choose" },
+      { ...FREE, firstMonthEligible: false, code: { kind: "entry" } },
+    );
+    expect(html).toContain(">Have a code?</button>");
+    expect(html.indexOf("Have a code?")).toBeGreaterThan(
+      html.indexOf("Player Pro"),
+    );
+  });
+
+  test("a saved code shows as its strip, without Remove", () => {
+    const html = draw(
+      { kind: "choose" },
+      {
+        ...FREE,
+        firstMonthEligible: false,
+        code: {
+          kind: "saved",
+          code: "COACHRIVERA",
+          ownerName: "Coach Rivera",
+          affiliateType: "coach",
+        },
+      },
+    );
+    expect(html).toContain("COACHRIVERA");
+    expect(html).toContain("· 30% off your first month");
+    expect(html).not.toContain("Remove");
+    expect(html).not.toContain("Have a code?");
+  });
+
+  test("anyone else sees nothing about codes", () => {
+    for (const account of [FREE, PLAYER]) {
+      const html = draw({ kind: "choose" }, account);
+      expect(html).not.toContain("Have a code?");
+    }
   });
 });

@@ -1307,3 +1307,85 @@ export function SettingsTeamDetailPending() {
 function withOwnerNote(base: string, canEdit: boolean): string {
   return canEdit ? base : `${base} Only the owner can change this.`;
 }
+
+/**
+ * Affiliate: the link card, the three earnings rows and a few players. The
+ * link and amounts are the viewer's own, so they trace as same-length samples.
+ */
+export function SettingsAffiliatePending() {
+  return (
+    <Column label="affiliate">
+      <SettingsCard className="gap-3">
+        <SettingsCardTitle>Your link</SettingsCardTitle>
+        <div className="flex items-center gap-2">
+          <Box className="h-[34px] flex-1 rounded-[var(--radius-element)]" />
+          <Button>Copy</Button>
+        </div>
+        <Text className="text-[11px] leading-[1.5]">
+          Players who sign up with it get 30% off their first month. Or give
+          them your code at checkout: COACHRIVERA. Say you&apos;re paid when you
+          share it.
+        </Text>
+      </SettingsCard>
+      <SettingsCard className="pb-2">
+        <SettingsCardTitle
+          className="pb-3"
+          trailing={
+            <Text className="text-[11px]">
+              15% on new invoices · 7 players paying
+            </Text>
+          }
+        >
+          Earnings
+        </SettingsCardTitle>
+        {[
+          ["Pending", "Each payment waits 60 days in case of a refund"],
+          ["Next payout", "Approved, sent to your bank around Apr 1"],
+          ["Paid to date", "Last paid Mar 1"],
+        ].map(([label, detail]) => (
+          <div
+            key={label}
+            className="flex items-center gap-6 border-t border-[var(--border-hairline)] py-3"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] text-[var(--ink-900)]">{label}</div>
+              <Text className="mt-0.5 text-[11px] leading-[1.5]">{detail}</Text>
+            </div>
+            <Text className="text-[13px]">$82.50</Text>
+          </div>
+        ))}
+      </SettingsCard>
+      <SettingsCard className="pb-2">
+        <SettingsCardTitle className="pb-3">Payouts</SettingsCardTitle>
+        <div className="flex items-center gap-6 border-t border-[var(--border-hairline)] py-3">
+          <div className="min-w-0 flex-1">
+            <Text className="text-[12px]">Chase checking ••4410</Text>
+            <Text className="mt-0.5 text-[11px] leading-[1.5]">
+              Paid through Stripe. Your tax form comes from Stripe in January.
+            </Text>
+          </div>
+          <Button>Manage in Stripe ↗</Button>
+        </div>
+      </SettingsCard>
+      <SettingsCard className="gap-2">
+        <SettingsCardTitle
+          className="pb-1"
+          trailing={<Text className="text-[11px]">9 signed up · 7 paying</Text>}
+        >
+          Players
+        </SettingsCardTitle>
+        {Array.from({ length: 4 }, (_, i) => (
+          <div
+            key={i}
+            className="flex items-center gap-4 border-t border-[var(--border-hairline)] py-2.5"
+          >
+            <Text className="flex-1 text-[12px]">Maya K.</Text>
+            <Text className="flex-1 text-[12px]">Player Pro</Text>
+            <Text className="flex-1 text-[12px]">Jan 3</Text>
+            <Text className="text-[12px]">$52.50</Text>
+          </div>
+        ))}
+      </SettingsCard>
+    </Column>
+  );
+}

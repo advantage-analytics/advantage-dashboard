@@ -278,7 +278,7 @@ test("failure fields drop anything that is not a short identifier", () => {
   });
 });
 
-test("error_name is the SDK class, which the SDKs' own `.name` does not give", () => {
+test("error_name is the SDK class, whether or not the SDK's own `.name` gives it", () => {
   // `generate()` is how the SDK builds the error from a real response.
   const anthropic400 = APIError.generate(
     400,
@@ -289,7 +289,9 @@ test("error_name is the SDK class, which the SDKs' own `.name` does not give", (
     undefined,
     new Headers(),
   );
-  expect(anthropic400.name).toBe("Error");
+  // @anthropic-ai/sdk 1.x names its errors after their class; 0.x left
+  // them all "Error". error_name must not depend on which one is installed.
+  expect(["Error", "BadRequestError"]).toContain(anthropic400.name);
   expect(llmFailureFields(anthropic400)).toMatchObject({
     error_status: 400,
     error_type: "invalid_request_error",

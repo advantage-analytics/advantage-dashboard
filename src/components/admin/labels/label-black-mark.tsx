@@ -28,6 +28,8 @@ import {
   missingPointAdded,
   pointEndedEarly,
   placementMissing,
+  approachPlacementMissing,
+  returnInLandingOut,
   groundstrokeAtNet,
   pointRowMarkList,
   reviewChip,
@@ -356,7 +358,9 @@ export function pointHints(
     hitBeforeServe(point, ghosts),
     servesFromBothSides(point, ghosts),
     serveLandingHint(point, ghosts, marks.contactSlips),
+    returnInLandingOut(point, ghosts),
     placementMissing(point, ghosts),
+    approachPlacementMissing(point, ghosts),
     groundstrokeAtNet(point, ghosts),
   ];
   const { hints: own, count } = pointRowMarkList(point, marks);
@@ -455,6 +459,7 @@ function hintShotId(
     case "serve_after_serve_in":
     case "serves_from_both_sides":
     case "serve_in_landing_out":
+    case "return_in_landing_out":
     case "placement_missing":
     case "groundstroke_at_net":
       return mark.params.shotId;

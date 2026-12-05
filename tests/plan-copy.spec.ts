@@ -431,7 +431,7 @@ test.describe("Home's usage card", () => {
       line1: "hours of match video",
       line2: "on the Free plan",
       sentence:
-        "Choose a plan or buy extra hours to analyze your next match. Beta thank-you: 30% off your first month if you choose a plan by March 31.",
+        "Choose a plan or buy extra hours to analyze your next match. You joined during the beta, so your first month is 30% off through March 31.",
       facts: [
         { text: "20 Ask questions a month" },
         { text: "4 matches analyzed" },

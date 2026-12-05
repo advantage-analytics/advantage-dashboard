@@ -266,6 +266,26 @@ const ROUTES: Route[] = [
     ],
   },
   {
+    path: "/admin/affiliates",
+    dir: "admin/affiliates/(list)",
+    chrome: ["Affiliates", "Affiliate", "Code", "Rate", "Paying"],
+  },
+  {
+    path: "/admin/affiliates/[affiliateId]",
+    dir: "admin/affiliates/[affiliateId]",
+    chrome: [
+      "Affiliates",
+      "Rate",
+      "Paying",
+      "Next payout",
+      "Paid to date",
+      "Commissions",
+      "Invoice",
+      "Earned",
+      "Status",
+    ],
+  },
+  {
     path: "/admin/pilots",
     dir: "admin/pilots",
     chrome: [

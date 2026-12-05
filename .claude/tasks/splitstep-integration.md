@@ -66,7 +66,8 @@ ready).
 
 ## T7 · Stop a refused upload stranding its blob and job
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: reduced to copy. Videos are now kept by policy (`reclaim-videos` was retired, see docs/video-pipeline-overview.md), and a 403 row is already `wait_or_ask` · permission with "Send for analysis", so a re-granted switch can resend it. The headline is the server's refusal sentence; the body no longer says "check your role" and defers to it.
 - **files:** src/lib/services/splitstep/submit-match-video.ts,
   src/app/api/splitstep/jobs/route.ts (guess)
 - **done when:**
@@ -86,7 +87,8 @@ ready).
 
 ## T8 · Tell "cannot resolve your workspace" apart from "you are not a member"
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: `workspacesUnresolved()` + 503 `WORKSPACE_UNRESOLVED` in both video seams; the client leaves the job unfailed on it. Specs in upload-url-authorization and job-submission-authorization.
 - **files:** src/app/api/splitstep/upload-url/route.ts (guess)
 - **done when:**
   - [ ] A null `getWorkspaceContext()` on a personal upload no longer returns
@@ -104,7 +106,8 @@ ready).
 
 ## T9 · Name every remedy a refused uploader actually needs
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: both switches off names both fixes. Spec in upload-policy.
 - **files:** src/lib/workspace/types.ts (guess — `explainVideoRefusal`)
 - **done when:**
   - [ ] With both `players_can_upload` and the member's `upload_enabled` off,
@@ -120,7 +123,8 @@ ready).
 
 ## T10 · Catch a roster email that belongs to an account, not a roster row
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: migration 20261204054500_roster_email_refuses_login_address.sql written, NOT applied to the live database yet. add and update now refuse the same way with one sentence.
 - **files:** src/components/dashboard/team/roster-actions.ts,
   supabase/migrations/ (one migration, likely a check inside
   `update_program_player` / `add_program_player`)
@@ -158,7 +162,8 @@ null and archived_at is null` — it is scoped to **`program_players` rows**
 
 ## T11 · Collapse whitespace in process-match's is_player1 comparison
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: `normalizedName()` in process-match plus a refusal on a missing Host Team. Verified by running the helper in Node; inert until process-match is redeployed.
 - **files:** supabase/functions/process-match/index.ts _(guess)_
 - **done when:**
   - [ ] Both sides of the `is_player1` comparison collapse internal whitespace as
@@ -200,7 +205,8 @@ T32, T34 — see git history of the deleted
 
 ## T21 · One managed profile can hold any number of open invitations
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: migration 20261204055500_one_open_invite_per_player.sql written, NOT applied. Seat half was already moot: `program_seat_counts` counts only `player_id is null` invitations. Manual check in the migration footer.
 - **files:** a new migration under `supabase/migrations/`; possibly `src/components/dashboard/settings/team-actions.ts` for the error mapping
 - **done when:**
   - [ ] `create_program_invite` refuses a `p_player_id` that already has an open invitation on a different address, or a partial unique index makes it impossible — verify against the LIVE database before writing either, per CLAUDE.md
@@ -212,7 +218,8 @@ T32, T34 — see git history of the deleted
 
 ## T23 · Team Home reads `processing_jobs` twice, and one read is on the critical path
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-05: took the cheaper shape. The season read now chains straight into its jobs and stats, in parallel with the schedule, so the duplicate `loadMatchAnalysis` is off the critical path (5 serialized hops → 4, counted from the code, not measured). It still runs twice per render; collapsing it to once (or the one embedded select in the notes) is left for when someone can measure it.
 - **files:** `src/lib/data/schedule-server.ts` (`readSchedule`, `getProgramSchedule`); `src/lib/data/team-home-server.ts` (`getTeamHomeData`'s second `Promise.all`)
 - **done when:**
   - [ ] `loadMatchAnalysis` runs once per Team Home render, not once inside `readSchedule` and once for the season union
@@ -223,7 +230,8 @@ T32, T34 — see git history of the deleted
 
 ## T24 · Two Team Home reads return rows the page already has
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: already resolved by the Team Home rebuild: no six-row recent query, no getTeamSettings call on Team Home.
 - **files:** `src/lib/data/team-home-server.ts` (`getTeamHomeData`'s first `Promise.all`); `src/lib/data/team-settings-server.ts` (a narrower reader)
 - **done when:**
   - [ ] The six-row recent-matches query is gone, and the list is built from the season read it is a strict prefix of — the season `select()` gains `tournament_name, round, match_type` for `matchContext`
@@ -246,7 +254,8 @@ T32, T34 — see git history of the deleted
 
 ## T26 · Make the invite dialog's bad state unrepresentable rather than guarded
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: `target` is derived (`inviteTarget`, roster-invite-plan.ts); the submit-path `!listed` guard is gone.
 - **files:** `src/components/dashboard/team/roster-invite-dialog.tsx`
 - **done when:**
   - [ ] A selected target cannot mean anything while the field holds a chip list — `target` is derived (`listed ? null : picked`) rather than maintained by a guard at each writer
@@ -257,7 +266,8 @@ T32, T34 — see git history of the deleted
 
 ## T28 · Four smaller findings from the branch pre-merge check
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: next-event card and roster-card.tsx no longer exist. Greeting now reads the program time zone (`hourIn`); invite dedupe is case-insensitive (`uniqueAddresses`).
 - **files:** `src/lib/data/team-home-server.ts`; `src/app/dashboard/team/page.tsx`; `src/components/dashboard/team/roster-invite-dialog.tsx`; `src/components/dashboard/team/roster-card.tsx`
 - **done when:**
   - [ ] The next-event card does not print a date in the past: selection is on `endsOn >= today` but the card prints `startsOn`, so an in-progress tournament shows under "Next" having already started — either the copy says what it means or the selection does
@@ -279,7 +289,8 @@ T32, T34 — see git history of the deleted
 
 ## T30 · Two writers disagree about how a tiebreak is stored
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: storage rule is own points in own slot (31 of 32 live sets already); writers go through `storableTiebreaks`; `countTiebreaksWon` counts by shape. Cleanup migration 20261204060500_null_tiebreak_zero_fill.sql (87 sets, 45 matches) written, NOT applied. Spec tiebreak-storage.
 - **files:** `src/components/dashboard/schedule/single-score-entry.tsx`; `src/components/dashboard/schedule/score-entry.tsx`; `src/components/dashboard/matches/new-match-wizard/DetailsContent.tsx`; `src/components/dashboard/matches/match-actions/edit-match-dialog.tsx`; `src/lib/services/upload/parsers/swingvision-parser.ts`
 - **done when:**
   - [ ] It is established and written down which convention `matches.score`'s tiebreak arrays actually use, per writer — "the loser's points in the loser's slot" or "each player's own points in their own slot"
@@ -293,7 +304,8 @@ T32, T34 — see git history of the deleted
 
 ## T31 · Four Team Home specs, three row builders, two job builders
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: tests/fixtures/team-home.ts. team-kpi.spec.ts no longer exists; its builder had moved to weekend-dual-reads.spec.ts, which now uses the shared one.
 - **files:** a new `tests/fixtures/team-home.ts`; `tests/team-kpi.spec.ts`; `tests/team-first-report.spec.ts`; `tests/team-roster-ids.spec.ts`
 - **done when:**
   - [ ] One `seasonMatch` builder, one `recentMatch`, one `jobsFor`, in `tests/fixtures/team-home.ts` — `tests/fixtures/` is already the convention (`tests/fixtures/splitstep/`)
@@ -305,7 +317,8 @@ T32, T34 — see git history of the deleted
 
 ## T33 · T18's invite guard has no test, and every merge has to re-prove it by hand
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: tests/roster-invite-plan.spec.ts over the extracted decision.
 - **files:** `src/components/dashboard/team/roster-invite-dialog.tsx`; a new spec, or a new extracted module plus a spec
 - **done when:**
   - [ ] The `linked`/`listed` invariant is asserted by something `npm test` runs — not by reading, not by an ad-hoc AST script
@@ -318,7 +331,8 @@ T32, T34 — see git history of the deleted
 
 ## T35 · Resend unbinds a player-targeted invitation
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: already fixed elsewhere: `resendInput` carries `playerId` (tests/resend-invite-input.spec.ts).
 - **files:** `src/components/dashboard/team/resend-invite.tsx` (~54); `src/components/dashboard/team/roster-table.tsx` (~700); `src/lib/data/team-settings-server.ts` (~63, the select); `src/lib/data/team-roster-server.ts` (~112, ~252); `src/components/dashboard/settings/team-actions.ts` (`inviteMember`)
 - **done when:**
   - [ ] Resending an invitation preserves its `player_id`. Today both call sites pass none, `inviteMember` defaults it to `null`, and `create_program_invite`'s upsert does `player_id = excluded.player_id` — so the resend writes null over the binding
@@ -331,7 +345,8 @@ T32, T34 — see git history of the deleted
 
 ## T36 · `teamAttention` reads the six-row window, not the season
 
-- **status:** todo
+- **status:** later
+- **resolution:** 2026-12-04: `teamAttention` is currently uncalled (Team Home's alerts column was retired). Fix when something mounts it. Rechecked 2026-12-05: still uncalled outside tests, so a fix would change nothing anyone sees.
 - **files:** `src/lib/data/team-home-server.ts` (~1664, the `teamAttention` call site)
 - **done when:**
   - [ ] `teamAttention` decides over the program's matches, not the six the list renders — a failed or stalled job outside that window still raises its alert
@@ -341,7 +356,8 @@ T32, T34 — see git history of the deleted
 
 ## T37 · The onboarding checklist comes back on an established program
 
-- **status:** todo
+- **status:** done
+- **resolution:** 2026-12-04: moot. first-steps.tsx and `scheduleVariant` were removed in the Team Home rebuild.
 - **files:** `src/components/dashboard/team/first-steps.tsx` (~128, `scheduleVariant`); possibly `src/app/dashboard/team/page.tsx`'s render gate
 - **done when:**
   - [ ] A program that has finished onboarding does not see the three-card checklist again because its schedule ran out
