@@ -117,6 +117,9 @@ export async function prepareVideoForUpload(
   if (
     prepared.trimmed &&
     prepared.mode === "remux" &&
+    // A fallback copy exists because the re-encode already failed here;
+    // running it again would only fail again, minutes later.
+    !prepared.fellBackFrom &&
     exceedsUploadLimit(file.size) &&
     exceedsUploadLimit(prepared.file.size)
   ) {
