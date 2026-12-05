@@ -14,6 +14,12 @@ import {
   type TrimFailureCause,
 } from "./trim-diagnostics";
 import type { TrimWorkerRequest, TrimWorkerResponse } from "./trim-protocol";
+import {
+  createStallWatch,
+  TRIM_CANCEL_GRACE_MS,
+  TRIM_WATCH_INTERVAL_MS,
+  type TrimStage,
+} from "./trim-watchdog";
 
 /**
  * Cut the selected window out of a picked video before it is uploaded, and
@@ -185,13 +191,45 @@ async function prepareInBrowser(
   }
 
   const result = await new Promise<TrimWorkerResponse>((resolve) => {
+    // The worker is never waited on without a limit: one that goes silent is
+    // stopped and the upload goes on uncut, and Cancel does not depend on its
+    // answer. See trim-watchdog.ts.
+    let stage: TrimStage | "starting" = "starting";
+    let cancelTimer: ReturnType<typeof setTimeout> | undefined;
+    const watch = createStallWatch(Date.now());
+    const watchTimer = setInterval(() => {
+      if (!watch.tick(Date.now())) return;
+      settle({
+        type: "skip",
+        reason: "failed",
+        cause: "worker-stalled",
+        // Words only, so `errorSignature` carries the step to the event.
+        detail: `stalled while ${stage}`,
+      });
+    }, TRIM_WATCH_INTERVAL_MS);
+    const settle = (response: TrimWorkerResponse) => {
+      clearInterval(watchTimer);
+      clearTimeout(cancelTimer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(response);
+    };
     const onAbort = () => {
       worker.postMessage({ type: "cancel" } satisfies TrimWorkerRequest);
+      // A worker stuck in a step never answers; the caller terminates it.
+      cancelTimer = setTimeout(
+        () => settle({ type: "cancelled" }),
+        TRIM_CANCEL_GRACE_MS,
+      );
     };
     signal?.addEventListener("abort", onAbort, { once: true });
 
     worker.onmessage = (event: MessageEvent<TrimWorkerResponse>) => {
       const msg = event.data;
+      watch.heard(Date.now());
+      if (msg.type === "stage") {
+        stage = msg.stage;
+        return;
+      }
       if (msg.type === "progress") {
         onProgress?.(msg.progress);
         return;
@@ -200,12 +238,10 @@ async function prepareInBrowser(
         onMode?.(msg.mode);
         return;
       }
-      signal?.removeEventListener("abort", onAbort);
-      resolve(msg);
+      settle(msg);
     };
     worker.onerror = (event) => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve({
+      settle({
         type: "skip",
         reason: "failed",
         cause: "worker-crash",
