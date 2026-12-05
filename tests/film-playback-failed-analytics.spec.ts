@@ -63,6 +63,7 @@ test("a share reader's refused film sends one event, with no URL in it", async (
     error_code: 4,
     renewable: false,
     read_only: true,
+    fullscreen: false,
     surface: "share",
     route: "/m/[token]",
   });
@@ -89,6 +90,7 @@ test("a link that is still good reads as the file's format, on the dashboard", a
     error_code: 4,
     renewable: false,
     read_only: false,
+    fullscreen: false,
     surface: "dashboard",
     route: "/dashboard/matches/[id]",
   });

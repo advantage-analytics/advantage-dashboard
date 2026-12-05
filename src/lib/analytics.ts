@@ -316,7 +316,7 @@ export interface AnalyticsEvents {
   auth_error_shown: { reason: AuthErrorPageReason };
 
   // The Video tab's player gave up and drew a panel in place of the film
-  // (`film-player.tsx`), once per panel shown: the format or reload panel of
+  // (`use-playback-failed-report.ts`), once per panel shown: the format or reload panel of
   // a URL nothing renews, or the renewal hook's terminal problem. Never the
   // URL, its signature or anything about the match: the slug the player
   // already computed, the element's `MediaError` code, and where it happened.
@@ -329,6 +329,8 @@ export interface AnalyticsEvents {
     renewable: boolean;
     /** A read-only room: the share page or the sample match. */
     read_only: boolean;
+    /** The fullscreen room's own element, not the report player's. */
+    fullscreen: boolean;
     surface: MobileGateSurface;
     /** The path with every id and token collapsed (`mobileGateRoute`). */
     route: string;

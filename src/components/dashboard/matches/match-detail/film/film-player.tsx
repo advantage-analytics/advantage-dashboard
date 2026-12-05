@@ -23,7 +23,6 @@ import {
   Volume2,
   VolumeOff,
 } from "lucide-react";
-import { usePathname } from "next/navigation";
 
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
@@ -31,10 +30,9 @@ import { advButton } from "@/lib/ui/adv-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
-import { mobileGateRoute, mobileGateSurface, track } from "@/lib/analytics";
 
 import { useFilmClockVars } from "./film-clock";
-import { useFilmReadOnly } from "./film-read-only";
+import { usePlaybackFailedReport } from "./use-playback-failed-report";
 import { RepeatOff } from "./film-glyphs";
 import type { Rect } from "./film-motion";
 import { FILM_REFUSAL_COPY } from "./film-refusal-copy";
@@ -355,35 +353,16 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
     const [failed, setFailed] = useState<PlaybackFailure | null>(null);
     // `film_playback_failed`, once per panel drawn in place of the film: the
     // hook's terminal problem outranks `failed`, exactly as the render does.
-    // `MediaError.code` of the element's last error, the only reading the
-    // event carries from it — never the URL. The failure is re-armed when the
-    // panel goes (a retry that recovered), so the next one is counted too.
-    const readOnly = useFilmReadOnly();
-    const pathname = usePathname() ?? "";
-    const errorCodeRef = useRef<number | null>(null);
-    const reportedFailureRef = useRef<string | null>(null);
-    const shownFailure = problem?.reason ?? failed;
+    const errorCodeRef = usePlaybackFailedReport(
+      problem?.reason ?? failed,
+      !passthrough,
+      false,
+    );
     // A new credential is a new element: an error the old one raised is not
     // the reason for anything that follows.
     useEffect(() => {
       errorCodeRef.current = null;
-    }, [generation]);
-    useEffect(() => {
-      if (!shownFailure) {
-        reportedFailureRef.current = null;
-        return;
-      }
-      if (reportedFailureRef.current === shownFailure) return;
-      reportedFailureRef.current = shownFailure;
-      track("film_playback_failed", {
-        failure: shownFailure,
-        error_code: errorCodeRef.current,
-        renewable: !passthrough,
-        read_only: readOnly,
-        surface: mobileGateSurface(pathname),
-        route: mobileGateRoute(pathname),
-      });
-    }, [shownFailure, passthrough, readOnly, pathname]);
+    }, [generation, errorCodeRef]);
     // T16: dim the held frame while a seek the chrome already made is still
     // landing. Display only — `seekTo` / `pushTime` are untouched.
     // `seeking` is already gated on the element's first `loadeddata` (a cold
