@@ -7,7 +7,8 @@ import { dropUnfixableNoise } from "../src/lib/posthog-noise";
  * The posthog-js `before_send` filter in instrumentation-client.ts drops the
  * Microsoft link-scanner rejection (PostHog issue 01a10378) and the browser's
  * ResizeObserver loop notices (PostHog issue 01a1768a), a link scanner's
- * failed chunk loads (PostHog issue 01a1cc8b), and nothing else.
+ * failed chunk loads (PostHog issue 01a1cc8b), the stackless cross-origin
+ * "Script error." (PostHog issue 01a23f28), and nothing else.
  */
 
 function exception(value: string, type = "UnhandledRejection"): CaptureResult {
@@ -145,5 +146,58 @@ test("keeps a failed chunk when the window size is unknown", () => {
   const event = exception("Failed to load chunk /x.js", "ChunkLoadError");
   event.properties.$device_type = "Desktop";
   event.properties.$pathname = "/m/3f9c2a7e";
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("drops the stackless cross-origin Script error", () => {
+  for (const value of ["Script error.", "Script error"]) {
+    const event = exception(value, "Error");
+    expect(dropUnfixableNoise(event)).toBeNull();
+    event.properties.$exception_list[0].stacktrace = {
+      type: "raw",
+      frames: [],
+    };
+    expect(dropUnfixableNoise(event)).toBeNull();
+  }
+});
+
+test("keeps a Script error that carries a stack", () => {
+  const event = exception("Script error.", "Error");
+  event.properties.$exception_list[0].stacktrace = {
+    type: "raw",
+    frames: [{ filename: "https://app.example/_next/x.js", lineno: 1 }],
+  };
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("keeps errors that only mention Script error", () => {
+  for (const value of [
+    "Script error. in film player",
+    "Loading Script error: timeout",
+    "script error.",
+  ]) {
+    const event = exception(value, "Error");
+    expect(dropUnfixableNoise(event)).toBe(event);
+  }
+});
+
+test("keeps a Script error chained to a real error", () => {
+  const event = exception("Script error.", "Error");
+  event.properties.$exception_list.push({
+    type: "TypeError",
+    value: "Cannot read properties of undefined",
+  });
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("keeps a stackless Script error from a signed-in person", () => {
+  const event = exception("Script error.", "Error");
+  event.properties.$is_identified = true;
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("keeps a Script error chained to a cause that is not an object", () => {
+  const event = exception("Script error.", "Error");
+  event.properties.$exception_list.push("a string cause");
   expect(dropUnfixableNoise(event)).toBe(event);
 });
