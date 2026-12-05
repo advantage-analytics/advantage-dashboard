@@ -534,6 +534,18 @@ where a request is _refused_, it is the handler. The split exists because Next
 reserves a route file's exports to the HTTP methods, so there was nowhere else
 to put a testable seam.
 
+> **User-approved exception, 2026-12-05: the upload size cap goes to 16 GB.**
+> `MAX_VIDEO_SIZE_BYTES` in `src/lib/services/splitstep/config.ts` went from
+> `8_000_000_000 - 1` to `16_000_000_000 - 1`, and `UPLOAD_SAS_TTL_SECONDS` in
+> `video-url/azure-sas.ts` from 6 h to 12 h so a full-size file on a slow uplink
+> does not outlive its upload credential. Approved by the owner. The vendor's API page now
+> says 16 GB and SplitStep confirmed it in writing on 2026-12-04 (see the note
+> in `docs/splitstep-api-reference.md`); the units are still our reading. Nothing else under
+> `src/lib/services/splitstep/**` changed: payload build, keys and quota are as
+> they were. If the vendor's written bound turns out lower, lower the constant
+> to match before anything else; refusing at the picker is recoverable and a
+> refusal after upload is not.
+
 > **User-approved exception, 2026-09-19: `upload-url/handler.ts` now peeks the
 > allowance before minting.** After the `explainVideoRefusal` check and before
 > `videoObjectKey()` / `mintUploadSas`, the handler reads

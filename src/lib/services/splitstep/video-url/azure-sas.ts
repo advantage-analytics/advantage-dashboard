@@ -48,12 +48,14 @@ import type {
 /**
  * How long a browser upload credential lives.
  *
- * Six hours, not the one hour the R2 presign used. The validator accepts just
- * under 16 GB; at 10 Mbps that transfer takes about 3.6 hours, and the old
- * one-hour window would have expired mid-upload with nothing but a 403 on a
- * block PUT to explain it. Long enough that the ceiling is never what fails.
+ * Twelve hours. It was six when the cap was 8 GB; at 16 GB a 6 h window
+ * expires mid-upload on any uplink under ~6 Mbps (16 GB at 5 Mbps is ~7.1 h),
+ * with nothing but a 403 on a block PUT to explain it and the whole upload
+ * lost, since the block list never commits. Twelve covers a full-size file
+ * down to ~3 Mbps. The credential is `cw` on one blob name only, so the
+ * longer window widens nothing beyond writing that one name.
  */
-export const UPLOAD_SAS_TTL_SECONDS = 6 * 60 * 60;
+export const UPLOAD_SAS_TTL_SECONDS = 12 * 60 * 60;
 
 /**
  * Backdate on every SAS start time.

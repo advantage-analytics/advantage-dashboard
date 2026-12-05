@@ -195,9 +195,10 @@ ownership checked with the admin client, returns a `cw` SAS for one blob name.
 
 - `cw` — create and write, the minimum Put Block and Put Block List need. No read, no
   delete, no list. Whoever holds the URL can put bytes at exactly one name.
-- **Six hours**, not the one hour the R2 presign used. The validator accepts just under
-  16 GB; at 10 Mbps that transfer takes ~3.6 hours, so the old window would have expired
-  mid-upload with nothing but a 403 on a block PUT to explain it.
+- **Twelve hours**, not the one hour the R2 presign used (six until the cap went to
+  16 GB on 2026-12-05). A just-under-16 GB file takes ~3.6 hours at 10 Mbps and ~7.1 at
+  5 Mbps, and a window that expires mid-upload fails with nothing but a 403 on a block
+  PUT to explain it. Twelve hours covers a full-size file down to ~3 Mbps.
 - The blob name comes from `videoObjectKey()`, which **throws** on a container outside
   `.mp4`/`.mov`. The old edge function's regex silently defaulted an unrecognised name
   to `.mp4`, producing a blob whose extension disagreed with its bytes.

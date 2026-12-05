@@ -82,9 +82,9 @@ export type PreparedMode = "remux" | "transcode";
 
 /**
  * 1080p H.264 targets: several times what ball tracking has been fine on (most
- * stored matches are ~2 Mbps) and a fraction of a 4K source. A match up to
- * about two hours gets the full rate; a longer one gives some up to stay under
- * the upload limit (`TRANSCODE_MAX_OUTPUT_BYTES`).
+ * stored matches are ~2 Mbps) and a fraction of a 4K source. At the 16 GB
+ * limit a 60 fps match up to about 3.8 hours gets the full rate; a longer one
+ * gives some up to stay under the limit (`TRANSCODE_MAX_OUTPUT_BYTES`).
  */
 export const TRANSCODE_BITRATE_30FPS = 6_000_000;
 export const TRANSCODE_BITRATE_60FPS = 8_000_000;
