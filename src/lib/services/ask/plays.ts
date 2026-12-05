@@ -59,7 +59,7 @@ export function asksForLosingPlays(question: string): boolean {
 }
 
 const OTHER_POSSESSIVE =
-  /\b(?:his|her|their|opponent'?s|(?:this|that) player'?s)\b/i;
+  /\b(?:his|her|their|opponent['’]?s|(?:this|that) player['’]?s)\b/i;
 const OWN_POSSESSIVE = /\b(?:my|our)\b/i;
 const ABOUT_THE_OPPONENT =
   /\b(?:opponents?|(?:this|that) players?|he|she|him|they|them)\b/i;
@@ -67,7 +67,7 @@ const ABOUT_ME = /\b(?:i|me|mine|we|us)\b/i;
 // The opponent's, as a possessive: "the opponent's serve", "his opponents'
 // misses". A bare "opponents" ("Rudy versus all his opponents") names who the
 // program's player played, not whose shots the question is about.
-const OPPONENT_WORD = /\bopponent(?:'s|s')/i;
+const OPPONENT_WORD = /\bopponent(?:['’]s|s['’])/i;
 
 /**
  * The side a question names in its own words ("my", "his", "the
@@ -123,7 +123,8 @@ export function losingPlaysSubject(
     return opponentTag && !playerTag ? "opponent" : "mine";
   }
   // "My opponent's winners" is the opponent's: the "my" is whose opponent.
-  if (/\b(?:my|our)\s+opponent(?:'s|s')/i.test(question)) return "opponent";
+  if (/\b(?:my|our)\s+opponent(?:['’]s|s['’])/i.test(question))
+    return "opponent";
   // Each rule names a side by the word for it that comes FIRST: "which shots
   // do I miss against him" is about me, "where does he beat me" about him.
   return (
@@ -1181,7 +1182,7 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
 
 /** A possessive that says whose plays: "my best plays", "his shots". */
 const POSSESSIVE_OF_PLAYS =
-  /\b(?:my|our|his|her|their|opponent'?s|(?:this|that) player'?s)\s+(?:[\w-]+\s+){0,3}?(?:plays?|shots?|patterns?|winners?|errors?)\b/i;
+  /\b(?:my|our|his|her|their|opponent['’]?s|(?:this|that) player['’]?s)\s+(?:[\w-]+\s+){0,3}?(?:plays?|shots?|patterns?|winners?|errors?)\b/i;
 
 /**
  * Whose plays a correction routed by its rewrite (`routingQuestion()`) asks
@@ -1202,6 +1203,10 @@ const POSSESSIVE_OF_PLAYS =
  * The rewrite's own words never decide it ("me" in the asker's voice,
  * "What's", "That's" read as names).
  */
+/** On a team page, a possessive typed for the program's own player. */
+const TEAM_PLAYER_POSSESSIVE =
+  /\b(?:his|her|their|(?:this|that)\s+player['’]s)\b/i;
+
 export function correctedPlaysSubject(
   question: string,
   tags: readonly AskPromptTag[],
@@ -1211,6 +1216,13 @@ export function correctedPlaysSubject(
   const typed = namedPlaysSubject(question, team, true);
   if (team) {
     if (typed !== null) return typed;
+    // "his"/"her" attached to the plays, as typed, is the program's player.
+    if (
+      TEAM_PLAYER_POSSESSIVE.test(question) &&
+      POSSESSIVE_OF_PLAYS.test(question)
+    ) {
+      return "mine";
+    }
     const sideTags = tags.filter(
       (tag) => tag.kind === "player" || tag.kind === "opponent",
     );

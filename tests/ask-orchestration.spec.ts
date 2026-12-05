@@ -3894,6 +3894,44 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     }
   });
 
+  test("a rewrite that narrows as the corrected answer did is the planner's, not the same plays again", async () => {
+    // "bad answer" rewritten as the question before; "not just short ones"
+    // read as short rallies: both would force the rejected answer.
+    for (const [question, rewrite] of [
+      ["bad answer", "What are my best plays in short rallies?"],
+      [
+        "No, I meant all rallies, not just short ones",
+        "What are my best plays across all rallies, not just short ones?",
+      ],
+    ]) {
+      expect(
+        await routedSql({ question, rewrite, previousSubject: "mine" }),
+      ).toBe(PLAN.sql);
+    }
+  });
+
+  test("on a team page 'his' as typed is the program's player", async () => {
+    expect(
+      await routedSql({
+        question: "No I meant his plays, up to 4 shots",
+        rewrite: "What are his best plays in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+        team: true,
+      }),
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  });
+
+  test("'my opponent’s' with a curly apostrophe is the opponent", async () => {
+    expect(
+      await routedSql({
+        question: "No, I meant my opponent’s best plays, up to 4 shots",
+        rewrite:
+          "What are my opponent’s best plays in rallies of up to 4 shots?",
+        previousSubject: "mine",
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+
   test("'my opponent's' in the correction itself is the opponent", async () => {
     expect(
       await routedSql({
