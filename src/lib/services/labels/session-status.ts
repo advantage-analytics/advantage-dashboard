@@ -139,6 +139,29 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
         `${plural(unplaced, "serve")} in with ${unplaced === 1 ? "its" : "their"} landing outside the box, published without it`,
       );
     }
+    const live = points.filter((point) => point.status !== "deleted");
+    const approaches = live.filter((point) =>
+      openHintMarks(point, marks).some(
+        (mark) =>
+          mark.code === "placement_missing" &&
+          mark.params.stroke === "approach",
+      ),
+    ).length;
+    if (approaches > 0) {
+      warnings.push(
+        `${plural(approaches, "approach shot")} with no placement, not drawn on the Approaches chart`,
+      );
+    }
+    const returns = live.filter((point) =>
+      openHintMarks(point, marks).some(
+        (mark) => mark.code === "return_in_landing_out",
+      ),
+    ).length;
+    if (returns > 0) {
+      warnings.push(
+        `${plural(returns, "return")} in play with ${returns === 1 ? "its" : "their"} landing outside the court`,
+      );
+    }
   }
 
   const start = input.startScore ?? null;

@@ -19,6 +19,7 @@ import type { LabelPointPatch } from "./edit";
 import { SIDE_DEAD_ZONE_M } from "../splitstep/derivation/flags";
 import { BASELINE_M, SERVICE_LINE_M } from "../splitstep/derivation/court";
 import { landingTakesContact } from "./volley-link";
+import { approachShotIndices } from "./approach-shot";
 import {
   deriveEnding,
   storedEndingContradicted,
@@ -70,6 +71,7 @@ import {
   hintDismissKey,
   placementKey,
   pointEndedKey,
+  returnLandingKey,
   serveLandingKey,
   volleyKey,
   suggestionState,
@@ -779,7 +781,13 @@ export function placementMissing(
   const last = inOrder.at(-1);
   const live = inOrder.filter((s) => !isLetServe(s));
   const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  // An approach shot past the serve and return is asked on its own
+  // (`approachPlacementMissing`), and no check closes it.
+  const approaches = new Set(
+    approachShotIndices(live).filter((i) => i > serveAt + 1),
+  );
   for (const [i, shot] of live.entries()) {
+    if (approaches.has(i)) continue;
     if (i >= PLACED_FIRST_STROKES && i < live.length - PLACED_LAST_STROKES) {
       continue;
     }
@@ -812,6 +820,135 @@ export function placementMissing(
     };
   }
   return null;
+}
+
+/**
+ * "Shot placement" on an approach shot: the stroke the match report's
+ * Approaches card plots for a side that came to the net (approach-shot.ts),
+ * missing its contact point or its landing. The card counts every approach
+ * and lists one with no placement as "not drawn: no landing recorded", so
+ * this is asked of every approach in the rally, not only the first four and
+ * last two strokes, and no check closes it (`mustBePlaced`): it is placed, or
+ * dismissed when the video doesn't show it. The serve of a serve and volley
+ * and a returner's approach off the return are `placementMissing`'s already.
+ *
+ * Not asked of the landing where the ball never bounced — volleyed or smashed
+ * back, or the point's last stroke ("No landing on the last shot").
+ */
+export function approachPlacementMissing(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Extract<LabelMark, { code: "placement_missing" }> | null {
+  if (isNonPointEnding(point.ending ?? null)) return null;
+  // Cheap exit before the sort: most points have every coordinate.
+  if (
+    point.shots.every(
+      (shot) =>
+        shot.contactX !== null &&
+        shot.contactY !== null &&
+        shot.landingX !== null &&
+        shot.landingY !== null,
+    )
+  ) {
+    return null;
+  }
+  const inOrder = liveShotsInOrder(point, ghosts);
+  const last = inOrder.at(-1);
+  const live = inOrder.filter((s) => !isLetServe(s));
+  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  for (const i of approachShotIndices(live)) {
+    if (i <= serveAt + 1) continue;
+    const shot = live[i];
+    if (point.dismissed?.includes(placementKey(shot.id))) continue;
+    const next = live[i + 1]?.stroke;
+    const noLanding =
+      shot === last ||
+      next === "forehand_volley" ||
+      next === "backhand_volley" ||
+      next === "overhead";
+    const landing = !noLanding && landingMissingOn(shot);
+    const contact = contactMissingOn(shot);
+    if (!landing && !contact) continue;
+    return {
+      code: "placement_missing",
+      tier: "hint",
+      scope: "shot",
+      params: {
+        shotId: shot.id,
+        stroke: "approach",
+        missing: contact && landing ? "both" : contact ? "contact" : "landing",
+      },
+    };
+  }
+  return null;
+}
+
+/**
+ * "Return in, landing outside the court": the return of a point that was
+ * played on — stored in, or with a stroke after it — whose own coordinates
+ * read out or in the net (`deriveShotResult`). The Return placement chart
+ * would draw a ball in play outside the court, so the landing (or the
+ * contact, which decides which side of the net it reads) is wrong. No check
+ * closes it (`mustBePlaced`): it is re-placed, or dismissed by its stroke
+ * when the video doesn't show it. Not asked where the next stroke took the
+ * ball out of the air: that landing is where it was met, not a bounce, and
+ * may well lie past the baseline.
+ */
+export function returnInLandingOut(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Extract<LabelMark, { code: "return_in_landing_out" }> | null {
+  if (isNonPointEnding(point.ending ?? null)) return null;
+  const live = liveShotsInOrder(point, ghosts).filter((s) => !isLetServe(s));
+  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  if (serveAt === -1) return null;
+  const shot = live[serveAt + 1];
+  const next = live[serveAt + 2];
+  if (!shot || !next || isServeStroke(shot.stroke)) return null;
+  if (
+    next.stroke === "forehand_volley" ||
+    next.stroke === "backhand_volley" ||
+    next.stroke === "overhead"
+  ) {
+    return null;
+  }
+  if (shot.result !== null && shot.result !== "in") return null;
+  if (point.dismissed?.includes(returnLandingKey(shot.id))) return null;
+  const landing = deriveShotResult({
+    stroke: shot.stroke,
+    contact_x: shot.contactX,
+    contact_y: shot.contactY,
+    landing_x: shot.landingX,
+    landing_y: shot.landingY,
+  });
+  if (landing !== "out" && landing !== "net") return null;
+  return {
+    code: "return_in_landing_out",
+    tier: "hint",
+    scope: "shot",
+    params: { shotId: shot.id, landing },
+  };
+}
+
+/**
+ * A hint about graph data a check does not close: the publish would draw it
+ * wrong or not at all, so it is placed or dismissed, never confirmed as it
+ * stands. A serve in with the seed's landing outside the box, an approach
+ * with no placement, and a return in play landing outside the court.
+ */
+export function mustBePlaced(mark: LabelMark): boolean {
+  switch (mark.code) {
+    case "serve_in_landing_out":
+      return mark.params.untouched === true;
+    case "placement_missing":
+      return mark.params.stroke === "approach";
+    case "return_in_landing_out":
+      return true;
+    default:
+      return false;
+  }
 }
 
 /**
@@ -1355,7 +1492,9 @@ export function openHintMarks(
     hitBeforeServe(point, ghosts),
     servesFromBothSides(point, ghosts),
     serveLandingHint(point, ghosts, marks.contactSlips),
+    returnInLandingOut(point, ghosts),
     placementMissing(point, ghosts),
+    approachPlacementMissing(point, ghosts),
     groundstrokeAtNet(point, ghosts),
     // Not twice: the derivation's own "Into the net?" already asks.
     own.some((mark) => mark.code === "net_by_trajectory") ||
@@ -1641,7 +1780,7 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
   {
     id: 7,
     question: REVIEW_ITEM_QUESTION[7],
-    codes: ["placement_missing"],
+    codes: ["placement_missing", "return_in_landing_out"],
   },
   {
     id: 8,
@@ -1712,6 +1851,8 @@ export function strokeHintKey(mark: LabelMark): string | undefined {
       return pointEndedKey(mark.params.shotId);
     case "placement_missing":
       return placementKey(mark.params.shotId);
+    case "return_in_landing_out":
+      return returnLandingKey(mark.params.shotId);
     case "groundstroke_at_net":
       return volleyKey(mark.params.shotId);
     case "serve_in_landing_out":
@@ -1865,10 +2006,9 @@ export function reviewFlag(
   const answered = lastBallAnswered(point, drawsGhosts(marks));
   const endingWrong = contradicted || storedEndingContradicted(point);
   const hintState = (mark: LabelMark): MarkState => {
-    // Checked or not, the publish has no landing for it until one is placed.
-    if (mark.code === "serve_in_landing_out" && mark.params.untouched) {
-      return "open";
-    }
+    // Checked or not, the publish draws it wrong or not at all until it is
+    // placed (or dismissed by its stroke).
+    if (mustBePlaced(mark)) return "open";
     if (checked) {
       return endingWrong &&
         (mark.code === "ending_stale" ||
