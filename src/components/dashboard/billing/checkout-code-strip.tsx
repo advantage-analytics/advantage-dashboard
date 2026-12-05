@@ -103,6 +103,8 @@ export function CheckoutCodeStrip({
           aria-describedby={view.error ? errorId : undefined}
           onChange={(event) => onEdit(event.target.value)}
           onBlur={onBlur}
+          // The underline turns blue at focus: that is the field's one mark.
+          data-focus-ring="none"
           className="min-w-0 flex-1 bg-transparent text-[14px] tracking-[0.4px] text-[var(--ink-900)] outline-none placeholder:tracking-normal placeholder:text-[var(--ink-500)]"
         />
         <button
