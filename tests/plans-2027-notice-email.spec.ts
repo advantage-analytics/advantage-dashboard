@@ -16,7 +16,8 @@ import { plansNoticeShowing } from "@/lib/services/plans-2027/notice-window";
  * Stage 0 of docs/plans/2027-pricing.md — the December notice. Offline: the
  * template and the recipient selection are pure, and nothing here sends.
  *
- * The general notice's copy is the wording Cj approved on 2026-11-26. A
+ * The general notice's copy is the wording Cj approved on 2026-11-26, as
+ * rewritten with his approval on 2026-12-04. A
  * failure here means the email changed; get his yes before updating the pin.
  */
 
@@ -36,7 +37,7 @@ test.describe("general notice", () => {
     expect(m.tags).toEqual({ type: "plans_2027_notice" });
     // The preheader is set (the inbox would otherwise preview the eyebrow).
     expect(m.html).toContain(
-      "From January 1, a new match needs a plan or extra hours. Everything you&#39;ve uploaded stays.",
+      "Everything you&#39;ve uploaded stays, and your first month of a plan is 30% off as our thanks.",
     );
   });
 
@@ -54,14 +55,20 @@ test.describe("general notice", () => {
     const text = msg().text;
     expect(text.split("\n")[0]).toBe("Free beta hours end December 31");
     expect(text).toContain(
-      "From January 1, analyzing a new match needs a plan or extra hours. Everything you've already uploaded stays: your matches, reports and film. SwingVision imports stay free. As a thank-you for trying the beta, your first month of a monthly plan is 30% off if you choose one by March 31.",
+      "From January 1, analyzing a new match needs a plan or extra hours.",
+    );
+    expect(text).toContain(
+      "Everything you've already uploaded stays: your matches, reports and film. SwingVision imports stay free.",
+    );
+    expect(text).toContain(
+      "Thank you for being part of the beta. You helped shape Advantage, so your first month of a monthly plan is 30% off when you choose one by March 31.",
     );
     expect(text).toContain("Player: $150 a month · 5h of match video");
     expect(text).toContain("Player Pro: $300 a month · 10h of match video");
     expect(text).toContain("Extra hours: $35 each · last 12 months");
     expect(text).toContain(`Choose a plan:\n${SITE}/dashboard/settings/plan`);
     expect(text).toContain(
-      "You're getting this because you have an Advantage account. Nothing is charged until you choose a plan.",
+      "You're getting this because you're part of the Advantage beta. Nothing is charged until you choose a plan.",
     );
   });
 
