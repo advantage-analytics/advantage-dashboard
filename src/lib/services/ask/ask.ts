@@ -1377,17 +1377,23 @@ export async function* askQuestion(
       // names in words ("No, I meant MY best plays"), else the side of the
       // plays it corrects — the rewrite may name the player ("Rudy's best
       // plays") where the plays rules read only "his" and "my".
-      // Read from the correction as typed and its tags, never from the
-      // rewrite, whose "my opponent" or "against me" names the wrong side.
+      // A routed correction's subject never comes from the rewrite, whose
+      // "my opponent" or "against me" can name the wrong side: a side the
+      // correction names as typed ("my", "his"), then on a team page a
+      // player or opponent tag on it, then the plays it corrects, then the
+      // correction's own words by the usual rules.
+      const sideTags = input.tags.prompt.filter(
+        (tag) => tag.kind === "player" || tag.kind === "opponent",
+      );
       const correctedSubject = (): AskPlaysSubject | null =>
         routed === input.question
           ? null
           : (namedPlaysSubject(input.question, team, true) ??
-            // A team's tag says whose: a player tag is the program's player.
-            (team && input.tags.prompt.length > 0
-              ? losingPlaysSubject(input.question, input.tags.prompt, true)
+            (team && sideTags.length > 0
+              ? losingPlaysSubject(input.question, sideTags, true)
               : null) ??
-            playsSubjectOfSql(previous?.sql ?? null));
+            playsSubjectOfSql(previous?.sql ?? null) ??
+            losingPlaysSubject(input.question, input.tags.prompt, team));
       const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
       // Any other mention of one ("at deuce", the score; "deuce and ad", a

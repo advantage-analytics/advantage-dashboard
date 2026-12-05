@@ -72,6 +72,7 @@ import {
 import { ASK_REVIEW_MEASURES, ASK_REVIEW_SQL } from "@/lib/services/ask/review";
 import { compareSql } from "@/lib/services/ask/compare";
 import {
+  losingPlaysSubject,
   losingPlaysSql,
   rallyLengthOf,
   winningPlaysSql,
@@ -3665,6 +3666,30 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
   });
 
+  test("on a team page a match tag alone does not choose a side: the corrected plays' side stands", async () => {
+    expect(
+      await routedSql({
+        question: "No I meant only up to 4 shots",
+        rewrite: "What are the best plays in rallies of up to 4 shots?",
+        previousSubject: "opponent",
+        team: true,
+        tags: {
+          prompt: [
+            {
+              kind: "match",
+              matchId: MATCH_A,
+              opponentName: "Sam Ortiz",
+              playedOn: "2026-08-02",
+              playerName: "Mara Sokolov",
+            },
+          ],
+          saved: [],
+          matchIds: [MATCH_A],
+        },
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+
   test("'my opponent's' in the correction itself is the opponent", async () => {
     expect(
       await routedSql({
@@ -3675,6 +3700,12 @@ test.describe("a routed correction's subject, from its own words and tags", () =
       }),
     ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
   });
+});
+
+test("outside a correction the first-word rule stands: 'where did my opponent beat me' is about me", () => {
+  expect(
+    losingPlaysSubject("Where did my opponent beat me with winners?", []),
+  ).toBe("mine");
 });
 
 test("with the rewrite on, a failover is sent the prompt without the rule and the plain schema", async () => {

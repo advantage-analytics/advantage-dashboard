@@ -58,9 +58,9 @@ export function askStageModels(): {
  * eval can measure both on one model.
  */
 export function askRewritesStandaloneQuestion(): boolean {
-  const forced = process.env.ASK_STANDALONE_QUESTION;
-  if (forced === "1") return true;
-  if (forced === "0") return false;
+  const forced = process.env.ASK_STANDALONE_QUESTION?.trim().toLowerCase();
+  if (forced === "1" || forced === "true" || forced === "on") return true;
+  if (forced === "0" || forced === "false" || forced === "off") return false;
   return askStageModels().plan?.startsWith("claude-") ?? false;
 }
 

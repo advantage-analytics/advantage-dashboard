@@ -69,13 +69,6 @@ const ABOUT_ME = /\b(?:i|me|mine|we|us)\b/i;
 const OPPONENT_WORD = /\bopponent(?:'s|s')/i;
 
 /**
- * Whose losing plays the question is about. Whose plays they are is read
- * first from the possessive ("my losing plays against him" is the viewer's,
- * "his against me" the opponent's), then from any word for one side; a
- * question that says neither is the tagged opponent's when there is one.
- * The viewer is, in a team, the program's player.
- */
-/**
  * The side a question names in its own words ("my", "his", "the
  * opponent's"), or null when it names none: the rules of
  * `losingPlaysSubject()` without its fallback to the tags and to the
@@ -88,9 +81,12 @@ export function namedPlaysSubject(
   possessiveOnly = false,
 ): AskPlaysSubject | null {
   if (team) return OPPONENT_WORD.test(question) ? "opponent" : null;
-  // "My opponent's plays" are the opponent's: "my" there names whose
-  // opponent, not whose plays.
-  const text = question.replace(/\b(?:my|our)\s+(?=opponents?\b)/gi, "");
+  // In a correction ("No, I meant my opponent's plays") "my" names whose
+  // opponent, not whose plays. Only there: elsewhere the first-word rule
+  // stands as it was ("where did my opponent beat me" is about me).
+  const text = possessiveOnly
+    ? question.replace(/\b(?:my|our)\s+(?=opponents?\b)/gi, "")
+    : question;
   const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
     const a = text.search(own);
     const b = text.search(other);
@@ -104,6 +100,13 @@ export function namedPlaysSubject(
     : (possessive ?? first(ABOUT_ME, ABOUT_THE_OPPONENT));
 }
 
+/**
+ * Whose losing plays the question is about. Whose plays they are is read
+ * first from the possessive ("my losing plays against him" is the viewer's,
+ * "his against me" the opponent's), then from any word for one side; a
+ * question that says neither is the tagged opponent's when there is one.
+ * The viewer is, in a team, the program's player.
+ */
 export function losingPlaysSubject(
   question: string,
   tags: readonly AskPromptTag[],
