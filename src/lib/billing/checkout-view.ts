@@ -33,8 +33,8 @@ import {
   EXTRA_HOUR_VALIDITY_MONTHS,
   FIRST_MONTH_DISCOUNT_PERCENT,
   PERSONAL_PLAN_AUDIENCE,
+  betaOfferLine,
   extraHourRate,
-  firstMonthOffer,
   formatUsdCents,
   matchesPhrase,
   personalPlan,
@@ -829,7 +829,7 @@ export function buildCheckoutView(input: {
           selection.period === "yearly"
             ? "1 month free"
             : pricing.wasCents !== null
-              ? firstMonthOffer()
+              ? betaOfferLine()
               : "Billed monthly",
         offerDetail:
           selection.period === "yearly"
@@ -962,7 +962,7 @@ export function buildCheckoutView(input: {
         body: "Pick how to pay and it's analyzed right away. Your file and trim stay put while you pay.",
         offer:
           playerPricing.wasCents !== null
-            ? firstMonthOffer()
+            ? betaOfferLine()
             : `Plans from ${usd(player.monthly)} a month`,
         offerDetail:
           playerPricing.wasCents !== null

@@ -187,7 +187,7 @@ test("Choose a plan: the band, the pills, both plans with the full price struck 
   expect(html).toContain(
     '<span class="whitespace-nowrap text-white tabular-nums">Player</span>',
   );
-  expect(html).toContain("30% off your first month");
+  expect(html).toContain("Beta offer: 30% off, ends March 31");
   expect(html).toContain("$105 today, then $150 a month");
   expect(radios(html)).toEqual([
     "Monthly",
@@ -244,6 +244,7 @@ test("Upload paywall, a subscriber: extra hours, the upgrade, and the draft asid
     "Pay $70 and send",
   ]);
   // No first-month offer is made to someone already subscribed.
+  expect(html).not.toContain("Beta offer");
   expect(html).not.toContain("off your first month");
 });
 
