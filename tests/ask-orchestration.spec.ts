@@ -3939,6 +3939,56 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
   });
 
+  test("a narrowed correction keeps the serve it does not change", async () => {
+    const { db, calls } = fakeDb();
+    const replies = [
+      JSON.stringify({
+        standalone_question:
+          "What are my best plays in rallies of up to 6 shots?",
+        ...PLAN,
+      }),
+      ANSWER,
+    ];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async () => {
+        const reply = replies.shift()!;
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question: "No I meant up to 6 shots",
+          conversation: [
+            {
+              role: "user",
+              content: "My best plays in short rallies on second serves?",
+            },
+            { role: "assistant", content: "Your forehand won most.\n\nBody." },
+          ],
+          previousPlan: {
+            scope_sql: PLAN.scope_sql,
+            sql: winningPlaysSql(
+              "mine",
+              rallyLengthOf("short rallies"),
+              null,
+              "second",
+            ),
+          },
+        }),
+      ),
+    );
+    expect(calls.find((call) => call.fn === "ask_run_query")?.args?.sql).toBe(
+      winningPlaysSql("mine", { min: 1, max: 6 }, null, "second"),
+    );
+  });
+
   test("'my opponent's' in the correction itself is the opponent", async () => {
     expect(
       await routedSql({

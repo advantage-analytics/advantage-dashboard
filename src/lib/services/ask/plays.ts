@@ -1213,7 +1213,9 @@ export function correctionNarrowsPlays(
     return null;
   }
   if (!keepsPlaysSide(question, team, corrected.subject)) return null;
-  if (!keepsPlaysSide(rewrite, team, corrected.subject)) return null;
+  // The rewrite usually names the player ("Rudy Quan's best plays"): only
+  // its side words are read, never a name.
+  if (!keepsPlaysSide(rewrite, team, corrected.subject, false)) return null;
   const next: AskPlaysRequest = {
     kind,
     subject: corrected.subject,
@@ -1242,17 +1244,18 @@ export function keepsPlaysSide(
   words: string,
   team: boolean,
   subject: AskPlaysSubject,
+  readNames = true,
 ): boolean {
   // A name's possessive ("Rudy's best plays") may be either side.
-  if (NAME_POSSESSIVE.test(words)) return false;
+  if (readNames && NAME_POSSESSIVE.test(words)) return false;
   // Who the plays were against names no side: "against my opponents",
   // "against her".
   const own = words
     .replace(
-      /\b(?:against|vs\.?|versus|beat|beats)\s+(?:my\s+|our\s+|the\s+)?(?:opponents?(?!['’])|her|him|them)\b/gi,
+      /\b(?:against|vs\.?|versus|beat|beats)\s+(?:(?:my|our|his|her|their|the)\s+)?(?:opponents?(?!['’])|her|him|them)\b/gi,
       "",
     )
-    .replace(/\bopponents\b(?!['’])/gi, "");
+    .replace(/\b(?:(?:my|our|his|her|their|the)\s+)?opponents\b(?!['’])/gi, "");
   const named = namedPlaysSubject(own, false, true);
   if (named === null) return true;
   if (!team) return named === subject;

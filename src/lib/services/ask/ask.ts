@@ -1400,21 +1400,41 @@ export async function* askQuestion(
         );
       }
       // A correction that only changes how the plays it corrects are
-      // narrowed is routed by its rewrite, on the same side
-      // (`correctionNarrowsPlays()`); anything else is the planner's.
+      // narrowed is forced to exactly those plays (`correctionNarrowsPlays()`),
+      // the one place that decides the query; anything else is the planner's.
       const rewriteRoute = routingQuestion(input.question, planState.question);
-      const correctedSide: AskPlaysSubject | null =
-        rewriteRoute === input.question
+      const narrowed =
+        rewriteRoute === input.question || patternAsked
           ? null
-          : (correctionNarrowsPlays(
+          : correctionNarrowsPlays(
               input.question,
               rewriteRoute,
               input.tags.prompt,
               team,
               previousPlays,
-            )?.subject ?? null);
-      const routed = correctedSide === null ? input.question : rewriteRoute;
-      const correctedSubject = (): AskPlaysSubject | null => correctedSide;
+            );
+      if (narrowed !== null && previous !== null && (step.ok || refused)) {
+        const planned = step.ok ? step.plan.scope_sql : null;
+        return forced(
+          {
+            // Either default scope names no matches of its own.
+            scope_sql:
+              planned === null ||
+              planned === ASK_ALL_MATCHES_SCOPE ||
+              planned === ASK_OWN_MATCHES_SCOPE
+                ? previous.scope_sql
+                : planned,
+            sql: playsSql(narrowed),
+            asks_for_advice: step.ok ? step.plan.asks_for_advice : false,
+          },
+          false,
+          null,
+          narrowed.subject,
+          undefined,
+          narrowed.kind,
+        );
+      }
+      const routed = input.question;
       const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
       // Any other mention of one ("at deuce", the score; "deuce and ad", a
@@ -1548,9 +1568,7 @@ export async function* askQuestion(
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject =
-          correctedSubject() ??
-          losingPlaysSubject(routed, input.tags.prompt, team);
+        const subject = losingPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok
@@ -1578,9 +1596,7 @@ export async function* askQuestion(
         playsTakeSide &&
         (step.ok || refused)
       ) {
-        const subject =
-          correctedSubject() ??
-          winningPlaysSubject(routed, input.tags.prompt, team);
+        const subject = winningPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
             scope_sql: step.ok

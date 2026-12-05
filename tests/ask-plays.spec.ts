@@ -1318,7 +1318,7 @@ test("a side named in words keeps the plays only when it is their side", () => {
   );
 });
 
-test("a correction naming the same side is narrowed; a name in the rewrite is the planner's", () => {
+test("a correction naming the same side is narrowed; a name in the rewrite never changes the side", () => {
   const his = playsRequestOfSql(
     playsSql({
       kind: "winning",
@@ -1345,8 +1345,8 @@ test("a correction naming the same side is narrowed; a name in the rewrite is th
       [],
       false,
       mine,
-    ),
-  ).toBeNull();
+    )?.subject,
+  ).toBe("mine");
   // A contraction is not a name.
   expect(
     correctionNarrowsPlays(
@@ -1394,4 +1394,28 @@ test("a correction's rewrite that leaves a filter out keeps it: 'bad answer' is 
       corrected,
     ),
   ).toBeNull();
+});
+
+test("'my opponents' together names no side; a rewrite's name does not stop a narrowing", () => {
+  expect(
+    keepsPlaysSide("and my opponents on second serves?", false, "opponent"),
+  ).toBe(true);
+  const his = playsRequestOfSql(
+    playsSql({
+      kind: "winning",
+      subject: "opponent",
+      rally: rallyLengthOf("long rallies"),
+      court: null,
+      serve: null,
+    }),
+  );
+  expect(
+    correctionNarrowsPlays(
+      "No, only up to 4 shots",
+      "What are Rudy Quan's best plays in rallies of up to 4 shots?",
+      [],
+      false,
+      his,
+    )?.subject,
+  ).toBe("opponent");
 });
