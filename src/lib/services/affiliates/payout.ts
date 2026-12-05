@@ -298,10 +298,15 @@ async function send(
   now: Date,
 ): Promise<{ sent: PayoutSent } | { failed: string }> {
   let transfer: Stripe.Transfer | null = null;
+  // Only a refusal of the create itself proves nothing was sent. A failed
+  // lookup of an earlier run's transfer proves nothing, so it never
+  // releases the claim.
+  let creating = false;
   try {
     if (batch.resumed) {
       transfer = await findSent(stripe, affiliate.stripeAccountId, batch.nonce);
     }
+    creating = true;
     transfer ??= await stripe.transfers.create(
       {
         amount: batch.cents,
@@ -325,7 +330,7 @@ async function send(
     // idempotency key, which Stripe answers with the stored refusal for a
     // day. Anything else (a timeout, a 5xx) may have sent: the claim stays,
     // and the next run resumes this batch and finds the transfer if it went.
-    if (stripeRefused(error)) {
+    if (creating && stripeRefused(error)) {
       const { error: releaseError } = await admin
         .from("affiliate_commissions")
         .update({ stripe_transfer_id: null })

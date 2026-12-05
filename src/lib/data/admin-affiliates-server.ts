@@ -266,7 +266,9 @@ export async function readAdminAffiliate(
     email: data.email,
     link: affiliateLink(data.code, options.base),
     payoutsReady: await payoutsReady(
-      options.stripe === undefined ? await loadPayoutStripe() : options.stripe,
+      options.stripe === undefined && data.stripe_account_id
+        ? await loadPayoutStripe()
+        : (options.stripe ?? null),
       data.stripe_account_id,
     ),
     signedUp: referred.length,

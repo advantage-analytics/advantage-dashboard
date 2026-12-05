@@ -249,6 +249,7 @@ export async function runAffiliateStatements(params: {
         earnedCents: row.commission_cents,
       }));
 
+    const toBankCents = sum(mine.filter((row) => row.status === "approved"));
     const message = affiliateStatementEmail({
       to,
       firstName:
@@ -262,11 +263,13 @@ export async function runAffiliateStatements(params: {
         .filter((user) => within(user.referred_at, start, end))
         .map((user) => firstAndInitial(user.first_name, user.last_name)),
       paying,
-      toBankCents: sum(mine.filter((row) => row.status === "approved")),
+      toBankCents,
       earnedCents: sum(thisMonth),
       paidSoFarCents: sum(mine.filter((row) => row.status === "paid")),
+      // The mail reads this only when money is owed, so Stripe is asked
+      // only then: a rerun over affiliates already mailed stays cheap.
       payoutsReady: await payoutsReady(
-        params.stripe ?? null,
+        toBankCents > 0 ? (params.stripe ?? null) : null,
         affiliate.stripe_account_id,
       ),
       payments,
