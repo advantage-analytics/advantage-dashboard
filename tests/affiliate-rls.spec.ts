@@ -246,7 +246,7 @@ test.describe("affiliate tables RLS (live)", () => {
   });
 
   test("an affiliate cannot read the admin's columns on their own rows", async () => {
-    // 20261204100000_affiliate_column_grants.sql
+    // 20261205051919_affiliate_column_grants.sql
     for (const column of ["notes", "email", "stripe_account_id"]) {
       const read = await affiliate.client.from("affiliates").select(column);
       expect(read.error?.code, column).toBe(INSUFFICIENT_PRIVILEGE);

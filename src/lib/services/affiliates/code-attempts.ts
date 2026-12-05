@@ -3,7 +3,7 @@
  * `CODE_REFUSALS_PER_HOUR` refused codes in a rolling hour an account is told
  * "Too many tries. Try again later." (board 2b, state 9), so codes cannot be
  * guessed. Counted in `affiliate_code_attempts` by
- * `take_affiliate_code_attempt()` (20261204070000_affiliate_code_attempts.sql),
+ * `take_affiliate_code_attempt()` (20261205051906_affiliate_code_attempts.sql),
  * so the limit holds across serverless instances. Only refusals are recorded:
  * someone who types their coach's code right the first time never comes
  * near it.
