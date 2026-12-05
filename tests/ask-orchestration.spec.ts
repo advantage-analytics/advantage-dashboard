@@ -3437,6 +3437,7 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       "No-ad points: my best plays on the deuce side?",
       "No ad points: what are my best plays on the deuce side?",
       "No. of aces this season?",
+      "Wrong-footed winners in short rallies?",
       "I mean, how is my serve?",
     ]) {
       expect(correctsPreviousAnswer(question), question).toBe(false);
@@ -3690,6 +3691,53 @@ test.describe("a routed correction's subject, from its own words and tags", () =
           matchIds: [MATCH_A],
         },
       }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+  });
+
+  test("with no plays answer to inherit, 'No I meant' names nobody and the rewrite's possessive counts", async () => {
+    const run = async (question: string, rewrite: string) => {
+      const { db, calls } = fakeDb();
+      const replies = [
+        JSON.stringify({ standalone_question: rewrite, ...PLAN }),
+        ANSWER,
+      ];
+      const model: AskModel = {
+        configured: true,
+        standaloneQuestion: true,
+        stream: async () => {
+          const reply = replies.shift()!;
+          return (async function* chunks() {
+            yield reply;
+          })();
+        },
+      };
+      await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question,
+            conversation: [
+              { role: "user", content: "How is Rudy serving?" },
+              { role: "assistant", content: "Rudy served well.\n\nBody." },
+            ],
+            previousPlan: { scope_sql: PLAN.scope_sql, sql: PLAN.sql },
+          }),
+        ),
+      );
+      return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+    };
+    expect(
+      await run(
+        "No I meant the plays he wins with, under 4 shots",
+        "What plays won him points in rallies of up to 4 shots?",
+      ),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+    expect(
+      await run(
+        "No I meant the best plays, up to 4 shots",
+        "What are Rudy's best plays against me in rallies of up to 4 shots?",
+      ),
     ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
   });
 
