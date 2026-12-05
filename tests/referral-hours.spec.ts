@@ -78,8 +78,8 @@ const db = (over: Partial<Record<string, Row[]>> = {}) =>
       },
     ],
     affiliates: [
-      { id: "aff-jordan", type: "player", user_id: JORDAN },
-      { id: "aff-coach", type: "coach", user_id: "u-coach" },
+      { id: "aff-jordan", type: "player", user_id: JORDAN, active: true },
+      { id: "aff-coach", type: "coach", user_id: "u-coach", active: true },
     ],
     affiliate_referrals: [
       { affiliate_id: "aff-jordan", user_id: MAYA, display_name: "Maya K." },
@@ -144,6 +144,23 @@ test.describe("the reads", () => {
           users: [
             { id: MAYA, referred_by_affiliate_id: "aff-coach" },
             { id: "u-coach", first_name: "Rivera", last_name: "C" },
+          ],
+        }),
+        MAYA,
+        NOW,
+      ),
+    ).toBeNull();
+    // An invite an admin has since ended grants no hour, so none is promised.
+    expect(
+      await readCheckoutInviter(
+        db({
+          affiliates: [
+            {
+              id: "aff-jordan",
+              type: "player",
+              user_id: JORDAN,
+              active: false,
+            },
           ],
         }),
         MAYA,

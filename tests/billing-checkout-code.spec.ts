@@ -319,11 +319,12 @@ async function planCheckout(
   body: Record<string, unknown>,
   over: {
     user?: ReturnType<typeof fakeUser>;
+    credits?: Record<string, unknown>[];
     beta?: boolean;
     limiter?: ReturnType<typeof memoryLimiter>;
   } = {},
 ) {
-  const db = seed({ user: over.user });
+  const db = seed({ user: over.user, credits: over.credits });
   const limiter = over.limiter ?? memoryLimiter();
   const api = fakeStripe({});
   const result = await withEnv({ NEXT_PUBLIC_PLANS_ON_SALE: "1" }, () =>
@@ -422,6 +423,18 @@ test.describe("checkout with a typed code", () => {
       "code_not_allowed",
       "has_paid",
     ]);
+  });
+
+  test("a typed code after buying hours is refused, as Apply refuses it", async () => {
+    const { result, session } = await planCheckout(
+      { code: "COACHRIVERA" },
+      { credits: [{ id: "c1", user_id: "u1", source: "purchase" }] },
+    );
+    expect(!result.ok && [result.error.code, result.error.detail]).toEqual([
+      "code_not_allowed",
+      "has_paid",
+    ]);
+    expect(session).toBeUndefined();
   });
 
   test("hours never carry a code", async () => {

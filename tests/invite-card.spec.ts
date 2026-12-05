@@ -44,7 +44,8 @@ function fakeDb(tables: Record<string, Row[]>) {
       );
       if (clash)
         return { data: null, error: { code: "23505", message: "dup" } };
-      const row = { id: `aff-${list.length + 1}`, ...pending! };
+      // `active` defaults to true, as the column does.
+      const row = { id: `aff-${list.length + 1}`, active: true, ...pending! };
       list.push(row);
       return { data: { ...row }, error: null };
     };
@@ -138,6 +139,22 @@ test.describe("the row behind the link", () => {
     expect(db.tables.affiliates).toHaveLength(2);
   });
 
+  test("an invite an admin ended gets no card", async () => {
+    const db = fakeDb({
+      affiliates: [
+        {
+          id: "p",
+          user_id: ME,
+          code: "JORDAN-K4R2",
+          type: "player",
+          active: false,
+        },
+      ],
+    });
+    expect(await load(db)).toBeNull();
+    expect(db.tables.affiliates).toHaveLength(1);
+  });
+
   test("a coach or creator gets no invite card", async () => {
     const db = fakeDb({
       affiliates: [{ id: "c", user_id: ME, code: "COACH", type: "coach" }],
@@ -159,7 +176,13 @@ const render = (view: InviteCardView) =>
 const text = (markup: string) =>
   markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-const mine = { id: "aff-1", user_id: ME, code: "JORDAN-K4R2", type: "player" };
+const mine = {
+  id: "aff-1",
+  user_id: ME,
+  code: "JORDAN-K4R2",
+  type: "player",
+  active: true,
+};
 const friend = (id: string, name: string, at: string, plan = "free") => ({
   affiliate_id: "aff-1",
   user_id: id,

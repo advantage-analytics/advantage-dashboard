@@ -18,7 +18,9 @@
  *    on as an unreferred account.
  *
  * Returns the type of the affiliate the account is attributed to after the
- * call (a referral saved earlier counts), or null.
+ * call (a referral saved earlier counts, while its affiliate is active), or
+ * null. A code typed at checkout is saved by the Stripe webhook instead
+ * (`saveTypedCode`, `services/affiliates/commissions.ts`).
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -49,16 +51,7 @@ export async function claimReferral(
   admin: SupabaseClient,
   account: ReferralAccount,
   referral: Referral | null,
-  options: {
-    /**
-     * A code typed at checkout, saved when its first invoice is paid
-     * (the Stripe webhook): the account has finished onboarding by then, and
-     * checkout already required it to be a first-time customer.
-     */
-    typedAtCheckout?: boolean;
-  } = {},
 ): Promise<AffiliateType | null> {
-  const typed = options.typedAtCheckout === true;
   try {
     const user = await admin
       .from("users")
@@ -77,13 +70,14 @@ export async function claimReferral(
     if (user.data.referred_by_affiliate_id) {
       const saved = await admin
         .from("affiliates")
-        .select("type")
+        .select("type, active")
         .eq("id", user.data.referred_by_affiliate_id)
-        .maybeSingle<{ type: AffiliateType }>();
-      return saved.data?.type ?? null;
+        .maybeSingle<{ type: AffiliateType; active: boolean }>();
+      // An ended code is no referral, as pricing and the code strip read it.
+      return saved.data?.active ? saved.data.type : null;
     }
 
-    if (!referral || (user.data.onboarded_at && !typed)) return null;
+    if (!referral || user.data.onboarded_at) return null;
 
     const found = await admin
       .from("affiliates")
@@ -108,16 +102,16 @@ export async function claimReferral(
       return null;
     }
 
-    const write = admin
+    const written = await admin
       .from("users")
       .update({
         referred_by_affiliate_id: affiliate.id,
         referred_at: new Date().toISOString(),
       })
       .eq("id", account.id)
-      .is("referred_by_affiliate_id", null);
-    const guarded = typed ? write : write.is("onboarded_at", null);
-    const written = await guarded.select("id");
+      .is("referred_by_affiliate_id", null)
+      .is("onboarded_at", null)
+      .select("id");
     if (written.error) {
       console.error("[referral] could not save", {
         message: written.error.message,

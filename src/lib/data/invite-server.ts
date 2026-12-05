@@ -34,7 +34,8 @@ export async function readInviteCard(params: {
     name: params.name,
     firstName: params.firstName,
   });
-  if (affiliate.type !== "player") return null;
+  // An invite an admin ended grants nothing, so it is not offered to share.
+  if (affiliate.type !== "player" || !affiliate.active) return null;
 
   const client = params.client ?? (await createClient());
   const [referrals, grants] = await Promise.all([

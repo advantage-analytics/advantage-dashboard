@@ -17,6 +17,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { readAllPages } from "@/lib/data/admin-range-read";
 import { effectiveRateBps } from "@/lib/data/admin-affiliates-view";
 import { planName } from "@/lib/data/admin-affiliates-view";
 import {
@@ -154,38 +155,40 @@ export async function runAffiliateStatements(params: {
   if (!affiliates?.length) return result;
 
   const ids = affiliates.map((affiliate) => affiliate.id);
-  const { data: commissions, error: commissionsError } = await admin
-    .from("affiliate_commissions")
-    .select(
-      "affiliate_id, referred_user_id, plan, invoice_amount_cents, commission_cents, status, created_at, approved_at, paid_at",
-    )
-    .in("affiliate_id", ids)
-    .returns<StatementCommission[]>();
-  if (commissionsError) {
-    throw new Error(`commissions read: ${commissionsError.message}`);
-  }
+  // Every page: PostgREST caps a response, and a dropped row would drop an
+  // affiliate's mail or understate what they are owed.
+  const commissions = await readAllPages<StatementCommission>(
+    admin
+      .from("affiliate_commissions")
+      .select(
+        "affiliate_id, referred_user_id, plan, invoice_amount_cents, commission_cents, status, created_at, approved_at, paid_at",
+      )
+      .in("affiliate_id", ids)
+      .order("id"),
+    "commissions read",
+  );
 
   const active = (row: StatementCommission) =>
     within(row.created_at, start, end) ||
     within(row.approved_at, start, end) ||
     within(row.paid_at, start, end);
   const due = affiliates.filter((affiliate) =>
-    (commissions ?? []).some(
-      (row) => row.affiliate_id === affiliate.id && active(row),
-    ),
+    commissions.some((row) => row.affiliate_id === affiliate.id && active(row)),
   );
   result.due = due.length;
   if (due.length === 0) return result;
 
   const dueIds = due.map((affiliate) => affiliate.id);
-  const { data: referred, error: referredError } = await admin
-    .from("users")
-    .select(
-      "id, email, first_name, last_name, plan, plan_status, referred_by_affiliate_id, referred_at",
-    )
-    .in("referred_by_affiliate_id", dueIds)
-    .returns<StatementUser[]>();
-  if (referredError) throw new Error(`referred read: ${referredError.message}`);
+  const referred = await readAllPages<StatementUser>(
+    admin
+      .from("users")
+      .select(
+        "id, email, first_name, last_name, plan, plan_status, referred_by_affiliate_id, referred_at",
+      )
+      .in("referred_by_affiliate_id", dueIds)
+      .order("id"),
+    "referred read",
+  );
   const ownerIds = due
     .map((affiliate) => affiliate.user_id)
     .filter((id): id is string => id !== null);
@@ -199,7 +202,7 @@ export async function runAffiliateStatements(params: {
   if (ownersError) throw new Error(`owners read: ${ownersError.message}`);
 
   const userById = new Map(
-    [...(referred ?? []), ...(owners ?? [])].map((user) => [user.id, user]),
+    [...referred, ...(owners ?? [])].map((user) => [user.id, user]),
   );
 
   for (const affiliate of due) {
@@ -210,10 +213,8 @@ export async function runAffiliateStatements(params: {
       continue;
     }
 
-    const mine = (commissions ?? []).filter(
-      (row) => row.affiliate_id === affiliate.id,
-    );
-    const players = (referred ?? []).filter(
+    const mine = commissions.filter((row) => row.affiliate_id === affiliate.id);
+    const players = referred.filter(
       (user) => user.referred_by_affiliate_id === affiliate.id,
     );
     const paying = players.filter(

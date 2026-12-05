@@ -134,6 +134,13 @@ function fakeDb(tables: Record<string, Row[]>) {
         return chain;
       },
       returns: () => chain,
+      order: () => chain,
+      range: async (start: number, end: number) => ({
+        data: rows()
+          .slice(start, end + 1)
+          .map((r) => ({ ...r })),
+        error: null,
+      }),
       then: <A>(done: (v: { data: Row[]; error: null }) => A) =>
         Promise.resolve({
           data: rows().map((r) => ({ ...r })),
@@ -275,6 +282,19 @@ test.describe("the sweep", () => {
     expect(page).not.toContain("Tanaka");
   });
 
+  test("reads every page of commissions, past one response's cap", async () => {
+    const db = fakeDb({
+      affiliates: [affiliate("busy")],
+      affiliate_commissions: Array.from({ length: 1200 }, (_, i) =>
+        commission("busy", { commission_cents: 100, id: `c${i}` }),
+      ),
+      users: [{ id: "owner-busy", email: "daniel@club.test" }],
+    });
+    const rec = recorder();
+    await runAffiliateStatements({ admin: db, now: NOW, ...rec });
+    expect(text(rec.sent[0].html)).toMatch(/Earned in March \$1,200\.00/);
+  });
+
   test("a second sweep for the same month sends nothing again", async () => {
     const rec = recorder();
     const db = world();
@@ -345,7 +365,7 @@ test("the route is a cron on the 1st (again on the 2nd and 3rd for failures), an
   const auth = src.indexOf(
     "authorizeCronRequest(request, process.env.CRON_SECRET)",
   );
-  const refuse = src.indexOf("{ status: 401 }");
+  const refuse = src.indexOf("status: 401");
   const admin = src.indexOf("createAdminClient()");
   expect(auth).toBeGreaterThan(-1);
   expect(refuse).toBeGreaterThan(auth);

@@ -295,6 +295,16 @@ test.describe("saving the referral at account creation", () => {
     expect(user.referred_by_affiliate_id).toBe("aff-coach");
   });
 
+  test("a saved referral whose code has since ended reports none", async () => {
+    const user = newUser({ referred_by_affiliate_id: "aff-retired" });
+    const { client, writes } = fakeAdmin([user], [COACH, RETIRED]);
+    expect(
+      await claimReferral(client, user, { code: "coach_kim", plan: null }),
+    ).toBeNull();
+    expect(writes).toHaveLength(0);
+    expect(user.referred_by_affiliate_id).toBe("aff-retired");
+  });
+
   test("no cookie and no saved referral is no referral", async () => {
     const user = newUser();
     const { client, writes } = fakeAdmin([user], [COACH]);

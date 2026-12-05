@@ -12,10 +12,13 @@
  * the other cron routes, so an unauthorized request never constructs it.
  */
 
-import { NextResponse } from "next/server";
-
 import { runAffiliateApprovals } from "@/lib/services/affiliates/approvals";
 import { authorizeCronRequest } from "@/lib/services/cron-auth";
+import {
+  errorResponse,
+  jsonResponse,
+  transportError,
+} from "@/lib/services/match-video/http";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -32,17 +35,22 @@ export async function GET(request: Request) {
     } else {
       console.warn("[affiliate-approvals] refused", { refusal: auth.refusal });
     }
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return errorResponse({
+      code: "unauthenticated",
+      status: 401,
+      message: "Unauthorized",
+      detail: auth.refusal,
+    });
   }
 
   try {
     const result = await runAffiliateApprovals(createAdminClient());
     console.info("[affiliate-approvals] ran", { ...result });
-    return NextResponse.json(result);
+    return jsonResponse(result);
   } catch (error) {
     console.error("[affiliate-approvals] failed", {
       error: error instanceof Error ? error.message : String(error),
     });
-    return NextResponse.json({ error: "Run failed" }, { status: 500 });
+    return errorResponse(transportError("internal_error", "run_failed"));
   }
 }

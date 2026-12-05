@@ -34,7 +34,10 @@ export function inviteCode(
   return `${stem}-${tail}`;
 }
 
-export type InviteAffiliate = Pick<AffiliateRow, "id" | "code" | "type">;
+export type InviteAffiliate = Pick<
+  AffiliateRow,
+  "id" | "code" | "type" | "active"
+>;
 
 async function readOwn(
   admin: SupabaseClient,
@@ -42,7 +45,7 @@ async function readOwn(
 ): Promise<InviteAffiliate | null> {
   const { data, error } = await admin
     .from("affiliates")
-    .select("id, code, type")
+    .select("id, code, type, active")
     .eq("user_id", userId)
     .maybeSingle<InviteAffiliate>();
   if (error) throw new Error(`invite read: ${error.message}`);
@@ -73,7 +76,7 @@ export async function ensureInviteAffiliate(params: {
         code: inviteCode(params.firstName, params.random),
         type: "player",
       })
-      .select("id, code, type")
+      .select("id, code, type, active")
       .single<InviteAffiliate>();
     if (!error && data) return data;
     if (error?.code !== UNIQUE_VIOLATION) {

@@ -537,7 +537,10 @@ export function fakeStripe(seed: {
   }>;
   /** More paid invoices than one page holds. */
   paidInvoicesHasMore?: boolean;
-  /** Invoices `invoices.retrieve` answers; each one's charge starts unrefunded. */
+  /**
+   * Invoices `invoices.retrieve` answers; each one's charge starts unrefunded.
+   * A `paidInvoices` row not here is answered too, without a charge.
+   */
   invoices?: FakeInvoice[];
   paymentIntents?: Record<string, Record<string, string>>;
   /** The invoice each payment intent paid, as the pinned API version names it. */
@@ -828,7 +831,14 @@ export function fakeStripe(seed: {
       retrieve: (id: string, params?: { expand?: string[] }) =>
         call("invoices.retrieve", [id, params], () => {
           const invoice = invoices.get(id);
-          if (!invoice) throw missing("invoice");
+          if (!invoice) {
+            // A paid invoice seeded only for `invoices.list`: no charge.
+            const listed = (seed.paidInvoices ?? []).find(
+              (row) => row.id === id,
+            );
+            if (listed) return { ...listed, charge: null };
+            throw missing("invoice");
+          }
           return params?.expand?.includes("charge") && invoice.charge
             ? { ...invoice, charge: { ...charges.get(invoice.charge)! } }
             : { ...invoice };

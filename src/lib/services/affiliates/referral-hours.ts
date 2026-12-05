@@ -108,11 +108,13 @@ export async function readReferralHours(params: {
 /**
  * The name on the player invite this account signed up with, or null when
  * it came through no invite (or a coach's or creator's code: those give no
- * hour). Keyed by the viewer's own id only.
+ * hour). `live` also drops an invite that has since been ended: it grants
+ * no hour any more. Keyed by the viewer's own id only.
  */
 export async function readInviterName(
   admin: SupabaseClient,
   userId: string,
+  options: { live?: boolean } = {},
 ): Promise<string | null> {
   const { data: me } = await admin
     .from("users")
@@ -122,10 +124,16 @@ export async function readInviterName(
   if (!me?.referred_by_affiliate_id) return null;
   const { data: affiliate } = await admin
     .from("affiliates")
-    .select("type, user_id")
+    .select("type, user_id, active")
     .eq("id", me.referred_by_affiliate_id)
-    .maybeSingle<{ type: string; user_id: string | null }>();
-  if (affiliate?.type !== "player" || !affiliate.user_id) return null;
+    .maybeSingle<{ type: string; user_id: string | null; active: boolean }>();
+  if (
+    affiliate?.type !== "player" ||
+    (options.live && !affiliate.active) ||
+    !affiliate.user_id
+  ) {
+    return null;
+  }
   const { data: inviter } = await admin
     .from("users")
     .select("first_name, last_name")
@@ -171,7 +179,9 @@ export async function readCheckoutInviter(
   userId: string,
   now: Date = new Date(),
 ): Promise<string | null> {
-  const name = await readInviterName(admin, userId);
+  // An ended invite grants no hour (the webhook stops at `affiliate_ended`),
+  // so the success line must not promise one.
+  const name = await readInviterName(admin, userId, { live: true });
   if (!name) return null;
   const { data } = await admin
     .from("video_credits")

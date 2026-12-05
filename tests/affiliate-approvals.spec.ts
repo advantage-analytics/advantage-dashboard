@@ -181,7 +181,7 @@ test("the route is a daily cron, and checks the bearer before the service role",
   const auth = src.indexOf(
     "authorizeCronRequest(request, process.env.CRON_SECRET)",
   );
-  const refuse = src.indexOf("{ status: 401 }");
+  const refuse = src.indexOf("status: 401");
   const admin = src.indexOf("createAdminClient()");
   expect(auth).toBeGreaterThan(-1);
   expect(refuse).toBeGreaterThan(auth);

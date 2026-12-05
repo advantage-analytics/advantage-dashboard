@@ -24,7 +24,9 @@
  *                paid invoice (`invite-hours.ts`, T6).
  *
  * `charge.refunded` and `charge.dispute.created` void the invoice's
- * commission (`voided_reason`), unless it has been paid out already.
+ * commission (`voided_reason`), unless it has been paid out already. An
+ * `invoice.paid` handled after its charge was refunded or disputed (a retry
+ * that lands late) writes nothing: the charge is read before the write.
  *
  * Every write is keyed (`stripe_invoice_id` unique; the referral's guarded
  * update), so a replayed event changes nothing.
@@ -35,6 +37,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { PersonalPlanId } from "@/lib/billing/plans";
 import { expandableId } from "@/lib/services/credits/checkout";
+import {
+  PAID_PLAN_IDS,
+  planProductId,
+  type PaidPlanId,
+} from "@/lib/stripe/prices";
 
 import { grantInviteHours } from "./invite-hours";
 import type { AffiliateRow, PendingRateChange } from "./types";
@@ -62,7 +69,8 @@ export type CommissionOutcome =
         | "not_second_invoice"
         | "no_rate"
         | "nothing_paid"
-        | "free_plan";
+        | "free_plan"
+        | "reversed";
     };
 
 /** What a paid invoice says, read from either API shape. */
@@ -74,7 +82,23 @@ export interface PaidInvoice {
   paidAt: Date;
   billingReason: string | null;
   subscriptionMetadata: Record<string, string>;
+  /**
+   * The plan the invoice charged for, from its own lines; null when no line
+   * is a plan's. Read from the invoice, not the subscription, which may have
+   * been cancelled or changed plan by the time the event is handled.
+   */
+  plan: PaidPlanId | null;
 }
+
+type LooseLine = {
+  amount?: number | null;
+  price?: { product?: string | { id: string } | null } | null;
+  plan?: { product?: string | { id: string } | null } | null;
+  /** `2025-03-31.basil` on. */
+  pricing?: {
+    price_details?: { product?: string | { id: string } | null } | null;
+  } | null;
+};
 
 type LooseInvoice = {
   id?: string;
@@ -84,6 +108,7 @@ type LooseInvoice = {
   tax?: number | null;
   created?: number | null;
   billing_reason?: string | null;
+  lines?: { data?: LooseLine[] | null } | null;
   status_transitions?: { paid_at?: number | null } | null;
   /** `2025-02-24.acacia`. */
   subscription_details?: { metadata?: Record<string, string> | null } | null;
@@ -99,6 +124,25 @@ const paidAtOf = (invoice: LooseInvoice): Date =>
   new Date(
     (invoice.status_transitions?.paid_at ?? invoice.created ?? 0) * 1000,
   );
+
+/** The paid plan the invoice's largest plan line is for, if any. */
+function invoicePlan(invoice: LooseInvoice): PaidPlanId | null {
+  let best: { plan: PaidPlanId; amount: number } | null = null;
+  for (const line of invoice.lines?.data ?? []) {
+    const product = expandableId(
+      line.price?.product ??
+        line.plan?.product ??
+        line.pricing?.price_details?.product ??
+        null,
+    );
+    const plan = PAID_PLAN_IDS.find((id) => planProductId(id) === product);
+    const amount = line.amount ?? 0;
+    if (plan && amount > 0 && (!best || amount > best.amount)) {
+      best = { plan, amount };
+    }
+  }
+  return best?.plan ?? null;
+}
 
 /** The invoice's facts in the shape this module uses. */
 export function readPaidInvoice(object: object): PaidInvoice {
@@ -117,7 +161,40 @@ export function readPaidInvoice(object: object): PaidInvoice {
       invoice.parent?.subscription_details?.metadata ??
       invoice.subscription_details?.metadata ??
       {},
+    plan: invoicePlan(invoice),
   };
+}
+
+type LooseCharge = {
+  amount?: number | null;
+  amount_refunded?: number | null;
+  refunded?: boolean | null;
+  disputed?: boolean | null;
+};
+
+/** A charge refunded in full. A partial refund (a goodwill credit) is not. */
+export function fullyRefunded(charge: LooseCharge): boolean {
+  const refunded = charge.amount_refunded ?? 0;
+  return (
+    refunded > 0 &&
+    (charge.refunded === true || refunded >= (charge.amount ?? 0))
+  );
+}
+
+/**
+ * Whether the invoice's charge has been refunded in full or disputed. The
+ * client pins `2025-02-24.acacia`, where an invoice still names its charge.
+ */
+async function invoiceReversed(
+  stripe: Stripe,
+  invoiceId: string,
+): Promise<boolean> {
+  const invoice = (await stripe.invoices.retrieve(invoiceId, {
+    expand: ["charge"],
+  })) as { charge?: string | LooseCharge | null };
+  const charge = invoice.charge;
+  if (!charge || typeof charge === "string") return false;
+  return charge.disputed === true || fullyRefunded(charge);
 }
 
 /** `date` plus whole calendar months, in UTC. */
@@ -289,11 +366,15 @@ export async function recordInvoiceCommission(params: {
   admin: SupabaseClient;
   stripe: Stripe;
   userId: string;
-  /** The plan the subscription is on, as the sync wrote it. */
+  /**
+   * The plan the subscription is on, as the sync wrote it: used only when
+   * the invoice's own lines name no plan.
+   */
   plan: PersonalPlanId;
   invoice: PaidInvoice;
 }): Promise<CommissionOutcome> {
-  const { admin, stripe, userId, plan, invoice } = params;
+  const { admin, stripe, userId, invoice } = params;
+  const plan: PersonalPlanId = invoice.plan ?? params.plan;
 
   await saveTypedCode(admin, userId, invoice);
 
@@ -343,6 +424,9 @@ export async function recordInvoiceCommission(params: {
     if (!history.complete || history.paid[0]?.id !== invoice.id) {
       return { outcome: "skipped", reason: "player_invite" };
     }
+    if (await invoiceReversed(stripe, invoice.id)) {
+      return { outcome: "skipped", reason: "reversed" };
+    }
     const granted = await grantInviteHours({
       admin,
       invitedUserId: userId,
@@ -381,6 +465,10 @@ export async function recordInvoiceCommission(params: {
         : fees.bounty_player_cents;
     if (!fee) return { outcome: "skipped", reason: "no_rate" };
     cents = fee;
+  }
+
+  if (await invoiceReversed(stripe, invoice.id)) {
+    return { outcome: "skipped", reason: "reversed" };
   }
 
   const { error } = await admin.from("affiliate_commissions").insert({

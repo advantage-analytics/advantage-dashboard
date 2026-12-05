@@ -56,6 +56,7 @@ import {
   fulfilPlanCheckout,
 } from "./checkout";
 import {
+  fullyRefunded,
   invoiceForPayment,
   readPaidInvoice,
   recordInvoiceCommission,
@@ -296,13 +297,6 @@ async function voidCommission(
     });
     return retry("Could not void the commission");
   }
-}
-
-function fullyRefunded(charge: Stripe.Charge): boolean {
-  const refunded = charge.amount_refunded ?? 0;
-  return (
-    refunded > 0 && (charge.refunded === true || refunded >= charge.amount)
-  );
 }
 
 async function handleRefund(

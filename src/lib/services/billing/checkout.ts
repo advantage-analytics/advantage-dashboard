@@ -51,7 +51,7 @@ import {
 } from "@/lib/services/affiliates/code-attempts";
 import type { AffiliateType } from "@/lib/services/affiliates/types";
 import { parseReferralCode } from "@/lib/billing/referral";
-import { codeRefusal } from "./checkout-code";
+import { codeEntryAllowed, codeRefusal } from "./checkout-code";
 import {
   EXTRA_HOUR_LOOKUP_KEY,
   extraHourPriceId,
@@ -750,6 +750,19 @@ async function readReferral(
       429,
       "Too many tries. Try again later.",
       "code_refusals",
+    );
+  }
+  // The same rule Apply runs: Stripe's invoices miss an hour pack bought
+  // outright, so an account that has paid for hours is no first-timer.
+  const entry = await codeEntryAllowed(admin, user.id);
+  if (entry === "has_paid" || entry === "has_code") {
+    return refuse(
+      "code_not_allowed",
+      409,
+      entry === "has_code"
+        ? "Your account already has a code."
+        : "Codes are for your first plan.",
+      entry,
     );
   }
   const code = parseReferralCode(typed);

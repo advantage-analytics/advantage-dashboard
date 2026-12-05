@@ -8,9 +8,11 @@ import {
 } from "@/lib/services/affiliates/commissions";
 import { planPayChange } from "@/lib/services/affiliates/pay-terms";
 import { handleStripeEvent } from "@/lib/services/billing/webhook";
+import { planProductId } from "@/lib/stripe/prices";
 
 import {
   fakeAdmin,
+  fakeInvoice,
   fakeStripe,
   fakeSubscription,
   fakeUser,
@@ -620,4 +622,68 @@ test.describe("the arithmetic", () => {
     expect(coachRateBps(rates, 5)).toBe(1500);
     expect(coachRateBps({ ...rates, higher_rate_bps: null }, 9)).toBe(1000);
   });
+});
+
+test.describe("the invoice decides, not the subscription as it is now", () => {
+  test("a creator's fee follows the plan on the invoice's own lines", async () => {
+    const history = monthly(2, 30000);
+    // The subscription has since moved to Player; the invoice charged Pro.
+    const w = world({ affiliate: CREATOR, history });
+    await w.send("invoice.paid", {
+      ...paidInvoice(history[1]),
+      lines: {
+        data: [
+          { amount: 30000, price: { product: planProductId("player-pro") } },
+        ],
+      },
+    });
+    expect(w.rows()[0]).toMatchObject({
+      plan: "player-pro",
+      commission_cents: 4000,
+    });
+  });
+
+  test("the newer line shape is read too", async () => {
+    const history = monthly(2, 30000);
+    const w = world({ affiliate: CREATOR, history });
+    await w.send("invoice.paid", {
+      ...paidInvoice(history[1], { clover: true }),
+      lines: {
+        data: [
+          {
+            amount: 30000,
+            pricing: {
+              price_details: { product: planProductId("player-pro") },
+            },
+          },
+        ],
+      },
+    });
+    expect(w.rows()[0]).toMatchObject({ plan: "player-pro" });
+  });
+
+  for (const [label, charge] of [
+    ["refunded in full", { refunded: true, amount_refunded: 15000 }],
+    ["disputed", { refunded: false, disputed: true }],
+  ] as const) {
+    test(`an invoice.paid handled after its charge was ${label} writes nothing`, async () => {
+      for (const affiliate of [COACH, PLAYER]) {
+        const w = world({ affiliate });
+        w.api.invoices.set("in_1", {
+          ...fakeInvoice({ id: "in_1" }),
+          charge: "ch_1",
+        });
+        w.api.charges.set("ch_1", {
+          id: "ch_1",
+          amount: 15000,
+          payment_intent: null,
+          ...charge,
+        } as never);
+        const answer = await w.send("invoice.paid", paidInvoice(monthly(1)[0]));
+        expect(answer.status).toBe(200);
+        expect(w.rows(), affiliate.type).toHaveLength(0);
+        expect(w.db.tables.video_credits ?? [], affiliate.type).toHaveLength(0);
+      }
+    });
+  }
 });
