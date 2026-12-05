@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowRight } from "lucide-react";
 import { CheckoutFormPending } from "@/components/dashboard/billing/checkout-form-pending";
+import { CheckoutCodeStrip } from "@/components/dashboard/billing/checkout-code-strip";
 import { CheckoutPanel } from "@/components/dashboard/billing/checkout-panel";
 import {
   CheckoutRow,
@@ -40,6 +41,13 @@ import {
   type ReceiptView,
   type UpgradePreviewView,
 } from "@/lib/billing/checkout-view";
+import {
+  CODE_CLOSED,
+  afterCodeAnswer,
+  blurCode,
+  editCode,
+  type CodeEntry,
+} from "@/lib/billing/checkout-code-view";
 import {
   buildPaymentSummary,
   paidActionName,
@@ -367,6 +375,8 @@ function PlanCheckoutContent({
   const [previewNonce, setPreviewNonce] = useState(0);
   /** The server's word on the first-month discount, once checkout opens. */
   const [discounted, setDiscounted] = useState<boolean | null>(null);
+  /** A code typed in the dialog (board 2b); checked by the server on Apply. */
+  const [codeEntry, setCodeEntry] = useState<CodeEntry>(CODE_CLOSED);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const sessionIdRef = useRef<string | null>(
     held?.resume ? held.sessionId : null,
@@ -437,9 +447,57 @@ function PlanCheckoutContent({
         preview,
         sendsAfterPay,
         canShortenTrim: Boolean(onShortenTrim),
+        codeEntry,
       }),
-    [mode, account, selection, preview, sendsAfterPay, onShortenTrim],
+    [
+      mode,
+      account,
+      selection,
+      preview,
+      sendsAfterPay,
+      onShortenTrim,
+      codeEntry,
+    ],
   );
+
+  /** Apply: the server says whose code it is; nothing is saved yet. */
+  const applyCode = async () => {
+    if (codeEntry.kind !== "open" || codeEntry.checking) return;
+    const value = codeEntry.value.trim();
+    setCodeEntry({ ...codeEntry, checking: true, error: null });
+    const answer = await postJson("/api/billing/checkout/code", {
+      code: value,
+    }).catch(() => null);
+    if (!mountedRef.current) return;
+    const body = answer?.body as {
+      affiliateType?: "coach" | "creator" | "player";
+      ownerName?: string;
+      firstMonthGranted?: boolean;
+      error?: string;
+    } | null;
+    setCodeEntry((current) =>
+      // Edited while it was being checked: that answer is for another code.
+      current.kind !== "open" || current.value.trim() !== value
+        ? current
+        : afterCodeAnswer(
+            current,
+            answer?.ok && body?.affiliateType && body.ownerName
+              ? {
+                  ok: true,
+                  affiliateType: body.affiliateType,
+                  ownerName: body.ownerName,
+                  firstMonthGranted: body.firstMonthGranted === true,
+                }
+              : {
+                  ok: false,
+                  message: answer
+                    ? (body?.error ??
+                      "That code couldn't be checked. Try again in a moment.")
+                    : OFFLINE,
+                },
+          ),
+    );
+  };
 
   /**
    * Ask for a session. Called from a press, never from an effect or an
@@ -451,7 +509,12 @@ function PlanCheckoutContent({
     const replaces = readUnsettled();
     const answer = await postJson("/api/billing/checkout", {
       ...(action.kind === "plan"
-        ? { kind: "plan", plan: action.plan, period: action.period }
+        ? {
+            kind: "plan",
+            plan: action.plan,
+            period: action.period,
+            ...(action.code ? { code: action.code } : {}),
+          }
         : { kind: "hours", hours: action.hours }),
       ...(replaces ? { replaces } : {}),
     }).catch(() => null);
@@ -481,7 +544,22 @@ function PlanCheckoutContent({
       const message = answer
         ? (body?.error ?? "Checkout couldn't open. Try again in a moment.")
         : OFFLINE;
-      setProblem(message);
+      if (
+        action.kind === "plan" &&
+        action.code &&
+        (body?.code === "invalid_code" || body?.code === "code_not_allowed")
+      ) {
+        // The code stopped counting since Apply: back to the field, red.
+        setCodeEntry({
+          kind: "open",
+          value: action.code,
+          checking: false,
+          error: message,
+        });
+        setProblem(null);
+      } else {
+        setProblem(message);
+      }
       setPhase({ kind: "choose" });
       throw new Error(message);
     }
@@ -877,6 +955,26 @@ function PlanCheckoutContent({
                   />
                 ))}
               </div>
+
+              {view.code && (
+                <CheckoutCodeStrip
+                  view={view.code}
+                  onOpen={() =>
+                    setCodeEntry({
+                      kind: "open",
+                      value: "",
+                      checking: false,
+                      error: null,
+                    })
+                  }
+                  onEdit={(value) =>
+                    setCodeEntry((current) => editCode(current, value))
+                  }
+                  onBlur={() => setCodeEntry((current) => blurCode(current))}
+                  onApply={() => void applyCode()}
+                  onRemove={() => setCodeEntry(CODE_CLOSED)}
+                />
+              )}
 
               {view.receipt && <Receipt receipt={view.receipt} />}
 

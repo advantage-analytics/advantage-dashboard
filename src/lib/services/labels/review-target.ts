@@ -75,6 +75,7 @@ export function memberShotId(
     case "serve_after_serve_in":
     case "serves_from_both_sides":
     case "serve_in_landing_out":
+    case "return_in_landing_out":
     case "serve_by_receiver":
     case "placement_missing":
     case "groundstroke_at_net":
@@ -181,6 +182,7 @@ function memberTarget(
     case "reserve_after_in":
       return [first, null];
     case "serve_in_landing_out":
+    case "return_in_landing_out":
     case "placement_missing":
       return [mark.params.shotId, "landing"];
     case "first_serve_fault_alone":

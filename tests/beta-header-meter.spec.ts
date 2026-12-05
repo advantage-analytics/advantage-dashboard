@@ -295,7 +295,13 @@ test("the hours are read again when the plan moves or hours are bought", () => {
     "active.planStatus",
     "bought",
     "pathname",
+    "readKey",
   ]);
+  // A navigation alone re-reads only once the figure is two minutes old.
+  expect(source).toContain("const REREAD_AFTER_MS = 120_000;");
+  expect(source).toMatch(
+    /last\.key === readKey &&\s*Date\.now\(\) - last\.at < REREAD_AFTER_MS/,
+  );
   expect(source).toContain("onHoursBought(() => setBought((n) => n + 1))");
   expect(
     readFileSync(

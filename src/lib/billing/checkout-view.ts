@@ -33,6 +33,7 @@ import {
   EXTRA_HOUR_VALIDITY_MONTHS,
   FIRST_MONTH_DISCOUNT_PERCENT,
   PERSONAL_PLAN_AUDIENCE,
+  betaOfferLine,
   extraHourRate,
   firstMonthOffer,
   formatUsdCents,
@@ -46,6 +47,17 @@ import {
   type PlanPeriod,
 } from "./plans";
 import type { UpgradeQuote } from "./upgrade";
+import {
+  CODE_CLOSED,
+  codeChecking,
+  codeDiscountLabel,
+  codeGivesFirstMonth,
+  codeStripView,
+  typedCode,
+  type CheckoutCodeAccount,
+  type CodeEntry,
+  type CodeStripView,
+} from "./checkout-code-view";
 
 export const PAYMENT_NOT_MADE =
   "The payment couldn't be made. Try again in a moment.";
@@ -114,6 +126,11 @@ export interface CheckoutAccount {
    */
   firstMonthEligible: boolean;
   /**
+   * A coach's, creator's or player's code (boards 2 and 2b): offered to type
+   * (`entry`) or already saved. Left out: no code is shown at all.
+   */
+  code?: CheckoutCodeAccount | null;
+  /**
    * The subscriber's last payment failed (`users.plan_status = 'past_due'`):
    * the plan stays, this month's plan hours wait on the card, and no plan
    * change is offered until it is updated.
@@ -179,7 +196,16 @@ export interface CheckoutSelection {
 
 /** What the primary button does. Null while there is nothing to pay for. */
 export type CheckoutAction =
-  | { kind: "plan"; plan: PaidPlan; period: PlanPeriod; amountCents: number }
+  | {
+      kind: "plan";
+      plan: PaidPlan;
+      period: PlanPeriod;
+      amountCents: number;
+      /** A code typed and applied in the dialog, sent to checkout. */
+      code?: string;
+      /** Under the pay step's discount row: "Coach Rivera's code". */
+      codeLabel?: string;
+    }
   | { kind: "hours"; hours: number; amountCents: number }
   /** `period: "yearly"` is the switch to yearly; left out, Player → Player Pro. */
   | {
@@ -233,6 +259,8 @@ export interface CheckoutView {
   periodPills: boolean;
   radioLabel: string;
   rows: CheckoutRowView[];
+  /** "Have a code?", its field, or the code's strip, under the rows. */
+  code?: CodeStripView | null;
   /**
    * What a plan change comes to, between the rows and the aside: the full
    * price, the credit, the tax. `"pending"` while it is being priced.
@@ -289,7 +317,7 @@ function unbroken(duration: string): string {
   return duration.replace(/ /g, "\u00A0");
 }
 
-function plural(count: number, one: string, many: string): string {
+export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
@@ -778,8 +806,23 @@ export function buildCheckoutView(input: {
   sendsAfterPay?: boolean;
   /** The dialog sits over the trim step: closing it is shortening the trim. */
   canShortenTrim?: boolean;
+  /** Where the person is with a typed code (board 2b). */
+  codeEntry?: CodeEntry;
 }): CheckoutView {
-  const { mode, account, selection } = input;
+  const { mode, selection } = input;
+  const codeEntry = input.codeEntry ?? CODE_CLOSED;
+  // A coach's or creator's code gives the 30% too; never a second 30%.
+  const account: CheckoutAccount = codeGivesFirstMonth(
+    input.account.code,
+    codeEntry,
+  )
+    ? { ...input.account, firstMonthEligible: true }
+    : input.account;
+  // The band names the beta and its last day only where the beta rule gives
+  // the 30%. A code's 30% has no such deadline, and its strip names the code.
+  const offerLine = input.account.firstMonthEligible
+    ? betaOfferLine()
+    : firstMonthOffer();
   const preview: PreviewState = input.preview ?? { status: "idle" };
   const sendsAfterPay = input.sendsAfterPay === true;
   const scene = checkoutScene(mode, account);
@@ -818,6 +861,14 @@ export function buildCheckoutView(input: {
       selection.period,
       account.firstMonthEligible,
     );
+    const code = typedCode(account.code, codeEntry);
+    const codeLabel =
+      pricing.wasCents !== null && selection.period === "monthly"
+        ? codeDiscountLabel(account.code, codeEntry)
+        : null;
+    // Continue waits while a code is checked: nobody pays the old price
+    // while the new one loads (board 2b, 4).
+    const waiting = codeChecking(codeEntry);
     return {
       scene,
       band: {
@@ -829,7 +880,7 @@ export function buildCheckoutView(input: {
           selection.period === "yearly"
             ? "1 month free"
             : pricing.wasCents !== null
-              ? firstMonthOffer()
+              ? offerLine
               : "Billed monthly",
         offerDetail:
           selection.period === "yearly"
@@ -841,18 +892,23 @@ export function buildCheckoutView(input: {
       periodPills: true,
       radioLabel: "Plan",
       rows: rows.map((entry) => entry.row),
+      code: codeStripView(account.code, codeEntry, selection.period),
       aside:
         "Cancel any time in Settings › Plan. Tax is added where it applies.",
       sampleLink: true,
       problem: null,
       secondary,
       primary: payLabel(formatUsdCents(due), false),
-      action: {
-        kind: "plan",
-        plan: chosen,
-        period: selection.period,
-        amountCents: due,
-      },
+      action: waiting
+        ? null
+        : {
+            kind: "plan",
+            plan: chosen,
+            period: selection.period,
+            amountCents: due,
+            ...(code ? { code } : {}),
+            ...(codeLabel ? { codeLabel } : {}),
+          },
     };
   }
 
@@ -962,7 +1018,7 @@ export function buildCheckoutView(input: {
         body: "Pick how to pay and it's analyzed right away. Your file and trim stay put while you pay.",
         offer:
           playerPricing.wasCents !== null
-            ? firstMonthOffer()
+            ? offerLine
             : `Plans from ${usd(player.monthly)} a month`,
         offerDetail:
           playerPricing.wasCents !== null
@@ -1382,7 +1438,15 @@ export type CheckoutResult =
  * The one line a page shows after a purchase: what was added, in bold, then
  * what it means. A changed state, not a tick.
  */
-export function purchaseNote(result: CheckoutResult): {
+export function purchaseNote(
+  result: CheckoutResult,
+  /**
+   * "Jordan L.": the player whose invite this account signed up with, when
+   * this is its first plan. Their hour joins the line (board 4). A coach's or
+   * creator's code gives no hour, so it is null for those.
+   */
+  invitedBy: string | null = null,
+): {
   lead: string;
   rest: string;
 } {
@@ -1407,6 +1471,12 @@ export function purchaseNote(result: CheckoutResult): {
     return {
       lead: `${plan.name} is now paid yearly.`,
       rest: `Your ${plan.hours ?? 0} hours are ready. A receipt is on its way to your email.`,
+    };
+  }
+  if (result.kind === "plan" && invitedBy) {
+    return {
+      lead: `You're on ${plan.name}.`,
+      rest: `${(plan.hours ?? 0) + 1} hours this month, 1 of them from ${invitedBy}'s invite. A receipt is on its way to your email.`,
     };
   }
   return {

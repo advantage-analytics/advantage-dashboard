@@ -88,6 +88,11 @@ export const LABEL_ONLY_FLAGS = {
   LAST_SHOT_UNRESOLVED: "last_shot_unresolved",
   /** A serve stored in whose landing sits outside the service box. */
   SERVE_IN_LANDING_OUT: "serve_in_landing_out",
+  /**
+   * A return in play whose own coordinates read out or in the net: the
+   * Return placement chart would draw an in ball outside the court.
+   */
+  RETURN_IN_LANDING_OUT: "return_in_landing_out",
   /** The point's last stroke is a first serve that missed: no second serve. */
   FIRST_SERVE_FAULT_ALONE: "first_serve_fault_alone",
   /** A serve right after a serve that was in: a played let, or two points. */
@@ -250,6 +255,7 @@ export const LABEL_MARK_META = {
   [LABEL_ONLY_FLAGS.FIRST_SERVE_AFTER_LET]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVES_FROM_BOTH_SIDES]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVE_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
+  [LABEL_ONLY_FLAGS.RETURN_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.PLACEMENT_MISSING]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.GROUNDSTROKE_AT_NET]: { tier: "hint", scope: "shot" },
   [POINT_FLAGS.SECOND_SERVE_CALLED_OUT]: { tier: "count", scope: "point" },
@@ -386,6 +392,8 @@ export interface LabelMarkParams {
     landing: "out" | "net";
     untouched?: true;
   };
+  /** The return, and what its coordinates read as. */
+  return_in_landing_out: { shotId: string; landing: "out" | "net" };
   /** The serve that follows a serve in play — where "Split here" cuts. */
   serve_after_serve_in: { shotId: string };
   /**
@@ -402,7 +410,13 @@ export interface LabelMarkParams {
   /** The stroke to place, and what the gap costs: see `markHover`. */
   placement_missing: {
     shotId: string;
-    stroke: "serve" | "return" | "shot";
+    /**
+     * `approach`: the stroke the Approaches card plots for a side that came
+     * in (approach-shot.ts), the serve of a serve and volley and a return
+     * followed in among them. The card names it "not drawn" without a
+     * placement, so no check closes it (marks-state.ts `mustBePlaced`).
+     */
+    stroke: "serve" | "return" | "shot" | "approach";
     missing: PlacementGap;
   };
   /** The groundstroke to ask about, and which side: what "Make it a volley" writes. */

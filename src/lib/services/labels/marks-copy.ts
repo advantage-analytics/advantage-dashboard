@@ -37,6 +37,7 @@ export const MARK_LABEL: Record<LabelMarkCode, string> = {
   last_shot_unresolved: "Ending can’t be read",
   first_serve_fault_alone: "Fault, no second serve",
   serve_in_landing_out: "Serve in, landing outside the box",
+  return_in_landing_out: "Return in, landing outside the court",
   serve_after_serve_in: "Serve after a serve in play",
   hit_before_serve: "Hit before the serve?",
   first_serve_after_let: "First serve after a let?",
@@ -423,6 +424,13 @@ export function markHover(mark: LabelMark, names: MarkNames): string {
         ? `The serve counts as in, but the analysis put its landing ${where}, so it publishes with no landing. Place the bounce, or dismiss this if the video doesn’t show it.`
         : `The serve counts as in, but its landing is ${where}. It publishes as placed.`;
     }
+    case "return_in_landing_out": {
+      const where =
+        mark.params.landing === "net"
+          ? "on the returner’s side of the net"
+          : "outside the court";
+      return `The return was in play, but its landing is ${where}, so return placement draws it there. Re-place the bounce (or the contact, if the hitter is on the wrong side), or dismiss this if the video doesn’t show it.`;
+    }
     case "serve_after_serve_in":
       return "A let that was played, or two points in one rally.";
     case "hit_before_serve": {
@@ -457,6 +465,8 @@ export function markHover(mark: LabelMark, names: MarkNames): string {
             : `This return has no ${gap}, so return placement can’t count it. ${fix}`;
         case "shot":
           return `This shot has no ${gap}, so how the point opened or ended can’t be read in full. ${fix}`;
+        case "approach":
+          return `This approach shot has no ${gap}, so the Approaches chart lists it as not drawn. ${fix}`;
       }
     }
     case "groundstroke_at_net":

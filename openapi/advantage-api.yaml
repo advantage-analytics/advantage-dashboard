@@ -2426,6 +2426,111 @@ paths:
         "403":
           $ref: "#/components/responses/AdminForbidden"
 
+  /api/billing/checkout/code:
+    post:
+      tags: [Billing]
+      operationId: checkCheckoutCode
+      summary: Check a code typed at checkout
+      description: >-
+        "Apply" on "Have a code?" in plan checkout (board 2b). Checks the code
+        and says whose it is; saves nothing. The dialog then opens checkout
+        with the code in the body of `/api/billing/checkout`, which checks it
+        again and decides the first-month discount (`firstMonthDiscount()` in
+        `src/lib/services/billing/checkout.ts`); the code is saved on the
+        account when the first invoice is paid. Only an account with no saved
+        code that has never paid may use one. After `CODE_REFUSALS_PER_HOUR`
+        (5) refused codes in an hour the account gets 429, counted in
+        `affiliate_code_attempts`. Same origin only.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  description: The code as typed; matched ignoring case.
+            example:
+              code: COACHRIVERA
+      responses:
+        "200":
+          description: The code can be used.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [affiliateType, ownerName, firstMonthGranted]
+                properties:
+                  affiliateType:
+                    type: string
+                    enum: [coach, creator, player]
+                  ownerName:
+                    type: string
+                    description: Whose code it is, as the strip names them.
+                  firstMonthGranted:
+                    type: boolean
+                    description: >-
+                      Whether this code can give the first month at 30% off
+                      (coach and creator codes; never a player's invite).
+              example:
+                affiliateType: coach
+                ownerName: Coach Rivera
+                firstMonthGranted: true
+        "400":
+          description: "`invalid_code` with `reason: malformed`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "`unauthenticated`: not signed in."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "`cross_origin`: not from a page this site served."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`invalid_code` with `reason: unknown`: nobody has this code."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            `invalid_code` with `reason: own` (the caller's own code), or
+            `code_not_allowed`: the account already has a code (`has_code`)
+            or has paid before (`has_paid`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "410":
+          description: "`invalid_code` with `reason: ended`: an admin switched the code off."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "`rate_limited`: 5 refused codes this hour."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: "`checkout_unavailable`: the code could not be checked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/create-checkout-session:
     post:
       tags: [Billing]

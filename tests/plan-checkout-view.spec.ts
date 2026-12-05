@@ -27,6 +27,14 @@ import {
   type ScheduledChange,
   type UpgradePreviewView,
 } from "@/lib/billing/checkout-view";
+import {
+  CODE_CLOSED,
+  afterCodeAnswer,
+  blurCode,
+  editCode,
+  type CodeEntry,
+} from "@/lib/billing/checkout-code-view";
+import { buildPaymentSummary } from "@/lib/billing/payment-summary";
 import { buildPlanPage } from "@/lib/billing/plan-page-view";
 import { formatUsdCents, planHoursSeconds } from "@/lib/billing/plans";
 import { quoteUpgrade } from "@/lib/billing/upgrade";
@@ -185,7 +193,7 @@ test.describe("Choose a plan", () => {
       lead: "Start",
       figure: "Player",
       trail: ".",
-      offer: "30% off your first month",
+      offer: "Beta offer: 30% off, ends March 31",
       offerDetail: "$105 today, then $150 a month",
     });
     expect(v.band.body).toBe(
@@ -268,7 +276,7 @@ test.describe("Upload paywall, a Free player", () => {
       lead: "This match needs",
       figure: "1h 52m",
       trail: ".",
-      offer: "30% off your first month",
+      offer: "Beta offer: 30% off, ends March 31",
       offerDetail: "Player $105 today, then $150 a month",
     });
     expect(v.periodPills).toBe(false);
@@ -1482,5 +1490,291 @@ test.describe("what Stripe's own confirm came to", () => {
     expect(pendingSentence(false)).toContain("Your payment went through.");
     expect(pendingSentence(true)).not.toContain("Your payment went through");
     expect(pendingSentence(true)).toContain("If it went through");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Board 2b: a code typed at checkout (T4 of docs/plans/affiliate-program.md)
+// ---------------------------------------------------------------------------
+
+test.describe("Have a code? (board 2b)", () => {
+  /** After the beta: no 30% without a code. */
+  const NEW: CheckoutAccount = {
+    ...FREE,
+    firstMonthEligible: false,
+    code: { kind: "entry" },
+  };
+  const CHOOSE: CheckoutMode = { kind: "choose" };
+  const RIVERA: Parameters<typeof afterCodeAnswer>[1] = {
+    ok: true,
+    affiliateType: "coach",
+    ownerName: "Coach Rivera",
+    firstMonthGranted: true,
+  };
+  const typed = (value: string): CodeEntry =>
+    editCode({ kind: "open", value: "", checking: false, error: null }, value);
+  const applied = (answer = RIVERA, value = "coachrivera"): CodeEntry =>
+    afterCodeAnswer({ ...typed(value), checking: true } as CodeEntry, answer);
+  const rows = (v: ReturnType<typeof view>) =>
+    v.rows.map((r) => [r.id, r.was ?? null, r.price, r.then]);
+  const LIST = [
+    ["player", null, "$150", "a month"],
+    ["player-pro", null, "$300", "a month"],
+  ];
+
+  test("shown only to an account with no code that never paid", () => {
+    // Neither: the link.
+    expect(view(CHOOSE, NEW).code).toEqual({
+      kind: "link",
+      label: "Have a code?",
+    });
+    // Has paid (the loader gives nothing): no entry at all.
+    expect(view(CHOOSE, { ...NEW, code: null }).code).toBeNull();
+    expect(view(CHOOSE, { ...NEW, code: undefined }).code).toBeNull();
+    // Has a code: its strip, never the link, and not removable.
+    const saved = view(CHOOSE, {
+      ...NEW,
+      code: {
+        kind: "saved",
+        code: "CoachRivera",
+        ownerName: "Coach Rivera",
+        affiliateType: "coach",
+      },
+    });
+    expect(saved.code).toEqual({
+      kind: "strip",
+      name: "COACHRIVERA",
+      detail: "30% off your first month",
+      removable: false,
+    });
+    expect(saved.band.offerDetail).toBe("$105 today, then $150 a month");
+    expect(saved.action).toMatchObject({ amountCents: 10500 });
+    // A saved code is on file: nothing is sent with checkout.
+    expect(saved.action).not.toHaveProperty("code");
+  });
+
+  test("1 · Closed: the link, list price", () => {
+    const v = view(CHOOSE, NEW, { codeEntry: CODE_CLOSED });
+    expect(v.code).toEqual({ kind: "link", label: "Have a code?" });
+    expect(rows(v)).toEqual(LIST);
+    expect(v.primary).toBe("Continue to pay $150");
+  });
+
+  test("2 · Open: an empty field, Apply grey; blurring it closes it", () => {
+    const open = typed("");
+    const v = view(CHOOSE, NEW, { codeEntry: open });
+    expect(v.code).toEqual({
+      kind: "field",
+      label: "Code",
+      placeholder: "From a coach or a friend",
+      value: "",
+      apply: "Apply",
+      applyDisabled: true,
+      error: null,
+    });
+    expect(blurCode(open)).toEqual(CODE_CLOSED);
+    expect(blurCode(typed("X"))).toEqual(typed("X"));
+  });
+
+  test("3 · Typed: upper-case as typed, Apply on", () => {
+    const v = view(CHOOSE, NEW, { codeEntry: typed("coachrivera") });
+    expect(v.code).toMatchObject({
+      kind: "field",
+      value: "COACHRIVERA",
+      apply: "Apply",
+      applyDisabled: false,
+    });
+    expect(v.primary).toBe("Continue to pay $150");
+  });
+
+  test("4 · Checking: Continue waits, the price stays", () => {
+    const v = view(CHOOSE, NEW, {
+      codeEntry: {
+        kind: "open",
+        value: "coachrivera",
+        checking: true,
+        error: null,
+      },
+    });
+    expect(v.code).toMatchObject({ apply: "Checking", applyDisabled: true });
+    expect(v.action).toBeNull();
+    expect(rows(v)).toEqual(LIST);
+  });
+
+  test("5 · Coach or creator code applied: 30% off month one, from the server's word", () => {
+    const v = view(CHOOSE, NEW, { codeEntry: applied() });
+    expect(v.code).toEqual({
+      kind: "strip",
+      name: "Coach Rivera's code",
+      detail: "30% off your first month",
+      removable: true,
+    });
+    expect(rows(v)).toEqual([
+      ["player", "$150", "$105", "then $150 a month"],
+      ["player-pro", "$300", "$210", "then $300 a month"],
+    ]);
+    expect(v.band).toMatchObject({
+      offer: "30% off your first month",
+      offerDetail: "$105 today, then $150 a month",
+    });
+    expect(v.primary).toBe("Continue to pay $105");
+    expect(v.action).toEqual({
+      kind: "plan",
+      plan: "player",
+      period: "monthly",
+      amountCents: 10500,
+      code: "coachrivera",
+      codeLabel: "Coach Rivera's code",
+    });
+    // The server said no 30% (say, paid elsewhere since): nothing changes.
+    const refused = view(CHOOSE, NEW, {
+      codeEntry: applied({ ...RIVERA, firstMonthGranted: false }),
+    });
+    expect(rows(refused)).toEqual(LIST);
+    // Remove goes back to 1.
+    expect(view(CHOOSE, NEW, { codeEntry: CODE_CLOSED }).code).toMatchObject({
+      kind: "link",
+    });
+  });
+
+  test("6 · Coach code applied, Yearly picked: the price doesn't move, and the strip says why", () => {
+    const v = buildCheckoutView({
+      mode: CHOOSE,
+      account: NEW,
+      selection: { choice: "player", period: "yearly", hours: 1 },
+      codeEntry: applied(),
+    });
+    expect(v.code).toMatchObject({
+      name: "Coach Rivera's code",
+      detail: "for monthly plans. Yearly's free month saves you more.",
+      removable: true,
+    });
+    expect(v.rows[0]).toMatchObject({ was: "$1,800", price: "$1,650" });
+    expect(v.primary).toBe("Continue to pay $1,650");
+    // Still sent: the coach earns on the yearly invoice too.
+    expect(v.action).toMatchObject({
+      code: "coachrivera",
+      amountCents: 165000,
+    });
+    expect(v.action).not.toHaveProperty("codeLabel");
+  });
+
+  test("7 · A player's invite code applied: no price change", () => {
+    const v = view(CHOOSE, NEW, {
+      codeEntry: applied(
+        {
+          ok: true,
+          affiliateType: "player",
+          ownerName: "Jordan L.",
+          firstMonthGranted: false,
+        },
+        "jordan-k4r2",
+      ),
+    });
+    expect(v.code).toEqual({
+      kind: "strip",
+      name: "Jordan L.'s invite",
+      detail: "you both get an hour when you subscribe",
+      removable: true,
+    });
+    expect(rows(v)).toEqual(LIST);
+    expect(v.primary).toBe("Continue to pay $150");
+    expect(v.action).toMatchObject({ code: "jordan-k4r2" });
+  });
+
+  test("8 · Code we don't know: its message, list price, and editing clears the red", () => {
+    const message =
+      "We don't know that code. Check the spelling, or leave it blank.";
+    const refused = afterCodeAnswer(
+      { ...typed("COACHRIVRA"), checking: true } as CodeEntry,
+      { ok: false, message },
+    );
+    const v = view(CHOOSE, NEW, { codeEntry: refused });
+    expect(v.code).toMatchObject({
+      kind: "field",
+      value: "COACHRIVRA",
+      apply: "Apply",
+      error: message,
+    });
+    expect(rows(v)).toEqual(LIST);
+    // Paying at list price is never blocked.
+    expect(v.action).toMatchObject({ amountCents: 15000 });
+    expect(v.action).not.toHaveProperty("code");
+    expect(
+      view(CHOOSE, NEW, { codeEntry: editCode(refused, "COACHRIVER") }).code,
+    ).toMatchObject({ error: null });
+    // Ended and rate-limited read their own words, price unchanged.
+    for (const words of [
+      "That code has ended.",
+      "Too many tries. Try again later.",
+    ]) {
+      const other = view(CHOOSE, NEW, {
+        codeEntry: afterCodeAnswer(
+          { ...typed("X1"), checking: true } as CodeEntry,
+          { ok: false, message: words },
+        ),
+      });
+      expect(other.code).toMatchObject({ error: words });
+      expect(rows(other)).toEqual(LIST);
+    }
+  });
+
+  test("9 · Their own code: its message, list price", () => {
+    const message =
+      "That's your own code. Share it from Settings › Plan instead.";
+    const v = view(CHOOSE, NEW, {
+      codeEntry: afterCodeAnswer(
+        { ...typed("AVA-L7Q3"), checking: true } as CodeEntry,
+        { ok: false, message },
+      ),
+    });
+    expect(v.code).toMatchObject({ value: "AVA-L7Q3", error: message });
+    expect(rows(v)).toEqual(LIST);
+  });
+
+  test("10 · Pay step, after Continue: today's discount row, with the code's owner", () => {
+    const v = view(CHOOSE, NEW, { codeEntry: applied() });
+    const action = v.action as Extract<typeof v.action, { kind: "plan" }>;
+    // The checkout answer's own `firstMonthDiscount` decides the figures.
+    const summary = buildPaymentSummary({
+      action,
+      firstMonth: true,
+      totals: null,
+    });
+    expect(summary.amount).toBe("$105");
+    expect(summary.after).toBe("Today, then $150 a month");
+    expect(summary.lines).toEqual([
+      {
+        label: "Player",
+        detail: "5 hours of match video a month",
+        amount: "$150.00",
+      },
+      {
+        label: "30% off your first month",
+        detail: "Coach Rivera's code",
+        amount: "−$45.00",
+      },
+    ]);
+    expect(summary.due).toBe("$105.00");
+    expect(summary.back).toBe("Change plan");
+    // Checkout said no discount after all: its word, not the dialog's.
+    const declined = buildPaymentSummary({
+      action,
+      firstMonth: false,
+      totals: null,
+    });
+    expect(declined.due).toBe("$150.00");
+    expect(declined.lines).toHaveLength(1);
+  });
+
+  test("a beta account with a code still gets exactly one 30%", () => {
+    const v = view(
+      CHOOSE,
+      { ...NEW, firstMonthEligible: true },
+      {
+        codeEntry: applied(),
+      },
+    );
+    expect(v.rows[0]).toMatchObject({ was: "$150", price: "$105" });
   });
 });

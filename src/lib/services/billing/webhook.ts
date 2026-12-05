@@ -29,6 +29,11 @@
  * hours away (`revokeCreditsForCharge()`), for packs and extra hours alike:
  * both are `video_credits` rows keyed by their payment intent.
  *
+ * ── Affiliates ─────────────────────────────────────────────────────────────
+ * `invoice.paid`, once the subscription is synced, saves a code typed at
+ * checkout and writes the referring affiliate's commission; a refund or a
+ * dispute voids it (`services/affiliates/commissions.ts`).
+ *
  * ── Answers ────────────────────────────────────────────────────────────────
  * 200 for everything handled, skipped or not ours. 500 only where a retry can
  * help (a failed read or write, a refund that arrived before its purchase) —
@@ -50,6 +55,13 @@ import {
   fulfilHoursCheckout,
   fulfilPlanCheckout,
 } from "./checkout";
+import {
+  fullyRefunded,
+  invoiceForPayment,
+  readPaidInvoice,
+  recordInvoiceCommission,
+  voidInvoiceCommission,
+} from "@/lib/services/affiliates/commissions";
 import { errorMessage } from "./http";
 import {
   invoiceSubscriptionId,
@@ -187,6 +199,106 @@ async function handleSubscription(
   }
 }
 
+/**
+ * `invoice.paid`: the sync, then the affiliate's commission. A failed
+ * commission is a 500 too: the sync is idempotent, and so is the row.
+ */
+async function handleInvoicePaid(
+  event: Stripe.Event,
+  stripe: Stripe,
+  admin: SupabaseClient,
+  subscriptionId: string,
+): Promise<WebhookAnswer> {
+  let sync: SyncOutcome;
+  try {
+    sync = await syncSubscription({
+      admin,
+      stripe,
+      subscriptionId,
+      fallback: null,
+    });
+  } catch (error) {
+    console.error("[stripe webhook] could not sync the subscription", {
+      eventId: event.id,
+      type: event.type,
+      subscriptionId,
+      error: errorMessage(error),
+    });
+    return retry("Could not sync the subscription");
+  }
+  const answer = syncAnswer(sync);
+  if (answer.status !== 200 || sync.outcome !== "synced") return answer;
+
+  try {
+    const commission = await recordInvoiceCommission({
+      admin,
+      stripe,
+      userId: sync.userId,
+      plan: sync.plan,
+      invoice: readPaidInvoice(event.data.object),
+    });
+    if (commission.outcome === "written") {
+      console.log("[stripe webhook] affiliate commission written", {
+        eventId: event.id,
+        affiliateId: commission.affiliateId,
+        commissionCents: commission.commissionCents,
+      });
+    }
+    return received({
+      outcome: sync.outcome,
+      // Said only when there is one, so the sync's own answer reads as before.
+      ...(commission.outcome === "skipped"
+        ? {}
+        : commission.outcome === "invite_hours"
+          ? { inviteHours: commission.granted }
+          : { commission: commission.outcome }),
+    });
+  } catch (error) {
+    console.error("[stripe webhook] could not write the commission", {
+      eventId: event.id,
+      subscriptionId,
+      error: errorMessage(error),
+    });
+    return retry("Could not write the commission");
+  }
+}
+
+/**
+ * A full refund or a dispute takes the affiliate's commission on the invoice
+ * back. A partial refund (a goodwill credit) leaves it as it is.
+ */
+async function voidCommission(
+  event: Stripe.Event,
+  stripe: Stripe,
+  admin: SupabaseClient,
+): Promise<WebhookAnswer | null> {
+  const disputed = event.type === "charge.dispute.created";
+  const object = event.data.object as Stripe.Charge | Stripe.Dispute;
+  if (!disputed && !fullyRefunded(object as Stripe.Charge)) return null;
+  try {
+    const invoiceId = await invoiceForPayment(stripe, object);
+    if (!invoiceId) return null;
+    const { voided } = await voidInvoiceCommission({
+      admin,
+      invoiceId,
+      reason: disputed ? "disputed" : "refunded",
+    });
+    if (voided > 0) {
+      console.log("[stripe webhook] affiliate commission voided", {
+        eventId: event.id,
+        invoiceId,
+      });
+    }
+    return null;
+  } catch (error) {
+    console.error("[stripe webhook] could not void the commission", {
+      eventId: event.id,
+      error: errorMessage(error),
+    });
+    return retry("Could not void the commission");
+  }
+}
+
 async function handleRefund(
   event: Stripe.Event,
   stripe: Stripe,
@@ -273,12 +385,17 @@ export async function handleStripeEvent(params: {
       const subscriptionId = invoiceSubscriptionId(event.data.object);
       // A one-off invoice (a college's, sent from the Dashboard) is not ours.
       if (!subscriptionId) return received({ skipped: "no_subscription" });
-      return handleSubscription(event, stripe, admin, subscriptionId, null);
+      return event.type === "invoice.paid"
+        ? handleInvoicePaid(event, stripe, admin, subscriptionId)
+        : handleSubscription(event, stripe, admin, subscriptionId, null);
     }
 
     case "charge.refunded":
     case "charge.dispute.created":
-      return handleRefund(event, stripe, admin);
+      return (
+        (await voidCommission(event, stripe, admin)) ??
+        handleRefund(event, stripe, admin)
+      );
 
     default:
       return received();

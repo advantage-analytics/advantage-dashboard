@@ -215,7 +215,9 @@ export function fakeUser(over: Partial<FakeUser> & { id: string }): FakeUser {
 }
 
 const UNIQUE: Record<string, string[]> = {
+  affiliate_commissions: ["stripe_invoice_id"],
   video_credits: [
+    "referral_grant_key",
     "stripe_checkout_session",
     "stripe_payment_intent",
     "stripe_event_id",
@@ -226,9 +228,14 @@ export function fakeAdmin(seed: {
   users?: FakeUser[];
   credits?: Row[];
   usage?: Row[];
+  /** `affiliates` rows, for a saved or typed referral code. */
+  affiliates?: Row[];
+  commissions?: Row[];
 }) {
   const tables: Record<string, Row[]> = {
     users: [...(seed.users ?? [])],
+    affiliates: [...(seed.affiliates ?? [])],
+    affiliate_commissions: [...(seed.commissions ?? [])],
     video_credits: [...(seed.credits ?? [])],
     processing_usage: [...(seed.usage ?? [])],
   };
@@ -276,6 +283,16 @@ export function fakeAdmin(seed: {
       },
       is(column: string, value: unknown) {
         filters.push((row) => (row[column] ?? null) === value);
+        return chain;
+      },
+      in(column: string, values: unknown[]) {
+        filters.push((row) => values.includes(row[column]));
+        return chain;
+      },
+      /** Exact match ignoring case, after unescaping `\\_`: what an escaped pattern means. */
+      ilike(column: string, pattern: string) {
+        const wanted = pattern.replace(/\\(.)/g, "$1").toLowerCase();
+        filters.push((row) => String(row[column]).toLowerCase() === wanted);
         return chain;
       },
       gte(column: string, value: string) {
@@ -511,10 +528,23 @@ type BalanceTransaction = {
 export function fakeStripe(seed: {
   subscriptions?: Stripe.Subscription[];
   sessions?: Stripe.Checkout.Session[];
-  paidInvoices?: Array<{ customer: string; amount_paid: number }>;
-  /** Invoices `invoices.retrieve` answers; each one's charge starts unrefunded. */
+  paidInvoices?: Array<{
+    customer: string;
+    amount_paid: number;
+    id?: string;
+    created?: number;
+    status_transitions?: { paid_at: number | null };
+  }>;
+  /** More paid invoices than one page holds. */
+  paidInvoicesHasMore?: boolean;
+  /**
+   * Invoices `invoices.retrieve` answers; each one's charge starts unrefunded.
+   * A `paidInvoices` row not here is answered too, without a charge.
+   */
   invoices?: FakeInvoice[];
   paymentIntents?: Record<string, Record<string, string>>;
+  /** The invoice each payment intent paid, as the pinned API version names it. */
+  paymentIntentInvoices?: Record<string, string>;
   balance?: BalanceTransaction[];
   /** The account's Prices; `TEST_PRICES` when left out. */
   prices?: readonly FakePrice[];
@@ -801,7 +831,14 @@ export function fakeStripe(seed: {
       retrieve: (id: string, params?: { expand?: string[] }) =>
         call("invoices.retrieve", [id, params], () => {
           const invoice = invoices.get(id);
-          if (!invoice) throw missing("invoice");
+          if (!invoice) {
+            // A paid invoice seeded only for `invoices.list`: no charge.
+            const listed = (seed.paidInvoices ?? []).find(
+              (row) => row.id === id,
+            );
+            if (listed) return { ...listed, charge: null };
+            throw missing("invoice");
+          }
           return params?.expand?.includes("charge") && invoice.charge
             ? { ...invoice, charge: { ...charges.get(invoice.charge)! } }
             : { ...invoice };
@@ -811,6 +848,7 @@ export function fakeStripe(seed: {
           data: (seed.paidInvoices ?? []).filter(
             (invoice) => invoice.customer === params.customer,
           ),
+          has_more: seed.paidInvoicesHasMore ?? false,
         })),
     },
     prices: {
@@ -907,6 +945,7 @@ export function fakeStripe(seed: {
         call("paymentIntents.retrieve", [id], () => ({
           id,
           metadata: seed.paymentIntents?.[id] ?? {},
+          invoice: seed.paymentIntentInvoices?.[id] ?? null,
         })),
     },
   } as unknown as Stripe;

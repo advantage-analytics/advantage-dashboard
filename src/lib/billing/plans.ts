@@ -55,7 +55,7 @@ export const RUSH_PRIORITY_COMING_SOON = "Rush and Priority: coming soon";
  */
 export const FIRST_MONTH_DISCOUNT_PERCENT = 30;
 
-/** `30% off your first month` — the offer, as every surface names it. */
+/** `30% off your first month` — the offer, as the coupon and the receipt name it. */
 export function firstMonthOffer(): string {
   return `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
 }
@@ -71,6 +71,16 @@ const BETA_OFFER_LAST_DAY = "2027-03-31";
 
 /** Noon UTC the day after: the end of March 31 anywhere in the US. */
 const BETA_OFFER_ENDS = Date.parse("2027-04-01T12:00:00Z");
+
+/**
+ * `Beta offer: 30% off, ends March 31` — the checkout band's offer row. It
+ * sits beside "$105 today, then $150 a month", which already says the
+ * discount is the first month's, so this side gives the reason and the last
+ * day. `firstMonthOffer()` stays the Stripe coupon's name and the receipt's.
+ */
+export function betaOfferLine(): string {
+  return `Beta offer: ${FIRST_MONTH_DISCOUNT_PERCENT}% off, ends ${betaOfferLastDay()}`;
+}
 
 /** `March 31` — the offer's last day, as a sentence says it. */
 export function betaOfferLastDay(): string {

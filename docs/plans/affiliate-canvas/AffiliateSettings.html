@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Settings affiliate page</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          a {
+            color: #3b82f6;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          .card {
+            background: #fff;
+            border: 1px solid #f3f3f3;
+            border-radius: 14px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            padding: 18px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+          }
+          .ct {
+            font-size: 13px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .mi {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #71717a;
+          }
+          .navi {
+            padding: 7px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            color: #525252;
+          }
+          .navi.on {
+            background: #f5f5f5;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .rail {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .urlpill {
+            flex: 1;
+            min-width: 0;
+            height: 32px;
+            border-radius: 6px;
+            border: 1px solid #e5e5ea;
+            background: #f5f5f5;
+            padding: 0 10px;
+            display: flex;
+            align-items: center;
+            font-size: 12px;
+            color: #71717a;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+          }
+          .copy {
+            height: 32px;
+            width: 76px;
+            flex-shrink: 0;
+            border-radius: 6px;
+            border: 1px solid #e5e5ea;
+            background: #fff;
+            font:
+              500 12px Inter,
+              sans-serif;
+            color: #0d0d0d;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+          }
+          .row {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            border-top: 1px solid #f3f3f3;
+            padding: 12px 0;
+          }
+          .rl {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            font-size: 12px;
+            color: #0d0d0d;
+          }
+          .rd {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #71717a;
+          }
+          .amt {
+            font-size: 13px;
+            font-weight: 500;
+            font-variant-numeric: tabular-nums;
+          }
+          .btn {
+            height: 32px;
+            padding: 0 12px;
+            border-radius: 6px;
+            border: 1px solid #e5e5ea;
+            background: #fff;
+            font:
+              500 12px Inter,
+              sans-serif;
+            color: #525252;
+            white-space: nowrap;
+          }
+          .pri {
+            background: #3b82f6;
+            border-color: transparent;
+            color: #fff;
+            box-shadow: 0 1px 3px rgba(57, 134, 243, 0.25);
+          }
+          .th {
+            font-size: 9px;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: #888;
+            font-weight: 400;
+            text-align: left;
+            padding-bottom: 8px;
+          }
+          .td {
+            border-top: 1px solid #f3f3f3;
+            padding: 10px 0;
+            font-size: 12px;
+            color: #0d0d0d;
+            font-variant-numeric: tabular-nums;
+          }
+          .st {
+            display: inline-flex;
+            align-items: center;
+            height: 18px;
+            padding: 0 7px;
+            border-radius: 9999px;
+            background: #f5f5f5;
+            font-size: 10px;
+            font-weight: 500;
+            color: #525252;
+          }
+          .lab {
+            font-size: 12px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .labsub {
+            font-weight: 400;
+            color: #71717a;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 1300px;
+          display: flex;
+          font-family: Inter, system-ui, sans-serif;
+          color: #0d0d0d;
+          background: #fff;
+          overflow: hidden;
+        "
+      >
+        <div
+          style="
+            width: 64px;
+            flex-shrink: 0;
+            border-right: 1px solid #f3f3f3;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+          "
+        >
+          <div class="rail" style="margin-bottom: 12px">
+            <span
+              style="
+                width: 26px;
+                height: 26px;
+                border-radius: 6px;
+                background: #3b82f6;
+                color: #fff;
+                font-size: 11px;
+                font-weight: 500;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+              "
+              aria-label="Daniel Rivera, personal workspace"
+              >DR</span
+            >
+          </div>
+          <div class="rail">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#8A8A8E"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+              <path
+                d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+              />
+            </svg>
+          </div>
+          <div class="rail">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#8A8A8E"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+            </svg>
+          </div>
+          <div class="rail" style="background: #f5f5f5">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#0D0D0D"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+              />
+            </svg>
+          </div>
+        </div>
+
+        <div style="flex: 1; display: flex; flex-direction: column">
+          <div
+            style="
+              height: 44px;
+              border-bottom: 1px solid #f3f3f3;
+              padding: 0 24px;
+              display: flex;
+              align-items: center;
+              font-size: 12px;
+              color: #71717a;
+            "
+          >
+            Settings › Affiliate
+          </div>
+          <div
+            style="
+              width: 1032px;
+              margin: 0 auto;
+              padding: 40px 32px;
+              display: flex;
+              flex-direction: column;
+              gap: 40px;
+            "
+          >
+            <div style="display: flex; flex-direction: column; gap: 12px">
+              <span
+                style="
+                  font-size: 10px;
+                  letter-spacing: 1.5px;
+                  text-transform: uppercase;
+                  color: #aaaaaa;
+                "
+                >Settings</span
+              >
+              <h1
+                style="
+                  margin: 0;
+                  font-size: 30px;
+                  font-weight: 300;
+                  line-height: 36px;
+                  letter-spacing: -0.6px;
+                "
+              >
+                Affiliate
+              </h1>
+              <p
+                style="
+                  margin: 0;
+                  font-size: 12px;
+                  line-height: 1.5;
+                  color: #525252;
+                  max-width: 520px;
+                "
+              >
+                Your coach link, the players it brought in, and what you've
+                earned.
+              </p>
+            </div>
+            <div style="display: flex; gap: 48px">
+              <div
+                style="
+                  width: 168px;
+                  flex-shrink: 0;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 2px;
+                "
+              >
+                <div class="navi">Profile</div>
+                <div class="navi">Account</div>
+                <div class="navi">Preferences</div>
+                <div class="navi">Usage</div>
+                <div class="navi">Plan</div>
+                <div class="navi on">Affiliate</div>
+                <div class="navi">Connections</div>
+                <div class="navi">Teams</div>
+              </div>
+
+              <div
+                style="
+                  width: 640px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 20px;
+                "
+              >
+                <!-- Link -->
+                <div class="card">
+                  <span class="ct">Your link</span>
+                  <div style="display: flex; gap: 8px">
+                    <div class="urlpill">
+                      advantage-analytics.com/?ref=COACHRIVERA
+                    </div>
+                    <button type="button" class="copy">
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#0D0D0D"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect width="14" height="14" x="8" y="8" rx="2" />
+                        <path
+                          d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                        /></svg
+                      >Copy
+                    </button>
+                  </div>
+                  <span class="mi"
+                    >Players who sign up with it get 30% off their first month.
+                    Or give them your code at checkout:
+                    <span
+                      style="
+                        color: #0d0d0d;
+                        font-weight: 500;
+                        letter-spacing: 0.4px;
+                      "
+                      >COACHRIVERA</span
+                    >. Say you're paid when you share it (<a href="#">terms</a
+                    >).</span
+                  >
+                </div>
+
+                <!-- Earnings -->
+                <div class="card" style="gap: 0; padding-bottom: 8px">
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      align-items: baseline;
+                      padding-bottom: 12px;
+                    "
+                  >
+                    <span class="ct">Earnings</span
+                    ><span class="mi"
+                      >15% on new invoices · 7 players paying</span
+                    >
+                  </div>
+                  <div class="row">
+                    <div class="rl">
+                      Pending<span class="rd"
+                        >Each payment waits 60 days in case of a refund</span
+                      >
+                    </div>
+                    <span class="amt">$82.50</span>
+                  </div>
+                  <div class="row">
+                    <div class="rl">
+                      Next payout<span class="rd"
+                        >Approved, sent to your bank around Apr 1</span
+                      >
+                    </div>
+                    <span class="amt">$30.00</span>
+                  </div>
+                  <div class="row">
+                    <div class="rl">
+                      Paid to date<span class="rd">Last paid Mar 1</span>
+                    </div>
+                    <span class="amt">$15.00</span>
+                  </div>
+                  <div class="row" style="padding-bottom: 6px">
+                    <span class="mi"
+                      >You stay on 15% while 5 or more of your players are
+                      paying. Below that, new invoices earn 10%.</span
+                    >
+                  </div>
+                </div>
+
+                <!-- Payouts -->
+                <div class="card" style="gap: 0; padding-bottom: 8px">
+                  <span class="ct" style="padding-bottom: 12px">Payouts</span>
+                  <div class="row">
+                    <div class="rl">
+                      Chase checking ••4410<span class="rd"
+                        >Paid through Stripe. Your tax form comes from Stripe in
+                        January.</span
+                      >
+                    </div>
+                    <button type="button" class="btn">
+                      Manage in Stripe ↗
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Players -->
+                <div class="card" style="gap: 8px">
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      align-items: baseline;
+                    "
+                  >
+                    <span class="ct">Players</span
+                    ><span class="mi">9 signed up · 7 paying</span>
+                  </div>
+                  <table
+                    style="
+                      width: 100%;
+                      border-collapse: collapse;
+                      margin-top: 6px;
+                    "
+                  >
+                    <thead>
+                      <tr>
+                        <th class="th">Player</th>
+                        <th class="th">Plan</th>
+                        <th class="th">First paid</th>
+                        <th class="th" style="text-align: right">You earned</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td class="td">Maya K.</td>
+                        <td class="td" style="color: #525252">Player</td>
+                        <td class="td" style="color: #525252">Jan 3</td>
+                        <td class="td" style="text-align: right">$52.50</td>
+                      </tr>
+                      <tr>
+                        <td class="td">Leo T.</td>
+                        <td class="td" style="color: #525252">Player Pro</td>
+                        <td class="td" style="color: #525252">Mar 1</td>
+                        <td class="td" style="text-align: right">$45.00</td>
+                      </tr>
+                      <tr>
+                        <td class="td">Ava S.</td>
+                        <td class="td" style="color: #525252">Player</td>
+                        <td class="td" style="color: #525252">Jan 5</td>
+                        <td class="td" style="text-align: right">$15.00</td>
+                      </tr>
+                      <tr>
+                        <td class="td">
+                          Ethan P.
+                          <span class="st" style="margin-left: 6px"
+                            >On Free</span
+                          >
+                        </td>
+                        <td class="td" style="color: #aaaaaa">—</td>
+                        <td class="td" style="color: #aaaaaa">—</td>
+                        <td
+                          class="td"
+                          style="text-align: right; color: #aaaaaa"
+                        >
+                          $0
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <span class="mi"
+                    >Names show as first name and last initial. You never see
+                    their matches or details.</span
+                  >
+                </div>
+
+                <!-- Not set up state -->
+                <div
+                  style="
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                    padding-top: 12px;
+                  "
+                >
+                  <span class="lab"
+                    >Payouts, before setup
+                    <span class="labsub"
+                      >· what a new affiliate sees</span
+                    ></span
+                  >
+                  <div class="card" style="gap: 0; padding-bottom: 8px">
+                    <span class="ct" style="padding-bottom: 12px">Payouts</span>
+                    <div class="row">
+                      <div class="rl">
+                        Not set up yet<span class="rd"
+                          >Stripe asks for your bank and tax details, about 5
+                          minutes. Earnings wait until it's done.</span
+                        >
+                      </div>
+                      <button type="button" class="btn pri">
+                        Set up payouts
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":1300}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>
