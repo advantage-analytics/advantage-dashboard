@@ -141,17 +141,17 @@ ready).
 
 ## T10 · Build admin payout page with Stripe Connect transfers
 
-- **status:** later
+- **status:** done
 - **model:** fable
 - **needs:** T8, T12
 - **files:** (guess) src/app/admin/affiliates/payout/page.tsx + loading.tsx (new), src/app/admin/affiliates/actions.ts, src/lib/services/affiliates/payout.ts (new), MAP.md, tests/affiliate-payout.spec.ts (new), tests/fixtures/fake-billing.ts
 - **routes:** /admin/affiliates/payout
 - **done when:**
-  - [ ] The page lists each affiliate's sum of `approved` unpaid commissions; an affiliate with no `stripe_account_id` is shown as not set up and left out of the action; a spec asserts both
-  - [ ] The payout action creates one Stripe transfer per affiliate to its `stripe_account_id` for that sum, with an idempotency key derived from the commissions it covers; a spec against the fake asserts destination, amount and key
-  - [ ] After a successful transfer those commissions are `paid` with `paid_at` and `stripe_transfer_id`; a failed transfer leaves them `approved`; a spec covers both
-  - [ ] Running the action twice transfers once; a spec asserts it
-  - [ ] The action re-checks admin and never includes `pending` or `void` rows; a spec asserts it
+  - [x] The page lists each affiliate's sum of `approved` unpaid commissions; an affiliate with no `stripe_account_id` is shown as not set up and left out of the action; a spec asserts both
+  - [x] The payout action creates one Stripe transfer per affiliate to its `stripe_account_id` for that sum, with an idempotency key derived from the commissions it covers; a spec against the fake asserts destination, amount and key
+  - [x] After a successful transfer those commissions are `paid` with `paid_at` and `stripe_transfer_id`; a failed transfer leaves them `approved`; a spec covers both
+  - [x] Running the action twice transfers once; a spec asserts it
+  - [x] The action re-checks admin and never includes `pending` or `void` rows; a spec asserts it
 - **notes:** Blocked: Cj must turn on Connect (Express) in the Stripe Dashboard and accept its terms first, and T12 must have put real `stripe_account_id` values on affiliates. Board 5c: docs/plans/affiliate-canvas/AdminPayout.html. Stripe Connect Express, not Wise. Specs use the fake only; no live transfer in a test.
 
 ## T11 · Build Settings › Affiliate page
@@ -171,16 +171,16 @@ ready).
 
 ## T12 · Add Stripe Connect Express onboarding for affiliates
 
-- **status:** later
+- **status:** done
 - **model:** opus
 - **needs:** T11
 - **files:** (guess) src/app/api/billing/connect/route.ts (new) or a server action beside the page, src/lib/services/affiliates/connect.ts (new), src/components/dashboard/settings/affiliate-settings.tsx, openapi/advantage-api.yaml, tests/affiliate-connect.spec.ts (new), tests/fixtures/fake-billing.ts
 - **routes:** /dashboard/settings/affiliate
 - **done when:**
-  - [ ] "Set up payouts" creates an Express account for the caller's own affiliate row when `stripe_account_id` is null, stores the id and returns an account-link URL; a caller with no affiliate row is refused; a spec against the fake covers both
-  - [ ] A second call reuses the stored account and creates no new one; a spec asserts it
-  - [ ] Once Stripe reports the account can receive payouts, the page shows "Manage in Stripe" in place of "Set up payouts"; a spec covers both states
-  - [ ] The account link's return and refresh URLs point at `/dashboard/settings/affiliate`, and the diff adds no bank or tax input of our own
+  - [x] "Set up payouts" creates an Express account for the caller's own affiliate row when `stripe_account_id` is null, stores the id and returns an account-link URL; a caller with no affiliate row is refused; a spec against the fake covers both
+  - [x] A second call reuses the stored account and creates no new one; a spec asserts it
+  - [x] Once Stripe reports the account can receive payouts, the page shows "Manage in Stripe" in place of "Set up payouts"; a spec covers both states
+  - [x] The account link's return and refresh URLs point at `/dashboard/settings/affiliate`, and the diff adds no bank or tax input of our own
 - **notes:** Blocked: Cj must turn on Connect (Express) in the Stripe Dashboard and accept its terms first. It can be built against the fake before then; it is `later` because nothing can be exercised until Connect is on. Affiliates enter bank and tax details on Stripe's form; Stripe files 1099s.
 
 ## T13 · Add the invite card to Settings › Plan
