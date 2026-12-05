@@ -3397,36 +3397,26 @@ export function LabelConsole({
     recordedCounts.current = key;
     return counts;
   }, []);
-  useEffect(() => {
-    if (!recordOpenCounts) return;
-    const send = () => {
-      const counts = takeOpenCounts();
-      if (counts) void recordOpenCounts(session.id, counts).catch(() => {});
-    };
-    if (!beatCarriesCounts) {
-      if (openCounts) send();
-      return;
+  const sendOpenCounts = useCallback(() => {
+    const counts = takeOpenCounts();
+    if (counts && recordOpenCounts) {
+      void recordOpenCounts(session.id, counts).catch(() => {});
     }
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") send();
-    };
-    document.addEventListener("visibilitychange", onHidden);
-    return () => document.removeEventListener("visibilitychange", onHidden);
-  }, [
-    openCounts,
-    recordOpenCounts,
-    beatCarriesCounts,
-    takeOpenCounts,
-    session.id,
-  ]);
+  }, [recordOpenCounts, session.id, takeOpenCounts]);
+  useEffect(() => {
+    if (!beatCarriesCounts && openCounts) sendOpenCounts();
+  }, [openCounts, beatCarriesCounts, sendOpenCounts]);
   useEffect(() => {
     if (!recordOpenCounts || !beatCarriesCounts) return;
-    const id = session.id;
-    return () => {
-      const counts = takeOpenCounts();
-      if (counts) void recordOpenCounts(id, counts).catch(() => {});
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") sendOpenCounts();
     };
-  }, [recordOpenCounts, beatCarriesCounts, takeOpenCounts, session.id]);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      sendOpenCounts();
+    };
+  }, [recordOpenCounts, beatCarriesCounts, sendOpenCounts]);
   // Minutes worked for the Labels list: a beat a minute while someone works.
   useWorkBeat(session.id, operations?.recordWorkBeat, takeOpenCounts);
   // What Publish would list. Memoised: the console re-renders on every

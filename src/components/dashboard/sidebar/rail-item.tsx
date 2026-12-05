@@ -62,8 +62,8 @@ export function RailItem({
    * Prefetch on intent, not on sight. Every rail link is on screen on every
    * page, so the default (prefetch whatever is in the viewport) asked the
    * server for all of them on each load, each one a billed function run for a
-   * page most visits never open. Hover or keyboard focus still warms the one
-   * about to be clicked.
+   * page most visits never open. Hover, touch or keyboard focus still warms
+   * the one about to be clicked.
    */
   const [intent, setIntent] = useState(false);
 
@@ -136,6 +136,7 @@ export function RailItem({
         prefetch={intent ? null : false}
         onMouseEnter={() => setIntent(true)}
         onFocus={() => setIntent(true)}
+        onTouchStart={() => setIntent(true)}
         onClick={onClick}
         aria-current={active ? "page" : undefined}
         aria-label={ariaLabel}
