@@ -200,7 +200,7 @@ export function DashboardShell({
                     often). Without it such an element is laid out against the
                     document, escapes this scroller, and lets the whole shell
                     scroll up into blank page background. */}
-                  <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto scroll-smooth [scrollbar-gutter:stable] motion-reduce:scroll-auto">
+                  <div className="relative flex min-w-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto scroll-smooth motion-reduce:scroll-auto">
                     <Header activitySlot={activitySlot} />
                     {/* Grows to fill whatever the header leaves, so a page shorter
                     than the viewport can still push its own footer to the

@@ -28,6 +28,37 @@ updates:
       # webhook: upgrade it as planned work, then delete this entry.
       - dependency-name: stripe
         update-types: [version-update:semver-major]
+      # TypeScript 7 is unsupported by typescript-eslint and drops the
+      # compiler API (ts.transpileModule) several specs use. Delete this
+      # entry once typescript-eslint supports it.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # Pinned on purpose: each release is checked against real match video
+      # first (tests/mediabunny-version.spec.ts). Upgrade it by hand.
+      - dependency-name: mediabunny
+      # 1.65.1 broke 26 specs (`expect(...).resolves` and "@/" imports inside
+      # lazily required modules). Retry a newer release by hand.
+      - dependency-name: "@playwright/test"
+        versions: [">=1.58.0"]
+      # 0.6 runs the database contract tests about twice as slow, past
+      # their 5-minute CI limit.
+      - dependency-name: "@electric-sql/pglite"
+        versions: [">=0.4.0"]
+      # Radix's dismissable-layer 1.2 (pulled in by these releases) lets a
+      # dialog under a nested one keep Esc, so Esc stops closing the top
+      # layer (tests/viz-lightbox-browser.spec.ts R4·4). Upgrade them by hand.
+      - dependency-name: "@radix-ui/react-alert-dialog"
+        versions: [">=1.2.0"]
+      - dependency-name: "@radix-ui/react-dialog"
+        versions: [">=1.2.0"]
+      - dependency-name: "@radix-ui/react-navigation-menu"
+        versions: [">=1.3.0"]
+      - dependency-name: "@radix-ui/react-popover"
+        versions: [">=1.2.0"]
+      - dependency-name: "@radix-ui/react-select"
+        versions: [">=2.3.0"]
+      - dependency-name: "@radix-ui/react-tooltip"
+        versions: [">=1.3.0"]
     commit-message:
       prefix: chore
       include: scope
