@@ -199,7 +199,7 @@ test("a very long match gives up bitrate so the re-encode still fits the upload"
   const four = long(4);
   if (four.kind !== "transcode") throw new Error("expected a transcode");
   expect(four.videoBitrate).toBeLessThan(TRANSCODE_BITRATE_60FPS);
-  // Video plus audio, over four hours, stays under the 8 GB limit.
+  // Video plus audio, over four hours, stays under the upload limit.
   expect(((four.videoBitrate + 320_000) / 8) * 4 * 3600).toBeLessThan(
     MAX_VIDEO_SIZE_BYTES,
   );
@@ -250,8 +250,9 @@ test("an oversize whole match is re-encoded to fit, even as H.264 1080p", () => 
   const decision = decideTrim(oversize);
   if (decision.kind !== "transcode") throw new Error("expected a transcode");
   expect(decision).toMatchObject({ startSeconds: 0, endSeconds: 8400 });
-  // 2 h 20 min can't have the full 60 fps rate and stay under the limit.
-  expect(decision.videoBitrate).toBeLessThan(TRANSCODE_BITRATE_60FPS);
+  // Under the 16 GB limit, 2 h 20 min keeps the full 60 fps rate; only a
+  // longer window has to give some up (the four-hour case above).
+  expect(decision.videoBitrate).toBe(TRANSCODE_BITRATE_60FPS);
   expect(decision.videoBitrate).toBeGreaterThan(6_000_000);
   expect(((decision.videoBitrate + 320_000) / 8) * 8400).toBeLessThan(
     MAX_VIDEO_SIZE_BYTES,
@@ -259,11 +260,11 @@ test("an oversize whole match is re-encoded to fit, even as H.264 1080p", () => 
 });
 
 test("an oversize file whose window alone fits is cut without re-encoding", () => {
-  // Fifteen minutes of a 9 GB, one-hour recording: about 2.4 GB kept.
+  // Fifteen minutes of an 18 GB, one-hour recording: about 4.5 GB kept.
   expect(
     decideTrim({
       ...oversize,
-      fileSizeBytes: 9_000_000_000,
+      fileSizeBytes: 18_000_000_000,
       sourceDurationSeconds: 3600,
       startSeconds: 2700,
       endSeconds: 3600,
@@ -307,7 +308,7 @@ test("an oversize file the worker couldn't read is a skip, not a whole-file copy
 test("a copy that came out over the limit is re-encoded on the retry", () => {
   const fits = {
     ...oversize,
-    fileSizeBytes: 9_000_000_000,
+    fileSizeBytes: 18_000_000_000,
     sourceDurationSeconds: 3600,
     startSeconds: 2700,
     endSeconds: 3600,

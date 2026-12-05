@@ -105,7 +105,7 @@ gives `downloading_video`; we have also seen `trimming_video`.
 | `JOB_NOT_REMOVABLE`                                                                       | 409 on DELETE           | invalid_input | The job is not queued; `detail` says processing, completed or failed                        |
 | `STATUS_UNAVAILABLE`                                                                      | 503 on GET/DELETE       | internal      | The job store couldn't be read or updated                                                   |
 | `VIDEO_UNREACHABLE`                                                                       | webhook                 | invalid_input | Couldn't fetch the video (expired SAS, or the blob moved)                                   |
-| `VIDEO_TOO_LARGE`                                                                         | webhook                 | invalid_input | Over 8,000,000,000 bytes                                                                    |
+| `VIDEO_TOO_LARGE`                                                                         | webhook                 | invalid_input | Over 16,000,000,000 bytes¹                                                                  |
 | `VIDEO_UNREADABLE`                                                                        | webhook                 | invalid_input | Can't be decoded, or has no video stream                                                    |
 | `VIDEO_RESOLUTION_TOO_LOW`                                                                | webhook                 | invalid_input | Below 1920×1080                                                                             |
 | `VIDEO_FRAME_RATE_TOO_LOW`                                                                | webhook                 | invalid_input | Below 29.9 fps (29.97 is accepted). See vendor-questions Q14 for how it's measured          |
@@ -122,10 +122,17 @@ gives `downloading_video`; we have also seen `trimming_video`.
 | Resolution | At least 1920×1080                                                                 |
 | Frame rate | At least 30 fps, 60 recommended. 29.97 is accepted; the floor is 29.9              |
 | Format     | MP4/H.264 preferred; anything ffmpeg decodes                                       |
-| Size       | Under 8 GB                                                                         |
+| Size       | Under 16 GB¹                                                                       |
 | Length     | No limit. The window should cover whole games consistent with `SetGameScores`      |
 | Play       | Singles only                                                                       |
 | Camera     | Behind a baseline, centred, raised, with both baselines in view. Fixed if possible |
+
+¹ Not from our 2026-10-10 read of the page, which said 8,000,000,000 bytes.
+The page has since been updated to a 16 GB maximum, and SplitStep confirmed it
+in writing (email to Cj, 2026-12-04: "video max upload size. That is indeed 16
+GB now"). Neither says whether the bound is decimal or binary, inclusive or
+exclusive, so `MAX_VIDEO_SIZE_BYTES` keeps the old reading: decimal and
+exclusive, 16e9 − 1. Re-read the page and replace this note when convenient.
 
 ## Result files — shared conventions
 

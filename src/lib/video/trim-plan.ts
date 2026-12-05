@@ -82,9 +82,9 @@ export type PreparedMode = "remux" | "transcode";
 
 /**
  * 1080p H.264 targets: several times what ball tracking has been fine on (most
- * stored matches are ~2 Mbps) and a fraction of a 4K source. A match up to
- * about two hours gets the full rate; a longer one gives some up to stay under
- * the upload limit (`TRANSCODE_MAX_OUTPUT_BYTES`).
+ * stored matches are ~2 Mbps) and a fraction of a 4K source. At the 16 GB
+ * limit a 60 fps match up to about 3.8 hours gets the full rate; a longer one
+ * gives some up to stay under the limit (`TRANSCODE_MAX_OUTPUT_BYTES`).
  */
 export const TRANSCODE_BITRATE_30FPS = 6_000_000;
 export const TRANSCODE_BITRATE_60FPS = 8_000_000;
@@ -212,9 +212,9 @@ export function decideTrim(input: TrimInputs): TrimDecision {
 
 /**
  * Render a byte count the way the vendor's limit is written: decimal, not
- * binary. `MAX_VIDEO_SIZE_BYTES` is 8e9 - 1 because the vendor's bound is
+ * binary. `MAX_VIDEO_SIZE_BYTES` is 16e9 - 1 because the vendor's bound is
  * decimal and exclusive, so dividing by 1024³ printed a different number than
- * the limit it described ("7.5 GB" against a "7.5 GB" maximum).
+ * the limit it described ("14.9 GB" against a "14.9 GB" maximum).
  */
 export function formatGigabytes(bytes: number): string {
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`;

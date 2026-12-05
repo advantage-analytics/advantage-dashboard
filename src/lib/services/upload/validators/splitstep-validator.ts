@@ -506,7 +506,7 @@ function browserCannotDecode(file: File): boolean {
   if (typeof document === "undefined") return false;
   // An absent MIME type is not evidence of anything — the OS simply did not
   // label the file. Refusing is the honest answer there: excusing it would let
-  // a truncated .mp4 upload up to 8 GB and then tell the person "this browser
+  // a truncated .mp4 upload up to 16 GB and then tell the person "this browser
   // can't read .mp4 files", which is false and unactionable. Only an explicit
   // `""` from `canPlayType` — a definite no about a type we DO know — earns
   // the deferral.

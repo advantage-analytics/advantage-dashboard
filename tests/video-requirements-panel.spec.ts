@@ -66,7 +66,7 @@ test("leads with resolution and frame rate, then the camera's view", () => {
 test("keeps the rest as one line of facts above the dialog link", () => {
   const html = renderPanel();
   expect(text(html)).toContain(
-    "Uncut, with the time between points · One camera that doesn't move · Singles · Complete games · Under 8 GB",
+    "Uncut, with the time between points · One camera that doesn't move · Singles · Complete games · Under 16 GB",
   );
   expect(html).toContain('data-component="VideoRequirementsDialog"');
 });
