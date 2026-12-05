@@ -25,13 +25,18 @@ type Props = {
   action: (formData: FormData) => Promise<void>;
 };
 
+/** What `switch-account-link.tsx` imports, which nothing here needs to run. */
+const SWITCH_ACCOUNT_STUBS = {
+  "posthog-js": { __esModule: true, default: { reset() {} } },
+  "@/lib/posthog-client": { isPostHogConfigured: false },
+  "@/lib/supabase/client": { createClient: () => ({}) },
+};
+
 function render(props: Partial<Props>): string {
   const loader = createLoader({
     stubs: {
+      ...SWITCH_ACCOUNT_STUBS,
       "react-dom": { useFormStatus: () => ({ pending: false, data: null }) },
-      "posthog-js": { __esModule: true, default: { reset() {} } },
-      "@/lib/posthog-client": { isPostHogConfigured: false },
-      "@/lib/supabase/client": { createClient: () => ({}) },
       "@/lib/analytics": { track() {} },
     },
   });
@@ -119,13 +124,7 @@ test("the page says what the app can do, the one thing it cannot, and how long i
  * connect again from…".
  */
 test("a failed sign-out is reported after the whole sentence", () => {
-  const loader = createLoader({
-    stubs: {
-      "posthog-js": { __esModule: true, default: { reset() {} } },
-      "@/lib/posthog-client": { isPostHogConfigured: false },
-      "@/lib/supabase/client": { createClient: () => ({}) },
-    },
-  });
+  const loader = createLoader({ stubs: SWITCH_ACCOUNT_STUBS });
   const { SwitchAccountText } = loader.load(
     "src/app/(auth)/oauth/consent/switch-account-link.tsx",
   ) as {
