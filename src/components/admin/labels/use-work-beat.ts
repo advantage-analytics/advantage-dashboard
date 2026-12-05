@@ -31,15 +31,23 @@ function filmPlaying(): boolean {
  *
  * `record` is a server action; a failed beat is a minute the list does not
  * count, nothing more, so it is never retried or shown.
+ *
+ * `extra`, when given, is asked at each beat for something to send along
+ * (the console's open counts when they changed), so that rides the request
+ * the beat already makes instead of costing one of its own.
  */
-export function useWorkBeat(
+export function useWorkBeat<Extra = never>(
   sessionId: string,
-  record: ((sessionId: string) => Promise<unknown>) | undefined | null,
+  record:
+    ((sessionId: string, extra?: Extra) => Promise<unknown>) | undefined | null,
+  extra?: () => Extra | undefined,
 ): void {
   const latest = useRef(record);
+  const latestExtra = useRef(extra);
   useEffect(() => {
     latest.current = record;
-  }, [record]);
+    latestExtra.current = extra;
+  }, [record, extra]);
   const enabled = Boolean(record);
 
   useEffect(() => {
@@ -62,7 +70,7 @@ export function useWorkBeat(
       if (!send) return;
       lastBeatAt = now;
       void Promise.resolve()
-        .then(() => send(sessionId))
+        .then(() => send(sessionId, latestExtra.current?.()))
         .catch(() => {});
     };
     const onInput = () => {
