@@ -218,8 +218,8 @@ T32, T34 — see git history of the deleted
 
 ## T23 · Team Home reads `processing_jobs` twice, and one read is on the critical path
 
-- **status:** todo
-- **resolution:** 2026-12-04: still applies (readSchedule and getTeamHomeAnalytics each call loadMatchAnalysis). Not done in the queue sweep: it is a measured perf change with no visible effect.
+- **status:** done
+- **resolution:** 2026-12-05: took the cheaper shape. The season read now chains straight into its jobs and stats, in parallel with the schedule, so the duplicate `loadMatchAnalysis` is off the critical path (5 serialized hops → 4, counted from the code, not measured). It still runs twice per render; collapsing it to once (or the one embedded select in the notes) is left for when someone can measure it.
 - **files:** `src/lib/data/schedule-server.ts` (`readSchedule`, `getProgramSchedule`); `src/lib/data/team-home-server.ts` (`getTeamHomeData`'s second `Promise.all`)
 - **done when:**
   - [ ] `loadMatchAnalysis` runs once per Team Home render, not once inside `readSchedule` and once for the season union
@@ -346,7 +346,7 @@ T32, T34 — see git history of the deleted
 ## T36 · `teamAttention` reads the six-row window, not the season
 
 - **status:** later
-- **resolution:** 2026-12-04: `teamAttention` is currently uncalled (Team Home's alerts column was retired). Fix when something mounts it.
+- **resolution:** 2026-12-04: `teamAttention` is currently uncalled (Team Home's alerts column was retired). Fix when something mounts it. Rechecked 2026-12-05: still uncalled outside tests, so a fix would change nothing anyone sees.
 - **files:** `src/lib/data/team-home-server.ts` (~1664, the `teamAttention` call site)
 - **done when:**
   - [ ] `teamAttention` decides over the program's matches, not the six the list renders — a failed or stalled job outside that window still raises its alert

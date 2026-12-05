@@ -495,24 +495,25 @@ be. Doubles teams and existing users depend on it.
 > earlier head-to-head subtracts unreturned serves from `winners` itself. This is
 > not a precedent for backfills.
 
-> **Exceptions for the 2026-12-04 fix queue, pending the owner's sign-off.**
-> Requested as "do all" on the `splitstep-integration` queue (T11, T30);
-> `/pr-check` flagged that this section was not updated, so they are recorded
-> here for an explicit yes before merge.
+> **Exceptions for the 2026-12-04 fix queue, approved by the owner.**
+> Requested as "do all" on the `splitstep-integration` queue (T11, T30) and
+> approved by Cj on 2026-12-04, after which the migration was applied and
+> `process-match` redeployed (version 31, identical to this repo's file).
 >
 > - **`process-match`, `is_player1` (T11).** Both sides of the host-name
 >   comparison now also collapse internal whitespace (`normalizedName`, a copy
 >   of `normalizedPersonName`), and a file with shots but no Settings
 >   "Host Team" throws instead of writing every shot as the opponent's. The
->   same rows are written otherwise. Inert until the function is redeployed.
+>   same rows are written otherwise. Deployed 2026-12-04.
 > - **`swingvision-parser.ts`, tiebreak arrays (T30).** SwingVision's `0`/`0`
 >   on sets without a tiebreak is no longer carried into the wizard
 >   (`storableTiebreaks`). Games, names and every other field are unchanged.
 > - **Existing match data (T30).** Migration
 >   `20261204060500_null_tiebreak_zero_fill.sql` nulls tiebreak zero-fill on
 >   87 sets across 45 matches (counted 2026-12-04). Readers already ignored
->   those values, so nothing on screen changes. **Not applied.** It runs only
->   after the owner approves it, and after a rolled-back dry run.
+>   those values, so nothing on screen changes. Applied 2026-12-04 after a
+>   rolled-back dry run: 45 matches, tiebreak arrays only. The prior scores
+>   are kept in `backups_private.matches_score_20261204`.
 
 **These files are the integration, not UI.** Changing them to suit a layout is
 almost always the wrong fix:
