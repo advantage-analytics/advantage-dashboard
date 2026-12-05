@@ -21,7 +21,7 @@ export const REFERRAL_COOKIE = "ref";
 export const REFERRAL_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
 
 /** The same shape `affiliates.code` accepts (`affiliates_code_check`). */
-const CODE_PATTERN = /^[A-Za-z0-9_-]{2,40}$/;
+export const CODE_PATTERN = /^[A-Za-z0-9_-]{2,40}$/;
 
 /** The plans a coach or creator link may name; anything else is Player. */
 type ReferralPlan = "player" | "player-pro";

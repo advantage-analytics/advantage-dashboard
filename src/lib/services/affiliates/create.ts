@@ -12,6 +12,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ilikeLiteral } from "@/lib/data/ilike";
+import { CODE_PATTERN } from "@/lib/billing/referral";
 
 import {
   validatePayInput,
@@ -21,7 +22,6 @@ import {
 } from "./pay-terms";
 
 const UNIQUE_VIOLATION = "23505";
-export const CODE_PATTERN = /^[A-Za-z0-9_-]{2,40}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type NewAffiliateType = "coach" | "creator";

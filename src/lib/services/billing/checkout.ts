@@ -586,18 +586,19 @@ export async function startCheckout(params: {
     });
     const coupon = firstMonth ? firstMonthCouponId() : null;
 
+    // The webhook saves a typed code, and credits the affiliate, from these.
+    const affiliateMetadata = referral.value
+      ? {
+          affiliate_id: referral.value.affiliateId,
+          ...(referral.value.saved ? {} : { affiliate_typed: "1" }),
+        }
+      : {};
     const metadata = {
       kind: PLAN_CHECKOUT_KIND,
       plan: request.plan,
       period: request.period,
       user_id: user.id,
-      // The webhook saves a typed code, and credits the affiliate, from these.
-      ...(referral.value
-        ? {
-            affiliate_id: referral.value.affiliateId,
-            ...(referral.value.saved ? {} : { affiliate_typed: "1" }),
-          }
-        : {}),
+      ...affiliateMetadata,
     };
     const sessionParams: ElementsParams = {
       ...base,
@@ -607,10 +608,7 @@ export async function startCheckout(params: {
       subscription_data: {
         metadata: {
           user_id: user.id,
-          ...(metadata.affiliate_id
-            ? { affiliate_id: metadata.affiliate_id }
-            : {}),
-          ...(metadata.affiliate_typed ? { affiliate_typed: "1" } : {}),
+          ...affiliateMetadata,
         },
         description: planProductName(request.plan, request.period),
       },

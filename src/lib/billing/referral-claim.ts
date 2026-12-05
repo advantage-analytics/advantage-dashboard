@@ -60,14 +60,13 @@ export async function claimReferral(
       .select("referred_by_affiliate_id, onboarded_at, email")
       .eq("id", account.id)
       .maybeSingle<UserRow>();
-    if (user.error || !user.data) {
-      if (user.error) {
-        console.error("[referral] user lookup failed", {
-          message: user.error.message,
-        });
-      }
+    if (user.error) {
+      console.error("[referral] user lookup failed", {
+        message: user.error.message,
+      });
       return null;
     }
+    if (!user.data) return null;
 
     if (user.data.referred_by_affiliate_id) {
       const saved = await admin

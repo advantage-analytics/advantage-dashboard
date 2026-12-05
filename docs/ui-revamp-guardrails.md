@@ -547,6 +547,13 @@ to put a testable seam.
 > to match before anything else; refusing at the picker is recoverable and a
 > refusal after upload is not.
 
+> **Correction to the note above, 2026-12-05.** One more file under
+> `src/lib/services/splitstep/**` changed in the same release:
+> `submit-match-video.ts` (fix queue item T8). When the submit route answers
+> 503 `WORKSPACE_UNRESOLVED` (the uploader's workspaces could not be read), the
+> job still fails as before, but it is recorded with no refusal code, so it
+> reads as retryable and not as a refusal. Payload build, keys, quota and attribution are as they were.
+
 > **User-approved exception, 2026-09-19: `upload-url/handler.ts` now peeks the
 > allowance before minting.** After the `explainVideoRefusal` check and before
 > `videoObjectKey()` / `mintUploadSas`, the handler reads
