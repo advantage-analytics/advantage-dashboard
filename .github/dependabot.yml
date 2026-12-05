@@ -33,6 +33,17 @@ updates:
       # entry once typescript-eslint supports it.
       - dependency-name: typescript
         update-types: [version-update:semver-major]
+      # Pinned on purpose: each release is checked against real match video
+      # first (tests/mediabunny-version.spec.ts). Upgrade it by hand.
+      - dependency-name: mediabunny
+      # 1.65.1 broke 26 specs (`expect(...).resolves` and "@/" imports inside
+      # lazily required modules). Retry a newer release by hand.
+      - dependency-name: "@playwright/test"
+        versions: [">=1.58.0"]
+      # 0.6 runs the database contract tests about twice as slow, past
+      # their 5-minute CI limit.
+      - dependency-name: "@electric-sql/pglite"
+        versions: [">=0.4.0"]
     commit-message:
       prefix: chore
       include: scope
