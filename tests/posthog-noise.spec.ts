@@ -189,3 +189,15 @@ test("keeps a Script error chained to a real error", () => {
   });
   expect(dropUnfixableNoise(event)).toBe(event);
 });
+
+test("keeps a stackless Script error from a signed-in person", () => {
+  const event = exception("Script error.", "Error");
+  event.properties.$is_identified = true;
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("keeps a Script error chained to a cause that is not an object", () => {
+  const event = exception("Script error.", "Error");
+  event.properties.$exception_list.push("a string cause");
+  expect(dropUnfixableNoise(event)).toBe(event);
+});

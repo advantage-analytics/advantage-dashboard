@@ -34,12 +34,14 @@ const NOISE = [SCANNER_REJECTION, RESIZE_OBSERVER_LOOP];
  * "Script error." is all a browser reports to `window.onerror` when the
  * script that threw came from another origin without CORS: message, file,
  * line and error object are blanked, so there is no stack and nothing to fix.
- * Nothing we load on our pages is like that (Next serves its chunks from our
- * origin, posthog-js loads its extensions with `crossOrigin="anonymous"`), so
- * it comes from a browser extension or other injected script. PostHog issue
- * 01a23f28: an anonymous Safari viewer watching shared film, the page working.
- * Only the exact message with no stack frames is dropped: a real error whose
- * text happens to read "Script error." but carries a stack still reports.
+ * Next serves its chunks from our origin and posthog-js loads its extensions
+ * with `crossOrigin="anonymous"`, but Stripe.js comes from js.stripe.com with
+ * no CORS, so on the checkout and credits pages a muted "Script error." can be
+ * a real payment failure. PostHog issue 01a23f28 was an anonymous Safari
+ * viewer watching shared film, the page working. So only a visitor nobody has
+ * signed in as is filtered (payment pages need a signed-in person), and only
+ * the exact message with no stack frames: a real error whose text happens to
+ * read "Script error." but carries a stack still reports.
  */
 const CROSS_ORIGIN_SCRIPT_ERROR = /^Script error\.?$/;
 
@@ -127,7 +129,9 @@ export function isUnfixableNoise(event: CaptureResult): boolean {
   )
     return true;
   if (
+    event.properties?.$is_identified !== true &&
     entries.length > 0 &&
+    entries.length === event.properties?.$exception_list?.length &&
     entries.every(
       (entry) =>
         typeof entry.value === "string" &&
