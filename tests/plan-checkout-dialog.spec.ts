@@ -552,3 +552,43 @@ test.describe("Update card when the browser will not open a tab", () => {
     expect(source).not.toContain("window.open(");
   });
 });
+
+test.describe("the code strip (board 2b)", () => {
+  test("an account that may add a code sees Have a code?, under the rows", () => {
+    const html = draw(
+      { kind: "choose" },
+      { ...FREE, firstMonthEligible: false, code: { kind: "entry" } },
+    );
+    expect(html).toContain(">Have a code?</button>");
+    expect(html.indexOf("Have a code?")).toBeGreaterThan(
+      html.indexOf("Player Pro"),
+    );
+  });
+
+  test("a saved code shows as its strip, without Remove", () => {
+    const html = draw(
+      { kind: "choose" },
+      {
+        ...FREE,
+        firstMonthEligible: false,
+        code: {
+          kind: "saved",
+          code: "COACHRIVERA",
+          ownerName: "Coach Rivera",
+          affiliateType: "coach",
+        },
+      },
+    );
+    expect(html).toContain("COACHRIVERA");
+    expect(html).toContain("· 30% off your first month");
+    expect(html).not.toContain("Remove");
+    expect(html).not.toContain("Have a code?");
+  });
+
+  test("anyone else sees nothing about codes", () => {
+    for (const account of [FREE, PLAYER]) {
+      const html = draw({ kind: "choose" }, account);
+      expect(html).not.toContain("Have a code?");
+    }
+  });
+});

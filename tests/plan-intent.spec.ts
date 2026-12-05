@@ -10,6 +10,7 @@ import {
   planIntentHref,
 } from "@/lib/billing/plan-intent";
 import { dialogForIntent } from "@/lib/billing/plan-page-view";
+import { referralPlanIntent } from "@/lib/billing/referral";
 import { safeNext } from "@/lib/auth/safe-next";
 import { PLAN_HREF } from "@/lib/services/credits/packs";
 
@@ -182,6 +183,33 @@ test.describe("what opens on arrival", () => {
   });
 });
 
+test.describe("an affiliate link's referral", () => {
+  // Cj, 2026-12-03 (board 1b): a coach or creator link opens checkout on
+  // Player, monthly, unless the link named Player Pro; a player's invite
+  // link, and no link, land where they always did.
+  test("a coach or creator referral opens Player, monthly", () => {
+    for (const type of ["coach", "creator"]) {
+      const intent = referralPlanIntent(type, null)!;
+      expect(intent).toEqual({ plan: "player", period: "monthly" });
+      expect(planIntentHref(intent)).toBe(
+        "/dashboard/settings/plan?plan=player&period=monthly",
+      );
+    }
+  });
+
+  test("a link that named Player Pro opens Player Pro, monthly", () => {
+    expect(planIntentHref(referralPlanIntent("creator", "player-pro")!)).toBe(
+      "/dashboard/settings/plan?plan=player-pro&period=monthly",
+    );
+  });
+
+  test("a player referral, or none, lands on Home", () => {
+    expect(referralPlanIntent("player", "player-pro")).toBeNull();
+    expect(referralPlanIntent(null, null)).toBeNull();
+    expect(referralPlanIntent(undefined, "player-pro")).toBeNull();
+  });
+});
+
 test.describe("wiring", () => {
   const read = (path: string) => readFileSync(path, "utf8");
 
@@ -204,6 +232,19 @@ test.describe("wiring", () => {
     );
     const onboarding = read("src/app/onboarding/actions.ts");
     expect(onboarding.match(/await takePlanIntentHref\(\)/g)).toHaveLength(2);
+    // A referral is saved before the stamp, and lands after a landing-site
+    // plan but before the persona's own start, on both exits.
+    expect(onboarding.match(/await referralPlanHref\(user\)/g)).toHaveLength(2);
+    expect(onboarding.match(/await clearReferral\(\)/g)).toHaveLength(2);
+    expect(onboarding).toContain(
+      "(await takePlanIntentHref()) ??\n      referralHref ??\n      resolveDestination(",
+    );
+    expect(onboarding).toContain(
+      '(await takePlanIntentHref()) ?? referralHref ?? "/dashboard"',
+    );
+    expect(onboarding.indexOf("await referralPlanHref(user)")).toBeLessThan(
+      onboarding.indexOf("onboarded_at: new Date().toISOString()"),
+    );
 
     const server = read("src/lib/billing/plan-intent-server.ts");
     // Read once, cleared either way, and nothing before plans are on sale.

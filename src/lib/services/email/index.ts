@@ -50,6 +50,7 @@
  * | Player message (internal) | same route: a `support_messages` insert with `author_role = 'player'` (the in-app "Message Advantage" thread, `send_support_message()`, or a feedback note opening one), with the message in full and a link to `/admin/messages?id=<thread_id>`, to `INTERNAL_ALERTS_ADDRESS` only, `claimSend("support_message_internal:<message_id>")` — WIRED once the `support_messages` trigger is applied |
  * | Player reply (staff)     | `sendStaffMessage()` (`src/app/admin/messages/actions.ts`) — a staff reply in the in-app support thread with "email a copy" on (the default), to the player only, never a receipt for their own message, `claimSend("support_reply:<message_id>")`, `email_copy_sent_at` stamped only after a successful send — WIRED |
  * | Plans 2027 notice (×2) | `scripts/send-plans-2027-notice.ts`, run by hand by Cj only (dry run unless `--send --confirm <count>`) — every account, and the pilot teams' owners + coaches in their own wording (blocked until `PILOT_NOTICE_APPROVED`), `notification_sends` keys `plans_2027_notice:<user_id>` / `plans_2027_pilot_notice:<program_id>:<user_id>` — ONE-OFF, NOT EVENT-WIRED |
+ * | Affiliate statement    | `/api/cron/affiliate-statements` (`vercel.json`, the 1st, 08:00 UTC, again the 2nd and 3rd for a failed send) — `runAffiliateStatements()`: every active coach or creator affiliate with a commission created, approved or paid last month, signed by Cj, `claimSend("affiliate_statement:<affiliate_id>:<YYYY-MM>")` — WIRED |
  * | Label To do            | a match entering the labellers' To do (automatic or an admin's Add), one per labeller, signed by Cj, to every `is_labeller` user but test accounts, `claimSend("label_todo:<job_id>:<user_id>")` — `notifyLabellersOfTodo()`, called by `autoAddToLabelTodo()` and `addToLabelTodo()` — WIRED |
  *
  * The claim and invite-request rows fire from
@@ -145,6 +146,11 @@ export {
 } from "./templates/analysis";
 
 export { labelTodoEmail, type LabelTodoInput } from "./templates/label-todo";
+export {
+  affiliateStatementEmail,
+  type AffiliateStatementInput,
+  type AffiliateStatementPayment,
+} from "./templates/affiliate-statement";
 
 export {
   teamDigestEmail,

@@ -1,0 +1,131 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-02T18:00:00Z"
+  },
+  "title": "Affiliate + Referral Program",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 1180,
+      "title": "Notes: assumptions + questions"
+    },
+    "SignUp.dc.html": {
+      "x": 1360,
+      "y": 0,
+      "w": 1280,
+      "h": 820,
+      "title": "1 · Sign-up, unchanged: how the link travels"
+    },
+    "Checkout.dc.html": {
+      "x": 2720,
+      "y": 0,
+      "w": 1280,
+      "h": 880,
+      "title": "2 · Plan checkout: with a code vs list price"
+    },
+    "Invite.dc.html": {
+      "x": 0,
+      "y": 1300,
+      "w": 1280,
+      "h": 1000,
+      "title": "3 · Invite a player card (Settings › Plan)"
+    },
+    "BonusHour.dc.html": {
+      "x": 1360,
+      "y": 1300,
+      "w": 1280,
+      "h": 1000,
+      "title": "4 · Bonus hour: where each side sees it (no toast)"
+    },
+    "AdminList.dc.html": {
+      "x": 2720,
+      "y": 1300,
+      "w": 1280,
+      "h": 900,
+      "title": "5a · /admin/affiliates list + New affiliate"
+    },
+    "AdminDetail.dc.html": {
+      "x": 0,
+      "y": 2320,
+      "w": 1280,
+      "h": 1000,
+      "title": "5b · Affiliate detail"
+    },
+    "AdminPayout.dc.html": {
+      "x": 1360,
+      "y": 2320,
+      "w": 1280,
+      "h": 1180,
+      "title": "5c · Monthly payout, paid through Stripe"
+    },
+    "Email.dc.html": {
+      "x": 2720,
+      "y": 2320,
+      "w": 1280,
+      "h": 1180,
+      "title": "6 · Monthly affiliate statement email"
+    },
+    "CheckoutCode.dc.html": {
+      "x": 4080,
+      "y": 0,
+      "w": 1280,
+      "h": 1980,
+      "title": "2b · Enter a code at checkout: every state"
+    },
+    "Arrival.dc.html": {
+      "x": 5440,
+      "y": 0,
+      "w": 1280,
+      "h": 900,
+      "title": "1b · After onboarding: checkout opens with the code"
+    },
+    "AdminRates.dc.html": {
+      "x": 4080,
+      "y": 2320,
+      "w": 1280,
+      "h": 900,
+      "title": "5d · Per-affiliate pay: creator form + edit pay"
+    },
+    "AffiliateSettings.dc.html": {
+      "x": 5440,
+      "y": 1300,
+      "w": 1280,
+      "h": 1300,
+      "title": "7 · Settings › Affiliate (only for affiliates)"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "SignUp.dc.html",
+    "Checkout.dc.html",
+    "Invite.dc.html",
+    "BonusHour.dc.html",
+    "AdminList.dc.html",
+    "AdminDetail.dc.html",
+    "AdminPayout.dc.html",
+    "Email.dc.html",
+    "CheckoutCode.dc.html",
+    "Arrival.dc.html",
+    "AdminRates.dc.html",
+    "AffiliateSettings.dc.html"
+  ],
+  "notes": {
+    "datamodel": {
+      "x": 6800,
+      "y": 1300,
+      "w": 460,
+      "size": "m",
+      "fill": "blue",
+      "text": "Who sees Settings › Affiliate: no is_affiliate flag. The tab shows when an active affiliates row has user_id = you; that row is the one source of truth, so a flag can never drift from it. RLS: an affiliate reads only their own row and commissions, with (select auth.uid()) and indexes on affiliates(user_id) and affiliate_commissions(affiliate_id, status). Player names come through one function that returns first name + last initial; affiliates never get read access to users."
+    }
+  },
+  "designSystems": []
+}

@@ -40,7 +40,7 @@ import { createClient } from "@/lib/supabase/client";
 import {
   PERSONAL_BOTTOM,
   PERSONAL_NAV,
-  SETTINGS_SECTIONS,
+  visibleSettingsSections,
   TEAM_BOTTOM,
   TEAM_NAV,
   navLabel,
@@ -432,9 +432,12 @@ export function pagesFor(active: Workspace, hasTeam: boolean): PageLink[] {
       group: "workspace",
       area: active.name,
     }));
-  const settings: PageLink[] = SETTINGS_SECTIONS.filter(
-    (section) => !section.teamMemberOnly || hasTeam,
-  ).map((section) => ({
+  // Affiliate is left out: the palette does not know who is one, and a
+  // shortcut that 404s for everyone else is worse than none.
+  const settings: PageLink[] = visibleSettingsSections({
+    hasTeam,
+    isAffiliate: false,
+  }).map((section) => ({
     id: section.href,
     label: section.label,
     href: section.href,
