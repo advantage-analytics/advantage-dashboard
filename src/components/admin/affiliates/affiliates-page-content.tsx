@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { AdminPage } from "@/components/admin/admin-page";
 import {
   AffiliatesTable,
@@ -5,14 +7,15 @@ import {
 } from "@/components/admin/affiliates/affiliates-table";
 import { NewAffiliateButton } from "@/components/admin/affiliates/new-affiliate-dialog";
 import type { AdminAffiliateRow } from "@/lib/data/admin-affiliates-view";
+import { advButton } from "@/lib/ui/adv-button";
 
 /**
  * Admin › Affiliates (board 5a): the title, Payout and New affiliate, and one
  * table of coaches and creators. Centred at 1192px (`AdminPage centred`), as
  * every affiliate page is and no other admin page.
  *
- * New affiliate opens its dialog (`NewAffiliateButton`). The board's Payout
- * (T10, waiting on Stripe Connect) joins the header when it is built.
+ * New affiliate opens its dialog (`NewAffiliateButton`); Payout opens the
+ * payout page (board 5c).
  */
 function Header() {
   return (
@@ -23,6 +26,12 @@ function Header() {
           Coaches and creators you&apos;ve added.
         </p>
       </div>
+      <Link
+        href="/admin/affiliates/payout"
+        className={advButton("outline", "md")}
+      >
+        Payout
+      </Link>
       <NewAffiliateButton />
     </div>
   );

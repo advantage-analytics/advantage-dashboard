@@ -490,6 +490,7 @@ test.describe("wiring", () => {
       .sort();
     expect(users).toEqual([
       "src/components/admin/affiliates/affiliate-detail.tsx",
+      "src/components/admin/affiliates/affiliate-payout.tsx",
       "src/components/admin/affiliates/affiliates-page-content.tsx",
     ]);
   });

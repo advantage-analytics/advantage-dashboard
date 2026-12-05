@@ -544,6 +544,26 @@ test.describe("refunds and disputes", () => {
     await w.send("charge.refunded", charge());
     expect(w.rows()[0]).toMatchObject({ status: "paid" });
   });
+
+  test("a commission a payout has claimed is left too: its transfer may have gone", async () => {
+    const w = world({
+      paymentIntentInvoices: { pi_1: "in_1" },
+      commissions: [
+        {
+          affiliate_id: "aff-coach",
+          stripe_invoice_id: "in_1",
+          status: "approved",
+          stripe_transfer_id: "claim:run-1",
+          commission_cents: 1500,
+        },
+      ],
+    });
+    await w.send("charge.refunded", charge());
+    expect(w.rows()[0]).toMatchObject({
+      status: "approved",
+      stripe_transfer_id: "claim:run-1",
+    });
+  });
 });
 
 test.describe("replays change nothing", () => {

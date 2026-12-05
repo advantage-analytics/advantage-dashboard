@@ -44,6 +44,7 @@ import {
 } from "@/lib/stripe/prices";
 
 import { grantInviteHours } from "./invite-hours";
+import { CLAIM } from "./payout";
 import type { AffiliateRow, PendingRateChange } from "./types";
 
 /** How long after the first payment a coach earns on an account. */
@@ -513,7 +514,8 @@ export async function invoiceForPayment(
 
 /**
  * Void the commission on a refunded or disputed invoice. One already paid
- * out is left as it is and logged, for whoever reconciles the transfer.
+ * out, or claimed by a payout in flight (`payout.ts`), is left as it is and
+ * logged, for whoever reconciles the transfer.
  */
 export async function voidInvoiceCommission(params: {
   admin: SupabaseClient;
@@ -526,17 +528,30 @@ export async function voidInvoiceCommission(params: {
     .update({ status: "void", voided_reason: reason })
     .eq("stripe_invoice_id", invoiceId)
     .in("status", ["pending", "approved"])
+    // A row claimed by a payout in flight (`claim:` in stripe_transfer_id) is
+    // being paid out: left as a paid one is, and logged below.
+    .is("stripe_transfer_id", null)
     .select("id");
   if (error) throw new Error(`commission void: ${error.message}`);
   const voided = (data ?? []).length;
   if (voided === 0) {
-    const { data: paid, error: readError } = await admin
+    const { data: rows, error: readError } = await admin
       .from("affiliate_commissions")
-      .select("id")
-      .eq("stripe_invoice_id", invoiceId)
-      .eq("status", "paid");
+      .select("status, stripe_transfer_id")
+      .eq("stripe_invoice_id", invoiceId);
     if (readError) throw new Error(`commission read: ${readError.message}`);
-    if ((paid ?? []).length > 0) {
+    const out = (
+      (rows ?? []) as Array<{
+        status: string;
+        stripe_transfer_id: string | null;
+      }>
+    ).some(
+      (row) =>
+        row.status === "paid" ||
+        (row.status === "approved" &&
+          row.stripe_transfer_id?.startsWith(CLAIM)),
+    );
+    if (out) {
       console.error("[affiliates] a paid-out commission was refunded", {
         invoiceId,
         reason,
