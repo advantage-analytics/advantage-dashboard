@@ -28,7 +28,7 @@ import {
   continuesPlays,
   playsCourtOf,
   playsFilterPhrase,
-  correctedPlaysSubject,
+  correctionNarrowsPlays,
   playsRequestOfSql,
   playsSql,
   playsServeOf,
@@ -1223,9 +1223,9 @@ test.describe("winning and losing plays in one answer", () => {
   });
 });
 
-test("a routed correction keeps the side of serve-filtered and both-ends plays", () => {
-  for (const kind of ["winning", "losing", "both"] as const) {
-    const corrected = playsRequestOfSql(
+test("a routed correction keeps the corrected plays' side and changes only their narrowing", () => {
+  const corrected = (kind: "winning" | "losing" | "both") =>
+    playsRequestOfSql(
       playsSql({
         kind,
         subject: "opponent",
@@ -1234,15 +1234,64 @@ test("a routed correction keeps the side of serve-filtered and both-ends plays",
         serve: playsServeOf("on second serves"),
       }),
     );
-    expect(corrected?.subject, kind).toBe("opponent");
-    expect(
-      correctedPlaysSubject(
-        "No I meant for only rallies that went up to 4 shots",
-        [],
-        false,
-        corrected,
-      ),
-      kind,
-    ).toBe("opponent");
-  }
+  const narrows = (
+    question: string,
+    rewrite: string,
+    kind: "winning" | "losing" | "both" = "winning",
+    tags: Parameters<typeof correctionNarrowsPlays>[2] = [],
+    team = false,
+  ) => correctionNarrowsPlays(question, rewrite, tags, team, corrected(kind));
+  // Another rally length, same side and serve: forced.
+  expect(
+    narrows(
+      "No I meant for only rallies that went up to 6 shots",
+      "What are his best plays in rallies of up to 6 shots on second serves?",
+    ),
+  ).toEqual({
+    kind: "winning",
+    subject: "opponent",
+    rally: { min: 1, max: 6 },
+    court: null,
+    serve: "second",
+  });
+  // The same narrowing as before ("bad answer"): the planner's.
+  expect(
+    narrows(
+      "bad answer",
+      "What are his best plays in short rallies on second serves?",
+    ),
+  ).toBeNull();
+  // Both ends, another kind, a side in words, a tag, or no plays: the planner's.
+  expect(
+    narrows("bad answer", "What are his best plays in long rallies?", "both"),
+  ).toBeNull();
+  expect(
+    narrows("No, long rallies", "What are his losing plays in long rallies?"),
+  ).toBeNull();
+  expect(
+    narrows(
+      "No I meant my plays, long rallies",
+      "What are my best plays in long rallies?",
+    ),
+  ).toBeNull();
+  expect(
+    narrows("No, long rallies", "What are my best plays in long rallies?"),
+  ).toBeNull();
+  expect(
+    narrows(
+      "No I meant only long rallies",
+      "What are his best plays in long rallies?",
+      "winning",
+      [{ kind: "opponent", opponentName: "Al Smith", matchIds: [] }],
+    ),
+  ).toBeNull();
+  expect(
+    correctionNarrowsPlays(
+      "No, long rallies",
+      "What are the best plays in long rallies?",
+      [],
+      false,
+      null,
+    ),
+  ).toBeNull();
 });

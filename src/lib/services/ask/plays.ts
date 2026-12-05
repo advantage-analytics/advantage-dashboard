@@ -1180,88 +1180,52 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
   "Return +1 patterns",
 ] as const;
 
-/** A possessive that says whose plays: "my best plays", "his shots". */
-const POSSESSIVE_OF_PLAYS =
-  /\b(?:my|our|his|her|their|opponent['’]?s|(?:this|that) player['’]?s)\s+(?:[\w-]+\s+){0,3}?(?:plays?|shots?|patterns?|winners?|errors?)\b/i;
-
 /**
- * Whose plays a correction routed by its rewrite (`routingQuestion()`) asks
- * for, or null when that is not known without guessing; the question is then
- * the planner's, as it was before the rewrite. In order:
+ * The plays a correction routed by its rewrite (`routingQuestion()`) asks
+ * for, or null when the server should not force them and the question is the
+ * planner's, as it was before the rewrite. Forced only when the correction
+ * keeps everything about the plays it corrects except their narrowing, and
+ * changes that: the same kind, the same side, and another rally length,
+ * court or serve, read from the rewrite ("No I meant for only rallies that
+ * went up to 4 shots").
  *
- * 1. on a team page, a word for the opponent, as everywhere else there;
- * 2. a possessive attached to the plays ("No, I meant my plays"). Any other
- *    possessive ("in my last match", "against her") is not about whose plays;
- * 3. on a team page a player or opponent tag; on a personal page an opponent
- *    tag, when there are no corrected plays to keep the side of or the
- *    correction names the tagged opponent ("No, Rudy's best plays"). A tag
- *    alone does not flip the side of the plays being corrected: it may only
- *    say which matches;
- * 4. the side of the plays it corrects, unless a possessive elsewhere in the
- *    correction names the other side, which is too unsure to route.
- *
- * The rewrite's own words never decide it ("me" in the asker's voice,
- * "What's", "That's" read as names).
+ * Anything that might change whose plays they are is the planner's: a side
+ * named in the correction or its rewrite ("my", "his", "opponent's"), a
+ * player or opponent tag, or no plays answer to correct. So is a rewrite
+ * that narrows as the corrected plays already did ("bad answer", rewritten
+ * as the question before): forced, it would return the answer just
+ * rejected, past the repeat check.
  */
-/** On a team page, a possessive typed for the program's own player. */
-const TEAM_PLAYER_POSSESSIVE =
-  /\b(?:his|her|their|(?:this|that)\s+player['’]s)\b/i;
-
-export function correctedPlaysSubject(
+export function correctionNarrowsPlays(
   question: string,
+  rewrite: string,
   tags: readonly AskPromptTag[],
   team: boolean,
   corrected: AskPlaysRequest | null,
-): AskPlaysSubject | null {
-  const typed = namedPlaysSubject(question, team, true);
-  if (team) {
-    if (typed !== null) return typed;
-    // "his"/"her" attached to the plays, as typed, is the program's player.
-    if (
-      TEAM_PLAYER_POSSESSIVE.test(question) &&
-      POSSESSIVE_OF_PLAYS.test(question)
-    ) {
-      return "mine";
-    }
-    const sideTags = tags.filter(
-      (tag) => tag.kind === "player" || tag.kind === "opponent",
-    );
-    if (sideTags.length > 0)
-      return losingPlaysSubject(question, sideTags, true);
-    return corrected?.subject ?? null;
-  }
-  if (typed !== null && POSSESSIVE_OF_PLAYS.test(question)) return typed;
-  const lowered = question.toLowerCase();
-  const opponentTags = tags.filter((tag) => tag.kind === "opponent");
-  const namesTaggedOpponent = opponentTags.some((tag) =>
-    tag.opponentName
-      .toLowerCase()
-      .split(/\s+/)
-      .some((word) => word.length > 1 && lowered.includes(word)),
-  );
-  if (opponentTags.length > 0 && (corrected === null || namesTaggedOpponent)) {
-    return "opponent";
-  }
+): AskPlaysRequest | null {
   if (corrected === null) return null;
-  return typed === null || typed === corrected.subject
-    ? corrected.subject
-    : null;
-}
-
-/**
- * Whether a routed correction's rewrite asks for anything the plays it
- * corrects did not already answer: another kind, side, rally length, court
- * or serve. A rewrite that only repeats them ("bad answer", whose rewrite is
- * the question before it) would be forced to the answer just rejected, and a
- * forced plan skips the repeat check; that correction is the planner's.
- */
-export function correctionChangesPlays(
-  corrected: AskPlaysRequest | null,
-  next: AskPlaysRequest,
-): boolean {
-  if (corrected === null) return true;
-  return (
-    playsSql(corrected).replace(/\s+/g, " ") !==
-    playsSql(next).replace(/\s+/g, " ")
-  );
+  // Both ends are their own route, which reads the question as asked.
+  if (corrected.kind === "both" || asksForBothPlays(rewrite)) return null;
+  // The order the routes test them in.
+  const kind = asksForLosingPlays(rewrite) ? "losing" : "winning";
+  if (kind !== corrected.kind) return null;
+  if (tags.some((tag) => tag.kind === "player" || tag.kind === "opponent")) {
+    return null;
+  }
+  // Any side word, read as on a personal page: on a team page "his" or
+  // "her" may be either player.
+  if (namedPlaysSubject(question, false, true) !== null) return null;
+  const rewriteSide = namedPlaysSubject(rewrite, team, true);
+  if (rewriteSide !== null && rewriteSide !== corrected.subject) return null;
+  const next: AskPlaysRequest = {
+    kind,
+    subject: corrected.subject,
+    rally: rallyLengthOf(rewrite),
+    court: playsCourtOf(rewrite),
+    serve: playsServeOf(rewrite),
+  };
+  const same =
+    playsSql(corrected).replace(/\s+/g, " ") ===
+    playsSql(next).replace(/\s+/g, " ");
+  return same ? null : next;
 }

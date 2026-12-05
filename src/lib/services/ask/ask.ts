@@ -123,8 +123,7 @@ import {
   continuesPlays,
   playsCourtOf,
   namedPlaysSubject,
-  correctedPlaysSubject,
-  correctionChangesPlays,
+  correctionNarrowsPlays,
   playsSql,
   playsRequestOfSql,
   playsServeOf,
@@ -1399,40 +1398,20 @@ export async function* askQuestion(
           plusOne,
         );
       }
-      // A correction asking for narrowed plays is routed by its rewrite, but
-      // only when its side is known without guessing
-      // (`correctedPlaysSubject()`), and only when the correction itself
-      // names a rally length, a side of the court or a serve, or its rewrite
-      // asks for something the plays it corrects did not already answer
-      // (`correctionChangesPlays()`): "bad answer" and "No, I meant by
-      // placement" rewrite to the question before them, and forcing that
-      // would return the answer just rejected. Otherwise the question is the
-      // planner's, as it was before the rewrite.
+      // A correction that only changes how the plays it corrects are
+      // narrowed is routed by its rewrite, on the same side
+      // (`correctionNarrowsPlays()`); anything else is the planner's.
       const rewriteRoute = routingQuestion(input.question, planState.question);
-      const sideOfRewrite =
+      const correctedSide: AskPlaysSubject | null =
         rewriteRoute === input.question
           ? null
-          : correctedPlaysSubject(
+          : (correctionNarrowsPlays(
               input.question,
+              rewriteRoute,
               input.tags.prompt,
               team,
               previousPlays,
-            );
-      const correctedSide: AskPlaysSubject | null =
-        sideOfRewrite !== null &&
-        (rallyLengthOf(input.question) !== null ||
-          playsCourtOf(input.question) !== null ||
-          playsServeOf(input.question) !== null ||
-          correctionChangesPlays(previousPlays, {
-            // The order the routes below test them in.
-            kind: asksForLosingPlays(rewriteRoute) ? "losing" : "winning",
-            subject: sideOfRewrite,
-            rally: rallyLengthOf(rewriteRoute),
-            court: playsCourtOf(rewriteRoute),
-            serve: playsServeOf(rewriteRoute),
-          }))
-          ? sideOfRewrite
-          : null;
+            )?.subject ?? null);
       const routed = correctedSide === null ? input.question : rewriteRoute;
       const correctedSubject = (): AskPlaysSubject | null => correctedSide;
       const questionSides = plusOneSides(routed);
@@ -1483,6 +1462,13 @@ export async function* askQuestion(
         !asksForWinningPlays(input.question) &&
         !NAMES_ANOTHER_MEASURE.test(input.question) &&
         continuesPlays(input.question) &&
+        // A side named in words or a player/opponent tag may mean other
+        // plays than the previous side's: the planner's to read.
+        // (Read as on a personal page: on a team page "his" is a side too.)
+        namedPlaysSubject(input.question, false, true) === null &&
+        !input.tags.prompt.some(
+          (tag) => tag.kind === "player" || tag.kind === "opponent",
+        ) &&
         (step.ok || refused)
       ) {
         const planned = step.ok ? step.plan.scope_sql : null;
