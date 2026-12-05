@@ -1179,26 +1179,77 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
   "Return +1 patterns",
 ] as const;
 
+/** A possessive that says whose plays: "my best plays", "his shots". */
+const POSSESSIVE_OF_PLAYS =
+  /\b(?:my|our|his|her|their|opponent'?s|(?:this|that) player'?s)\s+(?:[\w-]+\s+){0,3}?(?:plays?|shots?|patterns?|winners?|errors?)\b/i;
+
 /**
- * Whose plays a winning or losing plays query counted, read back from its
- * sql: the subject whose query, rebuilt with the same rally length and side,
- * is that sql. Null for any other query. A correction routed by its rewrite
- * (`routingQuestion()`) keeps the subject of the plays it corrects, since
- * the rewrite may name the player rather than say "his".
+ * Whose plays a correction routed by its rewrite (`routingQuestion()`) asks
+ * for, or null when that is not known without guessing; the question is then
+ * the planner's, as it was before the rewrite. In order:
+ *
+ * 1. on a team page, a word for the opponent, as everywhere else there;
+ * 2. a possessive attached to the plays ("No, I meant my plays"). Any other
+ *    possessive ("in my last match", "against her") is not about whose plays;
+ * 3. on a team page a player or opponent tag; on a personal page an opponent
+ *    tag, when there are no corrected plays to keep the side of or the
+ *    correction names the tagged opponent ("No, Rudy's best plays"). A tag
+ *    alone does not flip the side of the plays being corrected: it may only
+ *    say which matches;
+ * 4. the side of the plays it corrects, unless a possessive elsewhere in the
+ *    correction names the other side, which is too unsure to route.
+ *
+ * The rewrite's own words never decide it ("me" in the asker's voice,
+ * "What's", "That's" read as names).
  */
-export function playsSubjectOfSql(sql: string | null): AskPlaysSubject | null {
-  if (sql === null) return null;
-  // Whitespace aside, as the repeat check compares queries.
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  const rally = rallyLengthOfPlaysSql(sql);
-  const court = courtOfPlaysSql(sql);
-  for (const subject of ["mine", "opponent"] as const) {
-    if (
-      flat(winningPlaysSql(subject, rally, court)) === flat(sql) ||
-      flat(losingPlaysSql(subject, rally, court)) === flat(sql)
-    ) {
-      return subject;
-    }
+export function correctedPlaysSubject(
+  question: string,
+  tags: readonly AskPromptTag[],
+  team: boolean,
+  corrected: AskPlaysRequest | null,
+): AskPlaysSubject | null {
+  const typed = namedPlaysSubject(question, team, true);
+  if (team) {
+    if (typed !== null) return typed;
+    const sideTags = tags.filter(
+      (tag) => tag.kind === "player" || tag.kind === "opponent",
+    );
+    if (sideTags.length > 0)
+      return losingPlaysSubject(question, sideTags, true);
+    return corrected?.subject ?? null;
   }
-  return null;
+  if (typed !== null && POSSESSIVE_OF_PLAYS.test(question)) return typed;
+  const lowered = question.toLowerCase();
+  const opponentTags = tags.filter((tag) => tag.kind === "opponent");
+  const namesTaggedOpponent = opponentTags.some((tag) =>
+    tag.opponentName
+      .toLowerCase()
+      .split(/\s+/)
+      .some((word) => word.length > 1 && lowered.includes(word)),
+  );
+  if (opponentTags.length > 0 && (corrected === null || namesTaggedOpponent)) {
+    return "opponent";
+  }
+  if (corrected === null) return null;
+  return typed === null || typed === corrected.subject
+    ? corrected.subject
+    : null;
+}
+
+/**
+ * Whether a routed correction's rewrite asks for anything the plays it
+ * corrects did not already answer: another kind, side, rally length, court
+ * or serve. A rewrite that only repeats them ("bad answer", whose rewrite is
+ * the question before it) would be forced to the answer just rejected, and a
+ * forced plan skips the repeat check; that correction is the planner's.
+ */
+export function correctionChangesPlays(
+  corrected: AskPlaysRequest | null,
+  next: AskPlaysRequest,
+): boolean {
+  if (corrected === null) return true;
+  return (
+    playsSql(corrected).replace(/\s+/g, " ") !==
+    playsSql(next).replace(/\s+/g, " ")
+  );
 }

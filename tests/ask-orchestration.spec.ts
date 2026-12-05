@@ -3828,6 +3828,72 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     }
   });
 
+  test("a possessive that is not about whose plays does not flip the side: too unsure to route", async () => {
+    // "my last match" and "against her" name no side of the plays; with the
+    // corrected plays on the other side the question is the planner's.
+    for (const [question, previousSubject] of [
+      ["No, I meant only up to 4 shots in my last match", "opponent"],
+      ["No, I meant against her, up to 4 shots", "mine"],
+    ] as const) {
+      expect(
+        await routedSql({
+          question,
+          rewrite: "What are the best plays in rallies of up to 4 shots?",
+          previousSubject,
+        }),
+        question,
+      ).toBe(PLAN.sql);
+    }
+    // The same side as the corrected plays: nothing to doubt.
+    expect(
+      await routedSql({
+        question: "No, I meant only up to 4 shots in my last match",
+        rewrite: "What are my best plays in rallies of up to 4 shots?",
+        previousSubject: "mine",
+      }),
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  });
+
+  test("on a personal page a tagged opponent named in the correction is the opponent; the tag alone keeps the corrected side", async () => {
+    const tags: AskResolvedTags = {
+      prompt: [
+        { kind: "opponent", opponentName: "Rudy Quan", matchIds: [MATCH_A] },
+      ],
+      saved: [],
+      matchIds: [MATCH_A],
+    };
+    expect(
+      await routedSql({
+        question: "No, Rudy's best plays, up to 4 shots",
+        rewrite: "What are Rudy Quan's best plays in rallies of up to 4 shots?",
+        previousSubject: "mine",
+        tags,
+      }),
+    ).toBe(winningPlaysSql("opponent", { min: 1, max: 4 }, null));
+    expect(
+      await routedSql({
+        question: "No I meant only up to 4 shots",
+        rewrite:
+          "What are my best plays against Rudy Quan in rallies of up to 4 shots?",
+        previousSubject: "mine",
+        tags,
+      }),
+    ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  });
+
+  test("a correction whose rewrite repeats the corrected plays is the planner's, not the rejected answer again", async () => {
+    for (const question of ["bad answer", "No, I meant by placement"]) {
+      expect(
+        await routedSql({
+          question,
+          rewrite: "What are my best plays in short rallies?",
+          previousSubject: "mine",
+        }),
+        question,
+      ).toBe(PLAN.sql);
+    }
+  });
+
   test("'my opponent's' in the correction itself is the opponent", async () => {
     expect(
       await routedSql({

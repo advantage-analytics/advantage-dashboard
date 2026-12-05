@@ -28,7 +28,9 @@ import {
   continuesPlays,
   playsCourtOf,
   playsFilterPhrase,
+  correctedPlaysSubject,
   playsRequestOfSql,
+  playsSql,
   playsServeOf,
   serveOfPlaysSql,
   ASK_SHORT_RALLY,
@@ -1219,4 +1221,28 @@ test.describe("winning and losing plays in one answer", () => {
     expect(buildBothPlaysAnswer([BOTH[0]], voice, 1)).toBeNull();
     expect(buildBothPlaysAnswer([], voice, 1)).toBeNull();
   });
+});
+
+test("a routed correction keeps the side of serve-filtered and both-ends plays", () => {
+  for (const kind of ["winning", "losing", "both"] as const) {
+    const corrected = playsRequestOfSql(
+      playsSql({
+        kind,
+        subject: "opponent",
+        rally: rallyLengthOf("short rallies"),
+        court: null,
+        serve: playsServeOf("on second serves"),
+      }),
+    );
+    expect(corrected?.subject, kind).toBe("opponent");
+    expect(
+      correctedPlaysSubject(
+        "No I meant for only rallies that went up to 4 shots",
+        [],
+        false,
+        corrected,
+      ),
+      kind,
+    ).toBe("opponent");
+  }
 });
