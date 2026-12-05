@@ -3989,6 +3989,77 @@ test.describe("a routed correction's subject, from its own words and tags", () =
     );
   });
 
+  test("a narrowed correction is not forced when it asks for video, a split by side, or lifts a filter", async () => {
+    const run = async (question: string, rewrite: string) => {
+      const { db, calls } = fakeDb();
+      const replies = [
+        JSON.stringify({ standalone_question: rewrite, ...PLAN }),
+        ANSWER,
+      ];
+      const model: AskModel = {
+        configured: true,
+        standaloneQuestion: true,
+        stream: async () => {
+          const reply = replies.shift()!;
+          return (async function* chunks() {
+            yield reply;
+          })();
+        },
+      };
+      await collect(
+        askQuestion(
+          input({
+            db,
+            model,
+            question,
+            conversation: [
+              {
+                role: "user",
+                content: "My best plays in short rallies on second serves?",
+              },
+              {
+                role: "assistant",
+                content: "Your forehand won most.\n\nBody.",
+              },
+            ],
+            previousPlan: {
+              scope_sql: PLAN.scope_sql,
+              sql: winningPlaysSql(
+                "mine",
+                rallyLengthOf("short rallies"),
+                null,
+                "second",
+              ),
+            },
+          }),
+        ),
+      );
+      return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+    };
+    const secondUpTo6 = winningPlaysSql(
+      "mine",
+      { min: 1, max: 6 },
+      null,
+      "second",
+    );
+    for (const [question, rewrite] of [
+      [
+        "No, I meant show me my winners on video, up to 6 shots",
+        "Show me my winners on video in rallies of up to 6 shots on second serves",
+      ],
+      [
+        "No, I meant deuce and ad separately, up to 6 shots",
+        "What are my best plays on second serves in rallies of up to 6 shots, deuce and ad side separately?",
+      ],
+      [
+        "No, any serve, up to 6 shots",
+        "What are my best plays in rallies of up to 6 shots?",
+      ],
+    ]) {
+      expect(await run(question, rewrite), question).not.toBe(secondUpTo6);
+    }
+  });
+
   test("'my opponent's' in the correction itself is the opponent", async () => {
     expect(
       await routedSql({
