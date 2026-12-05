@@ -43,12 +43,6 @@ const NOISE = [SCANNER_REJECTION, RESIZE_OBSERVER_LOOP];
  */
 const CROSS_ORIGIN_SCRIPT_ERROR = /^Script error\.?$/;
 
-function hasStackFrames(entry: { stacktrace?: unknown }): boolean {
-  const frames = (entry.stacktrace as { frames?: unknown } | null | undefined)
-    ?.frames;
-  return Array.isArray(frames) && frames.length > 0;
-}
-
 /**
  * A desktop browser whose page fills the whole screen, to the pixel: no tab
  * strip, no address bar, no taskbar. People rarely browse like that; the
@@ -100,7 +94,16 @@ function isScannerVisit(properties: CaptureResult["properties"]): boolean {
   );
 }
 
-type ExceptionEntry = { type?: unknown; value?: unknown; stacktrace?: unknown };
+type ExceptionEntry = {
+  type?: unknown;
+  value?: unknown;
+  stacktrace?: { frames?: unknown } | null;
+};
+
+function hasStackFrames({ stacktrace }: ExceptionEntry): boolean {
+  const frames = stacktrace?.frames;
+  return Array.isArray(frames) && frames.length > 0;
+}
 
 function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
   const list = event.properties?.$exception_list;
