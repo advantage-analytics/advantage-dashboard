@@ -132,6 +132,7 @@ test.describe("a plan checkout", () => {
         clientSecret: "cs_secret",
         sessionId: "cs_test_created00000",
         firstMonthDiscount: true,
+        referral: null,
       },
     });
     expect(session).toEqual({

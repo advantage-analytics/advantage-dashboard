@@ -25,6 +25,8 @@ markers is hand-written — edit it as things move.
 | `/sign-up` | [`src/app/(auth)/sign-up/page.tsx`](src/app/(auth)/sign-up/page.tsx) |
 | `/update-password` | [`src/app/(auth)/update-password/page.tsx`](src/app/(auth)/update-password/page.tsx) |
 | `/admin` | [`src/app/admin/(today)/page.tsx`](src/app/admin/(today)/page.tsx) |
+| `/admin/affiliates` | [`src/app/admin/affiliates/(list)/page.tsx`](src/app/admin/affiliates/(list)/page.tsx) |
+| `/admin/affiliates/[affiliateId]` | [`src/app/admin/affiliates/[affiliateId]/page.tsx`](src/app/admin/affiliates/[affiliateId]/page.tsx) |
 | `/admin/ask` | [`src/app/admin/ask/page.tsx`](src/app/admin/ask/page.tsx) |
 | `/admin/conferences` | [`src/app/admin/conferences/(list)/page.tsx`](src/app/admin/conferences/(list)/page.tsx) |
 | `/admin/conferences/[conferenceId]` | [`src/app/admin/conferences/[conferenceId]/page.tsx`](src/app/admin/conferences/[conferenceId]/page.tsx) |
@@ -74,6 +76,7 @@ markers is hand-written — edit it as things move.
 | `/dashboard/opponents/[playerId]` | [`src/app/dashboard/opponents/[playerId]/page.tsx`](src/app/dashboard/opponents/[playerId]/page.tsx) |
 | `/dashboard/opponents` | [`src/app/dashboard/opponents/page.tsx`](src/app/dashboard/opponents/page.tsx) |
 | `/dashboard/settings/account` | [`src/app/dashboard/settings/account/page.tsx`](src/app/dashboard/settings/account/page.tsx) |
+| `/dashboard/settings/affiliate` | [`src/app/dashboard/settings/affiliate/page.tsx`](src/app/dashboard/settings/affiliate/page.tsx) |
 | `/dashboard/settings/connections` | [`src/app/dashboard/settings/connections/page.tsx`](src/app/dashboard/settings/connections/page.tsx) |
 | `/dashboard/settings` | [`src/app/dashboard/settings/page.tsx`](src/app/dashboard/settings/page.tsx) |
 | `/dashboard/settings/plan` | [`src/app/dashboard/settings/plan/page.tsx`](src/app/dashboard/settings/plan/page.tsx) |

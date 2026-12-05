@@ -105,6 +105,9 @@ export function buildPaymentSummary(input: {
         ? [
             {
               label: `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`,
+              ...(action.kind === "plan" && action.codeLabel
+                ? { detail: action.codeLabel }
+                : {}),
               amount: receiptAmount(-discountCents),
             },
           ]

@@ -1,6 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { REQUEST_PATH_HEADER } from "@/lib/auth/request-path-header";
+import {
+  REFERRAL_COOKIE,
+  REFERRAL_MAX_AGE_SECONDS,
+  encodeReferral,
+  referralFromSearchParams,
+} from "@/lib/billing/referral";
 
 /**
  * Refreshes the Supabase session cookie on every matched request.
@@ -36,7 +42,7 @@ export async function updateSession(request: NextRequest) {
   // spent Vercel active CPU on every request (the proxy was 28% of the
   // project's CPU in Oct–Nov 2026) to land on `{ data: null }` every time.
   if (!hasAuthCookie(request)) {
-    return NextResponse.next({ request });
+    return withReferral(request, NextResponse.next({ request }));
   }
 
   let supabaseResponse = NextResponse.next({
@@ -102,7 +108,31 @@ export async function updateSession(request: NextRequest) {
   // You *must* return this exact object. If you build a different response,
   // copy the cookies onto it first (`res.cookies.setAll(...)`) or the browser
   // and server fall out of sync and the session terminates early.
-  return supabaseResponse;
+  return withReferral(request, supabaseResponse);
+}
+
+/**
+ * An affiliate link's `?ref=CODE` (docs/plans/affiliate-program.md), kept for
+ * 90 days so the account it brings in can be attributed when it is created
+ * (`lib/billing/referral-server.ts`). Set on the response this proxy already
+ * returns — never a redirect, and the URL is left as it is. A malformed code
+ * sets nothing; whether the code exists is decided at account creation.
+ */
+function withReferral(
+  request: NextRequest,
+  response: NextResponse,
+): NextResponse {
+  const referral = referralFromSearchParams(request.nextUrl.searchParams);
+  if (referral) {
+    response.cookies.set(REFERRAL_COOKIE, encodeReferral(referral), {
+      path: "/",
+      maxAge: REFERRAL_MAX_AGE_SECONDS,
+      sameSite: "lax",
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
+  return response;
 }
 
 /**

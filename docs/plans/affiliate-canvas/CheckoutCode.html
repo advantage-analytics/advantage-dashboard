@@ -1,0 +1,843 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Enter a code at checkout: every state</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          a {
+            color: #3b82f6;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #2563eb;
+          }
+          @keyframes spin {
+            to {
+              transform: rotate(360deg);
+            }
+          }
+          .mesh {
+            background:
+              radial-gradient(at 18% 22%, #60a5fa 0, transparent 48%),
+              radial-gradient(at 82% 12%, #38bdf8 0, transparent 42%),
+              radial-gradient(at 72% 78%, #a78bfa 0, transparent 50%),
+              radial-gradient(at 12% 88%, #818cf8 0, transparent 50%),
+              linear-gradient(135deg, #5b8def, #7ba4f7, #818cf8);
+          }
+          .st {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          }
+          .cap {
+            font-size: 12px;
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .capsub {
+            font-weight: 400;
+            color: #71717a;
+          }
+          .panel {
+            width: 540px;
+            border-radius: 14px;
+            background: #fff;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            border: 1px solid #f3f3f3;
+            padding: 20px 28px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+          }
+          .row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 16px;
+            border: 1px solid #3b82f6;
+            border-radius: 12px;
+            background: #eff4ff;
+            box-shadow: 0 0 0 1px #3b82f6;
+          }
+          .dot {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #3b82f6;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+          }
+          .nm {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            font-size: 13px;
+            font-weight: 500;
+          }
+          .sub {
+            font-size: 11px;
+            font-weight: 400;
+            color: #71717a;
+          }
+          .price {
+            text-align: right;
+            flex-shrink: 0;
+          }
+          .amt {
+            font-size: 16px;
+            line-height: 24px;
+            font-variant-numeric: tabular-nums;
+          }
+          .was {
+            font-size: 12px;
+            color: #71717a;
+            margin-right: 6px;
+          }
+          .field {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding-bottom: 9px;
+            border-bottom: 2px solid #3b82f6;
+            font-size: 14px;
+            letter-spacing: 0.4px;
+          }
+          .field.rest {
+            border-bottom: 1px solid #f3f3f3;
+            padding-bottom: 10px;
+          }
+          .field.err {
+            border-bottom: 2px solid #ff453a;
+          }
+          .ph {
+            color: #aaaaaa;
+            letter-spacing: 0;
+          }
+          .ta {
+            background: none;
+            border: 0;
+            padding: 0;
+            font:
+              500 12px Inter,
+              sans-serif;
+            color: #3b82f6;
+          }
+          .ta.off {
+            color: #aaaaaa;
+          }
+          .err-t {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #c41530;
+          }
+          .strip {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border-radius: 8px;
+            background: #f5f5f5;
+            padding: 10px 12px;
+            font-size: 11px;
+            line-height: 1.6;
+            color: #525252;
+          }
+          .b {
+            font-weight: 500;
+            color: #0d0d0d;
+          }
+          .foot {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-top: 4px;
+          }
+          .go {
+            height: 36px;
+            padding: 0 16px;
+            border: 0;
+            border-radius: 6px;
+            background: #3b82f6;
+            color: #fff;
+            font:
+              500 13px Inter,
+              sans-serif;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 1px 3px rgba(57, 134, 243, 0.25);
+          }
+          .go.off {
+            opacity: 0.5;
+            box-shadow: none;
+          }
+          .spin {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 1.5px solid #e5e5ea;
+            border-top-color: #3b82f6;
+            animation: spin 0.8s linear infinite;
+            display: inline-block;
+          }
+          .why {
+            font-size: 11px;
+            line-height: 1.6;
+            color: #71717a;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 1980px;
+          background: #fafafa;
+          padding: 40px 56px;
+          font-family: Inter, system-ui, sans-serif;
+          color: #0d0d0d;
+          display: flex;
+          flex-direction: column;
+          gap: 32px;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-width: 900px;
+          "
+        >
+          <span style="font-size: 16px; letter-spacing: -0.4px"
+            >Enter a code at checkout</span
+          >
+          <span style="font-size: 12px; line-height: 1.6; color: #525252"
+            >The body of the checkout dialog (board 2), below the plan rows. The
+            code is checked and applied on <span class="b">Apply</span>, in this
+            step, so the plan prices, the band's offer line and the Continue
+            button all change before anyone pays. Continue to pay checks it once
+            more on the server. The code is saved on the account only when the
+            first invoice is paid. Shown only to an account with no code that
+            has never paid.</span
+          >
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 48px;
+            row-gap: 32px;
+          "
+        >
+          <!-- 1 -->
+          <div class="st">
+            <span class="cap"
+              >1 · Closed <span class="capsub">· the default</span></span
+            >
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div class="amt">$150</div>
+                  <div class="sub">a month</div>
+                </div>
+              </div>
+              <button type="button" class="ta" style="align-self: flex-start">
+                Have a code?
+              </button>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">Continue to pay $150</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2 -->
+          <div class="st">
+            <span class="cap"
+              >2 · Open
+              <span class="capsub">· focus jumps to the field</span></span
+            >
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div class="amt">$150</div>
+                  <div class="sub">a month</div>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span style="font-size: 11px; color: #71717a">Code</span>
+                <div class="field">
+                  <span class="ph" style="flex: 1"
+                    >From a coach or a friend</span
+                  ><button type="button" class="ta off" disabled>Apply</button>
+                </div>
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">Continue to pay $150</button>
+              </div>
+            </div>
+            <span class="why"
+              >Empty, Apply is grey. Blurring an empty field closes it back to
+              1.</span
+            >
+          </div>
+
+          <!-- 3 -->
+          <div class="st">
+            <span class="cap">3 · Typed</span>
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div class="amt">$150</div>
+                  <div class="sub">a month</div>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span style="font-size: 11px; color: #71717a">Code</span>
+                <div class="field">
+                  <span style="flex: 1">COACHRIVERA</span
+                  ><button type="button" class="ta">Apply</button>
+                </div>
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">Continue to pay $150</button>
+              </div>
+            </div>
+            <span class="why"
+              >Letters are shown upper-case as typed; matching ignores case.
+              Enter applies.</span
+            >
+          </div>
+
+          <!-- 4 -->
+          <div class="st">
+            <span class="cap">4 · Checking</span>
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div class="amt">$150</div>
+                  <div class="sub">a month</div>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span style="font-size: 11px; color: #71717a">Code</span>
+                <div class="field">
+                  <span style="flex: 1">COACHRIVERA</span
+                  ><span
+                    style="
+                      display: inline-flex;
+                      align-items: center;
+                      gap: 6px;
+                      font-size: 12px;
+                      color: #71717a;
+                    "
+                    ><span class="spin"></span>Checking</span
+                  >
+                </div>
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go off" disabled>
+                  Continue to pay $150
+                </button>
+              </div>
+            </div>
+            <span class="why"
+              >Continue waits, so nobody pays the old price while the new one
+              loads.</span
+            >
+          </div>
+
+          <!-- 5 -->
+          <div class="st">
+            <span class="cap">5 · Coach or creator code applied</span>
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div>
+                    <s class="was">$150</s><span class="amt">$105</span>
+                  </div>
+                  <div class="sub">then $150 a month</div>
+                </div>
+              </div>
+              <div class="strip">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#AAAAAA"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  style="flex-shrink: 0"
+                >
+                  <path
+                    d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"
+                  />
+                  <circle cx="7.5" cy="7.5" r=".5" fill="#AAAAAA" /></svg
+                ><span style="flex: 1"
+                  ><span class="b">Coach Rivera's code</span> · 30% off your
+                  first month</span
+                ><button type="button" class="ta">Remove</button>
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">Continue to pay $105</button>
+              </div>
+            </div>
+            <span class="why"
+              >The field folds into the strip. Player Pro's row drops to $210
+              too, and the band reads "30% off your first month · $105 today,
+              then $150 a month". Remove goes back to 1.</span
+            >
+          </div>
+
+          <!-- 6 -->
+          <div class="st">
+            <span class="cap">6 · Coach code applied, Yearly picked</span>
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div>
+                    <s class="was">$1,800</s><span class="amt">$1,650</span>
+                  </div>
+                  <div class="sub">a year</div>
+                </div>
+              </div>
+              <div class="strip">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#AAAAAA"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  style="flex-shrink: 0"
+                >
+                  <path
+                    d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"
+                  />
+                  <circle cx="7.5" cy="7.5" r=".5" fill="#AAAAAA" /></svg
+                ><span style="flex: 1"
+                  ><span class="b">Coach Rivera's code</span> · for monthly
+                  plans. Yearly's free month saves you more.</span
+                ><button type="button" class="ta">Remove</button>
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">
+                  Continue to pay $1,650
+                </button>
+              </div>
+            </div>
+            <span class="why"
+              >The strip says why the price didn't move: a free month ($150 on
+              Player, $300 on Pro) beats 30% of one ($45, $90). The code stays
+              applied; back on Monthly the 30% returns. The coach still earns on
+              the yearly invoice.</span
+            >
+          </div>
+
+          <!-- 7 -->
+          <div class="st">
+            <span class="cap">7 · A player's invite code applied</span>
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div class="amt">$150</div>
+                  <div class="sub">a month</div>
+                </div>
+              </div>
+              <div class="strip">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#AAAAAA"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  style="flex-shrink: 0"
+                >
+                  <path
+                    d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"
+                  />
+                  <circle cx="7.5" cy="7.5" r=".5" fill="#AAAAAA" /></svg
+                ><span style="flex: 1"
+                  ><span class="b">Jordan L.'s invite</span> · you both get an
+                  hour when you subscribe</span
+                ><button type="button" class="ta">Remove</button>
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">Continue to pay $150</button>
+              </div>
+            </div>
+            <span class="why"
+              >No price change. The hour lands after the first payment clears
+              (board 4).</span
+            >
+          </div>
+
+          <!-- 8 -->
+          <div class="st">
+            <span class="cap">8 · Code we don't know</span>
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div class="amt">$150</div>
+                  <div class="sub">a month</div>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span style="font-size: 11px; color: #71717a">Code</span>
+                <div class="field err">
+                  <span style="flex: 1">COACHRIVRA</span
+                  ><button type="button" class="ta">Apply</button>
+                </div>
+                <span class="err-t" role="alert"
+                  >We don't know that code. Check the spelling, or leave it
+                  blank.</span
+                >
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">Continue to pay $150</button>
+              </div>
+            </div>
+            <span class="why"
+              >Paying at list price is never blocked. Editing the code clears
+              the red. A code an admin has switched off reads "That code has
+              ended."</span
+            >
+          </div>
+
+          <!-- 9 -->
+          <div class="st">
+            <span class="cap">9 · Their own code</span>
+            <div class="panel">
+              <div class="row">
+                <span class="dot"
+                  ><svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg
+                ></span>
+                <div class="nm">
+                  Player<span class="sub"
+                    >About 3 verified matches a month · 5 hours</span
+                  >
+                </div>
+                <div class="price">
+                  <div class="amt">$150</div>
+                  <div class="sub">a month</div>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <span style="font-size: 11px; color: #71717a">Code</span>
+                <div class="field err">
+                  <span style="flex: 1">AVA-L7Q3</span
+                  ><button type="button" class="ta">Apply</button>
+                </div>
+                <span class="err-t" role="alert"
+                  >That's your own code. Share it from Settings › Plan
+                  instead.</span
+                >
+              </div>
+              <div class="foot">
+                <button type="button" class="ta">Not now</button
+                ><button type="button" class="go">Continue to pay $150</button>
+              </div>
+            </div>
+            <span class="why"
+              >After 5 refusals in an hour: "Too many tries. Try again later."
+              So codes can't be guessed.</span
+            >
+          </div>
+
+          <!-- 10 -->
+          <div class="st">
+            <span class="cap">10 · Pay step, after Continue</span>
+            <div
+              class="mesh"
+              style="
+                width: 400px;
+                border-radius: 14px;
+                padding: 28px 32px;
+                color: #fff;
+                display: flex;
+                flex-direction: column;
+                gap: 16px;
+              "
+            >
+              <span style="font-size: 13px; color: rgba(255, 255, 255, 0.9)"
+                >Player, monthly</span
+              >
+              <div>
+                <div
+                  style="
+                    font-size: 40px;
+                    line-height: 48px;
+                    font-weight: 300;
+                    letter-spacing: -1px;
+                  "
+                >
+                  $105
+                </div>
+                <div style="font-size: 13px; color: rgba(255, 255, 255, 0.9)">
+                  Today, then $150 a month
+                </div>
+              </div>
+              <div
+                style="
+                  border-top: 1px solid rgba(255, 255, 255, 0.25);
+                  padding-top: 16px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 12px;
+                  font-size: 13px;
+                "
+              >
+                <div style="display: flex; justify-content: space-between">
+                  <span
+                    >Player<br /><span
+                      style="font-size: 12px; color: rgba(255, 255, 255, 0.85)"
+                      >5 hours a month</span
+                    ></span
+                  ><span style="color: rgba(255, 255, 255, 0.9)">$150.00</span>
+                </div>
+                <div style="display: flex; justify-content: space-between">
+                  <span
+                    >30% off your first month<br /><span
+                      style="font-size: 12px; color: rgba(255, 255, 255, 0.85)"
+                      >Coach Rivera's code</span
+                    ></span
+                  ><span style="color: rgba(255, 255, 255, 0.9)">−$45.00</span>
+                </div>
+                <div style="display: flex; justify-content: space-between">
+                  <span>Tax</span
+                  ><span style="color: rgba(255, 255, 255, 0.9)"
+                    >Added with your address</span
+                  >
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    border-top: 1px solid rgba(255, 255, 255, 0.25);
+                    padding-top: 12px;
+                    font-size: 14px;
+                    font-weight: 500;
+                  "
+                >
+                  <span>Due today</span><span>$105.00</span>
+                </div>
+              </div>
+              <span style="font-size: 12px">← Change plan</span>
+            </div>
+            <span class="why"
+              >Today's discount row, with the code's owner underneath. Change
+              plan goes back to 5 with the code still applied.</span
+            >
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":1980}}'
+    >
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

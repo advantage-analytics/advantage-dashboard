@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/auth/safe-next";
 import { AUTH_NEXT_COOKIE } from "@/lib/auth/auth-next-cookie";
 import { rememberPlanIntent } from "@/lib/billing/plan-intent-server";
+import { REFERRAL_COOKIE } from "@/lib/billing/referral";
+import { rememberReferral } from "@/lib/billing/referral-server";
 import { toAuthError } from "@/lib/auth/error-messages";
 import { trackServer } from "@/lib/analytics-server";
 import { loginDestination } from "@/lib/auth/next-area";
@@ -70,6 +72,14 @@ export async function GET(request: NextRequest) {
   // A plan picked on the landing site: onboarding drops `next`, so a new
   // account's choice is remembered for it to take back when it finishes.
   await rememberPlanIntent(next);
+  // An affiliate link followed before signing up (`?ref=`, kept by the
+  // proxy). Saved only for an account that has not finished onboarding.
+  if (user) {
+    await rememberReferral(
+      user,
+      request.cookies.get(REFERRAL_COOKIE)?.value ?? null,
+    );
+  }
 
   // Behind a load balancer the request origin is the internal host, so the
   // forwarded host is the only one the browser can follow back.

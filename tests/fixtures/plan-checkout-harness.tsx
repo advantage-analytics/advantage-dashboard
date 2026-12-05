@@ -5,7 +5,10 @@ import { PlanCheckoutDialog } from "@/components/dashboard/billing/plan-checkout
 import type { CheckoutResult } from "@/lib/billing/checkout-view";
 
 /** The dialog under a parent that latches a pending payment, as both do. */
-const plan = new URLSearchParams(window.location.search).has("plan");
+const query = new URLSearchParams(window.location.search);
+const plan = query.has("plan");
+/** `?plan&code`: an account that may type a code (board 2b). */
+const code = query.has("code");
 
 function Harness() {
   const [open, setOpen] = useState(true);
@@ -34,6 +37,7 @@ function Harness() {
           extraSeconds: 0,
           resetsOn: "May 14",
           firstMonthEligible: false,
+          ...(code ? { code: { kind: "entry" as const } } : {}),
         }}
         paymentPending={pending}
         onPaymentPending={() => setPending(true)}

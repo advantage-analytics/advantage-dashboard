@@ -56,7 +56,13 @@ export type BillingRefusalCode =
   /** The checkout this one would replace was paid after all. */
   | "payment_found"
   /** The $14 / $60 packs are no longer sold. */
-  | "packs_retired";
+  | "packs_retired"
+  /** A typed checkout code that is not an active affiliate's, or is the buyer's own. */
+  | "invalid_code"
+  /** The account already has a code, or has paid before: no code can be added. */
+  | "code_not_allowed"
+  /** Too many codes tried this hour (`CODE_ATTEMPTS_PER_HOUR`). */
+  | "rate_limited";
 
 export type BillingRefusal = Omit<MatchVideoHttpError, "code"> & {
   code: BillingRefusalCode;
