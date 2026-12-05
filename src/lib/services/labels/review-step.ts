@@ -22,6 +22,7 @@ import { MARK_LABEL, markHover, type MarkNames } from "./marks-copy";
 import {
   drawsGhosts,
   lastCallAnswer,
+  mustBePlaced,
   STROKE_DATA_ITEMS,
   pointRowMarkList,
   reviewFlag,
@@ -839,11 +840,10 @@ function stepAnswers(
   }
   const dismiss = dismissAnswer(item, extraDismiss);
   if (dismiss) answers.push(dismiss);
-  // A serve landing nobody placed is not right as it is: no check closes it
-  // (`reviewFlag`), so it is placed or dismissed, never confirmed.
-  const unplaced = openMembers(item).some(
-    ({ mark }) => mark.code === "serve_in_landing_out" && mark.params.untouched,
-  );
+  // A serve landing nobody placed, an approach with no placement and a return
+  // in play landing out are not right as they are: no check closes them
+  // (`reviewFlag`), so they are placed or dismissed, never confirmed.
+  const unplaced = openMembers(item).some(({ mark }) => mustBePlaced(mark));
   if (point.checkedAt === null && !unplaced) {
     // "Looks right" confirms what this question is about. On the point's last
     // open question that is the whole point, so it is the check tick; before
