@@ -118,6 +118,7 @@ import {
   rallyLengthOfPlaysSql,
   courtOfPlaysSql,
   playsCourtOf,
+  namedPlaysSubject,
   playsSubjectOfSql,
   winningPlaysSubject,
   losingPlaysSql,
@@ -744,7 +745,7 @@ export function asksPreviousQuestionAgain(
 
 /** "No, I meant…", "not that", "bad answer", "make sure to show…": the opening of a correction. */
 const CORRECTION =
-  /^\s*(?:no(?:pe)?(?:[\s,.!]|$)|not\s+(?:that|what)\b|i\s+mean(?:t)?\b|that['’]?s\s+(?:not|wrong)\b|wrong\b|bad\s+answer\b|make\s+sure\b)/i;
+  /^\s*(?:no(?:pe)?(?:[,.!]|\s+(?:i|it|that|not|my|his|her|their|our|the|for|just|only|wrong)\b|\s*$)|not\s+(?:that|what)\b|i\s+mean(?:t)?\b|that['’]?s\s+(?:not|wrong)\b|wrong\b|bad\s+answer\b|make\s+sure\b)/i;
 
 /** Whether the question corrects the answer before it rather than asking something new. */
 export function correctsPreviousAnswer(question: string): boolean {
@@ -769,6 +770,9 @@ export function routingQuestion(
   if (standalone === null || !correctsPreviousAnswer(question)) {
     return question;
   }
+  // A shot pattern is the pattern reader's (`pattern.ts`), which reads the
+  // question as asked: never routed to the plain plays.
+  if (asksForPattern(standalone)) return question;
   const plays =
     asksForWinningPlays(standalone) || asksForLosingPlays(standalone);
   const narrowed =
@@ -1349,9 +1353,16 @@ export async function* askQuestion(
       }
       // A correction asking for narrowed plays is routed by its rewrite.
       const routed = routingQuestion(input.question, planState.question);
-      // Whose plays it corrects: the rewrite may name the player ("Rudy's
-      // best plays") where the plays rules read only "his" and "my".
-      const correctedSubject = playsSubjectOfSql(previous?.sql ?? null);
+      // Whose plays a routed correction means: the side it or its rewrite
+      // names in words ("No, I meant MY best plays"), else the side of the
+      // plays it corrects — the rewrite may name the player ("Rudy's best
+      // plays") where the plays rules read only "his" and "my".
+      const correctedSubject = (): AskPlaysSubject | null =>
+        routed === input.question
+          ? null
+          : (namedPlaysSubject(input.question, team, true) ??
+            namedPlaysSubject(routed, team) ??
+            playsSubjectOfSql(previous?.sql ?? null));
       const questionSides = plusOneSides(routed);
       // The side a plays answer can narrow to: named as a side or a court.
       // Any other mention of one ("at deuce", the score; "deuce and ad", a
@@ -1372,7 +1383,7 @@ export async function* askQuestion(
         (step.ok || refused)
       ) {
         const subject =
-          (routed !== input.question ? correctedSubject : null) ??
+          correctedSubject() ??
           losingPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
@@ -1397,7 +1408,7 @@ export async function* askQuestion(
         (step.ok || refused)
       ) {
         const subject =
-          (routed !== input.question ? correctedSubject : null) ??
+          correctedSubject() ??
           winningPlaysSubject(routed, input.tags.prompt, team);
         return forced(
           {
@@ -2621,9 +2632,12 @@ function stepOfReply(
   state: PlanNotes,
 ): PlanStep {
   const parsed = parsePlanReply(reply);
-  // Each reply's own rewrite, none for one that did not parse.
-  state.question = parsed?.standalone_question ?? null;
-  if (parsed !== null) state.value = parsed.state ?? null;
+  // The state and the rewrite of one reply, together; a reply that did not
+  // parse leaves the last pair.
+  if (parsed !== null) {
+    state.value = parsed.state ?? null;
+    state.question = parsed.standalone_question ?? null;
+  }
   if (parsed === null) {
     return {
       ok: false,

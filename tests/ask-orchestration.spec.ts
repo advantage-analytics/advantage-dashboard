@@ -3431,6 +3431,7 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       "Notice anything about my serve?",
       "How did Avery beat him",
       "No-ad points: my best plays on the deuce side?",
+      "No ad points: what are my best plays on the deuce side?",
     ]) {
       expect(correctsPreviousAnswer(question), question).toBe(false);
     }
@@ -3494,6 +3495,66 @@ test.describe("the standalone question (follow-up plan, step 3)", () => {
       winningPlaysSql("mine", { min: 1, max: 4 }, null),
     );
   });
+});
+
+test("a routed correction that names a side in words takes that side, and a pattern is never routed", async () => {
+  const run = async (question: string, rewrite: string) => {
+    const { db, calls } = fakeDb();
+    const replies = [
+      JSON.stringify({ standalone_question: rewrite, ...PLAN }),
+      ANSWER,
+    ];
+    const model: AskModel = {
+      configured: true,
+      standaloneQuestion: true,
+      stream: async () => {
+        const reply = replies.shift()!;
+        return (async function* chunks() {
+          yield reply;
+        })();
+      },
+    };
+    await collect(
+      askQuestion(
+        input({
+          db,
+          model,
+          question,
+          conversation: [
+            {
+              role: "user",
+              content: "What are his best plays in short rallies?",
+            },
+            {
+              role: "assistant",
+              content: "Rudy's forehand won most.\n\nBody.",
+            },
+          ],
+          previousPlan: {
+            scope_sql: PLAN.scope_sql,
+            sql: winningPlaysSql(
+              "opponent",
+              rallyLengthOf("short rallies"),
+              null,
+            ),
+          },
+        }),
+      ),
+    );
+    return calls.find((call) => call.fn === "ask_run_query")?.args?.sql;
+  };
+  expect(
+    await run(
+      "No, I meant MY best plays, only rallies up to 4 shots",
+      "What are my best plays in rallies of up to 4 shots?",
+    ),
+  ).toBe(winningPlaysSql("mine", { min: 1, max: 4 }, null));
+  expect(
+    routingQuestion(
+      "No, I meant the serve then forehand pattern in short rallies",
+      "What are my best serve then forehand patterns in rallies of up to 4 shots?",
+    ),
+  ).toBe("No, I meant the serve then forehand pattern in short rallies");
 });
 
 test("a routed correction keeps the subject of the plays it corrects", async () => {

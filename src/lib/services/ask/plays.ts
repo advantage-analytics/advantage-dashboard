@@ -75,6 +75,32 @@ const OPPONENT_WORD = /\bopponent(?:'s|s')/i;
  * question that says neither is the tagged opponent's when there is one.
  * The viewer is, in a team, the program's player.
  */
+/**
+ * The side a question names in its own words ("my", "his", "the
+ * opponent's"), or null when it names none: the rules of
+ * `losingPlaysSubject()` without its fallback to the tags and to the
+ * viewer. In a team, only a word for the opponent names a side.
+ */
+export function namedPlaysSubject(
+  question: string,
+  team = false,
+  /** Only "my", "his" and their kin: a correction's "I meant" names no side. */
+  possessiveOnly = false,
+): AskPlaysSubject | null {
+  if (team) return OPPONENT_WORD.test(question) ? "opponent" : null;
+  const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
+    const a = question.search(own);
+    const b = question.search(other);
+    if (a < 0 && b < 0) return null;
+    if (b < 0 || (a >= 0 && a < b)) return "mine";
+    return "opponent";
+  };
+  const possessive = first(OWN_POSSESSIVE, OTHER_POSSESSIVE);
+  return possessiveOnly
+    ? possessive
+    : (possessive ?? first(ABOUT_ME, ABOUT_THE_OPPONENT));
+}
+
 export function losingPlaysSubject(
   question: string,
   tags: readonly AskPromptTag[],
@@ -91,16 +117,8 @@ export function losingPlaysSubject(
   }
   // Each rule names a side by the word for it that comes FIRST: "which shots
   // do I miss against him" is about me, "where does he beat me" about him.
-  const first = (own: RegExp, other: RegExp): AskPlaysSubject | null => {
-    const a = question.search(own);
-    const b = question.search(other);
-    if (a < 0 && b < 0) return null;
-    if (b < 0 || (a >= 0 && a < b)) return "mine";
-    return "opponent";
-  };
   return (
-    first(OWN_POSSESSIVE, OTHER_POSSESSIVE) ??
-    first(ABOUT_ME, ABOUT_THE_OPPONENT) ??
+    namedPlaysSubject(question) ??
     (tags.some((tag) => tag.kind === "opponent") ? "opponent" : "mine")
   );
 }
@@ -905,12 +923,14 @@ export const ASK_PLAYS_CLARIFY_OPTIONS = [
  */
 export function playsSubjectOfSql(sql: string | null): AskPlaysSubject | null {
   if (sql === null) return null;
+  // Whitespace aside, as the repeat check compares queries.
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
   const rally = rallyLengthOfPlaysSql(sql);
   const court = courtOfPlaysSql(sql);
   for (const subject of ["mine", "opponent"] as const) {
     if (
-      winningPlaysSql(subject, rally, court) === sql ||
-      losingPlaysSql(subject, rally, court) === sql
+      flat(winningPlaysSql(subject, rally, court)) === flat(sql) ||
+      flat(losingPlaysSql(subject, rally, court)) === flat(sql)
     ) {
       return subject;
     }
