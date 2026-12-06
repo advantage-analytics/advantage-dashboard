@@ -25,7 +25,9 @@ export function VideoCutCheck() {
       said.push(line);
       setLines([...said]);
     };
-    // A library that fails as it loads rejects where nothing is waiting.
+    // A library that fails as it loads on the page rejects where nothing is
+    // waiting. The same failure inside the worker never reaches the page at
+    // all: it shows below as a cut stopped while starting.
     const onRejection = (event: PromiseRejectionEvent) =>
       say(`FAIL unhandled: ${String(event.reason?.message ?? event.reason)}`);
     window.addEventListener("unhandledrejection", onRejection);
@@ -77,9 +79,9 @@ export function VideoCutCheck() {
         Video cut self-check
       </h1>
       <p className="text-[13px] text-[var(--ink-600)]">
-        Pick any video of six seconds or more. Nothing is uploaded. A silent
-        worker is stopped after two minutes, so a broken build still ends in a
-        result.
+        Pick any video of six seconds or more. Nothing is uploaded. A worker
+        that never starts is stopped after 30 seconds, so a broken build still
+        ends in a result.
       </p>
       <input
         type="file"

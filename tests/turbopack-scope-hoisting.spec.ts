@@ -23,3 +23,15 @@ test("the self-check page that proves a build's video code loads is still there"
   expect(page).toContain('import("@/lib/video/container-frame-rate")');
   expect(page).toContain("prepareVideoForUpload(file, {");
 });
+
+test("the self-check is served by a production build on its own address only", () => {
+  // A staged production build has to be checkable before it is promoted,
+  // and the live domain must not serve the page.
+  const page = readFileSync(
+    resolve("src/app/design/video-cut/page.tsx"),
+    "utf8",
+  );
+  expect(page).toContain('if (process.env.VERCEL_ENV === "production") {');
+  expect(page).toContain("if (!isDeploymentHost(host)) notFound();");
+  expect(page).toContain('host.split(":")[0].endsWith(".vercel.app")');
+});

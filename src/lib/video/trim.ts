@@ -16,6 +16,7 @@ import {
 import type { TrimWorkerRequest, TrimWorkerResponse } from "./trim-protocol";
 import {
   createStallWatch,
+  stallLimitMs,
   TRIM_CANCEL_GRACE_MS,
   TRIM_WATCH_INTERVAL_MS,
   type TrimStage,
@@ -198,7 +199,7 @@ async function prepareInBrowser(
     let cancelTimer: ReturnType<typeof setTimeout> | undefined;
     const watch = createStallWatch(Date.now());
     const watchTimer = setInterval(() => {
-      if (!watch.tick(Date.now())) return;
+      if (!watch.tick(Date.now(), stallLimitMs(stage))) return;
       settle({
         type: "skip",
         reason: "failed",
