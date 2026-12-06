@@ -1,5 +1,6 @@
 import type { TrimDiscardedTrack, TrimFailureCause } from "./trim-diagnostics";
 import type { PreparedMode, TrimSkipReason } from "./trim-plan";
+import type { TrimStage } from "./trim-watchdog";
 
 /** Main thread → trim worker. */
 export type TrimWorkerRequest =
@@ -19,6 +20,8 @@ export type TrimWorkerRequest =
 
 /** Trim worker → main thread. */
 export type TrimWorkerResponse =
+  /** Sent as each step starts, so a silent worker's last word names it. */
+  | { type: "stage"; stage: TrimStage }
   /** Sent once, before the first progress, when the file will be written. */
   | { type: "mode"; mode: PreparedMode }
   | { type: "progress"; progress: number }

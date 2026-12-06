@@ -55,6 +55,17 @@ const nextConfig: NextConfig = {
   // the rewrite resolve.
   experimental: {
     optimizePackageImports: ["react-aria-components"],
+    // Off: scope hoisting broke every video upload on the live site
+    // (2026-12-05). It merges modules into one scope and runs that scope's
+    // imports first. Mediabunny 1.65's modules import each other in a
+    // circle, and `sample.js` calls `polyfillSymbolDispose()` from `misc.js`
+    // as it loads; merged, it ran before `misc.js` had defined the function:
+    // "Cannot access 'bj' before initialization". The library then failed to
+    // load in the cut's worker, so every upload sat on "Starting…" with no
+    // error shown. Only the deployed build split the
+    // code that way; a local build passed every test. Check
+    // `/design/video-cut` on a Vercel preview before turning this back on.
+    turbopackScopeHoisting: false,
   },
   // Turbopack configuration (Next.js 16+ uses Turbopack by default)
   turbopack: {
