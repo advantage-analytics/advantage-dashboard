@@ -61,8 +61,8 @@ const nextConfig: NextConfig = {
     // circle, and `sample.js` calls `polyfillSymbolDispose()` from `misc.js`
     // as it loads; merged, it ran before `misc.js` had defined the function:
     // "Cannot access 'bj' before initialization". The library then failed to
-    // load on the page and in the cut's worker, so every upload sat on
-    // "Starting…" with no error shown. Only the deployed build split the
+    // load in the cut's worker, so every upload sat on "Starting…" with no
+    // error shown. Only the deployed build split the
     // code that way; a local build passed every test. Check
     // `/design/video-cut` on a Vercel preview before turning this back on.
     turbopackScopeHoisting: false,

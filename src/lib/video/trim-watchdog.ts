@@ -91,10 +91,7 @@ export interface StallWatch {
  * clock on every late check instead would have left a hidden tab waiting
  * forever, which is the wait this exists to end.
  */
-export function createStallWatch(
-  now: number,
-  { intervalMs = TRIM_WATCH_INTERVAL_MS }: { intervalMs?: number } = {},
-): StallWatch {
+export function createStallWatch(now: number): StallWatch {
   let silentMs = 0;
   let lastMark = now;
   return {
@@ -103,7 +100,10 @@ export function createStallWatch(
       lastMark = at;
     },
     tick(at, limitMs) {
-      silentMs += Math.min(Math.max(0, at - lastMark), intervalMs * 3);
+      silentMs += Math.min(
+        Math.max(0, at - lastMark),
+        TRIM_WATCH_INTERVAL_MS * 3,
+      );
       lastMark = at;
       return silentMs >= limitMs;
     },
