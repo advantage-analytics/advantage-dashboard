@@ -16,7 +16,8 @@ import {
  *
  *  1. A bad token lands on "That link isn't valid" — never on `/login`.
  *  2. A live token renders the report: the rail scoreboard with both
- *     players, and none of the dashboard's controls (no Share button).
+ *     players, and none of the dashboard's controls (no Share button). A
+ *     phone gets the one-column phone report over it, a tablet does not.
  *  3. The token's Open Graph image answers `200 image/png`.
  *  4. Once the link row is deleted, the same URL is not-found again.
  *
@@ -121,31 +122,46 @@ test.describe("Public match report — browser, signed out (live)", () => {
     expect(page.url()).not.toMatch(/\/login/);
   });
 
-  test("a phone gets the bigger-screen notice, a tablet the report", async () => {
-    const notice = page.getByRole("heading", {
-      name: "Built for the bigger screen",
-    });
+  test("a phone gets the phone report, a tablet the full one", async () => {
+    const phone = page.getByTestId("shared-phone-report");
     await page.setViewportSize({ width: 393, height: 852 });
     try {
       await page.goto(`${baseURL}/m/${token}`, { timeout: NAV_TIMEOUT });
-      await expect(notice).toBeVisible({ timeout: NAV_TIMEOUT });
-      await expect(page.getByRole("alertdialog")).toContainText(
-        "Open this link on a desktop or tablet",
-      );
+      await expect(phone).toBeVisible({ timeout: NAV_TIMEOUT });
+      // The match itself, and one way to pass it on: never the old
+      // "Built for the bigger screen" dead end.
+      await expect(phone).toContainText("Share Browser");
+      // One action, and a sheet with the ways to a bigger screen.
+      await phone.getByRole("button", { name: "View this match" }).click();
+      const sheet = page.getByRole("dialog", {
+        name: "Open this match on a laptop or tablet",
+      });
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByRole("link", { name: "Email me" })).toBeVisible();
+      await expect(
+        sheet.getByRole("button", { name: "Copy link" }),
+      ).toBeVisible();
+      await sheet
+        .getByRole("button", { name: "Keep reading on this phone" })
+        .click();
+      await expect(sheet).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "Built for the bigger screen" }),
+      ).toHaveCount(0);
 
       // A bigger screen would not fix a bad link, so it keeps its own pane.
       await page.goto(`${baseURL}/m/${MARK}-nope`, { timeout: NAV_TIMEOUT });
       await expect(
         page.getByRole("heading", { name: "That link isn't valid" }),
       ).toBeVisible({ timeout: NAV_TIMEOUT });
-      await expect(notice).toHaveCount(0);
+      await expect(phone).toHaveCount(0);
 
       await page.setViewportSize({ width: 768, height: 1024 });
       await page.goto(`${baseURL}/m/${token}`, { timeout: NAV_TIMEOUT });
       await expect(
         page.locator('aside[aria-label="Match summary"]'),
       ).toBeVisible({ timeout: NAV_TIMEOUT });
-      await expect(notice).toBeHidden();
+      await expect(phone).toBeHidden();
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 });
     }
