@@ -22,6 +22,8 @@ export interface TrimDiscardedTrack {
 export type TrimFailureCause =
   /** The worker script itself failed to load or crashed. */
   | "worker-crash"
+  /** The worker went silent and was stopped (trim-watchdog.ts). */
+  | "worker-stalled"
   /** Private storage stored fewer bytes than asked. */
   | "short-write"
   /** Private storage filled up. */
