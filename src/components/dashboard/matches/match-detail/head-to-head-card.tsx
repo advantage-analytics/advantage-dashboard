@@ -411,7 +411,12 @@ interface RowCounts {
   opp: number;
 }
 
-export function HeadToHeadCard() {
+export function HeadToHeadCard({
+  nameWidths,
+}: {
+  /** See `HeadToHeadTable`'s `nameWidths`; the shared report's phone page passes `own`. */
+  nameWidths?: "shared" | "own";
+} = {}) {
   const { match, points } = useMatchData();
   const { meta, actions } = useMatchReport();
   const sides = useMatchSides();
@@ -700,6 +705,7 @@ export function HeadToHeadCard() {
       oppName={oppName}
       caption={`Whole match · ${points.length} points`}
       interaction={interaction}
+      nameWidths={nameWidths}
     />
   );
 }

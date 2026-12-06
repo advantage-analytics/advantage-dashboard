@@ -43,8 +43,14 @@ import { cn } from "@/lib/utils";
  * The width is `--h2h-col`, set on the section by `columnWidth()` so a long
  * surname widens the columns together and every row stays aligned under it.
  */
-const COLUMN =
-  "flex w-[var(--h2h-col,64px)] shrink-0 items-center justify-end gap-1.5";
+/**
+ * Each side's column: `--h2h-col` wide, or under `nameWidths="own"` its own
+ * `--h2h-you` / `--h2h-opp`.
+ */
+const SIDE_COLUMN = {
+  you: "flex w-[var(--h2h-you,var(--h2h-col,64px))] shrink-0 items-center justify-end gap-1.5",
+  opp: "flex w-[var(--h2h-opp,var(--h2h-col,64px))] shrink-0 items-center justify-end gap-1.5",
+} as const;
 
 /**
  * The header's name cells sit right-aligned side by side, so a short surname
@@ -59,14 +65,18 @@ const NAME_GUTTER = 10;
  * "Goodman" at 55.6px; 7 a character clipped it), plus 14px for the marker
  * and its gap and the gutter,
  * capped so the statistic label keeps its space; `truncate` backstops anything
- * beyond.
+ * beyond. `columnWidth` gives both columns the longer surname's;
+ * `nameColumnWidth` sizes one column to its own.
  */
-export function columnWidth(youName: string, oppName: string): number {
-  const longest = Math.max(youName.length, oppName.length);
+export function nameColumnWidth(name: string): number {
   return Math.min(
     140,
-    Math.max(64, Math.ceil(longest * 8.2) + 14 + NAME_GUTTER),
+    Math.max(64, Math.ceil(name.length * 8.2) + 14 + NAME_GUTTER),
   );
+}
+
+export function columnWidth(youName: string, oppName: string): number {
+  return Math.max(nameColumnWidth(youName), nameColumnWidth(oppName));
 }
 
 export const EASE =
@@ -98,7 +108,9 @@ export function RowLabel({
 }) {
   return (
     <span className="relative flex min-w-0 items-center gap-1.5">
-      <span className="min-w-0 truncate">{label}</span>
+      <span data-h2h-label className="min-w-0 truncate">
+        {label}
+      </span>
       {children}
     </span>
   );
@@ -182,6 +194,7 @@ export interface RowInteraction {
 }
 
 function ValueCell({
+  side,
   value,
   emphasised,
   note,
@@ -189,6 +202,7 @@ function ValueCell({
   target,
   readout,
 }: {
+  side: "you" | "opp";
   value: H2HValue;
   emphasised: boolean;
   note?: string;
@@ -211,7 +225,7 @@ function ValueCell({
       // lifts it over the row's stretched target. Focus is `focus.css`'s
       // ring — nothing written here.
       return (
-        <span className={COLUMN}>
+        <span className={SIDE_COLUMN[side]}>
           <button
             type="button"
             aria-disabled={target.onClick ? undefined : true}
@@ -231,7 +245,7 @@ function ValueCell({
       );
     }
     return (
-      <span className={COLUMN}>
+      <span className={SIDE_COLUMN[side]}>
         <span className={FIGURE} style={style}>
           {value.display}
         </span>
@@ -243,7 +257,7 @@ function ValueCell({
   // em dash that says why on hover, never a zero. Lifted over the row's
   // stretched target so its tooltip still gets the hover.
   return (
-    <span className={COLUMN}>
+    <span className={SIDE_COLUMN[side]}>
       <Tooltip>
         <TooltipTrigger asChild>
           <span
@@ -287,6 +301,13 @@ export interface HeadToHeadTableProps<Row extends HeadToHeadTableRow> {
   tour?: string;
   /** Per-row readouts and click-throughs; absent, every row is static. */
   interaction?: (row: Row) => RowInteraction;
+  /**
+   * `shared` (the default): both columns as wide as the longer surname, so
+   * the figures sit in one even pair. `own`: each column as wide as its own
+   * surname, for a narrow card (a phone) where the difference is what keeps
+   * the statistic labels whole.
+   */
+  nameWidths?: "shared" | "own";
 }
 
 export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
@@ -299,17 +320,28 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
   sectionRef,
   tour,
   interaction,
+  nameWidths = "shared",
 }: HeadToHeadTableProps<Row>) {
   return (
     <section
       ref={sectionRef}
       aria-labelledby={headingId}
       data-tour={tour}
-      className="surface-card flex flex-col"
+      className={cn(
+        "surface-card flex flex-col",
+        // A narrow card's long labels take a second line rather than an
+        // ellipsis: "Second serve points w…" is a different statistic.
+        nameWidths === "own" &&
+          "[&_[data-h2h-label]]:overflow-visible [&_[data-h2h-label]]:py-1.5 [&_[data-h2h-label]]:whitespace-normal",
+      )}
       style={
         {
           padding: "18px 20px 14px",
           "--h2h-col": `${columnWidth(youName, oppName)}px`,
+          ...(nameWidths === "own" && {
+            "--h2h-you": `${nameColumnWidth(youName)}px`,
+            "--h2h-opp": `${nameColumnWidth(oppName)}px`,
+          }),
         } as CSSProperties
       }
     >
@@ -333,7 +365,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
           surname. */}
       <div className="flex items-center border-b border-[var(--border-hairline)] pb-[11px]">
         <span aria-hidden="true" className="min-w-0 flex-1" />
-        <span className={COLUMN} style={{ paddingLeft: NAME_GUTTER }}>
+        <span className={SIDE_COLUMN.you} style={{ paddingLeft: NAME_GUTTER }}>
           {/* The player's chart colour on the report's one legend marker,
               so a column reads with every chart key on the page. */}
           <LegendMark color="var(--viz-you)" />
@@ -341,7 +373,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
             {youName}
           </span>
         </span>
-        <span className={COLUMN} style={{ paddingLeft: NAME_GUTTER }}>
+        <span className={SIDE_COLUMN.opp} style={{ paddingLeft: NAME_GUTTER }}>
           <LegendMark color="var(--viz-opp)" />
           <span className="min-w-0 truncate text-[12px] font-medium text-[var(--ink-600)]">
             {oppName}
@@ -380,6 +412,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
                   </span>
                 )}
                 <ValueCell
+                  side="you"
                   value={row.you}
                   emphasised={row.leader === "you"}
                   note={row.note}
@@ -388,6 +421,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
                   readout={you.readout}
                 />
                 <ValueCell
+                  side="opp"
                   value={row.opp}
                   emphasised={row.leader === "opp"}
                   note={row.note}

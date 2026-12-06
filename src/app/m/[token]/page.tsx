@@ -17,6 +17,7 @@ import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-de
 import type { ReportView } from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { MATCH_FILTERS_PARAM } from "@/components/dashboard/matches/match-detail/match-filters/model";
+import { filmClock } from "@/components/dashboard/matches/match-detail/film/film-timeline";
 import { getSharedMatchVideo } from "@/lib/data/match-video-server";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import {
@@ -27,6 +28,9 @@ import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/re
 import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { StatisticsView } from "@/components/dashboard/matches/match-detail/statistics-view";
 import { SharedByFooter } from "@/components/public/shared-by-footer";
+import { SharedPhoneReport } from "@/components/public/shared-phone-report";
+import { lazyAdminClient } from "@/lib/supabase/admin";
+import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 import {
   FilmPanePending,
   MatchReportPending,
@@ -164,6 +168,7 @@ export default async function SharedMatchPage({
     includesVisualizations,
     videoShared,
     bandSettings,
+    winner,
   } = data;
   // Signed here and nowhere above: the layout, the metadata and the preview
   // image share `getSharedMatchData` and play nothing. A storage failure costs
@@ -185,6 +190,10 @@ export default async function SharedMatchPage({
         })
       : null;
   const views = sharedViews(includesVisualizations, video !== null);
+  // The phone page's poster: the list row's still, signed only beside a video
+  // this link already shows, and only after its key names this match
+  // (`signMatchThumbnails`).
+  const poster = video ? await sharedPoster(match.id) : null;
   const p1 = statsResult?.statistics?.player1Stats;
   const p2 = statsResult?.statistics?.player2Stats;
   const statsPublished = Boolean(p1 && p2);
@@ -266,9 +275,35 @@ export default async function SharedMatchPage({
                 )}
               </MatchReportPane>
             </MatchReportFrame>
+            <SharedPhoneReport
+              matchId={match.id}
+              summary={summary}
+              isDerived={isDerived}
+              statsPublished={statsPublished}
+              bandSettings={bandSettings}
+              sharedBy={sharedBy}
+              includesVisualizations={includesVisualizations}
+              winner={winner}
+              video={
+                video
+                  ? { url: video.url, poster, clock: filmClock(video) }
+                  : null
+              }
+            />
           </MatchReportProvider>
         </MatchFiltersProvider>
       </Suspense>
     </MatchDataProvider>
   );
+}
+
+/** The match's list-row still, signed; null when it has none or it fails. */
+async function sharedPoster(matchId: string): Promise<string | null> {
+  const { data } = await lazyAdminClient()
+    .from("matches")
+    .select("id, video_thumbnail_key")
+    .eq("id", matchId)
+    .maybeSingle();
+  if (!data) return null;
+  return signMatchThumbnails([data])[matchId] ?? null;
 }
