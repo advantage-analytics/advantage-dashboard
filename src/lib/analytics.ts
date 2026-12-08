@@ -290,9 +290,9 @@ export interface AnalyticsEvents {
   // email check, before any await, so an attempt that never gets an answer
   // (its `login_failed`, or nothing at all) is told from one never made. A
   // password submit the form refuses is a `login_failed` with reason
-  // `invalid_email` and no `login_started`. `sign_up_refused` is one per refused /sign-up submit: the
-  // field that owns the message and the rule's slug (`sign-up-refusal.ts`),
-  // never anything typed.
+  // `invalid_email` and no `login_started`. `sign_up_refused` is one per
+  // refused /sign-up submit: the field that owns the message and the rule's
+  // slug (`sign-up-refusal.ts`), never anything typed.
   login_started: { method: LoginMethod };
   sign_up_refused: {
     field: AuthErrorField;
