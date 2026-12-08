@@ -26,7 +26,6 @@ import {
   winnerContradicted,
 } from "./ending-derived";
 import {
-  isDataMark,
   type LabelMark,
   type LabelMarkCode,
   type LabelMarks,
@@ -868,9 +867,10 @@ export function approachPlacementMissing(
  * played on — stored in, or with a stroke after it — whose own coordinates
  * read out or in the net (`deriveShotResult`). The Return placement chart
  * would draw a ball in play outside the court, so the landing (or the
- * contact, which decides which side of the net it reads) is wrong. No check
- * closes it (`mustBePlaced`): it is re-placed, or dismissed by its stroke
- * when the video doesn't show it. Not asked where the next stroke took the
+ * contact, which decides which side of the net it reads) is wrong. Hidden
+ * since 2026-12-07 (marks.ts): no flag asks it, and only Mark complete
+ * counts it (session-status.ts), until the landing is re-placed or a
+ * dismissal stored before then names its stroke. Not counted where the next stroke took the
  * ball out of the air: that landing is where it was met, not a bounce, and
  * may well lie past the baseline. Nor while "Did the point end here?" asks
  * about that same return (`pointEndedEarly`): one bounce, one question, and
@@ -920,8 +920,8 @@ export function returnInLandingOut(
 /**
  * A hint about graph data a check does not close: the publish would draw it
  * wrong or not at all, so it is placed or dismissed, never confirmed as it
- * stands. A serve in with the seed's landing outside the box, an approach
- * with no placement, and a return in play landing outside the court.
+ * stands. A serve in with the seed's landing outside the box, and an
+ * approach with no placement.
  */
 export function mustBePlaced(mark: LabelMark): boolean {
   switch (mark.code) {
@@ -929,8 +929,6 @@ export function mustBePlaced(mark: LabelMark): boolean {
       return mark.params.untouched === true;
     case "placement_missing":
       return mark.params.stroke === "approach";
-    case "return_in_landing_out":
-      return true;
     default:
       return false;
   }
@@ -1602,22 +1600,6 @@ export function pointWinnerContradicted(
   return winnerContradicted(point, deriveEnding(point, drawsGhosts(marks)));
 }
 
-/**
- * Whether a mark can move the score (`score`, amber) or is about the data
- * (`data`, grey): `isDataMark` by code.
- *
- * "Missing shot?" was amber until 2026-12-07 where the gap sat among the
- * rally's last three strokes, since a stroke missing there changes who hit
- * the last ball. On the 19 complete sessions seeded from the November 2026
- * ball model (2,297 points) it was the only amber question on 139 points and
- * the winner was wrong on 13% of them, against 11% for a point with no flag;
- * a shot was added on 82% of its points wherever the gap sat. So it is data
- * everywhere: still asked, in grey.
- */
-export function markTone(mark: LabelMark): MarkTone {
-  return isDataMark(mark) ? "data" : "score";
-}
-
 /** Amber (`score`) when a mark can move the score, grey (`data`) when it is about the data. */
 export type MarkTone = "score" | "data";
 
@@ -1862,8 +1844,12 @@ function isDemoted(tone: MarkTone, items: readonly ReviewItem[]): boolean {
 }
 
 /**
- * An item's tone from its members. Items 1 and 2 are never amber (a missing
- * stroke moved the winner no more often than no flag at all, `markTone`);
+ * An item's tone from its members. Items 1 and 2 are never amber. "Missing
+ * shot?" was amber until 2026-12-07 where the gap sat among the rally's last
+ * three strokes; on the 19 complete sessions seeded from the November 2026
+ * ball model (2,297 points) it was the only amber question on 139 points and
+ * the winner was wrong on 13% of them, against 11% for a point with no flag;
+ * a shot was added on 82% of its points wherever the gap sat;
  * item 3 only for a double
  * fault in question or a point stopping on a faulted first serve — not for
  * "Serve replayed", which moved the winner on 22% of its points, the base

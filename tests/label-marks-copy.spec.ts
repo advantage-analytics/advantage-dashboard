@@ -24,7 +24,6 @@ import {
   markSummary,
   pointChanged,
   pointRowMarkList,
-  markTone,
   reviewChip,
   reviewFlag,
   stateHoverParts,
@@ -683,10 +682,7 @@ test.describe("the row roll-up", () => {
 
   test("grey for the data, amber for the score: a missing shot is always the data's", () => {
     const missing = sample("same_player_consecutive");
-    // Data wherever the gap sits (2026-12-07). Every other counted mark: the
-    // score.
-    expect(markTone(missing)).toBe("data");
-    expect(markTone(sample("winner_disputed"))).toBe("score");
+    // Data wherever the gap sits (2026-12-07).
     // One open data item is a grey chip; beside an open score item, amber.
     expect(chipOf([missing])).toMatchObject({ tone: "data" });
     expect(chipOf([missing, sample("winner_disputed")])).toMatchObject({

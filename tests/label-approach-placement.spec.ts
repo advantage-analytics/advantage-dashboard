@@ -192,7 +192,8 @@ test.describe("returnInLandingOut", () => {
       scope: "shot",
       params: { shotId: "r", landing: "out" },
     });
-    expect(mustBePlaced(mark!)).toBe(true);
+    // Hidden since 2026-12-07: no flag carries it, so no check waits on it.
+    expect(mustBePlaced(mark!)).toBe(false);
     expect(hintLabel(mark!)).toBe("Return in, landing outside the court");
     expect(markHover(mark!, NAMES)).toContain("outside the court");
   });
@@ -324,7 +325,7 @@ test.describe("a check does not close them", () => {
       ]),
     ).toEqual([
       "1 point with an approach shot that has no placement, not drawn on the Approaches chart",
-      "1 point with a return in play landing outside the court",
+      "1 point with a return in play landing outside the court (point 2)",
     ]);
     expect(
       lines([

@@ -153,15 +153,17 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
         `${plural(approaches, "point")} with an approach shot that has no placement, not drawn on the Approaches chart`,
       );
     }
-    // No longer a flag (marks.ts, 2026-12-07), so read off the rows directly.
+    // No longer a flag (marks.ts, 2026-12-07), so read off the rows directly,
+    // and named by number: nothing in the rail points at them any more.
     const returns = points.filter(
       (point) =>
         point.status !== "deleted" &&
         returnInLandingOut(point, drawsGhosts(marks)) !== null,
-    ).length;
-    if (returns > 0) {
+    );
+    if (returns.length > 0) {
+      const numbers = returns.map((point) => point.pointIndex + 1).join(", ");
       warnings.push(
-        `${plural(returns, "point")} with a return in play landing outside the court`,
+        `${plural(returns.length, "point")} with a return in play landing outside the court (${returns.length === 1 ? "point" : "points"} ${numbers})`,
       );
     }
   }
