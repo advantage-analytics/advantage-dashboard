@@ -119,6 +119,16 @@
     overscroll-behavior: none;
     overflow-x: hidden;
   }
+  /* The auth pages draw a white pane edge to edge on a phone. Under
+     `viewportFit: "cover"` Safari paints the status-bar strip and the space
+     behind its toolbars with the document colour, which left grey bands above
+     and below the form. `data-auth-shell` is set by the (auth) layout.
+     `!important` because the root layout's `bg-[var(--surface-page)]` on
+     `body` is a utility, and utilities outrank this base layer. */
+  html:has([data-auth-shell]),
+  html:has([data-auth-shell]) body {
+    background-color: var(--surface-card) !important;
+  }
   body {
     /* dvh, not vh: Safari's 100vh is the height with its toolbar hidden, so
        a 100vh page runs under the toolbar on an iPad. */
