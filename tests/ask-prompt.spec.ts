@@ -1348,12 +1348,14 @@ test.describe("renderAskSchemaBlock — MCP-only court positions", () => {
       "points.point_score",
       "points.game_score",
       "points.set_score",
+      "points.court_source",
       "shots.contact_x",
       "shots.contact_y",
       "shots.landing_x",
       "shots.landing_y",
       "shots.landing_pinned",
       "shots.landing_section",
+      "point_plays.court_source",
     ]);
   });
 
