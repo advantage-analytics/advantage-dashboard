@@ -37,6 +37,7 @@ import {
   anchorPosition,
   courtRest,
   courtSlot,
+  COURT_BOARD_GAP,
   type BoardAnchor,
   type BoardInsets,
   type BoardPosition,
@@ -280,6 +281,12 @@ export const PHONE_ROOM = {
   insets: { top: 24, right: 24, bottom: 122, left: 24 },
   /** The phone keeps its own corners, so a drag there moves nothing on a laptop. */
   storageSuffix: ":phone",
+  /** The court's gap under the board on a phone (the desktop's is 28px). */
+  courtGap: 8,
+  /** The smallest the court is drawn to fit a short room. */
+  minCourtScale: 0.3,
+  /** Under this scale there is no room under the board; it goes beside it. */
+  stackedMinScale: 0.4,
 } as const;
 
 /** A phone held upright, live: the phone room plays only sideways. */
@@ -966,6 +973,60 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     };
   }, [boardRest, roomSize, boardInsets]);
 
+  // On a phone the court is fitted to the room's height, which varies more
+  // than a laptop window's: an iPhone 15 sideways is 393px tall, and 280 or so
+  // while Safari's bars are up. Under the board when there is room (8px under
+  // it, scaled down only as far as it must); beside it, at the top, when there
+  // is not, sized to the height between the top and the bar. `column` is the
+  // pseudo-board `courtSlot` stacks the court under to land it there.
+  const phoneCourt = useMemo(() => {
+    if (!p.phone || !boardColumn || !roomSize) return null;
+    const b = boardColumn;
+    if (!b.anchor.startsWith("top")) return null;
+    const ins = PHONE_ROOM.insets;
+    const full = FILM_COURT_SIZE.height;
+    const below =
+      roomSize.height -
+      (b.position.top + b.size.height + PHONE_ROOM.courtGap) -
+      ins.bottom;
+    if (below / full >= PHONE_ROOM.stackedMinScale) {
+      return {
+        scale: Math.min(PHONE_ROOM.courtScale, below / full),
+        column: {
+          anchor: b.anchor,
+          position: {
+            left: b.position.left,
+            top:
+              b.position.top +
+              b.size.height +
+              PHONE_ROOM.courtGap -
+              COURT_BOARD_GAP,
+          },
+          size: { width: b.size.width, height: 0 },
+        },
+      };
+    }
+    const tall = roomSize.height - ins.top - ins.bottom;
+    const beside = 12;
+    return {
+      scale: Math.max(
+        PHONE_ROOM.minCourtScale,
+        Math.min(PHONE_ROOM.courtScale, tall / full),
+      ),
+      column: {
+        anchor: b.anchor,
+        position: {
+          left:
+            b.anchor === "top-left"
+              ? b.position.left + b.size.width + beside
+              : b.position.left - beside,
+          top: b.position.top - COURT_BOARD_GAP,
+        },
+        size: { width: 0, height: 0 },
+      },
+    };
+  }, [p.phone, boardColumn, roomSize]);
+
   const position = useMemo(() => {
     if (!activePoint) return null;
     const index = p.walkStops.findIndex((s) => s.point.id === activePoint.id);
@@ -1347,7 +1408,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       onHide: toggleCourt,
       onSelectMark: selectMark,
       seekKey,
-      scale: p.phone ? PHONE_ROOM.courtScale : undefined,
+      scale: p.phone ? (phoneCourt?.scale ?? PHONE_ROOM.courtScale) : undefined,
     }),
     [
       courtCardMode,
@@ -1362,6 +1423,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       selectMark,
       seekKey,
       p.phone,
+      phoneCourt?.scale,
     ],
   );
 
@@ -2081,7 +2143,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                     // (R9). Between points it stays mounted and keeps its lines
                     // — `mode` goes quiet, the card does not (R7).
                     <FilmCourtLayer
-                      board={boardColumn}
+                      board={phoneCourt?.column ?? boardColumn}
                       room={roomSize}
                       court={court}
                       insets={boardInsets}
