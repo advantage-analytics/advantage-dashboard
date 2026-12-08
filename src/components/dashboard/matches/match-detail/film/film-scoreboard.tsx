@@ -10,8 +10,10 @@ import {
   DEFAULT_BOARD_ANCHOR,
   anchorPosition,
   type BoardAnchor,
+  type BoardInsets,
   type BoardSize,
 } from "./board-position";
+import { Scaled } from "./scaled";
 import { ANCHOR_LABEL, SETTLE_CLASS, useCornerDrag } from "./use-corner-drag";
 import { RailScoreboard, type RailScoreboardPlayer } from "../rail-scoreboard";
 import {
@@ -83,6 +85,8 @@ export function FilmScoreboard({
   dim,
   onRest,
   scale,
+  insets = BASE_BOARD_INSETS,
+  storageKey = BOARD_POSITION_STORAGE_KEY,
 }: {
   board: Board | null;
   /** The analysis's own string for the current point, or null between points. */
@@ -108,14 +112,20 @@ export function FilmScoreboard({
    */
   onRest?: (anchor: BoardAnchor, size: BoardSize) => void;
   /**
-   * The slab's size, as CSS `zoom` so the measured box the corners and the
-   * court's column are figured from shrinks with it. The phone room draws it
-   * at 0.64 (`PHONE_ROOM`).
+   * The slab's size (`Scaled`: a transform in a box the scaled size, so the
+   * measured box the corners and the court's column are figured from shrinks
+   * with it). The phone room draws it at 0.64 (`PHONE_ROOM`).
    */
   scale?: number;
+  /**
+   * How far each corner sits from the room's edges. The phone room's own
+   * (`PHONE_ROOM.insets`) clears its shorter bar; the desktop room's clears
+   * the full transport.
+   */
+  insets?: BoardInsets;
+  /** Where the corner it was left in is kept; the phone keeps its own. */
+  storageKey?: string;
 }) {
-  const insets = BASE_BOARD_INSETS;
-
   // The one movement mechanic, shared with the court (`use-corner-drag.ts`).
   // The board IS its own handle, so `handleProps` goes on the same element as
   // `containerProps` — which is what it was before the mechanic was lifted.
@@ -129,10 +139,10 @@ export function FilmScoreboard({
     [],
   );
   const move = useCornerDrag({
-    storageKey: BOARD_POSITION_STORAGE_KEY,
+    storageKey,
     defaultAnchor: DEFAULT_BOARD_ANCHOR,
     rest,
-    fallback: { left: BASE_BOARD_INSETS.left, top: BASE_BOARD_INSETS.top },
+    fallback: { left: insets.left, top: insets.top },
     announce,
     insets,
   });
@@ -202,46 +212,49 @@ export function FilmScoreboard({
           )}
         </span>
         {board && (
-          <div
-            className="box-border"
-            style={{
-              width: 236,
-              padding: "15px 15px 14px",
-              borderRadius: "var(--radius-dropdown)",
-              background: "rgba(13,13,13,0.74)",
-              backdropFilter: "blur(8px)",
-              fontFamily: "var(--font-sans)",
-              opacity: dim ? 0.82 : 1,
-              zoom: scale,
-            }}
-          >
-            {/* The report rail's scorecard, in its dark tone, so the room and
+          <Scaled scale={scale}>
+            <div
+              className="box-border"
+              style={{
+                width: 236,
+                padding: "15px 15px 14px",
+                borderRadius: "var(--radius-dropdown)",
+                background: "rgba(13,13,13,0.74)",
+                backdropFilter: "blur(8px)",
+                fontFamily: "var(--font-sans)",
+                opacity: dim ? 0.82 : 1,
+              }}
+            >
+              {/* The report rail's scorecard, in its dark tone, so the room and
                 the rail read the same score the same way. */}
-            <RailScoreboard
-              tone="dark"
-              status="live"
-              label={playing ? "Playing" : "Paused"}
-              headTime={elapsed}
-              caption={footLine(
-                pointWithWinner(
-                  pointName,
-                  wonByYou === null ? null : board.rows[wonByYou ? 0 : 1].name,
-                ),
-                saved,
-                {
-                  set: board.liveSet + 1,
-                  game: board.gameNumber,
-                  serverName: (
-                    board.rows.find((row) => row.serving) ?? board.rows[0]
-                  ).name,
-                },
-              )}
-              players={[
-                scoreRow("you", board.rows[0], board.rows[1], board.liveSet),
-                scoreRow("opp", board.rows[1], board.rows[0], board.liveSet),
-              ]}
-            />
-          </div>
+              <RailScoreboard
+                tone="dark"
+                status="live"
+                label={playing ? "Playing" : "Paused"}
+                headTime={elapsed}
+                caption={footLine(
+                  pointWithWinner(
+                    pointName,
+                    wonByYou === null
+                      ? null
+                      : board.rows[wonByYou ? 0 : 1].name,
+                  ),
+                  saved,
+                  {
+                    set: board.liveSet + 1,
+                    game: board.gameNumber,
+                    serverName: (
+                      board.rows.find((row) => row.serving) ?? board.rows[0]
+                    ).name,
+                  },
+                )}
+                players={[
+                  scoreRow("you", board.rows[0], board.rows[1], board.liveSet),
+                  scoreRow("opp", board.rows[1], board.rows[0], board.liveSet),
+                ]}
+              />
+            </div>
+          </Scaled>
         )}
       </div>
     </>

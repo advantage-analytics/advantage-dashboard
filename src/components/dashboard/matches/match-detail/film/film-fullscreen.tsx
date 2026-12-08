@@ -32,11 +32,13 @@ import { cn } from "@/lib/utils";
 
 import {
   BASE_BOARD_INSETS,
+  BOARD_POSITION_STORAGE_KEY,
   COURT_ANCHOR_STORAGE_KEY,
   anchorPosition,
   courtRest,
   courtSlot,
   type BoardAnchor,
+  type BoardInsets,
   type BoardPosition,
   type BoardSize,
 } from "./board-position";
@@ -268,6 +270,16 @@ export const PHONE_ROOM = {
   boardScale: 0.64,
   courtScale: 0.55,
   drawer: { width: 280, scale: 0.85 },
+  /**
+   * The corners on a phone. The bottom clears the phone's bar up to its
+   * point position row (~117px on a 402px-tall phone, plus a gap); the
+   * desktop's 144px clears a bar with a title line too, and there it put a
+   * bottom corner at the top of the screen, over the board. 122 leaves the
+   * 55% court room between the board above and that row below.
+   */
+  insets: { top: 24, right: 24, bottom: 122, left: 24 },
+  /** The phone keeps its own corners, so a drag there moves nothing on a laptop. */
+  storageSuffix: ":phone",
 } as const;
 
 /** A phone held upright, live: the phone room plays only sideways. */
@@ -391,23 +403,29 @@ function FilmCourtLayer({
   board,
   room,
   court,
+  insets,
+  storageKey,
 }: {
   /** The board at rest: the column the court follows until it has its own. */
   board: { anchor: BoardAnchor; position: BoardPosition; size: BoardSize };
   room: BoardSize;
   court: Omit<FilmCourtProps, "dock" | "handleProps" | "grabbing">;
+  /** The corners' distances from the room's edges (the board's own). */
+  insets: BoardInsets;
+  storageKey: string;
 }) {
   const rest = useCallback(
     (at: BoardAnchor | null, size: BoardSize, roomSize: BoardSize) =>
-      courtRest(at, board, size, roomSize, BASE_BOARD_INSETS),
-    [board],
+      courtRest(at, board, size, roomSize, insets),
+    [board, insets],
   );
   const announce = useCallback(
     (at: BoardAnchor) => `Court in the ${ANCHOR_LABEL[at]} corner.`,
     [],
   );
   const move = useCornerDrag({
-    storageKey: COURT_ANCHOR_STORAGE_KEY,
+    storageKey,
+    insets,
     // Null, not a corner: a viewer who has never moved the court sees it
     // exactly where it is today, under the board.
     defaultAnchor: null,
@@ -532,10 +550,12 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // Persistence is localStorage), read once in lazy initializers so a
   // blocked-storage throw costs nothing per render, and written on every
   // change. A court left off stays off across exit and re-entry (R9).
-  // On a phone the court is the viewer's to open, every visit: at phone size
-  // it is a quarter of the screen (13G), and nothing is written back, so the
+  // On a phone the court is on every time the room opens (under the board,
+  // 13G); turning it off lasts the visit and is not written back, so the
   // desktop preference is left as it was.
-  const [courtOn, setCourtOn] = useState(() => !p.phone && readCourtOn());
+  const [courtOn, setCourtOn] = useState(
+    () => p.phone === true || readCourtOn(),
+  );
   const [courtMode, setCourtMode] = useState<CourtMode>(readCourtMode);
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
@@ -906,9 +926,17 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     (anchor: BoardAnchor, size: BoardSize) => setBoardRest({ anchor, size }),
     [],
   );
+  const boardInsets: BoardInsets = p.phone
+    ? PHONE_ROOM.insets
+    : BASE_BOARD_INSETS;
+  const storageSuffix = p.phone ? PHONE_ROOM.storageSuffix : "";
+  // The box the board and the court are placed in: the room itself, or on a
+  // phone the room inside its safe area. Measured here so the court's column
+  // is figured in the same box the corner drag measures (its offsetParent).
+  const cornersRef = useRef<HTMLDivElement>(null);
   const [roomSize, setRoomSize] = useState<BoardSize | null>(null);
   useLayoutEffect(() => {
-    const el = rootRef.current;
+    const el = cornersRef.current;
     if (!el) return;
     // `clientWidth`/`clientHeight` are layout sizes, so the entrance's scale
     // never reaches them: the court is placed for the room it settles into.
@@ -932,11 +960,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         boardRest.anchor,
         boardRest.size,
         roomSize,
-        BASE_BOARD_INSETS,
+        boardInsets,
       ),
       size: boardRest.size,
     };
-  }, [boardRest, roomSize]);
+  }, [boardRest, roomSize, boardInsets]);
 
   const position = useMemo(() => {
     if (!activePoint) return null;
@@ -1998,18 +2026,19 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             {/* R11: one condition, so the board and the court arrive together
                 the moment the first point resolves — never one without the
                 other, and never a board for a point nobody is on. */}
-            {firstPointReached && (
-              // On a phone the board and the court keep clear of the camera
-              // cutout and the rounded corners: their corners are figured
-              // inside the safe area, not the bare screen. Only the two
-              // cards take the pointer, never the box over the film.
-              <div
-                className={cn(
-                  "pointer-events-none absolute inset-0 [&>*]:pointer-events-auto",
-                  p.phone &&
-                    "right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)]",
-                )}
-              >
+            {/* On a phone the board and the court keep clear of the camera
+                cutout and the rounded corners: their corners are figured
+                inside the safe area, not the bare screen. Only the two cards
+                take the pointer, never the box over the film. */}
+            <div
+              ref={cornersRef}
+              className={cn(
+                "pointer-events-none absolute inset-0 [&>*]:pointer-events-auto",
+                p.phone &&
+                  "right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)]",
+              )}
+            >
+              {firstPointReached && (
                 <>
                   <FilmScoreboard
                     board={board}
@@ -2038,6 +2067,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                     dim={!chrome}
                     onRest={onBoardRest}
                     scale={p.phone ? PHONE_ROOM.boardScale : undefined}
+                    insets={boardInsets}
+                    storageKey={BOARD_POSITION_STORAGE_KEY + storageSuffix}
                   />
 
                   {courtOn && boardColumn && roomSize && (
@@ -2053,11 +2084,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                       board={boardColumn}
                       room={roomSize}
                       court={court}
+                      insets={boardInsets}
+                      storageKey={COURT_ANCHOR_STORAGE_KEY + storageSuffix}
                     />
                   )}
                 </>
-              </div>
-            )}
+              )}
+            </div>
 
             <ChromeTooltip label="Points" shortcut="P" side="bottom">
               <button
@@ -2150,13 +2183,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onToggleMute={toggleMute}
                 onToggleCourt={toggleCourt}
                 onExit={exit}
-                hide={
-                  p.phone
-                    ? panelOpen || courtOn
-                      ? ["more", "title"]
-                      : ["more"]
-                    : undefined
-                }
+                // The phone's bar has no title line: at 402px tall it would sit
+                // under a bottom corner, and the board already names both.
+                hide={p.phone ? ["more", "title"] : undefined}
               />
             </div>
 

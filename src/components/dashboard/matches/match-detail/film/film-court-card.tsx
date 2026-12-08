@@ -12,6 +12,7 @@ import { useMatchFilters } from "@/components/dashboard/matches/match-detail/mat
 import type { Hand } from "@/components/dashboard/matches/match-detail/match-filters/shot-geometry";
 import { cn } from "@/lib/utils";
 
+import { Scaled } from "./scaled";
 import {
   MARK_FADE_TRANSITION,
   MARK_IN_ANIMATION,
@@ -121,9 +122,9 @@ export interface FilmCourtProps {
   /** The card is under the pointer right now: it shows `cursor-grabbing`. */
   grabbing?: boolean;
   /**
-   * The card's size against its pinned box, as CSS `zoom` so the layout box
-   * (what the room measures and places) shrinks with it. The phone room draws
-   * it at 0.55 under its 64% board (`PHONE_ROOM`).
+   * The card's size against its pinned box (`Scaled`: a transform in a box
+   * the scaled size, so what the room measures and places shrinks with it).
+   * The phone room draws it at 0.55 under its 64% board (`PHONE_ROOM`).
    */
   scale?: number;
 }
@@ -318,282 +319,284 @@ export function FilmCourt({
   const openAt = open ? readoutPlacement(open.x, open.y, dock) : null;
 
   return (
-    <section
-      aria-label="Shot placement"
-      {...handleProps}
-      data-film-court-handle={handleProps ? "" : undefined}
-      // A press that lands on a mark or on either header glyph is that
-      // button's. Capturing the pointer on the card would move the click off
-      // the button it started on, so a mark would stop seeking and "Hide the
-      // court" would stop hiding the court. Everything else on the card —
-      // the heading, the court drawing between the marks, the foot note,
-      // the padding — is a grab, the way the whole board is.
-      onPointerDown={(e) => {
-        if ((e.target as HTMLElement).closest("button")) return;
-        handleProps?.onPointerDown(e);
-      }}
-      className={cn(
-        "box-border flex flex-col items-center",
-        handleProps &&
-          cn(
-            "touch-none select-none",
-            grabbing ? "cursor-grabbing" : "cursor-grab",
-          ),
-      )}
-      style={{
-        width: FILM_COURT_SIZE.width,
-        height: FILM_COURT_SIZE.height,
-        gap: 7,
-        padding: 8,
-        borderRadius: "var(--radius-element)",
-        background: "rgba(13,13,13,0.8)",
-        boxShadow: "var(--shadow-dropdown)",
-        fontFamily: "var(--font-sans)",
-        zoom: scale,
-      }}
-    >
-      <div
-        className="flex w-full items-center"
-        style={{ height: 20, gap: 4, paddingLeft: 2 }}
+    <Scaled scale={scale}>
+      <section
+        aria-label="Shot placement"
+        {...handleProps}
+        data-film-court-handle={handleProps ? "" : undefined}
+        // A press that lands on a mark or on either header glyph is that
+        // button's. Capturing the pointer on the card would move the click off
+        // the button it started on, so a mark would stop seeking and "Hide the
+        // court" would stop hiding the court. Everything else on the card —
+        // the heading, the court drawing between the marks, the foot note,
+        // the padding — is a grab, the way the whole board is.
+        onPointerDown={(e) => {
+          if ((e.target as HTMLElement).closest("button")) return;
+          handleProps?.onPointerDown(e);
+        }}
+        className={cn(
+          "box-border flex flex-col items-center",
+          handleProps &&
+            cn(
+              "touch-none select-none",
+              grabbing ? "cursor-grabbing" : "cursor-grab",
+            ),
+        )}
+        style={{
+          width: FILM_COURT_SIZE.width,
+          height: FILM_COURT_SIZE.height,
+          gap: 7,
+          padding: 8,
+          borderRadius: "var(--radius-element)",
+          background: "rgba(13,13,13,0.8)",
+          boxShadow: "var(--shadow-dropdown)",
+          fontFamily: "var(--font-sans)",
+        }}
       >
-        <span
-          className="min-w-0 truncate"
-          style={{ fontSize: 10.5, fontWeight: 500, color: "#FFFFFF" }}
+        <div
+          className="flex w-full items-center"
+          style={{ height: 20, gap: 4, paddingLeft: 2 }}
         >
-          {heading}
-        </span>
-        <div className="flex-1" />
-        <HeaderButton
-          label={isMatch ? "Show this point only" : "Show the whole match"}
-          hidden={hidden}
-          onClick={onSwapMode}
-        >
-          <Layers
-            aria-hidden="true"
-            strokeWidth={1.6}
-            style={{ width: 11, height: 11, color: "var(--on-dark)" }}
-          />
-        </HeaderButton>
-        <HeaderButton label="Hide the court" hidden={hidden} onClick={onHide}>
-          <X
-            aria-hidden="true"
-            strokeWidth={1.6}
-            style={{ width: 11, height: 11, color: "var(--on-dark)" }}
-          />
-        </HeaderButton>
-      </div>
+          <span
+            className="min-w-0 truncate"
+            style={{ fontSize: 10.5, fontWeight: 500, color: "#FFFFFF" }}
+          >
+            {heading}
+          </span>
+          <div className="flex-1" />
+          <HeaderButton
+            label={isMatch ? "Show this point only" : "Show the whole match"}
+            hidden={hidden}
+            onClick={onSwapMode}
+          >
+            <Layers
+              aria-hidden="true"
+              strokeWidth={1.6}
+              style={{ width: 11, height: 11, color: "var(--on-dark)" }}
+            />
+          </HeaderButton>
+          <HeaderButton label="Hide the court" hidden={hidden} onClick={onHide}>
+            <X
+              aria-hidden="true"
+              strokeWidth={1.6}
+              style={{ width: 11, height: 11, color: "var(--on-dark)" }}
+            />
+          </HeaderButton>
+        </div>
 
-      {/* `shrink-0`: the card's height is pinned (see FILM_COURT_SIZE), so the
+        {/* `shrink-0`: the card's height is pinned (see FILM_COURT_SIZE), so the
           court box must never be the thing that gives if the rows around it
           measure a pixel taller than the constant allows for. */}
-      <div
-        className="relative shrink-0"
-        style={{ width: COURT_W, height: COURT_H }}
-      >
-        {/* The doubles court, then the singles tramlines, the two service
+        <div
+          className="relative shrink-0"
+          style={{ width: COURT_W, height: COURT_H }}
+        >
+          {/* The doubles court, then the singles tramlines, the two service
             boxes and their centre line, and the net across the middle. */}
-        <Line
-          style={{
-            left: "6%",
-            right: "6%",
-            top: "3%",
-            bottom: "3%",
-            border: `1px solid ${OUTER_LINE}`,
-            background: SURFACE,
-          }}
-        />
-        <Line
-          style={{
-            left: "17%",
-            top: "3%",
-            bottom: "3%",
-            width: 1,
-            background: LINE,
-          }}
-        />
-        <Line
-          style={{
-            left: "83%",
-            top: "3%",
-            bottom: "3%",
-            width: 1,
-            background: LINE,
-          }}
-        />
-        <Line
-          style={{
-            left: "17%",
-            right: "17%",
-            top: "24.7%",
-            height: 1,
-            background: LINE,
-          }}
-        />
-        <Line
-          style={{
-            left: "17%",
-            right: "17%",
-            top: "75.3%",
-            height: 1,
-            background: LINE,
-          }}
-        />
-        <Line
-          style={{
-            left: "50%",
-            top: "24.7%",
-            height: "50.6%",
-            width: 1,
-            background: LINE,
-          }}
-        />
-        <Line
-          style={{
-            left: "2%",
-            right: "2%",
-            top: "50%",
-            height: 1,
-            background: NET_LINE,
-          }}
-        />
+          <Line
+            style={{
+              left: "6%",
+              right: "6%",
+              top: "3%",
+              bottom: "3%",
+              border: `1px solid ${OUTER_LINE}`,
+              background: SURFACE,
+            }}
+          />
+          <Line
+            style={{
+              left: "17%",
+              top: "3%",
+              bottom: "3%",
+              width: 1,
+              background: LINE,
+            }}
+          />
+          <Line
+            style={{
+              left: "83%",
+              top: "3%",
+              bottom: "3%",
+              width: 1,
+              background: LINE,
+            }}
+          />
+          <Line
+            style={{
+              left: "17%",
+              right: "17%",
+              top: "24.7%",
+              height: 1,
+              background: LINE,
+            }}
+          />
+          <Line
+            style={{
+              left: "17%",
+              right: "17%",
+              top: "75.3%",
+              height: 1,
+              background: LINE,
+            }}
+          />
+          <Line
+            style={{
+              left: "50%",
+              top: "24.7%",
+              height: "50.6%",
+              width: 1,
+              background: LINE,
+            }}
+          />
+          <Line
+            style={{
+              left: "2%",
+              right: "2%",
+              top: "50%",
+              height: 1,
+              background: NET_LINE,
+            }}
+          />
 
-        {drawn.map((mark) => {
-          const colour = colourOf(mark);
-          const contact = mark.kind === "contact";
-          const lines = readoutLines(
-            mark,
-            mark.hitter === "you" ? youName : opponentName,
-            handOf(mark.shot.isPlayer1, filterContext),
-          );
-          return (
-            <button
-              key={keyOf(mark)}
-              type="button"
-              data-shot-id={mark.shotId}
-              aria-label={`${lines.title} · ${lines.who} · ${lines.where} — ${mark.kind}`}
-              onPointerDown={(e) => {
-                pressRef.current = e.pointerType;
-              }}
-              // A touch "enters" on press and "leaves" on lift; both are the
-              // tap's, handled in `onClick` below.
-              onPointerEnter={(e) => {
-                if (e.pointerType !== "touch") show(keyOf(mark));
-              }}
-              onPointerLeave={(e) => {
-                if (e.pointerType !== "touch") setOpened(null);
-              }}
-              // Some touch browsers focus a tapped button before its click;
-              // that tap's readout belongs to `onClick`, or it would act at once.
-              onFocus={() => {
-                if (pressRef.current !== "touch") show(keyOf(mark));
-              }}
-              onBlur={() => {
-                if (!opened?.byTouch) setOpened(null);
-              }}
-              onClick={() => {
-                const key = keyOf(mark);
-                const byTouch = pressRef.current === "touch";
-                // A later Enter on a focused mark is a keyboard click.
-                pressRef.current = "mouse";
-                if (byTouch && openKey !== key) {
-                  show(key, true);
-                  return;
-                }
-                onSelectMark(mark);
-              }}
-              // A point's few marks take 44px to a finger; the match view's
-              // hundreds of 4.5px dots would only bury each other's areas.
+          {drawn.map((mark) => {
+            const colour = colourOf(mark);
+            const contact = mark.kind === "contact";
+            const lines = readoutLines(
+              mark,
+              mark.hitter === "you" ? youName : opponentName,
+              handOf(mark.shot.isPlayer1, filterContext),
+            );
+            return (
+              <button
+                key={keyOf(mark)}
+                type="button"
+                data-shot-id={mark.shotId}
+                aria-label={`${lines.title} · ${lines.who} · ${lines.where} — ${mark.kind}`}
+                onPointerDown={(e) => {
+                  pressRef.current = e.pointerType;
+                }}
+                // A touch "enters" on press and "leaves" on lift; both are the
+                // tap's, handled in `onClick` below.
+                onPointerEnter={(e) => {
+                  if (e.pointerType !== "touch") show(keyOf(mark));
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType !== "touch") setOpened(null);
+                }}
+                // Some touch browsers focus a tapped button before its click;
+                // that tap's readout belongs to `onClick`, or it would act at once.
+                onFocus={() => {
+                  if (pressRef.current !== "touch") show(keyOf(mark));
+                }}
+                onBlur={() => {
+                  if (!opened?.byTouch) setOpened(null);
+                }}
+                onClick={() => {
+                  const key = keyOf(mark);
+                  const byTouch = pressRef.current === "touch";
+                  // A later Enter on a focused mark is a keyboard click.
+                  pressRef.current = "mouse";
+                  if (byTouch && openKey !== key) {
+                    show(key, true);
+                    return;
+                  }
+                  onSelectMark(mark);
+                }}
+                // A point's few marks take 44px to a finger; the match view's
+                // hundreds of 4.5px dots would only bury each other's areas.
+                className={cn(
+                  "absolute box-border cursor-pointer",
+                  !isMatch && "touch:hit-area",
+                )}
+                style={{
+                  left: `${mark.x}%`,
+                  top: `${mark.y}%`,
+                  width: size,
+                  height: size,
+                  opacity: mark.opacity,
+                  transform: "translate(-50%,-50%)",
+                  borderRadius: "var(--radius-pill)",
+                  // A contact is the hollow donut, a bounce the filled dot.
+                  border:
+                    !isMatch && contact ? `1px solid ${colour}` : undefined,
+                  background: contact && !isMatch ? "transparent" : colour,
+                  boxShadow: mark.live && !isMatch ? RING : undefined,
+                  transition: MARK_FADE_TRANSITION,
+                  animation: isMatch ? undefined : MARK_IN_ANIMATION,
+                }}
+              />
+            );
+          })}
+
+          {overlay}
+
+          {open && openLines && openAt ? (
+            <div
+              role="tooltip"
               className={cn(
-                "absolute box-border cursor-pointer",
-                !isMatch && "touch:hit-area",
+                "pointer-events-none absolute z-[3] flex flex-col whitespace-nowrap",
+                DARK_READOUT_CLASS,
               )}
               style={{
-                left: `${mark.x}%`,
-                top: `${mark.y}%`,
-                width: size,
-                height: size,
-                opacity: mark.opacity,
-                transform: "translate(-50%,-50%)",
-                borderRadius: "var(--radius-pill)",
-                // A contact is the hollow donut, a bounce the filled dot.
-                border: !isMatch && contact ? `1px solid ${colour}` : undefined,
-                background: contact && !isMatch ? "transparent" : colour,
-                boxShadow: mark.live && !isMatch ? RING : undefined,
-                transition: MARK_FADE_TRANSITION,
-                animation: isMatch ? undefined : MARK_IN_ANIMATION,
+                width: 168,
+                gap: 3,
+                padding: "10px 12px",
+                top: `${openAt.top}%`,
+                left: openAt.side === "right" ? READOUT_GAP : undefined,
+                right: openAt.side === "left" ? READOUT_GAP : undefined,
+                ...DARK_READOUT_STYLE,
               }}
-            />
-          );
-        })}
-
-        {overlay}
-
-        {open && openLines && openAt ? (
-          <div
-            role="tooltip"
-            className={cn(
-              "pointer-events-none absolute z-[3] flex flex-col whitespace-nowrap",
-              DARK_READOUT_CLASS,
-            )}
-            style={{
-              width: 168,
-              gap: 3,
-              padding: "10px 12px",
-              top: `${openAt.top}%`,
-              left: openAt.side === "right" ? READOUT_GAP : undefined,
-              right: openAt.side === "left" ? READOUT_GAP : undefined,
-              ...DARK_READOUT_STYLE,
-            }}
-          >
-            <span
-              className="truncate"
-              style={{ fontSize: 12, fontWeight: 500, color: "#FFFFFF" }}
             >
-              {openLines.title}
-            </span>
-            <span
-              className="truncate"
-              style={{ fontSize: 11, color: READOUT_LINE }}
-            >
-              {openLines.who}
-            </span>
-            <span
-              className="truncate"
-              style={{ fontSize: 11, color: READOUT_LINE }}
-            >
-              {openLines.where}
-            </span>
-          </div>
-        ) : null}
-      </div>
+              <span
+                className="truncate"
+                style={{ fontSize: 12, fontWeight: 500, color: "#FFFFFF" }}
+              >
+                {openLines.title}
+              </span>
+              <span
+                className="truncate"
+                style={{ fontSize: 11, color: READOUT_LINE }}
+              >
+                {openLines.who}
+              </span>
+              <span
+                className="truncate"
+                style={{ fontSize: 11, color: READOUT_LINE }}
+              >
+                {openLines.where}
+              </span>
+            </div>
+          ) : null}
+        </div>
 
-      <div
-        className="flex w-full items-center"
-        style={{ gap: 8, padding: "1px 2px 0" }}
-      >
-        {isMatch ? (
-          <>
-            <LegendKey label={youName} background={YOU} />
-            <LegendKey label={opponentName} background={OPP} />
-          </>
-        ) : (
-          <>
-            <LegendKey
-              label="Contact"
-              background="transparent"
-              border="1px solid rgba(255,255,255,0.65)"
-            />
-            <LegendKey label="Bounce" background="rgba(255,255,255,0.75)" />
-          </>
-        )}
-        <div className="flex-1" />
-        <span
-          className="mono tabular shrink-0"
-          style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
+        <div
+          className="flex w-full items-center"
+          style={{ gap: 8, padding: "1px 2px 0" }}
         >
-          {footNote}
-        </span>
-      </div>
-    </section>
+          {isMatch ? (
+            <>
+              <LegendKey label={youName} background={YOU} />
+              <LegendKey label={opponentName} background={OPP} />
+            </>
+          ) : (
+            <>
+              <LegendKey
+                label="Contact"
+                background="transparent"
+                border="1px solid rgba(255,255,255,0.65)"
+              />
+              <LegendKey label="Bounce" background="rgba(255,255,255,0.75)" />
+            </>
+          )}
+          <div className="flex-1" />
+          <span
+            className="mono tabular shrink-0"
+            style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
+          >
+            {footNote}
+          </span>
+        </div>
+      </section>
+    </Scaled>
   );
 }
