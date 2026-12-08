@@ -911,7 +911,7 @@ export function returnInLandingOut(
   }
   return {
     code: "return_in_landing_out",
-    tier: "hint",
+    tier: "hidden",
     scope: "shot",
     params: { shotId: shot.id, landing },
   };
@@ -1477,7 +1477,6 @@ export function openHintMarks(
     hitBeforeServe(point, ghosts),
     servesFromBothSides(point, ghosts),
     serveLandingHint(point, ghosts, marks.contactSlips),
-    returnInLandingOut(point, ghosts),
     placementMissing(point, ghosts),
     approachPlacementMissing(point, ghosts),
     groundstrokeAtNet(point, ghosts),
@@ -1539,16 +1538,6 @@ export function acceptAsIs(
   }
   return { patch, dismiss };
 }
-
-/**
- * Hints that settle on any edit to their point, as a counted mark does
- * (`markState`), rather than only on a check or a Dismiss. "Serve replayed"
- * was counted until 2026-11-05; its answer is a combine or a removal, which
- * the point's status records.
- */
-const HINTS_SETTLED_BY_EDIT: ReadonlySet<LabelMarkCode> = new Set([
-  "reserve_after_in",
-]);
 
 /**
  * The derivation's hint about how the vendor's last ball ended: "Close to
@@ -1614,36 +1603,19 @@ export function pointWinnerContradicted(
 }
 
 /**
- * A missing stroke this close to the end of the rally decides who hit the
- * last ball: at most this many live strokes after the gap.
- */
-export const MISSING_SHOT_NEAR_END = 2;
-
-/**
  * Whether a mark can move the score (`score`, amber) or is about the data
- * (`data`, grey). `isDataMark` by code, and one mark by where it sits:
- * "Missing shot?" is data in the middle of a rally — a stroke the vendor
- * never saw, with the same players hitting before and after — but a stroke
- * missing among the rally's last three changes who hit the last ball, and so
- * who won. Without the session's `suggestions` its place is not known, and it
- * reads as data.
+ * (`data`, grey): `isDataMark` by code.
+ *
+ * "Missing shot?" was amber until 2026-12-07 where the gap sat among the
+ * rally's last three strokes, since a stroke missing there changes who hit
+ * the last ball. On the 19 complete sessions seeded from the November 2026
+ * ball model (2,297 points) it was the only amber question on 139 points and
+ * the winner was wrong on 13% of them, against 11% for a point with no flag;
+ * a shot was added on 82% of its points wherever the gap sat. So it is data
+ * everywhere: still asked, in grey.
  */
-export function markTone(
-  mark: LabelMark,
-  point: Pick<MarkStatePoint, "id"> & {
-    shots: readonly { id: string; status: string }[];
-  },
-  suggestions?: readonly LabelSuggestion[],
-): MarkTone {
-  if (!isDataMark(mark)) return "score";
-  if (mark.code !== "same_player_consecutive") return "data";
-  const live = point.shots.filter((shot) => shot.status !== "deleted");
-  const nearEnd = (suggestions ?? []).some((s) => {
-    if (s.kind !== "missing_shot" || s.pointId !== point.id) return false;
-    const at = live.findIndex((shot) => shot.id === s.afterShotId);
-    return at !== -1 && live.length - 1 - at <= MISSING_SHOT_NEAR_END;
-  });
-  return nearEnd ? "score" : "data";
+export function markTone(mark: LabelMark): MarkTone {
+  return isDataMark(mark) ? "data" : "score";
 }
 
 /** Amber (`score`) when a mark can move the score, grey (`data`) when it is about the data. */
@@ -1728,7 +1700,6 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
       // about a stroke too many at the end: asked here, apart from item 2.
       "serve_after_serve_in",
       "serves_from_both_sides",
-      "reserve_after_in",
     ],
   },
   {
@@ -1765,7 +1736,7 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
   {
     id: 7,
     question: REVIEW_ITEM_QUESTION[7],
-    codes: ["placement_missing", "return_in_landing_out"],
+    codes: ["placement_missing"],
   },
   {
     id: 8,
@@ -1891,9 +1862,9 @@ function isDemoted(tone: MarkTone, items: readonly ReviewItem[]): boolean {
 }
 
 /**
- * An item's tone from its members. Item 1 is `markTone`'s call (a missing
- * stroke near the end of the rally decides who hit the last ball); item 2 is
- * never amber; item 3 only for a double
+ * An item's tone from its members. Items 1 and 2 are never amber (a missing
+ * stroke moved the winner no more often than no flag at all, `markTone`);
+ * item 3 only for a double
  * fault in question or a point stopping on a faulted first serve — not for
  * "Serve replayed", which moved the winner on 22% of its points, the base
  * rate (2026-11-05); item 4
@@ -1920,11 +1891,6 @@ function reviewItemTone(
     members.some((member) => codes.includes(member.mark.code));
   switch (id) {
     case 1:
-      return members.some(
-        (member) => markTone(member.mark, point, marks.suggestions) === "score",
-      )
-        ? "score"
-        : "data";
     case 2:
       return "data";
     case 3:
@@ -2000,15 +1966,6 @@ export function reviewFlag(
           mark.code === "ending_contradicts_winner")
         ? "open"
         : "checked-as-is";
-    }
-    // "Serve replayed" asks about the point's strokes, not the last ball: like
-    // the counted mark it was until 2026-11-05, any edit to the point answers
-    // it (combining the replayed serve, or removing it).
-    if (
-      HINTS_SETTLED_BY_EDIT.has(mark.code) &&
-      changeAnswers(mark.code, point)
-    ) {
-      return "settled";
     }
     return answered && LAST_BALL_HINT_CODES.has(mark.code) ? "settled" : "open";
   };

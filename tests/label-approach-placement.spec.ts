@@ -188,7 +188,7 @@ test.describe("returnInLandingOut", () => {
     const mark = returnInLandingOut(point(played(ret({ x: 0, y: -2 }))), true);
     expect(mark).toEqual({
       code: "return_in_landing_out",
-      tier: "hint",
+      tier: "hidden",
       scope: "shot",
       params: { shotId: "r", landing: "out" },
     });
@@ -291,25 +291,14 @@ test.describe("a check does not close them", () => {
         approachGap({ checkedAt: CHECKED_AT, dismissed: [placementKey("a")] }),
       ),
     ).toEqual([]);
-    expect(open(returnOut({ checkedAt: CHECKED_AT }))).toEqual([
-      "return_in_landing_out",
-    ]);
-    expect(
-      open(
-        returnOut({
-          checkedAt: CHECKED_AT,
-          dismissed: [returnLandingKey("r")],
-        }),
-      ),
-    ).toEqual([]);
-    // Grey, under "Shot placement": never the score's.
-    const flag = reviewFlag(returnOut(), MARKS, [returnOut()]);
-    expect(flag?.tone).toBe("data");
-    expect(flag?.items.map((item) => item.id)).toEqual([7]);
+    // A return in play landing outside the court is no longer asked
+    // (2026-12-07): only Mark complete counts it.
+    expect(open(returnOut())).toEqual([]);
+    expect(open(returnOut({ checkedAt: CHECKED_AT }))).toEqual([]);
   });
 
   test("the review step offers Dismiss, never Looks right", () => {
-    for (const p of [approachGap(), returnOut()]) {
+    for (const p of [approachGap()]) {
       const ids = reviewStep(p, MARKS, [p], NAMES, true)?.answers.map(
         (answer) => answer.id,
       );
