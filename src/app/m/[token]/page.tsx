@@ -17,7 +17,6 @@ import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-de
 import type { ReportView } from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { MATCH_FILTERS_PARAM } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import { filmClock } from "@/components/dashboard/matches/match-detail/film/film-timeline";
 import { getSharedMatchVideo } from "@/lib/data/match-video-server";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import {
@@ -284,11 +283,7 @@ export default async function SharedMatchPage({
               sharedBy={sharedBy}
               includesVisualizations={includesVisualizations}
               winner={winner}
-              video={
-                video
-                  ? { url: video.url, poster, clock: filmClock(video) }
-                  : null
-              }
+              video={video ? { video, poster } : null}
             />
           </MatchReportProvider>
         </MatchFiltersProvider>

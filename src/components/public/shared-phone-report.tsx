@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Image from "next/image";
 import Link from "next/link";
@@ -27,14 +21,8 @@ import { PendingFact } from "@/components/dashboard/matches/match-detail/pending
 import { VerifiedFact } from "@/components/dashboard/matches/match-detail/verified-fact";
 import { MatchReportInsight } from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
-import {
-  skipDeadAction,
-  type SkipDeadMemo,
-} from "@/components/dashboard/matches/match-detail/film/film-sequence";
-import {
-  filmStops,
-  type FilmClock,
-} from "@/components/dashboard/matches/match-detail/film/film-timeline";
+import { FilmTab } from "@/components/dashboard/matches/match-detail/film/film-tab";
+import type { MatchVideo } from "@/lib/data/match-video-server";
 import { SharedByFooter } from "@/components/public/shared-by-footer";
 import type { SharedBy } from "@/lib/data/match-share-server";
 import { sharedMatchPair } from "@/lib/data/match-share-format";
@@ -87,7 +75,7 @@ export interface SharedPhoneReportProps {
   /** Who the score names the winner (`sharedMatchWinner`), for the headline. */
   winner: "player1" | "player2" | null;
   /** The signed match video, when the link carries one. */
-  video: { url: string; poster: string | null; clock: FilmClock } | null;
+  video: { video: MatchVideo; poster: string | null } | null;
 }
 
 /**
@@ -164,7 +152,19 @@ export function SharedPhoneReport({
           // Inset to the cards' gutter and radius, with the cards' own gap
           // under the header: one column of surfaces, the film the first.
           <div className="px-3 pt-4">
-            <PhoneFilm matchId={matchId} video={video} />
+            <FilmTab
+              video={video.video}
+              unit="ft"
+              readOnly
+              layout="phone"
+              poster={video.poster}
+              onPlayed={(positionSec) =>
+                track("video_played", {
+                  match_id: matchId,
+                  position_sec: positionSec,
+                })
+              }
+            />
           </div>
         )}
         <MatchReportProvider
@@ -563,55 +563,5 @@ function Tile({
     <button type="button" onClick={onClick} className={className}>
       {content}
     </button>
-  );
-}
-
-/**
- * The match video, with dead time skipped: while it plays it runs point to
- * point, jumping the gaps between rallies and pausing after the last one,
- * by the film room's own rule (`skipDeadAction`) over the same windows
- * (`filmStops`). Always on here; the phone has no Skip dead time toggle. A
- * paused scrub into the dead time is left where it is, as in the room.
- */
-function PhoneFilm({
-  matchId,
-  video,
-}: {
-  matchId: string;
-  video: { url: string; poster: string | null; clock: FilmClock };
-}) {
-  const { points } = useMatchData();
-  const stops = useMemo(
-    () => filmStops(points, video.clock),
-    [points, video.clock],
-  );
-  const memo = useRef<SkipDeadMemo>({ inside: null, lastJump: null });
-
-  const skip = (film: HTMLVideoElement) => {
-    if (film.paused || stops.length === 0) return;
-    const action = skipDeadAction(stops, film.currentTime, memo.current);
-    if (action?.kind === "seek") film.currentTime = action.to;
-    else if (action?.kind === "pause") film.pause();
-  };
-
-  return (
-    <video
-      src={video.url}
-      poster={video.poster ?? undefined}
-      controls
-      playsInline
-      preload="none"
-      aria-label="Match video"
-      onPlay={(event) => {
-        track("video_played", {
-          match_id: matchId,
-          position_sec: Math.round(event.currentTarget.currentTime),
-        });
-        skip(event.currentTarget);
-      }}
-      onTimeUpdate={(event) => skip(event.currentTarget)}
-      data-testid="shared-phone-film"
-      className="focus-on-dark block aspect-video w-full rounded-[var(--radius-card)] bg-[var(--ink-900)] object-contain"
-    />
   );
 }

@@ -59,6 +59,12 @@ export interface FilmRoomDrawerProps {
   onFollow: () => void;
   /** The playing point and its place in the cut: the pill's inputs. */
   nowPlaying: { id: string; index: number | null } | null;
+  /**
+   * The phone room's sheet: `width` px on screen, its list drawn at `scale`
+   * (CSS `zoom`, so rows and their tap areas shrink together and stay at
+   * least 44px). Absent, the 320px sheet at full size.
+   */
+  compact?: { width: number; scale: number };
 }
 
 export function FilmRoomDrawer({
@@ -81,6 +87,7 @@ export function FilmRoomDrawer({
   onHoldPoint,
   onFollow,
   nowPlaying,
+  compact,
 }: FilmRoomDrawerProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -124,6 +131,12 @@ export function FilmRoomDrawer({
       onTransitionEnd={(e) => {
         if (e.target === e.currentTarget && state === "closing") onExited();
       }}
+      // `zoom` scales the layout box too, so the width is given pre-zoom.
+      style={
+        compact
+          ? { width: compact.width / compact.scale, zoom: compact.scale }
+          : undefined
+      }
       className={cn(
         "focus-on-dark absolute inset-y-0 right-0 flex w-[320px] max-w-full flex-col bg-[rgba(13,13,13,0.88)] shadow-[inset_1px_0_0_rgba(255,255,255,0.1),-24px_0_48px_-12px_rgba(0,0,0,0.45)]",
         // The room is edge to edge (`viewportFit: "cover"`): the list clears

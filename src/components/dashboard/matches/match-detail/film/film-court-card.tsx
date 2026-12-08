@@ -120,6 +120,12 @@ export interface FilmCourtProps {
   handleProps?: CornerDrag["handleProps"];
   /** The card is under the pointer right now: it shows `cursor-grabbing`. */
   grabbing?: boolean;
+  /**
+   * The card's size against its pinned box, as CSS `zoom` so the layout box
+   * (what the room measures and places) shrinks with it. The phone room draws
+   * it at 0.55 under its 64% board (`PHONE_ROOM`).
+   */
+  scale?: number;
 }
 
 /** The live bounce's ring. */
@@ -256,6 +262,7 @@ export function FilmCourt({
   dock,
   handleProps,
   grabbing,
+  scale,
 }: FilmCourtProps) {
   // One readout at a time — and the open one remembers the seek it belongs
   // to. A seek moves the film to another moment, so whatever the readout was
@@ -342,6 +349,7 @@ export function FilmCourt({
         background: "rgba(13,13,13,0.8)",
         boxShadow: "var(--shadow-dropdown)",
         fontFamily: "var(--font-sans)",
+        zoom: scale,
       }}
     >
       <div

@@ -82,6 +82,7 @@ export function FilmScoreboard({
   wonByYou,
   dim,
   onRest,
+  scale,
 }: {
   board: Board | null;
   /** The analysis's own string for the current point, or null between points. */
@@ -106,6 +107,12 @@ export function FilmScoreboard({
    * changes — what the court needs to keep the board's column beneath it.
    */
   onRest?: (anchor: BoardAnchor, size: BoardSize) => void;
+  /**
+   * The slab's size, as CSS `zoom` so the measured box the corners and the
+   * court's column are figured from shrinks with it. The phone room draws it
+   * at 0.64 (`PHONE_ROOM`).
+   */
+  scale?: number;
 }) {
   const insets = BASE_BOARD_INSETS;
 
@@ -205,6 +212,7 @@ export function FilmScoreboard({
               backdropFilter: "blur(8px)",
               fontFamily: "var(--font-sans)",
               opacity: dim ? 0.82 : 1,
+              zoom: scale,
             }}
           >
             {/* The report rail's scorecard, in its dark tone, so the room and
