@@ -92,13 +92,17 @@ const decides = (x: number | null): x is number =>
  * Contact first: right of the centre mark is deuce, left is ad. Then the
  * bounce of a serve that landed IN: a deuce serve lands in the box on the
  * server's LEFT, an ad serve on their right. A fault's bounce is never read —
- * an ad-court serve long and wide can land in the deuce box. Each asks the serve that was played (the second when there was
- * one; the higher shot number when a first serve is stored twice) and then
- * the fault before it — the server stands on the same side for both.
+ * an ad-court serve long and wide can land in the deuce box. Each reading asks
+ * the serve that was played (the second when there was one; the higher shot
+ * number when a first serve is stored twice) and then the fault before it —
+ * the server stands on the same side for both.
  */
 export function positionCourtOf(
   shots: readonly ServiceCourtShot[] | null | undefined,
-): { court: ServiceCourt; source: "contact" | "landing" } | null {
+): {
+  court: ServiceCourt;
+  source: Exclude<ServiceCourtSource, "score">;
+} | null {
   if (!shots || shots.length === 0) return null;
   const serves = shots
     .map((shot, index) => ({ shot, index }))

@@ -5,8 +5,9 @@ import { courtSidesOf } from "@/components/dashboard/matches/match-detail/match-
 /**
  * The service court the SCORE gives a point: the fallback of the Video
  * filter's Side and of Ask's `ask.points.court` when a serve has no position
- * (tests/service-court.spec.ts covers the position rule). A point whose score was never recorded
- * is read by its place in its game, never as the "0-0" the loader fills in.
+ * (tests/service-court.spec.ts covers the position rule). A point whose score
+ * was never recorded is read by its place in its game, never as the "0-0" the
+ * loader fills in.
  */
 
 function point(score: string | null, game = 1) {
