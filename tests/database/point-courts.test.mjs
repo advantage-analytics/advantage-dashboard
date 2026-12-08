@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
 /**
- * `ask_private.point_courts()` (20261208034833): the service court of every
+ * `ask_private.point_courts()` (20261208034833, as 20261208171653 restates it): the service court of every
  * point from where the server stood, the score only as its fallback.
  *
  * It runs the cases `tests/service-court.spec.ts` holds the TypeScript twin
@@ -13,7 +13,12 @@ import { PGlite } from "@electric-sql/pglite";
  * Video filter's Side and Ask's `court` cannot drift apart unnoticed.
  */
 
-const MIGRATION = "20261208034833_point_service_courts.sql";
+const MIGRATIONS = [
+  "20261208034833_point_service_courts.sql",
+  // Restates the function: only an in-serve's bounce is a position. Its
+  // backfill calls rebuild_ask_point_facts(), stubbed in the fixture.
+  "20261208171653_point_courts_in_serve_bounce.sql",
+];
 
 const cases = JSON.parse(
   await readFile(
@@ -45,13 +50,17 @@ async function fixture() {
       contact_x double precision, contact_y double precision,
       landing_x double precision, landing_y double precision
     );
+    create function public.rebuild_ask_point_facts(match_ids uuid[]) returns integer
+      language sql as $$ select 0 $$;
   `);
-  await db.exec(
-    await readFile(
-      new URL(`../../supabase/migrations/${MIGRATION}`, import.meta.url),
-      "utf8",
-    ),
-  );
+  for (const migration of MIGRATIONS) {
+    await db.exec(
+      await readFile(
+        new URL(`../../supabase/migrations/${migration}`, import.meta.url),
+        "utf8",
+      ),
+    );
+  }
   return db;
 }
 

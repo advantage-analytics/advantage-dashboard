@@ -67,7 +67,8 @@ function serverFrame(shot: ServiceCourtShot): {
     landingY !== null &&
     landingX !== 0 &&
     landingY !== NET_Y &&
-    (shot.result ?? "").trim().toLowerCase() !== "net" &&
+    // Only a serve that landed in: a fault can bounce in the other box.
+    (shot.result ?? "").trim().toLowerCase() === "in" &&
     !SERVICE_LINE_YS.some((y) => Math.abs(landingY - y) < PINNED_WITHIN);
   if (!hasLanding) return { contact, landing: null };
 
@@ -89,8 +90,9 @@ const decides = (x: number | null): x is number =>
  * {@link SERVICE_COURT_DEAD_BAND} of the centre).
  *
  * Contact first: right of the centre mark is deuce, left is ad. Then the
- * bounce: a deuce serve lands in the box on the server's LEFT, an ad serve on
- * their right. Each asks the serve that was played (the second when there was
+ * bounce of a serve that landed IN: a deuce serve lands in the box on the
+ * server's LEFT, an ad serve on their right. A fault's bounce is never read —
+ * an ad-court serve long and wide can land in the deuce box. Each asks the serve that was played (the second when there was
  * one; the higher shot number when a first serve is stored twice) and then
  * the fault before it — the server stands on the same side for both.
  */

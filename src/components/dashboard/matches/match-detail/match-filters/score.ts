@@ -85,9 +85,15 @@ export function courtSideOf(
   indexInGame: number,
   hasPointScore: boolean,
 ): ServiceCourt {
-  const rungs = rungsOf(point, hasPointScore);
-  if (rungs) return (rungs[0] + rungs[1]) % 2 === 0 ? "deuce" : "ad";
-  return indexInGame % 2 === 0 ? "deuce" : "ad";
+  return courtByScore(rungsOf(point, hasPointScore), indexInGame);
+}
+
+function courtByScore(
+  rungs: readonly [number, number] | null,
+  indexInGame: number,
+): ServiceCourt {
+  const n = rungs ? rungs[0] + rungs[1] : indexInGame;
+  return n % 2 === 0 ? "deuce" : "ad";
 }
 
 type CourtSidePoints = readonly (Pick<
@@ -150,7 +156,7 @@ export function courtFactsOf(points: CourtSidePoints): CourtFact[] {
       indexInGame += 1;
     }
     const rungs = rungsOf(point, hasPointScore);
-    const byScore = courtSideOf(point, indexInGame, hasPointScore);
+    const byScore = courtByScore(rungs, indexInGame);
     const position = positionCourtOf(point.shots);
     // 40-40 (and the parser's rarer AD-AD) is the returner's to place under
     // no-ad scoring; any other readable score fixes the court.

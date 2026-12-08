@@ -419,7 +419,7 @@
     ]
   },
   {
-    "name": "the bounce decides when the contact is missing or on the centre mark",
+    "name": "the bounce of an in-serve decides when the contact is missing or on the centre mark; a fault's never does",
     "points": [
       {
         "game": 1,
@@ -581,7 +581,7 @@
             "ly": null
           }
         ],
-        "expect": ["Ad", "landing", false]
+        "expect": ["Ad", "score", false]
       },
       {
         "game": 9,
@@ -595,6 +595,47 @@
             "cy": -0.1,
             "lx": 0.0,
             "ly": 17.0
+          }
+        ],
+        "expect": ["Deuce", "score", false]
+      },
+      {
+        "game": 10,
+        "score": "15-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": null,
+            "cy": null,
+            "lx": -2.6,
+            "ly": 19.4
+          }
+        ],
+        "expect": ["Ad", "score", false]
+      },
+      {
+        "game": 11,
+        "score": "0-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": null,
+            "cy": null,
+            "lx": 2.6,
+            "ly": 19.4
+          },
+          {
+            "n": 1,
+            "type": "Second Serve",
+            "result": "Out",
+            "cx": null,
+            "cy": null,
+            "lx": 2.2,
+            "ly": 19.0
           }
         ],
         "expect": ["Deuce", "score", false]

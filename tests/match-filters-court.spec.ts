@@ -3,8 +3,9 @@ import { expect, test } from "@playwright/test";
 import { courtSidesOf } from "@/components/dashboard/matches/match-detail/match-filters/score";
 
 /**
- * The service court of every point (the Video filter's Side), and the rule
- * Ask's `ask.points.court` restates. A point whose score was never recorded
+ * The service court the SCORE gives a point: the fallback of the Video
+ * filter's Side and of Ask's `ask.points.court` when a serve has no position
+ * (tests/service-court.spec.ts covers the position rule). A point whose score was never recorded
  * is read by its place in its game, never as the "0-0" the loader fills in.
  */
 
