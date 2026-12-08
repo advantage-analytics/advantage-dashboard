@@ -91,10 +91,19 @@ export function LoginForm({
 
     const emailProblem = validateEmail(fields.email);
     if (emailProblem) {
+      // The form's own refusal never reaches Supabase, so it is captured here
+      // or not at all. The slug only, never the address.
+      track("login_failed", {
+        method: "password",
+        reason: "invalid_email",
+        ...loginDestination(destination),
+      });
       setError({ field: "email", message: emailProblem });
       return;
     }
 
+    // Before any await: a submit whose answer never comes still leaves a record.
+    track("login_started", { method: "password" });
     const supabase = createClient();
     setIsLoading(true);
 

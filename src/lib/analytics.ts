@@ -286,12 +286,14 @@ export interface AnalyticsEvents {
   };
 
   // Sign-in and sign-up attempts that go nowhere. `login_started` is sent
-  // when the Google button is tapped, before any await, so a tap that never
-  // reaches Google (its `login_failed`, or nothing at all) is told from one
-  // never made. `sign_up_refused` is one per refused /sign-up submit: the
+  // when the Google button is tapped, or a password submit passes the form's
+  // email check, before any await, so an attempt that never gets an answer
+  // (its `login_failed`, or nothing at all) is told from one never made. A
+  // password submit the form refuses is a `login_failed` with reason
+  // `invalid_email` and no `login_started`. `sign_up_refused` is one per refused /sign-up submit: the
   // field that owns the message and the rule's slug (`sign-up-refusal.ts`),
   // never anything typed.
-  login_started: { method: "google" };
+  login_started: { method: LoginMethod };
   sign_up_refused: {
     field: AuthErrorField;
     reason: SignUpRefusalReason;
