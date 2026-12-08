@@ -141,9 +141,7 @@ test.describe("Public match report — browser, signed out (live)", () => {
       await expect(
         sheet.getByRole("button", { name: "Copy link" }),
       ).toBeVisible();
-      await sheet
-        .getByRole("button", { name: "Keep reading on this phone" })
-        .click();
+      await sheet.getByRole("button", { name: "Not now" }).click();
       await expect(sheet).toHaveCount(0);
       await expect(
         page.getByRole("heading", { name: "Built for the bigger screen" }),

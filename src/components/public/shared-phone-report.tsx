@@ -13,9 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
-import { HeadToHeadCard } from "@/components/dashboard/matches/match-detail/head-to-head-card";
 import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
-import { PerformanceTrackerChart } from "@/components/dashboard/matches/match-detail/performance-tracker-chart";
 import { shortMonthDate } from "@/components/dashboard/matches/match-detail/format-clock";
 import { PendingFact } from "@/components/dashboard/matches/match-detail/pending-fact";
 import { VerifiedFact } from "@/components/dashboard/matches/match-detail/verified-fact";
@@ -47,11 +45,14 @@ import { cn } from "@/lib/utils";
  * were sent; and one action at the foot, "View this match". It opens a sheet
  * that says why the full report wants a bigger screen and offers three ways
  * there as three tiles — their own mail app with the link already in it, the
- * phone's share sheet (AirDrop, Messages), and a copy of the link. Anyone who would rather stay
- * on the phone takes "Keep reading on this phone", which closes the sheet and
- * opens the part of the report a phone can read: the Advantage Intelligence
- * summary, the performance tracker and the head to head, drawn by the
- * report's own components.
+ * phone's share sheet (AirDrop, Messages), and a copy of the link; "Not now"
+ * closes it.
+ *
+ * A phone watches the match (the film room, sideways) and reads its
+ * Advantage Intelligence summary, the report's own card, under the facts
+ * (design 16A). The statistics stay for the bigger screen: the tracker and
+ * the head to head need the width a phone does not have, and holding them
+ * back is the reason to open the link there.
  *
  * It covers the page on exactly the devices the gate covered — a phone at any
  * width (`usePhoneDevice`, so a phone in landscape or in desktop-site mode
@@ -80,23 +81,22 @@ export interface SharedPhoneReportProps {
 
 /**
  * Why the full report wants a bigger screen, naming only what this link
- * carries: "The court maps and all 167 points on video need a bigger screen."
+ * carries: "Every statistic, the court maps and all 167 points need a bigger
+ * screen." The points are the list beside the film, not the film itself,
+ * which plays on the phone.
  */
 export function biggerScreenReason(parts: {
   visualizations: boolean;
   videoPoints: number | null;
 }): string {
-  const video =
-    parts.videoPoints !== null
-      ? `all ${parts.videoPoints} points on video`
-      : null;
-  if (parts.visualizations && video)
-    return `The court maps and ${video} need a bigger screen.`;
+  const points =
+    parts.videoPoints !== null ? `all ${parts.videoPoints} points` : null;
+  if (parts.visualizations && points)
+    return `Every statistic, the court maps and ${points} need a bigger screen.`;
   if (parts.visualizations)
-    return "The court maps and every statistic need a bigger screen.";
-  if (video)
-    return `${video.charAt(0).toUpperCase()}${video.slice(1)} need a bigger screen.`;
-  return "Every statistic, side by side, needs a bigger screen.";
+    return "Every statistic and the court maps need a bigger screen.";
+  if (points) return `Every statistic and ${points} need a bigger screen.`;
+  return "Every statistic needs a bigger screen.";
 }
 
 export function SharedPhoneReport({
@@ -114,9 +114,7 @@ export function SharedPhoneReport({
   const isNarrow = useNarrowViewport();
   const { points } = useMatchData();
   const shown = isPhone || isNarrow;
-  const [reading, setReading] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const readingRef = useRef<HTMLDivElement>(null);
 
   // The page under this one scrolls on its own; while this covers it, it
   // must not (a flick at the top would otherwise scroll the report beneath).
@@ -128,12 +126,6 @@ export function SharedPhoneReport({
       document.documentElement.style.overflow = previous;
     };
   }, [shown]);
-
-  // Opening the phone report moves focus to it, so a screen reader lands on
-  // what just appeared rather than on a button that is gone.
-  useEffect(() => {
-    if (reading) readingRef.current?.focus({ preventScroll: true });
-  }, [reading]);
 
   return (
     <div
@@ -199,46 +191,28 @@ export function SharedPhoneReport({
           <div className="px-[25px] pb-6">
             <PhoneFacts />
           </div>
-          {reading && (
-            <div
-              ref={readingRef}
-              tabIndex={-1}
-              aria-label="Match report on this phone"
-              className="flex flex-col gap-4 border-t border-[var(--border-hairline)] px-3 py-5 outline-none"
-            >
-              {points.length > 0 && (
-                <>
-                  <MatchReportInsight />
-                  <PerformanceTrackerChart />
-                  {statsPublished && <HeadToHeadCard nameWidths="own" />}
-                </>
-              )}
+          {/* The summary, the report's own card, in the film's gutter. */}
+          {points.length > 0 && (
+            <div className="px-3 pb-6">
+              <MatchReportInsight />
             </div>
           )}
         </MatchReportProvider>
-        {reading && (
-          <>
-            <SharedByFooter
-              sharedBy={sharedBy}
-              includesVisualizations={includesVisualizations}
-              includesVideo={video !== null}
-            />
-            <Link
-              href="/sign-up"
-              className={cn(
-                TEXT_ACTION_CLASS,
-                "mx-5 mb-6 inline-flex items-center gap-1 touch:hit-area",
-              )}
-            >
-              Advantage for your matches
-              <ArrowRight
-                className="size-3"
-                strokeWidth={1.7}
-                aria-hidden="true"
-              />
-            </Link>
-          </>
-        )}
+        <SharedByFooter
+          sharedBy={sharedBy}
+          includesVisualizations={includesVisualizations}
+          includesVideo={video !== null}
+        />
+        <Link
+          href="/sign-up"
+          className={cn(
+            TEXT_ACTION_CLASS,
+            "mx-5 mb-6 inline-flex items-center gap-1 touch:hit-area",
+          )}
+        >
+          Advantage for your matches
+          <ArrowRight className="size-3" strokeWidth={1.7} aria-hidden="true" />
+        </Link>
       </div>
       <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--surface-card)] px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
         <button
@@ -257,11 +231,6 @@ export function SharedPhoneReport({
           visualizations: includesVisualizations,
           videoPoints: video && points.length > 0 ? points.length : null,
         })}
-        reading={reading}
-        onKeepReading={() => {
-          setSheetOpen(false);
-          setReading(true);
-        }}
       />
     </div>
   );
@@ -269,8 +238,7 @@ export function SharedPhoneReport({
 
 /**
  * The sheet "View this match" opens (design 11E): why the full report wants a
- * bigger screen, then the three ways there as three tiles, then the way to
- * stay. Radix's dialog, so focus is held inside it, Esc and a tap on the wash
+ * bigger screen, then the three ways there as three tiles, then "Not now". Radix's dialog, so focus is held inside it, Esc and a tap on the wash
  * close it, and focus goes back to the button. It rises from the foot of the
  * screen over the phone page's own cover (`z-[110]`); the grab bar at its top
  * is a real one: a downward swipe that starts on the sheet's head closes it.
@@ -280,16 +248,11 @@ function HandoffSheet({
   onOpenChange,
   matchId,
   reason,
-  reading,
-  onKeepReading,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   matchId: string;
   reason: string;
-  /** The phone report is already open: no need to offer it. */
-  reading: boolean;
-  onKeepReading: () => void;
 }) {
   const swipeFrom = useRef<number | null>(null);
   return (
@@ -298,11 +261,6 @@ function HandoffSheet({
         <DialogPrimitive.Overlay className="fixed inset-0 z-[110] touch-none bg-black/20 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          // "Keep reading" closes the sheet to open the report: focus goes
-          // to the report (the page's effect), not back to the button.
-          onCloseAutoFocus={(event) => {
-            if (reading) event.preventDefault();
-          }}
           className="fixed inset-x-0 bottom-0 z-[110] flex max-h-[90dvh] flex-col overflow-y-auto rounded-t-[var(--radius-card)] bg-[var(--surface-card)] px-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[var(--shadow-dropdown)] duration-[var(--duration-enter)] outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom motion-reduce:animate-none"
         >
           <div
@@ -333,17 +291,15 @@ function HandoffSheet({
           <div className="pt-5">
             <Handoff matchId={matchId} />
           </div>
-          {!reading && (
-            <div className="mt-5 border-t border-[var(--border-hairline)] pt-4 text-center">
-              <button
-                type="button"
-                onClick={onKeepReading}
-                className={cn(TEXT_ACTION_CLASS, "touch:hit-area")}
-              >
-                Keep reading on this phone
-              </button>
-            </div>
-          )}
+          <div className="mt-5 border-t border-[var(--border-hairline)] pt-4 text-center">
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={cn(TEXT_ACTION_CLASS, "touch:hit-area")}
+            >
+              Not now
+            </button>
+          </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
