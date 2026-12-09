@@ -92,9 +92,11 @@ export default function FormField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? messageId : undefined}
           data-focus-ring="none" /* the rule below carries focus */
-          /* 16px below `md`: iOS Safari zooms the page into any input set
-             under 16px when it takes focus, and leaves it zoomed after. */
-          className="w-full bg-transparent text-[16px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)] md:text-[14px]"
+          /* 16px on a touch screen: iOS Safari zooms the page into any input
+             set under 16px when it takes focus, and leaves it zoomed after.
+             Keyed on the pointer, not the width, because a phone held
+             sideways is wider than `md` and still zooms. */
+          className="w-full bg-transparent text-[16px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-400)] pointer-fine:text-[14px]"
         />
         {showPasswordToggle ? (
           <button
