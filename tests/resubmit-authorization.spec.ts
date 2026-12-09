@@ -620,6 +620,28 @@ test("an eligible manual retry inserts the child, reserves for it, then submits"
   expect(h.released).toEqual([]);
 });
 
+test("a retried match tiebreak stored as 1-0 is sent as its points", async () => {
+  const h = harness({
+    job: parentJob({ error_category: "internal" }),
+    match: matchRow({
+      score: {
+        player1: [6, 3, 1],
+        player2: [2, 6, 0],
+        player1_tiebreaks: [null, null, 10],
+        player2_tiebreaks: [null, null, 8],
+      },
+    }),
+  });
+  const r = await manual(h);
+  expect(r.ok).toBe(true);
+  // The parent job's orientation is player1 at the top: player1-first.
+  expect(h.sent[0].SetGameScores).toEqual([
+    [6, 2],
+    [3, 6],
+    [10, 8],
+  ]);
+});
+
 test("a coach-managed profile and an arm-3 login are both roster athletes", async () => {
   for (const playerId of [BEN.playerId, CAM.playerId]) {
     const h = harness({ match: matchRow({ player1_id: playerId }) });
