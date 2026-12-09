@@ -5,6 +5,12 @@ import BrandPanel from "@/components/auth/brand-panel";
 import { MARKETING_SITE_URL } from "@/lib/constants";
 
 /**
+ * White, not the root's page grey: on a phone the white form pane is the
+ * whole screen, so Safari's toolbar should match it rather than band it.
+ */
+export const viewport: Viewport = { themeColor: "#FFFFFF" };
+
+/**
  * The 50/50 auth split, unchanged from the shipped layout — the v2 set spec
  * keeps it. Surfaces now name the v2 tokens directly (`--surface-page`,
  * `--surface-card`) rather than the legacy `--color-bg-*` aliases, which
@@ -24,12 +30,6 @@ import { MARKETING_SITE_URL } from "@/lib/constants";
  * the keyboard resized the viewport. Top-aligned, the leftover height falls
  * below the form, where a phone expects it. Safe-area insets pad both ends.
  */
-/**
- * White, not the root's page grey: on a phone the white form pane is the
- * whole screen, so Safari's toolbar should match it rather than band it.
- */
-export const viewport: Viewport = { themeColor: "#FFFFFF" };
-
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div data-auth-shell className="flex h-dvh w-full bg-[var(--surface-card)]">
@@ -39,7 +39,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
       </div>
 
       {/* Form panel */}
-      <div className="flex h-full w-full flex-1 flex-col items-center overflow-y-auto bg-[var(--surface-card)] px-6 pt-[max(24px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] lg:px-16 lg:py-12">
+      <div className="flex h-full w-full flex-1 flex-col items-center overflow-y-auto px-6 pt-[max(24px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] lg:px-16 lg:py-12">
         {/* Mobile logo — in the flow, so the form can never run under it. */}
         <div className="flex w-full max-w-[360px] shrink-0 items-center lg:hidden">
           <a
@@ -59,11 +59,14 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         </div>
 
         {/* Phone: the form starts 40–64px under the logo (scaling with the
-            screen's height) and the rest of the height falls below it.
-            Desktop: `flex-1` + centering keeps the shipped vertically
-            centered column. Grows past the pane when the form is taller, so
-            the pane scrolls instead of clipping the top. */}
-        <div className="flex w-full flex-1 justify-center pt-[clamp(40px,7dvh,64px)] lg:items-center lg:pt-0">
+            screen's height) and the rest of the height falls below it. `svh`,
+            not `dvh`: dvh changes as Safari's toolbars collapse, which moved
+            the form mid-scroll on a phone short enough to scroll sign-up.
+            Tablet and desktop (`md` up): centered in the space under the logo
+            — a portrait iPad top-aligned left half the screen blank below the
+            form. Grows past the pane when the form is taller, so the pane
+            scrolls instead of clipping the top. */}
+        <div className="flex w-full flex-1 justify-center pt-[clamp(40px,7svh,64px)] md:items-center md:py-[40px] lg:py-0">
           {children}
         </div>
       </div>
