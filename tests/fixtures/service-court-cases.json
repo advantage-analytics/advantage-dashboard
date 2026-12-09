@@ -1042,7 +1042,7 @@
     ]
   },
   {
-    "name": "a serve that was returned counts as in whatever its label; a fault's bounce is still never read",
+    "name": "a serve that was returned counts as in when it bounced inside a service box, whatever its label; a fault's bounce is still never read",
     "points": [
       {
         "game": 1,
@@ -1230,6 +1230,173 @@
           }
         ],
         "expect": ["Ad", "contact", true]
+      }
+    ]
+  },
+  {
+    "name": "a returned serve's bounce is believed only inside a service box: outside every box the contact decides",
+    "points": [
+      {
+        "game": 1,
+        "score": "0-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": 0.7,
+            "cy": -0.1,
+            "lx": 2.4,
+            "ly": 19.6
+          }
+        ],
+        "strokes": [
+          {
+            "n": 2,
+            "type": "Forehand",
+            "result": "In",
+            "cx": null,
+            "cy": null,
+            "lx": null,
+            "ly": null
+          }
+        ],
+        "expect": ["Deuce", "contact", false]
+      },
+      {
+        "game": 1,
+        "score": "15-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": -0.7,
+            "cy": -0.1,
+            "lx": -4.8,
+            "ly": 16.0
+          }
+        ],
+        "strokes": [
+          {
+            "n": 2,
+            "type": "Forehand",
+            "result": "In",
+            "cx": null,
+            "cy": null,
+            "lx": null,
+            "ly": null
+          }
+        ],
+        "expect": ["Ad", "contact", false]
+      },
+      {
+        "game": 2,
+        "score": "0-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": -0.7,
+            "cy": 23.9,
+            "lx": -2.4,
+            "ly": 4.2
+          }
+        ],
+        "strokes": [
+          {
+            "n": 2,
+            "type": "Forehand",
+            "result": "In",
+            "cx": null,
+            "cy": null,
+            "lx": null,
+            "ly": null
+          }
+        ],
+        "expect": ["Deuce", "contact", false]
+      },
+      {
+        "game": 3,
+        "score": "15-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": null,
+            "cy": null,
+            "lx": 2.4,
+            "ly": 19.6
+          }
+        ],
+        "strokes": [
+          {
+            "n": 2,
+            "type": "Forehand",
+            "result": "In",
+            "cx": null,
+            "cy": null,
+            "lx": null,
+            "ly": null
+          }
+        ],
+        "expect": ["Ad", "score", false]
+      },
+      {
+        "game": 4,
+        "score": "0-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": 0.7,
+            "cy": -0.1,
+            "lx": 2.2,
+            "ly": 18.4
+          }
+        ],
+        "strokes": [
+          {
+            "n": 2,
+            "type": "Forehand",
+            "result": "In",
+            "cx": null,
+            "cy": null,
+            "lx": null,
+            "ly": null
+          }
+        ],
+        "expect": ["Ad", "landing", true]
+      },
+      {
+        "game": 5,
+        "score": "15-0",
+        "serves": [
+          {
+            "n": 1,
+            "type": "First Serve",
+            "result": "Out",
+            "cx": -0.7,
+            "cy": -0.1,
+            "lx": -2.2,
+            "ly": 17.0
+          }
+        ],
+        "strokes": [
+          {
+            "n": 2,
+            "type": "Forehand",
+            "result": "In",
+            "cx": null,
+            "cy": null,
+            "lx": null,
+            "ly": null
+          }
+        ],
+        "expect": ["Deuce", "landing", true]
       }
     ]
   }

@@ -20,6 +20,8 @@ const MIGRATIONS = [
   "20261208171653_point_courts_in_serve_bounce.sql",
   // Restates it again: an in-serve's bounce outranks the contact.
   "20261209034702_point_courts_bounce_before_contact.sql",
+  // And once more: a returned serve is in only inside a service box.
+  "20261209211522_point_courts_returned_serve_in_box.sql",
 ];
 
 const cases = JSON.parse(

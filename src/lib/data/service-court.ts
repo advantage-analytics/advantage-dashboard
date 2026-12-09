@@ -9,7 +9,8 @@
  *
  * This is the twin of `ask_private.point_courts()`
  * (20261208034833_point_service_courts.sql states the rule and its reasons
- * at length; the latest migration to restate the function is the rule). Change one and you must change the other:
+ * at length; the latest migration to restate the function is the rule).
+ * Change one and you must change the other:
  * `tests/service-court.spec.ts` and `tests/database/point-courts.test.mjs`
  * hold both to the same cases.
  */
@@ -26,6 +27,12 @@ const NET_Y = 11.885;
 const SERVICE_LINE_YS = [5.485, 18.285] as const;
 /** `ask.shots.landing_pinned`: a bounce this close to a service line is imputed. */
 const PINNED_WITHIN = 0.05;
+/**
+ * A service box with 0.2 m of slack, about the net and the centre line: the
+ * singles sideline is 4.115 m out, the service line 6.4 m from the net.
+ */
+const SERVICE_BOX_HALF_WIDTH = 4.315;
+const SERVICE_BOX_DEPTH = 6.6;
 
 /** The fields of a shot the court is read from (`MatchShot` has them all). */
 export interface ServiceCourtShot {
@@ -40,6 +47,12 @@ export interface ServiceCourtShot {
   landingX: number | null;
   landingY: number | null;
 }
+
+const resultOf = (shot: ServiceCourtShot): string =>
+  (shot.result ?? "").trim().toLowerCase();
+
+const isServe = (shot: ServiceCourtShot): boolean =>
+  shot.shotType === "First Serve" || shot.shotType === "Second Serve";
 
 /**
  * A serve's two readings across the court in the SERVER's frame: metres from
@@ -90,11 +103,20 @@ function serverFrame(
   return { contact, landing: serverLow ? landingX : -landingX };
 }
 
-const resultOf = (shot: ServiceCourtShot): string =>
-  (shot.result ?? "").trim().toLowerCase();
-
-const isServe = (shot: ServiceCourtShot): boolean =>
-  shot.shotType === "First Serve" || shot.shotType === "Second Serve";
+/**
+ * The bounce lies inside one of the four service boxes (with slack). What a
+ * returned serve must show before its bounce is believed without an In label:
+ * a returner often hits a fault back, and a fault's bounce can be anywhere.
+ */
+function bouncedInAServiceBox(shot: ServiceCourtShot): boolean {
+  const { landingX, landingY } = shot;
+  return (
+    landingX !== null &&
+    landingY !== null &&
+    Math.abs(landingX) <= SERVICE_BOX_HALF_WIDTH &&
+    Math.abs(landingY - NET_Y) <= SERVICE_BOX_DEPTH
+  );
+}
 
 /** Higher id first, as Postgres orders a uuid; 0 when either is unknown. */
 function byIdDescending(a: string | undefined, b: string | undefined): number {
@@ -118,10 +140,12 @@ const decides = (x: number | null): x is number =>
  * bounce on 28 points of 31). Then the contact: right of the centre mark is
  * deuce, left is ad.
  *
- * A serve landed in when it is labelled In, or when it is the serve that was
- * played and a stroke follows it in the point — the label is missing on
- * serves that were plainly returned. A fault's bounce is never read: an
- * ad-court serve long and wide can land in the deuce box.
+ * A serve landed in when it is labelled In; or when it is the serve that was
+ * played, a stroke follows it in the point AND its bounce lies inside a
+ * service box — the label is missing on serves that were plainly good. The
+ * stroke alone is not enough: returners hit faults back, and 188 such serves
+ * bounced outside every box. A fault's bounce is otherwise never read: an
+ * ad-court serve long and wide can land beyond the deuce box.
  *
  * Each reading asks the serve that was played (the second when there was
  * one; the higher shot number when a first serve is stored twice) and then
@@ -157,7 +181,8 @@ export function positionCourtOf(
   const serves = ordered.map((shot) =>
     serverFrame(
       shot,
-      resultOf(shot) === "in" || (shot === played && strokeFollows),
+      resultOf(shot) === "in" ||
+        (shot === played && strokeFollows && bouncedInAServiceBox(shot)),
     ),
   );
 
