@@ -28,8 +28,16 @@ export function Scaled({
   useLayoutEffect(() => {
     const el = innerRef.current;
     if (!el || scale === undefined) return;
-    const measure = () =>
-      setSize({ width: el.offsetWidth, height: el.offsetHeight });
+    const measure = () => {
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      // Same size, same state: no render for a resize that moved nothing.
+      setSize((prev) =>
+        prev && prev.width === width && prev.height === height
+          ? prev
+          : { width, height },
+      );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);

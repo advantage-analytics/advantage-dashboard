@@ -251,7 +251,10 @@ interface FilmPlayerProps {
  * the same four rows, so a hook state cannot read as two different events
  * depending on which surface the viewer happened to be on.
  */
-const PROBLEM_TITLES: Record<AttachmentPlaybackProblem["reason"], string> = {
+export const PROBLEM_TITLES: Record<
+  AttachmentPlaybackProblem["reason"],
+  string
+> = {
   removed: FILM_REFUSAL_COPY.stale.heading,
   denied: FILM_REFUSAL_COPY.denied.heading,
   unreachable: FILM_REFUSAL_COPY.unavailable.heading,

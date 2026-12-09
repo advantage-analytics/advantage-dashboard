@@ -9,12 +9,13 @@ import {
 } from "react";
 import { Play } from "lucide-react";
 
-import { cn } from "@/lib/utils";
-
 import { formatClock } from "../format-clock";
-import type { FilmPlayerHandle } from "./film-player";
+import { PROBLEM_TITLES, type FilmPlayerHandle } from "./film-player";
 import { nextStop, prevStop, type FilmStop } from "./film-timeline";
-import type { AttachmentResumeIntent } from "./use-attachment-playback";
+import type {
+  AttachmentPlaybackProblem,
+  AttachmentResumeIntent,
+} from "./use-attachment-playback";
 
 /**
  * The film on the shared link's phone page, standing in for `FilmPlayer` so
@@ -36,6 +37,7 @@ export function PhoneFilmPlayer({
   duration,
   generation,
   resume,
+  problem,
   stops,
   onLoadFailure,
   onEnterFullscreen,
@@ -48,6 +50,12 @@ export function PhoneFilmPlayer({
   duration: number | null;
   generation: number;
   resume: AttachmentResumeIntent | null;
+  /**
+   * The hook's terminal refusal (removed, denied, unreachable, unplayable):
+   * said in the film's place, with the desktop player's headings, rather
+   * than the slot quietly emptying.
+   */
+  problem: AttachmentPlaybackProblem | null;
   /** The applied cut, film order: what a step walks. */
   stops: FilmStop[];
   onLoadFailure: () => void;
@@ -119,6 +127,18 @@ export function PhoneFilmPlayer({
     wantsPlay.current = false;
   }
 
+  if (problem) {
+    return (
+      <div
+        role="status"
+        className="flex aspect-video w-full items-center justify-center rounded-[var(--radius-card)] bg-[var(--ink-900)] px-6 text-center"
+      >
+        <p className="text-body" style={{ color: "var(--on-dark)" }}>
+          {PROBLEM_TITLES[problem.reason]}
+        </p>
+      </div>
+    );
+  }
   if (!url) return null;
 
   return (
@@ -157,9 +177,7 @@ export function PhoneFilmPlayer({
           length ? `Play the match, ${formatClock(length)}` : "Play the match"
         }
         data-testid="shared-phone-film"
-        className={cn(
-          "focus-on-dark absolute inset-0 flex cursor-pointer items-center justify-center rounded-[var(--radius-card)]",
-        )}
+        className="focus-on-dark absolute inset-0 flex cursor-pointer items-center justify-center rounded-[var(--radius-card)]"
       >
         <span className="flex size-12 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--ink-900)]/80">
           <Play

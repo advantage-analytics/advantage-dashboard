@@ -1124,6 +1124,7 @@ function FilmRoom({
           duration={clock.duration}
           generation={generation}
           resume={resume}
+          problem={problem}
           stops={walkStops}
           onLoadFailure={reportLoadFailure}
           onEnterFullscreen={enterRoom}

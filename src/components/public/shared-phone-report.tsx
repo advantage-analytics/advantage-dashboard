@@ -140,7 +140,10 @@ export function SharedPhoneReport({
     >
       <PhoneHeader />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {video && (
+        {/* Mounted only while the phone page shows: on a laptop it is
+            CSS-hidden, and a film tab there would still take the window's
+            keys (Space would open the phone room over the report). */}
+        {video && shown && (
           // Inset to the cards' gutter and radius, with the cards' own gap
           // under the header: one column of surfaces, the film the first.
           <div className="px-3 pt-4">
@@ -397,17 +400,17 @@ function PhoneHeader() {
   );
 }
 
+/** Neither value changes while the page is open. */
+function noSubscribe(): () => void {
+  return () => {};
+}
+
 /**
  * The three ways to a bigger screen. Mail opens the reader's own mail app
  * with the link in it, addressed to nobody, so they send it to themselves;
  * Advantage sends nothing. Share is the phone's own sheet and is left out
  * where there is none. Copy puts the link on the clipboard.
  */
-/** Neither value changes while the page is open. */
-function noSubscribe(): () => void {
-  return () => {};
-}
-
 function Handoff({ matchId }: { matchId: string }) {
   // Read in the browser only: the server renders no share row and no link,
   // and the sheet is never open on the first render anyway.

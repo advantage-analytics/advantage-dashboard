@@ -2308,7 +2308,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               strokeWidth={1.4}
               aria-hidden="true"
             />
-            <p className="text-[15px] font-medium">Turn your phone sideways</p>
+            {/* The scale's title step; white on the room's black, set inline
+                because a colour utility loses to the class (DS layering). */}
+            <p className="text-title" style={{ color: "white" }}>
+              Turn your phone sideways
+            </p>
             <p className="text-[13px] text-[var(--on-dark-muted)]">
               The match plays in landscape.
             </p>

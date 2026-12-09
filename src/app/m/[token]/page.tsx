@@ -178,21 +178,24 @@ export default async function SharedMatchPage({
   // an empty list that says no points were detected — the dashboard never
   // shows that, because it stops at the analysis steps first (guardrails
   // §3.3). No points, no Video row.
-  const video =
-    videoShared && points.length > 0
-      ? await getSharedMatchVideo(match.id).catch((cause) => {
+  const hasVideo = videoShared && points.length > 0;
+  // The phone page's poster: the list row's still, signed only beside a video
+  // this link already shows, and only after its key names this match
+  // (`signMatchThumbnails`). Fetched alongside the video, dropped with it.
+  const [video, signedPoster] = await Promise.all([
+    hasVideo
+      ? getSharedMatchVideo(match.id).catch((cause) => {
           console.error("[match-share] could not resolve the shared video", {
             matchId: match.id,
             cause,
           });
           return null;
         })
-      : null;
+      : null,
+    hasVideo ? sharedPoster(match.id) : null,
+  ]);
+  const poster = video ? signedPoster : null;
   const views = sharedViews(includesVisualizations, video !== null);
-  // The phone page's poster: the list row's still, signed only beside a video
-  // this link already shows, and only after its key names this match
-  // (`signMatchThumbnails`).
-  const poster = video ? await sharedPoster(match.id) : null;
   const p1 = statsResult?.statistics?.player1Stats;
   const p2 = statsResult?.statistics?.player2Stats;
   const statsPublished = Boolean(p1 && p2);
@@ -292,13 +295,27 @@ export default async function SharedMatchPage({
   );
 }
 
-/** The match's list-row still, signed; null when it has none or it fails. */
+/**
+ * The match's list-row still, signed; null when it has none or it fails.
+ * `matchId` must be the token-resolved match's own id: this reads with the
+ * service role, so it is the token, not RLS, that scopes it. A still is a
+ * nicety, so any failure (the service key unset, a signing error) drops the
+ * poster and never the page.
+ */
 async function sharedPoster(matchId: string): Promise<string | null> {
-  const { data } = await lazyAdminClient()
-    .from("matches")
-    .select("id, video_thumbnail_key")
-    .eq("id", matchId)
-    .maybeSingle();
-  if (!data) return null;
-  return signMatchThumbnails([data])[matchId] ?? null;
+  try {
+    const { data } = await lazyAdminClient()
+      .from("matches")
+      .select("id, video_thumbnail_key")
+      .eq("id", matchId)
+      .maybeSingle();
+    if (!data) return null;
+    return signMatchThumbnails([data])[matchId] ?? null;
+  } catch (error) {
+    console.error("[match-share] could not sign the shared poster", {
+      matchId,
+      error,
+    });
+    return null;
+  }
 }
