@@ -168,7 +168,7 @@ export function nudgeBoard(
 }
 
 /** The gap kept between the board and the court that shares its column. */
-const COURT_BOARD_GAP = 28;
+export const COURT_BOARD_GAP = 28;
 
 /**
  * Where the court sits, sharing the board's column.
