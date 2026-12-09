@@ -216,28 +216,34 @@ test("No player for the opponent records their forfeit, and a name takes it back
   await expect(option).toContainText("Counts as their forfeit");
   await option.click();
 
-  let lines = JSON.parse(
-    (await page.getByLabel("Lineup state").textContent())!,
-  );
-  expect(lines[1]).toMatchObject({
-    key: "S2",
-    theirNoPlayer: true,
-    theirLabels: [],
-    noPlayer: false,
-    ourIds: ["riley-chen"],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({
+      key: "S2",
+      theirNoPlayer: true,
+      theirLabels: [],
+      noPlayer: false,
+      ourIds: ["riley-chen"],
+    });
   await expect(page.getByText("No player · We win by forfeit")).toBeVisible();
 
   // Typing a name and pressing Enter names them — it never picks No player.
   await page.getByText("No player · We win by forfeit").click();
   await page.getByPlaceholder("Name", { exact: true }).last().fill("Sam Hill");
   await page.keyboard.press("Enter");
-  lines = JSON.parse((await page.getByLabel("Lineup state").textContent())!);
-  expect(lines[1]).toMatchObject({
-    key: "S2",
-    theirNoPlayer: false,
-    theirLabels: ["Sam Hill"],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({
+      key: "S2",
+      theirNoPlayer: false,
+      theirLabels: ["Sam Hill"],
+    });
 });
 
 test("same-name identities are disambiguated and settled doubles stay locked", async ({
@@ -309,16 +315,18 @@ test("No player on a singles line empties it and says what it means", async ({
   await expect(option).toContainText("Counts as a forfeit");
   await option.click();
 
-  const lines = JSON.parse(
-    (await page.getByLabel("Lineup state").textContent())!,
-  );
-  expect(lines[0]).toMatchObject({
-    key: "S1",
-    noPlayer: true,
-    ourIds: [],
-    ourLabels: [],
-    theirLabels: [],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[0],
+    )
+    .toMatchObject({
+      key: "S1",
+      noPlayer: true,
+      ourIds: [],
+      ourLabels: [],
+      theirLabels: [],
+    });
   await expect(page.getByLabel("Our player at S1")).toHaveAttribute(
     "placeholder",
     "No player",
@@ -339,18 +347,24 @@ test("No pair on a doubles line is undone by picking a player", async ({
   await page.getByRole("menuitemradio", { name: /^No pair/ }).click();
   await expect(trigger).toContainText("No pair");
   await expect(page.getByText("They win by forfeit")).toBeVisible();
-  let lines = JSON.parse(
-    (await page.getByLabel("Lineup state").textContent())!,
-  );
-  expect(lines[1]).toMatchObject({ key: "D1", noPlayer: true, ourIds: [] });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({ key: "D1", noPlayer: true, ourIds: [] });
 
   await pick(page, "D1", RILEY);
-  lines = JSON.parse((await page.getByLabel("Lineup state").textContent())!);
-  expect(lines[1]).toMatchObject({
-    key: "D1",
-    noPlayer: false,
-    ourIds: ["riley-chen"],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({
+      key: "D1",
+      noPlayer: false,
+      ourIds: ["riley-chen"],
+    });
   await expect(page.getByText("They win by forfeit")).toHaveCount(0);
 });
 
@@ -515,9 +529,11 @@ test("their pair is picked like ours: singles names first, two picks, one line e
   await expect(trigger).toHaveAttribute("data-line-unset", "D1");
   await pickTheirs(page, "D1", /^Sam Ortiz/);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  expect(await lineState(page, "D1")).toMatchObject({
-    theirLabels: ["Morgan Reed / Sam Ortiz"],
-  });
+  await expect
+    .poll(() => lineState(page, "D1"))
+    .toMatchObject({
+      theirLabels: ["Morgan Reed / Sam Ortiz"],
+    });
 });
 
 test("a doubles-only opponent is added in place, and No pair is their forfeit", async ({
@@ -535,17 +551,21 @@ test("a doubles-only opponent is added in place, and No pair is their forfeit", 
   await field.fill("Riley Park");
   await page.keyboard.press("Enter");
   await expect(trigger).toContainText("Reed / Park");
-  expect(await lineState(page, "D1")).toMatchObject({
-    theirLabels: ["Morgan Reed / Riley Park"],
-  });
+  await expect
+    .poll(() => lineState(page, "D1"))
+    .toMatchObject({
+      theirLabels: ["Morgan Reed / Riley Park"],
+    });
 
   await trigger.click();
   await page.getByRole("menuitemradio", { name: /^No pair/ }).click();
   await expect(trigger).toContainText("No pair · We win by forfeit");
-  expect(await lineState(page, "D1")).toMatchObject({
-    theirLabels: [],
-    theirNoPlayer: true,
-  });
+  await expect
+    .poll(() => lineState(page, "D1"))
+    .toMatchObject({
+      theirLabels: [],
+      theirNoPlayer: true,
+    });
 });
 
 /* ── Adding our own player from a pair picker (T18) ─────────────────────── */
