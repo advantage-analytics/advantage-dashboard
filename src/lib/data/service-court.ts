@@ -8,8 +8,8 @@
  * is off for the rest of that game. Where the server stood is the fact.
  *
  * This is the twin of `ask_private.point_courts()`
- * (20261208034833_point_service_courts.sql), which states the rule and its
- * reasons at length. Change one and you must change the other:
+ * (20261208034833_point_service_courts.sql states the rule and its reasons
+ * at length; the latest migration to restate the function is the rule). Change one and you must change the other:
  * `tests/service-court.spec.ts` and `tests/database/point-courts.test.mjs`
  * hold both to the same cases.
  */
@@ -29,6 +29,9 @@ const PINNED_WITHIN = 0.05;
 
 /** The fields of a shot the court is read from (`MatchShot` has them all). */
 export interface ServiceCourtShot {
+  /** The shot's id, when the caller has one: the last tie-break between two
+   *  serves of one type and number, as the SQL twin orders them. */
+  id?: string;
   shotNumber: number;
   shotType: string | null;
   result: string | null;
@@ -48,7 +51,11 @@ export interface ServiceCourtShot {
  * mirrored. With no contact the bounce says which end, since a serve lands on
  * the far half.
  */
-function serverFrame(shot: ServiceCourtShot): {
+function serverFrame(
+  shot: ServiceCourtShot,
+  /** The serve landed in: see {@link positionCourtOf}. */
+  landedIn: boolean,
+): {
   contact: number | null;
   landing: number | null;
 } {
@@ -67,8 +74,10 @@ function serverFrame(shot: ServiceCourtShot): {
     landingY !== null &&
     landingX !== 0 &&
     landingY !== NET_Y &&
-    // Only a serve that landed in: a fault can bounce in the other box.
-    (shot.result ?? "").trim().toLowerCase() === "in" &&
+    // Only a serve that landed in: a fault can bounce in the other box. A
+    // ball that hit the net has no bounce, whatever followed it.
+    landedIn &&
+    resultOf(shot) !== "net" &&
     !SERVICE_LINE_YS.some((y) => Math.abs(landingY - y) < PINNED_WITHIN);
   if (!hasLanding) return { contact, landing: null };
 
@@ -81,6 +90,18 @@ function serverFrame(shot: ServiceCourtShot): {
   return { contact, landing: serverLow ? landingX : -landingX };
 }
 
+const resultOf = (shot: ServiceCourtShot): string =>
+  (shot.result ?? "").trim().toLowerCase();
+
+const isServe = (shot: ServiceCourtShot): boolean =>
+  shot.shotType === "First Serve" || shot.shotType === "Second Serve";
+
+/** Higher id first, as Postgres orders a uuid; 0 when either is unknown. */
+function byIdDescending(a: string | undefined, b: string | undefined): number {
+  if (a === undefined || b === undefined || a === b) return 0;
+  return a > b ? -1 : 1;
+}
+
 const decides = (x: number | null): x is number =>
   x !== null && Math.abs(x) > SERVICE_COURT_DEAD_BAND;
 
@@ -89,13 +110,22 @@ const decides = (x: number | null): x is number =>
  * nothing (no serve row, no coordinates, or everything within
  * {@link SERVICE_COURT_DEAD_BAND} of the centre).
  *
- * Contact first: right of the centre mark is deuce, left is ad. Then the
- * bounce of a serve that landed IN: a deuce serve lands in the box on the
- * server's LEFT, an ad serve on their right. A fault's bounce is never read —
- * an ad-court serve long and wide can land in the deuce box. Each reading asks
- * the serve that was played (the second when there was one; the higher shot
- * number when a first serve is stored twice) and then the fault before it —
- * the server stands on the same side for both.
+ * First the bounce of a serve that landed IN: it can only have landed in the
+ * box diagonal to the server, so a bounce on the server's LEFT is deuce and
+ * one on their right is ad — and it outranks the contact, which the trackers
+ * misplace across the centre mark more often than they misplace a bounce
+ * (SwingVision above all: where the two disagreed, the score sided with the
+ * bounce on 28 points of 31). Then the contact: right of the centre mark is
+ * deuce, left is ad.
+ *
+ * A serve landed in when it is labelled In, or when it is the serve that was
+ * played and a stroke follows it in the point — the label is missing on
+ * serves that were plainly returned. A fault's bounce is never read: an
+ * ad-court serve long and wide can land in the deuce box.
+ *
+ * Each reading asks the serve that was played (the second when there was
+ * one; the higher shot number when a first serve is stored twice) and then
+ * the fault before it — the server stands on the same side for both.
  */
 export function positionCourtOf(
   shots: readonly ServiceCourtShot[] | null | undefined,
@@ -104,29 +134,40 @@ export function positionCourtOf(
   source: Exclude<ServiceCourtSource, "score">;
 } | null {
   if (!shots || shots.length === 0) return null;
-  const serves = shots
+  const ordered = shots
     .map((shot, index) => ({ shot, index }))
-    .filter(
-      ({ shot }) =>
-        (shot.shotType === "First Serve" || shot.shotType === "Second Serve") &&
-        shot.result !== "Let",
-    )
+    .filter(({ shot }) => isServe(shot) && shot.result !== "Let")
     .sort(
       (a, b) =>
         Number(b.shot.shotType === "Second Serve") -
           Number(a.shot.shotType === "Second Serve") ||
         b.shot.shotNumber - a.shot.shotNumber ||
+        byIdDescending(a.shot.id, b.shot.id) ||
         b.index - a.index,
     )
-    .map(({ shot }) => serverFrame(shot));
+    .map(({ shot }) => shot);
+  const played = ordered[0];
+  if (!played) return null;
+  const strokeFollows = shots.some(
+    (shot) =>
+      shot.shotNumber > played.shotNumber &&
+      !isServe(shot) &&
+      shot.shotType !== "Feed",
+  );
+  const serves = ordered.map((shot) =>
+    serverFrame(
+      shot,
+      resultOf(shot) === "in" || (shot === played && strokeFollows),
+    ),
+  );
 
-  const contact = serves.map((s) => s.contact).find(decides);
-  if (contact !== undefined) {
-    return { court: contact > 0 ? "deuce" : "ad", source: "contact" };
-  }
   const landing = serves.map((s) => s.landing).find(decides);
   if (landing !== undefined) {
     return { court: landing < 0 ? "deuce" : "ad", source: "landing" };
+  }
+  const contact = serves.map((s) => s.contact).find(decides);
+  if (contact !== undefined) {
+    return { court: contact > 0 ? "deuce" : "ad", source: "contact" };
   }
   return null;
 }

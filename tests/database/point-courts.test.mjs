@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
 /**
- * `ask_private.point_courts()` (20261208034833, as 20261208171653 restates it): the service court of every
+ * `ask_private.point_courts()` (20261208034833, as the later migrations restate it): the service court of every
  * point from where the server stood, the score only as its fallback.
  *
  * It runs the cases `tests/service-court.spec.ts` holds the TypeScript twin
@@ -18,6 +18,8 @@ const MIGRATIONS = [
   // Restates the function: only an in-serve's bounce is a position. Its
   // backfill calls rebuild_ask_point_facts(), stubbed in the fixture.
   "20261208171653_point_courts_in_serve_bounce.sql",
+  // Restates it again: an in-serve's bounce outranks the contact.
+  "20261209034702_point_courts_bounce_before_contact.sql",
 ];
 
 const cases = JSON.parse(
@@ -75,7 +77,7 @@ async function seed(db, points) {
       "insert into points(id, match_id, point_number, game_number, point_score) values ($1, $2, $3, $4, $5)",
       [pointId, matchId, number, point.game, point.score],
     );
-    for (const s of point.serves) {
+    for (const s of [...point.serves, ...(point.strokes ?? [])]) {
       await db.query(
         `insert into shots(point_id, shot_number, shot_type, result, contact_x, contact_y, landing_x, landing_y)
          values ($1, $2, $3, $4, $5, $6, $7, $8)`,

@@ -974,7 +974,7 @@ const ASK_SIDED_SCHEMA: readonly AskViewSchema[] = [
         name: "court_source",
         type: "text",
         meaning:
-          "What decided court: contact (where the server struck the serve), landing (where the serve bounced, when the contact is missing or on the centre mark) or score (the point score's parity, or the point's place in its game, when the serve has no position). For auditing court; never needed to count by it.",
+          "What decided court: landing (where a serve that landed in bounced), contact (where the server struck the serve, when no such bounce is measured or it is on the centre line) or score (the point score's parity, or the point's place in its game, when the serve has no position). For auditing court; never needed to count by it.",
         mcpOnly: true,
       },
     ],
