@@ -132,9 +132,9 @@ const courtSidesCache = new WeakMap<CourtSidePoints, ServiceCourt[]>();
  * `points` (which must be ONE match in match order — the running index within
  * a game and the frame check below both depend on it).
  *
- * Where the server stood decides (`positionCourtOf`: the serve's contact,
- * then its bounce); the score ({@link courtSideOf}) only when the serve says
- * nothing. A match whose positions contradict its own score on most points
+ * Where the server stood decides (`positionCourtOf`: the bounce of a serve
+ * that landed in, then the serve's contact); the score ({@link courtSideOf})
+ * only when the serve says nothing. A match whose positions contradict its own score on most points
  * (`positionsTrusted`) keeps the score throughout. Ask's `ask.points.court`
  * and `ask.point_plays.court` are the same rule
  * (`ask_private.point_courts()`, 20261208034833_point_service_courts.sql).

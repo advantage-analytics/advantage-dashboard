@@ -21,6 +21,8 @@ interface CourtCasePoint {
   game: number;
   score: string | null;
   serves: CourtCaseServe[];
+  /** Rally shots after the serve, in the same shape; coordinates unused. */
+  strokes?: CourtCaseServe[];
   /** court, court_source, court_mismatch — as the database names them. */
   expect: (string | boolean)[];
 }
@@ -41,7 +43,7 @@ function matchPoints(points: readonly CourtCasePoint[]) {
     pointScoreRaw: p.score,
     setNumber: 1,
     gameNumber: p.game,
-    shots: p.serves.map((s) => ({
+    shots: [...p.serves, ...(p.strokes ?? [])].map((s) => ({
       shotNumber: s.n,
       shotType: s.type,
       result: s.result,
