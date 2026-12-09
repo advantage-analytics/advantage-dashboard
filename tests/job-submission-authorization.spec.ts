@@ -436,6 +436,29 @@ test("player1 at the bottom: names swap and every set is reordered top-first", a
   ]);
 });
 
+test("a match tiebreak stored as 1-0 is sent as its points, top player first", async () => {
+  const h = harness({
+    match: match({
+      score: {
+        player1: [6, 3, 1],
+        player2: [2, 6, 0],
+        player1_tiebreaks: [null, null, 10],
+        player2_tiebreaks: [null, null, 8],
+      },
+    }),
+  });
+  const r = await call(h, {
+    ...FIRST_SUBMIT,
+    initialTopPlayerIsPlayer1: false,
+  });
+  expect(r.status).toBe(200);
+  expect(h.sent[0].SetGameScores).toEqual([
+    [2, 6],
+    [6, 3],
+    [8, 10],
+  ]);
+});
+
 test("the trim window is what is sent AND what is billed, rounded up", async () => {
   const h = harness({});
   const r = await call(h);

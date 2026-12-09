@@ -16,6 +16,11 @@
  *   • Tiebreak sets send the GAME count (7), never the tiebreak points. A 7-6
  *     set is [7,6] — not [7,5] because the breaker finished 7-5.
  *
+ *   • The one exception is a match tiebreak played INSTEAD of a set, which
+ *     we store as a 1-0 set with each player's points beside it. The vendor
+ *     wants its points as the last entry ([10,8]), never [1,0], which it
+ *     reads as a set of one game (SplitStep API docs, "Set Scores").
+ *
  * Because none of that is visible in the rendered output, this module is
  * deliberately isolated and directly testable.
  */
@@ -73,6 +78,12 @@ export interface JobRequestInput {
   /** Per-set GAME counts. Nulls mark sets that were not played. */
   player1Scores: (number | null)[];
   player2Scores: (number | null)[];
+  /**
+   * Per-set tiebreak POINTS (`matches.score.player*_tiebreaks`). Read only to
+   * send a match tiebreak's points in place of its 1-0 (`matchTiebreakPoints`).
+   */
+  player1Tiebreaks?: (number | null)[] | null;
+  player2Tiebreaks?: (number | null)[] | null;
 
   /** Advantage scoring. Nullable for the same reason as initialTopPlayerIsPlayer1. */
   adScoring: boolean | null | undefined;
@@ -138,6 +149,36 @@ function extractSetScores(
   }
 
   return { scores };
+}
+
+/**
+ * A match tiebreak's points, when the last set is one — or null.
+ *
+ * We store a match tiebreak as a 1-0 set with each player's own points in
+ * their tiebreak slot (every one in production carries both). The vendor
+ * wants the points instead, and only as the last entry. Read as one only
+ * when the points are a finished tiebreak won by the side that took the
+ * 1-0: zero-fill (`0`/`0`, common in old rows) and a set that stopped one
+ * game in both fail that, and keep sending their games as before.
+ */
+export function matchTiebreakPoints(
+  games: [number, number],
+  player1Points: number | null | undefined,
+  player2Points: number | null | undefined,
+): [number, number] | null {
+  const [g1, g2] = games;
+  if (Math.max(g1, g2) !== 1 || Math.min(g1, g2) !== 0) return null;
+  if (!Number.isInteger(player1Points) || !Number.isInteger(player2Points)) {
+    return null;
+  }
+  const p1 = player1Points as number;
+  const p2 = player2Points as number;
+  const won = Math.max(p1, p2);
+  const lost = Math.min(p1, p2);
+  // A tiebreak is first to 7 (or 10) by two; anything short of that is not one.
+  if (lost < 0 || won < 7 || won - lost < 2) return null;
+  if (g1 > g2 !== p1 > p2) return null;
+  return [p1, p2];
 }
 
 /**
@@ -235,7 +276,14 @@ export function buildSplitStepJobRequest(
     return { ok: false, errors };
   }
 
-  const player1First = setResult.scores;
+  const player1First = setResult.scores.slice();
+  const last = player1First.length - 1;
+  const tiebreak = matchTiebreakPoints(
+    player1First[last],
+    input.player1Tiebreaks?.[last],
+    input.player2Tiebreaks?.[last],
+  );
+  if (tiebreak) player1First[last] = tiebreak;
 
   return {
     ok: true,
