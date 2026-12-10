@@ -1,6 +1,7 @@
 import posthog from "posthog-js";
 import { isPostHogOffInDev } from "@/lib/posthog-client";
 import { dropUnfixableNoise } from "@/lib/posthog-noise";
+import { withDomDiagnostics } from "@/lib/posthog-dom-diagnostics";
 import { rememberLandingUtms } from "@/lib/analytics";
 import { maskReplayText } from "@/lib/ui/replay-unmask";
 
@@ -22,8 +23,11 @@ if (isPostHogOffInDev) {
     api_host: apiHost,
     defaults: "2026-01-30",
     capture_exceptions: true,
-    // Link-scanner rejections and other errors no code of ours can fix.
-    before_send: dropUnfixableNoise,
+    // Link-scanner rejections and other errors no code of ours can fix are
+    // dropped; a React removeChild-on-null crash is sent with a snapshot of
+    // the page's <head> so the next one can say what detached the node
+    // (PostHog issue 01a25eea, see posthog-dom-diagnostics.ts).
+    before_send: (event) => withDomDiagnostics(dropUnfixableNoise(event)),
     debug: process.env.NODE_ENV === "development",
 
     // Privacy. The dashboard shows athletes' names, photos and performance
