@@ -708,7 +708,12 @@ export async function resubmitJob(params: {
   const match = matchRow as {
     player1_name: string;
     player2_name: string;
-    score: { player1: number[]; player2: number[] } | null;
+    score: {
+      player1: number[];
+      player2: number[];
+      player1_tiebreaks?: (number | null)[] | null;
+      player2_tiebreaks?: (number | null)[] | null;
+    } | null;
     match_type: string | null;
     program_id: string | null;
     player1_id: string | null;
@@ -797,6 +802,8 @@ export async function resubmitJob(params: {
     endTimeSeconds,
     player1Scores: match.score?.player1 ?? [],
     player2Scores: match.score?.player2 ?? [],
+    player1Tiebreaks: match.score?.player1_tiebreaks,
+    player2Tiebreaks: match.score?.player2_tiebreaks,
     adScoring: effectiveAdScoring ?? undefined,
     fixedCamera: effectiveFixedCamera ?? undefined,
     matchType: match.match_type,

@@ -2,8 +2,9 @@
 #
 # Every Monday Dependabot opens one grouped PR with all patch and minor
 # updates (safe: same API), plus one PR per major update so a breaking change
-# never hides inside the batch. PRs target the default branch
-# (splitstep-integration) and run ci.yml like any other PR.
+# never hides inside the batch. The framework (Next.js and React) always gets
+# a PR of its own. PRs target the default branch (splitstep-integration) and
+# run ci.yml like any other PR.
 #
 # Security fixes are separate: with "Dependabot security updates" on in
 # Settings → Code security, GitHub opens those PRs as soon as an advisory lands.
@@ -26,6 +27,23 @@ updates:
       # not seen as the top layer (25 browser specs broke that way in #956).
       radix:
         patterns: ["@radix-ui/*"]
+      # The framework builds and packages every page and script, so an update
+      # to it can break code nobody touched, and only in the deployed build.
+      # Next.js 16.5 arrived inside the weekly batch with twenty other packages
+      # (2026-12-05) and its new chunking broke every video upload; with the
+      # batch as the suspect, the cause took a day to find. On its own PR a
+      # framework update can be checked, blamed and backed out by itself. Run
+      # `/design/video-cut` on the PR's Vercel preview before merging one.
+      # Listed before `safe-updates`: a package joins the first group it fits.
+      framework:
+        patterns:
+          - next
+          - "@next/*"
+          - eslint-config-next
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
       safe-updates:
         update-types: [minor, patch]
     ignore:

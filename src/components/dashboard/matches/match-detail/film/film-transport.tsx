@@ -88,7 +88,8 @@ function Glyph({
 }
 
 /** The controls a host can leave off the bar (see `hide`). */
-export type FilmTransportControl = "saved" | "court" | "exit" | "more";
+export type FilmTransportControl =
+  "saved" | "court" | "exit" | "more" | "title";
 
 export interface FilmTransportProps {
   /** Extra classes on the block — the room passes its pointer-events state. */
@@ -210,7 +211,14 @@ export function FilmTransport(p: FilmTransportProps) {
       )}
     >
       <div className="flex items-end gap-3 pb-px">
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <div
+          className={cn(
+            "flex min-w-0 flex-col gap-0.5",
+            // The phone room drops the title while a panel or the court is
+            // up, so the point position keeps one line (`PHONE_ROOM`).
+            !shown("title") && "hidden",
+          )}
+        >
           <span className="truncate text-[12px] font-medium text-white">
             {p.title}
           </span>

@@ -7,9 +7,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { PanelRight } from "lucide-react";
+import { ChevronUp, PanelRight, Smartphone, X } from "lucide-react";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
@@ -31,11 +32,14 @@ import { cn } from "@/lib/utils";
 
 import {
   BASE_BOARD_INSETS,
+  BOARD_POSITION_STORAGE_KEY,
   COURT_ANCHOR_STORAGE_KEY,
   anchorPosition,
   courtRest,
   courtSlot,
+  COURT_BOARD_GAP,
   type BoardAnchor,
+  type BoardInsets,
   type BoardPosition,
   type BoardSize,
 } from "./board-position";
@@ -248,6 +252,109 @@ export interface FilmFullscreenProps {
   originRect: () => Rect | null;
   /** Called as the exit starts, with the playhead to restore underneath. */
   onHandoff: (time: number) => void;
+  /**
+   * The room on a phone (the shared link's phone page): every part at the
+   * sizes in `PHONE_ROOM`, the court and the points sheet closed until asked
+   * for, and above the phone page's own overlay.
+   */
+  phone?: boolean;
+}
+
+/**
+ * The room on a phone turned sideways (design board "Shared Match on a
+ * Phone", 13B with 13F and 13G): the board at 64% with the court under it at
+ * 55%, a 280px points sheet with its list at 85% (rows stay 44px tall), and no
+ * title on the bar while the sheet or the court is up, so the point position
+ * keeps one line. More is left off: a shared reader has nothing in it.
+ */
+export const PHONE_ROOM = {
+  boardScale: 0.64,
+  courtScale: 0.55,
+  drawer: { width: 280, scale: 0.85 },
+  /**
+   * The corners on a phone. The bottom clears the phone's bar up to its
+   * point position row (~117px on a 402px-tall phone, plus a gap); the
+   * desktop's 144px clears a bar with a title line too, and there it put a
+   * bottom corner at the top of the screen, over the board. 122 leaves the
+   * 55% court room between the board above and that row below.
+   */
+  insets: { top: 24, right: 24, bottom: 122, left: 24 },
+  /** The phone keeps its own corners, so a drag there moves nothing on a laptop. */
+  storageSuffix: ":phone",
+  /** The court's gap under the board on a phone (the desktop's is 28px). */
+  courtGap: 8,
+  /** The smallest the court is drawn to fit a short room. */
+  minCourtScale: 0.3,
+  /** Under this scale there is no room under the board; it goes beside it. */
+  stackedMinScale: 0.4,
+} as const;
+
+/** A phone held upright, live: the phone room plays only sideways. */
+const UPRIGHT = "(orientation: portrait)";
+function subscribeUpright(onChange: () => void) {
+  const query = window.matchMedia(UPRIGHT);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+const readUpright = () => window.matchMedia(UPRIGHT).matches;
+const serverUpright = () => false;
+
+/**
+ * Locks a phone room to landscape where the browser allows it. Android's
+ * Chrome does, once the room is the full-screen element; an iPhone allows
+ * neither (no element full screen, no `screen.orientation.lock`), so there
+ * the room asks to be turned instead (the prompt over the film).
+ */
+function lockLandscape(root: HTMLElement): () => void {
+  type Lockable = ScreenOrientation & {
+    lock?: (orientation: "landscape") => Promise<void>;
+  };
+  const orientation = screen.orientation as Lockable | undefined;
+  let locked = false;
+  if (typeof root.requestFullscreen === "function" && orientation?.lock) {
+    root
+      .requestFullscreen({ navigationUI: "hide" })
+      .then(() => orientation.lock?.("landscape"))
+      .then(() => {
+        locked = true;
+      })
+      .catch(() => {});
+  }
+  return () => {
+    if (locked) orientation?.unlock();
+    if (document.fullscreenElement === root) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  };
+}
+
+/**
+ * An iPhone's Safari keeps its address bar, and its tab row, over a sideways
+ * page until the page is scrolled; the room covers a page that cannot scroll,
+ * so they never go and leave the film a strip. Where the room cannot take the
+ * screen itself (no element full screen, as on an iPhone), the page under it
+ * is let scroll while it is up, so a swipe up on the film folds Safari's bars
+ * away and the room, `fixed inset-0`, grows into the space. Returns the undo.
+ */
+function letBarsFold(): () => void {
+  const html = document.documentElement;
+  const overflow = html.style.overflow;
+  const bodyOverflow = document.body.style.overflow;
+  const top = window.scrollY;
+  html.style.overflow = "visible";
+  document.body.style.overflow = "visible";
+  // Enough page under the room to scroll, whatever the page itself holds.
+  const runway = document.createElement("div");
+  runway.setAttribute("aria-hidden", "true");
+  runway.style.height = "calc(100lvh + 200px)";
+  runway.style.pointerEvents = "none";
+  document.body.appendChild(runway);
+  return () => {
+    runway.remove();
+    html.style.overflow = overflow;
+    document.body.style.overflow = bodyOverflow;
+    window.scrollTo(0, top);
+  };
 }
 
 const IDLE_MS = 3000;
@@ -303,23 +410,29 @@ function FilmCourtLayer({
   board,
   room,
   court,
+  insets,
+  storageKey,
 }: {
   /** The board at rest: the column the court follows until it has its own. */
   board: { anchor: BoardAnchor; position: BoardPosition; size: BoardSize };
   room: BoardSize;
   court: Omit<FilmCourtProps, "dock" | "handleProps" | "grabbing">;
+  /** The corners' distances from the room's edges (the board's own). */
+  insets: BoardInsets;
+  storageKey: string;
 }) {
   const rest = useCallback(
     (at: BoardAnchor | null, size: BoardSize, roomSize: BoardSize) =>
-      courtRest(at, board, size, roomSize, BASE_BOARD_INSETS),
-    [board],
+      courtRest(at, board, size, roomSize, insets),
+    [board, insets],
   );
   const announce = useCallback(
     (at: BoardAnchor) => `Court in the ${ANCHOR_LABEL[at]} corner.`,
     [],
   );
   const move = useCornerDrag({
-    storageKey: COURT_ANCHOR_STORAGE_KEY,
+    storageKey,
+    insets,
     // Null, not a corner: a viewer who has never moved the court sees it
     // exactly where it is today, under the board.
     defaultAnchor: null,
@@ -444,7 +557,12 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // Persistence is localStorage), read once in lazy initializers so a
   // blocked-storage throw costs nothing per render, and written on every
   // change. A court left off stays off across exit and re-entry (R9).
-  const [courtOn, setCourtOn] = useState(readCourtOn);
+  // On a phone the court is on every time the room opens (under the board,
+  // 13G); turning it off lasts the visit and is not written back, so the
+  // desktop preference is left as it was.
+  const [courtOn, setCourtOn] = useState(
+    () => p.phone === true || readCourtOn(),
+  );
   const [courtMode, setCourtMode] = useState<CourtMode>(readCourtMode);
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
@@ -452,9 +570,39 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // The points drawer opens with the room, every time: entering fullscreen is
   // how a viewer goes looking for a point, so the list is there on arrival.
   // Collapsing it lasts only for this visit.
-  const [panel, setPanel] = useState<PanelState>("open");
+  // On a phone it starts closed: the sheet would take a third of the film.
+  const [panel, setPanel] = useState<PanelState>(p.phone ? "closed" : "open");
   const panelOpen = panel === "open";
   const [videoReady, setVideoReady] = useState(false);
+  const upright =
+    useSyncExternalStore(subscribeUpright, readUpright, serverUpright) &&
+    p.phone === true;
+  // Where the room can be the full-screen element (Android) it is, locked
+  // sideways; where it cannot (an iPhone), Safari's bars fold away on a swipe.
+  const canFullscreen =
+    typeof document !== "undefined" &&
+    typeof document.documentElement.requestFullscreen === "function";
+  const barsFold = p.phone === true && !canFullscreen;
+  const [barsHint, setBarsHint] = useState(barsFold);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!p.phone || !root) return;
+    if (canFullscreen) return lockLandscape(root);
+    const undo = letBarsFold();
+    // Gone once Safari's bars are: the page is as tall as the screen's short
+    // side (sideways). A first swipe can scroll without folding them.
+    const folded = () => {
+      const full = Math.min(screen.width, screen.height);
+      if (window.innerHeight >= full - 4) setBarsHint(false);
+    };
+    window.addEventListener("scroll", folded, { passive: true });
+    window.addEventListener("resize", folded);
+    return () => {
+      window.removeEventListener("scroll", folded);
+      window.removeEventListener("resize", folded);
+      undo();
+    };
+  }, [p.phone, canFullscreen]);
   // The report player's element, mirrored over this one until this one has
   // the picture (`FilmRoomEntry.source`). One-way: once dropped it never comes
   // back for this room.
@@ -533,8 +681,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const toggleCourt = useCallback(() => {
     const next = !courtOn;
     setCourtOn(next);
-    writeCourtOn(next);
-  }, [courtOn]);
+    if (!p.phone) writeCourtOn(next);
+  }, [courtOn, p.phone]);
   const showCourtMode = useCallback((next: CourtMode) => {
     setCourtMode(next);
     writeCourtMode(next);
@@ -785,9 +933,17 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     (anchor: BoardAnchor, size: BoardSize) => setBoardRest({ anchor, size }),
     [],
   );
+  const boardInsets: BoardInsets = p.phone
+    ? PHONE_ROOM.insets
+    : BASE_BOARD_INSETS;
+  const storageSuffix = p.phone ? PHONE_ROOM.storageSuffix : "";
+  // The box the board and the court are placed in: the room itself, or on a
+  // phone the room inside its safe area. Measured here so the court's column
+  // is figured in the same box the corner drag measures (its offsetParent).
+  const cornersRef = useRef<HTMLDivElement>(null);
   const [roomSize, setRoomSize] = useState<BoardSize | null>(null);
   useLayoutEffect(() => {
-    const el = rootRef.current;
+    const el = cornersRef.current;
     if (!el) return;
     // `clientWidth`/`clientHeight` are layout sizes, so the entrance's scale
     // never reaches them: the court is placed for the room it settles into.
@@ -811,11 +967,65 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         boardRest.anchor,
         boardRest.size,
         roomSize,
-        BASE_BOARD_INSETS,
+        boardInsets,
       ),
       size: boardRest.size,
     };
-  }, [boardRest, roomSize]);
+  }, [boardRest, roomSize, boardInsets]);
+
+  // On a phone the court is fitted to the room's height, which varies more
+  // than a laptop window's: an iPhone 15 sideways is 393px tall, and 280 or so
+  // while Safari's bars are up. Under the board when there is room (8px under
+  // it, scaled down only as far as it must); beside it, at the top, when there
+  // is not, sized to the height between the top and the bar. `column` is the
+  // pseudo-board `courtSlot` stacks the court under to land it there.
+  const phoneCourt = useMemo(() => {
+    if (!p.phone || !boardColumn || !roomSize) return null;
+    const b = boardColumn;
+    if (!b.anchor.startsWith("top")) return null;
+    const ins = PHONE_ROOM.insets;
+    const full = FILM_COURT_SIZE.height;
+    const below =
+      roomSize.height -
+      (b.position.top + b.size.height + PHONE_ROOM.courtGap) -
+      ins.bottom;
+    if (below / full >= PHONE_ROOM.stackedMinScale) {
+      return {
+        scale: Math.min(PHONE_ROOM.courtScale, below / full),
+        column: {
+          anchor: b.anchor,
+          position: {
+            left: b.position.left,
+            top:
+              b.position.top +
+              b.size.height +
+              PHONE_ROOM.courtGap -
+              COURT_BOARD_GAP,
+          },
+          size: { width: b.size.width, height: 0 },
+        },
+      };
+    }
+    const tall = roomSize.height - ins.top - ins.bottom;
+    const beside = 12;
+    return {
+      scale: Math.max(
+        PHONE_ROOM.minCourtScale,
+        Math.min(PHONE_ROOM.courtScale, tall / full),
+      ),
+      column: {
+        anchor: b.anchor,
+        position: {
+          left:
+            b.anchor === "top-left"
+              ? b.position.left + b.size.width + beside
+              : b.position.left - beside,
+          top: b.position.top - COURT_BOARD_GAP,
+        },
+        size: { width: 0, height: 0 },
+      },
+    };
+  }, [p.phone, boardColumn, roomSize]);
 
   const position = useMemo(() => {
     if (!activePoint) return null;
@@ -1198,6 +1408,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       onHide: toggleCourt,
       onSelectMark: selectMark,
       seekKey,
+      scale: p.phone ? (phoneCourt?.scale ?? PHONE_ROOM.courtScale) : undefined,
     }),
     [
       courtCardMode,
@@ -1211,6 +1422,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       toggleCourt,
       selectMark,
       seekKey,
+      p.phone,
+      phoneCourt?.scale,
     ],
   );
 
@@ -1352,13 +1565,17 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    document.body.style.overflow = "hidden";
+    // Except where Safari's bars must fold on a swipe (`letBarsFold`): there
+    // the page under the room has to scroll.
+    if (!barsFold) document.body.style.overflow = "hidden";
     rootRef.current?.focus({ preventScroll: true });
     return () => {
       document.body.style.overflow = previous;
       // A detached opener (the row's list re-rendered) simply no-ops.
       opener?.focus({ preventScroll: true });
     };
+    // Mount only: `barsFold` is fixed for the room's life.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // The entrance. Layout effect, so the first painted frame is already the
@@ -1654,7 +1871,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         className={cn(
           // `origin-top-left`: the grow/shrink keyframes assume it (and carry
           // it); a centre origin lands the first frame beside the player.
-          "focus-on-dark fixed inset-0 z-50 origin-top-left overflow-clip bg-black outline-none",
+          "focus-on-dark fixed inset-0 origin-top-left overflow-clip bg-black outline-none",
+          // Over the phone page, itself a `z-[100]` overlay.
+          p.phone ? "z-[120]" : "z-50",
           // R2 counts the cursor among the operable things that go: it is the
           // one piece of chrome the viewer's own hand draws. The first pointer
           // move brings it back, which `wake` is already listening for.
@@ -1869,53 +2088,71 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             {/* R11: one condition, so the board and the court arrive together
                 the moment the first point resolves — never one without the
                 other, and never a board for a point nobody is on. */}
-            {firstPointReached && (
-              <>
-                <FilmScoreboard
-                  board={board}
-                  // Between points the board says nothing about a point; T4's
-                  // foot falls back to the game state on a null name (R7).
-                  pointName={
-                    activePoint
-                      ? pointResultLabel(activePoint, {
-                          isDerived: isDerivedMatch(match),
-                          errorSplitJudged: match.errorSplitJudged === true,
-                        })
-                      : null
-                  }
-                  playing={playing}
-                  elapsed={formatClock(currentTime)}
-                  // The point the bookmark control saves (T13), not the
-                  // playing one — so the glyph and the control can never
-                  // disagree about which point is bookmarked.
-                  saved={savePoint?.saved ?? false}
-                  // You/opponent is `useMatchSides()`'s call, never player order.
-                  wonByYou={
-                    activePoint
-                      ? activePoint.wonByPlayer1 === sides.you.isPlayer1
-                      : null
-                  }
-                  dim={!chrome}
-                  onRest={onBoardRest}
-                />
-
-                {courtOn && boardColumn && roomSize && (
-                  // The court starts in the board's own column and travels on
-                  // the board's curve, so the two land together — until the
-                  // viewer drags it to a corner of its own, which it then
-                  // keeps (R6's court rule, as revised 2026-09-22). The drawer
-                  // moves neither object. Turning the court off gives that
-                  // column back to the film and leaves the board where it is
-                  // (R9). Between points it stays mounted and keeps its lines
-                  // — `mode` goes quiet, the card does not (R7).
-                  <FilmCourtLayer
-                    board={boardColumn}
-                    room={roomSize}
-                    court={court}
+            {/* On a phone the board and the court keep clear of the camera
+                cutout and the rounded corners: their corners are figured
+                inside the safe area, not the bare screen. Only the two cards
+                take the pointer, never the box over the film. */}
+            <div
+              ref={cornersRef}
+              className={cn(
+                "pointer-events-none absolute inset-0 [&>*]:pointer-events-auto",
+                p.phone &&
+                  "right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)]",
+              )}
+            >
+              {firstPointReached && (
+                <>
+                  <FilmScoreboard
+                    board={board}
+                    // Between points the board says nothing about a point; T4's
+                    // foot falls back to the game state on a null name (R7).
+                    pointName={
+                      activePoint
+                        ? pointResultLabel(activePoint, {
+                            isDerived: isDerivedMatch(match),
+                            errorSplitJudged: match.errorSplitJudged === true,
+                          })
+                        : null
+                    }
+                    playing={playing}
+                    elapsed={formatClock(currentTime)}
+                    // The point the bookmark control saves (T13), not the
+                    // playing one — so the glyph and the control can never
+                    // disagree about which point is bookmarked.
+                    saved={savePoint?.saved ?? false}
+                    // You/opponent is `useMatchSides()`'s call, never player order.
+                    wonByYou={
+                      activePoint
+                        ? activePoint.wonByPlayer1 === sides.you.isPlayer1
+                        : null
+                    }
+                    dim={!chrome}
+                    onRest={onBoardRest}
+                    scale={p.phone ? PHONE_ROOM.boardScale : undefined}
+                    insets={boardInsets}
+                    storageKey={BOARD_POSITION_STORAGE_KEY + storageSuffix}
                   />
-                )}
-              </>
-            )}
+
+                  {courtOn && boardColumn && roomSize && (
+                    // The court starts in the board's own column and travels on
+                    // the board's curve, so the two land together — until the
+                    // viewer drags it to a corner of its own, which it then
+                    // keeps (R6's court rule, as revised 2026-09-22). The drawer
+                    // moves neither object. Turning the court off gives that
+                    // column back to the film and leaves the board where it is
+                    // (R9). Between points it stays mounted and keeps its lines
+                    // — `mode` goes quiet, the card does not (R7).
+                    <FilmCourtLayer
+                      board={phoneCourt?.column ?? boardColumn}
+                      room={roomSize}
+                      court={court}
+                      insets={boardInsets}
+                      storageKey={COURT_ANCHOR_STORAGE_KEY + storageSuffix}
+                    />
+                  )}
+                </>
+              )}
+            </div>
 
             <ChromeTooltip label="Points" shortcut="P" side="bottom">
               <button
@@ -1963,9 +2200,15 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 // so R2's 200ms opacity is not overridden by this longer
                 // travel — the two changes are unrelated and read as such.
                 panelOpen
-                  ? "right-[320px] transition-[right] duration-[420ms] ease-[var(--ease-out-expo)]"
+                  ? "transition-[right] duration-[420ms] ease-[var(--ease-out-expo)]"
                   : "right-0 transition-[right] duration-[240ms] ease-[cubic-bezier(0.4,0,0.2,1)]",
+                panelOpen && !p.phone && "right-[320px]",
               )}
+              style={
+                panelOpen && p.phone
+                  ? { right: PHONE_ROOM.drawer.width }
+                  : undefined
+              }
             >
               <FilmTransport
                 className={cn(
@@ -2002,6 +2245,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onToggleMute={toggleMute}
                 onToggleCourt={toggleCourt}
                 onExit={exit}
+                // The phone's bar has no title line: at 402px tall it would sit
+                // under a bottom corner, and the board already names both.
+                hide={p.phone ? ["more", "title"] : undefined}
               />
             </div>
 
@@ -2029,9 +2275,56 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onHoldPoint={p.onHoldPoint}
                 onFollow={p.onFollow}
                 nowPlaying={nowPlaying}
+                compact={p.phone ? PHONE_ROOM.drawer : undefined}
               />
             )}
           </>
+        )}
+        {barsHint && !upright && (
+          // Once, until the first swipe folds Safari's bars away.
+          <div
+            aria-hidden="true"
+            data-testid="film-room-swipe"
+            className="pointer-events-none absolute top-[max(14px,env(safe-area-inset-top))] left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-[var(--radius-button)] bg-[rgba(13,13,13,0.72)] px-2.5 py-1.5 text-[11px] font-medium text-white"
+          >
+            <ChevronUp
+              className="size-3.5"
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+            Swipe up for full screen
+          </div>
+        )}
+        {upright && (
+          // The phone room plays sideways only: held upright, the film is
+          // covered by the one instruction, and the room's own exit.
+          <div
+            role="alert"
+            data-testid="film-room-turn"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-black/85 px-8 text-center text-white"
+          >
+            <Smartphone
+              className="size-9 rotate-90 text-white"
+              strokeWidth={1.4}
+              aria-hidden="true"
+            />
+            {/* The scale's title step; white on the room's black, set inline
+                because a colour utility loses to the class (DS layering). */}
+            <p className="text-title" style={{ color: "white" }}>
+              Turn your phone sideways
+            </p>
+            <p className="text-[13px] text-[var(--on-dark-muted)]">
+              The match plays in landscape.
+            </p>
+            <button
+              type="button"
+              onClick={exit}
+              aria-label="Close the film"
+              className="absolute top-[max(14px,env(safe-area-inset-top))] right-4 flex size-9 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white/80 hover:bg-white/10 hover:text-white touch:hit-area"
+            >
+              <X className="size-4" strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
         )}
       </div>
     </TooltipProvider>,

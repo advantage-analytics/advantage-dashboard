@@ -98,7 +98,12 @@ export interface SubmitJobMatch {
   id: string;
   player1_name: string;
   player2_name: string;
-  score: { player1: number[]; player2: number[] } | null;
+  score: {
+    player1: number[];
+    player2: number[];
+    player1_tiebreaks?: (number | null)[] | null;
+    player2_tiebreaks?: (number | null)[] | null;
+  } | null;
   match_type: string | null;
   /** The workspace this match belongs to. NULL = personal. */
   program_id: string | null;
@@ -461,6 +466,8 @@ export async function handleSubmitJob(
     endTimeSeconds: Number(job.end_time_seconds),
     player1Scores: match.score?.player1 ?? [],
     player2Scores: match.score?.player2 ?? [],
+    player1Tiebreaks: match.score?.player1_tiebreaks,
+    player2Tiebreaks: match.score?.player2_tiebreaks,
     // Passed through, NOT defaulted. These used to fall back to `true` here
     // while the wizard's own default was `false` — two silent, opposite guesses
     // at fields that change how the vendor reads the match. The builder refuses

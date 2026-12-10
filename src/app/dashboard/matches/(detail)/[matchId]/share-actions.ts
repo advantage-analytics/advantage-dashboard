@@ -21,6 +21,7 @@ import { revalidatePath } from "next/cache";
 import { requireWorkspaceContext } from "@/lib/data/action-context";
 import { matchShareUrl } from "@/lib/data/match-share-server";
 import { generateToken } from "@/lib/services/programs/tokens";
+import { requestOrigin } from "@/lib/request-origin";
 
 export type ShareActionResult =
   | {
@@ -77,7 +78,7 @@ export async function enableMatchShare(
       if (data?.token) {
         return {
           ok: true,
-          url: matchShareUrl(data.token as string),
+          url: matchShareUrl(data.token as string, await requestOrigin()),
           includesVisualizations: data.include_visualizations === true,
           includesVideo: data.include_video === true,
         };
@@ -109,7 +110,7 @@ export async function enableMatchShare(
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
-    url: matchShareUrl(token),
+    url: matchShareUrl(token, await requestOrigin()),
     includesVisualizations: true,
     includesVideo,
     ...(videoLeftOff ? { videoLeftOff } : {}),
@@ -143,7 +144,7 @@ export async function setMatchShareVisualizations(
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
-    url: matchShareUrl(data.token as string),
+    url: matchShareUrl(data.token as string, await requestOrigin()),
     includesVisualizations: data.include_visualizations === true,
     includesVideo: data.include_video === true,
   };
@@ -187,7 +188,7 @@ export async function setMatchShareVideo(
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
-    url: matchShareUrl(data.token as string),
+    url: matchShareUrl(data.token as string, await requestOrigin()),
     includesVisualizations: data.include_visualizations === true,
     includesVideo: data.include_video === true,
   };
