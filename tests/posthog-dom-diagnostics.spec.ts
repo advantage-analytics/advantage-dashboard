@@ -48,6 +48,7 @@ function page(): DiagnosticDocument {
     },
     body: {
       children: [
+        ...Array.from({ length: 45 }, () => element("SCRIPT")),
         element("DIV", {}, { react: true }),
         element("GRAMMARLY-DESKTOP-INTEGRATION"),
         element("DIV", {}, { id: "extension-root" }),

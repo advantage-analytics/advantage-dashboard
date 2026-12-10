@@ -82,8 +82,14 @@ function bodyLabel(element: DiagnosticElement): string {
   return element.id ? `${tag}#${element.id.slice(0, 40)}` : tag;
 }
 
-function firstN(list: ArrayLike<DiagnosticElement> | undefined) {
-  return Array.from(list ?? []).slice(0, MAX_NODES);
+/** Filtered before it is cut, so dozens of skipped nodes cannot push out a kept one. */
+function firstN(
+  list: ArrayLike<DiagnosticElement> | undefined,
+  keep: (element: DiagnosticElement) => boolean = () => true,
+) {
+  return Array.from(list ?? [])
+    .filter(keep)
+    .slice(0, MAX_NODES);
 }
 
 /** True for the exception this module exists to explain. */
@@ -103,12 +109,11 @@ export function domSnapshot(doc: DiagnosticDocument): Record<string, unknown> {
     dom_head_nodes: firstN(doc.head?.children).map(headLabel),
     // Next streams its RSC payload as inline <script>s outside React's tree;
     // they are expected, so they would only crowd out what is not.
-    dom_foreign_body_roots: firstN(doc.body?.children)
-      .filter(
-        (element) =>
-          !reactOwned(element) && element.tagName.toLowerCase() !== "script",
-      )
-      .map(bodyLabel),
+    dom_foreign_body_roots: firstN(
+      doc.body?.children,
+      (element) =>
+        !reactOwned(element) && element.tagName.toLowerCase() !== "script",
+    ).map(bodyLabel),
     dom_translated:
       html?.classList?.contains("translated-ltr") === true ||
       html?.classList?.contains("translated-rtl") === true,
