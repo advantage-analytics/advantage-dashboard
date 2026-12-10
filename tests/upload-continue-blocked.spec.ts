@@ -3,7 +3,10 @@ import { resolve } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { continueBlockedReason } from "@/components/dashboard/matches/new-match-wizard/wizard-view";
+import {
+  continueBlockedReason,
+  pressIsInside,
+} from "@/components/dashboard/matches/new-match-wizard/wizard-view";
 
 /**
  * `upload_continue_blocked` — the press on a sleeping Continue that a
@@ -102,6 +105,15 @@ test("the details step: saving, and the early-end question", () => {
   expect(reason({ step: "match" })).toBe("no_file");
 });
 
+test("a press counts only inside the button's box", () => {
+  const box = { left: 100, right: 200, top: 10, bottom: 50 };
+  expect(pressIsInside(box, 150, 30)).toBe(true);
+  expect(pressIsInside(box, 100, 10)).toBe(true);
+  // Beside it, on the footer row: Save draft, the meter, empty space.
+  expect(pressIsInside(box, 99, 30)).toBe(false);
+  expect(pressIsInside(box, 150, 51)).toBe(false);
+});
+
 test("the shell listens for the press only while Continue sleeps", () => {
   const shell = readFileSync(
     resolve(
@@ -110,9 +122,18 @@ test("the shell listens for the press only while Continue sleeps", () => {
     ),
     "utf8",
   );
-  expect(shell).toContain(
-    "onPointerUp={continueDisabled ? onContinueBlocked : undefined}",
+  // The sleeping button has no pointer events (`advButton()`), so the row
+  // behind it hears the press — and only while Continue sleeps.
+  expect(shell).toMatch(
+    /onPointerUp=\{\s*continueDisabled && onContinueBlocked\s*\?/,
   );
+  expect(shell).toMatch(/querySelector\(\s*"\[data-wizard-continue\]"/);
+  const button = readFileSync(
+    resolve(__dirname, "../src/lib/ui/adv-button.ts"),
+    "utf8",
+  );
+  // If this ever goes, the press reaches the button itself instead.
+  expect(button).toContain("disabled:pointer-events-none");
   const map = readFileSync(
     resolve(__dirname, "../src/lib/analytics.ts"),
     "utf8",

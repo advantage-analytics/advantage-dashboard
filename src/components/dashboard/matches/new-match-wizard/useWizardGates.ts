@@ -145,6 +145,16 @@ export function useWizardGates(
   // pass a gate a clicking user cannot. `wizardContinueBlocked` is pure and
   // lives in `validation.ts` so that claim is tested, not asserted. Whatever
   // slips past it meets the same facts again in the handler.
+  //
+  // `|| rosterStillLoading` is the one deliberate exception to T7's
+  // "the visible notice decides the gate": there is nothing to explain
+  // during a read that is simply still running, but there is also nothing
+  // to continue to.
+  const rosterLoading = rosterStillLoading(eligibility, whoPlayed);
+  const eligibilityBlocked =
+    eligibilityNoticeVisible ||
+    rosterLoading ||
+    (!eligibility.ok && eligibility.reason === "pending-approval");
   const continueDisabled = wizardContinueBlocked({
     step,
     busy: stepBusy !== null,
@@ -155,27 +165,16 @@ export function useWizardGates(
     // its own two answers, not a blank to be pointed at.
     missingMatchAnswers: !admin?.attachment && scoreCheckUnanswered,
     importIdentityBlocked: identityNoticeVisible && importIdentity.blocked,
-    // `|| rosterStillLoading` is the one deliberate exception to T7's
-    // "the visible notice decides the gate": there is nothing to explain
-    // during a read that is simply still running, but there is also nothing
-    // to continue to.
-    eligibilityBlocked:
-      eligibilityNoticeVisible ||
-      rosterStillLoading(eligibility, whoPlayed) ||
-      (!eligibility.ok && eligibility.reason === "pending-approval"),
+    eligibilityBlocked,
   });
 
   // Which of the gates above is holding, for `upload_continue_blocked` when
-  // the sleeping button is pressed anyway. The same facts, read again.
-  const rosterLoading = rosterStillLoading(eligibility, whoPlayed);
+  // the sleeping button is pressed anyway.
   const blockedReason = continueBlockedReason(wizard, trimSelected, {
     continueDisabled,
     scoreCheckUnanswered: !admin?.attachment && scoreCheckUnanswered,
     rosterLoading,
-    eligibilityBlocked:
-      eligibilityNoticeVisible ||
-      rosterLoading ||
-      (!eligibility.ok && eligibility.reason === "pending-approval"),
+    eligibilityBlocked,
     importIdentityBlocked: identityNoticeVisible && importIdentity.blocked,
   });
 

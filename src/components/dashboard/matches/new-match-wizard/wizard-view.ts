@@ -167,6 +167,18 @@ export function stepBusyLabel(
 }
 
 /**
+ * Did a press land on this box? The sleeping Continue has no pointer events
+ * of its own (`advButton()`), so the footer row hears the press and asks.
+ */
+export function pressIsInside(
+  box: { left: number; right: number; top: number; bottom: number },
+  x: number,
+  y: number,
+): boolean {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
+/**
  * Why Continue is asleep, as the slug `upload_continue_blocked` sends — or
  * null when it is awake. Read in the same order `wizardContinueBlocked`
  * decides in (the step's busy state, the early-end question, eligibility,

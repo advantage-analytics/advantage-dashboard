@@ -22,6 +22,7 @@ import { replayUnmask } from "@/lib/ui/replay-unmask";
 import { cn } from "@/lib/utils";
 import { StepIndicator } from "./StepIndicator";
 import { CONTENT_CLS } from "./styles";
+import { pressIsInside } from "./wizard-view";
 
 // Re-exported for the callers that already import it from here. It lives in
 // `styles.ts` because this file is `"use client"`, and a Server Component (a
@@ -66,8 +67,9 @@ export interface WizardShellProps {
   onContinue: () => void;
   /**
    * Pressed while `continueDisabled`. A disabled button dispatches no click,
-   * but browsers still dispatch pointer events to it and React does not
-   * suppress them, so this is the one way to hear the press. Analytics only.
+   * and `advButton()` also takes its pointer events away, so the press lands
+   * on the footer row behind it: heard there, and counted only when it falls
+   * inside the button's box. Analytics only.
    */
   onContinueBlocked?: () => void;
   continueDisabled: boolean;
@@ -143,7 +145,28 @@ export function WizardShell({
           meter comes and goes, and it sits left of the spacer so nothing else
           shifts when it does. */}
       <div className="sticky bottom-0 z-10 mt-auto border-t border-[var(--border-hairline)] bg-white">
-        <div className={`${CONTENT_CLS} flex h-16 items-center gap-4`}>
+        <div
+          className={`${CONTENT_CLS} flex h-16 items-center gap-4`}
+          onPointerUp={
+            continueDisabled && onContinueBlocked
+              ? (e) => {
+                  const button = e.currentTarget.querySelector(
+                    "[data-wizard-continue]",
+                  );
+                  if (
+                    e.button === 0 &&
+                    button &&
+                    pressIsInside(
+                      button.getBoundingClientRect(),
+                      e.clientX,
+                      e.clientY,
+                    )
+                  )
+                    onContinueBlocked();
+                }
+              : undefined
+          }
+        >
           {back && (
             <button
               type="button"
@@ -188,7 +211,6 @@ export function WizardShell({
           <button
             type="button"
             onClick={onContinue}
-            onPointerUp={continueDisabled ? onContinueBlocked : undefined}
             disabled={continueDisabled}
             data-wizard-continue
             {...controlName("wizard_continue")}
