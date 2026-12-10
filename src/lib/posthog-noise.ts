@@ -107,6 +107,50 @@ function hasStackFrames({ stacktrace }: ExceptionEntry): boolean {
   return Array.isArray(frames) && frames.length > 0;
 }
 
+/**
+ * A frame of code a browser extension or another page script injected as a
+ * string: Chrome names its file `<anonymous>` and still numbers its lines
+ * ("at Object.postUserData (<anonymous>:37:13)"). None of ours runs that way:
+ * every app frame is a /_next/static chunk URL, nothing in src/ calls eval or
+ * new Function, and posthog-js loads its extensions by URL. A native builtin
+ * frame ("at Array.forEach (<anonymous>)") shares the filename but carries no
+ * line number, so it does not count.
+ */
+function isInjectedFrame(frame: unknown): boolean {
+  if (typeof frame !== "object" || frame === null) return false;
+  const { filename, lineno } = frame as {
+    filename?: unknown;
+    lineno?: unknown;
+  };
+  return filename === "<anonymous>" && typeof lineno === "number";
+}
+
+/**
+ * Every entry thrown from injected code alone (PostHog issue 01a25c94): a
+ * "TypeError: Failed to fetch" whose only frames were `init` and
+ * `Object.postUserData`, both `<anonymous>`, on a signed-in player's film tab.
+ * Nothing in the repo is named postUserData, and every fetch the film tab
+ * makes is caught. A stack with any frame of ours, or with none at all, still
+ * reports.
+ */
+function isInjectedScriptError(
+  event: CaptureResult,
+  entries: ExceptionEntry[],
+): boolean {
+  return (
+    entries.length > 0 &&
+    entries.length === event.properties?.$exception_list?.length &&
+    entries.every((entry) => {
+      const frames = entry.stacktrace?.frames;
+      return (
+        Array.isArray(frames) &&
+        frames.length > 0 &&
+        frames.every(isInjectedFrame)
+      );
+    })
+  );
+}
+
 function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
   const list = event.properties?.$exception_list;
   if (!Array.isArray(list)) return [];
@@ -147,6 +191,7 @@ export function isUnfixableNoise(event: CaptureResult): boolean {
   )
     return true;
   if (isAnonymousCrossOriginScriptError(event, entries)) return true;
+  if (isInjectedScriptError(event, entries)) return true;
   // A lazy chunk that would not load, in a link scanner's sandbox (PostHog
   // issue 01a1cc8b): every occurrence was an anonymous visit to a shared
   // /m/<token> report from a Microsoft Azure IP (Boydton VA, Des Moines IA;
