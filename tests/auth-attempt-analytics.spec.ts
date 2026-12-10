@@ -189,6 +189,81 @@ test("no_redirect_url is a reason slug of its own", () => {
   );
 });
 
+// -- Password sign-in ------------------------------------------------------
+
+// The 2026-12-08 report: a /login visitor typed, pressed Sign In and left with
+// neither `login_completed` nor `login_failed` captured. A submit the form's
+// own email check refuses is now a `login_failed`, and one that passes it
+// sends `login_started` before Supabase is asked.
+
+async function submitLogin(
+  fields: Record<string, string>,
+  signInWithPassword: (captured: Capture[]) => Promise<unknown> = async () => {
+    throw new Error("signInWithPassword should not be reached");
+  },
+) {
+  const loaded = loadForm(
+    "src/components/auth/login-form.tsx",
+    { signInWithPassword: () => signInWithPassword(loaded.captures) },
+    { fields },
+  );
+  const { mod, captures, setCalls } = loaded;
+  const tree = (mod.LoginForm as (p: object) => unknown)({});
+  const form = findElement(tree, (el) => el.type === "form");
+  expect(form, "the sign-in form").not.toBeNull();
+  await (form!.props.onSubmit as (e: object) => Promise<void>)({
+    preventDefault: () => {},
+    currentTarget: {},
+  });
+  return { captures, setCalls };
+}
+
+test("a password submit the form refuses is a login_failed, never the address", async () => {
+  const { captures, setCalls } = await submitLogin({
+    email: "player@example",
+    password: "Rally-2026!",
+  });
+  expect(captures).toEqual([
+    {
+      event: "login_failed",
+      properties: {
+        method: "password",
+        reason: "invalid_email",
+        next_area: "dashboard",
+        has_next: false,
+      },
+    },
+  ]);
+  expect(JSON.stringify(captures)).not.toContain("player@");
+  expect(JSON.stringify(captures)).not.toContain("Rally");
+  expect(setCalls).toContainEqual(expect.objectContaining({ field: "email" }));
+});
+
+test("a password submit that passes the check is captured before Supabase answers", async () => {
+  let startedBeforeAnswer = false;
+  const { captures } = await submitLogin(
+    { email: "player@example.com", password: "Rally-2026!" },
+    async (captured) => {
+      startedBeforeAnswer = captured.some((c) => c.event === "login_started");
+      return { data: { user: null }, error: { code: "invalid_credentials" } };
+    },
+  );
+  expect(startedBeforeAnswer).toBe(true);
+  expect(captures).toEqual([
+    { event: "login_started", properties: { method: "password" } },
+    {
+      event: "login_failed",
+      properties: {
+        method: "password",
+        reason: "invalid_credentials",
+        next_area: "dashboard",
+        has_next: false,
+      },
+    },
+  ]);
+  expect(JSON.stringify(captures)).not.toContain("example.com");
+});
+
 // -- Sign-up ---------------------------------------------------------------
 
 const TYPED = {
