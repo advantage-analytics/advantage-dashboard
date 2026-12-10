@@ -51,6 +51,7 @@ function page(): DiagnosticDocument {
         element("DIV", {}, { react: true }),
         element("GRAMMARLY-DESKTOP-INTEGRATION"),
         element("DIV", {}, { id: "extension-root" }),
+        element("SCRIPT"),
       ],
     },
     documentElement: {
@@ -67,14 +68,14 @@ test("adds the head snapshot to a detached removeChild crash", () => {
     page(),
   );
   expect(event?.properties).toMatchObject({
-    $dom_title_count: 2,
-    $dom_head_nodes: ["meta[viewport]", "title", "link[icon]", "*style"],
-    $dom_foreign_body_roots: [
+    dom_title_count: 2,
+    dom_head_nodes: ["meta[viewport]", "title", "link[icon]", "*style"],
+    dom_foreign_body_roots: [
       "grammarly-desktop-integration",
       "div#extension-root",
     ],
-    $dom_translated: true,
-    $dom_html_lang: "en",
+    dom_translated: true,
+    dom_html_lang: "en",
   });
   // The exception itself still goes out unchanged.
   expect(event?.properties?.$exception_list).toEqual([
@@ -90,7 +91,7 @@ test("recognises Safari's wording of the same crash", () => {
     exception("null is not an object (evaluating 'e.parentNode.removeChild')"),
     page(),
   );
-  expect(event?.properties?.$dom_title_count).toBe(2);
+  expect(event?.properties?.dom_title_count).toBe(2);
 });
 
 test("leaves every other event untouched", () => {

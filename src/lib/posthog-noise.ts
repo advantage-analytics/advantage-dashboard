@@ -107,7 +107,7 @@ function hasStackFrames({ stacktrace }: ExceptionEntry): boolean {
   return Array.isArray(frames) && frames.length > 0;
 }
 
-function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
+export function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
   const list = event.properties?.$exception_list;
   if (!Array.isArray(list)) return [];
   return list.filter(

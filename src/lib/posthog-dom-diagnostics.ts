@@ -1,5 +1,7 @@
 import type { CaptureResult } from "posthog-js";
 
+import { exceptionEntries } from "@/lib/posthog-noise";
+
 /**
  * What the page's `<head>` held when React failed to remove a node.
  *
@@ -20,16 +22,16 @@ import type { CaptureResult } from "posthog-js";
  * attributes that say what a head tag is for, never text, classes or values
  * that could name a person:
  *
- * - `$dom_title_count`: `<title>` elements in the document. Next renders one;
+ * - `dom_title_count`: `<title>` elements in the document. Next renders one;
  *   two means something injected its own.
- * - `$dom_head_nodes`: each `<head>` child as `tag[rel|name|property]`, with
+ * - `dom_head_nodes`: each `<head>` child as `tag[rel|name|property]`, with
  *   `*` marking one React does not own (no `__reactFiber$` / `__reactMarker$`
  *   key on it). A tag not marked React's was put there by something else.
- * - `$dom_foreign_body_roots`: `<body>` children React does not own, as
+ * - `dom_foreign_body_roots`: `<body>` children React does not own, as
  *   `tag#id`. Extensions mount their UI here (`grammarly-desktop-integration`
  *   and the like); React's root and its portals are owned.
- * - `$dom_translated`: Google Translate's `translated-ltr`/`-rtl` class on
- *   `<html>`, and `$dom_html_lang` for the language it claims.
+ * - `dom_translated`: Google Translate's `translated-ltr`/`-rtl` class on
+ *   `<html>`, and `dom_html_lang` for the language it claims.
  *
  * Nothing is dropped: every event passes through, with or without these.
  */
@@ -86,30 +88,31 @@ function firstN(list: ArrayLike<DiagnosticElement> | undefined) {
 
 /** True for the exception this module exists to explain. */
 export function isDetachedRemoveChild(event: CaptureResult): boolean {
-  if (event.event !== "$exception") return false;
-  const list = event.properties?.$exception_list;
-  if (!Array.isArray(list)) return false;
-  return list.some(
-    (entry: unknown) =>
-      typeof entry === "object" &&
-      entry !== null &&
-      typeof (entry as { value?: unknown }).value === "string" &&
-      DETACHED_REMOVE.test((entry as { value: string }).value),
+  return (
+    event.event === "$exception" &&
+    exceptionEntries(event).some(
+      ({ value }) => typeof value === "string" && DETACHED_REMOVE.test(value),
+    )
   );
 }
 
 export function domSnapshot(doc: DiagnosticDocument): Record<string, unknown> {
   const html = doc.documentElement;
   return {
-    $dom_title_count: doc.getElementsByTagName("title").length,
-    $dom_head_nodes: firstN(doc.head?.children).map(headLabel),
-    $dom_foreign_body_roots: firstN(doc.body?.children)
-      .filter((element) => !reactOwned(element))
+    dom_title_count: doc.getElementsByTagName("title").length,
+    dom_head_nodes: firstN(doc.head?.children).map(headLabel),
+    // Next streams its RSC payload as inline <script>s outside React's tree;
+    // they are expected, so they would only crowd out what is not.
+    dom_foreign_body_roots: firstN(doc.body?.children)
+      .filter(
+        (element) =>
+          !reactOwned(element) && element.tagName.toLowerCase() !== "script",
+      )
       .map(bodyLabel),
-    $dom_translated:
+    dom_translated:
       html?.classList?.contains("translated-ltr") === true ||
       html?.classList?.contains("translated-rtl") === true,
-    $dom_html_lang: html?.lang ?? null,
+    dom_html_lang: html?.lang ?? null,
   };
 }
 
