@@ -3,6 +3,7 @@ import {
   secondsSince,
   toMb,
   track,
+  type ContinueBlockedReason,
   type UploadChoice,
   type VideoFacts,
 } from "@/lib/analytics";
@@ -94,6 +95,19 @@ export function trackUploadStepViewed(view: {
     time_since_upload_started_sec:
       wizardStartedAt == null ? null : secondsSince(wizardStartedAt),
   });
+}
+
+/**
+ * Continue was pressed while asleep. Every press is sent — how many times a
+ * visitor pressed before leaving is the signal — with the step, the reason
+ * slug and the source, and nothing the visitor typed or picked.
+ */
+export function trackContinueBlocked(
+  step: string,
+  reason: ContinueBlockedReason,
+  provider: string | null,
+): void {
+  track("upload_continue_blocked", { step, reason, provider });
 }
 
 /** A finite number to two decimals, or null. */

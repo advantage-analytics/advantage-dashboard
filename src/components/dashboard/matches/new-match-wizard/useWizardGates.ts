@@ -8,6 +8,7 @@ import {
   wizardContinueBlocked,
 } from "./validation";
 import {
+  continueBlockedReason,
   eligibilityNoticeShown,
   rosterStillLoading,
   stepBusyLabel,
@@ -164,6 +165,20 @@ export function useWizardGates(
       (!eligibility.ok && eligibility.reason === "pending-approval"),
   });
 
+  // Which of the gates above is holding, for `upload_continue_blocked` when
+  // the sleeping button is pressed anyway. The same facts, read again.
+  const rosterLoading = rosterStillLoading(eligibility, whoPlayed);
+  const blockedReason = continueBlockedReason(wizard, trimSelected, {
+    continueDisabled,
+    scoreCheckUnanswered: !admin?.attachment && scoreCheckUnanswered,
+    rosterLoading,
+    eligibilityBlocked:
+      eligibilityNoticeVisible ||
+      rosterLoading ||
+      (!eligibility.ok && eligibility.reason === "pending-approval"),
+    importIdentityBlocked: identityNoticeVisible && importIdentity.blocked,
+  });
+
   return {
     trimSelected,
     missing,
@@ -172,6 +187,7 @@ export function useWizardGates(
     identityNoticeVisible,
     eligibilityNoticeVisible,
     continueDisabled,
+    blockedReason,
   };
 }
 

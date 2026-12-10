@@ -15,6 +15,7 @@ import {
   type Step,
 } from "./types";
 import type { UseUploadMatchWizardReturn } from "./useUploadMatchWizard";
+import type { ContinueBlockedReason } from "@/lib/analytics";
 
 type WhoPlayed = UseUploadMatchWizardReturn["whoPlayed"];
 type Eligibility = UseUploadMatchWizardReturn["eligibility"];
@@ -163,6 +164,58 @@ export function stepBusyLabel(
             ? "Saving…"
             : null;
   }
+}
+
+/**
+ * Why Continue is asleep, as the slug `upload_continue_blocked` sends — or
+ * null when it is awake. Read in the same order `wizardContinueBlocked`
+ * decides in (the step's busy state, the early-end question, eligibility,
+ * the import identity), so the slug names the gate that is actually holding.
+ * Analytics only: nothing on screen reads it.
+ */
+export function continueBlockedReason(
+  wizard: Parameters<typeof stepBusyLabel>[0],
+  trimSelected: number,
+  gates: {
+    continueDisabled: boolean;
+    scoreCheckUnanswered: boolean;
+    rosterLoading: boolean;
+    eligibilityBlocked: boolean;
+    importIdentityBlocked: boolean;
+  },
+): ContinueBlockedReason | null {
+  if (!gates.continueDisabled) return null;
+  const { uploadedFile, isProbing, isUploading, isCreating, parsingState } =
+    wizard;
+  if (stepBusyLabel(wizard, trimSelected) !== null) {
+    switch (wizard.step) {
+      case "provider":
+        if (!wizard.selectedProvider) return "no_source";
+        if (wizard.whoPlayed.required && !wizard.whoPlayed.subject)
+          return "no_player";
+        return "doubles";
+      case "file":
+        return !uploadedFile ? "no_file" : "checking_file";
+      case "trim":
+        if (!uploadedFile?.file) return "no_file";
+        if (isProbing) return "checking_file";
+        if (trimSelected < wizard.minTrimSeconds) return "window_too_short";
+        if (wizard.formData.fixedCamera === undefined)
+          return "camera_unanswered";
+        return "camera_position_unanswered";
+      case "match":
+        if (!uploadedFile) return "no_file";
+        if (isUploading || parsingState.isParsing) return "checking_file";
+        return isCreating ? "saving" : "unknown";
+    }
+  }
+  if (wizard.step === "match" && gates.scoreCheckUnanswered)
+    return "score_check";
+  if (gates.rosterLoading) return "roster_loading";
+  if (gates.eligibilityBlocked) return "eligibility";
+  if (wizard.step === "file" && gates.importIdentityBlocked)
+    return "import_identity";
+  return "unknown";
 }
 
 /**

@@ -64,6 +64,12 @@ export interface WizardShellProps {
   /** Reads through in session replays, like `title`: source copy only. */
   continueLabel: ReactNode;
   onContinue: () => void;
+  /**
+   * Pressed while `continueDisabled`. A disabled button dispatches no click,
+   * but browsers still dispatch pointer events to it and React does not
+   * suppress them, so this is the one way to hear the press. Analytics only.
+   */
+  onContinueBlocked?: () => void;
   continueDisabled: boolean;
   children: ReactNode;
 }
@@ -84,6 +90,7 @@ export function WizardShell({
   secondary,
   continueLabel,
   onContinue,
+  onContinueBlocked,
   continueDisabled,
   children,
 }: WizardShellProps) {
@@ -181,6 +188,7 @@ export function WizardShell({
           <button
             type="button"
             onClick={onContinue}
+            onPointerUp={continueDisabled ? onContinueBlocked : undefined}
             disabled={continueDisabled}
             data-wizard-continue
             {...controlName("wizard_continue")}
