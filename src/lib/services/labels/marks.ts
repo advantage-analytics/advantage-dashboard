@@ -309,11 +309,6 @@ export const DATA_MARK_CODES: ReadonlySet<LabelMarkCode> = new Set([
   POINT_FLAGS.SAME_PLAYER_CONSECUTIVE,
 ]);
 
-/** Whether a mark is about the data, not the score (`DATA_MARK_CODES`). */
-export function isDataMark(mark: Pick<LabelMark, "code" | "tier">): boolean {
-  return mark.tier !== "count" || DATA_MARK_CODES.has(mark.code);
-}
-
 export function isLabelMarkCode(value: string): value is LabelMarkCode {
   return Object.prototype.hasOwnProperty.call(LABEL_MARK_META, value);
 }
