@@ -947,7 +947,7 @@ const ASK_SIDED_SCHEMA: readonly AskViewSchema[] = [
         name: "court",
         type: "text",
         meaning:
-          "The service court the point was played from: Deuce or Ad. From the point score (0-0, 15-15, 30-0 are Deuce; 15-0, 30-15 are Ad), or the point's place in its game when there is no score — the Video filter's Side.",
+          "The service court the point was served from: Deuce or Ad — the Video filter's Side. Read from where the server stood, so a no-ad deciding point at 40-40, which the returner places, is the court it was really played in; from the point score only when the serve has no position.",
       },
       {
         name: "point_score",
@@ -968,6 +968,13 @@ const ASK_SIDED_SCHEMA: readonly AskViewSchema[] = [
         type: "text",
         meaning:
           "Sets each side had won before this point, the viewer first, e.g. 1-0. Null where point_score is null for the same reasons, and when not recorded.",
+        mcpOnly: true,
+      },
+      {
+        name: "court_source",
+        type: "text",
+        meaning:
+          "What decided court: landing (where a serve that landed in bounced), contact (where the server struck the serve, when no such bounce is measured or it is on the centre line) or score (the point score's parity, or the point's place in its game, when the serve has no position). For auditing court; never needed to count by it.",
         mcpOnly: true,
       },
     ],
@@ -1306,6 +1313,13 @@ const ASK_SIDED_SCHEMA: readonly AskViewSchema[] = [
         type: "integer",
         meaning:
           "The last shot's number within the point, as ask.shots.shot_number: join ask.shots on match_id, point_number and shot_number for anything else about that shot, such as its spin or zone; null when the point has no shots.",
+      },
+      {
+        name: "court_source",
+        type: "text",
+        meaning:
+          "What decided court: contact, landing or score, the same as ask.points.court_source.",
+        mcpOnly: true,
       },
     ],
   },

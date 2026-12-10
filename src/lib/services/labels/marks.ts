@@ -219,11 +219,19 @@ export const LABEL_ONLY_FLAGS = {
  * sits beside "Was the last ball in?", which asks when the vendor's own call
  * disagrees; this one asks when the vendor and the landing both missed a net
  * ball the flight shows.
+ *
+ * 2026-12-07, on the 19 complete sessions seeded from the November 2026 ball
+ * model (2,297 points; winner wrong or point taken away 29%, 11% with no
+ * flag): two hints are hidden.
+ * - `reserve_after_in` ("Serve replayed"): the winner was wrong on 19% of its
+ *   42 points and half of them had no winner, ending, server or game fix.
+ * - `return_in_landing_out`: the labeller left the return as it was on 46 of
+ *   69 points (67%). The publish note still counts them (session-status.ts).
  */
 export const LABEL_MARK_META = {
   [POINT_FLAGS.WINNER_DISPUTED]: { tier: "count", scope: "point" },
   [LABEL_ONLY_FLAGS.PICK_WINNER]: { tier: "count", scope: "point" },
-  [POINT_FLAGS.RESERVE_AFTER_IN]: { tier: "hint", scope: "point" },
+  [POINT_FLAGS.RESERVE_AFTER_IN]: { tier: "hidden", scope: "point" },
   [POINT_FLAGS.TIEBREAK_SCORE_OFF_SIX_ALL]: { tier: "count", scope: "point" },
   [POINT_FLAGS.SCORE_SIDE_MISMATCH]: { tier: "count", scope: "point" },
   [POINT_FLAGS.SERVICE_COURT_REPEAT]: { tier: "count", scope: "point" },
@@ -255,7 +263,7 @@ export const LABEL_MARK_META = {
   [LABEL_ONLY_FLAGS.FIRST_SERVE_AFTER_LET]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVES_FROM_BOTH_SIDES]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVE_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
-  [LABEL_ONLY_FLAGS.RETURN_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
+  [LABEL_ONLY_FLAGS.RETURN_IN_LANDING_OUT]: { tier: "hidden", scope: "shot" },
   [LABEL_ONLY_FLAGS.PLACEMENT_MISSING]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.GROUNDSTROKE_AT_NET]: { tier: "hint", scope: "shot" },
   [POINT_FLAGS.SECOND_SERVE_CALLED_OUT]: { tier: "count", scope: "point" },
@@ -300,11 +308,6 @@ export type LabelMarkCode = keyof typeof LABEL_MARK_META;
 export const DATA_MARK_CODES: ReadonlySet<LabelMarkCode> = new Set([
   POINT_FLAGS.SAME_PLAYER_CONSECUTIVE,
 ]);
-
-/** Whether a mark is about the data, not the score (`DATA_MARK_CODES`). */
-export function isDataMark(mark: Pick<LabelMark, "code" | "tier">): boolean {
-  return mark.tier !== "count" || DATA_MARK_CODES.has(mark.code);
-}
 
 export function isLabelMarkCode(value: string): value is LabelMarkCode {
   return Object.prototype.hasOwnProperty.call(LABEL_MARK_META, value);

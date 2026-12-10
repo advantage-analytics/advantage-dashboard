@@ -229,7 +229,11 @@ export function LoginForm({
 
         {/* Below the field it belongs to, not competing with its label. */}
         <div className="flex">
-          <Link href="/forgot-password" className={`text-[11px] ${AUTH_LINK}`}>
+          {/* Padded to a 40px hit area, pulled back so the rhythm is unchanged. */}
+          <Link
+            href="/forgot-password"
+            className={`-my-[12px] py-[12px] text-[11px] ${AUTH_LINK}`}
+          >
             Forgot your password?
           </Link>
         </div>

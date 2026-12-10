@@ -117,7 +117,9 @@ test.describe("openFlags", () => {
     const rows = [labelPoint("x", 0), labelPoint("y", 1)];
     const open = openFlags(
       rows,
-      marksOf({ x: ["pick_winner", "winner_disputed", "reserve_after_in"] }),
+      marksOf({
+        x: ["pick_winner", "winner_disputed", "second_serve_called_out"],
+      }),
     );
     expect(open).toHaveLength(1);
     expect(open[0]).toMatchObject({
@@ -133,7 +135,7 @@ test.describe("openFlags", () => {
     expect(openFlags(rows, marksOf({ x: ["ending_suspect_line"] }))).toEqual(
       [],
     );
-    const grey = openFlags(rows, marksOf({ y: ["reserve_after_in"] }));
+    const grey = openFlags(rows, marksOf({ y: ["same_player_consecutive"] }));
     expect(grey).toHaveLength(1);
     expect(grey[0]).toMatchObject({ pointId: "y", pointNumber: 2, data: true });
   });
