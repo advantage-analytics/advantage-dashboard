@@ -14,7 +14,7 @@
  * consumer; `ScoreOnlyFlow` hand-rolls the same shape and could adopt this.
  */
 
-import type { ReactNode, RefObject } from "react";
+import type { PointerEvent, ReactNode, RefObject } from "react";
 import Link from "next/link";
 import { advButton } from "@/lib/ui/adv-button";
 import { controlName } from "@/lib/ui/control-name";
@@ -96,6 +96,17 @@ export function WizardShell({
   continueDisabled,
   children,
 }: WizardShellProps) {
+  /** A primary-button release on the footer row, inside the sleeping button. */
+  function hearBlockedPress(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    const button = e.currentTarget.querySelector("[data-wizard-continue]");
+    if (
+      button &&
+      pressIsInside(button.getBoundingClientRect(), e.clientX, e.clientY)
+    )
+      onContinueBlocked?.();
+  }
+
   return (
     <div className="flex min-h-[calc(100dvh-44px)] flex-col">
       {/* Full-bleed under the app header. Inside the content column it read as
@@ -148,23 +159,7 @@ export function WizardShell({
         <div
           className={`${CONTENT_CLS} flex h-16 items-center gap-4`}
           onPointerUp={
-            continueDisabled && onContinueBlocked
-              ? (e) => {
-                  const button = e.currentTarget.querySelector(
-                    "[data-wizard-continue]",
-                  );
-                  if (
-                    e.button === 0 &&
-                    button &&
-                    pressIsInside(
-                      button.getBoundingClientRect(),
-                      e.clientX,
-                      e.clientY,
-                    )
-                  )
-                    onContinueBlocked();
-                }
-              : undefined
+            continueDisabled && onContinueBlocked ? hearBlockedPress : undefined
           }
         >
           {back && (

@@ -155,9 +155,7 @@ export function useWizardGates(
     eligibilityNoticeVisible ||
     rosterLoading ||
     (!eligibility.ok && eligibility.reason === "pending-approval");
-  const continueDisabled = wizardContinueBlocked({
-    step,
-    busy: stepBusy !== null,
+  const holds = {
     // Blank required fields no longer put Continue to sleep: pressed, it
     // points at them (`actions.showMissing`) — a parent on 2026-11-15 pressed
     // a dead Continue seven times past a "1 required left" they never read.
@@ -166,16 +164,19 @@ export function useWizardGates(
     missingMatchAnswers: !admin?.attachment && scoreCheckUnanswered,
     importIdentityBlocked: identityNoticeVisible && importIdentity.blocked,
     eligibilityBlocked,
+  };
+  const continueDisabled = wizardContinueBlocked({
+    step,
+    busy: stepBusy !== null,
+    ...holds,
   });
 
   // Which of the gates above is holding, for `upload_continue_blocked` when
   // the sleeping button is pressed anyway.
   const blockedReason = continueBlockedReason(wizard, trimSelected, {
+    ...holds,
     continueDisabled,
-    scoreCheckUnanswered: !admin?.attachment && scoreCheckUnanswered,
     rosterLoading,
-    eligibilityBlocked,
-    importIdentityBlocked: identityNoticeVisible && importIdentity.blocked,
   });
 
   return {

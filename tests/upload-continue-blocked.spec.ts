@@ -34,7 +34,7 @@ const base = {
 
 const open = {
   continueDisabled: true,
-  scoreCheckUnanswered: false,
+  missingMatchAnswers: false,
   rosterLoading: false,
   eligibilityBlocked: false,
   importIdentityBlocked: false,
@@ -101,7 +101,7 @@ test("the trim step names the first unanswered gate", () => {
 test("the details step: saving, and the early-end question", () => {
   const match = { step: "match", uploadedFile: { file: {} } };
   expect(reason({ ...match, isCreating: true })).toBe("saving");
-  expect(reason(match, { scoreCheckUnanswered: true })).toBe("score_check");
+  expect(reason(match, { missingMatchAnswers: true })).toBe("score_check");
   expect(reason({ step: "match" })).toBe("no_file");
 });
 
