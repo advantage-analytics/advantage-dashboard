@@ -80,14 +80,6 @@ function rungsOf(
  * index too: the loader fills it in as "0-0", which would read as deuce
  * every time.
  */
-export function courtSideOf(
-  point: Pick<MatchPoint, "pointScore"> & { pointScoreRaw?: string | null },
-  indexInGame: number,
-  hasPointScore: boolean,
-): ServiceCourt {
-  return courtByScore(rungsOf(point, hasPointScore), indexInGame);
-}
-
 function courtByScore(
   rungs: readonly [number, number] | null,
   indexInGame: number,
@@ -133,7 +125,7 @@ const courtSidesCache = new WeakMap<CourtSidePoints, ServiceCourt[]>();
  * a game and the frame check below both depend on it).
  *
  * Where the server stood decides (`positionCourtOf`: the bounce of a serve
- * that landed in, then the serve's contact); the score ({@link courtSideOf})
+ * that landed in, then the serve's contact); the score ({@link courtByScore})
  * only when the serve says nothing. A match whose positions contradict its own score on most points
  * (`positionsTrusted`) keeps the score throughout. Ask's `ask.points.court`
  * and `ask.point_plays.court` are the same rule
