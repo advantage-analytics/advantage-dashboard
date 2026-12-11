@@ -22,11 +22,12 @@ import { exceptionEntries } from "@/lib/posthog-noise";
  * attributes that say what a head tag is for, never text, classes or values
  * that could name a person:
  *
- * - `dom_title_count`: `<title>` elements in the document. Next renders one;
- *   two means something injected its own.
- * - `dom_head_nodes`: each `<head>` child as `tag[rel|name|property]`, with
- *   `*` marking one React does not own (no `__reactFiber$` / `__reactMarker$`
- *   key on it). A tag not marked React's was put there by something else.
+ * - `dom_title_count`: HTML `<title>` elements in the document, not the ones
+ *   inside an SVG. Next renders one; two means something added its own.
+ * - `dom_head_nodes`: each `<head>` child as `tag[rel|name|property]`, leaving
+ *   out Next's build files (`/_next/` scripts, stylesheets and preloads). `*`
+ *   marks one with no React key (`__reactFiber$` / `__reactMarker$`). That is
+ *   a lead, not proof it is foreign: the framework can add its own.
  * - `dom_foreign_body_roots`: `<body>` children React does not own, as
  *   `tag#id`. Extensions mount their UI here (`grammarly-desktop-integration`
  *   and the like); React's root and its portals are owned.
@@ -36,8 +37,13 @@ import { exceptionEntries } from "@/lib/posthog-noise";
  * Nothing is dropped: every event passes through, with or without these.
  */
 
-/** Chrome's wording, and Safari's ("null is not an object (evaluating 'a.parentNode.removeChild')"). */
-const DETACHED_REMOVE = /reading 'removeChild'|evaluating '[^']*\.removeChild'/;
+/**
+ * Chrome's wording, Safari's ("null is not an object (evaluating
+ * 'a.parentNode.removeChild')") and Firefox's ("can't access property
+ * "removeChild", a.parentNode is null").
+ */
+const DETACHED_REMOVE =
+  /reading 'removeChild'|evaluating '[^']*\.removeChild'|access property "removeChild"/;
 
 /** The parts of `document` the snapshot reads — injectable so a spec needs no browser. */
 export type DiagnosticElement = {
@@ -53,11 +59,19 @@ export type DiagnosticDocument = {
     lang?: string;
     classList?: { contains(token: string): boolean };
   } | null;
-  getElementsByTagName(name: string): { length: number };
+  getElementsByTagNameNS(namespace: string, name: string): { length: number };
 };
 
 /** Bounded, so a page an extension has flooded cannot bloat the event. */
-const MAX_NODES = 40;
+const MAX_NODES = 80;
+
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+
+/** Next's own scripts, stylesheets and preloads: dozens of them, never the clue. */
+function isBuildFile(element: DiagnosticElement): boolean {
+  const url = element.getAttribute("src") ?? element.getAttribute("href");
+  return url?.startsWith("/_next/") === true;
+}
 
 function reactOwned(element: DiagnosticElement): boolean {
   return Object.keys(element).some(
@@ -85,7 +99,7 @@ function bodyLabel(element: DiagnosticElement): string {
 /** Filtered before it is cut, so dozens of skipped nodes cannot push out a kept one. */
 function firstN(
   list: ArrayLike<DiagnosticElement> | undefined,
-  keep: (element: DiagnosticElement) => boolean = () => true,
+  keep: (element: DiagnosticElement) => boolean,
 ) {
   return Array.from(list ?? [])
     .filter(keep)
@@ -93,7 +107,7 @@ function firstN(
 }
 
 /** True for the exception this module exists to explain. */
-export function isDetachedRemoveChild(event: CaptureResult): boolean {
+function isDetachedRemoveChild(event: CaptureResult): boolean {
   return (
     event.event === "$exception" &&
     exceptionEntries(event).some(
@@ -102,11 +116,14 @@ export function isDetachedRemoveChild(event: CaptureResult): boolean {
   );
 }
 
-export function domSnapshot(doc: DiagnosticDocument): Record<string, unknown> {
+function domSnapshot(doc: DiagnosticDocument): Record<string, unknown> {
   const html = doc.documentElement;
   return {
-    dom_title_count: doc.getElementsByTagName("title").length,
-    dom_head_nodes: firstN(doc.head?.children).map(headLabel),
+    dom_title_count: doc.getElementsByTagNameNS(HTML_NAMESPACE, "title").length,
+    dom_head_nodes: firstN(
+      doc.head?.children,
+      (element) => !isBuildFile(element),
+    ).map(headLabel),
     // Next streams its RSC payload as inline <script>s outside React's tree;
     // they are expected, so they would only crowd out what is not.
     dom_foreign_body_roots: firstN(

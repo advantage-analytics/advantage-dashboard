@@ -27,7 +27,7 @@ if (isPostHogOffInDev) {
     // dropped; a React removeChild-on-null crash is sent with a snapshot of
     // the page's <head> so the next one can say what detached the node
     // (PostHog issue 01a25eea, see posthog-dom-diagnostics.ts).
-    before_send: (event) => withDomDiagnostics(dropUnfixableNoise(event)),
+    before_send: [dropUnfixableNoise, withDomDiagnostics],
     debug: process.env.NODE_ENV === "development",
 
     // Privacy. The dashboard shows athletes' names, photos and performance
