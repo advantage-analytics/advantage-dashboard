@@ -8,6 +8,7 @@ import {
   wizardContinueBlocked,
 } from "./validation";
 import {
+  continueBlockedReason,
   eligibilityNoticeShown,
   rosterStillLoading,
   stepBusyLabel,
@@ -144,9 +145,17 @@ export function useWizardGates(
   // pass a gate a clicking user cannot. `wizardContinueBlocked` is pure and
   // lives in `validation.ts` so that claim is tested, not asserted. Whatever
   // slips past it meets the same facts again in the handler.
-  const continueDisabled = wizardContinueBlocked({
-    step,
-    busy: stepBusy !== null,
+  //
+  // `|| rosterStillLoading` is the one deliberate exception to T7's
+  // "the visible notice decides the gate": there is nothing to explain
+  // during a read that is simply still running, but there is also nothing
+  // to continue to.
+  const rosterLoading = rosterStillLoading(eligibility, whoPlayed);
+  const eligibilityBlocked =
+    eligibilityNoticeVisible ||
+    rosterLoading ||
+    (!eligibility.ok && eligibility.reason === "pending-approval");
+  const holds = {
     // Blank required fields no longer put Continue to sleep: pressed, it
     // points at them (`actions.showMissing`) — a parent on 2026-11-15 pressed
     // a dead Continue seven times past a "1 required left" they never read.
@@ -154,14 +163,20 @@ export function useWizardGates(
     // its own two answers, not a blank to be pointed at.
     missingMatchAnswers: !admin?.attachment && scoreCheckUnanswered,
     importIdentityBlocked: identityNoticeVisible && importIdentity.blocked,
-    // `|| rosterStillLoading` is the one deliberate exception to T7's
-    // "the visible notice decides the gate": there is nothing to explain
-    // during a read that is simply still running, but there is also nothing
-    // to continue to.
-    eligibilityBlocked:
-      eligibilityNoticeVisible ||
-      rosterStillLoading(eligibility, whoPlayed) ||
-      (!eligibility.ok && eligibility.reason === "pending-approval"),
+    eligibilityBlocked,
+  };
+  const continueDisabled = wizardContinueBlocked({
+    step,
+    busy: stepBusy !== null,
+    ...holds,
+  });
+
+  // Which of the gates above is holding, for `upload_continue_blocked` when
+  // the sleeping button is pressed anyway.
+  const blockedReason = continueBlockedReason(wizard, trimSelected, {
+    ...holds,
+    continueDisabled,
+    rosterLoading,
   });
 
   return {
@@ -172,6 +187,7 @@ export function useWizardGates(
     identityNoticeVisible,
     eligibilityNoticeVisible,
     continueDisabled,
+    blockedReason,
   };
 }
 

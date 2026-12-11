@@ -14,7 +14,7 @@
  * consumer; `ScoreOnlyFlow` hand-rolls the same shape and could adopt this.
  */
 
-import type { ReactNode, RefObject } from "react";
+import type { PointerEvent, ReactNode, RefObject } from "react";
 import Link from "next/link";
 import { advButton } from "@/lib/ui/adv-button";
 import { controlName } from "@/lib/ui/control-name";
@@ -22,6 +22,7 @@ import { replayUnmask } from "@/lib/ui/replay-unmask";
 import { cn } from "@/lib/utils";
 import { StepIndicator } from "./StepIndicator";
 import { CONTENT_CLS } from "./styles";
+import { pressIsInside } from "./wizard-view";
 
 // Re-exported for the callers that already import it from here. It lives in
 // `styles.ts` because this file is `"use client"`, and a Server Component (a
@@ -64,6 +65,13 @@ export interface WizardShellProps {
   /** Reads through in session replays, like `title`: source copy only. */
   continueLabel: ReactNode;
   onContinue: () => void;
+  /**
+   * Pressed while `continueDisabled`. A disabled button dispatches no click,
+   * and `advButton()` also takes its pointer events away, so the press lands
+   * on the footer row behind it: heard there, and counted only when it falls
+   * inside the button's box. Analytics only.
+   */
+  onContinueBlocked?: () => void;
   continueDisabled: boolean;
   children: ReactNode;
 }
@@ -84,9 +92,21 @@ export function WizardShell({
   secondary,
   continueLabel,
   onContinue,
+  onContinueBlocked,
   continueDisabled,
   children,
 }: WizardShellProps) {
+  /** A primary-button release on the footer row, inside the sleeping button. */
+  function hearBlockedPress(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    const button = e.currentTarget.querySelector("[data-wizard-continue]");
+    if (
+      button &&
+      pressIsInside(button.getBoundingClientRect(), e.clientX, e.clientY)
+    )
+      onContinueBlocked?.();
+  }
+
   return (
     <div className="flex min-h-[calc(100dvh-44px)] flex-col">
       {/* Full-bleed under the app header. Inside the content column it read as
@@ -136,7 +156,12 @@ export function WizardShell({
           meter comes and goes, and it sits left of the spacer so nothing else
           shifts when it does. */}
       <div className="sticky bottom-0 z-10 mt-auto border-t border-[var(--border-hairline)] bg-white">
-        <div className={`${CONTENT_CLS} flex h-16 items-center gap-4`}>
+        <div
+          className={`${CONTENT_CLS} flex h-16 items-center gap-4`}
+          onPointerUp={
+            continueDisabled && onContinueBlocked ? hearBlockedPress : undefined
+          }
+        >
           {back && (
             <button
               type="button"
