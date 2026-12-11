@@ -73,6 +73,28 @@ export type UploadChoice =
   | { field: "source"; value: ProviderId | "none" }
   | { field: "format"; value: "singles" | "doubles" };
 
+/**
+ * Why the upload wizard's Continue could not advance when it was pressed, on
+ * `upload_continue_blocked`. A closed set of slugs: never a field's value, a
+ * player or a file name. `continueBlockedReason()` (`wizard-view.ts`) is the
+ * one place that picks it.
+ */
+export type ContinueBlockedReason =
+  | "no_source"
+  | "no_player"
+  | "doubles"
+  | "no_file"
+  | "checking_file"
+  | "window_too_short"
+  | "camera_unanswered"
+  | "camera_position_unanswered"
+  | "saving"
+  | "score_check"
+  | "roster_loading"
+  | "eligibility"
+  | "import_identity"
+  | "unknown";
+
 export interface AnalyticsEvents {
   // Match engagement
   match_viewed: {
@@ -127,6 +149,14 @@ export interface AnalyticsEvents {
     /** A video or export is attached. A boolean only: never its name. */
     file_attached: boolean;
     time_since_upload_started_sec: number | null;
+  };
+  // Continue was pressed while it was asleep. A disabled button fires no
+  // click, so autocapture never saw these presses: a visitor who pressed it
+  // ten times and left looked like one who never tried.
+  upload_continue_blocked: {
+    step: string;
+    reason: ContinueBlockedReason;
+    provider: string | null;
   };
   video_selected: {
     file_size_mb: number;
