@@ -102,9 +102,25 @@ type ExceptionEntry = {
   stacktrace?: { frames?: unknown } | null;
 };
 
-function hasStackFrames({ stacktrace }: ExceptionEntry): boolean {
+function stackFrames({ stacktrace }: ExceptionEntry): unknown[] {
   const frames = stacktrace?.frames;
-  return Array.isArray(frames) && frames.length > 0;
+  return Array.isArray(frames) ? frames : [];
+}
+
+/**
+ * Whether there is a chain and every cause in it matches. The length check
+ * keeps an event whose list holds a non-object `exceptionEntries` left out.
+ */
+function everyEntry(
+  event: CaptureResult,
+  entries: ExceptionEntry[],
+  matches: (entry: ExceptionEntry) => boolean,
+): boolean {
+  return (
+    entries.length > 0 &&
+    entries.length === event.properties?.$exception_list?.length &&
+    entries.every(matches)
+  );
 }
 
 /**
@@ -137,18 +153,10 @@ function isInjectedScriptError(
   event: CaptureResult,
   entries: ExceptionEntry[],
 ): boolean {
-  return (
-    entries.length > 0 &&
-    entries.length === event.properties?.$exception_list?.length &&
-    entries.every((entry) => {
-      const frames = entry.stacktrace?.frames;
-      return (
-        Array.isArray(frames) &&
-        frames.length > 0 &&
-        frames.every(isInjectedFrame)
-      );
-    })
-  );
+  return everyEntry(event, entries, (entry) => {
+    const frames = stackFrames(entry);
+    return frames.length > 0 && frames.every(isInjectedFrame);
+  });
 }
 
 export function exceptionEntries(event: CaptureResult): ExceptionEntry[] {
@@ -167,13 +175,13 @@ function isAnonymousCrossOriginScriptError(
 ): boolean {
   return (
     event.properties?.$is_identified !== true &&
-    entries.length > 0 &&
-    entries.length === event.properties?.$exception_list?.length &&
-    entries.every(
+    everyEntry(
+      event,
+      entries,
       (entry) =>
         typeof entry.value === "string" &&
         CROSS_ORIGIN_SCRIPT_ERROR.test(entry.value) &&
-        !hasStackFrames(entry),
+        stackFrames(entry).length === 0,
     )
   );
 }
