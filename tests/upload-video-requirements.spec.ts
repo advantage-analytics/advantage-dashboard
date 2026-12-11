@@ -623,21 +623,28 @@ test.describe("a file not every browser can play is converted, never refused", (
     ).toMatch(/^This video is above 1080p, and/);
   });
 
-  test("a container this browser can't preview leads with 'You can continue'", () => {
+  test("a container this browser can't preview leads with 'You can continue'", async () => {
     const warning = undecodableContainerWarning(".mov");
     expect(warning).toMatch(
       /^You can continue\. This browser can't preview \.mov files/,
     );
-    expect(warning).toContain("1080p and 30 fps or more");
+    // Unchecked, so it must still say what the probe would have refused.
+    expect(warning).toContain("recorded sideways at 1080p and 30 fps or more");
     expect(warning).not.toContain("reject");
-    // The undecodable branch returns exactly this sentence as its one warning.
-    const src = readFileSync(
-      "src/lib/services/upload/validators/splitstep-validator.ts",
-      "utf8",
-    );
-    expect(src.replace(/\s+/g, "")).toContain(
-      "warnings:[undecodableContainerWarning(acceptedExtensionOf(file.name)!),]",
-    );
+    // The validator returns exactly this sentence as its one warning.
+    const g = globalThis as { document?: unknown };
+    const before = g.document;
+    g.document = { createElement: () => ({ canPlayType: () => "" }) };
+    try {
+      const file = new File([new Uint8Array(16)], "match.mov", {
+        type: "video/quicktime",
+      });
+      const result = await validateSplitStepVideo(file);
+      expect(result.success).toBe(true);
+      expect(result.warnings).toEqual([warning]);
+    } finally {
+      g.document = before;
+    }
   });
 
   test("the conversion notice promises no save step", () => {

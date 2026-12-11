@@ -419,13 +419,13 @@ export function conversionNotice(probe: VideoProbe): string | null {
   // either and nothing would be converted: promise nothing.
   if (probe.canConvert == null) return null;
 
-  const what = {
-    codec: "This video isn't H.264",
-    resolution: "This video is above 1080p",
-    "codec-and-resolution": "This video is above 1080p and isn't H.264",
-  }[reason];
-
   if (probe.canConvert === false) {
+    // Only this sentence names the reason: the uploader has a fix to make.
+    const what = {
+      codec: "This video isn't H.264",
+      resolution: "This video is above 1080p",
+      "codec-and-resolution": "This video is above 1080p and isn't H.264",
+    }[reason];
     return `${what}, and this browser can't convert it. It will upload as recorded, but some browsers won't be able to play it back. For reliable playback, export it as 1080p H.264 (on iPhone: Settings › Camera › Formats › Most Compatible) and pick it again.`;
   }
   // No reason and no codec name up front: the file is fine, and "isn't H.264"
@@ -440,12 +440,14 @@ export function conversionNotice(probe: VideoProbe): string | null {
  *
  * Leads with the answer. "Can still reject the video" read as a refusal, and a
  * good 4 GB .mov was removed over it (replay 01a25709, 2026-12-08, Edge in
- * Russian). Short sentences survive a page translator.
+ * Russian). Short sentences survive a page translator. "Sideways" stays: a
+ * phone filmed upright is the failure the probe would have refused, and
+ * nothing here can check it.
  */
 export function undecodableContainerWarning(extension: string): string {
   return (
     `You can continue. This browser can't preview ${extension} files, so we couldn't check the resolution and frame rate here. ` +
-    `If it was recorded at ${MIN_VIDEO_HEIGHT}p and ${MIN_VIDEO_FPS} fps or more, it's fine.`
+    `If it was recorded sideways at ${MIN_VIDEO_HEIGHT}p and ${MIN_VIDEO_FPS} fps or more, it's fine.`
   );
 }
 
