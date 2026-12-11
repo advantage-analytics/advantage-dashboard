@@ -380,8 +380,15 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
       `This video is ${formatGigabytes(probe.sizeBytes)}, over the ${uploadLimitGigabytes()} limit, so it will be compressed in this tab when the match is saved, then uploaded. Keep the tab open: a full match can take a while.`,
     );
   } else {
+    // A conversion this tab will do is a notice, like the oversize one above:
+    // the file is fine. As a warning it turned a good 1080p HEVC recording
+    // yellow, row and all, and the uploader removed it (replay 01a25709,
+    // 2026-12-08). Only a browser that can't convert keeps the warning: that
+    // file will play back badly for some viewers.
     const conversion = conversionNotice(probe);
-    if (conversion) warnings.push(conversion);
+    if (conversion) {
+      (probe.canConvert === true ? notices : warnings).push(conversion);
+    }
   }
 
   return {
@@ -421,7 +428,25 @@ export function conversionNotice(probe: VideoProbe): string | null {
   if (probe.canConvert === false) {
     return `${what}, and this browser can't convert it. It will upload as recorded, but some browsers won't be able to play it back. For reliable playback, export it as 1080p H.264 (on iPhone: Settings › Camera › Formats › Most Compatible) and pick it again.`;
   }
-  return `${what}, so it will be converted to 1080p H.264 in this tab before it uploads. Keep the tab open: a full match can take a while.`;
+  // No reason and no codec name up front: the file is fine, and "isn't H.264"
+  // read as a fault to someone who can't act on it.
+  // No save timing either: the admin resume-upload screen shows this for a
+  // match saved long ago, where it converts on "Upload video".
+  return "This video will be converted to 1080p H.264 in this tab before it uploads. Keep the tab open: a full match can take a while.";
+}
+
+/**
+ * What a video this browser can't open says: it is accepted, only unchecked.
+ *
+ * Leads with the answer. "Can still reject the video" read as a refusal, and a
+ * good 4 GB .mov was removed over it (replay 01a25709, 2026-12-08, Edge in
+ * Russian). Short sentences survive a page translator.
+ */
+export function undecodableContainerWarning(extension: string): string {
+  return (
+    `You can continue. This browser can't preview ${extension} files, so we couldn't check the resolution and frame rate here. ` +
+    `If it was recorded at ${MIN_VIDEO_HEIGHT}p and ${MIN_VIDEO_FPS} fps or more, it's fine.`
+  );
 }
 
 /** The refusal for a file this browser should have opened and could not. */
@@ -470,10 +495,9 @@ export async function validateSplitStepVideo(
     if (browserCannotDecode(file)) {
       return {
         success: true,
+        // `checkVideoFileBasics` already refused any other extension.
         warnings: [
-          `This browser can't read ${acceptedExtensionOf(file.name) ?? "this container"} files, so nothing here could be checked. ` +
-            `The requirements still apply — ${MIN_VIDEO_WIDTH}×${MIN_VIDEO_HEIGHT} and at least ${MIN_VIDEO_FPS} fps — and ` +
-            `${PROVIDER_DISPLAY_NAME} can still reject the video after it uploads.`,
+          undecodableContainerWarning(acceptedExtensionOf(file.name)!),
         ],
       };
     }
