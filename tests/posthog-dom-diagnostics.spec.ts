@@ -43,6 +43,11 @@ function page(): DiagnosticDocument {
         element("META", { name: "viewport" }, { react: true }),
         element("TITLE", {}, { react: true }),
         element("LINK", { rel: "icon" }, { react: true }),
+        element("LINK", { rel: "stylesheet", href: "/_next/static/a.css" }),
+        ...Array.from({ length: 90 }, () =>
+          element("SCRIPT", { src: "/_next/static/chunks/a.js" }),
+        ),
+        // Appended last, where an extension puts its own.
         element("STYLE", { id: "some-extension" }),
       ],
     },
@@ -59,7 +64,13 @@ function page(): DiagnosticDocument {
       lang: "en",
       classList: { contains: (token) => token === "translated-ltr" },
     },
-    getElementsByTagName: (name) => ({ length: name === "title" ? 2 : 0 }),
+    // Only the HTML namespace is asked for: an SVG's <title> is not a second one.
+    getElementsByTagNameNS: (namespace, name) => ({
+      length:
+        namespace === "http://www.w3.org/1999/xhtml" && name === "title"
+          ? 2
+          : 0,
+    }),
   };
 }
 
@@ -95,6 +106,14 @@ test("recognises Safari's wording of the same crash", () => {
   expect(event?.properties?.dom_title_count).toBe(2);
 });
 
+test("recognises Firefox's wording of the same crash", () => {
+  const event = withDomDiagnostics(
+    exception(`can't access property "removeChild", e.parentNode is null`),
+    page(),
+  );
+  expect(event?.properties?.dom_title_count).toBe(2);
+});
+
 test("leaves every other event untouched", () => {
   for (const event of [
     exception("Cannot read properties of null (reading 'appendChild')"),
@@ -123,7 +142,7 @@ test("sends the event as it came when the snapshot throws", () => {
   );
   const broken = {
     ...page(),
-    getElementsByTagName: () => {
+    getElementsByTagNameNS: () => {
       throw new Error("detached document");
     },
   };
