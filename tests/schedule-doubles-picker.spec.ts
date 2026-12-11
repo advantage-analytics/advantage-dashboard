@@ -80,8 +80,14 @@ test.beforeAll(async () => {
       return;
     }
     response.setHeader("content-type", "text/html; charset=utf-8");
+    // The page has no stylesheet, except the one rule that keeps an open
+    // picker list out of the flow, as its `absolute` class does in the app.
+    // In the flow, opening a list grows its row. The row then slides
+    // (`layout="position"`) when focus lands on it, which a mousedown inside
+    // the list does since framer-motion 15 made Reorder items focusable. A
+    // click's mouseup then misses the option it pressed.
     response.end(
-      '<!doctype html><html><body><div id="root"></div><script src="/bundle.js"></script></body></html>',
+      '<!doctype html><html><head><style>[role="listbox"]{position:absolute}</style></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>',
     );
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -471,8 +477,7 @@ test("the progress pill puts the cursor in an empty singles line", async ({
   await page.getByRole("menuitemradio", { name: /^No pair/ }).click();
   await page.keyboard.press("Escape");
   await page.getByLabel("Our player at S1").fill("");
-  // Close S1's list first: the test page has no stylesheet, so an open list
-  // sits in the flow and would move the pill between press and release.
+  // Close S1's list first, so nothing open lies over the pill.
   await page.keyboard.press("Escape");
   await page.getByLabel("Lineup state").click();
   await page.getByRole("button", { name: /lines set/ }).click();
