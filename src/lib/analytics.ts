@@ -427,18 +427,24 @@ export const ASK_REFUSAL_CODES = [
 
 export type AskRefusalCode = (typeof ASK_REFUSAL_CODES)[number] | "other";
 
-/** The codes an Ask stream's `error` event carries (`AskErrorCode`). */
-export const ASK_STREAM_ERROR_CODES = [
-  "cannot_answer",
-  "no_data",
-  "llm_unavailable",
-  "answer_failed",
-  "needs_clarification",
-  "app_help",
-] as const satisfies readonly AskErrorCode[];
+/**
+ * The codes an Ask stream's `error` event carries. Keyed by `AskErrorCode`,
+ * so a code added there fails the build here instead of reading as `other`.
+ */
+const ASK_STREAM_ERROR_CODE_KEYS = {
+  cannot_answer: true,
+  no_data: true,
+  llm_unavailable: true,
+  answer_failed: true,
+  needs_clarification: true,
+  app_help: true,
+} as const satisfies Record<AskErrorCode, true>;
 
-export type AskStreamErrorCode =
-  (typeof ASK_STREAM_ERROR_CODES)[number] | "other";
+export const ASK_STREAM_ERROR_CODES = Object.keys(
+  ASK_STREAM_ERROR_CODE_KEYS,
+) as AskErrorCode[];
+
+export type AskStreamErrorCode = AskErrorCode | "other";
 
 export type AnalyticsEvent = keyof AnalyticsEvents;
 
