@@ -84,3 +84,70 @@ export function stepViewedProps(
     persona,
   };
 }
+
+/**
+ * Why a step's Continue refused a press, on `onboarding_step_refused`. A
+ * closed set of slugs naming the check that held, never the value behind it.
+ * `dob_invalid` is the one refusal the handler raises itself (a complete date
+ * `ageBand` cannot read); the age gate's refusal is not here at all, since it
+ * would mark the account as a minor's (the same rule `onboarding_submit_failed`
+ * keeps).
+ */
+export type OnboardingRefusalReason =
+  | "first_name_missing"
+  | "last_name_missing"
+  | "dob_missing"
+  | "dob_incomplete"
+  | "dob_invalid"
+  | "persona_missing"
+  | "college_missing"
+  | "recording_source_missing"
+  | "acquisition_source_missing"
+  | "player_name_missing"
+  | "class_year_missing"
+  | "consent_missing";
+
+/** Which answers a step has, as presence flags only: nothing typed. */
+export interface StepAnswers {
+  firstName: boolean;
+  lastName: boolean;
+  dob: boolean;
+  dobIncomplete: boolean;
+  persona: boolean;
+  college: boolean;
+  recordingSource: boolean;
+  acquisitionSource: boolean;
+  playerName: boolean;
+  classYear: boolean;
+  consent: boolean;
+}
+
+/**
+ * Why `step`'s Continue is asleep, read in the order the screen lists its
+ * fields — or null when every answer it needs is there (a press then is only
+ * one landing while an action is in flight, which is not a refusal).
+ */
+export function stepRefusalReason(
+  step: Step,
+  a: StepAnswers,
+): OnboardingRefusalReason | null {
+  switch (step) {
+    case 1:
+      if (!a.firstName) return "first_name_missing";
+      if (!a.lastName) return "last_name_missing";
+      if (a.dobIncomplete) return "dob_incomplete";
+      return a.dob ? null : "dob_missing";
+    case 2:
+      return a.persona ? null : "persona_missing";
+    case 3:
+      return a.college ? null : "college_missing";
+    case 4:
+      if (!a.playerName) return "player_name_missing";
+      if (!a.classYear) return "class_year_missing";
+      return a.consent ? null : "consent_missing";
+    case 5:
+      return a.recordingSource ? null : "recording_source_missing";
+    case 6:
+      return a.acquisitionSource ? null : "acquisition_source_missing";
+  }
+}

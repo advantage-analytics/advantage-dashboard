@@ -6,7 +6,10 @@ import type {
 } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
-import type { StepViewedProps } from "@/app/onboarding/steps";
+import type {
+  OnboardingRefusalReason,
+  StepViewedProps,
+} from "@/app/onboarding/steps";
 import type { LoginDestination } from "@/lib/auth/next-area";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
 import type { AuthErrorField } from "@/lib/auth/error-messages";
@@ -251,6 +254,13 @@ export interface AnalyticsEvents {
   // redirecting. Never the error text or any answer; the age gate's refusal
   // is not sent at all (`isAgeRefusal`), since it would mark a minor.
   onboarding_submit_failed: Pick<StepViewedProps, "step" | "persona">;
+  // A Continue that refused a press before any action ran: a sleeping button
+  // (which fires no click, so autocapture never saw it) or step 1's date
+  // check. The step, the persona and the check's slug (`stepRefusalReason`,
+  // `steps.ts`); never a value typed or picked, and never the age gate.
+  onboarding_step_refused: Pick<StepViewedProps, "step" | "persona"> & {
+    reason: OnboardingRefusalReason;
+  };
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
   // request reaches them), `unclaimed` one with nobody yet (it waits for the
