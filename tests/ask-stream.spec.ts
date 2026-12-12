@@ -553,7 +553,7 @@ test.describe("a failed answer", () => {
       () => new Response(chunked(bytes, [17]), { status: 200 }),
     );
 
-    expect(outcome).toEqual({ status: "error" });
+    expect(outcome).toEqual({ status: "error", code: "llm_unavailable" });
     expect(state.inFlight).toBe(false);
     // The composer holds the question again, tags and all.
     expect(state.draft).toEqual(QUESTION);
@@ -992,6 +992,7 @@ test.describe("analytics for a question", () => {
           status: "refused",
           refusal_code: "no_matches",
           http_status: 409,
+          error_code: null,
         },
       },
     ]);
@@ -1032,6 +1033,7 @@ test.describe("analytics for a question", () => {
       status: "refused",
       refusal_code: "other",
       http_status: 400,
+      error_code: null,
     });
   });
 
@@ -1064,9 +1066,49 @@ test.describe("analytics for a question", () => {
           status: "error",
           refusal_code: null,
           http_status: null,
+          error_code: null,
         },
       },
     ]);
+  });
+
+  test("a stream `error` event is recorded with its code", async () => {
+    const bytes = await wire([
+      { type: "status", stage: "planning" },
+      { type: "error", code: "cannot_answer", error: "Ask can't answer that." },
+    ]);
+    const { events, outcome } = await trackedAgainst(
+      (async () =>
+        new Response(chunked(bytes, []), { status: 200 })) as typeof fetch,
+    );
+    expect(outcome).toEqual({ status: "error", code: "cannot_answer" });
+    expect(events[1].properties).toEqual({
+      scope: "personal",
+      status: "error",
+      refusal_code: null,
+      http_status: null,
+      error_code: "cannot_answer",
+    });
+    expect(JSON.stringify(events)).not.toContain("Ask can't answer that.");
+  });
+
+  test("a stream error code this build does not know is recorded as `other`", async () => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        type: "error",
+        code: "marcus@example.com",
+        error: "Something.",
+      }) + "\n",
+    );
+    const { events } = await trackedAgainst(
+      (async () =>
+        new Response(chunked(bytes, []), { status: 200 })) as typeof fetch,
+    );
+    expect(events[1].properties).toMatchObject({
+      status: "error",
+      error_code: "other",
+    });
+    expect(JSON.stringify(events)).not.toContain("marcus");
   });
 
   test("a capture that throws never breaks the question", async () => {

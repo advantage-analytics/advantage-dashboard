@@ -6,6 +6,7 @@ import type {
 } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
+import type { AskErrorCode } from "@/lib/services/ask/events";
 import type { StepViewedProps } from "@/app/onboarding/steps";
 import type { LoginDestination } from "@/lib/auth/next-area";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
@@ -313,6 +314,12 @@ export interface AnalyticsEvents {
     /** The route's refusal slug; `other` for any slug not listed; null when not refused. */
     refusal_code: AskRefusalCode | null;
     http_status: number | null;
+    /**
+     * The stream's `error` event code (`cannot_answer`, `llm_unavailable`, …);
+     * `other` for any code not listed; null for every other status, and for an
+     * `error` whose flight threw before any event said why.
+     */
+    error_code: AskStreamErrorCode | null;
   };
 
   // Sign-in and sign-up attempts that go nowhere. `login_started` is sent
@@ -419,6 +426,19 @@ export const ASK_REFUSAL_CODES = [
 ] as const;
 
 export type AskRefusalCode = (typeof ASK_REFUSAL_CODES)[number] | "other";
+
+/** The codes an Ask stream's `error` event carries (`AskErrorCode`). */
+export const ASK_STREAM_ERROR_CODES = [
+  "cannot_answer",
+  "no_data",
+  "llm_unavailable",
+  "answer_failed",
+  "needs_clarification",
+  "app_help",
+] as const satisfies readonly AskErrorCode[];
+
+export type AskStreamErrorCode =
+  (typeof ASK_STREAM_ERROR_CODES)[number] | "other";
 
 export type AnalyticsEvent = keyof AnalyticsEvents;
 
