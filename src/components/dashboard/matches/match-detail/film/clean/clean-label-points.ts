@@ -1,0 +1,263 @@
+/**
+ * Clean match (prototype): the match's points as the label console's rows,
+ * and back.
+ *
+ * The cleaning drawer is the label console's own rail (`LabelBlackRail`), so
+ * it reads `LabelPoint`s, and its checks, scores and derivations are the
+ * console's. The film around it — stops, scoreboard, court — reads
+ * `MatchPoint`s. `toLabelPoints` seeds the one from the other once per visit,
+ * and `toMatchPoints` reads the edited rows back for the film, returning the
+ * original objects for every point and shot nobody touched so nothing
+ * downstream re-renders for nothing.
+ *
+ * Pure, no I/O. `MatchPoint` is imported as a type only: its module is the
+ * server loader.
+ */
+
+import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
+import {
+  labelEnding,
+  labelShotResult,
+  labelSpin,
+  labelStroke,
+} from "@/lib/services/labels/seed";
+import type {
+  LabelEnding,
+  LabelPoint,
+  LabelShot,
+  LabelShotResult,
+  LabelSide,
+  LabelStroke,
+} from "@/lib/services/labels/session";
+
+const sideOf = (isPlayer1: boolean): LabelSide => (isPlayer1 ? "p1" : "p2");
+
+/** "in" / "IN" / "In" → "In": the vendor's casing varies. */
+function titleCase(value: string | null): string | null {
+  if (!value) return null;
+  const v = value.trim();
+  return v ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : null;
+}
+
+function strokeOf(shot: MatchShot): LabelStroke | null {
+  // The film's rows say "Volley" with no side; the console needs one. Read
+  // it as a forehand volley, which the cleaner can change.
+  if (shot.shotType === "Volley") return "forehand_volley";
+  return labelStroke(shot.shotType, null);
+}
+
+function toLabelShot(shot: MatchShot, pointId: string): LabelShot {
+  const values = {
+    hitter: sideOf(shot.isPlayer1),
+    stroke: strokeOf(shot),
+    result: labelShotResult(titleCase(shot.result)) as LabelShotResult | null,
+    spin: labelSpin(shot.spinType),
+    contact_x: shot.contactX,
+    contact_y: shot.contactY,
+    landing_x: shot.landingX,
+    landing_y: shot.landingY,
+    video_time: shot.videoTime,
+  };
+  return {
+    id: shot.id,
+    labelPointId: pointId,
+    eventId: shot.shotNumber,
+    afterEventId: null,
+    status: "kept",
+    statusBeforeDelete: null,
+    deleteReason: null,
+    hitter: values.hitter,
+    stroke: values.stroke,
+    result: values.result,
+    resultCalled: false,
+    spin: values.spin,
+    contactX: shot.contactX,
+    contactY: shot.contactY,
+    landingX: shot.landingX,
+    landingY: shot.landingY,
+    videoTime: shot.videoTime,
+    unclear: [],
+    tags: [],
+    siteRemoval: null,
+    siteRemovalRestoredAt: null,
+    seed: values,
+  };
+}
+
+/** The side whose ball ended the rally: the last shot with a result. */
+function endedByOf(shots: readonly LabelShot[]): LabelSide | null {
+  for (let i = shots.length - 1; i >= 0; i -= 1) {
+    if (shots[i].result !== null) return shots[i].hitter;
+  }
+  return null;
+}
+
+function endingOf(
+  point: MatchPoint,
+  shots: readonly LabelShot[],
+): LabelEnding | null {
+  if (point.letReplayed) return "let_replayed";
+  const ending = labelEnding(point.resultType || null);
+  if (ending !== "service_winner") return ending;
+  // An unreturned serve is an ace, as the seed reads it (`seedEnding`).
+  const last = shots.at(-1);
+  const unreturned =
+    last !== undefined &&
+    (last.stroke === "first_serve" || last.stroke === "second_serve") &&
+    last.result === "in";
+  return unreturned ? "ace" : ending;
+}
+
+/** The match's points as label rows, seeded: every status unchanged. */
+export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
+  return points.map((point, index) => {
+    const shots = [...(point.shots ?? [])]
+      .sort((a, b) => a.shotNumber - b.shotNumber)
+      .map((shot) => toLabelShot(shot, point.id));
+    const server = sideOf(point.serverIsPlayer1);
+    const winner =
+      point.wonByPlayer1 === null ? null : sideOf(point.wonByPlayer1);
+    const ending = endingOf(point, shots);
+    const endedBy = endedByOf(shots);
+    const result = point.resultType ?? "";
+    return {
+      id: point.id,
+      pointIndex: index,
+      vendorRallyIds: [],
+      setNumber: point.setNumber,
+      gameNumber: point.gameNumber,
+      server,
+      serveSide: null,
+      winner,
+      ending,
+      endedBy,
+      errorKind: /unforced/i.test(result)
+        ? "unforced"
+        : /forced/i.test(result)
+          ? "forced"
+          : null,
+      gameType: point.gameNumber === 13 ? "tiebreak" : "game",
+      status: "unchanged",
+      statusBeforeDelete: null,
+      checkedAt: null,
+      note: null,
+      dismissed: [],
+      gameStartLocked: false,
+      seed: {
+        set_number: point.setNumber,
+        game_number: point.gameNumber,
+        server,
+        serve_side: null,
+        winner,
+        ending,
+        ended_by: endedBy,
+      },
+      shots,
+    };
+  });
+}
+
+const STROKE_NAME: Record<LabelStroke, string> = {
+  first_serve: "First Serve",
+  second_serve: "Second Serve",
+  forehand: "Forehand",
+  backhand: "Backhand",
+  forehand_volley: "Volley",
+  backhand_volley: "Volley",
+  overhead: "Overhead",
+};
+
+function resultTypeOf(point: LabelPoint, fallback: string): string {
+  const live = point.shots.filter((s) => s.status !== "deleted");
+  const lastBy = [...live]
+    .reverse()
+    .find((s) => s.result !== null && s.hitter === point.endedBy);
+  const stroke = lastBy?.stroke ? STROKE_NAME[lastBy.stroke] : null;
+  switch (point.ending) {
+    case "ace":
+      return "Ace";
+    case "service_winner":
+      return "Service Winner";
+    case "double_fault":
+      return "Double Fault";
+    case "winner":
+      return stroke ? `${stroke} Winner` : "Winner";
+    case "error": {
+      const kind = point.errorKind === "forced" ? "Forced" : "Unforced";
+      return stroke ? `${stroke} ${kind} Error` : `${kind} Error`;
+    }
+    default:
+      return fallback;
+  }
+}
+
+function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {
+  return {
+    ...original,
+    isPlayer1: shot.hitter === null ? original.isPlayer1 : shot.hitter === "p1",
+    shotType: shot.stroke ? STROKE_NAME[shot.stroke] : original.shotType,
+    spinType: shot.spin ? titleCase(shot.spin) : original.spinType,
+    result: shot.result ? titleCase(shot.result) : original.result,
+    contactX: shot.contactX,
+    contactY: shot.contactY,
+    landingX: shot.landingX,
+    landingY: shot.landingY,
+  };
+}
+
+/**
+ * The edited rows read back for the film. `seeded` is what `toLabelPoints`
+ * returned: a row (or shot) still the same object as there comes back as the
+ * original `MatchPoint` (or `MatchShot`).
+ */
+export function toMatchPoints(
+  rows: readonly LabelPoint[],
+  seeded: readonly LabelPoint[],
+  source: readonly MatchPoint[],
+): MatchPoint[] {
+  const seededById = new Map(seeded.map((p) => [p.id, p]));
+  const sourceById = new Map(source.map((p) => [p.id, p]));
+  const out: MatchPoint[] = [];
+  for (const row of rows) {
+    const original = sourceById.get(row.id);
+    if (!original) continue;
+    if (seededById.get(row.id) === row) {
+      out.push(original);
+      continue;
+    }
+    const seededRow = seededById.get(row.id);
+    const seededShots = new Map((seededRow?.shots ?? []).map((s) => [s.id, s]));
+    const shotById = new Map((original.shots ?? []).map((s) => [s.id, s]));
+    const shots = row.shots
+      .filter((s) => s.status !== "deleted")
+      .map((s) => {
+        const was = shotById.get(s.id);
+        if (!was) return null;
+        return seededShots.get(s.id) === s ? was : toMatchShot(s, was);
+      })
+      .filter((s): s is MatchShot => s !== null);
+    out.push({
+      ...original,
+      shots,
+      wonByPlayer1:
+        row.winner === null ? original.wonByPlayer1 : row.winner === "p1",
+      resultType: resultTypeOf(row, original.resultType),
+      letReplayed: row.ending === "let_replayed" || undefined,
+    });
+  }
+  return out;
+}
+
+/**
+ * Whether the match plays ad games, read off its points: a game of more than
+ * seven points can only be an ad game. No-ad otherwise, the college default.
+ */
+export function readsAsAdScoring(points: readonly MatchPoint[]): boolean {
+  const lengths = new Map<string, number>();
+  for (const p of points) {
+    if (p.gameNumber === 13) continue;
+    const key = `${p.setNumber}-${p.gameNumber}`;
+    lengths.set(key, (lengths.get(key) ?? 0) + 1);
+  }
+  return [...lengths.values()].some((n) => n > 7);
+}

@@ -13,6 +13,7 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import { pointSetQuery } from "@/lib/match-video/point-set";
 import { filmHandOffQuery } from "@/components/dashboard/matches/match-detail/film-hand-off";
+import { CleanRequestProvider } from "@/components/dashboard/matches/match-detail/film/clean/clean-request-context";
 import { useClearMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
 import {
@@ -81,6 +82,11 @@ export interface MatchReportActions {
    * points". A no-op without a playable video, as `watchCut` is.
    */
   watchPointSet(pointNumbers: readonly number[], label: string): void;
+  /**
+   * Clean match (prototype): open the Video view with the film room in clean
+   * mode. A no-op without a playable video or when the viewer may not clean.
+   */
+  openCleaning(): void;
   collapseInsight(): void;
   expandInsight(): void;
 }
@@ -152,6 +158,11 @@ export interface MatchReportMeta {
    * edit them, matching `viz_band_settings`'s own RLS write policy.
    */
   canEditBands: boolean;
+  /**
+   * Clean match prototype gate: an admin/internal viewer on an analysed match
+   * with a playable video. Edits are never saved.
+   */
+  canClean: boolean;
   /**
    * The viewer's Units preference (Settings › Preferences, Stage 2C) —
    * loaded once in `page.tsx` via `getPreferences()` beside `getSavedViews`/
@@ -243,7 +254,10 @@ export interface MatchReportProviderProps extends Omit<
   | "statsUnavailable"
   | "foldUnreconciled"
   | "views"
+  | "canClean"
 > {
+  /** See `MatchReportMeta.canClean`. Defaults to `false`. */
+  canClean?: boolean;
   /** See `MatchReportMeta.views`. Defaults to every view. */
   views?: readonly ReportView[];
   /** See `MatchReportMeta.statsUnavailable`. Defaults to `false`. */
@@ -299,6 +313,7 @@ export function MatchReportProvider({
   workspaceName,
   bandSettings,
   canEditBands,
+  canClean = false,
   unit,
   readOnly = false,
   sample = false,
@@ -348,6 +363,10 @@ export function MatchReportProvider({
   // lens, never part of the shared `?f=` filters.
   const [pendingCut, setPendingCut] = useState<FilmCutIntent | null>(null);
   const clearPendingCut = useCallback(() => setPendingCut(null), []);
+  // Clean match (prototype): the one-off "open the room in clean mode" ask,
+  // read by the film tab through `CleanRequestProvider`.
+  const [pendingClean, setPendingClean] = useState(false);
+  const clearPendingClean = useCallback(() => setPendingClean(false), []);
 
   // Every hand-off to Video starts from nothing applied: the list shows what
   // was clicked, never that AND whatever an earlier visit left behind. The
@@ -402,6 +421,13 @@ export function MatchReportProvider({
         const query = filmHandOffQuery(window.location.search);
         window.history.pushState(null, "", `${pathname}?${query.toString()}`);
       },
+      openCleaning() {
+        if (!hasPlayableVideo || !canClean) return;
+        clearFilters();
+        setPendingClean(true);
+        const query = filmHandOffQuery(window.location.search);
+        window.history.pushState(null, "", `${pathname}?${query.toString()}`);
+      },
       collapseInsight() {
         setInsight("collapsed");
       },
@@ -417,6 +443,7 @@ export function MatchReportProvider({
       hasPlayableVideo,
       matchId,
       clearFilters,
+      canClean,
     ],
   );
 
@@ -435,6 +462,7 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canClean,
       unit,
       readOnly,
       sample,
@@ -456,6 +484,7 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canClean,
       unit,
       readOnly,
       sample,
@@ -480,11 +509,17 @@ export function MatchReportProvider({
           without importing this file (`ball-paths-endpoint.ts`). */}
       <BallPathsEndpointContext value={ballPathsEndpoint}>
         <FilmCutProvider cut={pendingCut} onClear={clearPendingCut}>
-          <FilmHeadProvider>
-            {/* The Visualizations wall's player and collection, kept across
-                the tab unmounting (Watch → Video → Back). */}
-            <WallMemoryProvider>{children}</WallMemoryProvider>
-          </FilmHeadProvider>
+          <CleanRequestProvider
+            canClean={canClean}
+            requested={pendingClean}
+            onClear={clearPendingClean}
+          >
+            <FilmHeadProvider>
+              {/* The Visualizations wall's player and collection, kept across
+                  the tab unmounting (Watch → Video → Back). */}
+              <WallMemoryProvider>{children}</WallMemoryProvider>
+            </FilmHeadProvider>
+          </CleanRequestProvider>
         </FilmCutProvider>
       </BallPathsEndpointContext>
     </MatchReportContext>

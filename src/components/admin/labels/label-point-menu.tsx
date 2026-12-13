@@ -300,7 +300,29 @@ export function PointMenu({
               </button>
             }
           >
-            {!actions ? null : panel === "move" ? (
+            {!actions ? null : edit.structural === false ? (
+              // Clean match (prototype): no point is added, combined, moved or
+              // deleted there, so only the actions that edit this point's own
+              // values are offered.
+              <>
+                {switchItem}
+                {actions.reset ? (
+                  <>
+                    {switchItem ? <FloatMenuDivider /> : null}
+                    <FloatMenuItem
+                      label="Reset"
+                      description="Back to Advantage’s reading"
+                      onSelect={pick(actions.reset)}
+                    />
+                  </>
+                ) : null}
+                {!switchItem && !actions.reset ? (
+                  <FloatMenuNote>
+                    Nothing to change on this point.
+                  </FloatMenuNote>
+                ) : null}
+              </>
+            ) : panel === "move" ? (
               <>
                 <FloatMenuItem
                   label="Back"

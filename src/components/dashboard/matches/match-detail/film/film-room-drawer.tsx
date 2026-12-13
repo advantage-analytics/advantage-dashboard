@@ -65,6 +65,12 @@ export interface FilmRoomDrawerProps {
    * least 44px). Absent, the 320px sheet at full size.
    */
   compact?: { width: number; scale: number };
+  /**
+   * Clean match (prototype): the sheet's width and what it holds instead of
+   * the point list. Absent, it is the 320px points drawer it always was.
+   */
+  width?: number;
+  content?: React.ReactNode;
 }
 
 export function FilmRoomDrawer({
@@ -88,6 +94,8 @@ export function FilmRoomDrawer({
   onFollow,
   nowPlaying,
   compact,
+  width = 320,
+  content,
 }: FilmRoomDrawerProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -135,10 +143,10 @@ export function FilmRoomDrawer({
       style={
         compact
           ? { width: compact.width / compact.scale, zoom: compact.scale }
-          : undefined
+          : { width }
       }
       className={cn(
-        "focus-on-dark absolute inset-y-0 right-0 flex w-[320px] max-w-full flex-col bg-[rgba(13,13,13,0.88)] shadow-[inset_1px_0_0_rgba(255,255,255,0.1),-24px_0_48px_-12px_rgba(0,0,0,0.45)]",
+        "focus-on-dark absolute inset-y-0 right-0 flex max-w-full flex-col bg-[rgba(13,13,13,0.88)] shadow-[inset_1px_0_0_rgba(255,255,255,0.1),-24px_0_48px_-12px_rgba(0,0,0,0.45)]",
         // The room is edge to edge (`viewportFit: "cover"`): the list clears
         // the status bar and the home indicator. Every inset is 0 on a desktop.
         "pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]",
@@ -152,29 +160,31 @@ export function FilmRoomDrawer({
           : "translate-x-full duration-[260ms] ease-[cubic-bezier(0.32,0,0.67,0)] motion-reduce:translate-x-0 motion-reduce:opacity-0",
       )}
     >
-      <PointList
-        allPoints={allPoints}
-        visiblePoints={visiblePoints}
-        filmFilters={filmFilters}
-        advancedOpen={advancedOpen}
-        onAdvancedOpenChange={setAdvancedOpen}
-        activePointId={activePointId}
-        activeStart={activeStart}
-        activeEnd={activeEnd}
-        onSelect={onSelect}
-        onToggleSaved={onToggleSaved}
-        tone="dark"
-        spaceIsPlayPause
-        onCollapse={onCollapse}
-        shotStops={shotStops}
-        activeShotId={activeShotId}
-        onSelectShot={onSelectShot}
-        pointFocus={pointFocus}
-        displayedPointId={displayedPointId}
-        onHoldPoint={onHoldPoint}
-        onFollow={onFollow}
-        nowPlaying={nowPlaying}
-      />
+      {content ?? (
+        <PointList
+          allPoints={allPoints}
+          visiblePoints={visiblePoints}
+          filmFilters={filmFilters}
+          advancedOpen={advancedOpen}
+          onAdvancedOpenChange={setAdvancedOpen}
+          activePointId={activePointId}
+          activeStart={activeStart}
+          activeEnd={activeEnd}
+          onSelect={onSelect}
+          onToggleSaved={onToggleSaved}
+          tone="dark"
+          spaceIsPlayPause
+          onCollapse={onCollapse}
+          shotStops={shotStops}
+          activeShotId={activeShotId}
+          onSelectShot={onSelectShot}
+          pointFocus={pointFocus}
+          displayedPointId={displayedPointId}
+          onHoldPoint={onHoldPoint}
+          onFollow={onFollow}
+          nowPlaying={nowPlaying}
+        />
+      )}
     </aside>
   );
 }

@@ -1,0 +1,150 @@
+import { expect, test } from "@playwright/test";
+
+import type { MatchShot } from "@/lib/data/match-points-server";
+import { applyLabelShotPatch } from "@/lib/services/labels/edit";
+import { endingPatchForShotChange } from "@/lib/services/labels/ending-derived";
+import { applyLabelPointPatch } from "@/lib/services/labels/edit";
+import {
+  shotDepth,
+  shotDirection,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-edits";
+import {
+  readsAsAdScoring,
+  toLabelPoints,
+  toMatchPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  fromCourtPercent,
+  toCourtPercent,
+} from "@/components/dashboard/matches/match-detail/film/film-court";
+
+import { pt } from "./fixtures/film-point";
+
+function shot(
+  n: number,
+  isPlayer1: boolean,
+  shotType: string,
+  result: string,
+  extra: Partial<MatchShot> = {},
+): MatchShot {
+  return {
+    id: `s${n}`,
+    shotNumber: n,
+    isPlayer1,
+    shotType,
+    spinType: "Topspin",
+    zone: null,
+    result,
+    videoTime: null,
+    bounceVideoTime: null,
+    contactX: null,
+    contactY: null,
+    landingX: null,
+    landingY: null,
+    ...extra,
+  } as MatchShot;
+}
+
+/** Lee (player1) serves; a three-shot rally Lee finishes with a backhand. */
+const point = pt({
+  id: "p1",
+  shots: [
+    shot(1, true, "First Serve", "In"),
+    shot(2, false, "Forehand", "In"),
+    shot(3, true, "Backhand", "In"),
+  ],
+  wonByPlayer1: true,
+  resultType: "Backhand Winner",
+});
+
+test.describe("toLabelPoints / toMatchPoints", () => {
+  test("seeds the console's rows from the match's points", () => {
+    const [row] = toLabelPoints([point]);
+    expect(row.server).toBe("p1");
+    expect(row.winner).toBe("p1");
+    expect(row.ending).toBe("winner");
+    expect(row.endedBy).toBe("p1");
+    expect(row.status).toBe("unchanged");
+    expect(row.shots.map((s) => [s.hitter, s.stroke, s.result])).toEqual([
+      ["p1", "first_serve", "in"],
+      ["p2", "forehand", "in"],
+      ["p1", "backhand", "in"],
+    ]);
+  });
+
+  test("an untouched row reads back as the very same point", () => {
+    const seeded = toLabelPoints([point]);
+    const [back] = toMatchPoints(seeded, seeded, [point]);
+    expect(back).toBe(point);
+  });
+
+  test("calling the last ball out hands the point over, as the console does", () => {
+    const seeded = toLabelPoints([point]);
+    const before = seeded[0];
+    const after = {
+      ...before,
+      shots: before.shots.map((s) =>
+        s.id === "s3" ? applyLabelShotPatch(s, { result: "out" }) : s,
+      ),
+    };
+    const ending = endingPatchForShotChange(before, after, false);
+    expect(ending).not.toBeNull();
+    const settled = applyLabelPointPatch(after, ending!);
+    const [back] = toMatchPoints([settled], seeded, [point]);
+    expect(back.wonByPlayer1).toBe(false);
+    expect(back.resultType).toMatch(/Backhand .*Error/);
+    expect(back.shots?.[2].result).toBe("Out");
+  });
+
+  test("ad scoring is read off a game longer than seven points", () => {
+    const long = Array.from({ length: 8 }, (_, i) =>
+      pt({ id: `a${i}`, setNumber: 1, gameNumber: 1 }),
+    );
+    expect(readsAsAdScoring(long)).toBe(true);
+    expect(readsAsAdScoring(long.slice(0, 7))).toBe(false);
+  });
+});
+
+test.describe("direction and depth", () => {
+  test("serves read T / Body / Wide and in the box or long", () => {
+    const serve = (x: number, y: number) =>
+      shot(1, true, "First Serve", "In", { landingX: x, landingY: y });
+    expect(shotDirection(serve(0.5, 16))).toBe("T");
+    expect(shotDirection(serve(2, 16))).toBe("Body");
+    expect(shotDirection(serve(3.5, 16))).toBe("Wide");
+    expect(shotDepth(serve(0, 16))).toBe("In the box");
+    expect(shotDepth(serve(0, 20))).toBe("Long");
+  });
+  test("rally balls read down the line, cross court, middle; short, mid, deep", () => {
+    const ball = (cx: number, lx: number, ly: number) =>
+      shot(2, false, "Forehand", "In", {
+        contactX: cx,
+        contactY: 22,
+        landingX: lx,
+        landingY: ly,
+      });
+    expect(shotDirection(ball(3, 3.5, 3))).toBe("Down the line");
+    expect(shotDirection(ball(3, -3.5, 3))).toBe("Cross court");
+    expect(shotDirection(ball(3, 0.4, 3))).toBe("Middle");
+    expect(shotDepth(ball(3, 0, 8))).toBe("Short");
+    expect(shotDepth(ball(3, 0, 4))).toBe("Mid");
+    expect(shotDepth(ball(3, 0, 1))).toBe("Deep");
+  });
+});
+
+test.describe("fromCourtPercent", () => {
+  test("inverts toCourtPercent on both ends", () => {
+    for (const youLow of [true, false]) {
+      for (const [x, y] of [
+        [0, 0],
+        [-4.1, 11.885],
+        [3.2, 20.5],
+      ]) {
+        const pct = toCourtPercent(x, y, youLow);
+        const back = fromCourtPercent(pct.x, pct.y, youLow);
+        expect(back.x).toBeCloseTo(x, 1);
+        expect(back.y).toBeCloseTo(y, 1);
+      }
+    }
+  });
+});

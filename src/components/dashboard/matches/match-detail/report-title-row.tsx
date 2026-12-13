@@ -1,8 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
-import { MessageSquare } from "lucide-react";
+import { Flag, MessageSquare } from "lucide-react";
+import { gamesNeedingLook } from "@/lib/data/games-needing-look";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { ScoutingBadge } from "@/components/ui/scouting-badge";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
@@ -100,6 +101,58 @@ export function MatchReportAskLink() {
           aria-hidden="true"
         />
       </Link>
+    </ChromeTooltip>
+  );
+}
+
+/**
+ * Clean match (prototype, Match Cleaning canvas board FlagCta option D): a
+ * grey flag beside Ask with a small dark-amber count of the games whose
+ * points don't add up (`gamesNeedingLook`). Clicking it opens the Video view
+ * with the film room in clean mode. Admins and internal accounts only
+ * (`meta.canClean`), and absent at 0 — the ⋯ menu's "Clean match" row is
+ * always there for them. A count of 0 never means the match is clean: the
+ * rule catches about a quarter of the wrong games.
+ */
+export function MatchReportCleanFlag() {
+  const { meta, actions } = useMatchReport();
+  const { match, points } = useMatchData();
+  const count = useMemo(
+    () =>
+      meta.canClean
+        ? gamesNeedingLook(points, {
+            adScoring: null,
+            enteredSets: match.score.sets,
+          })
+        : 0,
+    [meta.canClean, points, match.score.sets],
+  );
+  if (!meta.canClean) return null;
+  // Shown at 0 too while this is a prototype, so a cleaner can always reach
+  // it; the count badge alone is what 0 hides.
+  const label =
+    count === 0
+      ? "Clean match"
+      : `${count} ${count === 1 ? "game doesn't" : "games don't"} add up. Clean match`;
+  return (
+    <ChromeTooltip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        data-clean-flag
+        onClick={actions.openCleaning}
+        className="relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]"
+      >
+        <Flag className="size-4" strokeWidth={1.5} aria-hidden="true" />
+        {count > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[#b45309] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
+          >
+            {count}
+          </span>
+        )}
+      </button>
     </ChromeTooltip>
   );
 }

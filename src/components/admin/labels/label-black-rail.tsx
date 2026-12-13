@@ -186,6 +186,7 @@ export function LabelBlackRail({
   tone = "dark",
   showSession = true,
   shotKinds = false,
+  structural = true,
   onExit,
   onFullScreen,
   scrollerRef,
@@ -276,6 +277,8 @@ export function LabelBlackRail({
   showSession?: boolean;
   /** Shot kinds in the well (`EditContext.shotKinds`): admins only. */
   shotKinds?: boolean;
+  /** `EditContext.structural`: false hides adding, combining, moving and deleting. */
+  structural?: boolean;
   /** Leave the full-screen view. Absent, there is no exit button. */
   onExit?: () => void;
   onFullScreen?: () => void;
@@ -524,6 +527,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      structural,
     }),
     [
       editable,
@@ -550,6 +554,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      structural,
     ],
   );
   // The drawn rows' context (`PointRowBody`): the same object through every
@@ -579,6 +584,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      structural,
       get selectedShotId() {
         return latestEdit.current.selectedShotId;
       },
@@ -619,6 +625,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      structural,
     ],
   );
   const bandBefore = useMemo(
@@ -1341,7 +1348,7 @@ export function LabelBlackRail({
                         onAddPoint={onAddPoint}
                       />
                     ) : null}
-                    {fold ? (
+                    {fold && structural ? (
                       <BlackTiebreakFold
                         fold={fold}
                         points={points}
@@ -1357,7 +1364,7 @@ export function LabelBlackRail({
                         acceptKey={accepts === "point"}
                       />
                     ) : null}
-                    {overflow ? (
+                    {overflow && structural ? (
                       <BlackGameOverflow
                         overflow={overflow.overflow}
                         summary={overflow.summary}

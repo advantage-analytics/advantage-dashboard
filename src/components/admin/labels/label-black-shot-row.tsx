@@ -466,7 +466,7 @@ export function BlackShotsWell({
     >
       <div className="@container/shots flex min-h-0 flex-col overflow-hidden bg-white/[0.035] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent),inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]">
         {rows}
-        {edit.editable && operations ? (
+        {edit.editable && operations && edit.structural !== false ? (
           <button
             type="button"
             data-add-shot=""
@@ -656,7 +656,16 @@ export function BlackShotRow({
   // The tray: only under the selected row, and only where the console writes.
   const trayActions =
     selected && operations
-      ? shotTrayActions({ shot, number, point, pointNumber, operations })
+      ? shotTrayActions({
+          shot,
+          number,
+          point,
+          pointNumber,
+          operations,
+        }).filter(
+          // Clean match edits values only: Reset alone stays in the tray.
+          (action) => edit.structural !== false || action.key === "reset",
+        )
       : null;
   // Forced | Unforced: on the stroke that ended the point in an error alone.
   const onPatchPoint = edit.onPatchPoint;

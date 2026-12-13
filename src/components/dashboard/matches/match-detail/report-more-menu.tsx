@@ -4,6 +4,7 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import {
   FileDown,
+  Flag,
   MoreHorizontal,
   Pencil,
   RefreshCw,
@@ -72,12 +73,26 @@ export function MatchReportMoreMenu() {
   // A read-only report (the public link, the sample match) offers nothing to
   // edit, re-run or delete, so the menu is absent rather than empty. The guard
   // sits out here so the menu's own hooks below are never called conditionally.
-  const { meta } = useMatchReport();
+  const { meta, actions } = useMatchReport();
   if (meta.readOnly) return null;
-  return <MoreMenu matchId={meta.matchId} />;
+  return (
+    <MoreMenu
+      matchId={meta.matchId}
+      canClean={meta.canClean}
+      openCleaning={actions.openCleaning}
+    />
+  );
 }
 
-function MoreMenu({ matchId }: { matchId: string }) {
+function MoreMenu({
+  matchId,
+  canClean,
+  openCleaning,
+}: {
+  matchId: string;
+  canClean: boolean;
+  openCleaning: () => void;
+}) {
   const sides = useMatchSides();
   const verified = Boolean(useMatchData().match.verification);
   const [open, setOpen] = useState(false);
@@ -159,6 +174,24 @@ function MoreMenu({ matchId }: { matchId: string }) {
                 setEditOpen(true);
               }}
             />
+
+            {canClean && (
+              <FloatMenuItem
+                label="Clean match"
+                description="Prototype · nothing is saved"
+                icon={
+                  <Flag
+                    className={MENU_ROW_ICON}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                }
+                onSelect={() => {
+                  setOpen(false);
+                  openCleaning();
+                }}
+              />
+            )}
 
             <FloatMenuDivider />
 

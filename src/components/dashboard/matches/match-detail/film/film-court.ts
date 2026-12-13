@@ -264,6 +264,26 @@ export function toCourtPercent(
   };
 }
 
+/**
+ * Court-box percent → database frame: the inverse of {@link toCourtPercent},
+ * for a click on the court (Clean match prototype). Not clamped, so a click in
+ * the run-off reads as outside the lines.
+ */
+export function fromCourtPercent(
+  xPct: number,
+  yPct: number,
+  youLow: boolean,
+): { x: number; y: number } {
+  const width = COURT_BOX.right - COURT_BOX.left;
+  const height = COURT_BOX.bottom - COURT_BOX.top;
+  const x = ((xPct - 50) / width) * DOUBLES_WIDTH_M;
+  const y = ((COURT_BOX.bottom - yPct) / height) * COURT_LENGTH_M;
+  return {
+    x: round(youLow ? x : -x),
+    y: round(youLow ? y : COURT_LENGTH_M - y),
+  };
+}
+
 const isResult = (shot: MatchShot, result: string) =>
   shot.result?.trim().toLowerCase() === result;
 

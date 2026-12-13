@@ -45,6 +45,7 @@ import { MatchReportScoreboard } from "@/components/dashboard/matches/match-deta
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
   MatchReportAskLink,
+  MatchReportCleanFlag,
   MatchReportTitle,
   MatchReportTitleActions,
   MatchReportTitleRow,
@@ -477,6 +478,11 @@ export default async function MatchDetailPage({
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
+          // Clean match prototype: admins and internal accounts only, on an
+          // analysed match with a video. Nothing it edits is saved.
+          canClean={
+            workspace?.viewer.isInternal === true && isDerived && Boolean(video)
+          }
           unit={unit}
         >
           <MatchReportFrame>
@@ -499,6 +505,7 @@ export default async function MatchDetailPage({
                   <VerificationWatch />
                 </div>
                 <MatchReportTitleActions>
+                  <MatchReportCleanFlag />
                   <MatchReportAskLink />
                   <MatchReportMoreMenu />
                 </MatchReportTitleActions>

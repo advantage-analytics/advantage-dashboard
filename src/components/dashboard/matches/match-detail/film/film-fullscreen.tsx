@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { ChevronUp, PanelRight, Smartphone, X } from "lucide-react";
 
-import type { MatchPoint } from "@/lib/data/match-points-server";
+import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import {
   isDerivedMatch,
@@ -44,7 +44,16 @@ import {
   type BoardSize,
 } from "./board-position";
 import { bounceTimesByShot } from "./film-ball";
-import { matchMarks, pointMarks, type CourtView } from "./film-court";
+import {
+  matchMarks,
+  pointMarks,
+  youAreAtLowEnd,
+  type CourtView,
+} from "./film-court";
+import { CleanCourtOverlay } from "./clean/clean-court-overlay";
+import { cleanCallOf, shotDepth, shotDirection } from "./clean/clean-edits";
+import { CleanRail } from "./clean/clean-rail";
+import type { CleanSession } from "./clean/use-clean-session";
 import {
   FILM_COURT_SIZE,
   FilmCourt,
@@ -258,6 +267,13 @@ export interface FilmFullscreenProps {
    * for, and above the phone page's own overlay.
    */
   phone?: boolean;
+  /**
+   * Clean match (prototype): present when the room opened in clean mode. The
+   * drawer becomes the 560px cleaning list, the court shows the playing point
+   * and takes clicks, and ⌘Z undoes. `stops` and `allPoints` already carry
+   * the edits; `source` is the analysis's own reading, for Reset.
+   */
+  clean?: { session: CleanSession } | null;
 }
 
 /**
@@ -356,6 +372,13 @@ function letBarsFold(): () => void {
     window.scrollTo(0, top);
   };
 }
+
+/** The court card's marks in clean mode: the overlay draws them instead. */
+const NO_MARKS: readonly FilmCourtMark[] = [];
+
+/** The points drawer's width, and the cleaning list's. */
+const DRAWER_WIDTH = 320;
+const CLEAN_DRAWER_WIDTH = 560;
 
 const IDLE_MS = 3000;
 
@@ -560,10 +583,16 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // On a phone the court is on every time the room opens (under the board,
   // 13G); turning it off lasts the visit and is not written back, so the
   // desktop preference is left as it was.
-  const [courtOn, setCourtOn] = useState(
+  const [courtPref, setCourtOn] = useState(
     () => p.phone === true || readCourtOn(),
   );
-  const [courtMode, setCourtMode] = useState<CourtMode>(readCourtMode);
+  const [courtModePref, setCourtMode] = useState<CourtMode>(readCourtMode);
+  // Cleaning needs the court, on the playing point, whatever the viewer's own
+  // preference is; the preference itself is left alone.
+  const cleaning = Boolean(p.clean);
+  const courtOn = courtPref || cleaning;
+  const courtMode: CourtMode = cleaning ? "point" : courtModePref;
+  const drawerWidth = cleaning ? CLEAN_DRAWER_WIDTH : DRAWER_WIDTH;
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
   const [seekKey, setSeekKey] = useState(0);
@@ -679,10 +708,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // beside the state change rather than inside the updater, which React
   // invokes twice in development.
   const toggleCourt = useCallback(() => {
+    if (cleaning) return;
     const next = !courtOn;
     setCourtOn(next);
     if (!p.phone) writeCourtOn(next);
-  }, [courtOn, p.phone]);
+  }, [courtOn, cleaning, p.phone]);
   const showCourtMode = useCallback((next: CourtMode) => {
     setCourtMode(next);
     writeCourtMode(next);
@@ -1387,6 +1417,109 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     [shotStops, selectShot, p.stops, seek, showCourtMode],
   );
 
+  // Clean match: the shot the court's clicks move — the one picked in the
+  // list while it is on the playing point, else the shot the film is on.
+  const [cleanShotId, setCleanShotId] = useState<string | null>(null);
+  const cleanShot = useMemo(() => {
+    if (!cleaning || !activePoint) return null;
+    const shots = activePoint.shots ?? [];
+    return (
+      shots.find((s) => s.id === cleanShotId) ??
+      shots.find((s) => s.id === activeShot?.stop.shot.id) ??
+      null
+    );
+  }, [cleaning, activePoint, cleanShotId, activeShot]);
+  // Which end a click on empty court places: the landing unless the rail's
+  // "hit at" cell or C asked for the hit.
+  const [cleanTarget, setCleanTarget] = useState<"contact" | "landing">(
+    "landing",
+  );
+  const toggleCleanTarget = useCallback(
+    () => setCleanTarget((t) => (t === "landing" ? "contact" : "landing")),
+    [],
+  );
+  const selectCleanShot = useCallback(
+    (
+      shotId: string,
+      target?: "contact" | "landing",
+      options?: { seek?: boolean },
+    ) => {
+      setCleanShotId(shotId);
+      if (target) setCleanTarget(target);
+      if (options?.seek === false) return;
+      const stop = shotStops.find((s) => s.shot.id === shotId);
+      if (stop) {
+        // Parked on the shot: the cleaner is reading it, not watching.
+        selectShot(stop);
+        videoRef.current?.pause();
+      }
+    },
+    [shotStops, selectShot],
+  );
+  const selectCleanPoint = useCallback(
+    (pointId: string) => {
+      const point = p.allPoints.find((q) => q.id === pointId);
+      if (point) selectPoint(point);
+    },
+    [p.allPoints, selectPoint],
+  );
+  const placeCleanShot = p.clean?.session.placeShot;
+  const cleanSource = p.clean?.session.source;
+  const cleanOverlay = useMemo(() => {
+    if (!placeCleanShot || !activePoint) return undefined;
+    // The court's own orientation for the point (`pointMarks`): the camera
+    // frame never rotates; any other source reads it from the shots.
+    const youLow =
+      courtView === "camera"
+        ? true
+        : (youAreAtLowEnd(activePoint.shots ?? [], sides.you.isPlayer1) ??
+          true);
+    const original = cleanSource?.find((q) => q.id === activePoint.id);
+    return (
+      <CleanCourtOverlay
+        shots={activePoint.shots ?? []}
+        originals={new Map((original?.shots ?? []).map((s) => [s.id, s]))}
+        selectedId={cleanShot?.id ?? null}
+        target={cleanTarget}
+        youIsPlayer1={sides.you.isPlayer1}
+        youLow={youLow}
+        onPlace={placeCleanShot}
+      />
+    );
+  }, [
+    placeCleanShot,
+    cleanShot,
+    cleanTarget,
+    courtView,
+    activePoint,
+    cleanSource,
+    sides.you.isPlayer1,
+  ]);
+  // The card's header in clean mode (Distilled board): which shot the clicks
+  // move, then what to do — and, once it has a landing, what that reads as.
+  const cleanCardTitle = cleanShot
+    ? `Shot ${cleanShot.shotNumber} · ${lastNameOf(
+        cleanShot.isPlayer1 === sides.you.isPlayer1
+          ? sides.you.name
+          : sides.opp.name,
+      )} ${(cleanShot.shotType ?? "shot").toLowerCase()}`
+    : "Pick a shot";
+  const cleanCardCaption = !cleanShot
+    ? "Pick a shot in the list"
+    : cleanTarget === "contact"
+      ? cleanShot.contactX == null
+        ? "Click where it was hit"
+        : "Click to move where it was hit · C for the landing"
+      : cleanShot.landingX == null
+        ? "Click where it landed"
+        : [
+            shotDirection(cleanShot),
+            shotDepth(cleanShot),
+            cleanCallOf(cleanShot.result),
+          ]
+            .filter(Boolean)
+            .join(" · ") + " — click to move the landing";
+
   // The literal `<FilmCourtLayer court={{ … }}>` reads below would otherwise
   // rebuild every render; every field here is already stable (a primitive,
   // or itself a `useMemo`/`useCallback`), so memoizing the object costs
@@ -1396,9 +1529,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   >(
     () => ({
       mode: courtCardMode,
-      title: courtTitle,
-      caption: courtCaption,
-      marks: courtMarks,
+      title: cleaning ? cleanCardTitle : courtTitle,
+      caption: cleaning ? cleanCardCaption : courtCaption,
+      // In clean mode the overlay draws the point's marks itself.
+      marks: cleaning ? NO_MARKS : courtMarks,
       // Who is who is `useMatchSides()`'s call, never player order.
       youName: lastNameOf(sides.you.name),
       opponentName: lastNameOf(sides.opp.name),
@@ -1409,8 +1543,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       onSelectMark: selectMark,
       seekKey,
       scale: p.phone ? (phoneCourt?.scale ?? PHONE_ROOM.courtScale) : undefined,
+      overlay: cleanOverlay,
     }),
     [
+      cleanOverlay,
+      cleaning,
+      cleanCardTitle,
+      cleanCardCaption,
       courtCardMode,
       courtTitle,
       courtCaption,
@@ -2202,11 +2341,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 panelOpen
                   ? "transition-[right] duration-[420ms] ease-[var(--ease-out-expo)]"
                   : "right-0 transition-[right] duration-[240ms] ease-[cubic-bezier(0.4,0,0.2,1)]",
-                panelOpen && !p.phone && "right-[320px]",
               )}
               style={
-                panelOpen && p.phone
-                  ? { right: PHONE_ROOM.drawer.width }
+                panelOpen
+                  ? { right: p.phone ? PHONE_ROOM.drawer.width : drawerWidth }
                   : undefined
               }
             >
@@ -2276,6 +2414,27 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onFollow={p.onFollow}
                 nowPlaying={nowPlaying}
                 compact={p.phone ? PHONE_ROOM.drawer : undefined}
+                width={drawerWidth}
+                content={
+                  p.clean ? (
+                    <CleanRail
+                      session={p.clean.session}
+                      openPointId={displayedPointId}
+                      playingPointId={activePoint?.id ?? null}
+                      playingShotId={activeShot?.stop.shot.id ?? null}
+                      playingWindow={
+                        playingStop
+                          ? { start: playingStop.start, end: playingStop.end }
+                          : null
+                      }
+                      selectedShotId={cleanShot?.id ?? null}
+                      fileOffset={p.clock.offset}
+                      onSelectPoint={selectCleanPoint}
+                      onSelectShot={selectCleanShot}
+                      onToggleTarget={toggleCleanTarget}
+                    />
+                  ) : undefined
+                }
               />
             )}
           </>

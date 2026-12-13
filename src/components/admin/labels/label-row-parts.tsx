@@ -72,6 +72,12 @@ export interface LabelRowOperations {
 export interface EditContext {
   editable: boolean;
   /**
+   * Whether points and shots can be added, combined, split, moved or deleted.
+   * False in the film room's Clean match prototype, which edits only the
+   * values already there; absent is true (the label console).
+   */
+  structural?: boolean;
+  /**
    * Shot kinds (`label_shots.tags`): the Kind track, the Kind strip and the
    * G / K / J / P keys. On for an admin only — the tags are the stats' answer
    * key — so a labeller's well, practice copies included, keeps the tracks
