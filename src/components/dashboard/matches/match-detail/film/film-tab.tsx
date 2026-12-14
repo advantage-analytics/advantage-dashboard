@@ -386,7 +386,7 @@ function FilmRoom({
   // the stops, the board and the court follow them there, and the report
   // around it never sees them. Nothing is saved.
   const cleanRequest = useCleanRequest();
-  const clean = useCleanSession(points);
+  const clean = useCleanSession(points, match.adScoring ?? null);
   const cleaning = room?.clean === true;
   const filmPoints = cleaning ? clean.points : points;
   // Follow the film, or hold the point being read (T17 design). Owned HERE,

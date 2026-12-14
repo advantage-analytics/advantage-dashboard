@@ -23,6 +23,7 @@ import {
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { errorSplitJudged } from "@/lib/data/error-split";
+import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { seatCrestUrls, type MatchCrestEmbeds } from "@/lib/data/match-crests";
 import { PROGRAM_CRESTS_BUCKET } from "@/lib/data/teams-server";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
@@ -66,6 +67,11 @@ export interface DbMatch extends MatchCrestEmbeds {
   verified_at: string | null;
   /** When Advantage judged this match's errors forced/unforced (`errorSplitJudged`). */
   errors_judged_at: string | null;
+  /**
+   * `matches.format` (jsonb). Its `ad_scoring` says how games are scored;
+   * optional, as not every reader of this transform selects it.
+   */
+  format?: unknown;
   duration: number | null;
   source_provider: string | null;
   player_hand: string | null;
@@ -311,6 +317,7 @@ export function transformDbMatchToMatch(
       verified: verification != null,
       errorsJudgedAt: row.errors_judged_at,
     }),
+    adScoring: readFormatAdScoring(row.format),
     round: row.round ?? undefined,
     matchContext: matchContextCaption(row.result),
     duration: formatMatchDuration(row.duration),
@@ -617,7 +624,7 @@ async function resolveVerificationPending(
  * `player1_program` is seat one's school on a scouting match (`match-crests.ts`).
  */
 export const MATCH_DETAIL_COLUMNS =
-  "id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(crest_path), opponent_program:programs!matches_opponent_program_id_fkey(crest_path), player1_program:programs!matches_player1_program_id_fkey(crest_path)";
+  "id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, format, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(crest_path), opponent_program:programs!matches_opponent_program_id_fkey(crest_path), player1_program:programs!matches_player1_program_id_fkey(crest_path)";
 
 /**
  * How `loadMatchDetail` orients and scopes one read. The cached export below

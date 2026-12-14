@@ -121,11 +121,12 @@ export function MatchReportCleanFlag() {
     () =>
       meta.canClean
         ? gamesNeedingLook(points, {
-            adScoring: null,
+            // The match's own format; null (not recorded) accepts either rule.
+            adScoring: match.adScoring ?? null,
             enteredSets: match.score.sets,
           })
         : 0,
-    [meta.canClean, points, match.score.sets],
+    [meta.canClean, points, match.adScoring, match.score.sets],
   );
   if (!meta.canClean) return null;
   // Shown at 0 too while this is a prototype, so a cleaner can always reach

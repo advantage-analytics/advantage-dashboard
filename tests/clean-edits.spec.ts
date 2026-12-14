@@ -10,9 +10,12 @@ import {
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-edits";
 import {
   readsAsAdScoring,
+  serveSidesOf,
   toLabelPoints,
   toMatchPoints,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import { labelScores } from "@/lib/services/labels/score";
+import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
   fromCourtPercent,
   toCourtPercent,
@@ -102,6 +105,43 @@ test.describe("toLabelPoints / toMatchPoints", () => {
     );
     expect(readsAsAdScoring(long)).toBe(true);
     expect(readsAsAdScoring(long.slice(0, 7))).toBe(false);
+  });
+});
+
+test.describe("serve sides", () => {
+  // Lee serves from the near end (label y 1 m from the near baseline): his
+  // right, deuce, is +x when hitting up the court.
+  const served = (id: string, x: number, winner = true) =>
+    pt({
+      id,
+      wonByPlayer1: winner,
+      resultType: "Ace",
+      shots: [shot(1, true, "First Serve", "In", { contactX: x, contactY: 1 })],
+    });
+
+  test("the opening serve's contact gives its side; the centre mark says nothing", () => {
+    const rows = toLabelPoints([
+      served("a", 2),
+      served("b", -2),
+      served("c", 0.05),
+    ]);
+    expect(serveSidesOf(rows)).toEqual({ a: "deuce", b: "ad" });
+  });
+
+  test("a game opening on an ad-side serve is flagged Wrong side for the score", () => {
+    const rows = toLabelPoints([served("a", -2), served("b", -2)]);
+    const marks = withLiveScoreMarks(
+      {
+        points: {},
+        shots: {},
+        suggestions: [],
+        serveSides: serveSidesOf(rows),
+      },
+      rows,
+      false,
+      labelScores(rows, false),
+    );
+    expect(marks.points.a?.map((m) => m.code)).toContain("score_side_mismatch");
   });
 });
 

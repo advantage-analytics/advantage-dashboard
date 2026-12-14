@@ -24,6 +24,7 @@ import { positionPatch } from "@/lib/services/labels/shot-derived";
 import type { CourtPoint } from "./clean-edits";
 import {
   readsAsAdScoring,
+  serveSidesOf,
   toLabelPoints,
   toMatchPoints,
 } from "./clean-label-points";
@@ -66,14 +67,6 @@ export interface CleanSession {
   resetAll(): void;
 }
 
-/** A session with no marks of its own: the live ones are added on top. */
-const NO_MARKS: LabelMarks = {
-  points: {},
-  shots: {},
-  suggestions: [],
-  serveSides: {},
-};
-
 interface History {
   past: LabelPoint[][];
   now: LabelPoint[];
@@ -109,11 +102,29 @@ function withShotChange(
   return replace(rows, before.id, () => settled);
 }
 
-export function useCleanSession(source: readonly MatchPoint[]): CleanSession {
+export function useCleanSession(
+  source: readonly MatchPoint[],
+  /** `Match.adScoring`, the match record's format; null falls back to the points. */
+  matchAdScoring: boolean | null = null,
+): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
   const [seeded] = useState(() => toLabelPoints(source));
-  const [adScoring] = useState(() => readsAsAdScoring(source));
+  const [adScoring] = useState(
+    () => matchAdScoring ?? readsAsAdScoring(source),
+  );
+  // Where each opening serve was hit from, as the analysis placed it: the
+  // console reads these off the vendor file (`LabelMarks.serveSides`); here
+  // they come off the rows, so the side checks ("Wrong side for the score",
+  // "Same side twice") run in the room as they do there. A serve the cleaner
+  // moves is read from its new place by the marks themselves
+  // (`labelledServeSide`).
+  const [baseMarks] = useState<LabelMarks>(() => ({
+    points: {},
+    shots: {},
+    suggestions: [],
+    serveSides: serveSidesOf(seeded),
+  }));
   const [history, setHistory] = useState<History>(() => ({
     past: [],
     now: seeded,
@@ -137,8 +148,8 @@ export function useCleanSession(source: readonly MatchPoint[]): CleanSession {
 
   const scores = useMemo(() => labelScores(rows, adScoring), [rows, adScoring]);
   const marks = useMemo(
-    () => withLiveScoreMarks(NO_MARKS, rows, adScoring, scores),
-    [rows, adScoring, scores],
+    () => withLiveScoreMarks(baseMarks, rows, adScoring, scores),
+    [baseMarks, rows, adScoring, scores],
   );
   const points = useMemo(
     () => toMatchPoints(rows, seeded, source),

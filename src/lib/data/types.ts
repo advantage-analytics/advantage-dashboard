@@ -45,6 +45,11 @@ export interface Match {
    * absent reads as not judged ("Errors").
    */
   errorSplitJudged?: boolean;
+  /**
+   * How games were scored, from `matches.format.ad_scoring`: true ad, false
+   * no-ad, null when the match does not say. Set by the match-detail loader.
+   */
+  adScoring?: boolean | null;
   round?: string;
   matchContext?: string;
   duration?: string;
