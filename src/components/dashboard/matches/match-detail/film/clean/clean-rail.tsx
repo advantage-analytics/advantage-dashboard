@@ -5,9 +5,13 @@ import { useEffect, useMemo, useRef } from "react";
 import { LabelBlackRail } from "@/components/admin/labels/label-black-rail";
 import { strokeChangePatch } from "@/components/admin/labels/label-black-shot-row";
 import { sideNames } from "@/components/admin/labels/label-format";
-import type {
-  LabelRowOperations,
-  PlayingWindow,
+import {
+  allows,
+  USER_REVIEW_ACTIONS,
+  VERIFIED_TAG_ACTIONS,
+  type LabelRowOperations,
+  type PlayingWindow,
+  type RailAction,
 } from "@/components/admin/labels/label-row-parts";
 import { INITIAL_SAVE_STATUS } from "@/components/admin/labels/save-status";
 import {
@@ -38,7 +42,7 @@ import type { CleanSession } from "./use-clean-session";
  * console's rail (`LabelBlackRail`, dark tone) — its rows, wells, chips,
  * game bands, flag summary, motion and checks — driven by an in-browser
  * session (`useCleanSession`) instead of the console's server actions, with
- * `structural` off so nothing is added, combined, moved or deleted.
+ * `permissions` (`cleanPermissions`) limiting what a reviewer may change.
  *
  * The console's keys come with it, read only while the room is cleaning:
  * F B V O S and 1–4 on the selected stroke, H its hitter, N into the net,
@@ -76,6 +80,7 @@ export function CleanRail({
 }) {
   const { match } = useMatchData();
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const permissions = cleanPermissions(Boolean(match.verification));
   const names = useMemo(
     () => sideNames(match.player1.name, match.player2.name),
     [match.player1.name, match.player2.name],
@@ -93,8 +98,8 @@ export function CleanRail({
 
   const { setChecked, resetShot, resetPoint, switchPlayers } = session;
   const operations = useMemo<LabelRowOperations>(() => {
-    // Nothing structural is offered with `structural` off; these stay as
-    // no-ops for the type.
+    // Nothing these answer is allowed by `cleanPermissions` yet; they stay
+    // as no-ops for the type.
     const none = () => {};
     return {
       onAskDeleteShot: none,
@@ -124,6 +129,7 @@ export function CleanRail({
     selectedShotId,
     onSelectPoint,
     onToggleTarget,
+    permissions,
   });
   useEffect(() => {
     latest.current = {
@@ -132,6 +138,7 @@ export function CleanRail({
       selectedShotId,
       onSelectPoint,
       onToggleTarget,
+      permissions,
     };
   });
   useEffect(() => {
@@ -186,12 +193,17 @@ export function CleanRail({
       const shot = point?.shots.find((x) => x.id === shotId) ?? null;
       if (!point || !shot) return;
       const ghosts = drawsGhosts(s.marks);
+      // A key whose field this reviewer may not change falls through to the
+      // film's own shortcuts.
+      const may = (action: RailAction) =>
+        allows({ permissions: latest.current.permissions }, action);
       if (isStrokeKey(key)) {
         const change = strokeKeyChange(
           key,
           shot,
           hasEarlierServe(point, shot.id, ghosts),
         );
+        if (change && !may("stroke" in change ? "stroke" : "spin")) return;
         take();
         if (change) {
           s.patchShot(
@@ -203,7 +215,7 @@ export function CleanRail({
         }
         return;
       }
-      if (lower === "h" && !e.shiftKey) {
+      if (lower === "h" && !e.shiftKey && may("hitter")) {
         const live = liveShotsInOrder(point, ghosts);
         const at = live.findIndex((x) => x.id === shot.id);
         const hitter =
@@ -214,13 +226,17 @@ export function CleanRail({
         if (hitter) s.patchShot(shot.id, { hitter });
         return;
       }
-      if (isNetKey(key) && !e.shiftKey) {
+      if (isNetKey(key) && !e.shiftKey && may("result")) {
         const patch = netKeyPatch(shot);
         take();
         if (patch) s.patchShot(shot.id, patch);
         return;
       }
-      if ((isErrorKindKey(key) || isUnforcedKey(key)) && !e.shiftKey) {
+      if (
+        (isErrorKindKey(key) || isUnforcedKey(key)) &&
+        !e.shiftKey &&
+        may("errorKind")
+      ) {
         take();
         if (isUnforcedKey(key)) {
           if (errorKindKeyPatch(point, shot.id)) {
@@ -232,12 +248,12 @@ export function CleanRail({
         }
         return;
       }
-      if (lower === "c" && !e.shiftKey) {
+      if (lower === "c" && !e.shiftKey && may("positions")) {
         take();
         latest.current.onToggleTarget();
         return;
       }
-      if (lower === "r") {
+      if (lower === "r" && may(e.shiftKey ? "resetPoint" : "resetShot")) {
         take();
         if (e.shiftKey) s.resetPoint(point.id);
         else s.resetShot(shot.id);
@@ -259,7 +275,7 @@ export function CleanRail({
       canUndo={session.canUndo}
       canRedo={session.canRedo}
       tone="dark"
-      structural={false}
+      permissions={permissions}
       scrollerRef={scrollerRef}
       affordance={null}
       onFollow={noop}
@@ -306,3 +322,23 @@ export function CleanRail({
 }
 
 function noop() {}
+
+/**
+ * What the room lets a reviewer change, today. The review preset allows
+ * splitting, adding shots and moving a game's end too, but the in-browser
+ * session cannot do those yet, so they stay off rather than show and do
+ * nothing. A verified match allows forced / unforced alone.
+ */
+const NOT_YET_IN_BROWSER: ReadonlySet<RailAction> = new Set([
+  "addShot",
+  "splitPoint",
+  "gameBoundary",
+]);
+const REVIEW_NOW: ReadonlySet<RailAction> = new Set(
+  [...USER_REVIEW_ACTIONS].filter((a) => !NOT_YET_IN_BROWSER.has(a)),
+);
+
+/** The room's permissions for this match: one place, read by rail and court. */
+export function cleanPermissions(verified: boolean): ReadonlySet<RailAction> {
+  return verified ? VERIFIED_TAG_ACTIONS : REVIEW_NOW;
+}

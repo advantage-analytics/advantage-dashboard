@@ -100,9 +100,11 @@ import {
 } from "./label-format";
 import { railInk, type RailTone } from "./label-rail-tone";
 import {
+  allows,
   sideLabel,
   type EditContext,
   type LabelRowOperations,
+  type RailAction,
 } from "./label-row-parts";
 import { errorKindShotId, serveOffersLet } from "./stroke-keys";
 
@@ -466,7 +468,7 @@ export function BlackShotsWell({
     >
       <div className="@container/shots flex min-h-0 flex-col overflow-hidden bg-white/[0.035] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent),inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]">
         {rows}
-        {edit.editable && operations && edit.structural !== false ? (
+        {edit.editable && operations && allows(edit, "addShot") ? (
           <button
             type="button"
             data-add-shot=""
@@ -628,7 +630,15 @@ export function BlackShotRow({
   };
   const patch = (value: LabelShotPatch) => onPatchShot?.(shot.id, value);
   const cell = { editable, rowSelected: selected };
-  const selectCell = { ...cell, menu: tone };
+  /** A value cell, editable only where the rail allows that field. */
+  const field = (action: RailAction) => ({
+    ...cell,
+    editable: editable && allows(edit, action),
+  });
+  const selectField = (action: RailAction) => ({
+    ...field(action),
+    menu: tone,
+  });
   const time =
     shot.videoTime !== null
       ? formatFileTime(shot.videoTime, edit.fileOffset)
@@ -662,10 +672,7 @@ export function BlackShotRow({
           point,
           pointNumber,
           operations,
-        }).filter(
-          // Clean match edits values only: Reset alone stays in the tray.
-          (action) => edit.structural !== false || action.key === "reset",
-        )
+        }).filter((action) => allows(edit, TRAY_ACTION_PERMISSION[action.key]))
       : null;
   // Forced | Unforced: on the stroke that ended the point in an error alone.
   const onPatchPoint = edit.onPatchPoint;
@@ -673,6 +680,7 @@ export function BlackShotRow({
     trayActions &&
     point &&
     onPatchPoint &&
+    allows(edit, "errorKind") &&
     errorKindShotId(point) === shot.id &&
     edit.errorAskedShotId !== shot.id
       ? {
@@ -731,7 +739,7 @@ export function BlackShotRow({
         </span>
         <span data-select-quiet="" className="contents" onClick={clickTime}>
           <EditableCell
-            {...cell}
+            {...field("time")}
             label={`Shot ${number} time`}
             valueText={time ?? "Not set"}
             textClassName={TEXT_AFFORDANCE}
@@ -762,7 +770,7 @@ export function BlackShotRow({
           />
         </span>
         <BlackSelectCell
-          {...selectCell}
+          {...selectField("hitter")}
           label={`Shot ${number} player`}
           value={shot.hitter}
           text={sideLabel(shot.hitter, names)}
@@ -771,7 +779,7 @@ export function BlackShotRow({
           onChange={(value) => patch({ hitter: value as LabelSide | null })}
         />
         <BlackSelectCell
-          {...selectCell}
+          {...selectField("stroke")}
           label={`Shot ${number} stroke`}
           value={shot.stroke}
           text={shot.stroke ? STROKE_LABEL[shot.stroke] : null}
@@ -783,7 +791,7 @@ export function BlackShotRow({
           }
         />
         <BlackSelectCell
-          {...selectCell}
+          {...selectField("spin")}
           label={`Shot ${number} spin`}
           value={shot.spin}
           text={spinLabel(shot.stroke, shot.spin)}
@@ -792,7 +800,7 @@ export function BlackShotRow({
           onChange={(value) => patch({ spin: value as LabelShotPatch["spin"] })}
         />
         <BlackPositionCell
-          {...cell}
+          {...field("positions")}
           end="hit"
           label={`Shot ${number} hit at`}
           x={shot.contactX}
@@ -801,7 +809,7 @@ export function BlackShotRow({
           onPick={() => pick("contact")}
         />
         <BlackPositionCell
-          {...cell}
+          {...field("positions")}
           end="landed"
           label={`Shot ${number} landed at`}
           x={landed.landingX}
@@ -867,7 +875,7 @@ export function BlackShotRow({
         >
           {resultMenu ? (
             <ResultCell
-              {...selectCell}
+              {...selectField("result")}
               label={`Shot ${number} result`}
               value={result}
               options={resultMenu.options}
@@ -907,7 +915,7 @@ export function BlackShotRow({
           ) : null}
         </span>
       </div>
-      {trayActions ? (
+      {trayActions && (trayActions.length > 0 || errorKind) ? (
         <>
           <ShotTray
             number={number}
@@ -1566,6 +1574,15 @@ export function shotTrayActions({
   return actions;
 }
 
+/** The permission each tray action needs (`RailAction`). */
+const TRAY_ACTION_PERMISSION: Record<ShotTrayAction["key"], RailAction> = {
+  before: "addShot",
+  add: "addShot",
+  split: "splitPoint",
+  reset: "resetShot",
+  delete: "deleteShot",
+};
+
 const SHOT_TRAY_ICON = {
   before: ArrowUpToLine,
   split: Split,
@@ -1670,6 +1687,13 @@ function ShotTray({
           </BlackTextAction>
         </Fragment>
       ))}
+      {/* With no Delete to sit before (a reviewer's tray), the pair goes last. */}
+      {errorKind && !actions.some((action) => action.key === "delete") ? (
+        <>
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+          <ErrorKindPair number={number} errorKind={errorKind} />
+        </>
+      ) : null}
     </div>
   );
 }

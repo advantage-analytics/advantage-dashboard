@@ -52,7 +52,8 @@ import {
 } from "./film-court";
 import { CleanCourtOverlay } from "./clean/clean-court-overlay";
 import { cleanCallOf, shotDepth, shotDirection } from "./clean/clean-edits";
-import { CleanRail } from "./clean/clean-rail";
+import { CleanRail, cleanPermissions } from "./clean/clean-rail";
+import { allows } from "@/components/admin/labels/label-row-parts";
 import type { CleanSession } from "./clean/use-clean-session";
 import {
   FILM_COURT_SIZE,
@@ -1463,7 +1464,15 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     },
     [p.allPoints, selectPoint],
   );
-  const placeCleanShot = p.clean?.session.placeShot;
+  // Positions move on the court only where the room allows it
+  // (`cleanPermissions`); otherwise the card shows its ordinary marks.
+  const canPlace =
+    cleaning &&
+    allows(
+      { permissions: cleanPermissions(Boolean(match.verification)) },
+      "positions",
+    );
+  const placeCleanShot = canPlace ? p.clean?.session.placeShot : undefined;
   const cleanSource = p.clean?.session.source;
   const cleanOverlay = useMemo(() => {
     if (!placeCleanShot || !activePoint) return undefined;
@@ -1532,7 +1541,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       title: cleaning ? cleanCardTitle : courtTitle,
       caption: cleaning ? cleanCardCaption : courtCaption,
       // In clean mode the overlay draws the point's marks itself.
-      marks: cleaning ? NO_MARKS : courtMarks,
+      marks: canPlace ? NO_MARKS : courtMarks,
       // Who is who is `useMatchSides()`'s call, never player order.
       youName: lastNameOf(sides.you.name),
       opponentName: lastNameOf(sides.opp.name),
@@ -1548,6 +1557,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     [
       cleanOverlay,
       cleaning,
+      canPlace,
       cleanCardTitle,
       cleanCardCaption,
       courtCardMode,

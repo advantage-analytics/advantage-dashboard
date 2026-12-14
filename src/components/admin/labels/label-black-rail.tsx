@@ -130,10 +130,12 @@ import {
 import { BlackShotsWell } from "./label-black-shot-row";
 import { labelHands, type SideHands, type SideNames } from "./label-format";
 import { RAIL_TONE_CLASS, type RailTone } from "./label-rail-tone";
-import type {
-  EditContext,
-  LabelRowOperations,
-  PlayingWindow,
+import {
+  allows,
+  type EditContext,
+  type LabelRowOperations,
+  type PlayingWindow,
+  type RailAction,
 } from "./label-row-parts";
 import { LabelSaveStatus } from "./label-save-status";
 import {
@@ -186,7 +188,7 @@ export function LabelBlackRail({
   tone = "dark",
   showSession = true,
   shotKinds = false,
-  structural = true,
+  permissions,
   onExit,
   onFullScreen,
   scrollerRef,
@@ -277,8 +279,8 @@ export function LabelBlackRail({
   showSession?: boolean;
   /** Shot kinds in the well (`EditContext.shotKinds`): admins only. */
   shotKinds?: boolean;
-  /** `EditContext.structural`: false hides adding, combining, moving and deleting. */
-  structural?: boolean;
+  /** `EditContext.permissions`: what this rail may change. Absent: everything. */
+  permissions?: ReadonlySet<RailAction>;
   /** Leave the full-screen view. Absent, there is no exit button. */
   onExit?: () => void;
   onFullScreen?: () => void;
@@ -527,7 +529,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
-      structural,
+      permissions,
     }),
     [
       editable,
@@ -554,7 +556,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
-      structural,
+      permissions,
     ],
   );
   // The drawn rows' context (`PointRowBody`): the same object through every
@@ -584,7 +586,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
-      structural,
+      permissions,
       get selectedShotId() {
         return latestEdit.current.selectedShotId;
       },
@@ -625,7 +627,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
-      structural,
+      permissions,
     ],
   );
   const bandBefore = useMemo(
@@ -680,7 +682,7 @@ export function LabelBlackRail({
   const draggedGame = bandDrag?.game ?? null;
   const bandDragHandlers = useMemo(
     () =>
-      editable && onMoveGameBoundary
+      editable && onMoveGameBoundary && allows({ permissions }, "gameBoundary")
         ? {
             onStart: (game: LabelGame, event: React.DragEvent) => {
               event.dataTransfer.effectAllowed = "move";
@@ -690,7 +692,7 @@ export function LabelBlackRail({
             onEnd: () => setBandDrag(null),
           }
         : null,
-    [editable, onMoveGameBoundary],
+    [editable, onMoveGameBoundary, permissions],
   );
   // Where the band in the air can land, planned once per drag.
   const dropPoints = useMemo(
@@ -1348,7 +1350,7 @@ export function LabelBlackRail({
                         onAddPoint={onAddPoint}
                       />
                     ) : null}
-                    {fold && structural ? (
+                    {fold && allows(edit, "tiebreakFold") ? (
                       <BlackTiebreakFold
                         fold={fold}
                         points={points}
@@ -1364,7 +1366,7 @@ export function LabelBlackRail({
                         acceptKey={accepts === "point"}
                       />
                     ) : null}
-                    {overflow && structural ? (
+                    {overflow && allows(edit, "gameBoundary") ? (
                       <BlackGameOverflow
                         overflow={overflow.overflow}
                         summary={overflow.summary}
