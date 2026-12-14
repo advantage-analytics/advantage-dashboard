@@ -35,6 +35,7 @@ import {
   type MatchScore,
 } from "@/lib/services/labels/session";
 
+import { CleanCompareStrip } from "./clean-compare-strip";
 import type { CleanSession } from "./use-clean-session";
 
 /**
@@ -336,13 +337,11 @@ export function CleanRail({
         </ChromeTooltip>
       }
       errorStrip={
-        <p
-          className={`px-3.5 py-2 text-[11px] ${session.notice ? "text-[#FCA5A5]" : "text-white/50"}`}
-          role={session.notice ? "status" : undefined}
-        >
-          {session.notice ??
-            "Prototype: changes last until you leave the page and are never saved."}
-        </p>
+        <CleanCompareStrip
+          session={session}
+          matchId={match.id}
+          onGoToPoint={onSelectPoint}
+        />
       }
     />
   );

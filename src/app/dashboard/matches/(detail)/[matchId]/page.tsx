@@ -1,3 +1,4 @@
+import { loadCleanCompare } from "./clean-compare-actions";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -482,6 +483,10 @@ export default async function MatchDetailPage({
           // analysed match with a video. Nothing it edits is saved.
           canClean={
             workspace?.viewer.isInternal === true && isDerived && Boolean(video)
+          }
+          // Compare mode reads analyst labels: admins only (the action checks).
+          loadCleanCompare={
+            workspace?.viewer.isInternal === true ? loadCleanCompare : undefined
           }
           unit={unit}
         >

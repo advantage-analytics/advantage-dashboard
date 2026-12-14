@@ -38,6 +38,7 @@ import {
   draftSplitPoint,
   planPointSplit,
 } from "@/lib/services/labels/point-split";
+import { agreement, type Agreement } from "@/lib/services/labels/compare";
 import { labelScores, type LabelScores } from "@/lib/services/labels/score";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
@@ -100,6 +101,12 @@ export interface CleanSession {
   shiftGameOverflow(fromPointId: string): void;
   /** Drag a game's band: the points between its old and new start change game. */
   moveGameBoundary(game: LabelGame, beforePointId: string): void;
+  /** Compare mode: how the rows agree with the analyst's final labels. */
+  compare: { yours: Agreement; analysis: Agreement } | null;
+  /** Start again from the analysis an analyst labelled, scored against their labels. */
+  startCompare(analysis: LabelPoint[], truth: LabelPoint[]): void;
+  /** Back to the match's own points. */
+  stopCompare(): void;
   /** The last refusal ("This is the point's first shot…"), until the next edit. */
   notice: string | null;
   clearNotice(): void;
@@ -256,6 +263,29 @@ export function boundaryRows(
   );
 }
 
+/**
+ * Where a visit starts: the rows, the marks' serve sides read off them (where
+ * the analysis placed each opening serve: the console reads these off the
+ * vendor file, `LabelMarks.serveSides`; a serve the cleaner moves is read
+ * from its new place by the marks themselves, `labelledServeSide`), and in
+ * compare mode the analyst's final rows.
+ */
+function startOf(
+  seeded: LabelPoint[],
+  truth: LabelPoint[] | null = null,
+): { seeded: LabelPoint[]; baseMarks: LabelMarks; truth: LabelPoint[] | null } {
+  return {
+    seeded,
+    baseMarks: {
+      points: {},
+      shots: {},
+      suggestions: [],
+      serveSides: serveSidesOf(seeded),
+    },
+    truth,
+  };
+}
+
 export function useCleanSession(
   source: readonly MatchPoint[],
   /** `Match.adScoring`, the match record's format; null falls back to the points. */
@@ -263,7 +293,8 @@ export function useCleanSession(
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
-  const [seeded] = useState(() => toLabelPoints(source));
+  const [start, setStart] = useState(() => startOf(toLabelPoints(source)));
+  const { seeded, baseMarks, truth } = start;
   const [adScoring] = useState(
     () => matchAdScoring ?? readsAsAdScoring(source),
   );
@@ -273,12 +304,6 @@ export function useCleanSession(
   // "Same side twice") run in the room as they do there. A serve the cleaner
   // moves is read from its new place by the marks themselves
   // (`labelledServeSide`).
-  const [baseMarks] = useState<LabelMarks>(() => ({
-    points: {},
-    shots: {},
-    suggestions: [],
-    serveSides: serveSidesOf(seeded),
-  }));
   const [history, setHistory] = useState<History>(() => ({
     past: [],
     now: seeded,
@@ -325,6 +350,19 @@ export function useCleanSession(
     [rows, seeded, source],
   );
   const { checked, total } = labelProgress(rows);
+  const baseline = useMemo(
+    () => (truth ? agreement(seeded, truth) : null),
+    [seeded, truth],
+  );
+  const yours = useMemo(
+    () => (truth ? agreement(rows, truth) : null),
+    [rows, truth],
+  );
+  const restart = useCallback((next: ReturnType<typeof startOf>) => {
+    setStart(next);
+    setNotice(null);
+    setHistory({ past: [], now: next.seeded, future: [] });
+  }, []);
   const changed = rows.filter((p) => {
     const was = seededPoint(p.id);
     if (!was) return true;
@@ -349,6 +387,15 @@ export function useCleanSession(
     checked,
     total,
     changed,
+    compare: yours && baseline ? { yours, analysis: baseline } : null,
+    startCompare: useCallback(
+      (analysis, analystRows) => restart(startOf(analysis, analystRows)),
+      [restart],
+    ),
+    stopCompare: useCallback(
+      () => restart(startOf(toLabelPoints(source))),
+      [restart, source],
+    ),
     notice,
     clearNotice: useCallback(() => setNotice(null), []),
     splitPoint: useCallback(

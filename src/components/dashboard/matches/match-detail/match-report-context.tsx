@@ -13,7 +13,10 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import { pointSetQuery } from "@/lib/match-video/point-set";
 import { filmHandOffQuery } from "@/components/dashboard/matches/match-detail/film-hand-off";
-import { CleanRequestProvider } from "@/components/dashboard/matches/match-detail/film/clean/clean-request-context";
+import {
+  CleanRequestProvider,
+  type LoadCleanCompare,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-request-context";
 import { useClearMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
 import {
@@ -258,6 +261,12 @@ export interface MatchReportProviderProps extends Omit<
 > {
   /** See `MatchReportMeta.canClean`. Defaults to `false`. */
   canClean?: boolean;
+  /**
+   * Clean match's compare mode (admins): the server action that reads the
+   * match's analyst labels. Handed down from the page, so no client module
+   * imports a server one. Absent: no compare.
+   */
+  loadCleanCompare?: LoadCleanCompare;
   /** See `MatchReportMeta.views`. Defaults to every view. */
   views?: readonly ReportView[];
   /** See `MatchReportMeta.statsUnavailable`. Defaults to `false`. */
@@ -314,6 +323,7 @@ export function MatchReportProvider({
   bandSettings,
   canEditBands,
   canClean = false,
+  loadCleanCompare,
   unit,
   readOnly = false,
   sample = false,
@@ -511,6 +521,7 @@ export function MatchReportProvider({
         <FilmCutProvider cut={pendingCut} onClear={clearPendingCut}>
           <CleanRequestProvider
             canClean={canClean}
+            loadCompare={loadCleanCompare ?? null}
             requested={pendingClean}
             onClear={clearPendingClean}
           >
