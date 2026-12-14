@@ -38,9 +38,14 @@ test.describe("rail permissions", () => {
     }
   });
 
-  test("a reviewer of an analysed match: the call, forced/unforced, split, add, game ends, resets", () => {
+  test("a reviewer of an analysed match: the shot's values, forced/unforced, split, add, game ends, resets", () => {
     expect([...USER_REVIEW_ACTIONS].sort()).toEqual(
       [
+        "hitter",
+        "stroke",
+        "spin",
+        "positions",
+        "switchPlayers",
         "addShot",
         "errorKind",
         "gameBoundary",
@@ -56,10 +61,7 @@ test.describe("rail permissions", () => {
       "insertPoint",
       "combinePoints",
       "movePoint",
-      "stroke",
-      "spin",
-      "hitter",
-      "positions",
+      "letOrNotAPoint",
       "time",
     ] as RailAction[]) {
       expect(allows({ permissions: USER_REVIEW_ACTIONS }, never)).toBe(false);
@@ -75,21 +77,7 @@ test.describe("rail permissions", () => {
     expect([...cleanPermissions(true)]).toEqual(["errorKind"]);
   });
 
-  test("compare mode adds what an analyst re-types, verified or not", () => {
-    for (const verified of [false, true]) {
-      const compare = cleanPermissions(verified, true);
-      for (const action of [
-        "hitter",
-        "stroke",
-        "spin",
-        "positions",
-        "switchPlayers",
-        "splitPoint",
-        "result",
-      ] as const) {
-        expect(compare.has(action)).toBe(true);
-      }
-      expect(compare.has("deletePoint")).toBe(false);
-    }
+  test("compare mode has the review preset even on a verified match", () => {
+    expect(cleanPermissions(true, true)).toBe(USER_REVIEW_ACTIONS);
   });
 });

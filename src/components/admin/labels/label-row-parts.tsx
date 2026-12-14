@@ -55,11 +55,17 @@ export type RailAction =
 
 /**
  * A player or coach reviewing an analysed match (Match Cleaning canvas,
- * "Final screens"): the call and forced / unforced, splitting a point and
- * adding a shot, moving a game's end, and resets. No deleting, combining,
- * re-typing strokes or moving positions.
+ * "Final screens"; widened 2026-12-14): the shot's hitter, stroke, spin,
+ * call and court positions, forced / unforced, a point's players, splitting
+ * a point and adding a shot, moving a game's end, and resets. No deleting,
+ * combining, inserting points or retiming.
  */
 export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
+  "hitter",
+  "stroke",
+  "spin",
+  "positions",
+  "switchPlayers",
   "result",
   "errorKind",
   "addShot",
