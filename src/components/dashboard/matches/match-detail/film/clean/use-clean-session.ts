@@ -52,6 +52,7 @@ import {
   orderLabelShots,
   type LabelPoint,
   type LabelShot,
+  type LabelStartScore,
 } from "@/lib/services/labels/session";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
@@ -80,6 +81,12 @@ export interface CleanSession {
   /** The analysis's own points, untouched. */
   source: readonly MatchPoint[];
   adScoring: boolean;
+  /**
+   * Where the video starts in the match (the console's start score): the
+   * scores count from it. Null: at 0–0, the first point of the match.
+   */
+  startScore: LabelStartScore | null;
+  setStartScore(start: LabelStartScore | null): void;
   scores: LabelScores;
   /** The console's live marks: the score checks and the row checks. */
   marks: LabelMarks;
@@ -227,8 +234,9 @@ export function shiftRows(
   rows: readonly LabelPoint[],
   adScoring: boolean,
   fromPointId: string,
+  start: LabelStartScore | null = null,
 ): LabelPoint[] | { error: string } {
-  const plan = planGameShift(rows, adScoring, fromPointId);
+  const plan = planGameShift(rows, adScoring, fromPointId, null, start);
   if ("error" in plan) return plan;
   return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
 }
@@ -321,6 +329,7 @@ export function useCleanSession(
   }));
   const rows = history.now;
   const [notice, setNotice] = useState<string | null>(null);
+  const [startScore, setStartScore] = useState<LabelStartScore | null>(null);
 
   const commit = useCallback((next: (rows: LabelPoint[]) => LabelPoint[]) => {
     setNotice(null);
@@ -350,10 +359,13 @@ export function useCleanSession(
     [seeded],
   );
 
-  const scores = useMemo(() => labelScores(rows, adScoring), [rows, adScoring]);
+  const scores = useMemo(
+    () => labelScores(rows, adScoring, startScore),
+    [rows, adScoring, startScore],
+  );
   const marks = useMemo(
-    () => withLiveScoreMarks(baseMarks, rows, adScoring, scores),
-    [baseMarks, rows, adScoring, scores],
+    () => withLiveScoreMarks(baseMarks, rows, adScoring, scores, startScore),
+    [baseMarks, rows, adScoring, scores, startScore],
   );
   const points = useMemo(
     () => toMatchPoints(rows, seeded, source),
@@ -406,6 +418,8 @@ export function useCleanSession(
       () => restart(startOf(toLabelPoints(source))),
       [restart, source],
     ),
+    startScore,
+    setStartScore,
     notice,
     clearNotice: useCallback(() => setNotice(null), []),
     splitPoint: useCallback(
@@ -439,9 +453,9 @@ export function useCleanSession(
     ),
     shiftGameOverflow: useCallback(
       (fromPointId) => {
-        operate((r) => shiftRows(r, adScoring, fromPointId));
+        operate((r) => shiftRows(r, adScoring, fromPointId, startScore));
       },
-      [operate, adScoring],
+      [operate, adScoring, startScore],
     ),
     moveGameBoundary: useCallback(
       (game, beforePointId) => {

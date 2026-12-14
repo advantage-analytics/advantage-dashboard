@@ -185,7 +185,7 @@ export function CleanRail({
   // The score flags ] and [ walk, as the console builds them: the flags on
   // points, the entered score against the rows, and the amber slots between
   // rows (a game won early, a point missing). The header counts the same.
-  const { rows, scores, marks, adScoring } = session;
+  const { rows, scores, marks, adScoring, startScore } = session;
   const slotJumpStops = useMemo(
     () =>
       withoutAnswered(
@@ -197,14 +197,14 @@ export function CleanRail({
             finalScore: null,
             matchScore,
             videoEndsEarly: null,
-            startScore: null,
+            startScore,
             adScoring,
             matchTiebreakSet: null,
           },
           false,
         ),
       ),
-    [rows, scores.games, matchScore, adScoring],
+    [rows, scores.games, matchScore, adScoring, startScore],
   );
   const scoreStops = useMemo<readonly FlagStop[]>(() => {
     const stop = scoreStop(
@@ -214,6 +214,7 @@ export function CleanRail({
         finalScore: null,
         matchScore,
         videoEndsEarly: null,
+        startScore,
       }),
       rows,
     );
@@ -222,7 +223,7 @@ export function CleanRail({
       ...(stop ? [stop] : []),
       ...slotJumpStops,
     ];
-  }, [rows, scores.games, matchScore, marks, slotJumpStops]);
+  }, [rows, scores.games, matchScore, marks, slotJumpStops, startScore]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const shortcutGroups = useMemo(
     () => cleanShortcutGroups(permissions),
@@ -524,6 +525,8 @@ export function CleanRail({
         playingShotId={playingShotId}
         playingWindow={playingWindow}
         matchScore={matchScore}
+        startScore={startScore}
+        onSaveStartScore={session.setStartScore}
         onGoToPoint={onSelectPoint}
         onMoveGameBoundary={session.moveGameBoundary}
         errorCount={
