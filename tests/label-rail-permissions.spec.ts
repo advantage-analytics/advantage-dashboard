@@ -74,4 +74,22 @@ test.describe("rail permissions", () => {
     expect(cleanPermissions(false)).toBe(USER_REVIEW_ACTIONS);
     expect([...cleanPermissions(true)]).toEqual(["errorKind"]);
   });
+
+  test("compare mode adds what an analyst re-types, verified or not", () => {
+    for (const verified of [false, true]) {
+      const compare = cleanPermissions(verified, true);
+      for (const action of [
+        "hitter",
+        "stroke",
+        "spin",
+        "positions",
+        "switchPlayers",
+        "splitPoint",
+        "result",
+      ] as const) {
+        expect(compare.has(action)).toBe(true);
+      }
+      expect(compare.has("deletePoint")).toBe(false);
+    }
+  });
 });

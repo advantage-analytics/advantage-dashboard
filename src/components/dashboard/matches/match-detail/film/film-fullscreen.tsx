@@ -1469,7 +1469,12 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const canPlace =
     cleaning &&
     allows(
-      { permissions: cleanPermissions(Boolean(match.verification)) },
+      {
+        permissions: cleanPermissions(
+          Boolean(match.verification),
+          Boolean(p.clean?.session.compare),
+        ),
+      },
       "positions",
     );
   const placeCleanShot = canPlace ? p.clean?.session.placeShot : undefined;

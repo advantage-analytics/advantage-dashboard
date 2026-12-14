@@ -81,10 +81,9 @@ export function CleanRail({
 }) {
   const { match } = useMatchData();
   const scrollerRef = useRef<HTMLDivElement>(null);
-  // Compare mode starts from the analysis, before anyone verified it: the
-  // whole review preset, whatever the match says now.
   const permissions = cleanPermissions(
-    Boolean(match.verification) && !session.compare,
+    Boolean(match.verification),
+    session.compare !== null,
   );
   const names = useMemo(
     () => sideNames(match.player1.name, match.player2.name),
@@ -354,10 +353,29 @@ export function CleanRail({
 function noop() {}
 
 /**
- * What the room lets a reviewer change: the review preset (calls, forced /
- * unforced, splitting a point, adding a shot, moving a game's end, resets)
- * or, on a verified match, forced / unforced alone.
+ * Compare mode (admins, against an analyst): the review preset plus what an
+ * analyst re-types — hitter, stroke, spin, the court positions and a point's
+ * players — so the run can match the analyst's labels field for field.
  */
-export function cleanPermissions(verified: boolean): ReadonlySet<RailAction> {
+const COMPARE_ACTIONS: ReadonlySet<RailAction> = new Set<RailAction>([
+  ...USER_REVIEW_ACTIONS,
+  "hitter",
+  "stroke",
+  "spin",
+  "positions",
+  "switchPlayers",
+]);
+
+/**
+ * What the room lets this reviewer change: the review preset (calls, forced /
+ * unforced, splitting a point, adding a shot, moving a game's end, resets);
+ * on a verified match forced / unforced alone; in compare mode, which starts
+ * from the analysis before anyone verified it, the compare preset.
+ */
+export function cleanPermissions(
+  verified: boolean,
+  compare = false,
+): ReadonlySet<RailAction> {
+  if (compare) return COMPARE_ACTIONS;
   return verified ? VERIFIED_TAG_ACTIONS : USER_REVIEW_ACTIONS;
 }
