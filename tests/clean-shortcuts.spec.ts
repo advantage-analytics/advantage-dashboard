@@ -1,0 +1,92 @@
+import { expect, test } from "@playwright/test";
+
+import { readFileSync } from "node:fs";
+
+import {
+  USER_REVIEW_ACTIONS,
+  VERIFIED_TAG_ACTIONS,
+} from "@/components/admin/labels/label-row-parts";
+import { cleanShortcutGroups } from "@/components/dashboard/matches/match-detail/film/clean/clean-shortcuts";
+
+/**
+ * Clean match's keys: the room reads the label console's, and its sheet
+ * lists only what this reviewer may do.
+ */
+
+const RAIL = readFileSync(
+  "src/components/dashboard/matches/match-detail/film/clean/clean-rail.tsx",
+  "utf8",
+);
+const ROOM = readFileSync(
+  "src/components/dashboard/matches/match-detail/film/film-fullscreen.tsx",
+  "utf8",
+);
+
+const keysOf = (groups: ReturnType<typeof cleanShortcutGroups>) =>
+  groups.flatMap((g) => g.items.map((i) => i.keys.join("+")));
+
+test.describe("Clean match shortcuts", () => {
+  test("a reviewer's sheet lists the console's edit keys", () => {
+    const keys = keysOf(cleanShortcutGroups(USER_REVIEW_ACTIONS));
+    for (const key of [
+      "F",
+      "B",
+      "S",
+      "1+2+3+4",
+      "H",
+      "N",
+      "L",
+      "E",
+      "U",
+      "C",
+      "A",
+      "⇧+A",
+      "Y",
+      "R",
+      "⇧+R",
+      "↑",
+      "↓",
+      "esc",
+      "]",
+      "⌘+Z",
+      "⌘+/",
+    ]) {
+      expect(keys, key).toContain(key);
+    }
+    // Never offered in the room: no deleting, no retiming.
+    expect(keys).not.toContain("⌫");
+    expect(keys).not.toContain("T");
+  });
+
+  test("a verified match's sheet keeps forced / unforced and drops the rest", () => {
+    const keys = keysOf(cleanShortcutGroups(VERIFIED_TAG_ACTIONS));
+    expect(keys).toContain("E");
+    expect(keys).toContain("U");
+    for (const key of ["F", "H", "N", "L", "A", "R", "C"]) {
+      expect(keys, key).not.toContain(key);
+    }
+  });
+
+  test("the room handles every key its sheet lists", () => {
+    for (const handled of [
+      "isShortcutSheetKey(e)",
+      'key === "ArrowUp"',
+      'key === "Escape"',
+      'key === "Enter"',
+      "isLetKey(key)",
+      'lower === "a"',
+      "ACCEPT_KEY",
+      "errorStops(s.rows)",
+      "isStrokeKey(key)",
+      'lower === "h"',
+      "isNetKey(key)",
+      'lower === "c"',
+      'lower === "r"',
+      "s.setChecked",
+    ]) {
+      expect(RAIL, handled).toContain(handled);
+    }
+    expect(RAIL).toContain("onShowShortcuts");
+    expect(ROOM).toContain("onLetGo={held ? letGoOfCleanShot : null}");
+  });
+});

@@ -1457,6 +1457,15 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     },
     [shotStops, selectShot],
   );
+  // Esc: let go of a shot picked in the list. The film plays the point from
+  // its start again, and the selection follows it (the console's let-go).
+  const held =
+    cleaning && cleanShotId !== null && cleanShot?.id === cleanShotId;
+  const letGoOfCleanShot = useCallback(() => {
+    setCleanShotId(null);
+    if (activePoint) selectPoint(activePoint);
+    void videoRef.current?.play();
+  }, [activePoint, selectPoint]);
   const selectCleanPoint = useCallback(
     (pointId: string) => {
       const point = p.allPoints.find((q) => q.id === pointId);
@@ -2447,6 +2456,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                       onSelectPoint={selectCleanPoint}
                       onSelectShot={selectCleanShot}
                       onToggleTarget={toggleCleanTarget}
+                      onLetGo={held ? letGoOfCleanShot : null}
                     />
                   ) : undefined
                 }

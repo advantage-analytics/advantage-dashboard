@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  acceptedHint,
+  firstHintAction,
+  pointHints,
+} from "@/components/admin/labels/label-black-mark";
+import { ACCEPT_KEY } from "@/components/admin/labels/label-black-parts";
 import { LabelBlackRail } from "@/components/admin/labels/label-black-rail";
 import { strokeChangePatch } from "@/components/admin/labels/label-black-shot-row";
 import { sideNames } from "@/components/admin/labels/label-format";
@@ -13,22 +19,33 @@ import {
   type PlayingWindow,
   type RailAction,
 } from "@/components/admin/labels/label-row-parts";
+import { isShortcutSheetKey } from "@/components/admin/labels/label-shortcuts";
+import { LabelShortcutsDialog } from "@/components/admin/labels/label-shortcuts-dialog";
 import { INITIAL_SAVE_STATUS } from "@/components/admin/labels/save-status";
 import {
   errorKindKeyPatch,
   hasEarlierServe,
   isErrorKindKey,
+  isLetKey,
   isNetKey,
   isStrokeKey,
   isUnforcedKey,
+  letKeyPatch,
   netKeyPatch,
   strokeKeyChange,
 } from "@/components/admin/labels/stroke-keys";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
-import { openFlags, stepFlag } from "@/lib/services/labels/flag-nav";
+import {
+  errorStops,
+  openFlags,
+  stepFlag,
+} from "@/lib/services/labels/flag-nav";
 import { drawsGhosts } from "@/lib/services/labels/marks-state";
-import { switchedHitter } from "@/lib/services/labels/operations";
+import {
+  ADD_SHOT_AT_START,
+  switchedHitter,
+} from "@/lib/services/labels/operations";
 import {
   liveShotsInOrder,
   type LabelPoint,
@@ -36,6 +53,7 @@ import {
 } from "@/lib/services/labels/session";
 
 import { CleanCompareStrip } from "./clean-compare-strip";
+import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
 
 /**
@@ -45,10 +63,13 @@ import type { CleanSession } from "./use-clean-session";
  * session (`useCleanSession`) instead of the console's server actions, with
  * `permissions` (`cleanPermissions`) limiting what a reviewer may change.
  *
- * The console's keys come with it, read only while the room is cleaning:
- * F B V O S and 1–4 on the selected stroke, H its hitter, N into the net,
- * E / U forced or unforced, C hit or landing on the court, R / ⇧R reset,
- * ⌘↩ check the point, ] [ and ' ; step the flags, ⌘Z / ⌘⇧Z undo and redo.
+ * The console's keys come with it, read only while the room is cleaning
+ * (the sheet, ⌘ / or ?, lists them: `cleanShortcutGroups`): F B V O S and
+ * 1–4 on the selected stroke, H its hitter, N into the net, L a let, E / U
+ * forced or unforced, C hit or landing on the court, A / ⇧A add a shot,
+ * Y accept, R / ⇧R reset, ↑ ↓ the shots, esc let go, ⌘↩ check the point,
+ * ] [ and ' ; step the flags (then the errors to mark), ⌘Z / ⌘⇧Z undo and
+ * redo.
  */
 export function CleanRail({
   session,
@@ -61,6 +82,7 @@ export function CleanRail({
   onSelectPoint,
   onSelectShot,
   onToggleTarget,
+  onLetGo,
 }: {
   session: CleanSession;
   openPointId: string | null;
@@ -78,6 +100,11 @@ export function CleanRail({
   ) => void;
   /** C: the court's clicks move the hit, or the landing. */
   onToggleTarget: () => void;
+  /**
+   * Esc: let go of the shot picked in the list and play its point from the
+   * start. Null while no shot is picked (the film's own shot is followed).
+   */
+  onLetGo: (() => void) | null;
 }) {
   const { match } = useMatchData();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -146,24 +173,43 @@ export function CleanRail({
     onSelectShot,
   ]);
 
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const shortcutGroups = useMemo(
+    () => cleanShortcutGroups(permissions),
+    [permissions],
+  );
+  // The rail's own accept target (a row between points it draws, armed on
+  // the open point), which Y answers first, as in the console.
+  const acceptRowRef = useRef<(() => void) | null>(null);
+
   // The console's keys, ahead of the room's own (capture), only for what the
   // console means by them; anything else falls through to the film.
   const latest = useRef({
     session,
     openPointId,
+    playingPointId,
     selectedShotId,
     onSelectPoint,
+    onSelectShot,
     onToggleTarget,
+    onLetGo,
     permissions,
+    operations,
+    names,
   });
   useEffect(() => {
     latest.current = {
       session,
       openPointId,
+      playingPointId,
       selectedShotId,
       onSelectPoint,
+      onSelectShot,
       onToggleTarget,
+      onLetGo,
       permissions,
+      operations,
+      names,
     };
   });
   useEffect(() => {
@@ -171,7 +217,7 @@ export function CleanRail({
       const target = e.target as Element | null;
       if (
         target?.closest?.(
-          "input, select, textarea, [contenteditable='true'], [role='dialog'], [role='menu']",
+          "input, select, textarea, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']",
         )
       ) {
         return;
@@ -179,6 +225,7 @@ export function CleanRail({
       const {
         session: s,
         openPointId: openId,
+        playingPointId: playingId,
         selectedShotId: shotId,
       } = latest.current;
       const take = () => {
@@ -187,6 +234,12 @@ export function CleanRail({
       };
       const key = e.key;
       const lower = key.length === 1 ? key.toLowerCase() : key;
+      // ⌘ / (or ?) opens the shortcut sheet.
+      if (isShortcutSheetKey(e)) {
+        take();
+        setSheetOpen(true);
+        return;
+      }
       if (lower === "z" && (e.metaKey || e.ctrlKey) && !e.altKey) {
         take();
         if (e.shiftKey) s.redo();
@@ -197,27 +250,66 @@ export function CleanRail({
       if (key === "Enter" && (e.metaKey || e.ctrlKey)) {
         if (!point) return;
         take();
-        s.setChecked(point.id, !point.checkedAt);
+        if (!e.repeat) s.setChecked(point.id, !point.checkedAt);
         return;
       }
       if (key === "]" || key === "[" || key === "'" || key === ";") {
         if (e.metaKey || e.ctrlKey) return;
         const data = key === "'" || key === ";";
+        const direction = key === "]" || key === "'" ? 1 : -1;
         const flags = openFlags(s.rows, s.marks).filter((f) => f.data === data);
-        const next = stepFlag(
-          flags,
-          s.rows,
-          openId,
-          key === "]" || key === "'" ? 1 : -1,
-        );
         take();
+        // With no score flag open, ] and [ carry on into the errors to mark.
+        const next =
+          !data && flags.length === 0
+            ? stepFlag(errorStops(s.rows), s.rows, openId, direction)
+            : stepFlag(flags, s.rows, openId, direction);
         if (next) latest.current.onSelectPoint(next.pointId);
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Esc lets go of a shot picked in the list: the film plays the point
+      // again from its start. With none picked, the room's own Esc runs.
+      if (key === "Escape") {
+        const letGo = latest.current.onLetGo;
+        if (letGo) {
+          take();
+          letGo();
+        }
+        return;
+      }
+      // Enter: back to the start of the point the film is on.
+      if (key === "Enter" && !e.shiftKey) {
+        if (!playingId) return;
+        take();
+        latest.current.onSelectPoint(playingId);
+        return;
+      }
+      const ghosts = drawsGhosts(s.marks);
+      // ↑ ↓: the open point's shots, one at a time, as the console walks them;
+      // the ends do not wrap.
+      if ((key === "ArrowUp" || key === "ArrowDown") && !e.shiftKey) {
+        if (!point) return;
+        const shots = liveShotsInOrder(point, ghosts);
+        if (shots.length === 0) return;
+        take();
+        const at = shots.findIndex((x) => x.id === shotId);
+        const step = key === "ArrowDown" ? 1 : -1;
+        const next =
+          at === -1
+            ? step === 1
+              ? 0
+              : shots.length - 1
+            : Math.min(shots.length - 1, Math.max(0, at + step));
+        if (next !== at) {
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          latest.current.onSelectShot(shots[next].id);
+        }
+        return;
+      }
+      if (e.repeat) return;
       const shot = point?.shots.find((x) => x.id === shotId) ?? null;
       if (!point || !shot) return;
-      const ghosts = drawsGhosts(s.marks);
       // A key whose field this reviewer may not change falls through to the
       // film's own shortcuts.
       const may = (action: RailAction) =>
@@ -257,6 +349,13 @@ export function CleanRail({
         if (patch) s.patchShot(shot.id, patch);
         return;
       }
+      // L is a let on a serve, as in the console; ⇧L stays the film's Loop.
+      if (isLetKey(key) && !e.shiftKey && may("result")) {
+        const patch = letKeyPatch(shot, false);
+        take();
+        if (patch) s.patchShot(shot.id, patch);
+        return;
+      }
       if (
         (isErrorKindKey(key) || isUnforcedKey(key)) &&
         !e.shiftKey &&
@@ -278,6 +377,45 @@ export function CleanRail({
         latest.current.onToggleTarget();
         return;
       }
+      // A adds a shot after the selected one, ⇧A before it.
+      if (lower === "a" && may("addShot")) {
+        take();
+        const live = liveShotsInOrder(point, ghosts);
+        const at = live.findIndex((x) => x.id === shot.id);
+        const after = e.shiftKey
+          ? at > 0
+            ? live[at - 1].id
+            : ADD_SHOT_AT_START
+          : shot.id;
+        const id = s.addShot(point.id, after);
+        if (id) latest.current.onSelectShot(id, undefined, { seek: false });
+        return;
+      }
+      // Y answers the open point's question: a row the rail armed, else the
+      // hint under the selected shot (or the first one).
+      if (lower === ACCEPT_KEY.toLowerCase() && !e.shiftKey) {
+        const row = acceptRowRef.current;
+        if (row) {
+          take();
+          row();
+          return;
+        }
+        const hint = acceptedHint(
+          pointHints(point, s.marks, latest.current.names, {
+            onPatchPoint: s.patchPoint,
+            onPatchShot: s.patchShot,
+            operations: latest.current.operations,
+          }),
+          point,
+          shot.id,
+        );
+        const action = hint ? firstHintAction(hint) : null;
+        if (action) {
+          take();
+          action.run();
+        }
+        return;
+      }
       if (lower === "r" && may(e.shiftKey ? "resetPoint" : "resetShot")) {
         take();
         if (e.shiftKey) s.resetPoint(point.id);
@@ -289,64 +427,73 @@ export function CleanRail({
   }, []);
 
   return (
-    <LabelBlackRail
-      player1Name={match.player1.name}
-      player2Name={match.player2.name}
-      checked={session.checked}
-      total={session.total}
-      saveStatus={INITIAL_SAVE_STATUS}
-      onUndo={session.undo}
-      onRedo={session.redo}
-      canUndo={session.canUndo}
-      canRedo={session.canRedo}
-      tone="dark"
-      permissions={permissions}
-      overflowOnBands
-      scrollerRef={scrollerRef}
-      affordance={null}
-      onFollow={noop}
-      points={session.rows as LabelPoint[]}
-      scores={session.scores}
-      adScoring={session.adScoring}
-      fileOffset={fileOffset}
-      names={names}
-      marks={session.marks}
-      expandedPointId={openPointId}
-      onTogglePoint={onSelectPoint}
-      editable
-      selectedShotId={selectedShotId}
-      onSelectShot={onSelectShot}
-      onPatchPoint={session.patchPoint}
-      onPatchShot={session.patchShot}
-      operations={operations}
-      playingPointId={playingPointId}
-      playingShotId={playingShotId}
-      playingWindow={playingWindow}
-      matchScore={matchScore}
-      onGoToPoint={onSelectPoint}
-      onMoveGameBoundary={session.moveGameBoundary}
-      errorCount={
-        <ChromeTooltip label="Prototype: nothing is saved" side="bottom">
-          {/* A span carries the tooltip: a disabled button fires no hover. */}
-          <span className="inline-flex">
-            <button
-              type="button"
-              disabled
-              className="h-7 cursor-default rounded-[6px] bg-[#3B82F6] px-3 text-[12px] font-medium whitespace-nowrap text-white opacity-50"
-            >
-              Update stats{session.changed > 0 ? ` · ${session.changed}` : ""}
-            </button>
-          </span>
-        </ChromeTooltip>
-      }
-      errorStrip={
-        <CleanCompareStrip
-          session={session}
-          matchId={match.id}
-          onGoToPoint={onSelectPoint}
-        />
-      }
-    />
+    <>
+      <LabelShortcutsDialog
+        open={sheetOpen}
+        groups={shortcutGroups}
+        onOpenChange={setSheetOpen}
+      />
+      <LabelBlackRail
+        player1Name={match.player1.name}
+        player2Name={match.player2.name}
+        checked={session.checked}
+        total={session.total}
+        saveStatus={INITIAL_SAVE_STATUS}
+        onUndo={session.undo}
+        onRedo={session.redo}
+        canUndo={session.canUndo}
+        canRedo={session.canRedo}
+        tone="dark"
+        permissions={permissions}
+        overflowOnBands
+        scrollerRef={scrollerRef}
+        affordance={null}
+        onFollow={noop}
+        points={session.rows as LabelPoint[]}
+        scores={session.scores}
+        adScoring={session.adScoring}
+        fileOffset={fileOffset}
+        names={names}
+        marks={session.marks}
+        expandedPointId={openPointId}
+        onTogglePoint={onSelectPoint}
+        editable
+        selectedShotId={selectedShotId}
+        onSelectShot={onSelectShot}
+        onPatchPoint={session.patchPoint}
+        onPatchShot={session.patchShot}
+        operations={operations}
+        acceptRowRef={acceptRowRef}
+        onShowShortcuts={() => setSheetOpen(true)}
+        playingPointId={playingPointId}
+        playingShotId={playingShotId}
+        playingWindow={playingWindow}
+        matchScore={matchScore}
+        onGoToPoint={onSelectPoint}
+        onMoveGameBoundary={session.moveGameBoundary}
+        errorCount={
+          <ChromeTooltip label="Prototype: nothing is saved" side="bottom">
+            {/* A span carries the tooltip: a disabled button fires no hover. */}
+            <span className="inline-flex">
+              <button
+                type="button"
+                disabled
+                className="h-7 cursor-default rounded-[6px] bg-[#3B82F6] px-3 text-[12px] font-medium whitespace-nowrap text-white opacity-50"
+              >
+                Update stats{session.changed > 0 ? ` · ${session.changed}` : ""}
+              </button>
+            </span>
+          </ChromeTooltip>
+        }
+        errorStrip={
+          <CleanCompareStrip
+            session={session}
+            matchId={match.id}
+            onGoToPoint={onSelectPoint}
+          />
+        }
+      />
+    </>
   );
 }
 

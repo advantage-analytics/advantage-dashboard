@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
-import { shortcutGroupsFor } from "./label-shortcuts";
+import { shortcutGroupsFor, type LabelShortcutGroup } from "./label-shortcuts";
 
 /**
  * The label console's shortcut sheet: every key it reads, in four groups
@@ -27,11 +27,14 @@ import { shortcutGroupsFor } from "./label-shortcuts";
 export function LabelShortcutsDialog({
   open,
   audience = "admin",
+  groups,
   onOpenChange,
 }: {
   open: boolean;
   /** A labeller's sheet leaves out the admin-only keys (the shot kinds). */
   audience?: "admin" | "labeller";
+  /** Another surface's own keys (the film room's review); absent, the console's. */
+  groups?: readonly LabelShortcutGroup[];
   onOpenChange: (open: boolean) => void;
 }) {
   return (
@@ -69,7 +72,7 @@ export function LabelShortcutsDialog({
             </DialogClose>
           </div>
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-x-7 gap-y-5 overflow-y-auto sm:grid-cols-2">
-            {shortcutGroupsFor(audience).map((group) => (
+            {(groups ?? shortcutGroupsFor(audience)).map((group) => (
               <div
                 key={group.label}
                 data-shortcut-group={group.label}
