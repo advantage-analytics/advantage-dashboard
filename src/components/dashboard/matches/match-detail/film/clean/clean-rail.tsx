@@ -37,16 +37,21 @@ import {
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import {
+  consoleSlotStops,
   errorStops,
   openFlags,
+  scoreStop,
   stepFlag,
+  type FlagStop,
 } from "@/lib/services/labels/flag-nav";
+import { sessionScoreMismatch } from "@/lib/services/labels/set-scores";
 import { drawsGhosts } from "@/lib/services/labels/marks-state";
 import {
   ADD_SHOT_AT_START,
   switchedHitter,
 } from "@/lib/services/labels/operations";
 import {
+  isNonPointEnding,
   liveShotsInOrder,
   type LabelPoint,
   type MatchScore,
@@ -135,6 +140,8 @@ export function CleanRail({
     splitPoint,
     addShot,
     shiftGameOverflow,
+    combinePoints,
+    dismissSuggestion,
   } = session;
   const operations = useMemo<LabelRowOperations>(() => {
     // What `cleanPermissions` never allows a reviewer stays a no-op, for
@@ -152,11 +159,11 @@ export function CleanRail({
         if (id) onSelectShot(id, undefined, { seek: false });
       },
       onRestoreSiteRemoval: none,
-      onDismissSuggestion: none,
+      onDismissSuggestion: dismissSuggestion,
       onInsertPoint: none,
       onShiftGameOverflow: shiftGameOverflow,
       onSplitPoint: splitPoint,
-      onCombinePoints: none,
+      onCombinePoints: combinePoints,
       onSetChecked: setChecked,
       onAskResetShot: (shotId) => resetShot(shotId),
       onAskResetPoint: resetPoint,
@@ -170,9 +177,52 @@ export function CleanRail({
     splitPoint,
     addShot,
     shiftGameOverflow,
+    combinePoints,
+    dismissSuggestion,
     onSelectShot,
   ]);
 
+  // The score flags ] and [ walk, as the console builds them: the flags on
+  // points, the entered score against the rows, and the amber slots between
+  // rows (a game won early, a point missing). The header counts the same.
+  const { rows, scores, marks, adScoring } = session;
+  const slotJumpStops = useMemo(
+    () =>
+      withoutAnswered(
+        rows,
+        consoleSlotStops(
+          {
+            points: rows,
+            games: scores.games,
+            finalScore: null,
+            matchScore,
+            videoEndsEarly: null,
+            startScore: null,
+            adScoring,
+            matchTiebreakSet: null,
+          },
+          false,
+        ),
+      ),
+    [rows, scores.games, matchScore, adScoring],
+  );
+  const scoreStops = useMemo<readonly FlagStop[]>(() => {
+    const stop = scoreStop(
+      sessionScoreMismatch({
+        points: rows,
+        games: scores.games,
+        finalScore: null,
+        matchScore,
+        videoEndsEarly: null,
+      }),
+      rows,
+    );
+    return [
+      ...openFlags(rows, marks).filter((flag) => !flag.data),
+      ...(stop ? [stop] : []),
+      ...slotJumpStops,
+    ];
+  }, [rows, scores.games, matchScore, marks, slotJumpStops]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const shortcutGroups = useMemo(
     () => cleanShortcutGroups(permissions),
@@ -196,6 +246,7 @@ export function CleanRail({
     permissions,
     operations,
     names,
+    scoreStops,
   });
   useEffect(() => {
     latest.current = {
@@ -210,6 +261,7 @@ export function CleanRail({
       permissions,
       operations,
       names,
+      scoreStops,
     };
   });
   useEffect(() => {
@@ -257,7 +309,9 @@ export function CleanRail({
         if (e.metaKey || e.ctrlKey) return;
         const data = key === "'" || key === ";";
         const direction = key === "]" || key === "'" ? 1 : -1;
-        const flags = openFlags(s.rows, s.marks).filter((f) => f.data === data);
+        const flags: readonly FlagStop[] = data
+          ? openFlags(s.rows, s.marks).filter((f) => f.data)
+          : latest.current.scoreStops;
         take();
         // With no score flag open, ] and [ carry on into the errors to mark.
         const next =
@@ -464,6 +518,7 @@ export function CleanRail({
         onPatchShot={session.patchShot}
         operations={operations}
         acceptRowRef={acceptRowRef}
+        slotStops={slotJumpStops}
         onShowShortcuts={() => setSheetOpen(true)}
         playingPointId={playingPointId}
         playingShotId={playingShotId}
@@ -498,6 +553,21 @@ export function CleanRail({
 }
 
 function noop() {}
+
+/**
+ * The room's slot stops less those on a row the reviewer already called a
+ * let or not a point: a game won early whose leftover is no point at all
+ * asks nothing (the console still asks its labeller to move the row).
+ */
+function withoutAnswered<T extends { pointId: string }>(
+  rows: readonly LabelPoint[],
+  stops: readonly T[],
+): T[] {
+  const answered = new Set(
+    rows.filter((p) => isNonPointEnding(p.ending)).map((p) => p.id),
+  );
+  return stops.filter((stop) => !answered.has(stop.pointId));
+}
 
 /**
  * What the room lets this reviewer change: the review preset

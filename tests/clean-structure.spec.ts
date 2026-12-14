@@ -222,4 +222,17 @@ test.describe("Clean match: game won, asked on the bands (variant D)", () => {
     expect(g1?.actions.map((a) => a.kind)).toEqual(["recheck"]);
     expect(g1?.title).toMatch(/ad side/);
   });
+
+  test("a leftover called not a point asks nothing", () => {
+    const rows = toLabelPoints(source).map((p) =>
+      p.id === "q5" ? { ...p, ending: "not_a_point" as const } : p,
+    );
+    const scores = labelScores(rows, false);
+    const q = overflowBandQuestions(
+      gameOverflow(rows, false),
+      scores.games,
+      rows,
+    );
+    expect(q.size).toBe(0);
+  });
 });

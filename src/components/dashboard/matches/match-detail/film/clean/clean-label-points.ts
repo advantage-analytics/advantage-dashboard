@@ -254,10 +254,14 @@ export function toMatchPoints(
   const shotById = new Map(
     source.flatMap((p) => (p.shots ?? []).map((s) => [s.id, s] as const)),
   );
-  const reshaped = rows.some((r) => !sourceById.has(r.id));
+  const reshaped = rows.some(
+    (r) => !sourceById.has(r.id) || r.status === "deleted",
+  );
   const out: MatchPoint[] = [];
   let previous: MatchPoint | null = null;
-  for (const [index, row] of rows.entries()) {
+  // A point combined into its neighbour is a tombstone: the film skips it.
+  const live = rows.filter((r) => r.status !== "deleted");
+  for (const [index, row] of live.entries()) {
     const original = sourceById.get(row.id) ?? null;
     if (original && seededById.get(row.id) === row && !reshaped) {
       out.push(original);

@@ -38,7 +38,7 @@ test.describe("rail permissions", () => {
     }
   });
 
-  test("a reviewer of an analysed match: the shot's values, forced/unforced, split, add, game ends, resets", () => {
+  test("a reviewer of an analysed match: the shot's values, forced/unforced, split, combine, let or not a point, add, game ends, resets", () => {
     expect([...USER_REVIEW_ACTIONS].sort()).toEqual(
       [
         "hitter",
@@ -46,6 +46,8 @@ test.describe("rail permissions", () => {
         "spin",
         "positions",
         "switchPlayers",
+        "combinePoints",
+        "letOrNotAPoint",
         "addShot",
         "errorKind",
         "gameBoundary",
@@ -59,9 +61,7 @@ test.describe("rail permissions", () => {
       "deleteShot",
       "deletePoint",
       "insertPoint",
-      "combinePoints",
       "movePoint",
-      "letOrNotAPoint",
       "time",
     ] as RailAction[]) {
       expect(allows({ permissions: USER_REVIEW_ACTIONS }, never)).toBe(false);

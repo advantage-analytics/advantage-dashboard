@@ -57,8 +57,9 @@ export type RailAction =
  * A player or coach reviewing an analysed match (Match Cleaning canvas,
  * "Final screens"; widened 2026-12-14): the shot's hitter, stroke, spin,
  * call and court positions, forced / unforced, a point's players, splitting
- * a point and adding a shot, moving a game's end, and resets. No deleting,
- * combining, inserting points or retiming.
+ * a point, combining two, adding a shot, calling a point a let or not a point
+ * (how a reviewer takes out an extra one), moving a game's end, and resets.
+ * No deleting, inserting points or retiming.
  */
 export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
   "hitter",
@@ -66,6 +67,8 @@ export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
   "spin",
   "positions",
   "switchPlayers",
+  "combinePoints",
+  "letOrNotAPoint",
   "result",
   "errorKind",
   "addShot",

@@ -34,6 +34,12 @@ import {
   planPlayerSwitch,
 } from "@/lib/services/labels/player-swap";
 import {
+  applyPointCombine,
+  planPointCombine,
+  type CombineDirection,
+} from "@/lib/services/labels/point-combine";
+import { applyDismiss } from "@/lib/services/labels/suggestions";
+import {
   applyPointSplit,
   draftSplitPoint,
   planPointSplit,
@@ -97,6 +103,10 @@ export interface CleanSession {
   splitPoint(pointId: string, shotId: string): void;
   /** A shot the analysis missed: after `afterShotId`, last when null, first at `ADD_SHOT_AT_START`. */
   addShot(pointId: string, afterShotId: string | null): string | null;
+  /** Two points of one game as one: the later one's shots join the earlier. */
+  combinePoints(pointId: string, direction: CombineDirection): void;
+  /** Answer a question on a point with "no": its key is dismissed. */
+  dismissSuggestion(pointId: string, key: string): void;
   /** A game's leftover points into the next game, on down the match. */
   shiftGameOverflow(fromPointId: string): void;
   /** Drag a game's band: the points between its old and new start change game. */
@@ -412,6 +422,20 @@ export function useCleanSession(
           : null;
       },
       [operate],
+    ),
+    combinePoints: useCallback(
+      (pointId, direction) => {
+        operate((r) => {
+          const plan = planPointCombine(r, pointId, direction);
+          return "error" in plan ? plan : applyPointCombine(r, plan.write);
+        });
+      },
+      [operate],
+    ),
+    dismissSuggestion: useCallback(
+      (pointId, key) =>
+        commit((r) => replace(r, pointId, (p) => applyDismiss(p, key))),
+      [commit],
     ),
     shiftGameOverflow: useCallback(
       (fromPointId) => {

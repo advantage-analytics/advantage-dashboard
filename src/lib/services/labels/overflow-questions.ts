@@ -14,7 +14,7 @@
  */
 
 import type { GameOverflow } from "./game-shift";
-import { gameKey, type LabelGameBand } from "./score";
+import { gameKey, isCountedPoint, type LabelGameBand } from "./score";
 import { labelledServeSide } from "./score-marks";
 import type { LabelPoint, LabelServeSide } from "./session";
 
@@ -57,9 +57,11 @@ export function overflowBandQuestions(
     const band = games[at];
     const next = games[at + 1];
     const sameSet = next && next.setNumber === band.setNumber;
+    // A row the reviewer called a let or not a point is answered: only the
+    // points that still count are "too many".
     const leftovers = overflow.leftovers
       .map((l) => byId.get(l.id))
-      .filter((p): p is LabelPoint => p !== undefined);
+      .filter((p): p is LabelPoint => p !== undefined && isCountedPoint(p));
     const first = leftovers[0];
     if (!first) continue;
     const numbers = leftovers.map((p) => p.pointIndex + 1);
