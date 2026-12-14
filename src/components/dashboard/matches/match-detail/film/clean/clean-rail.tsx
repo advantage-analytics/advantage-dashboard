@@ -81,7 +81,11 @@ export function CleanRail({
 }) {
   const { match } = useMatchData();
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const permissions = cleanPermissions(Boolean(match.verification));
+  // Compare mode starts from the analysis, before anyone verified it: the
+  // whole review preset, whatever the match says now.
+  const permissions = cleanPermissions(
+    Boolean(match.verification) && !session.compare,
+  );
   const names = useMemo(
     () => sideNames(match.player1.name, match.player2.name),
     [match.player1.name, match.player2.name],
