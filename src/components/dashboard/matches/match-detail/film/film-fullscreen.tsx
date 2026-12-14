@@ -376,6 +376,7 @@ function letBarsFold(): () => void {
 
 /** The court card's marks in clean mode: the overlay draws them instead. */
 const NO_MARKS: readonly FilmCourtMark[] = [];
+const NO_ORIGINALS: ReadonlyMap<string, MatchShot> = new Map();
 
 /** The points drawer's width, and the cleaning list's. */
 const DRAWER_WIDTH = 320;
@@ -1487,9 +1488,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       "positions",
     );
   const placeCleanShot = canPlace ? p.clean?.session.placeShot : undefined;
-  const cleanSource = p.clean?.session.source;
+  // The court follows the film like the room's own, until a shot is picked
+  // in the list: then it shows that shot alone, its hit and its landing, to
+  // read or move.
+  const pickedShot = held ? cleanShot : null;
+  const courtCleans = pickedShot !== null;
   const cleanOverlay = useMemo(() => {
-    if (!placeCleanShot || !activePoint) return undefined;
+    if (!placeCleanShot || !activePoint || !pickedShot) return undefined;
     // The court's own orientation for the point (`pointMarks`): the camera
     // frame never rotates; any other source reads it from the shots.
     const youLow =
@@ -1497,12 +1502,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         ? true
         : (youAreAtLowEnd(activePoint.shots ?? [], sides.you.isPlayer1) ??
           true);
-    const original = cleanSource?.find((q) => q.id === activePoint.id);
     return (
       <CleanCourtOverlay
-        shots={activePoint.shots ?? []}
-        originals={new Map((original?.shots ?? []).map((s) => [s.id, s]))}
-        selectedId={cleanShot?.id ?? null}
+        shots={[pickedShot]}
+        originals={NO_ORIGINALS}
+        selectedId={pickedShot.id}
         target={cleanTarget}
         youIsPlayer1={sides.you.isPlayer1}
         youLow={youLow}
@@ -1511,11 +1515,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     );
   }, [
     placeCleanShot,
-    cleanShot,
+    pickedShot,
     cleanTarget,
     courtView,
     activePoint,
-    cleanSource,
     sides.you.isPlayer1,
   ]);
   // The card's header in clean mode (Distilled board): which shot the clicks
@@ -1552,10 +1555,14 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   >(
     () => ({
       mode: courtCardMode,
-      title: cleaning ? cleanCardTitle : courtTitle,
-      caption: cleaning ? cleanCardCaption : courtCaption,
-      // In clean mode the overlay draws the point's marks itself.
-      marks: canPlace ? NO_MARKS : courtMarks,
+      title: courtCleans ? cleanCardTitle : courtTitle,
+      caption: courtCleans ? cleanCardCaption : courtCaption,
+      // A picked shot: the overlay draws it alone. Otherwise the room's own.
+      marks: !courtCleans
+        ? courtMarks
+        : canPlace
+          ? NO_MARKS
+          : courtMarks.filter((m) => m.shotId === pickedShot?.id),
       // Who is who is `useMatchSides()`'s call, never player order.
       youName: lastNameOf(sides.you.name),
       opponentName: lastNameOf(sides.opp.name),
@@ -1570,7 +1577,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     }),
     [
       cleanOverlay,
-      cleaning,
+      courtCleans,
+      pickedShot,
       canPlace,
       cleanCardTitle,
       cleanCardCaption,
@@ -2457,6 +2465,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                       onSelectShot={selectCleanShot}
                       onToggleTarget={toggleCleanTarget}
                       onLetGo={held ? letGoOfCleanShot : null}
+                      onCollapse={collapsePanel}
                     />
                   ) : undefined
                 }

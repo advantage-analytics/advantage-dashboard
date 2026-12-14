@@ -88,6 +88,7 @@ export function CleanRail({
   onSelectShot,
   onToggleTarget,
   onLetGo,
+  onCollapse,
 }: {
   session: CleanSession;
   openPointId: string | null;
@@ -110,6 +111,8 @@ export function CleanRail({
    * start. Null while no shot is picked (the film's own shot is followed).
    */
   onLetGo: (() => void) | null;
+  /** Hide the list: the room's drawer folds away (P, or "Points" to bring it back). */
+  onCollapse?: () => void;
 }) {
   const { match } = useMatchData();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -521,6 +524,7 @@ export function CleanRail({
         acceptRowRef={acceptRowRef}
         slotStops={slotJumpStops}
         onShowShortcuts={() => setSheetOpen(true)}
+        onCollapse={onCollapse}
         playingPointId={playingPointId}
         playingShotId={playingShotId}
         playingWindow={playingWindow}

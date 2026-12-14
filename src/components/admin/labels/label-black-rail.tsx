@@ -13,6 +13,7 @@ import {
 import {
   Keyboard,
   Maximize2,
+  PanelRightClose,
   Minimize2,
   MoreHorizontal,
   Scale,
@@ -181,6 +182,7 @@ export function LabelBlackRail({
   onUndo,
   onRedo,
   onShowShortcuts,
+  onCollapse,
   acceptRowRef,
   missingShots = 0,
   onAddMissingShots,
@@ -265,6 +267,11 @@ export function LabelBlackRail({
    * button before Undo. Absent, there is no button.
    */
   onShowShortcuts?: () => void;
+  /**
+   * Hide the rail (the film room's drawer, which it fills in clean mode).
+   * Absent: no button — the console's rail does not hide.
+   */
+  onCollapse?: () => void;
   /**
    * Where the rail leaves the accept key's answer for the row between points
    * at the open point (`acceptRow`), or null with none: the console's Y calls
@@ -1220,6 +1227,28 @@ export function LabelBlackRail({
                 )}
               >
                 <Redo2
+                  className="size-3.5"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
+          ) : null}
+          {onCollapse ? (
+            <ChromeTooltip
+              label="Hide the list"
+              shortcut="P"
+              side="bottom"
+              align="end"
+            >
+              <button
+                type="button"
+                data-label-rail-collapse=""
+                aria-label="Collapse point list"
+                onClick={onCollapse}
+                className={HEADER_BUTTON}
+              >
+                <PanelRightClose
                   className="size-3.5"
                   strokeWidth={1.6}
                   aria-hidden="true"

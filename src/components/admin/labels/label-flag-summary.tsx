@@ -226,7 +226,9 @@ export function LabelFlagSummary({
       data-label-flag-summary=""
       className={cn(
         "inline-flex items-center",
-        notice ? "min-w-0 shrink" : "shrink-0",
+        // The score chip truncates (its tooltip says it whole) before the
+        // header's buttons are pushed out of a narrow rail.
+        notice || scoreStop ? "min-w-0 shrink" : "shrink-0",
       )}
     >
       {scoreStop ? (
@@ -243,7 +245,7 @@ export function LabelFlagSummary({
             disabled={!onGoToPoint}
             onClick={() => go(scoreStop.pointId)}
             className={cn(
-              "mr-1 inline-flex h-6 max-w-[240px] cursor-pointer items-center gap-1 rounded-[6px] px-[7px] text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
+              "mr-1 inline-flex h-6 max-w-[240px] min-w-0 cursor-pointer items-center gap-1 rounded-[6px] px-[7px] text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
               ink.next,
             )}
           >
