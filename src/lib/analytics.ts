@@ -9,7 +9,7 @@ import type { ConnectorApp } from "@/lib/auth/oauth-consent";
 import type { StepViewedProps } from "@/app/onboarding/steps";
 import type { LoginDestination } from "@/lib/auth/next-area";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
-import type { AuthErrorField } from "@/lib/auth/error-messages";
+import type { AuthErrorField, PasswordPart } from "@/lib/auth/error-messages";
 import type { AuthErrorPageReason } from "@/lib/auth/auth-error-reason";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
@@ -327,6 +327,11 @@ export interface AnalyticsEvents {
   sign_up_refused: {
     field: AuthErrorField;
     reason: SignUpRefusalReason;
+    /**
+     * `password_rule` only: the parts of the rule missed (`passwordMissing`),
+     * never the password, its length or a character of it.
+     */
+    password_missing?: PasswordPart[];
   };
 
   // The "Built for the bigger screen" gate (`MobileGate`), once per mount
