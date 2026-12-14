@@ -104,6 +104,7 @@ import {
   gameServeRepeatBeforePoints,
   gameServeRepeats,
 } from "@/lib/services/labels/game-serve-order";
+import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { LabelGameBand } from "./label-game-band";
 import {
   BlackGameLocked,
@@ -189,6 +190,7 @@ export function LabelBlackRail({
   showSession = true,
   shotKinds = false,
   permissions,
+  overflowOnBands = false,
   onExit,
   onFullScreen,
   scrollerRef,
@@ -281,6 +283,12 @@ export function LabelBlackRail({
   shotKinds?: boolean;
   /** `EditContext.permissions`: what this rail may change. Absent: everything. */
   permissions?: ReadonlySet<RailAction>;
+  /**
+   * Ask "game won, a point still after it" on the game bands (variant D,
+   * `overflow-questions.ts`) instead of the console's own row. The film
+   * room's review.
+   */
+  overflowOnBands?: boolean;
   /** Leave the full-screen view. Absent, there is no exit button. */
   onExit?: () => void;
   onFullScreen?: () => void;
@@ -788,6 +796,49 @@ export function LabelBlackRail({
         : NO_UNDERFLOW,
     [editable, points, adScoring, matchTiebreakSet, startScore],
   );
+  // Variant D: the overflow's question on the bands, its answers bound here.
+  const bandQuestions = useMemo(() => {
+    if (!overflowOnBands || !allows({ permissions }, "gameBoundary")) {
+      return null;
+    }
+    const asked = overflowBandQuestions(
+      [...overflowBefore.values()].map((slot) => slot.overflow),
+      scores.games,
+      points,
+      marks?.serveSides,
+    );
+    const bound = new Map<
+      string,
+      {
+        text: string;
+        title: string;
+        actions: { label: string; run: () => void }[];
+      }
+    >();
+    for (const [key, q] of asked) {
+      bound.set(key, {
+        text: q.text,
+        title: q.title,
+        actions: q.actions.map((a) => ({
+          label: a.label,
+          run:
+            a.kind === "recheck"
+              ? () => onGoToPoint?.(a.pointId)
+              : () => operations?.onShiftGameOverflow(a.fromPointId),
+        })),
+      });
+    }
+    return bound;
+  }, [
+    overflowOnBands,
+    permissions,
+    overflowBefore,
+    scores.games,
+    points,
+    marks?.serveSides,
+    onGoToPoint,
+    operations,
+  ]);
   // The locked games that do not add up, by their first live point: the
   // "doesn't add up" slot under the band, in place of the two above, which
   // skip a locked game (label-game-locked.tsx).
@@ -842,7 +893,7 @@ export function LabelBlackRail({
             : operations.onInsertPoint(id),
       };
     }
-    if (overflowBefore.get(id) && operations) {
+    if (overflowBefore.get(id) && operations && !overflowOnBands) {
       return {
         kind: "overflow",
         run: () => operations.onShiftGameOverflow(id),
@@ -888,6 +939,7 @@ export function LabelBlackRail({
     foldBefore,
     slotBefore,
     overflowBefore,
+    overflowOnBands,
     serveOrderBefore,
     courtEndBefore,
     serveRepeatBefore,
@@ -1340,6 +1392,7 @@ export function LabelBlackRail({
                           draggedGame.gameNumber === band.gameNumber
                         }
                         menu={tone}
+                        question={bandQuestions?.get(gameKey(band))}
                       />
                     ) : null}
                     {locked ? (
@@ -1366,7 +1419,9 @@ export function LabelBlackRail({
                         acceptKey={accepts === "point"}
                       />
                     ) : null}
-                    {overflow && allows(edit, "gameBoundary") ? (
+                    {overflow &&
+                    !overflowOnBands &&
+                    allows(edit, "gameBoundary") ? (
                       <BlackGameOverflow
                         overflow={overflow.overflow}
                         summary={overflow.summary}

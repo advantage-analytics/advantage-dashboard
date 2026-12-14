@@ -211,10 +211,35 @@ function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {
   };
 }
 
+/** A stroke the analysis never had (added in the room), as the film reads one. */
+function addedMatchShot(shot: LabelShot, number: number): MatchShot {
+  return {
+    id: shot.id,
+    shotNumber: number,
+    isPlayer1: shot.hitter !== "p2",
+    shotType: shot.stroke ? STROKE_NAME[shot.stroke] : null,
+    spinType: shot.spin ? titleCase(shot.spin) : null,
+    zone: null,
+    result: shot.result ? titleCase(shot.result) : null,
+    videoTime: shot.videoTime,
+    bounceVideoTime: null,
+    contactX: shot.contactX,
+    contactY: shot.contactY,
+    landingX: shot.landingX,
+    landingY: shot.landingY,
+  };
+}
+
 /**
  * The edited rows read back for the film. `seeded` is what `toLabelPoints`
  * returned: a row (or shot) still the same object as there comes back as the
- * original `MatchPoint` (or `MatchShot`).
+ * original `MatchPoint` (or `MatchShot`) — unless the rows' shape changed (a
+ * split point), when every point is renumbered in row order.
+ *
+ * A shot keeps its original wherever it now sits (a split moves shots to a
+ * new point); a shot added in the room is drawn from its row alone. A point
+ * split off another borrows that point's fields for what the rows do not
+ * hold (scores, flags), and its own shots' times.
  */
 export function toMatchPoints(
   rows: readonly LabelPoint[],
@@ -223,35 +248,56 @@ export function toMatchPoints(
 ): MatchPoint[] {
   const seededById = new Map(seeded.map((p) => [p.id, p]));
   const sourceById = new Map(source.map((p) => [p.id, p]));
+  const seededShots = new Map(
+    seeded.flatMap((p) => p.shots.map((s) => [s.id, s] as const)),
+  );
+  const shotById = new Map(
+    source.flatMap((p) => (p.shots ?? []).map((s) => [s.id, s] as const)),
+  );
+  const reshaped = rows.some((r) => !sourceById.has(r.id));
   const out: MatchPoint[] = [];
-  for (const row of rows) {
-    const original = sourceById.get(row.id);
-    if (!original) continue;
-    if (seededById.get(row.id) === row) {
+  let previous: MatchPoint | null = null;
+  for (const [index, row] of rows.entries()) {
+    const original = sourceById.get(row.id) ?? null;
+    if (original && seededById.get(row.id) === row && !reshaped) {
       out.push(original);
+      previous = original;
       continue;
     }
-    const seededRow = seededById.get(row.id);
-    const seededShots = new Map((seededRow?.shots ?? []).map((s) => [s.id, s]));
-    const shotById = new Map((original.shots ?? []).map((s) => [s.id, s]));
-    const shots = row.shots
-      .filter((s) => s.status !== "deleted")
-      .map((s) => {
-        const was = shotById.get(s.id);
-        if (!was) return null;
-        return seededShots.get(s.id) === s ? was : toMatchShot(s, was);
-      })
-      .filter((s): s is MatchShot => s !== null);
-    out.push({
-      ...original,
-      shots,
-      wonByPlayer1:
-        row.winner === null ? original.wonByPlayer1 : row.winner === "p1",
-      resultType: resultTypeOf(row, original.resultType),
-      letReplayed: row.ending === "let_replayed" || undefined,
+    const template = original ?? previous ?? source[0];
+    if (!template) continue;
+    const shots = orderedLive(row.shots).map((s, i) => {
+      const was = shotById.get(s.id);
+      if (!was) return addedMatchShot(s, i + 1);
+      return seededShots.get(s.id) === s ? was : toMatchShot(s, was);
     });
+    const first = shots.find((s) => s.videoTime !== null)?.videoTime ?? null;
+    const point: MatchPoint = {
+      ...template,
+      id: row.id,
+      pointNumber: reshaped ? index + 1 : template.pointNumber,
+      setNumber: row.setNumber ?? template.setNumber,
+      gameNumber: row.gameNumber ?? template.gameNumber,
+      serverIsPlayer1:
+        row.server === null ? template.serverIsPlayer1 : row.server === "p1",
+      shots,
+      rallyLength: original ? template.rallyLength : shots.length,
+      videoTime: original ? template.videoTime : (first ?? template.videoTime),
+      saved: original ? template.saved : false,
+      savedBy: original ? template.savedBy : [],
+      wonByPlayer1:
+        row.winner === null ? template.wonByPlayer1 : row.winner === "p1",
+      resultType: resultTypeOf(row, original ? template.resultType : ""),
+      letReplayed: row.ending === "let_replayed" || undefined,
+    };
+    out.push(point);
+    previous = point;
   }
   return out;
+}
+
+function orderedLive(shots: readonly LabelShot[]): LabelShot[] {
+  return shots.filter((s) => s.status !== "deleted");
 }
 
 /**

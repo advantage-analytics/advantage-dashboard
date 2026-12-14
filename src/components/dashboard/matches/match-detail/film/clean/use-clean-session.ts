@@ -10,15 +10,42 @@ import {
   type LabelPointPatch,
   type LabelShotPatch,
 } from "@/lib/services/labels/edit";
-import { endingPatchForShotChange } from "@/lib/services/labels/ending-derived";
+import {
+  deriveEnding,
+  endingPatchForShotChange,
+  endingPatchTo,
+} from "@/lib/services/labels/ending-derived";
+import { planGameBoundary } from "@/lib/services/labels/game-boundary";
+import {
+  applyGameShift,
+  planGameShift,
+} from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import {
+  applyPointMove,
+  destinationServerIn,
+  planAddedShot,
+  planPointMove,
+  type LabelGame,
+} from "@/lib/services/labels/operations";
+import {
   applyPlayerSwitch,
+  applyShotSwaps,
   planPlayerSwitch,
 } from "@/lib/services/labels/player-swap";
+import {
+  applyPointSplit,
+  draftSplitPoint,
+  planPointSplit,
+} from "@/lib/services/labels/point-split";
 import { labelScores, type LabelScores } from "@/lib/services/labels/score";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
-import { labelProgress, type LabelPoint } from "@/lib/services/labels/session";
+import {
+  labelProgress,
+  orderLabelShots,
+  type LabelPoint,
+  type LabelShot,
+} from "@/lib/services/labels/session";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
 import type { CourtPoint } from "./clean-edits";
@@ -65,6 +92,17 @@ export interface CleanSession {
   resetShot(shotId: string): void;
   resetPoint(pointId: string): void;
   resetAll(): void;
+  /** Split a point at one of its shots: that shot and the rest start a new point. */
+  splitPoint(pointId: string, shotId: string): void;
+  /** A shot the analysis missed: after `afterShotId`, last when null, first at `ADD_SHOT_AT_START`. */
+  addShot(pointId: string, afterShotId: string | null): string | null;
+  /** A game's leftover points into the next game, on down the match. */
+  shiftGameOverflow(fromPointId: string): void;
+  /** Drag a game's band: the points between its old and new start change game. */
+  moveGameBoundary(game: LabelGame, beforePointId: string): void;
+  /** The last refusal ("This is the point's first shot…"), until the next edit. */
+  notice: string | null;
+  clearNotice(): void;
 }
 
 interface History {
@@ -102,6 +140,122 @@ function withShotChange(
   return replace(rows, before.id, () => settled);
 }
 
+/** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
+function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
+  return replace(rows, id, (p) => {
+    const now = deriveEnding(p, false);
+    const patch = now ? endingPatchTo(p, now) : null;
+    return patch ? applyLabelPointPatch(p, patch) : p;
+  });
+}
+
+/** A point split at a shot, as the console splits it, endings read again. */
+export function splitRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  shotId: string,
+  newId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planPointSplit(rows, pointId, shotId);
+  if ("error" in plan) return plan;
+  const draft = draftSplitPoint(plan.write.insert, newId);
+  const split = applyPointSplit(rows, pointId, draft, plan.write);
+  return settleEnding(settleEnding(split, pointId), newId);
+}
+
+/** A stroke added to a point, as the console's "Add shot" seeds it. */
+export function addShotRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  afterShotId: string | null,
+  newId: string,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point) return { error: "That point is not in this match." };
+  const plan = planAddedShot(point, afterShotId, null);
+  if ("error" in plan) return plan;
+  const shot: LabelShot = {
+    id: newId,
+    labelPointId: pointId,
+    eventId: null,
+    afterEventId: plan.write.after_event_id,
+    status: "added",
+    statusBeforeDelete: null,
+    deleteReason: null,
+    hitter: plan.write.hitter,
+    stroke: null,
+    result: null,
+    resultCalled: false,
+    spin: null,
+    contactX: null,
+    contactY: null,
+    landingX: null,
+    landingY: null,
+    videoTime: plan.write.video_time,
+    unclear: [],
+    tags: [],
+    siteRemoval: null,
+    siteRemovalRestoredAt: null,
+    seed: null,
+  };
+  return replace(rows, pointId, (p) => ({
+    ...p,
+    status: p.status === "added" ? "added" : "edited",
+    shots: orderLabelShots([...p.shots, shot]),
+  }));
+}
+
+/** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
+export function shiftRows(
+  rows: readonly LabelPoint[],
+  adScoring: boolean,
+  fromPointId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planGameShift(rows, adScoring, fromPointId);
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/**
+ * A game's band dragged (`planGameBoundary`): each point of the run joins
+ * `to`, taking its server (and, where its strokes say the old server served
+ * it, the players switch), and the dragged game's new first point holds the
+ * lock — the console's `moveBoundary`, with the switch always confirmed.
+ */
+export function boundaryRows(
+  rows: readonly LabelPoint[],
+  game: LabelGame,
+  beforePointId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planGameBoundary(rows, game, beforePointId);
+  if ("error" in plan) return plan;
+  const { to, pointIds, lockPointId, unlockPointIds } = plan.write;
+  let next = [...rows];
+  for (const id of pointIds) {
+    const before = next.find((p) => p.id === id);
+    if (!before) continue;
+    const move = planPointMove(
+      before,
+      to,
+      destinationServerIn(next, id, to),
+      true,
+    );
+    if ("error" in move) return move;
+    next = applyShotSwaps(
+      replace(next, id, (p) => applyPointMove(p, move.write)),
+      move.shots,
+    );
+  }
+  const unlock = new Set(unlockPointIds);
+  return next.map((p) =>
+    p.id === lockPointId
+      ? { ...p, gameStartLocked: true }
+      : unlock.has(p.id)
+        ? { ...p, gameStartLocked: false }
+        : p,
+  );
+}
+
 export function useCleanSession(
   source: readonly MatchPoint[],
   /** `Match.adScoring`, the match record's format; null falls back to the points. */
@@ -131,14 +285,29 @@ export function useCleanSession(
     future: [],
   }));
   const rows = history.now;
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const commit = useCallback(
-    (next: (rows: LabelPoint[]) => LabelPoint[]) =>
-      setHistory((h) => {
-        const after = next(h.now);
-        return { past: [...h.past, h.now], now: after, future: [] };
-      }),
-    [],
+  const commit = useCallback((next: (rows: LabelPoint[]) => LabelPoint[]) => {
+    setNotice(null);
+    setHistory((h) => {
+      const after = next(h.now);
+      return after === h.now
+        ? h
+        : { past: [...h.past, h.now], now: after, future: [] };
+    });
+  }, []);
+  /** A structural edit: planned on the rows as they stand, refused with a notice. */
+  const operate = useCallback(
+    (run: (rows: LabelPoint[]) => LabelPoint[] | { error: string }) => {
+      const planned = run(history.now);
+      if ("error" in planned) {
+        setNotice(planned.error);
+        return false;
+      }
+      commit(() => planned);
+      return true;
+    },
+    [commit, history.now],
   );
 
   const seededPoint = useCallback(
@@ -158,11 +327,14 @@ export function useCleanSession(
   const { checked, total } = labelProgress(rows);
   const changed = rows.filter((p) => {
     const was = seededPoint(p.id);
-    if (!was) return false;
+    if (!was) return true;
     return (
       p.winner !== was.winner ||
       p.ending !== was.ending ||
       p.errorKind !== was.errorKind ||
+      p.setNumber !== was.setNumber ||
+      p.gameNumber !== was.gameNumber ||
+      p.shots.length !== was.shots.length ||
       p.shots.some((s, i) => s.status !== "kept" || s !== was.shots[i])
     );
   }).length;
@@ -177,6 +349,35 @@ export function useCleanSession(
     checked,
     total,
     changed,
+    notice,
+    clearNotice: useCallback(() => setNotice(null), []),
+    splitPoint: useCallback(
+      (pointId, shotId) => {
+        operate((r) => splitRows(r, pointId, shotId, crypto.randomUUID()));
+      },
+      [operate],
+    ),
+    addShot: useCallback(
+      (pointId, afterShotId) => {
+        const id = crypto.randomUUID();
+        return operate((r) => addShotRows(r, pointId, afterShotId, id))
+          ? id
+          : null;
+      },
+      [operate],
+    ),
+    shiftGameOverflow: useCallback(
+      (fromPointId) => {
+        operate((r) => shiftRows(r, adScoring, fromPointId));
+      },
+      [operate, adScoring],
+    ),
+    moveGameBoundary: useCallback(
+      (game, beforePointId) => {
+        operate((r) => boundaryRows(r, game, beforePointId));
+      },
+      [operate],
+    ),
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     undo: useCallback(

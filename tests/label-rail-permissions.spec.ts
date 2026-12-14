@@ -70,13 +70,8 @@ test.describe("rail permissions", () => {
     expect([...VERIFIED_TAG_ACTIONS]).toEqual(["errorKind"]);
   });
 
-  test("the room today holds back what the browser cannot do yet", () => {
-    const review = cleanPermissions(false);
-    for (const notYet of ["addShot", "splitPoint", "gameBoundary"] as const) {
-      expect(review.has(notYet)).toBe(false);
-    }
-    expect(review.has("result")).toBe(true);
-    expect(review.has("errorKind")).toBe(true);
+  test("the room gives a reviewer the whole review preset", () => {
+    expect(cleanPermissions(false)).toBe(USER_REVIEW_ACTIONS);
     expect([...cleanPermissions(true)]).toEqual(["errorKind"]);
   });
 });

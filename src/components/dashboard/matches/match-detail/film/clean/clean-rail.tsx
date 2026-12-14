@@ -96,10 +96,18 @@ export function CleanRail({
     [match.score.sets],
   );
 
-  const { setChecked, resetShot, resetPoint, switchPlayers } = session;
+  const {
+    setChecked,
+    resetShot,
+    resetPoint,
+    switchPlayers,
+    splitPoint,
+    addShot,
+    shiftGameOverflow,
+  } = session;
   const operations = useMemo<LabelRowOperations>(() => {
-    // Nothing these answer is allowed by `cleanPermissions` yet; they stay
-    // as no-ops for the type.
+    // What `cleanPermissions` never allows a reviewer stays a no-op, for
+    // the type.
     const none = () => {};
     return {
       onAskDeleteShot: none,
@@ -107,19 +115,32 @@ export function CleanRail({
       onRestoreShot: none,
       onRestorePoint: none,
       onMovePoint: none,
-      onAddShot: none,
+      onAddShot: (pointId, afterShotId) => {
+        const id = addShot(pointId, afterShotId);
+        // The new stroke is the one the court's next click places.
+        if (id) onSelectShot(id, undefined, { seek: false });
+      },
       onRestoreSiteRemoval: none,
       onDismissSuggestion: none,
       onInsertPoint: none,
-      onShiftGameOverflow: none,
-      onSplitPoint: none,
+      onShiftGameOverflow: shiftGameOverflow,
+      onSplitPoint: splitPoint,
       onCombinePoints: none,
       onSetChecked: setChecked,
       onAskResetShot: (shotId) => resetShot(shotId),
       onAskResetPoint: resetPoint,
       onSwitchPlayers: switchPlayers,
     };
-  }, [setChecked, resetShot, resetPoint, switchPlayers]);
+  }, [
+    setChecked,
+    resetShot,
+    resetPoint,
+    switchPlayers,
+    splitPoint,
+    addShot,
+    shiftGameOverflow,
+    onSelectShot,
+  ]);
 
   // The console's keys, ahead of the room's own (capture), only for what the
   // console means by them; anything else falls through to the film.
@@ -276,6 +297,7 @@ export function CleanRail({
       canRedo={session.canRedo}
       tone="dark"
       permissions={permissions}
+      overflowOnBands
       scrollerRef={scrollerRef}
       affordance={null}
       onFollow={noop}
@@ -298,6 +320,7 @@ export function CleanRail({
       playingWindow={playingWindow}
       matchScore={matchScore}
       onGoToPoint={onSelectPoint}
+      onMoveGameBoundary={session.moveGameBoundary}
       errorCount={
         <ChromeTooltip label="Prototype: nothing is saved" side="bottom">
           {/* A span carries the tooltip: a disabled button fires no hover. */}
@@ -313,8 +336,12 @@ export function CleanRail({
         </ChromeTooltip>
       }
       errorStrip={
-        <p className="px-3.5 py-2 text-[11px] text-white/50">
-          Prototype: changes last until you leave the page and are never saved.
+        <p
+          className={`px-3.5 py-2 text-[11px] ${session.notice ? "text-[#FCA5A5]" : "text-white/50"}`}
+          role={session.notice ? "status" : undefined}
+        >
+          {session.notice ??
+            "Prototype: changes last until you leave the page and are never saved."}
         </p>
       }
     />
@@ -324,21 +351,10 @@ export function CleanRail({
 function noop() {}
 
 /**
- * What the room lets a reviewer change, today. The review preset allows
- * splitting, adding shots and moving a game's end too, but the in-browser
- * session cannot do those yet, so they stay off rather than show and do
- * nothing. A verified match allows forced / unforced alone.
+ * What the room lets a reviewer change: the review preset (calls, forced /
+ * unforced, splitting a point, adding a shot, moving a game's end, resets)
+ * or, on a verified match, forced / unforced alone.
  */
-const NOT_YET_IN_BROWSER: ReadonlySet<RailAction> = new Set([
-  "addShot",
-  "splitPoint",
-  "gameBoundary",
-]);
-const REVIEW_NOW: ReadonlySet<RailAction> = new Set(
-  [...USER_REVIEW_ACTIONS].filter((a) => !NOT_YET_IN_BROWSER.has(a)),
-);
-
-/** The room's permissions for this match: one place, read by rail and court. */
 export function cleanPermissions(verified: boolean): ReadonlySet<RailAction> {
-  return verified ? VERIFIED_TAG_ACTIONS : REVIEW_NOW;
+  return verified ? VERIFIED_TAG_ACTIONS : USER_REVIEW_ACTIONS;
 }

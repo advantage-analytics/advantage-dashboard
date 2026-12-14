@@ -9,6 +9,7 @@ import {
   FloatMenuLabel,
   type FloatMenuTone,
 } from "@/components/ui/float-menu";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
 import {
   gameFirstServer,
@@ -270,6 +271,7 @@ export const LabelGameBand = memo(function LabelGameBand({
   dragging = false,
   gripTrack = false,
   menu = "dark",
+  question,
 }: {
   band: LabelGameBandScore;
   points: readonly LabelPoint[];
@@ -301,6 +303,16 @@ export const LabelGameBand = memo(function LabelGameBand({
   gripTrack?: boolean;
   /** The menus' tone: portalled, so the rail's palette does not reach them. */
   menu?: FloatMenuTone;
+  /**
+   * The game's question, asked after its server in amber with its answers
+   * as text links (variant D, the film room's review): "One point too many ·
+   * Recheck". It takes the outcome's place. The rail binds the answers.
+   */
+  question?: {
+    text: string;
+    title: string;
+    actions: readonly { label: string; run: () => void }[];
+  } | null;
 }) {
   // The model reads every row of the game: once per band and rows, not on
   // every playback crossing.
@@ -334,7 +346,32 @@ export const LabelGameBand = memo(function LabelGameBand({
   // with menus the server is a trigger whose `-mr-1.5` takes back its padding
   // and the flex row drops a text space, so the dot would sit flush against
   // the trigger's words; without them an inline margin reads the same.
-  const tail = ended ? (
+  const tail = question ? (
+    <span
+      data-game-question=""
+      className={cn(
+        BAND_META,
+        "ml-1 flex items-center gap-1.5 text-[var(--rail-amber)]",
+      )}
+    >
+      <ChromeTooltip label={question.title} side="bottom" wrap>
+        <span>· {question.text}</span>
+      </ChromeTooltip>
+      {question.actions.map((action) => (
+        <button
+          key={action.label}
+          type="button"
+          // A click on the band's text starts no drag.
+          draggable={false}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={action.run}
+          className="-my-1 inline-flex h-[22px] items-center rounded-[4px] px-1 underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+        >
+          {action.label}
+        </button>
+      ))}
+    </span>
+  ) : ended ? (
     <span
       data-game-outcome={outcome?.kind}
       className={cn(

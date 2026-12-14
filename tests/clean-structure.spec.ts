@@ -1,0 +1,225 @@
+import { expect, test } from "@playwright/test";
+
+import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
+import {
+  toLabelPoints,
+  toMatchPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  addShotRows,
+  boundaryRows,
+  shiftRows,
+  splitRows,
+} from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import { gameOverflow } from "@/lib/services/labels/game-shift";
+import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
+import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
+import { gameKey, labelScores } from "@/lib/services/labels/score";
+import type { LabelPoint } from "@/lib/services/labels/session";
+
+import { pt } from "./fixtures/film-point";
+
+function shot(
+  id: string,
+  n: number,
+  isPlayer1: boolean,
+  shotType: string,
+  result: string,
+  videoTime: number,
+): MatchShot {
+  return {
+    id,
+    shotNumber: n,
+    isPlayer1,
+    shotType,
+    spinType: "Topspin",
+    zone: null,
+    result,
+    videoTime,
+    bounceVideoTime: null,
+    contactX: null,
+    contactY: null,
+    landingX: null,
+    landingY: null,
+  };
+}
+
+/** One point of a game Lee (player1) serves: an ace at `t` seconds. */
+function ace(
+  id: string,
+  game: number,
+  t: number,
+  leeServes = true,
+): MatchPoint {
+  return pt({
+    id,
+    gameNumber: game,
+    serverIsPlayer1: leeServes,
+    wonByPlayer1: leeServes,
+    resultType: "Ace",
+    videoTime: t,
+    shots: [shot(`${id}-s1`, 1, leeServes, "First Serve", "In", t)],
+  });
+}
+
+/**
+ * Two rallies the analysis read as one point: Lee serves and wins with a
+ * forehand, then Lee serves again and Kai's return goes out.
+ */
+const merged = pt({
+  id: "m",
+  videoTime: 10,
+  resultType: "Forehand Error",
+  wonByPlayer1: true,
+  shots: [
+    shot("m1", 1, true, "First Serve", "In", 10),
+    shot("m2", 2, false, "Forehand", "In", 11),
+    shot("m3", 3, true, "Forehand", "In", 12),
+    shot("m4", 4, true, "First Serve", "In", 30),
+    shot("m5", 5, false, "Backhand", "Out", 31),
+  ],
+});
+
+const live = (rows: LabelPoint[] | { error: string }) => {
+  if ("error" in rows) throw new Error(rows.error);
+  return rows;
+};
+
+test.describe("Clean match: splitting a point", () => {
+  test("the shot and the rest become a new point, each ending read again", () => {
+    const seeded = toLabelPoints([merged]);
+    const rows = live(splitRows(seeded, "m", "m4", "new"));
+    expect(rows.map((p) => p.id)).toEqual(["m", "new"]);
+    expect(rows[0].shots.map((s) => s.id)).toEqual(["m1", "m2", "m3"]);
+    expect(rows[0].winner).toBe("p1");
+    expect(rows[0].ending).toBe("winner");
+    expect(rows[1].shots.map((s) => s.id)).toEqual(["m4", "m5"]);
+    expect(rows[1].status).toBe("added");
+    expect(rows[1].ending).toBe("service_winner");
+    expect(rows[1].winner).toBe("p1");
+  });
+
+  test("refused at the first shot: nothing would stay behind", () => {
+    const seeded = toLabelPoints([merged]);
+    expect(splitRows(seeded, "m", "m1", "new")).toHaveProperty("error");
+  });
+
+  test("the film reads two points, renumbered, the new one at its own time", () => {
+    const source = [merged, ace("b", 1, 60)];
+    const seeded = toLabelPoints(source);
+    const rows = live(splitRows(seeded, "m", "m4", "new"));
+    const back = toMatchPoints(rows, seeded, source);
+    expect(back.map((p) => [p.id, p.pointNumber])).toEqual([
+      ["m", 1],
+      ["new", 2],
+      ["b", 3],
+    ]);
+    expect(back[1].videoTime).toBe(30);
+    expect(back[1].shots?.map((s) => s.id)).toEqual(["m4", "m5"]);
+    expect(back[1].saved).toBe(false);
+  });
+});
+
+test.describe("Clean match: adding a shot", () => {
+  test("a missed return goes in after the serve, hit by the receiver", () => {
+    const seeded = toLabelPoints([ace("a", 1, 5)]);
+    const rows = live(addShotRows(seeded, "a", "a-s1", "added"));
+    const added = rows[0].shots.find((s) => s.id === "added");
+    expect(added?.hitter).toBe("p2");
+    expect(added?.status).toBe("added");
+    expect(rows[0].shots.map((s) => s.id)).toEqual(["a-s1", "added"]);
+    expect(rows[0].status).toBe("edited");
+  });
+
+  test("before the first shot: the server's", () => {
+    const seeded = toLabelPoints([ace("a", 1, 5)]);
+    const rows = live(addShotRows(seeded, "a", ADD_SHOT_AT_START, "added"));
+    expect(rows[0].shots[0].id).toBe("added");
+    expect(rows[0].shots[0].hitter).toBe("p1");
+  });
+
+  test("the film draws the added stroke from its row", () => {
+    const source = [ace("a", 1, 5)];
+    const seeded = toLabelPoints(source);
+    const rows = live(addShotRows(seeded, "a", "a-s1", "added"));
+    const [back] = toMatchPoints(rows, seeded, source);
+    expect(back.shots?.map((s) => [s.id, s.isPlayer1])).toEqual([
+      ["a-s1", true],
+      ["added", false],
+    ]);
+  });
+});
+
+test.describe("Clean match: games", () => {
+  /** Lee holds game 1 at love, and the analysis put a fifth point in it. */
+  const source = [
+    ace("g1a", 1, 1),
+    ace("g1b", 1, 2),
+    ace("g1c", 1, 3),
+    ace("g1d", 1, 4),
+    ace("g1e", 1, 5, false),
+    ace("g2a", 2, 6, false),
+  ];
+
+  test("the leftover point moves on into the next game", () => {
+    const seeded = toLabelPoints(source);
+    const rows = live(shiftRows(seeded, false, "g1e"));
+    expect(rows.find((p) => p.id === "g1e")?.gameNumber).toBe(2);
+    const back = toMatchPoints(rows, seeded, source);
+    expect(back.find((p) => p.id === "g1e")?.gameNumber).toBe(2);
+  });
+
+  test("dragging game 2's band up a point moves that point into it", () => {
+    const seeded = toLabelPoints(source);
+    const rows = live(
+      boundaryRows(seeded, { setNumber: 1, gameNumber: 2 }, "g1e"),
+    );
+    const moved = rows.find((p) => p.id === "g1e");
+    expect(moved?.gameNumber).toBe(2);
+    expect(moved?.gameStartLocked).toBe(true);
+  });
+});
+
+test.describe("Clean match: game won, asked on the bands (variant D)", () => {
+  const source = [
+    ace("q1", 1, 1),
+    ace("q2", 1, 2),
+    ace("q3", 1, 3),
+    ace("q4", 1, 4),
+    ace("q5", 1, 5, false),
+    ace("q6", 2, 6, false),
+  ];
+
+  function ask(serveSides: Record<string, "deuce" | "ad"> = {}) {
+    const rows = toLabelPoints(source);
+    const scores = labelScores(rows, false);
+    return overflowBandQuestions(
+      gameOverflow(rows, false),
+      scores.games,
+      rows,
+      serveSides,
+    );
+  }
+
+  test("game 1 has one point too many; game 2 offers to take it", () => {
+    const q = ask();
+    const g1 = q.get(gameKey({ setNumber: 1, gameNumber: 1 }));
+    const g2 = q.get(gameKey({ setNumber: 1, gameNumber: 2 }));
+    expect(g1?.text).toBe("One point too many");
+    expect(g1?.actions).toEqual([
+      { kind: "recheck", label: "Recheck", pointId: "q1" },
+    ]);
+    expect(g2?.text).toBe("Point 5 may start here");
+    expect(g2?.actions).toEqual([
+      { kind: "move", label: "Move it here", fromPointId: "q5" },
+    ]);
+  });
+
+  test("an ad-side leftover cannot open game 2: only Recheck", () => {
+    const q = ask({ q5: "ad" });
+    expect(q.get(gameKey({ setNumber: 1, gameNumber: 2 }))).toBeUndefined();
+    const g1 = q.get(gameKey({ setNumber: 1, gameNumber: 1 }));
+    expect(g1?.actions.map((a) => a.kind)).toEqual(["recheck"]);
+    expect(g1?.title).toMatch(/ad side/);
+  });
+});
