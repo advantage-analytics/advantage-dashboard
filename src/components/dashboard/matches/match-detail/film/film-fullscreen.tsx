@@ -598,7 +598,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const [cleanShotId, setCleanShotId] = useState<string | null>(null);
   const picking = cleaning && cleanShotId !== null;
   const courtOn = courtPref || picking;
-  const courtMode: CourtMode = picking ? "point" : courtModePref;
+  // Cleaning reads one shot at a time, so the court stays on the point.
+  const courtMode: CourtMode = cleaning ? "point" : courtModePref;
   const drawerWidth = cleaning ? CLEAN_DRAWER_WIDTH : DRAWER_WIDTH;
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
@@ -1550,19 +1551,28 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     : "Pick a shot";
   const cleanCardCaption = !cleanShot
     ? "Pick a shot in the list"
-    : cleanTarget === "contact"
-      ? cleanShot.contactX == null
-        ? "Click where it was hit"
-        : "Click to move where it was hit · C for the landing"
-      : cleanShot.landingX == null
-        ? "Click where it landed"
-        : [
-            shotDirection(cleanShot),
-            shotDepth(cleanShot),
-            cleanCallOf(cleanShot.result),
-          ]
-            .filter(Boolean)
-            .join(" · ") + " — click to move the landing";
+    : !courtCleans
+      ? // Following the film: what the shot reads as, nothing to click.
+        [
+          shotDirection(cleanShot),
+          shotDepth(cleanShot),
+          cleanCallOf(cleanShot.result),
+        ]
+          .filter(Boolean)
+          .join(" · ") || "Pick it in the list to move it"
+      : cleanTarget === "contact"
+        ? cleanShot.contactX == null
+          ? "Click where it was hit"
+          : "Click to move where it was hit · C for the landing"
+        : cleanShot.landingX == null
+          ? "Click where it landed"
+          : [
+              shotDirection(cleanShot),
+              shotDepth(cleanShot),
+              cleanCallOf(cleanShot.result),
+            ]
+              .filter(Boolean)
+              .join(" · ") + " — click to move the landing";
 
   // The literal `<FilmCourtLayer court={{ … }}>` reads below would otherwise
   // rebuild every render; every field here is already stable (a primitive,
@@ -1573,14 +1583,16 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   >(
     () => ({
       mode: courtCardMode,
-      title: courtCleans ? cleanCardTitle : courtTitle,
-      caption: courtCleans ? cleanCardCaption : courtCaption,
+      // Cleaning: one shot at a time — the picked one, else the one the
+      // film is on — its hit and its landing alone.
+      title: cleaning && cleanShot ? cleanCardTitle : courtTitle,
+      caption: cleaning && cleanShot ? cleanCardCaption : courtCaption,
       // A picked shot: the overlay draws it alone. Otherwise the room's own.
-      marks: !courtCleans
+      marks: !cleaning
         ? courtMarks
-        : canPlace
+        : courtCleans && canPlace
           ? NO_MARKS
-          : courtMarks.filter((m) => m.shotId === pickedShot?.id),
+          : courtMarks.filter((m) => m.shotId === cleanShot?.id),
       // Who is who is `useMatchSides()`'s call, never player order.
       youName: lastNameOf(sides.you.name),
       opponentName: lastNameOf(sides.opp.name),
@@ -1596,7 +1608,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     [
       cleanOverlay,
       courtCleans,
-      pickedShot,
+      cleaning,
+      cleanShot,
       canPlace,
       cleanCardTitle,
       cleanCardCaption,
