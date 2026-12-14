@@ -1112,7 +1112,8 @@ function FilmRoom({
   /**
    * Door three (Clean match prototype): the title row's flag or the ⋯ menu's
    * "Clean match" asked for the room in clean mode. It opens paused where
-   * the report player stands, and the ask is cleared so a later visit to
+   * the report player stands (on the first point when that is before it),
+   * and the ask is cleared so a later visit to
    * Video does not open it again.
    */
   const cleanRequested = cleanRequest.requested;
@@ -1122,7 +1123,12 @@ function FilmRoom({
     if (!cleanRequested) return;
     clearCleanRequest();
     if (!canClean) return;
-    const time = playerRef.current?.snapshot().time ?? stops[0]?.start ?? 0;
+    // Where the report player stands, unless that is before the first point
+    // (a fresh visit sits at 0:00): there the room would open on dead film
+    // with nothing to clean, so it opens on the first point instead.
+    const first = stops[0]?.start ?? 0;
+    const at = playerRef.current?.snapshot().time ?? first;
+    const time = at < first ? first : at;
     playerRef.current?.pause();
     setRoom({ time, playing: false, clean: true });
     writeRoomParam(true);
