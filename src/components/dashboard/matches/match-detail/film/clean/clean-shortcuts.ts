@@ -100,7 +100,7 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
       {
         keys: ["C"],
         action: "Contact or landing",
-        note: "Which end a click on the court moves",
+        note: "On a picked shot: which end a click on the court moves",
         needs: "positions",
       },
       {

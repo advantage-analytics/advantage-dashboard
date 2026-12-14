@@ -592,8 +592,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // Cleaning needs the court, on the playing point, whatever the viewer's own
   // preference is; the preference itself is left alone.
   const cleaning = Boolean(p.clean);
-  const courtOn = courtPref || cleaning;
-  const courtMode: CourtMode = cleaning ? "point" : courtModePref;
+  // Clean match: the shot picked in the list, if any. While one is picked
+  // the court shows it, on, in point mode; otherwise the court is the room's
+  // own and follows the viewer's preference (C, the mode switch).
+  const [cleanShotId, setCleanShotId] = useState<string | null>(null);
+  const picking = cleaning && cleanShotId !== null;
+  const courtOn = courtPref || picking;
+  const courtMode: CourtMode = picking ? "point" : courtModePref;
   const drawerWidth = cleaning ? CLEAN_DRAWER_WIDTH : DRAWER_WIDTH;
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
@@ -710,11 +715,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // beside the state change rather than inside the updater, which React
   // invokes twice in development.
   const toggleCourt = useCallback(() => {
-    if (cleaning) return;
+    if (picking) return;
     const next = !courtOn;
     setCourtOn(next);
     if (!p.phone) writeCourtOn(next);
-  }, [courtOn, cleaning, p.phone]);
+  }, [courtOn, picking, p.phone]);
   const showCourtMode = useCallback((next: CourtMode) => {
     setCourtMode(next);
     writeCourtMode(next);
@@ -1421,7 +1426,20 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   // Clean match: the shot the court's clicks move — the one picked in the
   // list while it is on the playing point, else the shot the film is on.
-  const [cleanShotId, setCleanShotId] = useState<string | null>(null);
+  // A pick belongs to its point: once the film is on another point (a step,
+  // a seek, playing on), the pick lets go — adjusted during render, as
+  // React's docs advise for state that follows a prop.
+  const pointNow = activePoint?.id ?? null;
+  const [pickedOn, setPickedOn] = useState<string | null>(pointNow);
+  if (pickedOn !== pointNow) {
+    setPickedOn(pointNow);
+    if (
+      cleanShotId !== null &&
+      !(activePoint?.shots ?? []).some((s) => s.id === cleanShotId)
+    ) {
+      setCleanShotId(null);
+    }
+  }
   const cleanShot = useMemo(() => {
     if (!cleaning || !activePoint) return null;
     const shots = activePoint.shots ?? [];

@@ -430,7 +430,14 @@ export function CleanRail({
         }
         return;
       }
-      if (lower === "c" && !e.shiftKey && may("positions")) {
+      // C: which end a court click moves — only with a shot picked, when the
+      // court shows it alone. Otherwise the room's own C (show the court).
+      if (
+        lower === "c" &&
+        !e.shiftKey &&
+        may("positions") &&
+        latest.current.onLetGo
+      ) {
         take();
         latest.current.onToggleTarget();
         return;
