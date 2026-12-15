@@ -1,354 +1,250 @@
 # Design — playlists (workspace: saved-point folders)
 
-Input: `01_brief/output/brief.md`, plus `../references/coach-calls-synthesis.md`
-(four coach calls, added 2026-12-05: it renamed the feature from folders to
-**playlists** and made a no-sign-in link the main way to send). Live schema verified 2026-11-17 (Supabase,
+Input: `01_brief/output/brief.md` and `../references/coach-calls-synthesis.md`
+(five coach calls). Live schema verified 2026-11-17 (Supabase,
 `information_schema` + `pg_policies` + function definitions).
+
+**This is the third version, settled with Cj on the design canvas between
+2026-12-05 and 2026-12-15.** It replaces the earlier design (playlists across
+matches, their own page and sidebar item, a reel player, draft and sent
+states). The canvas is the visual source:
+https://claude.ai/artifact/FPen29LZvTVrUJyeig1gAb, page "Match rail and
+permissions", row "Final screens" (17 boards, numbered as referenced below).
+
+## What it is
+
+A coach picks points from one match, gives the set a name, and players watch
+just those points with the coach's notes beside them. Players in the team see
+it in the app; people outside get the match's share link, opened on that
+playlist.
 
 ## Approaches considered
 
 ### A. Grow `point_tags` into playlists
 
-Add `subject_player_id`, `sent_at` to `point_tags` and a `position` to
-`point_tag_links`. Smallest schema change, and the Video tab already draws tag
-pills.
+Rejected in the first version and still rejected: tags are a per-workspace
+vocabulary applied across many points, a playlist is a curated set. Tags are
+now being removed from the point card altogether (see Decisions).
 
-**Against:** tags are a *vocabulary* ("Return error", "Approach") that every
-program member reads and applies across many points; a playlist is a curated
-message to one player. Merging them means a teammate sees "Rana: dictating with
-the backhand" in their tag picker, the tag SELECT policy (every member) has to
-fork on a column, and `point_tag_links`' PK `(point_id, tag_id)` carries an
-order that only some rows mean. Two concepts in one table, each policy
-special-cased. Rejected.
+### B. Playlists across matches, with their own page (the first two versions)
 
-### B. New `point_playlists` + `point_playlist_items` (recommended)
+`point_playlists` scoped to a program, items with a position, a
+`/dashboard/team/playlists` route, a player that switches between match
+videos, draft and sent states, an email. **Dropped.** The coach calls describe
+points from one match every time a coach gave a concrete example (UGA, Horacio,
+Babson); the cross-match "library" wording came from Cj on the Brandeis call.
+The cross-match player was the hardest engineering in the design.
 
-A playlist table scoped to a program, with a subject roster player and a
-`sent_at`; an items table of `(playlist_id, point_id, position)`. Bookmarks,
-notes and tags are untouched; playlists reference points the way they do.
+### C. A playlist inside one match (chosen)
 
-**For:** each rule — who builds, who watches, order, draft vs. sent — is one
-column and one policy, not a fork of an existing one. It follows the
-`saved_views` precedent (named, per workspace, private until shared).
-**Against:** two tables, a migration and a new route; points recreated by a
-label publish need re-linking (they already do for bookmarks).
+A playlist belongs to a match and is a view of that match's Video tab. The tab
+already plays a named set of points (`lib/match-video/point-set.ts`, `?pn=`),
+so there is no new player and no new page. It also works in a personal
+workspace, because nothing depends on a roster player or a program.
 
-### C. No storage — a named `?pn=` link
+**Cost:** "everything Jordan did on his backhand this month" is one playlist
+per match. Items store points, so lifting the one-match limit later does not
+mean redoing the data.
 
-The Video tab already plays a named set of points from a URL (`?pn=` numbers
-+ `?pnl=` label, `lib/match-video/point-set.ts`). A coach could paste such a
-link to the player today.
+## Decisions
 
-**Against:** one match only; anyone who can see the match can open it (no
-audience); nothing persists, so the player has to keep the message the link
-came in; no reordering (the set is normalised ascending). It is the right
-answer to "send these points from tonight" and the wrong one to "a reel for
-Rana". Rejected as the feature, but noted: it already covers the one-match,
-no-audience case.
-
-**Recommendation: B.**
-
-## Resolving the brief's open questions
-
-| # | Question | Decision |
-| --- | --- | --- |
-| 1 | Across matches or per match? | **Across matches, within one program.** The bus flow is one match, but a themed playlist ("dictating with the backhand") grows over the next matches; spanning costs nothing extra because an item references a point and its match is derived. Capped at **100 points** per playlist. |
-| 2 | Coach-only vs. shared | **Two states: draft (`sent_at` null) and sent.** Any program staff member (`owner | coach | staff`) reads and edits every playlist in the program — a staff sees the head coach's drafts, the way shared saved views work. The subject player reads a playlist only once it is sent. **Unsend** clears `sent_at` and the player loses it. Edits after sending show to the player live; no versioning. |
-| 3 | How the player watches | **A link first, in-app second** (changed 2026-12-05 after the coach calls). Send produces a private link that opens one page — the playlist and nothing else — with no sign-in. A rostered player with an account also finds it under Playlists in the app. See **Sharing by link** below. |
-| 4 | Unclaimed players | No longer a blocker: the link needs no account. A playlist can be built for any active roster player; a player who claims a profile later also sees sent playlists in the app (`my_player_ids()` at read time). |
-| 5 | "Sends to the player" | Send turns the link on and copies it for the coach to paste into a text or group chat. If the player has a claimed profile with an email, one product email goes out on the first send only. |
-| 6 | Ordering | Points append in the order added (a bulk add appends in match point order); the coach reorders by drag, with Move up / Move down in each row's menu for keyboard and touch. Order is the only order — no sort toggle. |
-| 7 | Notes in the reel | The reel shows each point's **existing `point_notes`**. No per-playlist captions in v1; the playlist's description (≤280 chars) is the caption. Carried forward because notes are readable by the whole program. |
-| 8 | Bookmarks after filing | **Left alone.** Filing does not unsave. The bulk-add dialog marks points already in the chosen playlist. |
+| # | Decision |
+| --- | --- |
+| 1 | **One match per playlist.** No separate playlist page, no sidebar item, no cross-match player. |
+| 2 | **Playlists live under Video in the match rail**: All points, each playlist, New playlist (board 3). |
+| 3 | **Players always get the video, every point and every filter, Advanced included** (board 8). No eye on Video or All points. Filtering only changes which points play, so it is never hidden. |
+| 4 | **Each playlist has an eye.** A new playlist is hidden from players until the coach turns it on. This replaces draft and sent. |
+| 5 | **Statistics and Visualizations follow a team setting**, with a quiet per-match override in the rail (board 4). Hidden by the team: the tab does not appear for players. Hidden on one match only: it shows a lock (boards 7, 7b). |
+| 6 | **Hiding is on the player's screen only**, not enforced in the database (Cj's call, 2026-12-14). See Known limits. |
+| 7 | **The same view for a signed-in player and a link viewer.** Players are in the team workspace; this is not a link-first design. |
+| 8 | **Notes are the existing point notes, as a chat under the point.** No tabs. Players can reply. A playlist also has one note of its own, shown before a point plays (boards 3d, 3e). |
+| 9 | **A link shows the coach's notes only**, not players' replies, and has no reply box (board 9). |
+| 10 | **Sharing stays the Share button's job.** No Copy link on the playlist. Share gains a hold choice, an optional Statistics tick and "Open on this playlist" (boards 5, 6). |
+| 11 | **Rename and Delete sit on the playlist's row in the rail.** The strip above the video is a label, plus a link back to the playlist note. |
+| 12 | **Points play in match order.** No drag-to-reorder. |
+| 13 | **Tags come off the point card.** Playlists replace them. Notes and bookmarks stay. (3 tags and 1 use existed in production on 2026-12-14.) |
+| 14 | **No row numbers, no progress bar or stepper.** |
+| 15 | **Serve-only and stroke-only slow-motion clips** (Horacio) are a separate, later feature. |
 
 ## Chosen design
 
 ### Architecture
 
 ```
-Video tab (staff)                 /dashboard/team/playlists            /dashboard/team/playlists/[playlistId]
- ├─ point card: Add to playlist ─┐   ├─ staff: all program playlists      ├─ ReelPlayer (one <video>, swaps source per match)
- └─ Saved-only strip:          ├──►├─ player: playlists sent to me ────►├─ ordered item list (staff: reorder/remove)
-    "Add N saved to playlist" ───┘   └─ New playlist                      └─ staff: rename · subject · Send / Unsend
-            │ browser client (RLS)                  │ server loader (RLS, as viewer)
-            ▼                                       ▼
-   point_playlists · point_playlist_items · RPCs     points / matches / getMatchVideo per distinct match
+Match report  /dashboard/matches/[matchId]?tab=film[&pl=<playlistId>]
+ ├─ rail: Statistics · Visualizations · Video
+ │          └─ All points · <playlist>… · New playlist      (eyes, row menu)
+ ├─ Video tab: player · point list (the playlist's points) · This point card
+ ├─ Share (rail foot): who can open it · what a link shows · open on a playlist
+ └─ strip: "Playlist · <name> · 9 of 87 points · Playlist note"
+
+Public link  /m/[token][?pl=<playlistId>]     same Video tab, read-only
+Settings › Teams › Policies                   two new rows
 ```
 
-All reads and writes run as the signed-in user; RLS is the boundary. No
-service role anywhere in the feature.
+Reads and writes in the app run as the signed-in user under RLS. The public
+link keeps its existing service-role loader (`match-share-server.ts`).
 
-### Data model (one migration)
+### Data model
 
 ```sql
-create table public.point_playlists (
-  id                uuid primary key default gen_random_uuid(),
-  program_id        uuid not null references public.programs(id) on delete cascade,
-  subject_player_id uuid not null references public.program_players(id) on delete cascade,
-  name              text not null check (char_length(btrim(name)) between 1 and 60),
-  description       text check (description is null or char_length(btrim(description)) <= 280),
-  created_by        uuid default auth.uid() references auth.users(id) on delete set null,
-  created_at        timestamptz not null default now(),
-  updated_at        timestamptz not null default now(),
-  sent_at           timestamptz,
-  sent_by           uuid references auth.users(id) on delete set null,
-  first_sent_at     timestamptz          -- dedupes the email
+create table public.match_playlists (
+  id                 uuid primary key default gen_random_uuid(),
+  match_id           uuid not null references public.matches(id) on delete cascade,
+  name               text not null check (char_length(btrim(name)) between 1 and 60),
+  note               text check (note is null or char_length(btrim(note)) <= 600),
+  visible_to_players boolean not null default false,
+  created_by         uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
 );
-create index on public.point_playlists (program_id, updated_at desc);
-create index on public.point_playlists (subject_player_id) where sent_at is not null;
+create index on public.match_playlists (match_id);
 
-create table public.point_playlist_items (
-  playlist_id  uuid not null references public.point_playlists(id) on delete cascade,
-  point_id   uuid not null references public.points(id) on delete cascade,
-  position   integer not null,
-  added_by   uuid default auth.uid() references auth.users(id) on delete set null,
-  added_at   timestamptz not null default now(),
-  primary key (playlist_id, point_id),
-  unique (playlist_id, position) deferrable initially deferred
+create table public.match_playlist_items (
+  playlist_id uuid not null references public.match_playlists(id) on delete cascade,
+  point_id    uuid not null references public.points(id) on delete cascade,
+  added_by    uuid default auth.uid() references auth.users(id) on delete set null,
+  added_at    timestamptz not null default now(),
+  primary key (playlist_id, point_id)
 );
-create index on public.point_playlist_items (point_id);
+create index on public.match_playlist_items (point_id);
 ```
 
-- **Team only.** `program_id` is not null; the personal workspace is a
-  non-goal. A subject must be an active roster row of the same program
-  (trigger: `program_players.program_id = new.program_id`, `archived_at is
-  null`, `merged_into_id is null`).
-- **A point must come from a match of the playlist's program**
-  (`matches.program_id = playlist.program_id`), enforced in the item write
-  policy. Points from a teammate's match are allowed — "watch how Jules does
-  it" is a legitimate reel entry, and the subject can already see every
-  program match.
-- `updated_at` is bumped by a trigger on the playlist and on item changes.
+- No `position`: the list orders by the point's place in the match.
+- A trigger refuses an item whose point is not in the playlist's match.
+- **Per-match settings** go in a small side table, not on `matches`, so the
+  five-place match access rule and its column grants are untouched:
+  `match_player_settings(match_id pk, players_see_statistics boolean,
+  players_see_visualizations boolean, held_from_players boolean not null
+  default false)`. Null means "follow the team".
+- **Team defaults** on `programs`: `players_see_insights boolean not null default true` (Statistics and Visualizations together) and
+  `players_match_scope text not null default 'all' check (… in ('all','own'))`.
+- **Link:** `match_share_links.include_statistics boolean not null default
+  true`. Existing links keep statistics. "Open on this playlist" is a URL
+  parameter added to the copied link, the way the film preset is today
+  (`withFilmSharePreset`); nothing is stored for it.
 
-### RLS and functions
-
-Helpers (`security definer`, `search_path ''`, `authenticated` +
-`service_role` only per the no-anon default):
-
-- `can_edit_point_playlist(playlist_id)` → `is_program_staff(playlist.program_id)`.
-- `can_read_point_playlist(playlist_id)` → editor, **or** `sent_at is not null and
-  subject_player_id in (select my_player_ids())`.
-
-Policies:
+### Access rules
 
 | Table | SELECT | INSERT / UPDATE / DELETE |
 | --- | --- | --- |
-| `point_playlists` | `can_read_point_playlist(id)` | `is_program_staff(program_id)`; insert also `created_by = auth.uid()` |
-| `point_playlist_items` | `can_read_point_playlist(playlist_id)` | `can_edit_point_playlist(playlist_id)` and the point's match is in the playlist's program |
+| `match_playlists` | whoever may write it, **or** a workspace member of the match when `visible_to_players` | the match's program staff on a team match; the match's owner on a personal one |
+| `match_playlist_items` | follows its playlist | follows its playlist |
+| `match_player_settings` | the match's workspace members | program staff |
 
-Deliberately **not** `visible_match_ids()`: it admits an opponent who claimed
-a player profile (the 2026-11-04 notes review). `my_player_ids()` only returns
-roster rows the caller claimed, and an opponent cannot claim our roster row.
-
-RPCs (writes that must be atomic):
-
-- `add_points_to_playlist(p_playlist uuid, p_points uuid[]) returns int` — appends
-  in the given order after the current max position, skips points already in
-  the playlist, refuses past 100, returns rows added.
-- `reorder_point_playlist(p_playlist uuid, p_points uuid[])` — the full new order;
-  refuses unless the array is exactly the playlist's current point set (a stale
-  client gets a refusal, not a silent merge), then rewrites `position` 1..n
-  under the deferred unique constraint.
-
-Plain table writes cover create, rename, subject change, remove item, delete
-playlist, unsend. **Send** is a server action (below) because it mails.
-
-### Surviving re-derived points
-
-Points are recreated by two paths:
-
-- **Label publish** (`lib/services/labels/apply-session.ts`) backs up and
-  re-links bookmarks to the nearest new point by `video_time`. Playlist items
-  get the same treatment: back up `point_playlist_items` rows for the match's
-  points alongside bookmarks, re-link each to the nearest new point, keep its
-  `position`, drop a duplicate if two items land on one point. Restore-from-
-  backup restores them too.
-- **Rederive** (`api/splitstep/jobs/[jobId]/rederive`) deliberately lets
-  bookmarks cascade and its dialog warns. Playlist items cascade the same way;
-  the dialog's warning names playlist points alongside bookmarks.
+- Use the workspace helpers (`point_in_my_workspace`, `is_program_staff`),
+  **not** `visible_match_ids()`, which admits an opponent who claimed a player
+  profile (the 2026-11-04 notes review).
+- Decision 6 says hiding is screen-only. The playlist table is the one place
+  it is cheap to enforce properly, because the table is new, so a hidden
+  playlist is not readable by players. Statistics, Visualizations and held
+  matches are hidden in the app's loaders and components, not in RLS.
 
 ### Components
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Migration | `supabase/migrations/<ts>_point_playlists.sql` | Tables, trigger, helpers, policies, two RPCs. Applied via the claude.ai Supabase connector. |
-| Browser data | `src/lib/data/point-playlists.ts` (+ `-logic.ts` pure) | Same shape as `point-notes.ts`: never sends ids the defaults supply, returns `Result<T>` for optimistic rollback. List playlists for the program, create, rename, add, reorder, remove, delete, unsend. |
-| Server loader | `src/lib/data/point-playlists-server.ts` | `listPointPlaylists(workspace)` (staff: all; player: sent to me) and `getPointPlaylistReel(playlistId)` — items → points → distinct matches, then per match `getMatchPointsFromSupabase` (filtered to the playlist's points) and `getMatchVideo`. Returns items in order with each one's video envelope or an `unavailable` reason. |
-| Send action | `src/app/dashboard/team/playlists/actions.ts` | `sendPointPlaylist(playlistId)`: staff check, subject claimed check, sets `sent_at`/`sent_by` (and `first_sent_at` if null), mails only when `first_sent_at` was null. |
-| Email | `src/lib/services/email/templates/point-playlist-sent.ts` | "Coach Smith sent you 16 points — Rana: dictating with the backhand", one button to the playlist. Through `shell.ts`; read `docs/email-system.md` first. |
-| Video tab: add one | `film/film-point-card.tsx` icon row | "Add to playlist" icon beside the bookmark, **staff only**, never on read-only. Opens a `FloatMenu`: this program's playlists (recent first, ✓ via `ChosenCheck` on ones holding the point) + "New playlist…". Capability from the DB helpers / workspace role, not from `createdBy` (`tests/match-film-entry.spec.ts`). |
-| Video tab: add saved | `film/film-filter-strip.tsx` | While Saved only is on and the viewer is staff: "Add N to playlist…" → same menu, then `add_points_to_playlist` with the saved points in match order. |
-| New-playlist dialog | `film/new-point-playlist-dialog.tsx` | Name, subject (`EntitySelect` over the active roster; defaults to the program's player seated in this match), optional description. |
-| Playlists list | `app/dashboard/team/playlists/page.tsx` | Staff: `DataTable` — Name, Player, Points, Updated, state (grey pill: Draft / Sent). Row click opens the playlist. Player: the same table, only "From your coaches". Empty states per `empty-and-loading.md`. |
-| Playlist page | `app/dashboard/team/playlists/[playlistId]/page.tsx` | `ReelPlayer` above, ordered list below (match · date · score at point · how it ended · notes count). Staff: drag handle + row menu (Move up, Move down, Remove, Open in match), title rename, subject, Send / Unsend. Player: watch only. |
-| Reel player | `components/dashboard/playlists/reel-player.tsx` + `reel-sequence.ts` (pure) | Two `<video>` elements, double-buffered — see **Reel playback across matches** below. For each item, the stop window from `filmClock` + `filmStops` (`film-timeline.ts`) of its match. Attachment sources keep their credential fresh through `useAttachmentPlayback` per match; first play of each match posts `/api/matches/[matchId]/video/viewed` (`record-video-view.ts`) so retention restarts. Shows the current point's notes beneath. Next / previous, and the list row click jumps. |
-| Navigation | team icon rail | A "Playlists" item for staff and players in the team workspace. |
-| Label publish | `lib/services/labels/apply-session.ts` | Back up and re-link playlist items as above. |
+| Migration | `supabase/migrations/<ts>_match_playlists.sql` | Two tables, the side table, the program columns, the link column, policies, the item trigger. |
+| Browser data | `src/lib/data/match-playlists.ts` (+ `-logic.ts`) | Same shape as `point-notes.ts`: `Result<T>` for optimistic rollback. List for a match, create, rename, delete, add points, remove point, set visibility, set note. |
+| Rail | the match report's rail switcher | Nested rows under Video. Eye per playlist; row menu (Rename, Delete) shown on hover and on the open row. New playlist turns into a name field in place (board 3b). Staff see eyes and menus; players see only playlists turned on. |
+| Add one point | `film/film-point-card.tsx` icon row | Add to playlist beside the bookmark. Menu lists this match's playlists and ends in a New playlist row that opens a name field in place (boards 1, 2b). |
+| Add many | `film/film-filter-strip.tsx` | "Add N to playlist…" on any applied filter, including Saved only. Each playlist row says how many are new. A new playlist's name is prefilled from the filter's own description. |
+| Playlist view | `film/film-tab.tsx` | A playlist is a point set applied to the existing list and player. The strip names it and carries "Playlist note". |
+| This point card | `film/film-point-card.tsx` | Fixed header (icons, count), the point, a scrolling notes thread, the composer pinned to the foot. Tags removed. Before a point plays in a playlist it shows the playlist note, with Edit for staff. |
+| Empty playlist | `film/film-empty-state.tsx` pattern | "No points yet", how to add, Go to All points (board 3c). |
+| Share | `match-detail/share-match-button.tsx` | "Who can open it" gains Coaches and staff only (sets `held_from_players`, turns the link off). "On the link": Statistics becomes a tick box; "Open on this playlist" when one is open. |
+| Public page | `src/app/m/[token]/page.tsx`, `match-share-server.ts` | Returns the match's visible playlists, and staff-written notes for the points shown. Honours `include_statistics`. |
+| Settings | `settings/teams/team-policies-card.tsx` | "Which matches players can open" and "Players see Statistics and Visualizations" (board 10). |
+| Player gating | match report layout, Matches list loader | Applies team defaults, per-match overrides, the hold and the own-matches scope for a viewer whose role is player. |
+| Label publish | `lib/services/labels/apply-session.ts` | Back up and re-link playlist items the way bookmarks are. |
 | Rederive dialog | the rederive confirm copy | Name playlist points in the warning. |
-| Map | `MAP.md` | `npm run map` after the two routes. |
+
+No new route, so `MAP.md` is unchanged.
 
 ### Data flow
 
-1. **Build.** Coach on the Video tab taps Add to playlist → menu lists
-   `point_playlists` for the program (browser client, RLS) → picks one →
-   `add_points_to_playlist` → optimistic ✓, rolled back on refusal. "New
-   playlist…" inserts the playlist first, then adds.
-2. **Order.** On the playlist page, a drop computes the full new order and
-   calls `reorder_point_playlist`; optimistic, reverted and reloaded on refusal.
-3. **Send.** Server action → `sent_at` set → (first time) email → the
-   playlist appears in the player's Playlists list.
-4. **Watch.** Player opens `/dashboard/team/playlists/[id]` → server loader as
-   the player (RLS lets them read the sent playlist, its items, the program's
-   matches, points and video) → `ReelPlayer` walks the items in order.
+1. **Build.** Add to playlist on a point, or Add N on a filter → pick a
+   playlist or name a new one → items inserted, optimistic, rolled back on
+   refusal. Or New playlist in the rail → an empty, hidden playlist.
+2. **Say what it is for.** Add a note in the card → saved on the playlist.
+   Notes on individual points are ordinary point notes.
+3. **Show it.** Turn the playlist's eye on → players in the team see it under
+   Video. For someone outside, Share → Anyone with the link → tick Open on
+   this playlist → copy.
+4. **Watch.** The player opens the match, picks the playlist, reads the
+   playlist note, plays the points, replies on a point.
 
-### Reel playback across matches
+### Build order
 
-A playlist's points can come from many matches, each with its own video file.
-Nothing is cut, re-encoded or stored: the reel plays each point's window out of
-its match's existing file, the way the Video tab plays one match.
+One feature, planned together, built in this order so the first part can ship
+alone if the second runs long (Cj, 2026-12-15):
 
-- **Sources.** The page's server loader signs one playback URL per distinct
-  match in the playlist (`getMatchVideo`), not per point. The R2 playback copy is
-  preferred where one is `ready`, as on the Video tab; Azure Blob is the
-  fallback.
-- **Why a jump is cheap.** Playback copies are written with
-  `-movflags +faststart` and, when re-encoded, a keyframe every 2 s
-  (`workers/playback/run.sh`). Opening a match and seeking into it costs one
-  small read of the index at the front of the file plus a range read from the
-  nearest keyframe — at most ~2 s before the point, which the existing 1.5 s
-  run-up mostly absorbs. The browser fetches only the bytes it plays.
-- **Double buffer.** Two `<video>` elements: *active* plays the current point;
-  *standby* is loaded with the next playable point and seeked to its window
-  start, paused. When the active window ends, the two swap roles (standby is
-  shown and played, the old active is reloaded with the point after). Two
-  points from the same match still use the swap, so there is one code path.
-  The result plays straight through with no pause at a match boundary when the
-  network keeps up.
-- **One ahead, never more.** Safari allows about six connections per host,
-  and other video tabs already hold some, so the reel keeps at most two
-  sources open: the active and one standby. It never preloads the whole playlist.
-- **Jumps and reorders.** A click on a list row, Previous / Next past the
-  standby, or a reorder while playing re-picks the standby from
-  `reel-sequence.ts`; a jump to a point that is not the standby plays it in the
-  active element after a normal buffer.
-- **Cost.** Spreading points over more matches adds no cost: storage carries no
-  per-file fee, and the bytes downloaded are the points' windows wherever they
-  come from — about 60 MB for a 16-point reel at the copies' ~2 Mbps. Bytes
-  from R2 carry no egress charge; only matches without an R2 copy stream from
-  Azure, which bills egress.
+1. **Playlists.** Tables and policies; add a point and add from a filter; the
+   rows under Video with the eye on each playlist; the playlist view and
+   strip; the This point card (thread, composer, playlist note); Rename and
+   Delete; the empty state; removing tags from the point card.
+2. **Links and the team setting.** Statistics as a tick box on a link; "Open
+   on this playlist"; staff notes on the public page; "Players see Statistics
+   and Visualizations" in Settings, with the tabs absent for players when off.
+3. **Per-match control.** The per-match override and its lock for players;
+   holding a match from Share, including keeping a held match out of Ask and
+   the Statistics page for players; "Which matches players can open".
 
-### Sharing by link
+Steps 1 and 2 are what several coaches asked for. Step 3 has thinner evidence
+(UGA held one match back).
 
-Coaches asked for a page that shows "that's all I want you to see" and for a
-link, because players will not sign up (synthesis themes 1 and 3).
+### Known limits
 
-- **Table.** `point_playlist_share_links (playlist_id pk → point_playlists on
-  delete cascade, token text unique, created_by, created_at, revoked_at,
-  include_statistics boolean default false)`. One link per playlist, like
-  `match_share_links`. RLS: program staff only; no anon grant.
-- **Who may turn it on.** Program staff, and only when every match in the
-  playlist passes the existing video-sharing rule for that person
-  (`can_share_match_video`). A match that fails is named in the Send popover
-  and its points are left off the link, not silently shared.
-- **Public route `/p/[token]`.** Server Component on the service role, the
-  same shape as `/m/[token]` (`src/lib/data/match-share-server.ts`): the token
-  is the only key and one `notFound()` covers never-existed, mistyped and
-  turned-off. The loader returns the playlist's title, note, sender name and
-  ONLY the playlist's points (number, description, score, coach comments by
-  staff) — no statistics, shots, other points or match ids in the payload.
-- **Video.** A token-gated route, `/api/playlist-share/[token]/video?item=`,
-  modelled on `/api/share/[token]/video`: it resolves the item to its match,
-  re-checks `sharedVideoAllowed` for the link's maker on every call, and
-  returns a short-lived read URL. The page plays each point's window with the
-  reel player in read-only mode (`FilmReadOnlyContext`).
-- **Turning it off.** Sets `revoked_at`; the page 404s at once. A signed URL
-  already issued stays valid until it expires (≤30 min), as on match links.
-- **What a link reader cannot do.** Open the match, see other points, see
-  statistics or visualizations, comment, or reach the dashboard. The page's
-  only outbound link is "Advantage" in the header.
-- **Known limit.** The read URL is for the whole match file, so someone using
-  browser dev tools could scrub outside the playlist's windows. The page never
-  offers that. A hard guarantee needs cut files — see Storage.
-- **Junior video terms** apply to who may publish a link, as for match links.
-
-### Storage
-
-- **Nothing is cut or copied.** A playlist is rows that reference existing
-  points; each point already has a start and end time in its match video.
-  Storage per playlist is a few kilobytes.
-- **No expiry of its own.** The video under a playlist follows the existing
-  rule (`lib/match-video/expiry.ts`: gone after 365 days unwatched, a view
-  restarts the clock). Playlist views, in-app or by link, count as views of
-  each match played, so video a player still watches is kept. A point whose
-  video is gone shows "Video no longer available" and is skipped.
-- **If cut files are ever wanted** (a Download button, or the hard guarantee
-  above): about 60 MB for 16 points at the playback copies' ~2 Mbps; 1,000
-  playlists is about 60 GB, under $1 a month on R2. Storage is not the cost.
-  The cost is a cutting job per playlist and a re-cut on every edit. Playback
-  copies carry 2 s keyframes (`workers/playback/run.sh`), so cuts could be
-  stream-copied without re-encoding. Not in v1.
-
-### Filling a playlist from a filter
-
-"All the clips of a successful serve wide plus one" (Brandeis). Any filtered
-point list on the Video tab — Saved only, Advanced filters, a `?pn=` set from
-Ask's Show me — gets "Add N to playlist…" on the applied-filter strip, calling
-`add_points_to_playlist` with the visible points in match order.
+- **Screen-only hiding is not a guarantee.** A player who knows how can still
+  read a match's statistics. That fits "don't overwhelm them".
+- **A held match needs more than a hidden tab.** It must also drop out of the
+  Matches list, Ask and the Statistics page for players, or it shows up there.
+  Ask and Statistics read through RLS, so this is the one place screen-only
+  hiding is likely to leak in a way a coach would notice.
+- **A playlist is visible to every player who can open the match**, not to one
+  player. The team rule "only their own matches" narrows it.
+- **Staff notes on a link** are new exposure: notes are not shown on share
+  links today.
+- **The link serves the whole match file** when Video is ticked, as it does
+  today.
 
 ### Error handling
 
 | Case | Behaviour |
 | --- | --- |
-| Playlist not readable (draft, unsent, other player, signed out, deleted) | `notFound()` — one answer for all, so a link does not reveal that a playlist exists. Signed out goes through the dashboard layout's sign-in redirect first. |
-| Point's video expired, deleted, or the match never had one | The row stays with "Video no longer available"; the reel skips it. A playlist where every item is unavailable shows an empty state, not a dead player. |
-| Point removed by a rederive | Cascade removes the item; positions keep gaps, which `reorder` closes next time. Order reads by `position`, so gaps are harmless. |
-| Playback credential expires mid-reel | Handled per match by `useAttachmentPlayback`, as on the Video tab. |
-| Next point not buffered at the cut (slow network, a jump from the list) | Swap anyway and show the player's normal buffering state; never skip the point. A preload that errors marks that item unavailable and the reel moves past it. |
-| Safari stalls with many video tabs open | Known per-host connection cap, not a reel bug; the reel holds at most two video connections so it adds as little as it can. |
-| Subject has no account | Send still works: the link needs none. Only the email and the in-app listing wait for a claimed profile. |
-| Subject archived or merged | Playlist stays readable for staff, flagged; the player keeps access through `my_player_ids()` only while their claim holds. Merge (`merged_into_id`) re-pointing is left to the plan stage to check against the merge function. |
-| Add past 100 / stale reorder / RLS refusal | RPC refuses; the client rolls back its optimistic state and shows the refusal sentence. |
-| Email fails | Playlist is still sent; failure logged, not shown as a send failure. |
+| Point already in the playlist | Skipped; the menu shows the count that is new. |
+| Playlist deleted while open | The view falls back to All points with a toast. |
+| Link opened with a playlist that is gone or hidden | Opens the match's normal link view. |
+| Match held while its link is on | Choosing the hold asks first, as turning a link off does today, then turns it off. |
+| Points re-derived | Items re-link on label publish; rederive cascades and its dialog says so. |
 
 ### Testing
 
-- **Link spec**: a signed-out caller with the token gets only the playlist's
-  points; a revoked or wrong token gets one 404; a match the maker may not
-  share video for returns no URL.
-- **RLS spec** (`tests/point-playlists-rls.spec.ts`, live-db fixture): staff
-  reads/edits drafts; subject reads only after send and loses it on unsend;
-  a teammate, an opponent with a claimed profile, and a signed-out caller read
-  nothing (playlists or items); a point from another program cannot be added; a
-  non-staff member cannot write. Skips on the production project like the
-  notes spec — the plan stage decides whether a branch project is available.
-- **Pure specs**: `reel-sequence.ts` (ordering, skipping unavailable items,
-  match boundaries, the last item, which point the standby element preloads —
-  the next playable one, never more than one ahead, re-picked after a jump or
-  a reorder), `point-playlists-logic.ts` (name/description
-  normalisation, reorder diff), the label-publish re-link of playlist items.
-- **Component specs** (offline): film point card shows Add to playlist for staff
-  only and never read-only; Saved-only strip action count; playlists table
-  states.
-- **`/pr-check` Stage 3b** eyes-on: the Video tab, the playlists list as staff
-  and as a player, the playlist page, and `/p/[token]` signed out.
-- Existing specs that must stay green: `match-film-entry`, `point-notes-rls`,
-  bookmark behaviour in the film tab, `match-day-readers` (the list prints
-  match dates through `match-day.ts`).
+- **Database:** playlist policies (staff, player with it hidden, player with
+  it on, another program's member, an opponent with a claimed profile); the
+  item trigger; `include_statistics` default on existing links.
+- **Components (offline specs):** rail nesting and eyes; add menu states;
+  the card's four states (thread, empty, long, playlist note); player gating
+  for each team and match setting.
+- **`/pr-check` Stage 3b:** the Video tab with a playlist open as staff and as
+  a player; Share; Settings › Teams.
+- **Existing specs to keep green:** `match-film-entry.spec.ts` (capability
+  comes from the DB helpers), `point-notes-rls.spec.ts`,
+  `match-day-readers.spec.ts`.
 
 ## Open questions
 
-1. **Per-point comments on a link** — the link page shows staff comments on
-   the playlist's points. Should a coach be able to hide a comment from the
-   link without deleting it?
-2. **Opened / watched** — without sign-in there is no identity. Is "opened 3
-   times, last on Dec 4" enough for a coach?
-3. **Dev-tools scrubbing** (Sharing by link, known limit) — acceptable, or do
-   some programs need cut files?
-4. **Rail placement** — a "Playlists" rail item is assumed and drawn.
-5. **Cap of 100 points** per playlist — right order of magnitude?
-6. **Mockups** — on the design canvas
-   (https://claude.ai/artifact/FPen29LZvTVrUJyeig1gAb), built from the running
-   app at laptop width. No phone boards.
+1. **The name.** UGA's coach said "folder" and "highlight reel"; no coach said
+   "playlist". Worth hearing which word a coach uses.
+2. **One match or a season** for Brandeis's "all the examples of that play".
+3. **Whether players should see each other's matches** (asked of UGA on the
+   first call, not answered). It decides the default for the match-scope rule.
+4. **Held matches in Ask and Statistics** are filtered out for players
+   (decided 2026-12-15), built with the hold in step 3.
+5. **Filters for players** were settled on 2026-12-15: all of them, always.
+   An earlier idea of tying Advanced filters to the team setting was dropped.
+6. **Stage 01's brief** still describes named folders sent to one player; it
+   was not rewritten.
 
 Observed in passing, outside this feature (not acted on):
 
@@ -361,27 +257,26 @@ Observed in passing, outside this feature (not acted on):
 
 ## Also consulted
 
-- `src/app/m/[token]/page.tsx`, `src/app/api/share/[token]/video` (the public
-  match link this reuses); four coach-call transcripts via the synthesis.
-
+- `src/app/m/[token]/page.tsx`, `src/app/api/share/[token]/video`,
+  `src/components/dashboard/matches/match-detail/share-match-button.tsx`
+  (the ladder, the "On the link" rows, the film preset), five coach-call
+  transcripts via the synthesis.
+- `src/components/dashboard/matches/match-detail/film/film-point-card.tsx`
+  (notes thread, composer, tags), `film-quick-filters.tsx` (the quick menu and
+  its optional Advanced row), `film-empty-state.tsx`, `film-tab.tsx`.
+- `src/components/dashboard/settings/teams/team-policies-card.tsx`,
+  `src/components/dashboard/matches/new-match-wizard/StepIndicator.tsx`
+  (considered for progress, not used).
 - Live DB: columns, constraints and policies of `point_bookmarks`,
   `point_notes`, `point_tags`, `point_tag_links`, `saved_views`,
   `match_share_links`, `program_players`; definitions of `visible_match_ids`,
   `point_in_my_workspace`, `point_workspace_id`, `can_share_match`,
-  `user_program_role`, `is_program_staff`; live row counts.
-- `src/components/dashboard/matches/match-detail/film/film-tab.tsx` (bookmark
-  toggle, Saved only), `film-timeline.ts`, `film-sequence.ts` (exports),
-  `use-attachment-playback.ts` (header).
-- `src/lib/data/point-notes.ts`, `src/lib/data/match-points-server.ts`,
-  `src/lib/data/match-video-server.ts` (exports),
-  `src/lib/data/match-share-server.ts`, `src/lib/data/match-share-format.ts`
-  (`sharedVideoAllowed`).
-- `src/lib/match-video/point-set.ts`, `src/lib/match-video/expiry.ts`.
-- `workers/playback/run.sh` (faststart + 2 s forced keyframes on playback
-  copies), `src/lib/services/video-storage/delete-queue.ts` (R2 playback copies).
+  `user_program_role`, `is_program_staff`; tag, note and bookmark counts on
+  2026-12-14.
+- `src/lib/data/point-notes.ts`, `src/lib/data/match-share-server.ts`,
+  `src/lib/match-video/point-set.ts`.
 - `src/lib/services/labels/apply-session.ts` (bookmark backup / re-link),
   `src/app/api/splitstep/jobs/[jobId]/rederive/handler.ts` (header).
-- `src/app/dashboard/messages/page.tsx` (ruled out as a send channel — it is
-  the support thread).
-- `docs/ui-revamp-guardrails.md` §3.5, §4; `.skills/advantage-analytics-design/SKILL.md`
-  (head); `MAP.md` route table.
+- `docs/ui-revamp-guardrails.md` §3.5, §4;
+  `.skills/advantage-analytics-design/SKILL.md` and
+  `reference/empty-and-loading.md`.
