@@ -12,3 +12,7 @@ is the runner's. Newest entries at the bottom.
 1. Run the Supabase advisors after the migration is applied.
 2. Label publish (T15) must re-link items with direct table writes: `add_match_playlist_points` refuses the service role (no `auth.uid()`).
 3. Check the migration header's rollback order at `/pr-check`.
+
+## T1 · migration applied
+
+**applied:** 2026-12-15, to production through the Supabase connector as `match_playlists`, under Cj's standing rule for T1, T16 and T22 (add-only: no drop, nothing existing changed, nothing to `anon`). Verified after: RLS on both tables, 4 + 3 policies, grants `authenticated` and `service_role` only. Security advisor: one new WARN, `add_match_playlist_points` is a `security definer` function `authenticated` can call; expected, it checks the caller inside.
