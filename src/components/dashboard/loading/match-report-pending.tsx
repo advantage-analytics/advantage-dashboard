@@ -768,8 +768,6 @@ export function FilmPanePending() {
               <PendingBar className="h-2.5 w-56" />
             </div>
           </div>
-          {/* A tag pill. */}
-          <PendingBar className="mt-3 h-[26px] w-16 rounded-full" />
           {/* The thread, under its hairline. */}
           <div className="mt-4 flex flex-1 flex-col gap-3 border-t border-[var(--border-hairline)] pt-3">
             <div className="flex gap-2.5">

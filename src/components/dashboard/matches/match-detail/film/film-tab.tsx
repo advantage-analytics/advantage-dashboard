@@ -31,11 +31,7 @@ import {
   stepShot,
   type ShotStop,
 } from "./film-shots";
-import {
-  FilmPointCard,
-  type NotesThread,
-  type PointTagsControl,
-} from "./film-point-card";
+import { FilmPointCard, type NotesThread } from "./film-point-card";
 import { usePointNotes } from "./use-point-notes";
 import {
   activeStopAt,
@@ -860,8 +856,8 @@ function FilmRoom({
     if (activePointId) void handleToggleSaved(activePointId);
   }, [activePointId, handleToggleSaved]);
 
-  // Notes and tags for the card under the player. Never on a read-only
-  // report (share page, sample): nothing is loaded and the card draws neither.
+  // Notes for the card under the player. Never on a read-only report (share
+  // page, sample): nothing is loaded and the card draws no thread.
   const pointIds = useMemo(() => points.map((p) => p.id), [points]);
   const pointNotes = usePointNotes({
     supabase,
@@ -881,17 +877,6 @@ function FilmRoom({
       onSend: (body) => pointNotes.send(activePointId, body),
       onDelete: (noteId) => void pointNotes.remove(noteId),
       onRetry: pointNotes.retry,
-    };
-  }, [annotate, activePointId, forActive, pointNotes]);
-  const cardTags = useMemo<PointTagsControl | undefined>(() => {
-    if (!annotate || !activePointId || !forActive || !pointNotes.canTag)
-      return undefined;
-    return {
-      vocabulary: pointNotes.vocabulary,
-      applied: forActive.tags,
-      onAdd: (tag) => void pointNotes.addTag(activePointId, tag),
-      onCreate: (name) => void pointNotes.createAndAdd(activePointId, name),
-      onRemove: (tag) => void pointNotes.removeTag(activePointId, tag),
     };
   }, [annotate, activePointId, forActive, pointNotes]);
 
@@ -1237,7 +1222,6 @@ function FilmRoom({
             // sample reader cannot open.
             canCopyLink={!readOnly}
             onGoToFirst={walkStops.length > 0 ? goToFirstPoint : undefined}
-            tags={cardTags}
             notes={cardNotes}
           />
         </div>

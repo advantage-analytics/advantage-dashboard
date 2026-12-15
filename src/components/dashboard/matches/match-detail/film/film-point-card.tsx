@@ -7,29 +7,21 @@ import {
   ChevronRight,
   Link2,
   MoreHorizontal,
-  Plus,
 } from "lucide-react";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
-import type { NoteAuthor, PointNote, PointTag } from "@/lib/data/point-notes";
+import type { NoteAuthor, PointNote } from "@/lib/data/point-notes";
 import {
   NOTE_MAX_LENGTH,
   noteAge,
   normalizeNoteBody,
-  tagSuggestions,
-  TAG_MAX_LENGTH,
 } from "@/lib/data/point-notes-logic";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import {
-  FloatMenu,
-  FloatMenuDivider,
-  FloatMenuItem,
-  FloatMenuNote,
-} from "@/components/ui/float-menu";
+import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import {
   PendingBar,
@@ -52,8 +44,8 @@ import { useViewerMark } from "./use-viewer-mark";
  *
  * Top to bottom: an icon row (bookmark, copy link, the point stepper), the
  * point in one line (winner mark, how it ended, score before · set · game ·
- * shots · seconds), the point's tags as grey pills, a short thread of notes,
- * and a reply field.
+ * shots · seconds), a short thread of notes, and a reply field. The canvas's
+ * tag pills are gone (playlists design, Decision 13); the tag tables stay.
  *
  * It always shows the PLAYING point, like the scoreboard and the transport
  * counter beside it (T22) — only the list keeps follow-or-hold.
@@ -62,7 +54,7 @@ import { useViewerMark } from "./use-viewer-mark";
  * `wonByPlayer1`, never from player1/player2 read off the point.
  *
  * Read-only reports (share page, sample match): the film tab passes no
- * `notes`, no `tags` and no `onToggleSaved`, and the card draws none of them —
+ * `notes` and no `onToggleSaved`, and the card draws neither —
  * no disabled controls telling a reader that this page writes.
  */
 
@@ -78,23 +70,11 @@ export interface NotesThread {
   onRetry: () => void;
 }
 
-export interface PointTagsControl {
-  vocabulary: PointTag[];
-  applied: PointTag[];
-  onAdd: (tag: PointTag) => void;
-  onCreate: (name: string) => void;
-  onRemove: (tag: PointTag) => void;
-}
-
 /** Notes shown before "Show N earlier" folds the rest away. */
 const THREAD_TAIL = 3;
 
 const ICON_BUTTON =
   "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--nav-fg)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
-
-/** The shipped grey pill (`lifecycle-chips.tsx`): 26px, hairline at rest. */
-const PILL =
-  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
 
 export const FilmPointCard = memo(function FilmPointCard({
   point,
@@ -104,7 +84,6 @@ export const FilmPointCard = memo(function FilmPointCard({
   onToggleSaved,
   canCopyLink = false,
   onGoToFirst,
-  tags,
   notes,
 }: {
   /** The point the playhead is inside, or null before the first serve. */
@@ -120,7 +99,6 @@ export const FilmPointCard = memo(function FilmPointCard({
   canCopyLink?: boolean;
   /** Seek to the applied cut's first point; absent when the cut holds none. */
   onGoToFirst?: () => void;
-  tags?: PointTagsControl;
   notes?: NotesThread;
 }) {
   return (
@@ -132,7 +110,7 @@ export const FilmPointCard = memo(function FilmPointCard({
       // No `min-h-0`: the card stops shrinking at its own content — the
       // pinned rows plus the notes list's floor (see `Thread`) — and the
       // pane scrolls from there, rather than the thread being squeezed away
-      // when the filter strip or a wrapped tag row takes the height.
+      // when the filter strip takes the height.
       className="surface-card flex flex-1 flex-col"
       style={{ padding: "10px 20px 14px" }}
     >
@@ -182,15 +160,10 @@ export const FilmPointCard = memo(function FilmPointCard({
       </div>
 
       {!point ? (
-        <NoPointYet
-          onStart={onGoToFirst}
-          showTags={Boolean(tags)}
-          showNotes={Boolean(notes)}
-        />
+        <NoPointYet onStart={onGoToFirst} showNotes={Boolean(notes)} />
       ) : (
         <>
           <PointSummary point={point} />
-          {tags && <TagRow tags={tags} />}
           {notes && <Thread notes={notes} />}
           {notes && (
             <Composer
@@ -212,17 +185,15 @@ export const FilmPointCard = memo(function FilmPointCard({
  * The winner's 30px mark slot as a dashed outline, a title naming the state
  * and one line saying what lands here, plus the one way to make it appear —
  * no action when the cut holds no point to start from. Under them, where the
- * card has tags and notes at all, their furniture drawn dimmed and inert:
- * the tag slot, the thread's rule and the reply field. The card keeps the
- * shape it has while a point plays instead of one row over a blank card.
+ * card has notes at all, their furniture drawn dimmed and inert: the
+ * thread's rule and the reply field. The card keeps the shape it has while a
+ * point plays instead of one row over a blank card.
  */
 function NoPointYet({
   onStart,
-  showTags,
   showNotes,
 }: {
   onStart?: () => void;
-  showTags: boolean;
   showNotes: boolean;
 }) {
   return (
@@ -237,7 +208,7 @@ function NoPointYet({
             No point playing
           </span>
           <span className="text-micro">
-            Its result, tags and notes show here once a point plays.
+            Its result and notes show here once a point plays.
           </span>
         </span>
       </div>
@@ -250,32 +221,17 @@ function NoPointYet({
           Go to the first point
         </button>
       )}
-      {(showTags || showNotes) && (
+      {showNotes && (
         <div
           aria-hidden="true"
           inert
           data-point-card-outline
           className="flex flex-1 flex-col opacity-50"
         >
-          {showTags && (
-            <span
-              className={cn(
-                PILL,
-                "mt-3 w-fit cursor-default border border-dashed border-[var(--border-field)] text-[var(--ink-600)]",
-              )}
-            >
-              <Plus className="size-3" strokeWidth={1.5} />
-              Tag
-            </span>
-          )}
-          {showNotes && (
-            <>
-              <div className="mt-4 flex-1 border-t border-[var(--border-hairline)] @min-[720px]:min-h-20" />
-              <div className="mt-3 flex h-10 shrink-0 items-center rounded-[var(--radius-element)] border border-[var(--border-field)] pl-3 text-[12px] text-[var(--ink-600)]">
-                Notes open when a point plays
-              </div>
-            </>
-          )}
+          <div className="mt-4 flex-1 border-t border-[var(--border-hairline)] @min-[720px]:min-h-20" />
+          <div className="mt-3 flex h-10 shrink-0 items-center rounded-[var(--radius-element)] border border-[var(--border-field)] pl-3 text-[12px] text-[var(--ink-600)]">
+            Notes open when a point plays
+          </div>
         </div>
       )}
     </div>
@@ -427,123 +383,6 @@ function PointSummary({ point }: { point: MatchPoint }) {
         </span>
         <span className="text-micro tabular truncate">{line}</span>
       </span>
-    </div>
-  );
-}
-
-function TagRow({ tags }: { tags: PointTagsControl }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const appliedIds = useMemo(
-    () => new Set(tags.applied.map((t) => t.id)),
-    [tags.applied],
-  );
-  const { matches, canCreate } = tagSuggestions(
-    tags.vocabulary,
-    appliedIds,
-    query,
-  );
-  const close = () => {
-    setOpen(false);
-    setQuery("");
-  };
-
-  return (
-    <div
-      role="group"
-      aria-label="Tags"
-      className="mt-3 flex shrink-0 flex-wrap gap-1.5"
-    >
-      {tags.applied.map((tag) => (
-        <ChromeTooltip key={tag.id} label={`Remove “${tag.name}”`}>
-          <button
-            type="button"
-            aria-pressed="true"
-            onClick={() => tags.onRemove(tag)}
-            className={cn(
-              PILL,
-              "border border-[var(--border-medium)] bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]",
-            )}
-          >
-            {tag.name}
-          </button>
-        </ChromeTooltip>
-      ))}
-      <FloatMenu
-        open={open}
-        onOpenChange={(next) => (next ? setOpen(true) : close())}
-        align="start"
-        width={240}
-        label="Tag this point"
-        trigger={
-          <button
-            type="button"
-            aria-expanded={open}
-            className={cn(
-              PILL,
-              "border border-dashed border-[var(--border-field)] text-[var(--ink-600)] hover:bg-[var(--surface-subtle)]",
-            )}
-          >
-            <Plus className="size-2.5" strokeWidth={2} aria-hidden="true" />
-            Tag
-          </button>
-        }
-      >
-        <div className="px-1 pb-1">
-          <input
-            autoFocus
-            value={query}
-            maxLength={TAG_MAX_LENGTH}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              // The menu's own typeahead must not eat the letters.
-              e.stopPropagation();
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (matches[0]) {
-                  tags.onAdd(matches[0]);
-                  close();
-                } else if (canCreate) {
-                  tags.onCreate(query);
-                  close();
-                }
-              }
-            }}
-            placeholder="Find or create a tag"
-            aria-label="Find or create a tag"
-            className="h-8 w-full rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] px-2.5 text-[12px] text-[var(--ink-900)] outline-none focus:border-[var(--field-ring)] focus:shadow-[var(--focus-ring-field)]"
-          />
-        </div>
-        {matches.slice(0, 8).map((tag) => (
-          <FloatMenuItem
-            key={tag.id}
-            label={tag.name}
-            onSelect={() => {
-              tags.onAdd(tag);
-              close();
-            }}
-          />
-        ))}
-        {canCreate && (
-          <>
-            {matches.length > 0 && <FloatMenuDivider />}
-            <FloatMenuItem
-              label={`Create “${query.trim()}”`}
-              onSelect={() => {
-                tags.onCreate(query);
-                close();
-              }}
-            />
-          </>
-        )}
-        {matches.length === 0 && !canCreate && (
-          <FloatMenuNote>
-            {tags.vocabulary.length === 0
-              ? "Type a name to make your first tag."
-              : "Every tag is already on this point."}
-          </FloatMenuNote>
-        )}
-      </FloatMenu>
     </div>
   );
 }

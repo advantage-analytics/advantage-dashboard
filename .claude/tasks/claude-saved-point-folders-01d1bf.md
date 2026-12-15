@@ -113,7 +113,7 @@ ready).
 
 ## T8 · Remove tags from the point card
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T7
 - **files:** best guess — `src/components/dashboard/matches/match-detail/film/film-point-card.tsx`, `film/use-point-notes.ts`, `film/film-tab.tsx`; `src/lib/data/point-notes.ts` and `point-notes-logic.ts` only for code left unused

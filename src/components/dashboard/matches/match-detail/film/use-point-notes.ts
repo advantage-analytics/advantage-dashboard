@@ -1,26 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
   addNote,
-  createTag,
   deleteNote,
-  linkTag,
   loadMatchNotes,
-  loadMatchTagLinks,
-  loadTags,
-  unlinkTag,
   type NoteAuthor,
   type PointNote,
-  type PointTag,
-  type PointTagLink,
 } from "@/lib/data/point-notes";
-import { sameTagName } from "@/lib/data/point-notes-logic";
 
 /**
- * The film tab's notes and tags for one match: loaded once when the Video
+ * The film tab's point notes for one match: loaded once when the Video
  * view mounts (never on Statistics, never on a read-only report), held here,
  * and written optimistically — each write puts its state back if the
  * database refused it, the way `handleToggleSaved` does for bookmarks.
@@ -28,11 +20,13 @@ import { sameTagName } from "@/lib/data/point-notes-logic";
  * `enabled` is false on the share page and the sample match; the hook then
  * loads nothing and every writer is a no-op.
  *
- * Who may annotate is the SERVER's answer, not this component's: the same two
- * functions the RLS policies call — `point_in_my_workspace` (is the viewer
- * the match's creator, or a member of its program?) and `point_workspace_id`
- * (whose vocabulary the tags come from) — asked once, on the match's first
+ * Who may annotate is the SERVER's answer, not this component's: the function
+ * the RLS policies call — `point_in_my_workspace` (is the viewer the match's
+ * creator, or a member of its program?) — asked once, on the match's first
  * point. Nothing here reads `createdBy` or the active workspace.
+ *
+ * Tags left the card (playlists design, Decision 13), so nothing here reads
+ * or writes `point_tags` / `point_tag_links`; the tables and policies stay.
  */
 export function usePointNotes({
   supabase,
@@ -51,12 +45,9 @@ export function usePointNotes({
   const [notes, setNotes] = useState<PointNote[]>([]);
   const [authors, setAuthors] = useState<Map<string, NoteAuthor>>(new Map());
   const [viewerId, setViewerId] = useState<string | null>(null);
-  const [vocabulary, setVocabulary] = useState<PointTag[]>([]);
-  const [links, setLinks] = useState<PointTagLink[]>([]);
   const [attempt, setAttempt] = useState(0);
   /** Null until the server has answered. */
   const [inWorkspace, setInWorkspace] = useState<boolean | null>(null);
-  const [accountId, setAccountId] = useState<string | null>(null);
 
   // The point ids as one stable key, so a re-render with the same points is
   // not a reload (the provider hands a fresh array on every bookmark toggle).
@@ -87,29 +78,22 @@ export function usePointNotes({
         }
         return;
       }
-      const [member, workspace] = await Promise.all([
-        supabase.rpc("point_in_my_workspace", { p_point_id: first }),
-        supabase.rpc("point_workspace_id", { p_point_id: first }),
-      ]);
+      const member = await supabase.rpc("point_in_my_workspace", {
+        p_point_id: first,
+      });
       if (cancelled) return;
       if (member.error) throw member.error;
       const mine = member.data === true;
-      const wsId = (workspace.data as string | null) ?? null;
       setInWorkspace(mine);
-      setAccountId(wsId);
       // Outside the workspace there is nothing to read: RLS would return no
-      // rows, and the card draws no notes or tags.
+      // rows, and the card draws no notes.
       if (!mine) {
         setStatus("ready");
         return;
       }
-      const [user, notesRes, linksRes, tagsRes] = await Promise.all([
+      const [user, notesRes] = await Promise.all([
         supabase.auth.getUser(),
         loadMatchNotes(supabase, matchId, ids),
-        loadMatchTagLinks(supabase, ids),
-        wsId
-          ? loadTags(supabase, wsId)
-          : Promise.resolve({ ok: true as const, data: [] as PointTag[] }),
       ]);
       if (cancelled) return;
       const uid = user.data.user?.id ?? null;
@@ -120,8 +104,6 @@ export function usePointNotes({
       }
       setNotes(notesRes.data.notes);
       setAuthors(notesRes.data.authors);
-      if (linksRes.ok) setLinks(linksRes.data);
-      if (tagsRes.ok) setVocabulary(tagsRes.data);
       setStatus("ready");
     }
     return () => {
@@ -163,72 +145,18 @@ export function usePointNotes({
     [enabled, supabase, notes],
   );
 
-  const addTag = useCallback(
-    async (pointId: string, tag: PointTag) => {
-      if (!enabled) return;
-      const link = { pointId, tagId: tag.id };
-      setLinks((prev) => [...prev, link]);
-      const res = await linkTag(supabase, pointId, tag.id);
-      if (!res.ok)
-        setLinks((prev) =>
-          prev.filter((l) => !(l.pointId === pointId && l.tagId === tag.id)),
-        );
-    },
-    [enabled, supabase],
-  );
-
-  const createAndAdd = useCallback(
-    async (pointId: string, name: string) => {
-      if (!enabled || !accountId) return;
-      const existing = vocabulary.find((t) => sameTagName(t.name, name));
-      const res = existing
-        ? { ok: true as const, data: existing }
-        : await createTag(supabase, accountId, name);
-      if (!res.ok) return;
-      if (!existing)
-        setVocabulary((prev) =>
-          [...prev, res.data].sort((a, b) => a.name.localeCompare(b.name)),
-        );
-      await addTag(pointId, res.data);
-    },
-    [enabled, accountId, vocabulary, supabase, addTag],
-  );
-
-  const removeTag = useCallback(
-    async (pointId: string, tag: PointTag) => {
-      if (!enabled) return;
-      setLinks((prev) =>
-        prev.filter((l) => !(l.pointId === pointId && l.tagId === tag.id)),
-      );
-      const res = await unlinkTag(supabase, pointId, tag.id);
-      if (!res.ok) setLinks((prev) => [...prev, { pointId, tagId: tag.id }]);
-    },
-    [enabled, supabase],
-  );
-
-  const tagsById = useMemo(
-    () => new Map(vocabulary.map((t) => [t.id, t])),
-    [vocabulary],
-  );
-
-  /** One point's notes (oldest first) and applied tags. */
+  /** One point's notes, oldest first. */
   const forPoint = useCallback(
     (pointId: string) => ({
       notes: notes.filter((n) => n.pointId === pointId),
-      tags: links
-        .filter((l) => l.pointId === pointId)
-        .map((l) => tagsById.get(l.tagId))
-        .filter((t): t is PointTag => t != null),
     }),
-    [notes, links, tagsById],
+    [notes],
   );
 
   return {
     status,
     authors,
     viewerId,
-    vocabulary,
-    canTag: accountId != null,
     /**
      * Whether the viewer is in the match's workspace (the server's
      * `point_in_my_workspace`). A viewer who sees a match only through a
@@ -241,8 +169,5 @@ export function usePointNotes({
     retry,
     send,
     remove,
-    addTag,
-    createAndAdd,
-    removeTag,
   };
 }

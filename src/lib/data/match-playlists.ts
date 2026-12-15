@@ -132,8 +132,7 @@ export async function addPlaylistPoints(
 
 /**
  * Takes one point out of the playlist. A point already gone (another tab, a
- * colleague) is the state we wanted, so zero rows is not a refusal here —
- * the same call `unlinkTag()` makes.
+ * colleague) is the state we wanted, so zero rows is not a refusal here.
  */
 export async function removePlaylistPoint(
   supabase: SupabaseClient,

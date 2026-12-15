@@ -89,3 +89,13 @@ is the runner's. Newest entries at the bottom.
 1. Layout not on the boards, for Cj: filters inside a playlist append after its name in the strip; "Clear the cut" in the zero state when a filter empties a playlist; the drawer trigger reads the playlist name; the header count reads "9" when no listed point is playing; toast "Playlist deleted" / "“name” is gone, so the video shows all points."; "Playlist note" scrolls the This point card into view until T11.
 2. `filmHandOffQuery` keeps `?pl=`, so a statistic's "Watch these N points" opens inside the open playlist; it should probably drop `pl`.
 3. After "Go to All points" focus falls to `<body>`; it should move to the list's filters trigger.
+
+## T8 · Remove tags from the point card — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (loading skeleton loses its tag pill so it matches the card; empty and error states unchanged)
+**changed:** `film-point-card.tsx` loses `TagRow`, the `tags` prop and the dimmed "+ Tag" in the no-point state (its line now "Its result and notes show here once a point plays."); `use-point-notes.ts` loses the tag vocabulary, links and writes and the `point_workspace_id` call; `film-tab.tsx` stops passing tags; `point-notes.ts` loses the tag types and functions. Outside `files:`: `match-report-pending.tsx` drops the tag-pill placeholder; a comment in `match-playlists.ts` no longer names `unlinkTag()`. No spec, migration or tag table touched.
+**follow-ups:**
+
+1. `normalizeTagName`, `sameTagName`, `tagSuggestions` and `TAG_MAX_LENGTH` in `point-notes-logic.ts` are now used only by their own spec; remove them with those assertions if wanted.
+2. `tests/fixtures/supabase-client-browser-mock.ts` still mocks `point_workspace_id`, which nothing calls now.
+3. A doc comment at `film-point-card.tsx:41` still mentions tags.
