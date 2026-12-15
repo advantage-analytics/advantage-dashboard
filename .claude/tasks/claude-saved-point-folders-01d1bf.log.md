@@ -45,3 +45,14 @@ is the runner's. Newest entries at the bottom.
 
 1. The playlists read also runs when the page shows the analysis-progress view; one cheap query, leave unless Stage 3c flags it.
 2. Later tasks read playlists from `useMatchPlaylists().playlists`.
+
+## T5 · Carry the open playlist in `?pl=` — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (no markup, region or fallback changed)
+**changed:** `report-view.ts` gains `PLAYLIST_PARAM`, `parseOpenPlaylist` and `openPlaylistQuery` (pure). `match-report-context.tsx` derives `openPlaylistId` / `openPlaylist` during render from `?pl=` and the loaded playlists, adds `choosePlaylist` and `clearPlaylist` (native `replaceState`; when off Video, the same single `pushState` `selectView("film")` makes, with `pl` in it), and an effect strips a stale `pl`. `match-playlists-context.tsx` gains `useOptionalMatchPlaylists()` because `MatchReportProvider` also mounts on the admin report, the sample match and `/m/[token]`, which have no playlists provider. 8 new cases in `tests/report-view.spec.ts`.
+**follow-ups:**
+
+1. T6: do not let a row choose a playlist still being created (`pending-playlist-…` id): once the real row arrives, `pl` reads as unknown and is dropped.
+2. T7: a playlist deleted while open is already dropped from the URL; T7 only needs the toast and the fall-back to All points.
+3. Steps 17 and 19: `/m/[token]` has no playlists provider, so `?pl=` is dropped there today; T19 must supply the link's visible playlists.
+4. T21: `pl` is kept when switching away from Video, so returning reopens it; change `reportViewQuery` if switching away should close it.

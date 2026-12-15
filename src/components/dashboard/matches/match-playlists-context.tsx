@@ -131,6 +131,15 @@ export function useMatchPlaylists(): MatchPlaylistsContextValue {
   return ctx;
 }
 
+/**
+ * The same context, or `null` outside a provider — for `MatchReportProvider`,
+ * which is also mounted where no playlists are loaded (the admin report, the
+ * sample match, the public share page). There a `?pl=` opens nothing.
+ */
+export function useOptionalMatchPlaylists(): MatchPlaylistsContextValue | null {
+  return use(MatchPlaylistsContext);
+}
+
 /** A playlist still being created has no row yet: nothing may write to it. */
 const PENDING_PREFIX = "pending-playlist-";
 

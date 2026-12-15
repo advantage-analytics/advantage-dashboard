@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  PLAYLIST_PARAM,
   REPORT_VIEWS,
+  openPlaylistQuery,
+  parseOpenPlaylist,
   parseReportView,
   reportViewQuery,
   resolveDefaultView,
@@ -122,5 +125,72 @@ test.describe("resolveDefaultView", () => {
   test("the other views never depend on video", () => {
     expect(resolveDefaultView("shots", false)).toBe("shots");
     expect(resolveDefaultView("statistics", false)).toBe("statistics");
+  });
+});
+
+/**
+ * The open playlist (`?pl=`, saved point folders T5). Read from the URL on
+ * load, written with `replaceState`, and only ever an id the reader loaded.
+ */
+test.describe("open playlist (?pl=)", () => {
+  const loaded = [{ id: "pl-a" }, { id: "pl-b" }];
+
+  test("the key is pl", () => {
+    expect(PLAYLIST_PARAM).toBe("pl");
+  });
+
+  test("a loaded id is read as the open playlist", () => {
+    const params = new URLSearchParams("tab=film&pl=pl-b");
+    expect(parseOpenPlaylist(params.get(PLAYLIST_PARAM), loaded)).toBe("pl-b");
+  });
+
+  test("absent or empty reads as All points", () => {
+    for (const raw of [null, undefined, ""]) {
+      expect(parseOpenPlaylist(raw, loaded)).toBeNull();
+    }
+  });
+
+  test("an id not in the loaded playlists is dropped", () => {
+    // Deleted, hidden from this reader, or a hand-edited link.
+    expect(parseOpenPlaylist("pl-gone", loaded)).toBeNull();
+    expect(parseOpenPlaylist("PL-A", loaded)).toBeNull();
+    // No playlists loaded at all — the admin report, the share page.
+    expect(parseOpenPlaylist("pl-a", [])).toBeNull();
+  });
+
+  test("writing a playlist sets pl and keeps every other parameter", () => {
+    expect(
+      openPlaylistQuery(new URLSearchParams("tab=film&set=2"), "pl-a"),
+    ).toBe("tab=film&set=2&pl=pl-a");
+    // Choosing another one replaces it rather than adding a second.
+    expect(openPlaylistQuery("tab=film&pl=pl-a", "pl-b")).toBe(
+      "tab=film&pl=pl-b",
+    );
+  });
+
+  test("clearing, or dropping an unknown id, removes only pl", () => {
+    expect(openPlaylistQuery("tab=film&pl=pl-gone&f=bp", null)).toBe(
+      "tab=film&f=bp",
+    );
+    expect(openPlaylistQuery("pl=pl-gone", null)).toBe("");
+  });
+
+  test("the caller is not mutated", () => {
+    const current = new URLSearchParams("tab=film");
+    openPlaylistQuery(current, "pl-a");
+    expect(current.toString()).toBe("tab=film");
+  });
+
+  test("choosing a playlist off Video switches the view in the same URL", () => {
+    // `choosePlaylist` composes these two: the playlist, then the view switch
+    // `selectView("film")` would push.
+    const withPlaylist = openPlaylistQuery("set=2", "pl-a");
+    expect(reportViewQuery(new URLSearchParams(withPlaylist), "film")).toBe(
+      "set=2&pl=pl-a&tab=film",
+    );
+    // A view switch away from Video carries the playlist through.
+    expect(
+      reportViewQuery(new URLSearchParams("tab=film&pl=pl-a"), "statistics"),
+    ).toBe("pl=pl-a");
   });
 });

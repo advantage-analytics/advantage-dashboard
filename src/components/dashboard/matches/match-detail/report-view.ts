@@ -10,6 +10,9 @@
  * `match-report-context.tsx` because a plain array, a type and two functions
  * need no React and no `"use client"`; the context is the only file that has
  * to know the view lives in the URL at all.
+ *
+ * The open playlist (`?pl=`) lives here for the same reason: it is the Video
+ * view's sub-row on the same rail.
  */
 
 export const REPORT_VIEWS = [
@@ -68,6 +71,44 @@ export function reportViewQuery(
   const next = new URLSearchParams(params.toString());
   if (view === defaultView) next.delete("tab");
   else next.set("tab", view);
+  return next.toString();
+}
+
+/**
+ * The open playlist's query key: `?tab=film&pl=<playlistId>` (saved point
+ * folders, design "URLs"). Absent means All points.
+ */
+export const PLAYLIST_PARAM = "pl";
+
+/**
+ * `?pl=` → the open playlist's id, or `null` for All points. Only an id in
+ * `playlists` — what row security let this reader load — is open: a deleted
+ * playlist, one hidden from players, a stale or hand-edited link all read as
+ * `null`, never as an error, the same way `parseReportView` reads an unknown
+ * `?tab=`. The provider then drops the parameter (`openPlaylistQuery(…, null)`).
+ */
+export function parseOpenPlaylist(
+  value: string | null | undefined,
+  playlists: readonly { id: string }[],
+): string | null {
+  if (!value) return null;
+  return playlists.some((playlist) => playlist.id === value) ? value : null;
+}
+
+/**
+ * The open playlist → the query string, carrying every other parameter
+ * through. `null` clears `pl` (All points). Written with `replaceState`, never
+ * pushed: choosing a playlist is a lens on the Video view, like its filters,
+ * not a place Back should step through. Returns a new string; `params` is
+ * never mutated.
+ */
+export function openPlaylistQuery(
+  params: URLSearchParams | string,
+  playlistId: string | null,
+): string {
+  const next = new URLSearchParams(params.toString());
+  if (playlistId) next.set(PLAYLIST_PARAM, playlistId);
+  else next.delete(PLAYLIST_PARAM);
   return next.toString();
 }
 

@@ -17,10 +17,15 @@ import { useClearMatchFilters } from "@/components/dashboard/matches/match-detai
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
 import {
   ALL_REPORT_VIEWS,
+  PLAYLIST_PARAM,
+  openPlaylistQuery,
+  parseOpenPlaylist,
   parseReportView,
   reportViewQuery,
   type ReportView,
 } from "@/components/dashboard/matches/match-detail/report-view";
+import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
+import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { SavedViewRow } from "@/lib/data/saved-views-server";
 import type { BandSettings } from "@/lib/data/viz-bands";
 import type { ProgramRole, WorkspaceKind } from "@/lib/workspace/types";
@@ -41,7 +46,8 @@ import {
  * — React 19 `createContext` read with `use()`, rendered as `<Context value>`.
  *
  * This provider is the only thing that knows where the report's state lives:
- * the active view in the URL (`?tab=`, through `report-view.ts`) and the
+ * the active view in the URL (`?tab=`, through `report-view.ts`), the open
+ * playlist beside it (`?pl=`, same file) and the
  * insight's collapse in component state. The insight has no dismiss: it is the
  * report's own summary, so it can be folded away but not thrown out. Every `MatchReport` part reads the interface,
  * so none of them can drift from another about which view is showing.
@@ -56,6 +62,15 @@ export type InsightStatus = "expanded" | "collapsed";
 export interface MatchReportState {
   view: ReportView;
   insight: InsightStatus;
+  /**
+   * The open playlist's id (`?pl=`), or `null` for All points. Only ever an
+   * id in the loaded playlists (`useMatchPlaylists().playlists`): an unknown
+   * one reads as `null` and is dropped from the URL. Read the playlist itself
+   * through `openPlaylist`.
+   */
+  openPlaylistId: string | null;
+  /** The playlist `openPlaylistId` names, or `null`. */
+  openPlaylist: MatchPlaylist | null;
 }
 
 export interface MatchReportActions {
@@ -81,6 +96,16 @@ export interface MatchReportActions {
    * points". A no-op without a playable video, as `watchCut` is.
    */
   watchPointSet(pointNumbers: readonly number[], label: string): void;
+  /**
+   * Open a playlist: `?pl=` is written with `replaceState`, so choosing one
+   * adds no history entry and asks nothing of the server. Off the Video view
+   * it also switches there, exactly as `selectView("film")` does (one pushed
+   * entry, carrying `pl`). An id not in the loaded playlists, or a report with
+   * no playable video, is a no-op.
+   */
+  choosePlaylist(playlistId: string): void;
+  /** Back to All points: drops `?pl=` with `replaceState`. Stays on Video. */
+  clearPlaylist(): void;
   collapseInsight(): void;
   expandInsight(): void;
 }
@@ -209,6 +234,9 @@ export interface MatchReportContextValue {
   meta: MatchReportMeta;
 }
 
+/** One stable empty list for a mount with no playlists provider. */
+const NO_PLAYLISTS: MatchPlaylist[] = [];
+
 const MatchReportContext = createContext<MatchReportContextValue | null>(null);
 
 export function useMatchReport(): MatchReportContextValue {
@@ -315,6 +343,33 @@ export function MatchReportProvider({
   // Anything that is not a known view reads as the default, never an error.
   const view = parseReportView(searchParams.get("tab"), defaultView, views);
 
+  // The open playlist, derived during render from `?pl=` and the loaded list,
+  // so an unknown id is never in state — not even for one frame. Outside a
+  // playlists provider (admin, sample, `/m/[token]`) the list is empty.
+  const playlists = useOptionalMatchPlaylists()?.playlists ?? NO_PLAYLISTS;
+  const rawPlaylistId = searchParams.get(PLAYLIST_PARAM);
+  const openPlaylistId = parseOpenPlaylist(rawPlaylistId, playlists);
+  const openPlaylist = useMemo(
+    () => playlists.find((p) => p.id === openPlaylistId) ?? null,
+    [playlists, openPlaylistId],
+  );
+  // …and dropped from the URL too: a gone, hidden or mistyped id must not be
+  // carried into a copied link or a later view switch. Native
+  // `replaceState`, like the Video tab's filters, so nothing refetches. Reads
+  // `window.location` so that once stripped this is a no-op.
+  const stalePlaylistParam = rawPlaylistId !== null && openPlaylistId === null;
+  useEffect(() => {
+    if (!stalePlaylistParam) return;
+    const current = window.location.search.replace(/^\?/, "");
+    const next = openPlaylistQuery(current, null);
+    if (next === current) return;
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`,
+    );
+  }, [stalePlaylistParam]);
+
   // One `match_viewed` per match and tab shown. The sample match is a demo,
   // not a report anyone chose to open, so it is left out; so is a mount that
   // asks not to be counted (`recordView`, the admin report). The source is read
@@ -402,6 +457,44 @@ export function MatchReportProvider({
         const query = filmHandOffQuery(window.location.search);
         window.history.pushState(null, "", `${pathname}?${query.toString()}`);
       },
+      choosePlaylist(playlistId) {
+        if (!hasPlayableVideo || !views.includes("film")) return;
+        if (!playlists.some((p) => p.id === playlistId)) return;
+        const current = window.location.search.replace(/^\?/, "");
+        const withPlaylist = openPlaylistQuery(current, playlistId);
+        if (view !== "film") {
+          // The view switch, exactly as `selectView("film")` makes it — one
+          // pushed entry, Back returns to the previous view — with `pl`
+          // riding in it. The playlist adds no entry of its own.
+          const query = reportViewQuery(
+            new URLSearchParams(withPlaylist),
+            "film",
+            defaultView,
+          );
+          window.history.pushState(
+            null,
+            "",
+            query ? `${pathname}?${query}` : pathname,
+          );
+          return;
+        }
+        if (withPlaylist === current) return;
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}?${withPlaylist}${window.location.hash}`,
+        );
+      },
+      clearPlaylist() {
+        const current = window.location.search.replace(/^\?/, "");
+        const next = openPlaylistQuery(current, null);
+        if (next === current) return;
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`,
+        );
+      },
       collapseInsight() {
         setInsight("collapsed");
       },
@@ -417,6 +510,8 @@ export function MatchReportProvider({
       hasPlayableVideo,
       matchId,
       clearFilters,
+      views,
+      playlists,
     ],
   );
 
@@ -466,8 +561,12 @@ export function MatchReportProvider({
   );
 
   const value = useMemo<MatchReportContextValue>(
-    () => ({ state: { view, insight }, actions, meta }),
-    [view, insight, actions, meta],
+    () => ({
+      state: { view, insight, openPlaylistId, openPlaylist },
+      actions,
+      meta,
+    }),
+    [view, insight, openPlaylistId, openPlaylist, actions, meta],
   );
 
   // The film head rides alongside, in its own context: it moves several times

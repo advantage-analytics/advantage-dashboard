@@ -71,7 +71,7 @@ ready).
 
 ## T5 · Carry the open playlist in `?pl=`
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **files:** best guess — `src/components/dashboard/matches/match-detail/report-view.ts`, `src/components/dashboard/matches/match-detail/match-report-context.tsx`, `tests/report-view.spec.ts`
 - **done when:**
