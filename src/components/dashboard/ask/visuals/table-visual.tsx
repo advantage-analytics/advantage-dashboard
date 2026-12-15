@@ -139,104 +139,112 @@ export function TableVisual({
 }) {
   return (
     <VisualFrame kind="table" caption={visual.caption}>
-      <table className="w-full max-w-[520px] border-collapse text-left">
-        <thead>
-          <tr className="border-b border-[var(--border-hairline)]">
-            <th scope="col" className="pb-2 font-normal">
-              <span className="sr-only">Measure</span>
-            </th>
-            {visual.columns.map((column, index) => (
-              <th
-                key={index}
-                scope="col"
-                className={cn(
-                  "w-[104px] pb-2 pl-3 text-right text-[12px] font-medium",
-                  index === 0
-                    ? "text-[var(--ink-900)]"
-                    : "text-[var(--ink-600)]",
-                )}
-              >
-                {column}
+      {/* The figure columns shrink to their widest cell (never under 64px),
+          so the measure column keeps the rest and its labels stay on one
+          line. */}
+      <div className="@container/table">
+        <table className="w-full max-w-[600px] border-collapse text-left">
+          <thead>
+            <tr className="border-b border-[var(--border-hairline)]">
+              <th scope="col" className="pb-2 font-normal">
+                <span className="sr-only">Measure</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {visual.rows.map((row, rowIndex) => {
-            const watch = tableRowVideoHref(row, sources);
-            return (
-              <tr
-                key={rowIndex}
-                data-ask-row=""
-                style={{ "--ask-row": rowIndex } as CSSProperties}
-                className="transition-colors duration-[var(--duration-hover)] has-[a:focus-visible]:bg-[var(--surface-muted)] has-[a:hover]:bg-[var(--surface-muted)]"
-              >
+              {visual.columns.map((column, index) => (
                 <th
-                  scope="row"
-                  className={cn("h-[30px] pl-0 font-normal", ROW_LABEL)}
-                >
-                  {watch ? (
-                    <Link
-                      href={watch}
-                      data-ask-table-watch=""
-                      className={cn(WATCH_LINK, "inline-flex")}
-                    >
-                      {row.label}
-                      <WatchMark />
-                    </Link>
-                  ) : (
-                    row.label
+                  key={index}
+                  scope="col"
+                  className={cn(
+                    "w-px min-w-16 pb-2 pl-4 text-right text-[12px] font-medium whitespace-nowrap @max-[26rem]/table:min-w-0 @max-[26rem]/table:pl-3",
+                    index === 0
+                      ? "text-[var(--ink-900)]"
+                      : "text-[var(--ink-600)]",
                   )}
+                >
+                  {column}
                 </th>
-                {row.cells.map((cell, index) => {
-                  // The two cells it compares are the subject and the
-                  // first baseline, so a difference needs both before it.
-                  const delta =
-                    index >= 2
-                      ? tableDelta(
-                          visual.columns[index] ?? "",
-                          row.label,
-                          cell,
-                          row.cells[0],
-                          row.cells[1],
-                        )
-                      : null;
-                  return (
-                    <td
-                      key={index}
-                      className={cn(
-                        "h-[30px] pl-3 text-right text-[13px] whitespace-nowrap tabular-nums",
-                        index === 0
-                          ? "font-medium text-[var(--ink-900)]"
-                          : delta
-                            ? "text-[var(--ink-900)]"
-                            : "text-[var(--ink-600)]",
-                      )}
-                    >
-                      {delta ? (
-                        <span data-ask-delta={delta.tone}>
-                          <span
-                            aria-hidden="true"
-                            style={{ color: TONE[delta.tone] }}
-                          >
-                            {delta.arrow}
-                          </span>{" "}
-                          <span className="sr-only">
-                            {DELTA_SPOKEN[delta.arrow]}
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visual.rows.map((row, rowIndex) => {
+              const watch = tableRowVideoHref(row, sources);
+              return (
+                <tr
+                  key={rowIndex}
+                  data-ask-row=""
+                  style={{ "--ask-row": rowIndex } as CSSProperties}
+                  className="transition-colors duration-[var(--duration-hover)] has-[a:focus-visible]:bg-[var(--surface-muted)] has-[a:hover]:bg-[var(--surface-muted)]"
+                >
+                  <th
+                    scope="row"
+                    className={cn(
+                      "h-[30px] pl-0 font-normal text-pretty",
+                      ROW_LABEL,
+                    )}
+                  >
+                    {watch ? (
+                      <Link
+                        href={watch}
+                        data-ask-table-watch=""
+                        className={cn(WATCH_LINK, "inline-flex")}
+                      >
+                        {row.label}
+                        <WatchMark />
+                      </Link>
+                    ) : (
+                      row.label
+                    )}
+                  </th>
+                  {row.cells.map((cell, index) => {
+                    // The two cells it compares are the subject and the
+                    // first baseline, so a difference needs both before it.
+                    const delta =
+                      index >= 2
+                        ? tableDelta(
+                            visual.columns[index] ?? "",
+                            row.label,
+                            cell,
+                            row.cells[0],
+                            row.cells[1],
+                          )
+                        : null;
+                    return (
+                      <td
+                        key={index}
+                        className={cn(
+                          "h-[30px] pl-4 text-right text-[13px] whitespace-nowrap tabular-nums @max-[26rem]/table:pl-3",
+                          index === 0
+                            ? "font-medium text-[var(--ink-900)]"
+                            : delta
+                              ? "text-[var(--ink-900)]"
+                              : "text-[var(--ink-600)]",
+                        )}
+                      >
+                        {delta ? (
+                          <span data-ask-delta={delta.tone}>
+                            <span
+                              aria-hidden="true"
+                              style={{ color: TONE[delta.tone] }}
+                            >
+                              {delta.arrow}
+                            </span>{" "}
+                            <span className="sr-only">
+                              {DELTA_SPOKEN[delta.arrow]}
+                            </span>
+                            {delta.text}
                           </span>
-                          {delta.text}
-                        </span>
-                      ) : (
-                        cell
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                        ) : (
+                          cell
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </VisualFrame>
   );
 }

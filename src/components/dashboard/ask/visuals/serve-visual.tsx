@@ -67,14 +67,17 @@ export function ServeVisual({
           );
           return (
             <li key={index} className="flex flex-col gap-1.5">
-              <span className="flex items-baseline">
+              {/* The zone figures stay whole, each name beside its figure;
+                  when the row is too narrow for them beside the label, they
+                  drop under it rather than squeezing it. */}
+              <span className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
                 <span className="text-[12px] text-[var(--ink-600)]">
                   {court.label}
                 </span>
                 <span
                   data-ask-after=""
                   style={{ "--ask-row": index + 2 } as CSSProperties}
-                  className="ml-auto flex gap-3.5 pl-4 text-[11px] text-[var(--ink-600)] tabular-nums"
+                  className="ml-auto flex gap-3.5 text-[11px] whitespace-nowrap text-[var(--ink-600)] tabular-nums"
                 >
                   {SERVE_ZONES.map((zone) => (
                     <span key={zone}>
