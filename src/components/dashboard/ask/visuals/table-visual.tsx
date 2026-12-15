@@ -130,6 +130,9 @@ const TONE: Record<TableDelta["tone"], string> = {
  * film on those points (`figure-video.ts`). The row header is the link; the
  * row washes and shows the play mark while it is hovered or focused.
  */
+/** Past this many characters a column head wraps instead of widening its column. */
+const LONG_HEAD = 16;
+
 export function TableVisual({
   visual,
   sources,
@@ -139,9 +142,13 @@ export function TableVisual({
 }) {
   return (
     <VisualFrame kind="table" caption={visual.caption}>
-      {/* The figure columns shrink to their widest cell (never under 64px),
-          so the measure column keeps the rest and its labels stay on one
-          line. */}
+      {/* A figure column is as wide as its widest cell, at least 64px, so
+          the measure column keeps the rest and its labels stay on one line.
+          A short head ("Sep 28", "You") stays on one line too; a long one
+          (a player's name, "Share of points won") wraps at a fixed width, so
+          several of them never push the table past the answer column. The
+          floor is a cell `width`, which auto table layout treats as a
+          minimum in every engine (unlike `min-width` on a cell). */}
       <div className="@container/table">
         <table className="w-full max-w-[600px] border-collapse text-left">
           <thead>
@@ -154,7 +161,10 @@ export function TableVisual({
                   key={index}
                   scope="col"
                   className={cn(
-                    "w-px min-w-16 pb-2 pl-4 text-right text-[12px] font-medium whitespace-nowrap @max-[26rem]/table:min-w-0 @max-[26rem]/table:pl-3",
+                    "pb-2 pl-4 text-right text-[12px] font-medium @max-[26rem]/table:pl-3",
+                    column.length > LONG_HEAD
+                      ? "w-[104px] text-balance @max-[26rem]/table:w-[76px]"
+                      : "w-16 whitespace-nowrap @max-[26rem]/table:w-px",
                     index === 0
                       ? "text-[var(--ink-900)]"
                       : "text-[var(--ink-600)]",

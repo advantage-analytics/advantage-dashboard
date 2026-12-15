@@ -173,11 +173,11 @@ export const WATCH_ROW =
 
 /**
  * The link a watchable row's label is: the play mark and ink slide in on
- * hover or focus. On a touch screen its tap area reaches 10px above and below
- * the label, so a finger finds a row that draws only 18px of text.
+ * hover or focus. On a touch screen its tap area grows to 44px
+ * (`touch:hit-area`), so a finger finds a row that draws only 18px of text.
  */
 export const WATCH_LINK =
-  "group relative flex items-center touch:before:absolute touch:before:inset-x-0 touch:before:-inset-y-2.5 touch:before:content-[''] rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--ink-900)] focus-visible:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]";
+  "group flex items-center touch:hit-area rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--ink-900)] focus-visible:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]";
 
 /** A block row's label at rest. */
 export const ROW_LABEL = "text-[12px] text-[var(--ink-600)]";
