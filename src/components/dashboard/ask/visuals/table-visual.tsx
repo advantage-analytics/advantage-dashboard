@@ -2,8 +2,15 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 import type { AskSourceMatch, AskTableVisual } from "@/lib/services/ask/events";
 import { tableRowVideoHref } from "@/lib/services/ask/figure-video";
+import { askShortLabel } from "@/lib/services/ask/short-label";
 import { cn } from "@/lib/utils";
-import { ROW_LABEL, VisualFrame, WATCH_LINK, WatchMark } from "./visual-frame";
+import {
+  MeasureLabel,
+  ROW_LABEL,
+  VisualFrame,
+  WATCH_LINK,
+  WatchMark,
+} from "./visual-frame";
 
 /** A column heading that names a difference rather than a side. */
 const DIFFERENCE_HEADING = /^(difference|diff|change|gap)$/i;
@@ -162,7 +169,7 @@ export function TableVisual({
                   scope="col"
                   className={cn(
                     "pb-2 pl-4 text-right text-[12px] font-medium @max-[26rem]/table:pl-3",
-                    column.length > LONG_HEAD
+                    askShortLabel(column).length > LONG_HEAD
                       ? "w-[104px] text-balance @max-[26rem]/table:w-[76px]"
                       : "w-16 whitespace-nowrap @max-[26rem]/table:w-px",
                     index === 0
@@ -170,7 +177,7 @@ export function TableVisual({
                       : "text-[var(--ink-600)]",
                   )}
                 >
-                  {column}
+                  <MeasureLabel label={column} />
                 </th>
               ))}
             </tr>
@@ -198,11 +205,11 @@ export function TableVisual({
                         data-ask-table-watch=""
                         className={cn(WATCH_LINK, "inline-flex")}
                       >
-                        {row.label}
+                        <MeasureLabel label={row.label} />
                         <WatchMark />
                       </Link>
                     ) : (
-                      row.label
+                      <MeasureLabel label={row.label} />
                     )}
                   </th>
                   {row.cells.map((cell, index) => {

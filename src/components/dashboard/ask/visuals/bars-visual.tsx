@@ -5,6 +5,7 @@ import { barRowVideoHref } from "@/lib/services/ask/figure-video";
 import { cn } from "@/lib/utils";
 import { barWidth } from "./visual-geometry";
 import {
+  MeasureLabel,
   ROW_LABEL,
   VisualFrame,
   VisualKey,
@@ -67,12 +68,12 @@ export function BarsVisual({
                     data-ask-bar-watch=""
                     className={cn(WATCH_LINK, ROW_LABEL, "text-pretty")}
                   >
-                    {row.label}
+                    <MeasureLabel label={row.label} />
                     <WatchMark />
                   </Link>
                 ) : (
                   <span className={cn(ROW_LABEL, "text-pretty")}>
-                    {row.label}
+                    <MeasureLabel label={row.label} />
                   </span>
                 )}
                 <span className="flex flex-col gap-1">

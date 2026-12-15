@@ -11,6 +11,7 @@ import {
   DARK_READOUT_CLASS,
   DARK_READOUT_STYLE,
 } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import { askShortLabel } from "@/lib/services/ask/short-label";
 import { cn } from "@/lib/utils";
 
 /**
@@ -247,5 +248,22 @@ export function WatchMark() {
         className="ml-1.5 size-3 shrink-0 -translate-x-1 text-[var(--ink-900)] opacity-0 transition-[opacity,transform] duration-[var(--duration-hover)] group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 motion-reduce:transform-none touch:translate-x-0 touch:text-[var(--ink-500)] touch:opacity-100"
       />
     </span>
+  );
+}
+
+/**
+ * A measure's label as a visual prints it: its short form when it has one
+ * ("1st serve won"), with the full name kept for a screen reader (the
+ * answer's prose prints it in full for the eye). Any other label — a name, a date, a measure with no short form —
+ * is printed as it is.
+ */
+export function MeasureLabel({ label }: { label: string }) {
+  const short = askShortLabel(label);
+  if (short === label) return <>{label}</>;
+  return (
+    <>
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{label}</span>
+    </>
   );
 }

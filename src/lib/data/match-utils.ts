@@ -71,11 +71,37 @@ function nameWords(name: string): string[] {
   return words;
 }
 
+/** Words that open a surname rather than end a given name: "van", "de la". */
+const SURNAME_PARTICLES = new Set([
+  "van",
+  "von",
+  "de",
+  "del",
+  "della",
+  "der",
+  "den",
+  "di",
+  "da",
+  "das",
+  "dos",
+  "du",
+  "la",
+  "le",
+  "ten",
+  "ter",
+  "st.",
+  "bin",
+  "ibn",
+  "al",
+  "el",
+]);
+
 /** Doubles sides are stored as "Name & Partner" (see `getInitials`). */
 const PARTNER_SEPARATOR = /\s+[&/]\s+/;
 
 /**
- * "Reid" out of "Marcus Reid". The settled match report's cards (design 04
+ * "Reid" out of "Marcus Reid", "van Loben Sels" out of "Emon van Loben
+ * Sels". The settled match report's cards (design 04
  * F1) label players by surname only, where `shortName()` still returns a full
  * "Marcus Reid" at 11 characters. A generational suffix is skipped ("Marcus
  * Reid Jr." → "Reid"), a doubles side keeps both partners ("Marcus Reid &
@@ -86,7 +112,20 @@ export function surname(name: string): string {
     return name.split(PARTNER_SEPARATOR).map(surname).join(" & ");
   }
   const words = nameWords(name);
-  return words.length > 0 ? words[words.length - 1] : name.trim();
+  if (words.length === 0) return name.trim();
+  // A surname that opens with a particle keeps it, and everything after it:
+  // "Emon van Loben Sels" is "van Loben Sels", "Ana de la Cruz" is
+  // "de la Cruz", not "Sels" or "Cruz". Never the first word: that is the
+  // given name, whatever it spells.
+  const particle = words.findIndex(
+    (word, index) =>
+      index > 0 &&
+      index < words.length - 1 &&
+      SURNAME_PARTICLES.has(word.toLowerCase()),
+  );
+  return particle > 0
+    ? words.slice(particle).join(" ")
+    : words[words.length - 1];
 }
 
 /**
@@ -114,6 +153,33 @@ export function surnameLabels(you: string, opp: string): [string, string] {
     return [youInitialled, oppInitialled];
   }
   return [you.trim(), opp.trim()];
+}
+
+/**
+ * `surnameLabels()` for any number of players, in the order given: a team's
+ * comparison table names five teammates where a card names two. Each is its
+ * surname, unless another in the list shares it, case ignored — then every
+ * one of that surname gains a first initial ("A. Kim" / "J. Kim"), and any
+ * still alike come back as full names. No two labels read the same unless
+ * the names themselves do.
+ */
+export function surnameList(names: readonly string[]): string[] {
+  const clash = (labels: readonly string[], index: number) =>
+    labels.some(
+      (other, at) =>
+        at !== index && other.toLowerCase() === labels[index].toLowerCase(),
+    );
+  const surnames = names.map(surname);
+  const initialled = surnames.map((last, index) => {
+    if (!clash(surnames, index)) return last;
+    const words = nameWords(names[index]);
+    return words.length > 1 && !PARTNER_SEPARATOR.test(names[index])
+      ? `${words[0][0]}. ${last}`
+      : names[index].trim();
+  });
+  return initialled.map((label, index) =>
+    clash(initialled, index) ? names[index].trim() : label,
+  );
 }
 
 /**
