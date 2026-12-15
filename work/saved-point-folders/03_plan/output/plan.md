@@ -479,6 +479,26 @@ Decided with Cj on 2026-12-15, after the design was written.
 - **Save is unchanged**: a general bookmark, separate from playlists, on the
   point row, the video controls and the card as today.
 
+## Follow-up, not in this plan
+
+Decided with Cj on 2026-12-15. Build after phase 1 ships, as its own task.
+
+- **Ask: "Save as playlist"** beside "Watch the 12 points" on an answer's
+  points (`ask-point-list.tsx`), for staff, when the points come from one
+  match. The coach presses it; it writes through the normal browser data
+  layer under RLS. Ask itself never writes a playlist: its service-role use
+  stays the three functions it has.
+- **MCP: `create_playlist`** with `find_points`' inputs plus a name and a
+  note, saving a hidden playlist, and a read tool listing a match's
+  playlists. It writes as the user through a user-side function, which must
+  join the `client_id` write guard's allowlist (`tests/mcp-auth.spec.ts`).
+  Its description says to confirm with the person first, as
+  `update_match`'s does.
+- **Not through the MCP:** turning a playlist's eye on, or any permission
+  (the team setting, holding a match, the per-match override). Showing
+  clips to players and changing what a whole team sees stay deliberate
+  clicks in the app.
+
 ## Open points for Cj
 
 1. **The brief.** The table at the top lists where this plan leaves it.
