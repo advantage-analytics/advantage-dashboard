@@ -32,7 +32,7 @@ ready).
 
 ## T2 · Write the playlists RLS spec
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T1
 - **files:** best guess — `tests/match-playlists-rls.spec.ts` (new), modelled on `tests/point-notes-rls.spec.ts`

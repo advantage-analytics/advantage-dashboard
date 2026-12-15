@@ -16,3 +16,13 @@ is the runner's. Newest entries at the bottom.
 ## T1 · migration applied
 
 **applied:** 2026-12-15, to production through the Supabase connector as `match_playlists`, under Cj's standing rule for T1, T16 and T22 (add-only: no drop, nothing existing changed, nothing to `anon`). Verified after: RLS on both tables, 4 + 3 policies, grants `authenticated` and `service_role` only. Security advisor: one new WARN, `add_match_playlist_points` is a `security definer` function `authenticated` can call; expected, it checks the caller inside.
+
+## T2 · Write the playlists RLS spec — done
+
+**gate:** mechanical pass · completion pass
+**changed:** `tests/match-playlists-rls.spec.ts` (8 tests: staff, a player with the playlist hidden and shown, another program's coach, a claimed-profile opponent, a personal owner, signed out; also `created_by` spoofing and a point from another match). One line in `tests/fixtures/live-db-specs.ts` registers it, which `tests/live-db-target-guard.spec.ts` requires for any spec calling `poolLogins(`. Skips against production; never run live.
+**follow-ups:**
+
+1. Run this spec once against a non-production Supabase project with the migration applied before the feature merges.
+2. Add a scouting-match case: the eye should open nothing on scouting film.
+3. Later tests depend on the playlist the first one creates, so a single filtered test run fails; fine under serial mode.
