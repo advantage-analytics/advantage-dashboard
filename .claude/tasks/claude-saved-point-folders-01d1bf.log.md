@@ -56,3 +56,10 @@ is the runner's. Newest entries at the bottom.
 2. T7: a playlist deleted while open is already dropped from the URL; T7 only needs the toast and the fall-back to All points.
 3. Steps 17 and 19: `/m/[token]` has no playlists provider, so `?pl=` is dropped there today; T19 must supply the link's visible playlists.
 4. T21: `pl` is kept when switching away from Video, so returning reopens it; change `reportViewQuery` if switching away should close it.
+
+## T6 · Add playlist rows under Video in the rail — blocked
+
+**gate:** mechanical FAIL (stopped there; completion review not run)
+**reason:** `tests/design-drift.spec.ts` — off-scale `text-[Npx]` count 5 against a seed of 3: two new `text-[12.5px]` in `src/components/dashboard/matches/match-detail/report-playlist-rows.tsx` (lines 129, 607). Snap them to the type scale (12 or 13). Everything else passed (12,413 tests); the subagent's harness screenshots matched boards 3 and 3b.
+**stash:** 06cc73da6861655f51663b6ac87eb1881a8e8bbe (`git stash apply 06cc73da6861655f51663b6ac87eb1881a8e8bbe`, then reset T6 to `todo`)
+**to know before re-running:** layout not on the boards, chosen by the subagent: rows show only on the Video view of a match with video; a one-line danger-red error under the block; new delete-dialog wording ("Delete this playlist?" / "Removes the playlist from this match, for you and for players." / button "Delete playlist"); counts and caption in the darker contrast grey; tooltip "Options" on the `⋯`.
