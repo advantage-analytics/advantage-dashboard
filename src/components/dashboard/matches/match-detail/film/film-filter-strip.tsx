@@ -8,9 +8,12 @@ import { draftCountLine } from "../match-filters/panel-draft";
 import {
   filmListActive,
   filmListSentence,
+  filmPlaylistStrip,
   filmStripAction,
   type FilmListFilters,
 } from "./film-list-filters";
+
+const noop = () => {};
 
 /**
  * The Video tab's applied-filter strip — page level, ABOVE the video and the
@@ -25,6 +28,13 @@ import {
  *
  * The fullscreen film room does not draw it: the room has its own chrome, and
  * its points drawer keeps a header "Clear all".
+ *
+ * An open playlist (board 3) takes the strip over: "Playlist · <name>", any
+ * filter applied inside it, "N of M points" and "Playlist note" — a link to
+ * the playlist's note, never a clear. The strip is a label for the playlist,
+ * so it stays drawn while the playlist is open, filtered or not; leaving the
+ * playlist is the rail's All points, or the empty playlist's own action.
+ * Filters inside it clear from the list's menu (and its zero state).
  *
  * The strip and its unfold are `AppliedFilterStrip` (shared/), the Matches
  * page's own; this only words the Video tab's layers. It sits in the film
@@ -54,6 +64,22 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
   /** Contact and Landed in read the viewer's bands. */
   bandLabels?: FilterBandLabels;
 }) {
+  const playlist = filmPlaylistStrip(filmFilters, names, bandLabels);
+  if (playlist) {
+    const openNote = filmFilters.openPlaylistNote;
+    return (
+      <AppliedFilterStrip
+        kind="film"
+        gap={16}
+        lead={{ kind: "Playlist", name: playlist.name }}
+        sentence={playlist.filters}
+        count={draftCountLine(shown, total)}
+        action={openNote ? playlist.action : null}
+        actionClears={false}
+        onClear={openNote ?? noop}
+      />
+    );
+  }
   return (
     <AppliedFilterStrip
       kind="film"

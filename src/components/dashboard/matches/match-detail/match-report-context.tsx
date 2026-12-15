@@ -17,6 +17,7 @@ import { useClearMatchFilters } from "@/components/dashboard/matches/match-detai
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
 import {
   ALL_REPORT_VIEWS,
+  deletedOpenPlaylist,
   PLAYLIST_PARAM,
   openPlaylistQuery,
   parseOpenPlaylist,
@@ -25,6 +26,7 @@ import {
   type ReportView,
 } from "@/components/dashboard/matches/match-detail/report-view";
 import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
+import { useOptionalToast } from "@/components/dashboard/toast/toast-provider";
 import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { SavedViewRow } from "@/lib/data/saved-views-server";
 import type { BandSettings } from "@/lib/data/viz-bands";
@@ -369,6 +371,28 @@ export function MatchReportProvider({
       `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`,
     );
   }, [stalePlaylistParam]);
+  // A playlist deleted while it was open — from the rail, or by another
+  // staff member and picked up on a refresh of the list — leaves the Video
+  // view on All points (above: the id reads as stale and is dropped), and the
+  // viewer is told why the list just widened. Only a deletion: closing it any
+  // other way leaves it in the list (`deletedOpenPlaylist`). Outside the
+  // dashboard there is no toast to raise, and no playlist to delete.
+  const toast = useOptionalToast();
+  const lastOpenPlaylist = useRef<MatchPlaylist | null>(null);
+  useEffect(() => {
+    const gone = deletedOpenPlaylist(
+      lastOpenPlaylist.current,
+      openPlaylist,
+      playlists,
+    );
+    lastOpenPlaylist.current = openPlaylist;
+    if (!gone) return;
+    toast?.push({
+      tone: "info",
+      title: "Playlist deleted",
+      body: `“${gone.name}” is gone, so the video shows all points.`,
+    });
+  }, [openPlaylist, playlists, toast]);
 
   // One `match_viewed` per match and tab shown. The sample match is a demo,
   // not a report anyone chose to open, so it is left out; so is a mount that

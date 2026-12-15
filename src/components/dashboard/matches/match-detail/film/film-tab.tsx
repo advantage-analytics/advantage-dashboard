@@ -73,7 +73,9 @@ import {
   withLegacyFilters,
   type FilmListFilters,
   type FilmLocalFilters,
+  type FilmPlaylistLayer,
 } from "./film-list-filters";
+import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { FilmRoomEntry } from "./film-fullscreen";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
@@ -149,6 +151,11 @@ export function FilmTab({
   const readOnly = readOnlyProp || (report?.meta.readOnly ?? false);
   const playbackEndpoint =
     playbackEndpointProp ?? report?.meta.playbackEndpoint ?? null;
+  // The open playlist (`?pl=`, the report's state) and the way back to All
+  // points. Read here with the other report facts; with no report provider
+  // (the harness, a bare mount) there is no playlist.
+  const openPlaylist = report?.state.openPlaylist ?? null;
+  const leavePlaylist = report?.actions.clearPlaylist;
 
   // The filters drawer's open state lives with the room, so a switch to
   // another view (which unmounts this tab) always leaves it shut.
@@ -161,6 +168,8 @@ export function FilmTab({
             unit={unit}
             playbackEndpoint={playbackEndpoint}
             sharedLink={readOnlyProp}
+            openPlaylist={openPlaylist}
+            leavePlaylist={leavePlaylist}
           />
         </FilterRailProvider>
       </FilmReadOnlyContext>
@@ -176,8 +185,18 @@ function FilmRoom({
   unit,
   playbackEndpoint,
   sharedLink,
+  openPlaylist,
+  leavePlaylist,
 }: {
   video: MatchVideo;
+  /**
+   * The open playlist, or null for All points (`MatchReportState`). Applied
+   * as the list's fifth layer: only its points, in match order, under every
+   * filter (`film-list-filters.ts`).
+   */
+  openPlaylist: MatchPlaylist | null;
+  /** `clearPlaylist`: back to All points. Absent with no report. */
+  leavePlaylist?: () => void;
   unit: DistanceUnit;
   /**
    * The public share page (`FilmTab`'s own `readOnly` prop), as opposed to
@@ -279,10 +298,34 @@ function FilmRoom({
     },
     [writePointSetParam],
   );
+  /*
+   * The fifth layer: the open playlist, as ids already loaded with the match
+   * (`MatchPlaylist.pointIds`). Not state here and not in the URL by this
+   * tab — the report owns `?pl=` — so choosing one asks nothing of the
+   * server: the list filters through a `Set` of these ids during render
+   * (`filmListPoints`). The layer keeps its identity while the playlist
+   * does, so the memoized list and strip skip a playback tick.
+   */
+  const playlist = useMemo<FilmPlaylistLayer | null>(
+    () =>
+      openPlaylist
+        ? {
+            id: openPlaylist.id,
+            name: openPlaylist.name,
+            pointIds: openPlaylist.pointIds,
+          }
+        : null,
+    [openPlaylist],
+  );
   // The pure input shape the list's rules take.
   const local = useMemo<FilmLocalFilters>(
-    () => ({ remainder, savedOnly, pointSet }),
-    [remainder, savedOnly, pointSet],
+    () => ({
+      remainder,
+      savedOnly,
+      pointSet,
+      playlistPointIds: playlist?.pointIds ?? null,
+    }),
+    [remainder, savedOnly, pointSet, playlist],
   );
   // Old links carry the pre-T7 quick cut as `cut=break|saved` and
   // `serve=you|opp`. They still open the same cut: Break points and the
@@ -315,6 +358,23 @@ function FilmRoom({
     setSavedOnly(false);
     setPointSet(null);
   }, [clearFilters, setFilmRemainder, setPointSet]);
+  // The strip's "Playlist note". The note itself is the This point card's
+  // (it shows before a point plays and is edited there), so until the card
+  // carries it this brings the card into view — the least it can do without
+  // inventing a second place for the note. Reduced motion jumps.
+  const openPlaylistNote = useCallback(() => {
+    const card = clockRef.current?.querySelector<HTMLElement>(
+      'section[aria-label="This point"]',
+    );
+    if (!card) return;
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    card.scrollIntoView({
+      block: "nearest",
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }, []);
   // ONE object for both `PointList` mounts — this column and the room's
   // drawer — so the two can never show different cuts.
   const filmFilters = useMemo<FilmListFilters>(
@@ -327,6 +387,9 @@ function FilmRoom({
       pointSet,
       pointSetLabel,
       setPointSet,
+      playlist,
+      leavePlaylist,
+      openPlaylistNote,
       clearAll,
     }),
     [
@@ -337,6 +400,9 @@ function FilmRoom({
       pointSet,
       pointSetLabel,
       setPointSet,
+      playlist,
+      leavePlaylist,
+      openPlaylistNote,
       clearAll,
     ],
   );

@@ -79,3 +79,13 @@ is the runner's. Newest entries at the bottom.
 
 1. Layout not on the boards, for Cj: rows only on the Video view of a match with video; a one-line red error under the block; delete-dialog wording ("Delete this playlist?" / "Removes the playlist from this match, for you and for players." / "Delete playlist"); counts and captions in the darker contrast grey; `⋯` tooltip "Options".
 2. A personal-workspace viewer opening a match they do not own would see staff controls; the database refuses and the change rolls back.
+
+## T7 · Show an open playlist in the Video tab — done
+
+**gate:** mechanical pass (re-run) · completion pass · widget-states checked (no new fetch or region; honest empty state; delete falls back with a toast)
+**changed:** restored stash f9a08b4a4701723440c5211e522b2938c0207846 and, on Cj's call (2026-12-15), re-ran it: the first gate's harness failures came from `point-list.tsx` importing the empty-playlist component from `film-empty-state.tsx` (which loads `next/link` and the match-data provider), so the component moved to its own `film/film-playlist-empty.tsx`; two spec type errors fixed. The playlist is layer 5 in `film-list-filters.ts` (a `Set` ANDed during render, match order kept, every other filter still applies); the strip reads "Playlist · name · N of M points · Playlist note" (`applied-filter-strip.tsx` gains `lead`, `actionClears`, nullable `action`); board 3c's empty state; the list trigger names the playlist; deleting the open playlist raises an info toast (`useOptionalToast` for pages with no toast provider). 11 new tests in `tests/film-point-set.spec.ts`.
+**follow-ups:**
+
+1. Layout not on the boards, for Cj: filters inside a playlist append after its name in the strip; "Clear the cut" in the zero state when a filter empties a playlist; the drawer trigger reads the playlist name; the header count reads "9" when no listed point is playing; toast "Playlist deleted" / "“name” is gone, so the video shows all points."; "Playlist note" scrolls the This point card into view until T11.
+2. `filmHandOffQuery` keeps `?pl=`, so a statistic's "Watch these N points" opens inside the open playlist; it should probably drop `pl`.
+3. After "Go to All points" focus falls to `<body>`; it should move to the list's filters trigger.

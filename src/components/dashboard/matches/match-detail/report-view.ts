@@ -113,6 +113,23 @@ export function openPlaylistQuery(
 }
 
 /**
+ * The playlist that was open and has just been deleted, or `null`. `previous`
+ * is the open playlist one commit ago, `current` the one now, `playlists`
+ * what is loaded now. A playlist closed some other way — All points, another
+ * playlist chosen, Back — is still in `playlists`, so only a playlist that
+ * left the list while it was open counts. The report then falls back to All
+ * points (its `?pl=` is already dropped as stale) and says so in a toast.
+ */
+export function deletedOpenPlaylist<T extends { id: string }>(
+  previous: T | null,
+  current: T | null,
+  playlists: readonly { id: string }[],
+): T | null {
+  if (!previous || current) return null;
+  return playlists.some((p) => p.id === previous.id) ? null : previous;
+}
+
+/**
  * The reader's "Match report opens at" preference → the view a bare URL
  * actually opens at. Video without a playable video would open on an empty
  * player, so that one case falls back to Statistics.

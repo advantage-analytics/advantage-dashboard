@@ -1,5 +1,6 @@
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import { surname } from "@/lib/data/match-utils";
+import { playlistPointSet } from "@/lib/match-video/point-set";
 
 import {
   appliedPhrases,
@@ -46,6 +47,10 @@ import {
  *    `lib/match-video/point-set.ts`): the Ask "Show me" action's queue, or a
  *    shared link's preset. Film only and held by the tab like `savedOnly`;
  *    mirrored to the URL while applied, so a reload keeps the same points.
+ * 5. `playlist` — the open playlist (`?pl=`, held by the match report), as a
+ *    set of point ids (`playlistPointSet`). Not a filter: it is which points
+ *    the Video view is ON, and every layer above still applies inside it.
+ *    `clearAll` leaves it; "Go to All points" (`leavePlaylist`) closes it.
  *
  * Pure logic, no React and no `next/navigation`, so specs import it directly
  * and the film subtree stays loadable offline.
@@ -62,6 +67,19 @@ export interface FilmLocalFilters {
   pointSet?: readonly number[] | null;
   /** The set's words (`?pnl=`), when its sender named it. */
   pointSetLabel?: string | null;
+  /**
+   * The open playlist's point ids (layer 5), or null with none open. Empty
+   * is a playlist with no points yet: it admits nothing.
+   */
+  playlistPointIds?: readonly string[] | null;
+}
+
+/** The open playlist as the Video list reads it: its words and its points. */
+export interface FilmPlaylistLayer {
+  id: string;
+  name: string;
+  /** No order of their own; the list keeps the match's (`filmListPoints`). */
+  pointIds: readonly string[];
 }
 
 export const NO_FILM_LOCAL_FILTERS: FilmLocalFilters = Object.freeze({
@@ -90,7 +108,19 @@ export interface FilmListFilters {
   /** The set's words, when its sender named it ("First serves · To the T"). */
   pointSetLabel?: string | null;
   setPointSet?: (next: readonly number[] | null) => void;
-  /** Every layer at once — the strip's, the header's and the zero state's "Clear all". */
+  /**
+   * The open playlist (layer 5), or null/absent for All points. Optional for
+   * the same reason as the point set.
+   */
+  playlist?: FilmPlaylistLayer | null;
+  /** Back to All points — the empty playlist's "Go to All points". */
+  leavePlaylist?: () => void;
+  /** The strip's "Playlist note": takes the viewer to the playlist's note. */
+  openPlaylistNote?: () => void;
+  /**
+   * Every filter layer at once — the strip's, the header's and the zero
+   * state's "Clear all". Never the playlist: it is not a filter.
+   */
   clearAll: () => void;
 }
 
@@ -109,10 +139,16 @@ export const INERT_FILM_LIST_FILTERS: FilmListFilters = Object.freeze({
 /**
  * The Film list's points: `sharedPoints` — `applyMatchFilters(points,
  * shared)`, i.e. `useMatchFilters().filteredPoints` — AND the remainder's
- * extras (`matchesFilmCutExtras`) AND, when on, the saved toggle. Nothing
- * else: a landed cut's `MatchFilters` keys are evaluated through `shared`
- * alone, so un-setting one in the drawer widens the list. Nothing Film-only
- * applied returns `sharedPoints` itself.
+ * extras (`matchesFilmCutExtras`) AND, when on, the saved toggle, AND the
+ * point set, AND the open playlist. Nothing else: a landed cut's
+ * `MatchFilters` keys are evaluated through `shared` alone, so un-setting one
+ * in the drawer widens the list. Nothing Film-only applied returns
+ * `sharedPoints` itself.
+ *
+ * Every layer is a filter over `sharedPoints`, so the result keeps the
+ * match's order — a playlist plays in match order, whatever order its points
+ * were added in. The sets are built here, during render, from ids and
+ * numbers already loaded: nothing is fetched or copied into state.
  */
 export function filmListPoints(
   sharedPoints: MatchPoint[],
@@ -121,13 +157,22 @@ export function filmListPoints(
 ): MatchPoint[] {
   const extras = local.remainder?.extras ?? null;
   const set = hasPointSet(local) ? new Set(local.pointSet) : null;
-  if (!extras && !local.savedOnly && !set) return sharedPoints;
+  const playlist = playlistPointSet(local.playlistPointIds);
+  if (!extras && !local.savedOnly && !set && !playlist) return sharedPoints;
   return sharedPoints.filter(
     (point) =>
       (!extras || matchesFilmCutExtras(point, extras, ctx)) &&
       (!local.savedOnly || point.saved) &&
-      (!set || set.has(point.pointNumber)),
+      (!set || set.has(point.pointNumber)) &&
+      (!playlist || playlist.has(point.id)),
   );
+}
+
+/** Whether a playlist is open (layer 5) — an empty one included. */
+export function hasPlaylist(f: {
+  playlist?: FilmPlaylistLayer | null;
+}): boolean {
+  return f.playlist != null;
 }
 
 /** Whether a point set is in force: present and naming at least one point. */
@@ -297,9 +342,13 @@ export function filmListName(
     remainder: FilmCutRemainder | null;
     savedOnly: boolean;
     pointSet?: readonly number[] | null;
+    playlist?: FilmPlaylistLayer | null;
   },
   names: PhraseNames,
 ): string {
+  // An open playlist names the list whatever is filtered inside it (board 3:
+  // the header reads the playlist where "Filters" would be).
+  if (f.playlist) return f.playlist.name;
   if (f.remainder !== null || hasPointSet(f) || !quickOnly(f.shared)) {
     return "Filtered";
   }
@@ -445,6 +494,73 @@ export function filmStripAction(f: {
     filtersEqual(f.shared, f.remainder.landed)
     ? "Back to all points"
     : "Clear filter";
+}
+
+/**
+ * The fullscreen room's drawer trigger: "Filters", or the open playlist's
+ * name, so the drawer names the playlist as the report column's header does.
+ */
+export function filmDrawerName(f: {
+  playlist?: FilmPlaylistLayer | null;
+}): string {
+  return f.playlist?.name ?? "Filters";
+}
+
+/** The strip's action while a playlist with points is open. */
+export const PLAYLIST_NOTE_ACTION = "Playlist note";
+
+/**
+ * The strip's words while a playlist is open (board 3): "Playlist · <name>",
+ * then any filter applied inside it in the strip's usual words, then — drawn
+ * by the strip — "N of M points" and "Playlist note". An empty playlist has
+ * nothing to watch a note before, so it carries no action (board 3c). Null
+ * with no playlist open: the strip is the ordinary filter strip.
+ */
+export function filmPlaylistStrip(
+  f: {
+    shared: MatchFilters;
+    remainder: LandedFilmCut | null;
+    savedOnly: boolean;
+    pointSet?: readonly number[] | null;
+    pointSetLabel?: string | null;
+    playlist?: FilmPlaylistLayer | null;
+  },
+  names: PhraseNames,
+  labels?: FilterBandLabels,
+): {
+  name: string;
+  /** The filters applied inside the playlist, or "" with none. */
+  filters: string;
+  action: typeof PLAYLIST_NOTE_ACTION | null;
+} | null {
+  if (!f.playlist) return null;
+  return {
+    name: f.playlist.name,
+    filters: filmListActive(f) ? filmListSentence(f, names, labels) : "",
+    action: f.playlist.pointIds.length > 0 ? PLAYLIST_NOTE_ACTION : null,
+  };
+}
+
+/** An empty playlist's zero state (board 3c), in both tones' words. */
+export const PLAYLIST_EMPTY = {
+  title: "No points yet",
+  body: "Play a point and use Add to playlist. Or filter the points and add them all at once.",
+  action: "Go to All points",
+} as const;
+
+/**
+ * The list header's count while a playlist is open (board 3): the playing
+ * point's place among the listed ones, "2 / 9", or just how many are listed
+ * when nothing listed is playing ("0" on an empty playlist, board 3c).
+ */
+export function playlistCount(
+  listed: number,
+  playingIndex: number | null | undefined,
+): { index: number | null; listed: number } {
+  return {
+    index: playingIndex != null && listed > 0 ? playingIndex : null,
+    listed,
+  };
 }
 
 /**
