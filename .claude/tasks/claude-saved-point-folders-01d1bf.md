@@ -58,7 +58,7 @@ ready).
 
 ## T4 · Load playlists with the match
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T3
 - **files:** best guess — `src/app/dashboard/matches/(detail)/[matchId]/layout.tsx`, `src/components/dashboard/matches/match-data-provider.tsx`, a new client context beside it (e.g. `match-playlists-context.tsx`), a new offline spec

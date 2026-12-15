@@ -36,3 +36,12 @@ is the runner's. Newest entries at the bottom.
 1. `getMatchPlaylists` logs and returns `[]` on error rather than throwing, so a failed playlist read cannot break the match report. Confirm that is wanted.
 2. `removePlaylistPoint` treats zero deleted rows as success (like `unlinkTag`), so a removal row security refused also reads as success.
 3. Not run against a live database: the embed and RPC argument names are checked against the migration file only.
+
+## T4 · Load playlists with the match — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (no region, fallback or empty path changed; the provider draws no markup)
+**changed:** the match layout runs `getMatchPlaylists` in the same `Promise.all` as `getMatchDetailData` (a failure gives `[]`) and mounts a new `MatchPlaylistsProvider` (`src/components/dashboard/matches/match-playlists-context.tsx`) inside `MatchDataProvider`, keyed by match id. `match-data-provider.tsx` is unchanged, so existing harnesses do not pull in the browser Supabase client. The context layers `useOptimistic` over server-seeded state and exposes the seven writes as `useMatchPlaylists()`. 7 offline tests in `tests/match-playlists-context.spec.ts` with a harness and a mocked client.
+**follow-ups:**
+
+1. The playlists read also runs when the page shows the analysis-progress view; one cheap query, leave unless Stage 3c flags it.
+2. Later tasks read playlists from `useMatchPlaylists().playlists`.

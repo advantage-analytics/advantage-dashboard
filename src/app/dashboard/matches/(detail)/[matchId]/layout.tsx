@@ -6,7 +6,9 @@ import { AnalysisStepsPending } from "@/components/dashboard/loading/analysis-st
 import { MatchReportSkeleton } from "@/components/dashboard/loading/match-report-skeleton";
 import { ClearRetryOnSuccess } from "@/components/dashboard/matches/clear-retry-on-success";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
+import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
+import { getMatchPlaylists } from "@/lib/data/match-playlists-server";
 import { getMatchPageHint } from "@/lib/data/match-page-hint-server";
 
 interface MatchLayoutProps {
@@ -90,7 +92,13 @@ async function MatchData({
   matchId: string;
   children: React.ReactNode;
 }): Promise<React.JSX.Element> {
-  const data = await getMatchDetailData(matchId);
+  // Playlists ride beside the match rather than after it. Their loader answers
+  // `[]` on a failed read, and the catch covers a throw: a playlist problem
+  // must never take the report down.
+  const [data, playlists] = await Promise.all([
+    getMatchDetailData(matchId),
+    getMatchPlaylists(matchId).catch(() => []),
+  ]);
 
   if (!data) {
     notFound();
@@ -123,8 +131,16 @@ async function MatchData({
       insights={insights}
       kpiHistory={kpiHistory}
     >
-      <ClearRetryOnSuccess matchId={matchId} />
-      {children}
+      <MatchPlaylistsProvider
+        // Keyed like the provider above: another match's playlists must not
+        // carry their optimistic state across.
+        key={match.id}
+        matchId={match.id}
+        playlists={playlists}
+      >
+        <ClearRetryOnSuccess matchId={matchId} />
+        {children}
+      </MatchPlaylistsProvider>
     </MatchDataProvider>
   );
 }
