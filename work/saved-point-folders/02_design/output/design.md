@@ -99,6 +99,7 @@ create table public.match_playlists (
   updated_at         timestamptz not null default now()
 );
 create index on public.match_playlists (match_id);
+create index on public.match_playlists (created_by);
 
 create table public.match_playlist_items (
   playlist_id uuid not null references public.match_playlists(id) on delete cascade,
@@ -108,6 +109,10 @@ create table public.match_playlist_items (
   primary key (playlist_id, point_id)
 );
 create index on public.match_playlist_items (point_id);
+create index on public.match_playlist_items (added_by);
+
+alter table public.match_playlists      enable row level security;
+alter table public.match_playlist_items enable row level security;
 ```
 
 - No `position`: the list orders by the point's place in the match.
@@ -139,6 +144,69 @@ create index on public.match_playlist_items (point_id);
   it is cheap to enforce properly, because the table is new, so a hidden
   playlist is not readable by players. Statistics, Visualizations and held
   matches are hidden in the app's loaders and components, not in RLS.
+
+### Database rules to hold to
+
+Checked against the Supabase Postgres guidelines on 2026-12-15. The model
+needed no structural change; these are the points the migration must get
+right.
+
+- **Policies are set-based, never a function per row.** The `matches` SELECT
+  policy was once about 35 times slower for calling a function on every row
+  (`20261128120000_scouting_review_fixes.sql`). Write these policies as
+  `match_id in (select … )` over the caller's workspaces, and wrap
+  `auth.uid()` and any helper as `(select …)` so it is evaluated once.
+- **Every foreign key is indexed**, including `created_by` and `added_by`
+  (both `on delete set null`): without an index, deleting a user scans the
+  table. `playlist_id` is covered by the items' primary key; `match_id` and
+  `point_id` have their own.
+- **RLS is on for all three new tables**, with grants to `authenticated` and
+  `service_role` only. Nothing to `anon`: the public page reads through the
+  existing service-role loader.
+- **`updated_at` is kept by a trigger** on the playlist, also bumped when its
+  items change.
+- **New functions are `security definer` with `search_path = ''`** and check
+  the caller inside the function. They get no `anon` grant (the project
+  default since `20261001184305`).
+- **The new columns are safe to add live.** `not null default …` on
+  `programs` and `match_share_links` is a metadata-only change.
+- **The link column needs its own write path.** `match_share_links` uses
+  column-level UPDATE grants and setter functions (`set_match_share_video`);
+  `include_statistics` follows the same pattern. The two `programs` columns
+  follow `set_program_players_can_share_video`.
+- **Per-match settings are written with one upsert** on `match_id`.
+- **Adding many points is one statement**, an `insert … select` from the
+  point ids with `on conflict do nothing`, returning the count added.
+- **Listing a match's playlists is one query** that returns each playlist
+  with its point ids, not one query per playlist.
+
+### React and Next.js rules to hold to
+
+Checked against the Vercel React guidelines on 2026-12-15.
+
+- **Playlists load on the server, in parallel with the match.** The rail
+  needs them for the first paint, so the match layout fetches them alongside
+  `getMatchDetailData()` (`Promise.all`, wrapped in React `cache()`) and
+  hands them to `MatchDataProvider`. The browser data file is for writes
+  only. No fetch-on-mount in the rail.
+- **Choosing a playlist never re-renders the page on the server.** The Video
+  tab keeps its filters in the URL with native `history.replaceState`
+  (`film-tab.tsx`) so nothing refetches. `?pl=` uses the same mechanism.
+  `/pr-check` Stage 3c fails a filter click that renders on the server again.
+- **A playlist is passed down as point ids only.** The points are already in
+  the match data; the list filters them with a `Set` during render. No
+  effect, no copied state.
+- **Writes are optimistic** (`useOptimistic`, as the Share popover does) and
+  roll back on refusal.
+- **Server actions authorise themselves.** The team setting and the hold
+  check the caller's role inside the action or its function, not only in the
+  UI that shows the control.
+- **Do not send what a player will not see.** When Statistics and
+  Visualizations are off for a player, the server leaves that data out of
+  what it passes to the client. It is less to serialise, and it makes the
+  screen-only hiding a little more real at no cost.
+- **Nothing here needs a new library or a lazy-loaded bundle.** Removing tags
+  takes code out of the Video tab.
 
 ### Components
 
