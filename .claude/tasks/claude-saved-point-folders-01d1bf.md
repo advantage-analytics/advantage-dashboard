@@ -19,7 +19,7 @@ ready).
 
 ## T1 · Write the playlist tables migration
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **files:** best guess — `supabase/migrations/<ts>_match_playlists.sql` (new), `tests/database/match-playlists.test.mjs` (new)
 - **done when:**
