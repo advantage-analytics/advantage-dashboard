@@ -145,8 +145,7 @@ export function surnameLabels(you: string, opp: string): [string, string] {
 
 /**
  * `surnameLabels()` for any number of players, in the order given: a team's
- * comparison table names five teammates where a card names two (and
- * `surnameLabels` is this for two). Each is its
+ * comparison table names five teammates where a card names two. Each is its
  * surname, unless another in the list shares it, case ignored — then every
  * one of that surname gains a first initial ("A. Kim" / "J. Kim"), and any
  * still alike come back as full names. No two labels read the same unless

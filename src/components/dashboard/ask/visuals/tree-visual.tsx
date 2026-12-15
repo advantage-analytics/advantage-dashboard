@@ -102,15 +102,13 @@ export function TreeVisual({
           <Link
             href={href}
             data-ask-tree-watch=""
-            className={cn(WATCH_LINK, ROW_LABEL, "text-pretty", NARROW.label)}
+            className={cn(WATCH_LINK, ROW_LABEL, NARROW.label)}
           >
             {node.label}
             <WatchMark />
           </Link>
         ) : (
-          <span className={cn(ROW_LABEL, "text-pretty", NARROW.label)}>
-            {node.label}
-          </span>
+          <span className={cn(ROW_LABEL, NARROW.label)}>{node.label}</span>
         )}
         <span
           aria-hidden="true"

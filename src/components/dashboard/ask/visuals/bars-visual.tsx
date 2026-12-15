@@ -66,13 +66,13 @@ export function BarsVisual({
                   <Link
                     href={watch}
                     data-ask-bar-watch=""
-                    className={cn(WATCH_LINK, ROW_LABEL, "text-pretty")}
+                    className={cn(WATCH_LINK, ROW_LABEL)}
                   >
                     <MeasureLabel label={row.label} />
                     <WatchMark />
                   </Link>
                 ) : (
-                  <span className={cn(ROW_LABEL, "text-pretty")}>
+                  <span className={ROW_LABEL}>
                     <MeasureLabel label={row.label} />
                   </span>
                 )}

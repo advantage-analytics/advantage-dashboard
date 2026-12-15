@@ -181,7 +181,7 @@ export const WATCH_LINK =
   "group flex items-center touch:hit-area rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--ink-900)] focus-visible:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]";
 
 /** A block row's label at rest. */
-export const ROW_LABEL = "text-[12px] text-[var(--ink-600)]";
+export const ROW_LABEL = "text-[12px] text-pretty text-[var(--ink-600)]";
 
 /**
  * The dark readout over a hovered mark — the chart cards' own skin

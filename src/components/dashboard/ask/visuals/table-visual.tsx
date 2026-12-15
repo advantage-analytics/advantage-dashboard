@@ -194,10 +194,7 @@ export function TableVisual({
                 >
                   <th
                     scope="row"
-                    className={cn(
-                      "h-[30px] pl-0 font-normal text-pretty",
-                      ROW_LABEL,
-                    )}
+                    className={cn("h-[30px] pl-0 font-normal", ROW_LABEL)}
                   >
                     {watch ? (
                       <Link
