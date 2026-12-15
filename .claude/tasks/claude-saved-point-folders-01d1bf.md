@@ -45,7 +45,7 @@ ready).
 
 ## T3 · Add the playlists data layer
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1
 - **files:** best guess — `src/lib/data/match-playlists-logic.ts`, `src/lib/data/match-playlists.ts`, `src/lib/data/match-playlists-server.ts`, `tests/match-playlists-logic.spec.ts` (all new)

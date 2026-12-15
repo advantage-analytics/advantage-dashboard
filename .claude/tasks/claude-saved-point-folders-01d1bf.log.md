@@ -26,3 +26,13 @@ is the runner's. Newest entries at the bottom.
 1. Run this spec once against a non-production Supabase project with the migration applied before the feature merges.
 2. Add a scouting-match case: the eye should open nothing on scouting film.
 3. Later tests depend on the playlist the first one creates, so a single filtered test run fails; fine under serial mode.
+
+## T3 · Add the playlists data layer — done
+
+**gate:** mechanical pass · completion pass
+**changed:** `src/lib/data/match-playlists-logic.ts` (hand-typed rows, name and note validation, `newPointCount`, `playlistNameFromFilter` built on the Video tab's own `filmListSentence()`), `src/lib/data/match-playlists.ts` (seven `Result<T>` writes; `addPlaylistPoints` is one `add_match_playlist_points` call), `src/lib/data/match-playlists-server.ts` (`getMatchPlaylists`, `cache()`, one query with items embedded), `tests/match-playlists-logic.spec.ts` (8 offline tests).
+**follow-ups:**
+
+1. `getMatchPlaylists` logs and returns `[]` on error rather than throwing, so a failed playlist read cannot break the match report. Confirm that is wanted.
+2. `removePlaylistPoint` treats zero deleted rows as success (like `unlinkTag`), so a removal row security refused also reads as success.
+3. Not run against a live database: the embed and RPC argument names are checked against the migration file only.
