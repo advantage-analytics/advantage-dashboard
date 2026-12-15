@@ -98,7 +98,7 @@ ready).
 
 ## T7 · Show an open playlist in the Video tab
 
-- **status:** todo
+- **status:** blocked
 - **model:** opus
 - **needs:** T4, T5
 - **files:** best guess — `src/components/dashboard/matches/match-detail/film/film-tab.tsx`, `film/film-filter-strip.tsx`, `film/film-empty-state.tsx`, `src/lib/match-video/point-set.ts`, `tests/film-point-set.spec.ts`
