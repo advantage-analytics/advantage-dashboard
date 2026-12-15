@@ -71,7 +71,12 @@ function nameWords(name: string): string[] {
   return words;
 }
 
-/** Words that open a surname rather than end a given name: "van", "de la". */
+/**
+ * Words that open a surname rather than end a given name: "van", "de la".
+ * Counted only as written in lowercase: a capitalised "Van", "Le" or "Da" in
+ * the middle of a name is as often a given or middle name ("Thanh Van
+ * Nguyen", "Li Da Wei"), and reads as one.
+ */
 const SURNAME_PARTICLES = new Set([
   "van",
   "von",
@@ -115,13 +120,12 @@ export function surname(name: string): string {
   if (words.length === 0) return name.trim();
   // A surname that opens with a particle keeps it, and everything after it:
   // "Emon van Loben Sels" is "van Loben Sels", "Ana de la Cruz" is
-  // "de la Cruz", not "Sels" or "Cruz". Never the first word: that is the
-  // given name, whatever it spells.
+  // "de la Cruz", not "Sels" or "Cruz". Only a lowercase particle counts
+  // (`SURNAME_PARTICLES`), and never the first word: that is the given name,
+  // whatever it spells.
   const particle = words.findIndex(
     (word, index) =>
-      index > 0 &&
-      index < words.length - 1 &&
-      SURNAME_PARTICLES.has(word.toLowerCase()),
+      index > 0 && index < words.length - 1 && SURNAME_PARTICLES.has(word),
   );
   return particle > 0
     ? words.slice(particle).join(" ")
@@ -135,29 +139,14 @@ export function surname(name: string): string {
  * back. Two identical labels would make every readout unattributable.
  */
 export function surnameLabels(you: string, opp: string): [string, string] {
-  const youSurname = surname(you);
-  const oppSurname = surname(opp);
-  if (youSurname.toLowerCase() !== oppSurname.toLowerCase()) {
-    return [youSurname, oppSurname];
-  }
-
-  const initialled = (name: string, last: string): string => {
-    const words = nameWords(name);
-    return words.length > 1 && !PARTNER_SEPARATOR.test(name)
-      ? `${words[0][0]}. ${last}`
-      : name.trim();
-  };
-  const youInitialled = initialled(you, youSurname);
-  const oppInitialled = initialled(opp, oppSurname);
-  if (youInitialled.toLowerCase() !== oppInitialled.toLowerCase()) {
-    return [youInitialled, oppInitialled];
-  }
-  return [you.trim(), opp.trim()];
+  const [youLabel, oppLabel] = surnameList([you, opp]);
+  return [youLabel, oppLabel];
 }
 
 /**
  * `surnameLabels()` for any number of players, in the order given: a team's
- * comparison table names five teammates where a card names two. Each is its
+ * comparison table names five teammates where a card names two (and
+ * `surnameLabels` is this for two). Each is its
  * surname, unless another in the list shares it, case ignored — then every
  * one of that surname gains a first initial ("A. Kim" / "J. Kim"), and any
  * still alike come back as full names. No two labels read the same unless

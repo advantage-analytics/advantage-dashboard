@@ -254,8 +254,8 @@ export function WatchMark() {
 /**
  * A measure's label as a visual prints it: its short form when it has one
  * ("1st serve won"), with the full name kept for a screen reader (the
- * answer's prose prints it in full for the eye). Any other label — a name, a date, a measure with no short form —
- * is printed as it is.
+ * answer's prose prints it in full for the eye). Any other label (a name, a
+ * date, a measure with no short form) is printed as it is.
  */
 export function MeasureLabel({ label }: { label: string }) {
   const short = askShortLabel(label);

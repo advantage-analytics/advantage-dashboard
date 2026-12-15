@@ -15,9 +15,17 @@ test.describe("surname", () => {
   test("a surname that opens with a particle keeps it", () => {
     expect(surname("  Ana  de la Cruz ")).toBe("de la Cruz");
     expect(surname("Emon van Loben Sels")).toBe("van Loben Sels");
-    expect(surname("Ludwig Van Beethoven")).toBe("Van Beethoven");
     // The first word is the given name, even when it spells a particle.
     expect(surname("Le Minh")).toBe("Minh");
+  });
+
+  test("a capitalised middle word is a name, not a particle", () => {
+    // Vietnamese and Chinese middle names spell particles when romanised.
+    expect(surname("Thanh Van Nguyen")).toBe("Nguyen");
+    expect(surname("Minh Le Tran")).toBe("Tran");
+    expect(surname("Li Da Wei")).toBe("Wei");
+    // So a capitalised particle is read the same way: the last word.
+    expect(surname("Ludwig Van Beethoven")).toBe("Beethoven");
   });
 
   test("a single-word name comes back as-is", () => {

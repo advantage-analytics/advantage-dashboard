@@ -123,6 +123,9 @@ const TONE: Record<TableDelta["tone"], string> = {
   flat: "var(--ink-600)",
 };
 
+/** Past this many characters a column head wraps instead of widening its column. */
+const LONG_HEAD = 16;
+
 /**
  * Stat table: measures down the side, one to three columns across. Every
  * cell is the server's display string — the table only prints. The first
@@ -137,9 +140,6 @@ const TONE: Record<TableDelta["tone"], string> = {
  * film on those points (`figure-video.ts`). The row header is the link; the
  * row washes and shows the play mark while it is hovered or focused.
  */
-/** Past this many characters a column head wraps instead of widening its column. */
-const LONG_HEAD = 16;
-
 export function TableVisual({
   visual,
   sources,
