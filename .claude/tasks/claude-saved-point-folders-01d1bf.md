@@ -83,7 +83,7 @@ ready).
 
 ## T6 · Add playlist rows under Video in the rail
 
-- **status:** blocked
+- **status:** done
 - **model:** opus
 - **needs:** T4, T5
 - **files:** best guess — `src/components/dashboard/matches/match-detail/report-view-switcher.tsx`, `src/components/dashboard/matches/match-detail/report-playlist-rows.tsx` (new), `tests/report-playlist-rows.spec.ts` (new); `src/components/dashboard/loading/match-report-pending.tsx` only if the skeleton must change
