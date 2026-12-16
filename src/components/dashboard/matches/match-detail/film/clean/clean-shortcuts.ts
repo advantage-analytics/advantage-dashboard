@@ -133,6 +133,7 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
     items: [
       { keys: ["A"], action: "Add shot after", needs: "addShot" },
       { keys: ["⇧", "A"], action: "Add shot before", needs: "addShot" },
+      { keys: ["⌫"], action: "Delete shot", needs: "deleteShot" },
       { keys: ["R"], action: "Reset shot", needs: "resetShot" },
       { keys: ["⇧", "R"], action: "Reset point", needs: "resetPoint" },
       { keys: ["⌘", "enter"], action: "Mark the point checked" },

@@ -71,7 +71,7 @@ import type { CleanSession } from "./use-clean-session";
  * The console's keys come with it, read only while the room is cleaning
  * (the sheet, ⌘ / or ?, lists them: `cleanShortcutGroups`): F B V O S and
  * 1–4 on the selected stroke, H its hitter, N into the net, L a let, E / U
- * forced or unforced, C hit or landing on the court, A / ⇧A add a shot,
+ * forced or unforced, C hit or landing on the court, ⌫ delete the shot,
  * Y accept, R / ⇧R reset, ↑ ↓ the shots, esc let go, ⌘↩ check the point,
  * ] [ and ' ; step the flags (then the errors to mark), ⌘Z / ⌘⇧Z undo and
  * redo.
@@ -142,6 +142,7 @@ export function CleanRail({
     switchPlayers,
     splitPoint,
     addShot,
+    deleteShot,
     shiftGameOverflow,
     combinePoints,
     dismissSuggestion,
@@ -151,7 +152,9 @@ export function CleanRail({
     // the type.
     const none = () => {};
     return {
-      onAskDeleteShot: none,
+      // No confirm, as for a stroke the console's labeller added: the room
+      // keeps nothing until Update stats, and Undo is one key away.
+      onAskDeleteShot: (shotId) => deleteShot(shotId),
       onAskDeletePoint: none,
       onRestoreShot: none,
       onRestorePoint: none,
@@ -179,6 +182,7 @@ export function CleanRail({
     switchPlayers,
     splitPoint,
     addShot,
+    deleteShot,
     shiftGameOverflow,
     combinePoints,
     dismissSuggestion,
@@ -479,6 +483,21 @@ export function CleanRail({
           take();
           action.run();
         }
+        return;
+      }
+      // ⌫ (or Delete) takes the selected stroke out of the rally, as in the
+      // console; the next shot is picked so ⌫ can run on down a dead-ball run.
+      if (
+        (key === "Backspace" || key === "Delete") &&
+        !e.shiftKey &&
+        may("deleteShot")
+      ) {
+        take();
+        const live = liveShotsInOrder(point, ghosts);
+        const at = live.findIndex((x) => x.id === shot.id);
+        const next = live[at + 1] ?? live[at - 1] ?? null;
+        s.deleteShot(shot.id);
+        if (next) latest.current.onSelectShot(next.id);
         return;
       }
       if (lower === "r" && may(e.shiftKey ? "resetPoint" : "resetShot")) {

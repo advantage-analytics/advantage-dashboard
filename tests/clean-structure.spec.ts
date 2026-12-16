@@ -8,6 +8,7 @@ import {
 import {
   addShotRows,
   boundaryRows,
+  deleteShotRows,
   shiftRows,
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
@@ -147,6 +148,26 @@ test.describe("Clean match: adding a shot", () => {
       ["a-s1", true],
       ["added", false],
     ]);
+  });
+});
+
+test.describe("Clean match: deleting a shot", () => {
+  test("the shot leaves the rally, kept as deleted, and the ending is read again", () => {
+    const seeded = toLabelPoints([merged]);
+    const rows = deleteShotRows(seeded, "m5");
+    const gone = rows[0].shots.find((s) => s.id === "m5");
+    expect(gone?.status).toBe("deleted");
+    expect(gone?.statusBeforeDelete).toBe("kept");
+    // The rally now ends on Lee's forehand, which was in: a winner.
+    expect(rows[0].ending).not.toEqual(seeded[0].ending);
+    expect(seeded[0].shots.find((s) => s.id === "m5")?.status).toBe("kept");
+  });
+
+  test("the film no longer draws it", () => {
+    const source = [merged];
+    const seeded = toLabelPoints(source);
+    const [back] = toMatchPoints(deleteShotRows(seeded, "m5"), seeded, source);
+    expect(back.shots?.map((s) => s.id)).toEqual(["m1", "m2", "m3", "m4"]);
   });
 });
 

@@ -23,6 +23,7 @@ import {
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import {
   applyPointMove,
+  applyShotDelete,
   destinationServerIn,
   planAddedShot,
   planPointMove,
@@ -110,6 +111,8 @@ export interface CleanSession {
   splitPoint(pointId: string, shotId: string): void;
   /** A shot the analysis missed: after `afterShotId`, last when null, first at `ADD_SHOT_AT_START`. */
   addShot(pointId: string, afterShotId: string | null): string | null;
+  /** A ball the analysis found that was never hit: out of the rally, the ending read again. */
+  deleteShot(shotId: string): void;
   /** Two points of one game as one: the later one's shots join the earlier. */
   combinePoints(pointId: string, direction: CombineDirection): void;
   /** Answer a question on a point with "no": its key is dismissed. */
@@ -227,6 +230,18 @@ export function addShotRows(
     status: p.status === "added" ? "added" : "edited",
     shots: orderLabelShots([...p.shots, shot]),
   }));
+}
+
+/**
+ * A stroke out of its rally, as the console's Delete shot keeps it: marked
+ * deleted (so Undo and Reset shot bring it back), the point's ending read
+ * again from the strokes left. Nothing to confirm: Undo is one key away.
+ */
+export function deleteShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+): LabelPoint[] {
+  return withShotChange(rows, shotId, (s) => applyShotDelete(s, "other"));
 }
 
 /** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
@@ -436,6 +451,10 @@ export function useCleanSession(
           : null;
       },
       [operate],
+    ),
+    deleteShot: useCallback(
+      (shotId) => commit((r) => deleteShotRows(r, shotId)),
+      [commit],
     ),
     combinePoints: useCallback(
       (pointId, direction) => {

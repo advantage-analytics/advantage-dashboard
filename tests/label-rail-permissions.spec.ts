@@ -38,7 +38,7 @@ test.describe("rail permissions", () => {
     }
   });
 
-  test("a reviewer of an analysed match: the shot's values, forced/unforced, split, combine, let or not a point, add, game ends, resets", () => {
+  test("a reviewer of an analysed match: the shot's values, forced/unforced, split, delete a shot, combine, let or not a point, game ends, resets", () => {
     expect([...USER_REVIEW_ACTIONS].sort()).toEqual(
       [
         "hitter",
@@ -48,7 +48,7 @@ test.describe("rail permissions", () => {
         "switchPlayers",
         "combinePoints",
         "letOrNotAPoint",
-        "addShot",
+        "deleteShot",
         "errorKind",
         "gameBoundary",
         "resetPoint",
@@ -58,7 +58,7 @@ test.describe("rail permissions", () => {
       ].sort(),
     );
     for (const never of [
-      "deleteShot",
+      "addShot",
       "deletePoint",
       "insertPoint",
       "movePoint",

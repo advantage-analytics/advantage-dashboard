@@ -39,8 +39,7 @@ test.describe("Clean match shortcuts", () => {
       "E",
       "U",
       "C",
-      "A",
-      "⇧+A",
+      "⌫",
       "Y",
       "R",
       "⇧+R",
@@ -53,8 +52,9 @@ test.describe("Clean match shortcuts", () => {
     ]) {
       expect(keys, key).toContain(key);
     }
-    // Never offered in the room: no deleting, no retiming.
-    expect(keys).not.toContain("⌫");
+    // Never offered in the room: no adding shots, no retiming.
+    expect(keys).not.toContain("A");
+    expect(keys).not.toContain("⇧+A");
     expect(keys).not.toContain("T");
   });
 
