@@ -57,3 +57,10 @@ is the runner's. Newest entries at the bottom.
 1. Sample the team prompt against the live model once T6 mounts the card ("aces per match" about a whole team is the likeliest to read oddly).
 2. T6: pass `subject="team"` and `playerId={programId}`; `firstName` is unread for this subject.
 3. The route now imports `readTeamMatchSides` from a module that also imports `lazyAdminClient`; never called on this path (the spec asserts it), but `/pr-check`'s RLS review may note it.
+
+## T6 · Build team Statistics as the profile layout and lift its nav flag — blocked
+
+**gate:** mechanical GATE FAIL — `tests/design-drift.spec.ts` (1 failed, 12495 passed). Two new design-drift findings, both introduced by T6: (1) lower-case middot segment at `profile-rail.tsx:472` (" · individual matches" — capitalise the segment); (2) corner off the radius scale, `rounded-[10px]` at `profile-rail.tsx:449` and `player-profile-pending.tsx:170` (use a `--radius-*` token). Completion review not run.
+**stash:** 0b10fe1943e31abdbba250ba99bbf3420fe1df82 (`blocked: T6`)
+**changed (stashed, not committed):** `/dashboard/team/statistics` as the profile layout — `TeamProfileRail` (crest, name, squad line, Record "W–L · individual matches", Roster N players, Statistics / Visualizations, Matches / Players / Opponents links, New match when `canUploadForProgram`), `ProfileStatisticsView` with `insightSubject="team"` or `ProfileVisualizationsView` by `?tab=` over T4's loaders, `TEAM_CHIP_LABELS` (Team / Opponents), `ProfileActions mode="team"`, new `loading.tsx` (`rail="team"`), `error.tsx`, `layout.tsx`; `TEAM_NAV` Statistics live; palette spec updated.
+**to retry:** `git stash apply 0b10fe1943e31abdbba250ba99bbf3420fe1df82`, fix the two findings, set T6 back to `todo`.

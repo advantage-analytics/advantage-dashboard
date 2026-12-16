@@ -88,7 +88,7 @@ ready).
 
 ## T6 · Build team Statistics as the profile layout and lift its nav flag
 
-- **status:** todo
+- **status:** blocked
 - **model:** opus
 - **needs:** T3, T4, T5
 - **files:** (guess) `src/app/dashboard/team/statistics/page.tsx` (+ new `loading.tsx`, `error.tsx`), `src/components/dashboard/team/player-profile/profile-rail.tsx`, `profile-actions.tsx`, `profile-visualizations-view.tsx` (chip labels), `src/lib/dashboard/nav.ts`; `tests/profile-rail.spec.ts`
