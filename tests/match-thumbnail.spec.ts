@@ -107,14 +107,14 @@ test.describe("thumbnail keys", () => {
  * ---------------------------------------------------------------------- */
 
 test.describe("thumbnailCaptureTime", () => {
-  test("90 seconds past the start of play on a full match", () => {
-    expect(thumbnailCaptureTime({ durationSeconds: 5400 })).toBe(90);
+  test("the middle of the match, past any pre-match ad or warm-up", () => {
+    expect(thumbnailCaptureTime({ durationSeconds: 5400 })).toBe(2700);
     expect(
       thumbnailCaptureTime({ durationSeconds: 5400, startSeconds: 300 }),
-    ).toBe(390);
+    ).toBe(2850);
   });
 
-  test("never past the midpoint of a short clip", () => {
+  test("the middle of the kept window when the clip is trimmed", () => {
     expect(thumbnailCaptureTime({ durationSeconds: 60 })).toBe(30);
     expect(
       thumbnailCaptureTime({
@@ -132,7 +132,7 @@ test.describe("thumbnailCaptureTime", () => {
         startSeconds: 0,
         endSeconds: 0,
       }),
-    ).toBe(90);
+    ).toBe(2700);
   });
 
   test("stays inside the file on nonsense input", () => {
@@ -149,7 +149,7 @@ test.describe("thumbnailCaptureTime", () => {
 test("retry times start at the capture time and stay in the kept window", () => {
   const input = { durationSeconds: 5400, startSeconds: 300, endSeconds: 1300 };
   const times = thumbnailCandidateTimes(input);
-  expect(times).toEqual([390, 550, 900, 1100]);
+  expect(times).toEqual([800, 650, 950, 1100]);
   expect(times[0]).toBe(thumbnailCaptureTime(input));
 });
 
@@ -199,8 +199,7 @@ test.describe("captureVideoThumbnail", () => {
     };
     function video() {
       const kind = loads[opened++];
-      const target = new EventTarget();
-      return Object.assign(target, {
+      const el = Object.assign(new EventTarget(), {
         kind,
         videoWidth: 1920,
         videoHeight: 1080,
@@ -209,7 +208,24 @@ test.describe("captureVideoThumbnail", () => {
         pause() {},
         load() {},
         removeAttribute() {},
+      }) as FakeVideo;
+      // Setting `src` or `currentTime` is what makes a video fire its events.
+      Object.defineProperty(el, "src", {
+        set: () =>
+          queueMicrotask(() =>
+            el.dispatchEvent(
+              new Event(el.kind === "error" ? "error" : "loadeddata"),
+            ),
+          ),
       });
+      Object.defineProperty(el, "currentTime", {
+        set: (seconds: number) => {
+          seeks.push(seconds);
+          el.drawnBeforeSeek = el.drawn;
+          queueMicrotask(() => el.dispatchEvent(new Event("seeked")));
+        },
+      });
+      return el;
     }
     function canvas() {
       let value = 0;
@@ -228,29 +244,6 @@ test.describe("captureVideoThumbnail", () => {
         toBlob: (done: (blob: Blob) => void) => done(new Blob(["jpeg"])),
       };
     }
-    // Setting `src` or `currentTime` is what makes a video fire its events.
-    const create = document.createElement;
-    document.createElement = (tag: string) => {
-      const element = create(tag);
-      if (tag !== "video") return element;
-      const el = element as FakeVideo;
-      Object.defineProperty(el, "src", {
-        set: () =>
-          queueMicrotask(() =>
-            el.dispatchEvent(
-              new Event(el.kind === "error" ? "error" : "loadeddata"),
-            ),
-          ),
-      });
-      Object.defineProperty(el, "currentTime", {
-        set: (seconds: number) => {
-          seeks.push(seconds);
-          el.drawnBeforeSeek = el.drawn;
-          queueMicrotask(() => el.dispatchEvent(new Event("seeked")));
-        },
-      });
-      return element;
-    };
     const { captureVideoThumbnail } = createLoader({
       globals: {
         document,
@@ -281,7 +274,7 @@ test.describe("captureVideoThumbnail", () => {
   test("a good first frame is kept, from one load", async () => {
     const page = browser(["picture"]);
     expect(await page.capture()).not.toBeNull();
-    expect(page.seeks).toEqual([90]);
+    expect(page.seeks).toEqual([500]);
   });
 
   test("Safari: a video whose first frame is after 0 works first time", async () => {
@@ -290,10 +283,10 @@ test.describe("captureVideoThumbnail", () => {
     expect(page.opened()).toBe(1);
   });
 
-  test("a black frame is retried on a fresh load, at a later second", async () => {
+  test("a black frame is retried on a fresh load, at another second", async () => {
     const page = browser(["black", "picture"]);
     expect(await page.capture()).not.toBeNull();
-    expect(page.seeks).toEqual([90, 250]);
+    expect(page.seeks).toEqual([500, 350]);
     expect(page.revoked()).toBe(2);
   });
 

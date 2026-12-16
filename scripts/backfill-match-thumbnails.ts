@@ -34,9 +34,8 @@
  * the file is. The playback copy is preferred (R2: no egress); then our copy
  * of the vendor's re-encode; then the original upload.
  *
- * The frame is ~90 s past the first point where the match has points, and
- * never past the midpoint — the same rule as the browser capture
- * (`thumbnailCaptureTime`).
+ * The frame is halfway between the first point (where the match has points)
+ * and the end — the same rule as the browser capture (`thumbnailCaptureTime`).
  *
  * Needs `ffmpeg` and `ffprobe` on PATH.
  *
@@ -208,10 +207,19 @@ async function pending(db: Db): Promise<Source[]> {
     .filter((s) => !ONLY_MATCH || s.matchId === ONLY_MATCH)
     .map((s) => ({ ...s, oldKey: wanted.get(s.matchId) ?? null }))
     .sort((a, b) => a.matchId.localeCompare(b.matchId));
-  if (!BLACK) return found;
+  return BLACK ? onlyBlack(found) : found;
+}
 
+/** The sources whose stored thumbnail is black. */
+async function onlyBlack(found: Source[]): Promise<Source[]> {
+  // One download and one ffmpeg run per stored image, so say how far along
+  // it is.
+  console.log(`Checking ${found.length} stored thumbnail(s) for black…`);
   const black: Source[] = [];
-  for (const source of found) {
+  for (const [index, source] of found.entries()) {
+    if (index > 0 && index % 25 === 0) {
+      console.log(`  checked ${index} of ${found.length}`);
+    }
     const { matchId, oldKey } = source;
     // The column is user-writable: only this match's own image is ever read.
     if (!oldKey || !isThumbnailKeyFor(matchId, oldKey)) continue;

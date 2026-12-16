@@ -27,9 +27,6 @@ export const THUMBNAIL_MAX_BYTES = 200 * 1024;
 
 export const THUMBNAIL_CONTENT_TYPE = "image/jpeg";
 
-/** How far past the start of play the still is taken — past the warm-up. */
-export const THUMBNAIL_LEAD_SECONDS = 90;
-
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const UUID_ONLY = new RegExp(`^${UUID}$`);
 const THUMBNAIL_FILE_NAME = new RegExp(`^${UUID}\\.jpg$`);
@@ -77,11 +74,11 @@ export function isThumbnailKeyFor(
 }
 
 /**
- * The second the still is taken at.
+ * The second the still is taken at: the middle of the kept window.
  *
- * {@link THUMBNAIL_LEAD_SECONDS} past where play starts, so the frame shows a
- * rally rather than a warm-up or an empty court — but never past the midpoint
- * of what is left, so a two-minute clip does not get its last frame.
+ * Halfway through, a match is almost always in play. A fixed lead past the
+ * start was not: an untrimmed event-stream recording was still showing its
+ * "Match about to start" ad 90 seconds in.
  *
  * `startSeconds` is the first point where it is known (an analysed match),
  * the trim start for a new upload, and 0 otherwise.
@@ -92,13 +89,13 @@ export function thumbnailCaptureTime(input: {
   endSeconds?: number | null;
 }): number {
   const { start, end } = keptWindow(input);
-  return Math.min(start + THUMBNAIL_LEAD_SECONDS, start + (end - start) / 2);
+  return start + (end - start) / 2;
 }
 
 /**
  * The seconds to try, in order, when a frame comes out blank
  * ({@link isBlankFrame}): {@link thumbnailCaptureTime} first, then points
- * spread through the same window.
+ * either side of it in the same window.
  */
 export function thumbnailCandidateTimes(
   input: Parameters<typeof thumbnailCaptureTime>[0],
@@ -106,7 +103,7 @@ export function thumbnailCandidateTimes(
   const { start, end } = keptWindow(input);
   return [
     thumbnailCaptureTime(input),
-    ...[0.25, 0.6, 0.8].map((part) => start + (end - start) * part),
+    ...[0.35, 0.65, 0.8].map((part) => start + (end - start) * part),
   ];
 }
 

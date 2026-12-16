@@ -5,7 +5,8 @@
  *
  * Runs in the browser against the file the person just picked, the same way
  * `useVideoFilmstrip` reads its frames: an object URL, a detached `<video>`,
- * one seek, one canvas draw, tried again when it paints nothing. No bytes of the video leave the browser here.
+ * one seek, one canvas draw, tried again when it paints nothing. No bytes of
+ * the video leave the browser here.
  *
  * Best effort end to end. {@link saveMatchThumbnail} never throws and never
  * rejects: a browser that cannot decode the file, a seek that stalls or a
@@ -55,6 +56,8 @@ export interface ThumbnailWindow {
 
 /** How many times the file is loaded before the row keeps its fallback. */
 const MAX_ATTEMPTS = 4;
+/** How long a retry waits for a hidden tab before giving up on the still. */
+const HIDDEN_TAB_GIVE_UP_MS = 30 * 60_000;
 
 /**
  * One 320×180 JPEG from `file`, or null when no frame could be read.
@@ -73,21 +76,29 @@ export async function captureVideoThumbnail(
 ): Promise<Blob | null> {
   if (typeof document === "undefined") return null;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    if (attempt > 0) await tabVisible();
+    if (attempt > 0 && !(await tabVisible(HIDDEN_TAB_GIVE_UP_MS))) return null;
     const result = await captureOnce(file, window, attempt);
     if (result !== "retry") return result;
   }
   return null;
 }
 
-/** Resolves once the tab is in front; at once when it already is. */
-function tabVisible(): Promise<void> {
+/**
+ * True once the tab is in front (at once when it already is); false when it
+ * stays hidden for `timeoutMs`, so a tab left in the background lets go of
+ * the file instead of waiting on it for the life of the page.
+ */
+function tabVisible(timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const check = () => {
-      if (document.visibilityState === "hidden") return;
+    const settle = (visible: boolean) => {
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", check);
-      resolve();
+      resolve(visible);
     };
+    const check = () => {
+      if (document.visibilityState !== "hidden") settle(true);
+    };
+    const timer = setTimeout(() => settle(false), timeoutMs);
     document.addEventListener("visibilitychange", check);
     check();
   });
@@ -117,8 +128,8 @@ async function captureOnce(
       return video.error ? null : "retry";
     }
     if (!(video.videoWidth > 0 && video.videoHeight > 0)) return null;
-    // No known length means no way to pick a frame past the warm-up; frame
-    // zero is worse than no thumbnail, which the backfill can still fill.
+    // No known length means no middle to seek to; frame zero is worse than
+    // no thumbnail, which the backfill can still fill.
     if (!(Number.isFinite(video.duration) && video.duration > 0)) return null;
 
     const canvas = document.createElement("canvas");
