@@ -4,11 +4,11 @@ import { MatchDataProvider } from "@/components/dashboard/matches/match-data-pro
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { memberReportViews } from "@/components/dashboard/matches/match-detail/report-view";
+import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
-  MatchReportViewSwitcher,
   railPlayerViewsFor,
   type PlayerViewChangeResult,
-} from "@/components/dashboard/matches/match-detail/report-view-switcher";
+} from "@/components/dashboard/matches/match-detail/report-player-views";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import {
   insightAccessForViewer,

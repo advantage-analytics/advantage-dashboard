@@ -45,10 +45,8 @@ import {
   resolveDefaultView,
 } from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
-import {
-  MatchReportViewSwitcher,
-  railPlayerViewsFor,
-} from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/report-player-views";
 import { setMatchPlayerView } from "./player-view-actions";
 import {
   MatchReportAskLink,
