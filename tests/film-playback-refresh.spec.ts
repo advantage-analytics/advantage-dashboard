@@ -1583,6 +1583,50 @@ test("Enter on a row's bookmark toggles the bookmark and leaves the film alone",
   expect(await seeks()).toBe(0);
 });
 
+/** Picks "Saved only", leaving focus on the Filters button Radix returns it to. */
+async function pickSavedOnly(page: Page) {
+  const filters = page.locator(DRAWER).getByRole("button", { name: "Filters" });
+  const menu = page.getByRole("menu", { name: "Point filters" });
+  await filters.click();
+  await menu.getByText("Saved only").click();
+  await expect(menu).toHaveCount(0);
+  await expect(filters).toBeFocused();
+  return { filters, menu };
+}
+
+test("after a filter pick, Escape collapses the drawer from the Filters button", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "room-filter-escape");
+  await pickSavedOnly(page);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(DRAWER)).toHaveCount(0);
+  // One layer per press: the room itself is still up.
+  await expect(page.locator(ROOM)).toHaveCount(1);
+});
+
+test("on the focused Filters button, Space and the arrows are the film's and Enter opens the menu", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "room-filter-keys");
+  const { filters, menu } = await pickSavedOnly(page);
+
+  await playThenPause(page);
+  await expect(menu).toHaveCount(0);
+
+  // Shift, for the five-second seek: this cut holds one point, so a bare arrow
+  // has no other point to step to.
+  const seeks = await countRoomSeeks(page);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(seeks).toBeGreaterThan(0);
+  await expect(menu).toHaveCount(0);
+
+  await expect(filters).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(1);
+});
+
 /** Three different rows, 200 ms apart, each landing on its own stop. */
 async function jumpRows(page: Page) {
   for (const id of ["c", "a", "b"]) {

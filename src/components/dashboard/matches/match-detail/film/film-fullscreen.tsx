@@ -18,7 +18,6 @@ import {
   isDerivedMatch,
   pointResultLabel,
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import { isFormControl } from "@/components/dashboard/matches/new-match-wizard/useWizardKeys";
 import {
   formatClock,
   shortMonthDate,
@@ -27,6 +26,7 @@ import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { advButton } from "@/lib/ui/adv-button";
+import { isTextEntry } from "@/lib/ui/is-text-entry";
 import { overlayIsOpen } from "@/lib/ui/overlay-is-open";
 import { cn } from "@/lib/utils";
 
@@ -1682,7 +1682,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isFormControl(e.target)) return;
+      // Text fields only — not the wizard's `isFormControl`, which also claims
+      // every popup trigger. Radix hands focus back to the trigger when a menu
+      // closes, so that rule left the room deaf after each filter pick. On a
+      // closed trigger the film keeps Space and the arrows, as on every other
+      // button in here (`preventDefault` below stops Space pressing it too);
+      // Enter is what opens the menu. An open menu is `overlayIsOpen`'s.
+      if (isTextEntry(e.target)) return;
       // A control that owns its own keys (the movable scoreboard) — its
       // arrows move it, not the film.
       if (
