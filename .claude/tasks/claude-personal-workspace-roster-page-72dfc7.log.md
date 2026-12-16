@@ -34,3 +34,15 @@ is the runner's. Newest entries at the bottom.
 2. `ProfileAnalytics` is not wired on the personal page; a personal-page analytics event may be wanted.
 3. "Open statistics vs. …" in the opponent drawer can return once this page has a per-opponent cut.
 4. Eyes-on check of `/dashboard/statistics` and `?tab=visualizations` signed in as a personal-workspace user (left to `/pr-check` Stage 3b via `routes:`).
+
+## T4 · Add the team season loader (program as subject, Team vs Opponents) — done
+
+**gate:** mechanical GATE FAIL on the first run (6 unrelated admin/Ask specs failed, 148 did not run; all 6 passed on `--last-failed`), then GATE PASS on a full re-run; completion VERDICT: pass
+**changed:** New `src/lib/data/team-season-server.ts`: `cache()`d `getTeamSeason(programId)`, `getTeamSeasonCourts(programId)` and `getTeamSeasonSummary(programId)` over one cookie-client matches read on `program_id`, every side seat one, returning through the existing `loadPlayerSeason*` with `requestCaching(programId)`. Dropped before any read: practice, scouting, teammate-v-teammate (the Opponents page's rule — not stated in the intent), matches whose seat one names no roster player (as `groupTeamOpponents`), and `match_type` "doubles" (none exist in the live DB today; guard only). Summary: W–L by `matchOutcome`, matches, roster players, opponents by `seasonOpponentCount`. Getters throw on a failed read. New `tests/team-season-loader.spec.ts`.
+
+**follow-ups:**
+
+1. The summary could carry an `unattributed` count so the page can explain a gap between matches recorded and the season's count.
+2. If doubles lines ever carry a `match_type` other than "Doubles", the guard needs an entries read on `discipline`.
+3. The fake client and fixtures are copied across the personal and team loader specs; move them to `tests/fixtures/`.
+4. T6 should call exactly one of `getTeamSeason` / `getTeamSeasonCourts` per request; `/pr-check` Stage 3c will measure the whole-program points read.

@@ -61,7 +61,7 @@ ready).
 
 ## T4 · Add the team season loader (program as subject, Team vs Opponents)
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T1
 - **files:** (guess) new `src/lib/data/team-season-server.ts`; `src/lib/data/player-season-server.ts`, `src/lib/data/player-profile-server.ts` (`countedSides`, `DbPlayerMatchRow` columns), `src/lib/data/team-opponents.ts` (`groupTeamOpponents` rule); new `tests/team-season-loader.spec.ts`
