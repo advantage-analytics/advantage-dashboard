@@ -253,7 +253,7 @@ ready).
 
 ## T18 · Return playlists and staff notes on the public link
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T1, T16
 - **files:** best guess — `src/lib/data/match-share-server.ts`, `tests/match-share-video.spec.ts` or a new spec beside it

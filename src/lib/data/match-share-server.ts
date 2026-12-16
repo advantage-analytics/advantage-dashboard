@@ -33,8 +33,15 @@ import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import {
   realTournamentName,
+  SHARED_NOTE_STAFF_ROLES,
   sharedMatchWinner,
+  sharedNoteStaffIds,
+  sharedPlaylists,
+  sharedStaffNotes,
   sharedVideoAllowed,
+  type SharedNote,
+  type SharedNoteAuthor,
+  type SharedPlaylist,
 } from "@/lib/data/match-share-format";
 import type { Match } from "@/lib/data/types";
 import { matchPageKind, withStatsPublished } from "@/lib/data/match-analysis";
@@ -147,12 +154,22 @@ async function readSharedLabelPending(
  * sharing program's (`match-crests.ts`).
  * The columns are read as stored and never reordered (guardrails §4).
  *
- * A link carries the Statistics view always and the Visualizations view when
- * its maker left that on (`include_visualizations`); the shot rows the court
- * charts read are sent only then. The match video is on it only when someone
+ * A link carries the Statistics view unless its maker took it off
+ * (`include_statistics`, on by default): off, the statistics and the summary
+ * written from them are not in what this loader returns at all. It carries
+ * the Visualizations view when its maker left that on
+ * (`include_visualizations`); the shot rows the court charts read are sent
+ * only then. The match video is on it only when someone
  * allowed to (`can_share_match_video`: staff, a platform admin on a match of
  * their own, or players where the program lets them) ticked `include_video` — and only while `sharedVideoAllowed`
  * still holds for that person (`video_shared_by`), asked again on every read.
+ *
+ * With the video come the two things staff write on it (playlists design,
+ * Decisions 7 and 9): the match's playlists whose eye is on
+ * (`visible_to_players`), and the point notes its staff wrote. Never a hidden
+ * playlist, a playlist of scouting film, or a note by anyone else, a
+ * player's reply included. Nothing in the database filters these for a
+ * signed-out reader, so `resolveSharedFilmExtras` is the access rule.
  *
  * What the public page does NOT get: point bookmarks (they carry teammates'
  * user ids), the viewer's averages and KPI history (an anonymous reader has
@@ -500,8 +517,31 @@ export interface SharedBy {
 
 export interface SharedMatchData {
   match: Match;
+  /**
+   * The match's statistics. Null when it has none, and always null when the
+   * link leaves statistics out (`includesStatistics` false): they are then
+   * not in the payload at all, not merely hidden.
+   */
   statsResult: MatchStatisticsResult | null;
+  /**
+   * The link shows the Statistics view (`include_statistics`). False means
+   * `statsResult` and `summary` are null whatever the match holds, and
+   * `points` is empty unless another view on the link reads them.
+   */
+  includesStatistics: boolean;
   points: MatchPoint[];
+  /**
+   * The match's playlists a player may see (`visible_to_players`), oldest
+   * first, each with its note and point ids. Empty unless `videoShared`
+   * (playlists live in the Video view), and always empty for scouting film.
+   */
+  playlists: SharedPlaylist[];
+  /**
+   * The point notes written by the match's staff (its program's owner,
+   * coaches and staff, or a personal match's creator), oldest first. Never a
+   * player's reply. Empty unless `videoShared`. No author id is included.
+   */
+  staffNotes: SharedNote[];
   /**
    * The link also shows the Visualizations view — its option is on AND the
    * match is past analysis (see the `settled` note). `points` carry their shots
@@ -526,7 +566,8 @@ export interface SharedMatchData {
   /**
    * The insight summary for the side the page is turned to, in the observer
    * voice (`insight-voice.ts`): written about the player, by name. Null when
-   * the match has none, or only the wording that says "you".
+   * the match has none, or only the wording that says "you", or the link
+   * leaves statistics out (the summary quotes them).
    */
   summary: string | null;
   /**
@@ -623,6 +664,154 @@ async function resolveSharedBands(
   }
   return rowToBandSettings((data as BandSettingsDbRow | null) ?? null);
 }
+
+/** How a user's row prints as a note's author. */
+function toNoteAuthor(
+  admin: SupabaseClient,
+  user: {
+    first_name?: string | null;
+    last_name?: string | null;
+    avatar_path?: string | null;
+  } | null,
+): SharedNoteAuthor {
+  const name =
+    displayName(user?.first_name ?? null, user?.last_name ?? null) || null;
+  return {
+    name,
+    initials: name ? getInitials(name) : "?",
+    avatarUrl: user?.avatar_path
+      ? admin.storage.from(USER_AVATARS_BUCKET).getPublicUrl(user.avatar_path)
+          .data.publicUrl
+      : null,
+  };
+}
+
+/** The match's staff, by user id, as a note prints each (`sharedNoteStaffIds`). */
+async function resolveNoteStaff(
+  admin: SupabaseClient,
+  match: Pick<DbMatch, "id" | "program_id" | "created_by">,
+): Promise<Map<string, SharedNoteAuthor>> {
+  type UserRow = {
+    first_name: string | null;
+    last_name: string | null;
+    avatar_path: string | null;
+  };
+  const people = new Map<string, UserRow | null>();
+  const members: { user_id: string; role: string | null }[] = [];
+  if (match.program_id) {
+    // Roles and names in one read: `program_members.user_id` points at
+    // `public.users` (`point_notes.author_id` points at `auth.users`, which
+    // PostgREST cannot embed from).
+    const { data, error } = await admin
+      .from("program_members")
+      .select(
+        "user_id, role, users!program_members_user_id_fkey(first_name, last_name, avatar_path)",
+      )
+      .eq("program_id", match.program_id)
+      .in("role", [...SHARED_NOTE_STAFF_ROLES]);
+    if (error) throw error;
+    for (const row of (data ?? []) as unknown as {
+      user_id: string;
+      role: string | null;
+      users: UserRow | UserRow[] | null;
+    }[]) {
+      members.push({ user_id: row.user_id, role: row.role });
+      people.set(
+        row.user_id,
+        Array.isArray(row.users) ? (row.users[0] ?? null) : row.users,
+      );
+    }
+  } else if (match.created_by) {
+    const { data, error } = await admin
+      .from("users")
+      .select("first_name, last_name, avatar_path")
+      .eq("id", match.created_by)
+      .maybeSingle();
+    if (error) throw error;
+    people.set(match.created_by, (data as UserRow | null) ?? null);
+  }
+  const staff = new Map<string, SharedNoteAuthor>();
+  for (const userId of sharedNoteStaffIds(
+    {
+      programId: match.program_id ?? null,
+      createdBy: match.created_by ?? null,
+    },
+    members,
+  )) {
+    staff.set(userId, toNoteAuthor(admin, people.get(userId) ?? null));
+  }
+  return staff;
+}
+
+/**
+ * The playlists and staff notes a link's Video view shows, as raw reads: one
+ * for the playlists with their items, one for the match's notes, one for who
+ * its staff are. Asked only for a link whose video is on. Each half fails
+ * closed on its own, to "none": a link never shows a note or a playlist on a
+ * guess, and never loses the report over them.
+ */
+async function readSharedFilmExtras(
+  admin: SupabaseClient,
+  dbRow: DbMatch,
+): Promise<{
+  playlistRows: Parameters<typeof sharedPlaylists>[0];
+  noteRows: Parameters<typeof sharedStaffNotes>[0];
+  staff: Map<string, SharedNoteAuthor>;
+}> {
+  const matchId = dbRow.id;
+  const [playlists, notes, staff] = await Promise.all([
+    // Never asked for scouting film; the eye is filtered here and again in
+    // `sharedPlaylists`.
+    isScoutingMatch(dbRow)
+      ? Promise.resolve({ data: [], error: null })
+      : admin
+          .from("match_playlists")
+          .select(
+            "id, name, note, visible_to_players, match_playlist_items(point_id)",
+          )
+          .eq("match_id", matchId)
+          .eq("visible_to_players", true)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true }),
+    // By the match, through the point: no list of point ids in the URL.
+    admin
+      .from("point_notes")
+      .select(
+        "id, point_id, author_id, body, created_at, points!inner(match_id)",
+      )
+      .eq("points.match_id", matchId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true }),
+    resolveNoteStaff(admin, dbRow).catch((error: unknown) => {
+      console.error("[match-share] could not read the match's staff", {
+        matchId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return new Map<string, SharedNoteAuthor>();
+    }),
+  ]);
+  logShareError("read the shared match's playlists", playlists.error, {
+    matchId,
+  });
+  logShareError("read the shared match's notes", notes.error, { matchId });
+  return {
+    playlistRows: (playlists.error
+      ? []
+      : (playlists.data ?? [])) as unknown as Parameters<
+      typeof sharedPlaylists
+    >[0],
+    noteRows: (notes.error ? [] : (notes.data ?? [])) as unknown as Parameters<
+      typeof sharedStaffNotes
+    >[0],
+    staff,
+  };
+}
+
+const NO_FILM_EXTRAS: Awaited<ReturnType<typeof readSharedFilmExtras>> = {
+  playlistRows: [],
+  noteRows: [],
+  staff: new Map(),
+};
 
 /** What `videoStillAllowed` reads off the match and its link. */
 interface SharedVideoSubject {
@@ -748,7 +937,7 @@ export const getSharedMatchData = cache(
     const { data: link, error: linkError } = await admin
       .from("match_share_links")
       .select(
-        "match_id, created_by, created_at, include_visualizations, include_video, video_shared_by",
+        "match_id, created_by, created_at, include_visualizations, include_video, include_statistics, video_shared_by",
       )
       .eq("token", token)
       .maybeSingle();
@@ -781,6 +970,8 @@ export const getSharedMatchData = cache(
     );
     const sharerUserId = (link.created_by as string | null) ?? null;
     const includesVisualizations = link.include_visualizations === true;
+    // On unless the link says otherwise, as the Share popover reads it.
+    const includesStatistics = link.include_statistics !== false;
     const [
       statsResult,
       points,
@@ -794,6 +985,7 @@ export const getSharedMatchData = cache(
       jobs,
       opponentPlayerOnRoster,
       labelPending,
+      filmExtras,
     ] = await Promise.all([
       getMatchStatisticsFromSupabase(matchId, admin),
       getMatchPointsFromSupabase(matchId, admin, { includeBookmarks: false }),
@@ -829,6 +1021,12 @@ export const getSharedMatchData = cache(
       // "Verification pending" for a reader with no account (a coach's
       // forwarded link is exactly where a badge must not go missing).
       resolveSharedLabelPending(admin, dbRow),
+      // Playlists and staff notes belong to the Video view, so they are read
+      // only for a link that carries the video (and returned only once
+      // `videoShared` holds, below).
+      link.include_video === true
+        ? readSharedFilmExtras(admin, dbRow)
+        : Promise.resolve(NO_FILM_EXTRAS),
     ]);
 
     // A failed points read is unknown, not zero points: same as every other
@@ -924,19 +1122,43 @@ export const getSharedMatchData = cache(
     // Shipping every shot of a full match to the browser would otherwise be
     // most of the page's serialized payload for nothing. `shots` is optional
     // on `MatchPoint`.
+    //
+    // A link without statistics, courts or film has no view that reads a
+    // point at all, so none are sent.
     const pagePoints =
       showsVisualizations || videoShared
         ? points
-        : points.map((point) => ({ ...point, shots: undefined }));
+        : includesStatistics
+          ? points.map((point) => ({ ...point, shots: undefined }))
+          : [];
+
+    // The access rule for what staff wrote on the film: only with the video,
+    // only this match's points, only playlists whose eye is on, only notes by
+    // the match's staff.
+    const pointIds = new Set(points.map((point) => point.id));
+    const playlists = videoShared
+      ? sharedPlaylists(filmExtras.playlistRows, {
+          scouting: isScoutingMatch(dbRow),
+          pointIds,
+        })
+      : [];
+    const staffNotes = videoShared
+      ? sharedStaffNotes(filmExtras.noteRows, filmExtras.staff, pointIds)
+      : [];
 
     return {
       match,
-      statsResult,
+      // Read above either way (the sides and `settled` need it); left out of
+      // the result, and so of the page's payload, when the link says so.
+      statsResult: includesStatistics ? statsResult : null,
+      includesStatistics,
       points: pagePoints,
+      playlists,
+      staffNotes,
       includesVisualizations: showsVisualizations,
       videoShared,
       bandSettings,
-      summary,
+      summary: includesStatistics ? summary : null,
       sharedBy,
       winner,
     };

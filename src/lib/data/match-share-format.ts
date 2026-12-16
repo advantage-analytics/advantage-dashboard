@@ -210,3 +210,128 @@ export function withPlaylistShare(url: string, playlistId: string): string {
   query.set(PLAYLIST_PARAM, playlistId);
   return `${path}?${query.toString()}${hash ? `#${hash}` : ""}`;
 }
+
+/* ── Playlists and staff notes, on a link ────────────────────────────────── */
+
+/**
+ * The public page is read signed out, through the service role, so nothing
+ * in the database filters these rows for it: the functions below ARE the
+ * access rule for playlists and point notes on a link
+ * (`getSharedMatchData`). They return new objects holding only what the
+ * page draws: no user id of any kind leaves them.
+ */
+
+/** A playlist as a link reader gets it: its name, its note and its points. */
+export interface SharedPlaylist {
+  id: string;
+  name: string;
+  note: string | null;
+  /** No order of its own: the Video view lists them in match order. */
+  pointIds: string[];
+}
+
+/** Who wrote a staff note, as the public card prints them. */
+export interface SharedNoteAuthor {
+  /** Their display name; null when their profile has none (never an email). */
+  name: string | null;
+  initials: string;
+  avatarUrl: string | null;
+}
+
+/** One staff-written point note on a link. Carries no author id. */
+export interface SharedNote {
+  id: string;
+  pointId: string;
+  body: string;
+  createdAt: string;
+  author: SharedNoteAuthor;
+}
+
+/** The `program_members` roles that write as staff. */
+export const SHARED_NOTE_STAFF_ROLES = ["owner", "coach", "staff"] as const;
+
+/**
+ * The playlists a link shows: the ones whose eye is on
+ * (`visible_to_players`), and none at all on scouting film, which has no
+ * player audience (the same two conditions as the table's own read policy
+ * for a player). A point id that is not one of the match's points is
+ * dropped.
+ */
+export function sharedPlaylists(
+  rows: readonly {
+    id: string;
+    name: string;
+    note: string | null;
+    visible_to_players: boolean;
+    match_playlist_items?: readonly { point_id: string }[] | null;
+  }[],
+  match: { scouting: boolean; pointIds: ReadonlySet<string> },
+): SharedPlaylist[] {
+  if (match.scouting) return [];
+  return rows
+    .filter((row) => row.visible_to_players === true)
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      note: row.note,
+      pointIds: (row.match_playlist_items ?? [])
+        .map((item) => item.point_id)
+        .filter((pointId) => match.pointIds.has(pointId)),
+    }));
+}
+
+/**
+ * Whose notes a link may show. On a team match (`program_id` set): the
+ * members of THAT program whose role is owner, coach or staff. On a personal
+ * match: the user who created it. A player, a member of another program and
+ * anyone who has left the staff are not in the set, so their notes (a
+ * player's reply included) never reach a link.
+ */
+export function sharedNoteStaffIds(
+  match: { programId: string | null; createdBy: string | null },
+  members: readonly { user_id: string; role: string | null }[],
+): Set<string> {
+  if (!match.programId) {
+    return new Set(match.createdBy ? [match.createdBy] : []);
+  }
+  const staffRoles: readonly string[] = SHARED_NOTE_STAFF_ROLES;
+  return new Set(
+    members
+      .filter(
+        (member) => member.role !== null && staffRoles.includes(member.role),
+      )
+      .map((member) => member.user_id),
+  );
+}
+
+/**
+ * The notes a link shows: the ones written by someone in `staff` (a map from
+ * `sharedNoteStaffIds`' ids to how each is printed) on one of the match's
+ * points, in the order given. Everything else is dropped, and the author's
+ * id is used only to look them up.
+ */
+export function sharedStaffNotes(
+  rows: readonly {
+    id: string;
+    point_id: string;
+    author_id: string;
+    body: string;
+    created_at: string;
+  }[],
+  staff: ReadonlyMap<string, SharedNoteAuthor>,
+  pointIds: ReadonlySet<string>,
+): SharedNote[] {
+  const notes: SharedNote[] = [];
+  for (const row of rows) {
+    const author = staff.get(row.author_id);
+    if (!author || !pointIds.has(row.point_id)) continue;
+    notes.push({
+      id: row.id,
+      pointId: row.point_id,
+      body: row.body,
+      createdAt: row.created_at,
+      author: { ...author },
+    });
+  }
+  return notes;
+}

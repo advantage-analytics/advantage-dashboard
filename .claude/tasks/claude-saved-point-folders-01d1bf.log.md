@@ -209,3 +209,14 @@ is the runner's. Newest entries at the bottom.
 2. A sharer who is not staff can still reset Statistics to on by turning the link off and on (insert policy unchanged, see T16).
 3. `match-share-format.ts` (pure) now imports `PLAYLIST_PARAM` from `match-detail/report-view.ts`; check it stays server- and client-safe.
 4. Layout not on the boards: the read-only Statistics row for a player sharer; the playlist row also needs Video ticked.
+
+## T18 · Return playlists and staff notes on the public link — done
+
+**gate:** mechanical pass · completion pass
+**changed:** `getSharedMatchData` (`match-share-server.ts`) gains `includesStatistics`, `playlists` ({id, name, note, pointIds}; visible only; none on scouting film) and `staffNotes` ({id, pointId, body, createdAt, author: {name, initials, avatarUrl}}; no user ids), both only when video is shared. Staff = owner | coach | staff in `program_members` for the match's program, or the creator of a personal match, read directly (the role RPCs return nothing to the service role). With statistics off, `statsResult` and `summary` are null and unused `points` are dropped. Pure rules in `match-share-format.ts`; offline spec `tests/match-share-playlists.spec.ts` (10 cases, incl. dropped query filters still filtered). Live FKs for the PostgREST embeds confirmed by SELECT; the embeds have not run against the live API.
+**follow-ups:**
+
+1. T19: hide the Statistics view when `includesStatistics` is false (also the case with nothing else on the link); look `?pl=` up in `data.playlists`; group `staffNotes` by `pointId` for a read-only card.
+2. Check `opengraph-image.tsx` and `generateMetadata` print no statistic for a link with statistics off.
+3. Playlist and note reads fail closed to none with a console log; worth a look at `/pr-check`.
+4. Eyes-on must open a real shared link to prove the new embeds.
