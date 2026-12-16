@@ -5,6 +5,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,13 +14,17 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import { pointSetQuery } from "@/lib/match-video/point-set";
 import { filmHandOffQuery } from "@/components/dashboard/matches/match-detail/film-hand-off";
-import { useClearMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
+import {
+  useClearMatchFilters,
+  usePlaylistFilterSwap,
+} from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
 import {
   ALL_REPORT_VIEWS,
   deletedOpenPlaylist,
   PLAYLIST_PARAM,
   openPlaylistQuery,
+  playlistFilterStep,
   parseOpenPlaylist,
   parseReportView,
   reportViewQuery,
@@ -393,6 +398,23 @@ export function MatchReportProvider({
       body: `“${gone.name}” is gone, so the video shows all points.`,
     });
   }, [openPlaylist, playlists, toast]);
+
+  // A playlist starts clean, and All points gets its filters back on the way
+  // out (`usePlaylistFilterSwap`). Read from the open playlist's id however
+  // it changed — a rail row, "Go to All points", Back, or a deletion that
+  // dropped a stale `?pl=` — so every path agrees. A layout effect, so the
+  // list never paints the playlist cut by the old filters (an empty list) in
+  // between. A report that loads with `?pl=` already open keeps the filters
+  // its URL carries.
+  const filterSwap = usePlaylistFilterSwap();
+  const shownPlaylistId = useRef(openPlaylistId);
+  useLayoutEffect(() => {
+    const step = playlistFilterStep(shownPlaylistId.current, openPlaylistId);
+    shownPlaylistId.current = openPlaylistId;
+    if (step === "set-aside") filterSwap.setAside();
+    else if (step === "restore") filterSwap.restore();
+    else if (step === "clear") filterSwap.clearInPlaylist();
+  }, [openPlaylistId, filterSwap]);
 
   // One `match_viewed` per match and tab shown. The sample match is a demo,
   // not a report anyone chose to open, so it is left out; so is a mount that

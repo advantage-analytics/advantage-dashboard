@@ -1600,7 +1600,9 @@ function EmptyList({
   return (
     <EmptyBody
       title="No points match these filters"
-      body={`Nothing in this match matched: ${filmListSentence(
+      body={`Nothing in this ${
+        filmFilters.playlist ? "playlist" : "match"
+      } matched: ${filmListSentence(
         filmFilters,
         { you: sides.you.shortName, opponent: sides.opp.shortName },
         bandLabels,

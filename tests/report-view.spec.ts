@@ -11,6 +11,7 @@ import {
   parseReportView,
   reportViewQuery,
   resolveDefaultView,
+  playlistFilterStep,
 } from "@/components/dashboard/matches/match-detail/report-view";
 
 /**
@@ -278,5 +279,21 @@ test.describe("per view: open, locked, absent", () => {
   test("everything open locks nothing", () => {
     expect(lockedReportViews(ALL_OPEN)).toEqual([]);
     expect(lockedReportViews(TEAM_HIDES)).toEqual([]);
+  });
+});
+
+test.describe("a playlist starts clean (playlistFilterStep)", () => {
+  test("All points into a playlist sets the filters aside", () => {
+    expect(playlistFilterStep(null, "pl-a")).toBe("set-aside");
+  });
+  test("one playlist to another clears the playlist's own filters", () => {
+    expect(playlistFilterStep("pl-a", "pl-b")).toBe("clear");
+  });
+  test("back to All points restores what was set aside", () => {
+    expect(playlistFilterStep("pl-a", null)).toBe("restore");
+  });
+  test("no change of playlist moves nothing", () => {
+    expect(playlistFilterStep(null, null)).toBeNull();
+    expect(playlistFilterStep("pl-a", "pl-a")).toBeNull();
   });
 });

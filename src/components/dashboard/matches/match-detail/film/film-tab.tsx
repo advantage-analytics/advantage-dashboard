@@ -1,7 +1,14 @@
 "use client";
 
 import { track } from "@/lib/analytics";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 
@@ -46,6 +53,7 @@ import {
 } from "./film-timeline";
 import { usePublishFilmHead } from "@/components/dashboard/matches/match-detail/film-head-context";
 import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import { playlistFilterStep } from "@/components/dashboard/matches/match-detail/report-view";
 import { usePendingFilmCut } from "@/components/dashboard/matches/match-detail/film-cut-context";
 import { bandLabelsOf } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
@@ -345,6 +353,41 @@ function FilmRoom({
         : null,
     [openPlaylist],
   );
+  // The tab's own layers (Saved only, an Ask point set) follow the playlist
+  // rule too: a playlist starts clean, All points gets them back on the way
+  // out. The shared filters are swapped above the view switch
+  // (`usePlaylistFilterSwap` in `MatchReportProvider`); these reset when the
+  // tab unmounts anyway, so the copy lives here.
+  const playlistId = playlist?.id ?? null;
+  const shownPlaylistId = useRef(playlistId);
+  const keptLocal = useRef<{
+    savedOnly: boolean;
+    pointSet: readonly number[] | null;
+    pointSetLabel: string | null;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const step = playlistFilterStep(shownPlaylistId.current, playlistId);
+    shownPlaylistId.current = playlistId;
+    if (step === null) return;
+    if (step === "set-aside") {
+      keptLocal.current ??= { savedOnly, pointSet, pointSetLabel };
+      setSavedOnly(false);
+      setPointSet(null);
+    } else if (step === "restore") {
+      const kept = keptLocal.current;
+      keptLocal.current = null;
+      setSavedOnly(kept?.savedOnly ?? false);
+      setPointSetState(kept?.pointSet ?? null);
+      setPointSetLabel(kept?.pointSetLabel ?? null);
+      writePointSetParam(kept?.pointSet ?? null);
+    } else {
+      setSavedOnly(false);
+      setPointSet(null);
+    }
+    // Only a change of playlist moves the layers; their own values are read
+    // at that moment, not watched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playlistId]);
   // The pure input shape the list's rules take.
   const local = useMemo<FilmLocalFilters>(
     () => ({

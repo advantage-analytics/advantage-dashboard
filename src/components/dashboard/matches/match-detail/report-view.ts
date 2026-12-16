@@ -227,3 +227,23 @@ export function resolveDefaultView(
   if (views.includes(view)) return view;
   return views.includes("film") ? "film" : (views[0] ?? view);
 }
+
+/**
+ * What a change of open playlist does to the Video list's filters (Cj,
+ * 2026-12-16): a playlist starts clean. From All points into a playlist sets
+ * All points' filters aside; from one playlist to another clears the
+ * playlist's own; back to All points restores what was set aside. `null` is
+ * no change. Read by `MatchReportProvider` (the shared filters) and the
+ * Video tab (Saved only, a point set), so both move on the same rule.
+ */
+export type PlaylistFilterStep = "set-aside" | "clear" | "restore";
+
+export function playlistFilterStep(
+  before: string | null,
+  after: string | null,
+): PlaylistFilterStep | null {
+  if (before === after) return null;
+  if (before === null) return "set-aside";
+  if (after === null) return "restore";
+  return "clear";
+}
