@@ -313,3 +313,7 @@ Applied to production through the Supabase connector as `match_player_settings` 
 4. Two-rung popover keeps its old copy ("Everyone on the team can open it", "No sign-in needed"); the board's copy shows only in the staff three-rung version. Cj to decide.
 5. Confirmation and error wording written without a board.
 6. Choosing "Anyone with the link" while held releases the hold and turns a new link on (not drawn).
+
+## T23 · migration applied
+
+Applied to production through the Supabase connector as `ask_held_matches` on Cj's yes (2026-12-16). Bodies applied without in-body `--` comments, as the earlier live versions were. Verified: both functions still SECURITY DEFINER, STABLE, `search_path=""`, execute held by `ask_reader` only (plus owner), both carry the hold conjunct. No match is held yet (0 rows), so Ask answers are unchanged until staff hold one.
