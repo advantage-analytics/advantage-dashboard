@@ -115,6 +115,15 @@ import { useBallPaths, useBallPathsRoute } from "./use-ball-paths";
 import { useSeekSettling } from "./use-seek-settling";
 import { useFilmReadOnly } from "./film-read-only";
 import { usePlaybackFailedReport } from "./use-playback-failed-report";
+import {
+  FilmRoomNote,
+  FilmRoomOpening,
+  roomNoteSlot,
+  roomPointNote,
+  useRoomOpening,
+  type RoomNotes,
+  type RoomPlaylistOpening,
+} from "./film-room-note";
 
 /**
  * The fullscreen film room (Film Room Fullscreen handoff, F1–F5).
@@ -248,6 +257,18 @@ export interface FilmFullscreenProps {
   originRect: () => Rect | null;
   /** Called as the exit starts, with the playhead to restore underneath. */
   onHandoff: (time: number) => void;
+  /**
+   * The open playlist's opening (board O1a), shown until a point starts.
+   * Null on All points and for a playlist with no note, which opens as the
+   * room always has.
+   */
+  playlistOpening?: RoomPlaylistOpening | null;
+  /**
+   * The Video tab's point notes, for the playing point's latest staff note
+   * (board D4). Absent where none are loaded: a read-only report, a viewer
+   * outside the match's workspace.
+   */
+  roomNotes?: RoomNotes;
 }
 
 const IDLE_MS = 3000;
@@ -650,6 +671,24 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
    * chrome — which IS the loading state here. No spinner, no skeleton.
    */
   const firstPointReached = duration > 0 && active !== null;
+
+  // The playlist's opening (O1a), until a point starts (`useRoomOpening`).
+  const opening = p.playlistOpening ?? null;
+  const pointStarted =
+    playing ||
+    (activePoint !== null &&
+      p.walkStops.some((s) => s.point.id === activePoint.id));
+  const { shown: openingShown, dismiss: dismissOpening } = useRoomOpening(
+    opening,
+    pointStarted,
+  );
+
+  // The playing point's latest staff note (D4). Nothing while the notes load
+  // or after a failed read: no skeleton over footage.
+  const pointNote = useMemo(
+    () => roomPointNote(p.roomNotes, activePoint?.id ?? null),
+    [p.roomNotes, activePoint],
+  );
 
   // The drawer and the court both read the shot feed — the court needs the
   // playing shot with the drawer shut — and a three-set match is a few
@@ -1158,6 +1197,19 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     (stop: { start: number }) => seek(stop.start),
     [seek],
   );
+
+  // The opening's "Play the first point": the cut's first point, playing.
+  // Its button leaves with the opening, so focus goes back to the room.
+  const { onPlayRejected } = p;
+  const playFirst = useCallback(() => {
+    dismissOpening();
+    onFollow();
+    const first = p.walkStops[0];
+    if (first) seek(first.start);
+    const el = videoRef.current;
+    if (el?.paused) void el.play().catch(() => onPlayRejected());
+    rootRef.current?.focus({ preventScroll: true });
+  }, [dismissOpening, onFollow, p.walkStops, seek, onPlayRejected]);
   // A mark is a seek target: it takes the film to that shot and brings the
   // court back to the point the shot belongs to (C2). A match-mode mark for a
   // shot the film has no time for still lands on its point, which is the
@@ -1869,8 +1921,25 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             {/* R11: one condition, so the board and the court arrive together
                 the moment the first point resolves — never one without the
                 other, and never a board for a point nobody is on. */}
-            {firstPointReached && (
+            {/* The playlist's opening (O1a), until a point starts. The board
+                and the court wait for it to go, as the board shows them. */}
+            {openingShown && opening && (
+              <FilmRoomOpening opening={opening} onPlayFirst={playFirst} />
+            )}
+
+            {firstPointReached && !openingShown && (
               <>
+                {/* The playing point's note (D4), first so its fade lies
+                    under the board and the court. Placement is T13's. */}
+                {pointNote && (
+                  <FilmRoomNote
+                    note={pointNote}
+                    at={roomNoteSlot(
+                      boardColumn,
+                      courtOn ? FILM_COURT_SIZE.height : null,
+                    )}
+                  />
+                )}
                 <FilmScoreboard
                   board={board}
                   // Between points the board says nothing about a point; T4's

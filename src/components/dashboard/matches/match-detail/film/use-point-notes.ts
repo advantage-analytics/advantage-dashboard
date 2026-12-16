@@ -8,6 +8,7 @@ import {
   deleteNote,
   loadMatchNotes,
   type NoteAuthor,
+  type NoteAuthorRole,
   type PointNote,
 } from "@/lib/data/point-notes";
 
@@ -44,6 +45,10 @@ export function usePointNotes({
   );
   const [notes, setNotes] = useState<PointNote[]>([]);
   const [authors, setAuthors] = useState<Map<string, NoteAuthor>>(new Map());
+  /** Each author's role on the match; null until read, or if the read failed. */
+  const [roles, setRoles] = useState<Map<string, NoteAuthorRole | null> | null>(
+    null,
+  );
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   /** Null until the server has answered. */
@@ -104,6 +109,7 @@ export function usePointNotes({
       }
       setNotes(notesRes.data.notes);
       setAuthors(notesRes.data.authors);
+      setRoles(notesRes.data.roles);
       setStatus("ready");
     }
     return () => {
@@ -127,7 +133,10 @@ export function usePointNotes({
           matchId,
           idsKey ? idsKey.split(",") : [],
         );
-        if (again.ok) setAuthors(again.data.authors);
+        if (again.ok) {
+          setAuthors(again.data.authors);
+          setRoles(again.data.roles);
+        }
       }
       return true;
     },
@@ -155,7 +164,15 @@ export function usePointNotes({
 
   return {
     status,
+    /** Every note on the match's points, oldest first (the room's D4 note). */
+    notes,
     authors,
+    /**
+     * Each author's role on the match (`point_note_author_roles`), read with
+     * the names. Null while loading and when that read failed: then nobody
+     * is known to be staff, and the room shows no note rather than guess.
+     */
+    roles,
     viewerId,
     /**
      * Whether the viewer is in the match's workspace (the server's

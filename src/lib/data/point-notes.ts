@@ -37,6 +37,13 @@ export interface NoteAuthor {
   avatarUrl: string | null;
 }
 
+/**
+ * A note author's role on the match (`point_note_author_roles`): their
+ * `program_members` role in the match's program, `owner` for the creator of
+ * a personal match, null when neither.
+ */
+export type NoteAuthorRole = "owner" | "coach" | "staff" | "player";
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 const NOTE_COLUMNS = "id, point_id, author_id, body, created_at, edited_at";
@@ -59,28 +66,62 @@ function toNote(row: {
   };
 }
 
+const AUTHOR_ROLES = new Set<string>(["owner", "coach", "staff", "player"]);
+
 /**
  * Every note on the match's points, oldest first, plus a name and avatar for
- * each author. Names come from `point_note_authors` (SECURITY DEFINER):
- * `public.users` only lets a user read their own row.
+ * each author and each author's role on the match. Names come from
+ * `point_note_authors` (SECURITY DEFINER): `public.users` only lets a user
+ * read their own row. Roles come from `point_note_author_roles`, asked in the
+ * same breath; a failed roles read is `roles: null` — never a guess — and
+ * leaves the notes themselves standing.
  */
 export async function loadMatchNotes(
   supabase: SupabaseClient,
   matchId: string,
   pointIds: string[],
-): Promise<Result<{ notes: PointNote[]; authors: Map<string, NoteAuthor> }>> {
+): Promise<
+  Result<{
+    notes: PointNote[];
+    authors: Map<string, NoteAuthor>;
+    roles: Map<string, NoteAuthorRole | null> | null;
+  }>
+> {
   if (pointIds.length === 0)
-    return { ok: true, data: { notes: [], authors: new Map() } };
+    return {
+      ok: true,
+      data: { notes: [], authors: new Map(), roles: new Map() },
+    };
 
-  const [notesRes, authorsRes] = await Promise.all([
+  const [notesRes, authorsRes, rolesRes] = await Promise.all([
     supabase
       .from("point_notes")
       .select(NOTE_COLUMNS)
       .in("point_id", pointIds)
       .order("created_at", { ascending: true }),
     supabase.rpc("point_note_authors", { p_match_id: matchId }),
+    supabase.rpc("point_note_author_roles", { p_match_id: matchId }).then(
+      (res) => res,
+      () => ({ data: null, error: { message: "roles read failed" } }),
+    ),
   ]);
   if (notesRes.error) return { ok: false, error: notesRes.error.message };
+
+  let roles: Map<string, NoteAuthorRole | null> | null = null;
+  if (!rolesRes.error && Array.isArray(rolesRes.data)) {
+    roles = new Map();
+    for (const row of rolesRes.data as {
+      user_id: string;
+      role: string | null;
+    }[]) {
+      roles.set(
+        row.user_id,
+        row.role && AUTHOR_ROLES.has(row.role)
+          ? (row.role as NoteAuthorRole)
+          : null,
+      );
+    }
+  }
 
   const authors = new Map<string, NoteAuthor>();
   for (const row of (authorsRes.data ?? []) as {
@@ -100,7 +141,7 @@ export async function loadMatchNotes(
   }
   return {
     ok: true,
-    data: { notes: (notesRes.data ?? []).map(toNote), authors },
+    data: { notes: (notesRes.data ?? []).map(toNote), authors, roles },
   };
 }
 

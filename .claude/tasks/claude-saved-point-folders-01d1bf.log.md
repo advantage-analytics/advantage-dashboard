@@ -164,3 +164,13 @@ is the runner's. Newest entries at the bottom.
 ## T28 · migration applied
 
 **applied:** 2026-12-15, to production through the Supabase connector as `point_note_author_roles`, under Cj's add-only rule extended to T28 with the workspace-check condition (read before applying: one `create function`, every row through `point_in_my_workspace`, nothing to `anon`). Verified after: `TABLE(user_id uuid, role text)`, security definer, `search_path=""`, execute for `authenticated` and `service_role` only; `point_note_authors` unchanged.
+
+## T12 · Fullscreen: playlist opening and point note — done
+
+**gate:** mechanical pass (re-run) · completion pass (re-run) · widget-states checked (both overlays ambient over video: loading, empty and a failed read draw nothing)
+**changed:** restored stash fa288cfcf9dd8a11b1c3ffbb953a64800ee3f52a and, after T28 landed (Cj, 2026-12-15), re-ran it: staff now comes from `point_note_author_roles` (owner | coach | staff), loaded in the same `Promise.all` as the notes in `point-notes.ts`; the playlist-creator guess is gone; a failed roles read shows no note. New `film/film-room-note.tsx`: the O1a opening (eyebrow, `.text-display` name, note, byline with "· Coach" by role, `advButton` "Play the first point") that goes once a point starts, and the D4 note (text, 18px `PersonAvatar`, name, " · N reply" only when there are replies) on All points and in a playlist. `film-fullscreen.tsx` and `film-tab.tsx` wire them; `StickyNote` added to the glyph registry in `chrome.md`. 11 tests in `tests/film-room-note.spec.ts` with a harness; `supabase-client-browser-mock.ts` answers the new RPC.
+**follow-ups:**
+
+1. The opening's "· Coach" only appears when the playlist's creator also wrote a note on this match (roles cover note authors only).
+2. Layout not on the boards, for Cj: scoreboard and court hidden while the opening shows; the note does not fade with the chrome; the note sits under the court's default slot until T13 makes it movable.
+3. "or pick a point from the list" points at the drawer even when it is closed; the opening could open it.

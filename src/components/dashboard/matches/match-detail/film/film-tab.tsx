@@ -78,6 +78,13 @@ import {
 } from "./film-list-filters";
 import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { FilmRoomEntry } from "./film-fullscreen";
+import {
+  playlistOpeningOf,
+  staffAuthorsOf,
+  staffRoleLabel,
+  type RoomNotes,
+} from "./film-room-note";
+import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
 // and the track — and most visits to a match never open it. Loading it on the
@@ -895,6 +902,79 @@ function FilmRoom({
     [annotate, pointNotes.authors, pointNotes.viewerId],
   );
 
+  /*
+   * The fullscreen room's two overlays (T12): the open playlist's opening
+   * (O1a) and the playing point's latest staff note (D4). Both read what this
+   * tab already holds — the notes above with their authors' roles (read in
+   * the same breath as the names), and the open playlist.
+   */
+  const workspaceViewer = useOptionalWorkspace()?.viewer ?? null;
+  const viewerId = workspaceViewer?.id ?? pointNotes.viewerId;
+  const staffAuthors = useMemo(
+    () => staffAuthorsOf(pointNotes.roles),
+    [pointNotes.roles],
+  );
+  const roomNotes = useMemo<RoomNotes | undefined>(
+    () =>
+      annotate
+        ? {
+            status: pointNotes.status,
+            notes: pointNotes.notes,
+            authors: pointNotes.authors,
+            viewerId: pointNotes.viewerId,
+            staff: staffAuthors,
+          }
+        : undefined,
+    [
+      annotate,
+      pointNotes.status,
+      pointNotes.notes,
+      pointNotes.authors,
+      pointNotes.viewerId,
+      staffAuthors,
+    ],
+  );
+  // The opening's byline, by the This point card's rule: the viewer's own
+  // playlist reads "You"; anyone else's their name where the notes know it;
+  // otherwise no byline rather than a guessed name. "· Coach" (or Staff,
+  // Owner) follows when the author's role on the match is known.
+  const playlistOpening = useMemo(() => {
+    const createdBy = openPlaylist?.createdBy ?? null;
+    const mine = createdBy !== null && createdBy === viewerId;
+    const known =
+      createdBy && annotate
+        ? (pointNotes.authors.get(createdBy) ?? null)
+        : null;
+    const role =
+      createdBy && annotate
+        ? staffRoleLabel(pointNotes.roles?.get(createdBy))
+        : null;
+    const author =
+      mine && workspaceViewer
+        ? {
+            name: "You",
+            initials: workspaceViewer.initials,
+            photoUrl: workspaceViewer.avatarUrl,
+            role,
+          }
+        : known?.name
+          ? {
+              name: known.name,
+              initials: known.initials,
+              photoUrl: known.avatarUrl,
+              role,
+            }
+          : null;
+    return playlistOpeningOf(openPlaylist, author);
+  }, [
+    openPlaylist,
+    viewerId,
+    workspaceViewer,
+    annotate,
+    pointNotes.authors,
+    pointNotes.roles,
+  ]);
+
   /**
    * The room's keys, on the page while this view is open: ← → step to the
    * previous / next point, ↑ ↓ to the previous / next shot (across points,
@@ -1326,6 +1406,8 @@ function FilmRoom({
             onExit={exitRoom}
             onHandoff={handoff}
             originRect={originRect}
+            playlistOpening={playlistOpening}
+            roomNotes={roomNotes}
           />
         )}
       </div>
