@@ -194,3 +194,7 @@ is the runner's. Newest entries at the bottom.
 1. The link rule is not binding at insert: a player who may share can still create a link with Statistics on or off; closing it needs a policy change (not add-only). The Share popover (T17) shows the tick only to staff.
 2. The team-setting audit uses `program.details_changed`; a dedicated action needs a CHECK constraint change.
 3. A null argument stores false (less shown); `players_see_insights` is readable signed out like `players_can_share_video`.
+
+## T16 · migration applied
+
+**applied:** 2026-12-16, to production through the Supabase connector as `playlist_link_and_team_setting`, under Cj's add-only rule (read before applying: two `add column` with constant defaults, two `create function`, grants only on them). Verified after: both columns `boolean not null default true`; all 41 existing links read `true`; `set_match_share_statistics` and `set_program_players_see_insights` callable by `authenticated` and `service_role` only, as their models.
