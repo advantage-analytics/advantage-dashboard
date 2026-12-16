@@ -1680,14 +1680,16 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   /* ── Keyboard ────────────────────────────────────────────────────────── */
 
+  // Asked in the capture phase, before Radix's document listener: that one
+  // closes the menu on Escape, so by the time `onKey` runs nothing looks open
+  // and the same press would collapse the drawer too. Not `defaultPrevented`,
+  // which a tooltip closing on Escape also sets. A ref, so a re-render between
+  // the two phases cannot lose the answer.
+  const overlayAtPressRef = useRef(false);
+
   useEffect(() => {
-    // Asked in the capture phase, before Radix's document listener: that one
-    // closes the menu on Escape, so by the time `onKey` runs nothing looks
-    // open and the same press would collapse the drawer too. Not
-    // `defaultPrevented`, which a tooltip closing on Escape also sets.
-    let overlayAtPress = false;
     const onKeyCapture = () => {
-      overlayAtPress = overlayIsOpen();
+      overlayAtPressRef.current = overlayIsOpen();
     };
     const onKey = (e: KeyboardEvent) => {
       // Text fields only — not the wizard's `isFormControl`, which also claims
@@ -1705,7 +1707,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       ) {
         return;
       }
-      if (overlayAtPress || overlayIsOpen()) return;
+      if (overlayAtPressRef.current || overlayIsOpen()) return;
       wake();
       switch (e.key) {
         case " ":
