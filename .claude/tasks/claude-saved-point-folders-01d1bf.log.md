@@ -160,3 +160,7 @@ is the runner's. Newest entries at the bottom.
 **follow-ups:**
 
 1. A team match's uploader who is not a member of the program reads null, not `'owner'`.
+
+## T28 · migration applied
+
+**applied:** 2026-12-15, to production through the Supabase connector as `point_note_author_roles`, under Cj's add-only rule extended to T28 with the workspace-check condition (read before applying: one `create function`, every row through `point_in_my_workspace`, nothing to `anon`). Verified after: `TABLE(user_id uuid, role text)`, security definer, `search_path=""`, execute for `authenticated` and `service_role` only; `point_note_authors` unchanged.
