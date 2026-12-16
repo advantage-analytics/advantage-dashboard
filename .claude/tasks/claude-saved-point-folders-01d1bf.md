@@ -320,7 +320,7 @@ ready).
 
 ## T23 · Leave held matches out of Ask for players
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T22
 - **files:** best guess — a new migration under `supabase/migrations/` redefining `ask.my_matches()` and `ask.my_match_ids()`, `tests/database/scouting.test.mjs`, the Ask database tests

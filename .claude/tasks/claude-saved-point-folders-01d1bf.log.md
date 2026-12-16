@@ -271,3 +271,17 @@ is the runner's. Newest entries at the bottom.
 ## T22 · migration applied
 
 Applied to production through the Supabase connector as `match_player_settings` (purely additive, per Cj's standing rule for T1/T16/T22). Verified: RLS on, one policy, authenticated holds SELECT only, both setters executable by authenticated and service_role only (not anon), all 1958 programs read `players_match_scope = 'all'`.
+
+## T23 · Leave held matches out of Ask for players — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** New migration `supabase/migrations/20261216140000_ask_held_matches.sql` (written, NOT applied; waits for Cj's yes). `create or replace` of `ask.my_matches()` and `ask.my_match_ids()` with the live bodies plus one trailing `and not exists (… match_player_settings … held_from_players …)` conjunct: in team scope a held match is left out unless the viewer is owner, coach or staff of the match's program; personal scope unchanged. Scouting branch byte-identical; `can_read_match()`, the `matches` policy and `visible_match_ids()` untouched; grants (ask_reader only) kept and restated. Live drift: `my_matches` live = `20261128120000` minus in-body comments; `my_match_ids` live = `20261125190000`. Eight additive cases in `tests/database/scouting.test.mjs` (96/96; 0 lines removed).
+
+**follow-ups:**
+
+1. Apply needs Cj's go-ahead; it replaces two function bodies, no table lock.
+2. `rls-boundary-reviewer` pass is due at `/pr-check` (task notes asked for it).
+3. AGENTS.md "change all five together" could note the two Ask functions also carry the hold conjunct the other three do not.
+4. Ask prompt and MCP copy don't tell a player that held matches are left out.
+5. The hold also covers the player who played or uploaded the match.
