@@ -64,3 +64,16 @@ is the runner's. Newest entries at the bottom.
 **stash:** 0b10fe1943e31abdbba250ba99bbf3420fe1df82 (`blocked: T6`)
 **changed (stashed, not committed):** `/dashboard/team/statistics` as the profile layout — `TeamProfileRail` (crest, name, squad line, Record "W–L · individual matches", Roster N players, Statistics / Visualizations, Matches / Players / Opponents links, New match when `canUploadForProgram`), `ProfileStatisticsView` with `insightSubject="team"` or `ProfileVisualizationsView` by `?tab=` over T4's loaders, `TEAM_CHIP_LABELS` (Team / Opponents), `ProfileActions mode="team"`, new `loading.tsx` (`rail="team"`), `error.tsx`, `layout.tsx`; `TEAM_NAV` Statistics live; palette spec updated.
 **to retry:** `git stash apply 0b10fe1943e31abdbba250ba99bbf3420fe1df82`, fix the two findings, set T6 back to `todo`.
+
+## T6 · Build team Statistics as the profile layout and lift its nav flag — done
+
+**gate:** stash `0b10fe194` applied; the two design-drift findings fixed ("· Individual matches", `rounded-[var(--radius-element)]` on the crest and its skeleton, with `tests/profile-rail.spec.ts` and `tests/player-profile-pending.spec.ts` updated to match); mechanical GATE PASS; completion VERDICT: pass
+**changed:** `/dashboard/team/statistics` is the profile layout over T4's loaders: `TeamProfileRail` (crest, name, squad line, Record "W–L · Individual matches", Roster N players, Statistics / Visualizations, Matches / Players / Opponents links, New match only when `canUploadForProgram`), `ProfileStatisticsView` with `insightSubject="team"` or `ProfileVisualizationsView` by `?tab=`, the `SeasonMatchScope` picker and no "All players" picker. Cards get "Team"; `TEAM_CHIP_LABELS` reads Team / Opponents. `ProfileActions mode="team"` (Ask about the team, no ⋯). New `loading.tsx` (`rail="team"`), `error.tsx`, `layout.tsx` (`ProfileBodyCache`). `TEAM_NAV` Statistics live; palette spec updated. MAP.md unchanged. Widget-states check run.
+
+**follow-ups:**
+
+1. Open question for the user: team Record as individual matches (built) or the dual record Team Home shows. The board's form strip is not drawn (T4's summary has no form data).
+2. Card empty sentences read "…one of Team's matches…" and the viz wall reads "Team's courts" — could say "the team's".
+3. AGENTS.md's Routes bullet still calls both Statistics routes `ComingSoonPage`.
+4. `page.tsx` (~450 lines) parallels the personal and roster profile pages; shared extraction is a `/pr-check` simplify question.
+5. The blocked-run stash `0b10fe194` is now redundant (its work is in this commit) and can be dropped by hand.

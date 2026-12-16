@@ -99,9 +99,9 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
  * is scoped to one of them, advertising matches it then could not show.
  *
  * ── Commands ───────────────────────────────────────────────────────────────
- * Only real destinations. Team Statistics and — while `SCHEDULE_ENABLED` is
- * off — Schedule are still `ComingSoonPage` stubs, and a command that opens a
- * placeholder is worse than no command. Program verbs are ABSENT in a
+ * Only real destinations. While `SCHEDULE_ENABLED` is off, Schedule is still
+ * a `ComingSoonPage` stub, and a command that opens a placeholder is worse
+ * than no command. Program verbs are ABSENT in a
  * personal workspace, never disabled — a greyed-out "Invite a player" is a
  * promise the workspace cannot keep. Each command's hint is the route
  * table's own label for its href, so a rename in `nav.ts` reaches here

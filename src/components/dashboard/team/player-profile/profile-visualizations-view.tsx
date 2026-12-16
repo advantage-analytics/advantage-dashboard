@@ -120,7 +120,8 @@ export function ProfileVisualizationsView({
   /** Their given name, for the empty sentences. */
   firstName: string;
   /** The player switch's two words (`seasonPlayerChipLabels`): "You" only
-   *  when the viewer is this player, else their surname. */
+   *  when the viewer is this player, else their surname — or, on the team
+   *  Statistics page, `TEAM_CHIP_LABELS` (Team / Opponents). */
   chipLabels: PlayerChipLabels;
   /** Matches with points — the season's size; `0` draws the empty wall. */
   analyzed: number;

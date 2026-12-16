@@ -101,11 +101,13 @@ export const PERSONAL_NAV: readonly NavLink[] = [
  * personal `/dashboard/statistics` is the viewer's own season in their
  * personal workspace — the roster profile's layout over their personal
  * matches — and redirects a team-workspace request here, so a program-wide
- * version has a URL of its own rather than a branch inside that page. Ask is
- * built on both: `/dashboard/team/ask` is the personal page's shell with a
- * team scope, open to every member of the program. Team Statistics is still a
- * `ComingSoonPage` stub. Neither needs a guard of its own — `team/layout.tsx`
- * already redirects anyone here who is not in a team workspace.
+ * version has a URL of its own rather than a branch inside that page. Team
+ * Statistics is the same layout with the program as its subject: the team's
+ * season (`team-season-server.ts`) against its opponents, open to every
+ * member. Ask is built on both: `/dashboard/team/ask` is the personal page's
+ * shell with a team scope, open to every member of the program. Neither
+ * needs a guard of its own — `team/layout.tsx` already redirects anyone here
+ * who is not in a team workspace.
  */
 export const TEAM_NAV: readonly NavLink[] = [
   { name: "Team home", href: "/dashboard/team", icon: Home },
@@ -126,7 +128,6 @@ export const TEAM_NAV: readonly NavLink[] = [
     name: "Statistics",
     href: "/dashboard/team/statistics",
     icon: ChartLine,
-    comingSoon: true,
   },
   {
     name: "Ask",

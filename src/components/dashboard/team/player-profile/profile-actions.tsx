@@ -62,6 +62,11 @@ export const ICON_BUTTON =
  *   on every page.
  * A teammate reading the page gets no menu: nothing here is theirs to edit.
  *
+ * On the team Statistics page (`mode="team"`) the page is about the program,
+ * not a person: Ask opens the team's Ask page with no player tagged, its
+ * tooltip reads "Ask about the team", and there is no ⋯ — nothing here
+ * edits a program.
+ *
  * **New match** is not here: since design Q it is the rail's full-width
  * primary, where the match report has Share (`profile-rail.tsx`).
  */
@@ -73,8 +78,8 @@ export function ProfileActions({
   askSubject,
   matchScope = null,
 }: {
-  /** `self`: the viewer's own page. `staff`: someone with roster rights. `viewer`: a teammate. */
-  mode: "self" | "staff" | "viewer";
+  /** `self`: the viewer's own page. `staff`: someone with roster rights. `viewer`: a teammate. `team`: the program's own page. */
+  mode: "self" | "staff" | "viewer" | "team";
   /**
    * The roster row behind this profile, for Edit player — and, with it, the
    * rest of the squad the dialog needs to say who else holds a lineup spot.
@@ -114,7 +119,9 @@ export function ProfileActions({
   const askLabel =
     mode === "self"
       ? "Ask about your matches"
-      : `Ask about ${askSubject ?? "this player"}`;
+      : mode === "team"
+        ? "Ask about the team"
+        : `Ask about ${askSubject ?? "this player"}`;
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -125,7 +132,7 @@ export function ProfileActions({
           <Link
             href={askHref}
             aria-label={askLabel}
-            data-ask-about="player"
+            data-ask-about={mode === "team" ? "team" : "player"}
             className={ICON_BUTTON}
           >
             <MessageSquare
