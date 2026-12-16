@@ -2269,7 +2269,9 @@ test("T19: a playing point the cut excludes reads 'not in this cut', with no che
   await drawer.getByRole("button", { name: "Filters" }).click();
   await menu.getByText("Saved only").click();
   await expect(drawer.locator('[data-point-id="b"]')).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // The pick closes the menu by itself. No Escape here: one that lands during
+  // the menu's exit animation is the room's, and collapses the drawer and pill.
+  await expect(menu).toHaveCount(0);
 
   const pill = page.locator(PILL);
   await expect(pill).toHaveText("Now playing · Not in this cut");
@@ -3167,7 +3169,9 @@ test("T25: a null hold survives a cut change — the pill says the playing point
   await drawer.getByRole("button", { name: "Filters" }).click();
   await menu.getByText("Saved only").click();
   await expect(drawer.locator('[data-point-id="b"]')).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // The pick closes the menu by itself. No Escape here: one that lands during
+  // the menu's exit animation is the room's, and collapses the drawer and pill.
+  await expect(menu).toHaveCount(0);
 
   await seekTo(page, ROOM, 0.4);
   await expect(page.locator(PILL)).toHaveCount(1);
