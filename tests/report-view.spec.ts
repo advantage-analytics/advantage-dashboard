@@ -4,6 +4,7 @@ import {
   ALL_REPORT_VIEWS,
   PLAYLIST_PARAM,
   REPORT_VIEWS,
+  lockedReportViews,
   memberReportViews,
   openPlaylistQuery,
   parseOpenPlaylist,
@@ -197,22 +198,25 @@ test.describe("open playlist (?pl=)", () => {
   });
 });
 
+const ALL_OPEN = { statistics: "open", visualizations: "open" } as const;
+const TEAM_HIDES = { statistics: "absent", visualizations: "absent" } as const;
+
 test.describe("memberReportViews", () => {
   test("every view, in rail order, unless the team keeps them from players", () => {
-    expect(memberReportViews({ insightsHidden: false })).toEqual([
+    expect(memberReportViews(ALL_OPEN)).toEqual([
       "statistics",
       "shots",
       "film",
     ]);
-    expect(memberReportViews({ insightsHidden: false })).toBe(ALL_REPORT_VIEWS);
+    expect(memberReportViews(ALL_OPEN)).toBe(ALL_REPORT_VIEWS);
   });
 
   test("a player the team keeps them from gets Video alone", () => {
-    expect(memberReportViews({ insightsHidden: true })).toEqual(["film"]);
+    expect(memberReportViews(TEAM_HIDES)).toEqual(["film"]);
   });
 
   test("the reduced report opens on Video, whatever the preference", () => {
-    const views = memberReportViews({ insightsHidden: true });
+    const views = memberReportViews(TEAM_HIDES);
     for (const preference of ["statistics", "shots", "film"] as const) {
       expect(resolveDefaultView(preference, true, views)).toBe("film");
       // No playable video is no reason to fall back to a view that is not
@@ -222,7 +226,7 @@ test.describe("memberReportViews", () => {
   });
 
   test("the reduced report cannot be opened on a hidden view by its URL", () => {
-    const views = memberReportViews({ insightsHidden: true });
+    const views = memberReportViews(TEAM_HIDES);
     const fallback = resolveDefaultView("statistics", true, views);
     for (const raw of ["statistics", "shots", "stats", null]) {
       expect(parseReportView(raw, fallback, views)).toBe("film");
@@ -235,7 +239,7 @@ test.describe("memberReportViews", () => {
   });
 
   test("the full report keeps the preference rule it had", () => {
-    const views = memberReportViews({ insightsHidden: false });
+    const views = memberReportViews(ALL_OPEN);
     expect(resolveDefaultView("shots", false, views)).toBe("shots");
     expect(resolveDefaultView("film", true, views)).toBe("film");
     expect(resolveDefaultView("film", false, views)).toBe("statistics");
@@ -246,5 +250,33 @@ test.describe("memberReportViews", () => {
       "statistics",
     );
     expect(resolveDefaultView("statistics", true, ["shots"])).toBe("shots");
+  });
+});
+
+test.describe("per view: open, locked, absent", () => {
+  test("a view hidden on this match alone is drawn locked and cannot open", () => {
+    const access = { statistics: "open", visualizations: "locked" } as const;
+    expect(memberReportViews(access)).toEqual(["statistics", "film"]);
+    expect(lockedReportViews(access)).toEqual(["shots"]);
+    const fallback = resolveDefaultView(
+      "shots",
+      true,
+      memberReportViews(access),
+    );
+    expect(fallback).toBe("film");
+    expect(parseReportView("shots", fallback, memberReportViews(access))).toBe(
+      "film",
+    );
+  });
+
+  test("a view the team hides is neither offered nor locked", () => {
+    const access = { statistics: "absent", visualizations: "open" } as const;
+    expect(memberReportViews(access)).toEqual(["shots", "film"]);
+    expect(lockedReportViews(access)).toEqual([]);
+  });
+
+  test("everything open locks nothing", () => {
+    expect(lockedReportViews(ALL_OPEN)).toEqual([]);
+    expect(lockedReportViews(TEAM_HIDES)).toEqual([]);
   });
 });

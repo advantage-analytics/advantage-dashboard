@@ -45,7 +45,11 @@ import {
   resolveDefaultView,
 } from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
-import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import {
+  MatchReportViewSwitcher,
+  railPlayerViewsFor,
+} from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { setMatchPlayerView } from "./player-view-actions";
 import {
   MatchReportAskLink,
   MatchReportTitle,
@@ -247,13 +251,25 @@ export default async function MatchDetailPage({
     { you: sides.you.name, opp: sides.opp.name },
   );
 
-  // A player whose team keeps Statistics and Visualizations from its players
-  // (`insightsHiddenForViewer`, decided in the loader against the MATCH's
-  // team and the viewer's role on it). The loader has already left that data
-  // out of `data`; here the report is cut to the Video view to match. Staff,
-  // and every personal match, read false.
-  const { insightsHidden } = data;
-  const views = memberReportViews({ insightsHidden });
+  // What this reader gets of Statistics and Visualizations
+  // (`insightAccessForViewer`, decided in the loader against the MATCH's
+  // team, its per-match overrides and the viewer's role on that team). The
+  // loader has already left Statistics' data out of `data` when it is not
+  // open; here the report offers only the open views, and the rail draws a
+  // lock on a view hidden on this match alone. Staff, and every personal
+  // match, get both open.
+  const { insightAccess, playerViewSettings } = data;
+  const views = memberReportViews(insightAccess);
+  const statisticsOpen = insightAccess.statistics === "open";
+  const visualizationsOpen = insightAccess.visualizations === "open";
+  // Staff of the match's team get the quiet per-match eye (board 4); a
+  // player a locked row (board 7). Nobody else is told anything.
+  const playerViews = railPlayerViewsFor({
+    matchId,
+    access: insightAccess,
+    settings: playerViewSettings,
+    onChange: setMatchPlayerView,
+  });
 
   // A match whose video hasn't finished analysing has no stats to show. Every
   // section below would render zeroes, and an empty serve chart reads as "you
@@ -274,7 +290,7 @@ export default async function MatchDetailPage({
   // the derivation ran but no statistics were published, this resolves to
   // `timeline` and the sections below split accordingly.
   // The loader's own reading of `match_stats`, not `statsResult`: that is
-  // null for a reader `insightsHidden` names, and a published match must not
+  // null for a reader kept from Statistics, and a published match must not
   // read as "timeline" (or fall back to the steps) because of who opened it.
   const { statsPublished } = data;
   // A video-derived match publishes what it can measure and withholds what it
@@ -334,7 +350,7 @@ export default async function MatchDetailPage({
   const [savedViews, bandSettings] =
     !isAwaitingAnalysis && activeWorkspace
       ? await Promise.all([
-          insightsHidden ? [] : getSavedViews(activeWorkspace.id),
+          visualizationsOpen ? getSavedViews(activeWorkspace.id) : [],
           getBandSettings(activeWorkspace.id),
         ])
       : [[], DEFAULT_BANDS];
@@ -499,7 +515,7 @@ export default async function MatchDetailPage({
           <MatchReportFrame>
             <MatchReportRail>
               <MatchReportScoreboard />
-              <MatchReportViewSwitcher />
+              <MatchReportViewSwitcher playerViews={playerViews} />
               <MatchReportSpacer />
               {share}
             </MatchReportRail>
@@ -521,18 +537,19 @@ export default async function MatchDetailPage({
                 </MatchReportTitleActions>
               </MatchReportTitleRow>
 
-              {/* Not mounted at all for a reader they are kept from: their
-                  data is not on this page (`insightsHidden`), and `?tab=`
-                  cannot open a view outside `views` either. */}
-              {!insightsHidden && (
-                <>
-                  <MatchReportWhen view="statistics">
-                    <StatisticsView />
-                  </MatchReportWhen>
-                  <MatchReportWhen view="shots">
-                    <ShotsTab />
-                  </MatchReportWhen>
-                </>
+              {/* Not mounted at all for a reader they are kept from (locked
+                  or absent): Statistics' data is not on this page, nor are
+                  Visualizations' saved views, and `?tab=` cannot open a view
+                  outside `views` either. */}
+              {statisticsOpen && (
+                <MatchReportWhen view="statistics">
+                  <StatisticsView />
+                </MatchReportWhen>
+              )}
+              {visualizationsOpen && (
+                <MatchReportWhen view="shots">
+                  <ShotsTab />
+                </MatchReportWhen>
               )}
               <MatchReportWhen view="film">
                 {/* `video` is the short-lived playback SAS, or null when there

@@ -54,16 +54,48 @@ export const ALL_REPORT_VIEWS: readonly ReportView[] = REPORT_VIEWS.map(
 );
 
 /**
- * The views a signed-in reader's report (`/dashboard/matches/[matchId]`)
- * offers, in rail order. All three, except for a player whose team keeps
- * Statistics and Visualizations from its players (`insightsHiddenForViewer`):
- * that report is the Video view alone, with its points, filters and
- * playlists, and neither of the other rows is drawn.
+ * A reader's access to the two views a team can keep from its players, as
+ * `insightAccessForViewer` (`src/lib/workspace/players-see-insights.ts`)
+ * decides it. Restated here rather than imported so this file stays free of
+ * imports: `open` opens, `locked` is drawn with a lock and does not open,
+ * `absent` is not drawn.
  */
-export function memberReportViews(opts: {
-  insightsHidden: boolean;
-}): readonly ReportView[] {
-  return opts.insightsHidden ? ["film"] : ALL_REPORT_VIEWS;
+type ViewAccess = "open" | "locked" | "absent";
+interface ReaderViewAccess {
+  statistics: ViewAccess;
+  visualizations: ViewAccess;
+}
+
+/** A report view → the access field that governs it. Video is never kept. */
+function accessOf(view: ReportView, access: ReaderViewAccess): ViewAccess {
+  if (view === "statistics") return access.statistics;
+  if (view === "shots") return access.visualizations;
+  return "open";
+}
+
+/**
+ * The views a signed-in reader's report (`/dashboard/matches/[matchId]`)
+ * lets them open, in rail order: every view whose access is `open`. All
+ * three for staff and on a personal match; for a player, Video and whatever
+ * the team and this match leave them. `?tab=` cannot open anything else.
+ */
+export function memberReportViews(
+  access: ReaderViewAccess,
+): readonly ReportView[] {
+  const open = ALL_REPORT_VIEWS.filter(
+    (view) => accessOf(view, access) === "open",
+  );
+  return open.length === ALL_REPORT_VIEWS.length ? ALL_REPORT_VIEWS : open;
+}
+
+/**
+ * The views the rail draws with a lock (board 7): hidden from this player on
+ * this match alone. They are not in `memberReportViews` and do not open.
+ */
+export function lockedReportViews(
+  access: ReaderViewAccess,
+): readonly ReportView[] {
+  return ALL_REPORT_VIEWS.filter((view) => accessOf(view, access) === "locked");
 }
 
 /**

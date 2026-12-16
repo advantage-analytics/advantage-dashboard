@@ -28,19 +28,38 @@ import { PROGRAM_CRESTS_BUCKET } from "@/lib/data/teams-server";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { rowHandsBySeat } from "@/components/dashboard/matches/player-hands";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
-import { insightsHiddenForViewer } from "@/lib/workspace/players-see-insights";
+import {
+  ALL_OPEN,
+  FOLLOW_THE_TEAM,
+  insightAccessForViewer,
+  playersSeeInsightsRefusal,
+  teamShows,
+  type InsightAccess,
+  type MatchPlayerOverrides,
+} from "@/lib/workspace/players-see-insights";
 import type { ProgramRole } from "@/lib/workspace/types";
 
 /** The match's own program as the report embeds it: its crest and its policy. */
 type ProgramEmbed = {
   crest_path: string | null;
-  /** `programs.players_see_insights` (`insightsHiddenForViewer`). */
+  /** `programs.players_see_insights` (`insightAccessForViewer`). */
   players_see_insights?: boolean | null;
+};
+
+/** The match's own `match_player_settings` row, as the viewer read embeds it. */
+type PlayerSettingsEmbed = {
+  players_see_statistics: boolean | null;
+  players_see_visualizations: boolean | null;
 };
 
 export interface DbMatch extends MatchCrestEmbeds {
   /** An object, or the array an untyped client may hand back (`match-crests.ts`). */
   program?: ProgramEmbed | ProgramEmbed[] | null;
+  /**
+   * The viewer read only (`VIEWER_MATCH_DETAIL_COLUMNS`): this match's
+   * override of the team setting, or null/empty for a match with no row.
+   */
+  player_settings?: PlayerSettingsEmbed | PlayerSettingsEmbed[] | null;
   id: string;
   program_id: string | null;
   created_by: string | null;
@@ -628,10 +647,22 @@ async function resolveVerificationPending(
  * points at `programs` three times, and PostgREST refuses an ambiguous one.
  * `player1_program` is seat one's school on a scouting match (`match-crests.ts`).
  * `program` also carries `players_see_insights`, the team's switch for what
- * its players are shown (`resolveInsightsHidden`); the share loader ignores it.
+ * its players are shown (`resolveInsightAccess`); the share loader ignores it.
  */
 export const MATCH_DETAIL_COLUMNS =
   "id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(crest_path, players_see_insights), opponent_program:programs!matches_opponent_program_id_fkey(crest_path), player1_program:programs!matches_player1_program_id_fkey(crest_path)";
+
+/**
+ * The signed-in viewer's read adds the match's own player settings
+ * (`match_player_settings`, one row or none per match): the per-match
+ * override of `players_see_insights` for each view. Embedded rather than read
+ * on its own so the report spends no extra request on it. Only this read: the
+ * table is granted to `authenticated` alone, and the share loader (no
+ * session) and the service-role reads have no viewer to apply it to. Row
+ * security returns the row to the match's workspace; anyone else gets none,
+ * which reads as "follow the team".
+ */
+export const VIEWER_MATCH_DETAIL_COLUMNS = `${MATCH_DETAIL_COLUMNS}, player_settings:match_player_settings(players_see_statistics, players_see_visualizations)`;
 
 /**
  * How `loadMatchDetail` orients and scopes one read. The cached export below
@@ -668,34 +699,70 @@ export interface ViewerMatchDetailOptions extends LoadMatchDetailOptions {
    * The viewer's role on one program (`program_members`), or null when they
    * are not a member of it. Asked about the MATCH's program, which need not
    * be the active workspace. A thunk for the same reason `myPlayerIds` is,
-   * and called only for a team match whose team has turned
-   * `players_see_insights` off: every other read never asks.
+   * and called only for a team match: a personal match never asks.
    */
   viewerRoleOn: (programId: string) => Promise<ProgramRole | null>;
 }
 
+/** An embed PostgREST may hand back as an object or a one-row array. */
+function one<T>(embed: T | T[] | null | undefined): T | null {
+  return (Array.isArray(embed) ? embed[0] : embed) ?? null;
+}
+
 /**
- * Whether this reader is a player the match's team keeps Statistics and
- * Visualizations from (`insightsHiddenForViewer`, which owns the rule).
- *
- * Both facts about the team come off the row already in hand, so the common
- * cases (a personal match, a team with the switch on, a read with no viewer)
- * answer false without asking for the role.
+ * What staff of the match's team need to draw the rail's per-match control
+ * (board 4): the team's setting and this match's override of it, per view.
  */
-async function resolveInsightsHidden(
-  row: Pick<DbMatch, "program_id" | "program">,
+export interface MatchPlayerViewSettings {
+  /** `programs.players_see_insights`: the team shows both views to players. */
+  teamShows: boolean;
+  /** This match's overrides; null follows the team. */
+  overrides: MatchPlayerOverrides;
+}
+
+/**
+ * What this reader gets of the match's Statistics and Visualizations
+ * (`insightAccessForViewer`, which owns the rule), and, for staff of the
+ * match's team, the settings behind it.
+ *
+ * Every fact comes off the row already in hand (the team's switch on the
+ * `program` embed, the match's own on `player_settings`) except the role,
+ * which `viewerRoleOn` answers from the request's cached workspace context.
+ * A personal match or a read with no viewer never asks.
+ */
+async function resolveInsightAccess(
+  row: Pick<DbMatch, "program_id" | "program" | "player_settings">,
   viewerRoleOn: ViewerMatchDetailOptions["viewerRoleOn"] | undefined,
-): Promise<boolean> {
-  const program = Array.isArray(row.program) ? row.program[0] : row.program;
-  const playersSeeInsights = program?.players_see_insights;
-  if (!viewerRoleOn || !row.program_id || playersSeeInsights !== false) {
-    return false;
+): Promise<{
+  access: InsightAccess;
+  settings: MatchPlayerViewSettings | null;
+}> {
+  if (!viewerRoleOn || !row.program_id) {
+    return { access: ALL_OPEN, settings: null };
   }
-  return insightsHiddenForViewer({
-    matchProgramId: row.program_id,
-    role: await viewerRoleOn(row.program_id),
-    playersSeeInsights,
-  });
+  const playersSeeInsights = one(row.program)?.players_see_insights;
+  const own = one(row.player_settings);
+  const overrides: MatchPlayerOverrides = own
+    ? {
+        statistics: own.players_see_statistics ?? null,
+        visualizations: own.players_see_visualizations ?? null,
+      }
+    : FOLLOW_THE_TEAM;
+  const role = await viewerRoleOn(row.program_id);
+  return {
+    access: insightAccessForViewer({
+      matchProgramId: row.program_id,
+      role,
+      playersSeeInsights,
+      overrides,
+    }),
+    // Staff only (the rule the write itself asks): nobody else is offered
+    // the control, so nobody else is sent what it shows.
+    settings:
+      playersSeeInsightsRefusal(role) === null
+        ? { teamShows: teamShows(playersSeeInsights), overrides }
+        : null,
+  };
 }
 
 /**
@@ -710,7 +777,9 @@ async function readMatchDetail(
 ) {
   const { data: row, error } = await supabase
     .from("matches")
-    .select(MATCH_DETAIL_COLUMNS)
+    .select(
+      options.viewerRoleOn ? VIEWER_MATCH_DETAIL_COLUMNS : MATCH_DETAIL_COLUMNS,
+    )
     .eq("id", matchId)
     .single();
 
@@ -725,15 +794,19 @@ async function readMatchDetail(
     return null;
   }
 
-  const dbRow = row as DbMatch;
+  // Through `unknown`: the select string is chosen at run time, so the
+  // client cannot type the row from it.
+  const dbRow = row as unknown as DbMatch;
 
-  // Decided in front of the batch so a player the team keeps the statistics
-  // from never spends the KPI history read. Free for everyone else: see
-  // `resolveInsightsHidden`.
-  const insightsHidden = await resolveInsightsHidden(
-    dbRow,
-    options.viewerRoleOn,
-  );
+  // Decided in front of the batch so a player kept from the statistics never
+  // spends the KPI history read. No request of its own: see
+  // `resolveInsightAccess`.
+  const { access: insightAccess, settings: playerViewSettings } =
+    await resolveInsightAccess(dbRow, options.viewerRoleOn);
+  // Statistics' data goes with Statistics. Visualizations' own data (saved
+  // views) is the page's to leave out; the points and shots it draws are the
+  // Video view's too, and are never withheld (Decision 3).
+  const statisticsWithheld = insightAccess.statistics !== "open";
 
   const playerIds = [dbRow.player1_id, dbRow.player2_id].filter(
     (id): id is string => id != null,
@@ -764,7 +837,7 @@ async function readMatchDetail(
     // recorded this athlete's earlier matches against a roster profile they
     // only claimed later. Chained inside the batch rather than awaited in
     // front of it, so only this branch waits on the lookup.
-    options.kpiHistory && !insightsHidden
+    options.kpiHistory && !statisticsWithheld
       ? (async () =>
           resolveKpiHistory(
             dbRow,
@@ -853,18 +926,19 @@ async function readMatchDetail(
   const detail = {
     match,
     // Do not send what a player will not see (design, "Player gating"): for
-    // a reader `insightsHidden` names, everything that only Statistics and
-    // Visualizations draw stays on the server. The Video view reads none of
-    // it; the points below, with their shots, are what it and its filters
-    // run on, and they are never withheld (Decision 3).
-    statsResult: insightsHidden ? null : statsResult,
+    // a reader kept from Statistics (team-wide or on this match alone),
+    // everything only that view draws stays on the server. The Video and
+    // Visualizations views read none of it; the points below, with their
+    // shots, are what they and their filters run on, and they are never
+    // withheld (Decision 3).
+    statsResult: statisticsWithheld ? null : statsResult,
     // `null` when the points read failed — passed through, never thrown here:
     // this loader is awaited by the layout first, and a throw from the layout
     // skips `[matchId]/error.tsx`. `page.tsx` turns it into the error.
     points,
     // Replayed lets, shown in the Video tab's list and counted nowhere.
     letPoints,
-    keyMoments: insightsHidden
+    keyMoments: statisticsWithheld
       ? []
       : dbRow.key_moments?.length
         ? dbRow.key_moments
@@ -874,8 +948,8 @@ async function readMatchDetail(
     // here would be attributed on screen to Advantage Intelligence
     // (spec 2026-09-15 match report › Decisions 4).
     // The summary quotes the match's statistics, so it goes with them.
-    insights: insightsHidden ? null : (dbRow.insights ?? null),
-    // Not read at all when hidden (the batch above).
+    insights: statisticsWithheld ? null : (dbRow.insights ?? null),
+    // Not read at all when withheld (the batch above).
     kpiHistory,
     // `match.isPractice` and `match.opponentIsTeammate` carry the practice
     // facts: on `match`, not beside it, because that is what reaches the
@@ -883,7 +957,7 @@ async function readMatchDetail(
     // committed sample fixture (`src/lib/sample-match`) keeps this shape.
     foldUnreconciled,
   };
-  return { detail, statsPublished, insightsHidden };
+  return { detail, statsPublished, insightAccess, playerViewSettings };
 }
 
 /**
@@ -908,27 +982,36 @@ export type MatchDetailData = NonNullable<
 
 /**
  * `MatchDetailData` as one signed-in reader gets it. The shape is the same;
- * for a player whose team keeps Statistics and Visualizations from its
- * players, the fields those two views alone read are empty.
+ * for a player kept from Statistics, the fields that view alone reads are
+ * empty.
  */
 export type ViewerMatchDetailData = MatchDetailData & {
   /**
    * `match_stats` holds a row for both seats. Reported apart from
-   * `statsResult` because that is null whenever `insightsHidden` is true.
+   * `statsResult` because that is null whenever Statistics is withheld.
    */
   statsPublished: boolean;
   /**
-   * The reader is a player of the match's team and the team has
-   * `players_see_insights` off. Then `statsResult`, `insights` and
-   * `kpiHistory` are null and `keyMoments` is empty; `match`, `points` and
-   * `letPoints` are whole.
+   * What this reader gets of each view (`insightAccessForViewer`): `open`
+   * for staff, a personal match and a non-member, and per the team setting
+   * and this match's override for a player. When Statistics is not `open`,
+   * `statsResult`, `insights` and `kpiHistory` are null and `keyMoments` is
+   * empty; `match`, `points` and `letPoints` are always whole. Visualizations
+   * has nothing of its own here: the page leaves its saved views out.
    */
-  insightsHidden: boolean;
+  insightAccess: InsightAccess;
+  /**
+   * The team setting and this match's overrides, for staff of the match's
+   * team alone (the rail's per-match control, board 4). Null for everyone
+   * else, a personal match included.
+   */
+  playerViewSettings: MatchPlayerViewSettings | null;
 };
 
 /**
  * The dashboard's read: the same fetch as `loadMatchDetail`, with the team's
- * `players_see_insights` applied for whoever `viewerRoleOn` describes. This
+ * `players_see_insights` and this match's overrides of it applied for
+ * whoever `viewerRoleOn` describes. This
  * is the one place that hiding is more than a missing rail row, so
  * `tests/match-detail-player-gating.spec.ts` asserts what it returns.
  * `getMatchDetailData` is its only caller in `src`.
@@ -943,7 +1026,8 @@ export async function loadMatchDetailForViewer(
   return {
     ...read.detail,
     statsPublished: read.statsPublished,
-    insightsHidden: read.insightsHidden,
+    insightAccess: read.insightAccess,
+    playerViewSettings: read.playerViewSettings,
   };
 }
 

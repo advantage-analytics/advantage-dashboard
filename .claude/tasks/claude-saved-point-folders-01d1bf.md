@@ -333,7 +333,7 @@ ready).
 
 ## T24 · Per-match override in the rail
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T6, T21, T22
 - **files:** best guess — `src/components/dashboard/matches/match-detail/report-view-switcher.tsx`, a new server action file beside `src/app/dashboard/matches/(detail)/[matchId]/share-actions.ts`, `src/lib/data/match-detail-server.ts`, a new offline spec

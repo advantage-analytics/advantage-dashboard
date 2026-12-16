@@ -58,7 +58,9 @@ test.describe("the Policies card's switch", () => {
 
     await expect(page.getByText(SWITCH, { exact: true })).toBeVisible();
     await expect(
-      page.getByText("The default for every match. Staff always see them."),
+      page.getByText(
+        "The default for every match. A coach can change one match from its rail.",
+      ),
     ).toBeVisible();
     const toggle = page.getByRole("switch", { name: SWITCH });
     await expect(toggle).toHaveAttribute("aria-checked", "true");

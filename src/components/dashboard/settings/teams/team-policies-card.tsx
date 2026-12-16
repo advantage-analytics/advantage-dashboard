@@ -208,7 +208,7 @@ export function TeamPoliciesCard({
               {seeInsightsError}
             </span>
           ) : (
-            "The default for every match. Staff always see them."
+            "The default for every match. A coach can change one match from its rail."
           )
         }
         control={

@@ -285,3 +285,16 @@ Applied to production through the Supabase connector as `match_player_settings` 
 3. AGENTS.md "change all five together" could note the two Ask functions also carry the hold conjunct the other three do not.
 4. Ask prompt and MCP copy don't tell a player that held matches are left out.
 5. The hold also covers the player who played or uploaded the match.
+
+## T24 · Per-match override in the rail — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** `playerViewAccess()` / `insightAccessForViewer()` (`src/lib/workspace/players-see-insights.ts`) resolve each view as open, locked or absent: match override wins, null follows the team; team shows + match hides = locked row; team hides = no row unless the match shows it. The signed-in match read embeds `match_player_settings` (`VIEWER_MATCH_DETAIL_COLUMNS`); share and service-role reads don't. A locked or absent Statistics withholds stats, insights, key moments and KPI history; a locked or absent Visualizations skips saved views (points and shots stay for Video). Staff get an eye switch on both rows (`report-view-switcher.tsx`) and the board-4 note line; players get a disabled lock row. New action `player-view-actions.ts` `setMatchPlayerView()` checks the caller's role on the match's team and preserves the untouched values and the hold flag. Picking the team's value stores null. Team Policies row restored to the board's "A coach can change one match from its rail." New spec `tests/match-player-views.spec.ts` (29) and harness; gating and report-view specs updated.
+
+**follow-ups:**
+
+1. The `match_player_settings` embed is untested against production; if PostgREST refused it, every signed-in team match page would fail. Eyes-on as a coach and a player first.
+2. Visualizations' points and shots still reach a player locked out of it (the Video view needs them).
+3. The staff eye also appears on scouting film, where players can't open the match anyway.
+4. Wording written by analogy beyond the boards: the "shown on this match only" line, the two-view sentence, the eye tooltips.

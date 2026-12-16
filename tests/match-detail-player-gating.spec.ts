@@ -135,8 +135,12 @@ interface Detail {
   insights: unknown;
   kpiHistory: unknown;
   statsPublished?: boolean;
-  insightsHidden?: boolean;
+  insightAccess?: { statistics: string; visualizations: string };
+  playerViewSettings?: unknown;
 }
+
+const ALL_OPEN = { statistics: "open", visualizations: "open" };
+const TEAM_HIDES = { statistics: "absent", visualizations: "absent" };
 
 interface Options {
   myPlayerIds: () => Promise<readonly string[]>;
@@ -236,7 +240,8 @@ test.describe("loadMatchDetailForViewer, team setting off", () => {
   test("a player is sent no statistics, summary, key moments or history", async () => {
     const { detail, calls } = await forViewer("player");
 
-    expect(detail.insightsHidden).toBe(true);
+    expect(detail.insightAccess).toEqual(TEAM_HIDES);
+    expect(detail.playerViewSettings).toBeNull();
     expect(detail.statsResult).toBeNull();
     expect(detail.insights).toBeNull();
     expect(detail.keyMoments).toEqual([]);
@@ -267,7 +272,12 @@ test.describe("loadMatchDetailForViewer, team setting off", () => {
     test(`${role} is sent everything`, async () => {
       const { detail, calls } = await forViewer(role);
 
-      expect(detail.insightsHidden).toBe(false);
+      expect(detail.insightAccess).toEqual(ALL_OPEN);
+      // Staff are sent what the rail's per-match control shows.
+      expect(detail.playerViewSettings).toEqual({
+        teamShows: false,
+        overrides: { statistics: null, visualizations: null },
+      });
       expect(detail.statsResult).toEqual(STATS);
       expect(detail.insights).toEqual(INSIGHTS);
       expect(detail.keyMoments).toEqual(KEY_MOMENTS);
@@ -280,7 +290,8 @@ test.describe("loadMatchDetailForViewer, team setting off", () => {
 
   test("a reader who is not a member of the team is not one of its players", async () => {
     const { detail } = await forViewer(null);
-    expect(detail.insightsHidden).toBe(false);
+    expect(detail.insightAccess).toEqual(ALL_OPEN);
+    expect(detail.playerViewSettings).toBeNull();
     expect(detail.statsResult).toEqual(STATS);
   });
 });
@@ -305,11 +316,12 @@ test.describe("loadMatchDetailForViewer, nothing to hide", () => {
           return "player";
         },
       });
-      expect(detail?.insightsHidden).toBe(false);
+      expect(detail?.insightAccess).toEqual(ALL_OPEN);
       expect(detail?.statsResult).toEqual(STATS);
       expect(detail?.kpiHistory).toMatchObject(KPI_HISTORY);
-      // The role is only asked for when the team has the switch off.
-      expect(asked).toBe(0);
+      // Asked once, from the request's cached workspace context: a match
+      // override could hide a view even while the team shows it.
+      expect(asked).toBe(1);
     }
   });
 
@@ -327,7 +339,8 @@ test.describe("loadMatchDetailForViewer, nothing to hide", () => {
       },
     });
     expect(asked).toBe(0);
-    expect(detail?.insightsHidden).toBe(false);
+    expect(detail?.insightAccess).toEqual(ALL_OPEN);
+    expect(detail?.playerViewSettings).toBeNull();
     expect(detail?.statsResult).toEqual(STATS);
     expect(detail?.insights).toEqual(INSIGHTS);
   });
@@ -355,8 +368,9 @@ test.describe("loadMatchDetailForViewer, nothing to hide", () => {
     expect(detail?.statsResult).toEqual(STATS);
     expect(detail?.insights).toEqual(INSIGHTS);
     expect(detail?.keyMoments).toEqual(KEY_MOMENTS);
-    // The fixture's shape: the viewer's two facts are not part of it.
-    expect(detail).not.toHaveProperty("insightsHidden");
+    // The fixture's shape: the viewer's facts are not part of it.
+    expect(detail).not.toHaveProperty("insightAccess");
+    expect(detail).not.toHaveProperty("playerViewSettings");
     expect(detail).not.toHaveProperty("statsPublished");
   });
 
@@ -398,7 +412,7 @@ test.describe("getMatchDetailData", () => {
       ]),
     });
     const detail = await getMatchDetailData(MATCH_ID);
-    expect(detail?.insightsHidden).toBe(true);
+    expect(detail?.insightAccess).toEqual(TEAM_HIDES);
     expect(detail?.statsResult).toBeNull();
     expect(detail?.points).toHaveLength(2);
   });
@@ -413,7 +427,7 @@ test.describe("getMatchDetailData", () => {
       ]),
     });
     const detail = await getMatchDetailData(MATCH_ID);
-    expect(detail?.insightsHidden).toBe(false);
+    expect(detail?.insightAccess).toEqual(ALL_OPEN);
     expect(detail?.statsResult).toEqual(STATS);
   });
 
@@ -423,7 +437,7 @@ test.describe("getMatchDetailData", () => {
       context: context(personal, [personal]),
     });
     const detail = await getMatchDetailData(MATCH_ID);
-    expect(detail?.insightsHidden).toBe(false);
+    expect(detail?.insightAccess).toEqual(ALL_OPEN);
   });
 
   test("a match that does not exist is still null", async () => {
@@ -432,62 +446,170 @@ test.describe("getMatchDetailData", () => {
   });
 });
 
-test.describe("insightsHiddenForViewer", () => {
-  const { insightsHiddenForViewer } = createLoader().load(
+test.describe("insightAccessForViewer", () => {
+  const { insightAccessForViewer } = createLoader().load(
     "src/lib/workspace/players-see-insights.ts",
   ) as {
-    insightsHiddenForViewer: (facts: {
+    insightAccessForViewer: (facts: {
       matchProgramId: string | null | undefined;
       role: Role | null | undefined;
       playersSeeInsights: boolean | null | undefined;
-    }) => boolean;
+      overrides?: {
+        statistics?: boolean | null;
+        visualizations?: boolean | null;
+      } | null;
+    }) => { statistics: string; visualizations: string };
   };
 
-  test("only a player of the match's team, with the switch off", () => {
+  test("a player of the match's team, with the switch off, gets neither", () => {
     expect(
-      insightsHiddenForViewer({
+      insightAccessForViewer({
         matchProgramId: PROGRAM_ID,
         role: "player",
         playersSeeInsights: false,
       }),
-    ).toBe(true);
+    ).toEqual(TEAM_HIDES);
   });
 
-  test("staff always see them", () => {
+  test("staff always get both, whatever the team or the match says", () => {
     for (const role of ["owner", "coach", "staff"] as const) {
       expect(
-        insightsHiddenForViewer({
+        insightAccessForViewer({
           matchProgramId: PROGRAM_ID,
           role,
           playersSeeInsights: false,
+          overrides: { statistics: false, visualizations: false },
         }),
-      ).toBe(false);
+      ).toEqual(ALL_OPEN);
     }
   });
 
-  test("on, unset, a personal match and a non-member all show", () => {
+  test("on, unset, a personal match and a non-member all open", () => {
     for (const playersSeeInsights of [true, null, undefined]) {
       expect(
-        insightsHiddenForViewer({
+        insightAccessForViewer({
           matchProgramId: PROGRAM_ID,
           role: "player",
           playersSeeInsights,
         }),
-      ).toBe(false);
+      ).toEqual(ALL_OPEN);
     }
     expect(
-      insightsHiddenForViewer({
+      insightAccessForViewer({
         matchProgramId: null,
         role: "player",
         playersSeeInsights: false,
       }),
-    ).toBe(false);
+    ).toEqual(ALL_OPEN);
     expect(
-      insightsHiddenForViewer({
+      insightAccessForViewer({
         matchProgramId: PROGRAM_ID,
         role: null,
         playersSeeInsights: false,
       }),
-    ).toBe(false);
+    ).toEqual(ALL_OPEN);
+  });
+});
+
+test.describe("loadMatchDetailForViewer, this match's own setting", () => {
+  const withOverride = (
+    playersSeeInsights: boolean,
+    settings: Row | null,
+  ): Row =>
+    matchRow({
+      program: { crest_path: null, players_see_insights: playersSeeInsights },
+      player_settings: settings,
+    });
+
+  test("the viewer read embeds the match's player settings; the no-viewer read does not", async () => {
+    const viewer = load({});
+    await viewer.loadMatchDetailForViewer(viewer.client, MATCH_ID, {
+      myPlayerIds: async () => [VIEWER],
+      kpiHistory: true,
+      viewerRoleOn: async () => "player",
+    });
+    expect(viewer.calls.selected[0]).toContain(
+      "player_settings:match_player_settings(players_see_statistics, players_see_visualizations)",
+    );
+
+    const noViewer = load({});
+    await noViewer.loadMatchDetail(noViewer.client, MATCH_ID, {
+      myPlayerIds: async () => [],
+      kpiHistory: false,
+    });
+    expect(noViewer.calls.selected[0]).not.toContain("match_player_settings");
+  });
+
+  test("hidden on this match while the team shows it: locked, and the statistics stay on the server", async () => {
+    const { detail, calls } = await forViewer(
+      "player",
+      withOverride(true, {
+        players_see_statistics: false,
+        players_see_visualizations: null,
+      }),
+    );
+    expect(detail.insightAccess).toEqual({
+      statistics: "locked",
+      visualizations: "open",
+    });
+    expect(detail.statsResult).toBeNull();
+    expect(detail.insights).toBeNull();
+    expect(detail.keyMoments).toEqual([]);
+    expect(detail.kpiHistory).toBeNull();
+    expect(calls.kpiHistory).toBe(0);
+    expect(detail.statsPublished).toBe(true);
+    expectVideoWhole(detail);
+  });
+
+  test("Visualizations hidden on this match alone leaves the statistics whole", async () => {
+    const { detail } = await forViewer(
+      "player",
+      // An untyped client may hand a one-to-one embed back as an array.
+      withOverride(true, [
+        { players_see_statistics: null, players_see_visualizations: false },
+      ] as unknown as Row),
+    );
+    expect(detail.insightAccess).toEqual({
+      statistics: "open",
+      visualizations: "locked",
+    });
+    expect(detail.statsResult).toEqual(STATS);
+    expect(detail.insights).toEqual(INSIGHTS);
+  });
+
+  test("shown on this match while the team hides it: open", async () => {
+    const { detail } = await forViewer(
+      "player",
+      withOverride(false, {
+        players_see_statistics: true,
+        players_see_visualizations: null,
+      }),
+    );
+    expect(detail.insightAccess).toEqual({
+      statistics: "open",
+      visualizations: "absent",
+    });
+    expect(detail.statsResult).toEqual(STATS);
+  });
+
+  test("staff get both views and the settings behind the control", async () => {
+    const { detail } = await forViewer(
+      "coach",
+      withOverride(true, {
+        players_see_statistics: null,
+        players_see_visualizations: false,
+      }),
+    );
+    expect(detail.insightAccess).toEqual(ALL_OPEN);
+    expect(detail.playerViewSettings).toEqual({
+      teamShows: true,
+      overrides: { statistics: null, visualizations: false },
+    });
+    expect(detail.statsResult).toEqual(STATS);
+  });
+
+  test("no row is follow the team", async () => {
+    const { detail } = await forViewer("player", withOverride(true, null));
+    expect(detail.insightAccess).toEqual(ALL_OPEN);
   });
 });

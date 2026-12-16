@@ -146,14 +146,21 @@ function rowText(open: boolean): string {
     : "text-[var(--ink-700)] group-hover/row:text-[var(--ink-900)]";
 }
 
-export function ReportPlaylistRows() {
+/**
+ * `quietCaption`: the rail has a line of its own under the block (the
+ * per-match player views note, board 4), which takes the caption's place;
+ * the naming caption still shows while a name is being typed.
+ */
+export function ReportPlaylistRows({
+  quietCaption = false,
+}: { quietCaption?: boolean } = {}) {
   const shown = usePlaylistRowsShown();
   const playlistsCtx = useOptionalMatchPlaylists();
   if (!shown || !playlistsCtx) return null;
-  return <PlaylistRows />;
+  return <PlaylistRows quietCaption={quietCaption} />;
 }
 
-function PlaylistRows() {
+function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const ctx = useOptionalMatchPlaylists()!;
   const { state, actions, meta } = useMatchReport();
   const { points } = useMatchData();
@@ -322,7 +329,7 @@ function PlaylistRows() {
           ))}
       </ul>
 
-      {canManage && (
+      {canManage && (naming || !quietCaption) && (
         <p className="text-micro mx-3 mt-2.5 leading-[1.5]">
           {naming
             ? PLAYLIST_ROWS_COPY.namingCaption
