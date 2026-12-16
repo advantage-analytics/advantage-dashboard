@@ -170,7 +170,7 @@ ready).
 
 ## T12 · Fullscreen: playlist opening and point note
 
-- **status:** todo
+- **status:** blocked
 - **model:** opus
 - **needs:** T7, T11
 - **files:** best guess — `src/components/dashboard/matches/match-detail/film/film-room-note.tsx` (new), `film/film-fullscreen.tsx`, `.skills/advantage-analytics-design/reference/chrome.md`, `tests/film-room-note.spec.ts` (new)

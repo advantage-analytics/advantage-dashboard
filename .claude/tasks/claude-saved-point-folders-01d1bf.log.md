@@ -133,3 +133,10 @@ is the runner's. Newest entries at the bottom.
 3. Layout not on the boards, for Cj: a player in a playlist with no note gets the ordinary card and no strip action; a failed save reads "The note didn’t save. Try again."; header glyphs drawn disabled before a point plays; "– / N" only while a playlist is open; "Show N earlier notes" stays 12px; Save note is the standard 32px button.
 4. The strip's "Playlist note" does nothing visible inside the fullscreen room (no card there); T12 covers fullscreen.
 5. `film-tab.tsx` syncs the active point id into a ref by an effect; check it cannot lag a render behind a strip click.
+
+## T12 · Fullscreen: playlist opening and point note — blocked
+
+**gate:** mechanical pass (re-run; the first run's one failure was an unrelated flaky `viz-lightbox-browser.spec.ts:1923`, 3/3 alone) · completion FAIL
+**reason:** criterion 2, "its latest staff note", only partly met. `point_note_authors` returns name and photo, no role, so `staffAuthorsOf` counts as staff only the creators of the match's loaded playlists plus a staff viewer. On a team match a coach with no playlist the viewer can see is treated as not staff: their note never shows, and an older known-staff note can show as "the latest" instead. Everything else passed: the O1a opening, the D4 note line, `StickyNote` in the glyph registry, the spec. Fix needs the author's program role from the database (a migration to `point_note_authors` or a sibling), which needs Cj's go-ahead; or Cj accepts the narrower rule.
+**stash:** fa288cfcf9dd8a11b1c3ffbb953a64800ee3f52a (`git stash apply fa288cfcf9dd8a11b1c3ffbb953a64800ee3f52a`, then reset T12 to `todo`)
+**to know before re-running:** layout not on the boards: the scoreboard and court are hidden while the opening shows; the note does not fade with the chrome; the opening's byline drops "· Coach" (no role loaded); "or pick a point from the list" points at the drawer even when it is closed.
