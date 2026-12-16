@@ -267,3 +267,7 @@ is the runner's. Newest entries at the bottom.
 1. Per-match settings changes write no audit row; adding an action needs the audit check constraint dropped and re-added.
 2. The upsert replaces all three values (null = follow the team); personal matches and platform admins are refused.
 3. `tests/database/README.md` has no entry for this test or the two earlier playlist tests.
+
+## T22 · migration applied
+
+Applied to production through the Supabase connector as `match_player_settings` (purely additive, per Cj's standing rule for T1/T16/T22). Verified: RLS on, one policy, authenticated holds SELECT only, both setters executable by authenticated and service_role only (not anon), all 1958 programs read `players_match_scope = 'all'`.
