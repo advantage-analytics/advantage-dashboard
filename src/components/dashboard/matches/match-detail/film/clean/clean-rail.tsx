@@ -8,7 +8,6 @@ import {
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
 import { ACCEPT_KEY } from "@/components/admin/labels/label-black-parts";
-import { LabelBlackRail } from "@/components/admin/labels/label-black-rail";
 import { strokeChangePatch } from "@/components/admin/labels/label-black-shot-row";
 import { sideNames } from "@/components/admin/labels/label-format";
 import {
@@ -21,7 +20,6 @@ import {
 } from "@/components/admin/labels/label-row-parts";
 import { isShortcutSheetKey } from "@/components/admin/labels/label-shortcuts";
 import { LabelShortcutsDialog } from "@/components/admin/labels/label-shortcuts-dialog";
-import { INITIAL_SAVE_STATUS } from "@/components/admin/labels/save-status";
 import {
   errorKindKeyPatch,
   hasEarlierServe,
@@ -58,15 +56,17 @@ import {
 } from "@/lib/services/labels/session";
 
 import { CleanCompareStrip } from "./clean-compare-strip";
+import { CleanPointList } from "./clean-point-list";
 import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
 
 /**
- * Clean match (prototype): the film room's drawer in clean mode IS the label
- * console's rail (`LabelBlackRail`, dark tone) — its rows, wells, chips,
- * game bands, flag summary, motion and checks — driven by an in-browser
- * session (`useCleanSession`) instead of the console's server actions, with
- * `permissions` (`cleanPermissions`) limiting what a reviewer may change.
+ * Clean match (prototype): the film room's drawer in clean mode is the room's
+ * own Video list made editable (`CleanPointList`, canvas "SimpleReal4" with
+ * tray B) — the console's session, checks and keys underneath it — driven by
+ * an in-browser session (`useCleanSession`) instead of the console's server
+ * actions, with `permissions` (`cleanPermissions`) limiting what a reviewer
+ * may change.
  *
  * The console's keys come with it, read only while the room is cleaning
  * (the sheet, ⌘ / or ?, lists them: `cleanShortcutGroups`): F B V O S and
@@ -517,49 +517,26 @@ export function CleanRail({
         groups={shortcutGroups}
         onOpenChange={setSheetOpen}
       />
-      <LabelBlackRail
-        player1Name={match.player1.name}
-        player2Name={match.player2.name}
-        checked={session.checked}
-        total={session.total}
-        saveStatus={INITIAL_SAVE_STATUS}
-        onUndo={session.undo}
-        onRedo={session.redo}
-        canUndo={session.canUndo}
-        canRedo={session.canRedo}
-        tone="dark"
-        permissions={permissions}
-        overflowOnBands
-        scrollerRef={scrollerRef}
-        affordance={null}
-        onFollow={noop}
-        points={session.rows as LabelPoint[]}
-        scores={session.scores}
-        adScoring={session.adScoring}
-        fileOffset={fileOffset}
+      <CleanPointList
+        session={session}
         names={names}
-        marks={session.marks}
-        expandedPointId={openPointId}
-        onTogglePoint={onSelectPoint}
-        editable
-        selectedShotId={selectedShotId}
-        onSelectShot={onSelectShot}
-        onPatchPoint={session.patchPoint}
-        onPatchShot={session.patchShot}
+        permissions={permissions}
         operations={operations}
-        acceptRowRef={acceptRowRef}
-        slotStops={slotJumpStops}
-        onShowShortcuts={() => setSheetOpen(true)}
-        onCollapse={onCollapse}
+        openPointId={openPointId}
         playingPointId={playingPointId}
         playingShotId={playingShotId}
         playingWindow={playingWindow}
-        matchScore={matchScore}
-        startScore={startScore}
-        onSaveStartScore={session.setStartScore}
-        onGoToPoint={onSelectPoint}
-        onMoveGameBoundary={session.moveGameBoundary}
-        errorCount={
+        selectedShotId={selectedShotId}
+        flagStops={scoreStops}
+        onNextFlag={() => {
+          const next = stepFlag(scoreStops, session.rows, openPointId, 1);
+          if (next) onSelectPoint(next.pointId);
+        }}
+        onSelectPoint={onSelectPoint}
+        onSelectShot={(shotId) => onSelectShot(shotId)}
+        onShowShortcuts={() => setSheetOpen(true)}
+        onCollapse={onCollapse}
+        headerEnd={
           <ChromeTooltip label="Prototype: nothing is saved" side="bottom">
             {/* A span carries the tooltip: a disabled button fires no hover. */}
             <span className="inline-flex">
@@ -573,7 +550,7 @@ export function CleanRail({
             </span>
           </ChromeTooltip>
         }
-        errorStrip={
+        strip={
           <CleanCompareStrip
             session={session}
             matchId={match.id}
@@ -584,8 +561,6 @@ export function CleanRail({
     </>
   );
 }
-
-function noop() {}
 
 /**
  * The room's slot stops less those on a row the reviewer already called a

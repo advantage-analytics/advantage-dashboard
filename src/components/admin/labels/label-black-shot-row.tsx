@@ -1575,13 +1575,14 @@ export function shotTrayActions({
 }
 
 /** The permission each tray action needs (`RailAction`). */
-const TRAY_ACTION_PERMISSION: Record<ShotTrayAction["key"], RailAction> = {
-  before: "addShot",
-  add: "addShot",
-  split: "splitPoint",
-  reset: "resetShot",
-  delete: "deleteShot",
-};
+export const TRAY_ACTION_PERMISSION: Record<ShotTrayAction["key"], RailAction> =
+  {
+    before: "addShot",
+    add: "addShot",
+    split: "splitPoint",
+    reset: "resetShot",
+    delete: "deleteShot",
+  };
 
 const SHOT_TRAY_ICON = {
   before: ArrowUpToLine,

@@ -12,6 +12,7 @@ import {
   shiftRows,
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
@@ -198,6 +199,29 @@ test.describe("Clean match: games", () => {
     const moved = rows.find((p) => p.id === "g1e");
     expect(moved?.gameNumber).toBe(2);
     expect(moved?.gameStartLocked).toBe(true);
+  });
+  test("the ⋯ menu's Move to game: a game's last point on, never a game's only point", () => {
+    const rows = toLabelPoints(source);
+    const calls: [unknown, string][] = [];
+    const session = {
+      rows,
+      moveGameBoundary: (game: unknown, before: string) =>
+        calls.push([game, before]),
+    };
+    const at = (id: string) =>
+      gameMoves(
+        rows.find((p) => p.id === id)!,
+        session,
+      );
+    const last = at("g1e");
+    expect(last.map((m) => m.label)).toEqual(["Move to game 2"]);
+    last[0].run();
+    expect(calls).toEqual([[{ setNumber: 1, gameNumber: 2 }, "g1e"]]);
+    // Mid-game: nothing to move. Game 2's only point stays where it is.
+    expect(at("g1c")).toEqual([]);
+    expect(at("g2a")).toEqual([]);
+    // The match's first point has no game before it.
+    expect(at("g1a")).toEqual([]);
   });
 });
 

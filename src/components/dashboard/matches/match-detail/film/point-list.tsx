@@ -1054,6 +1054,8 @@ export const PointRow = memo(function PointRow({
   selectable = false,
   showProgress = true,
   inset = false,
+  detailInk,
+  trailing,
 }: {
   point: MatchPoint;
   /** The row's name — `pointResultLabel`, never the raw result type. */
@@ -1094,6 +1096,16 @@ export const PointRow = memo(function PointRow({
    * edges read as one grid. The Video tab keeps the room's full-bleed row.
    */
   inset?: boolean;
+  /**
+   * Clean match only: the second line's ink in place of the tone's grey —
+   * amber when the line is a flag's question instead of the point's detail.
+   */
+  detailInk?: string;
+  /**
+   * Clean match only: an 18px end slot after the score (a flag, a check, the
+   * point's ⋯). Its clicks and keys stay its own and never select the row.
+   */
+  trailing?: React.ReactNode;
 }) {
   const t = ROW_TONE[tone];
   const readOnly = useFilmReadOnly();
@@ -1187,7 +1199,10 @@ export const PointRow = memo(function PointRow({
 
       <span className="flex min-w-0 flex-col gap-px">
         <span className={t.title}>{title}</span>
-        <span className={t.detail} style={t.detailStyle}>
+        <span
+          className={t.detail}
+          style={detailInk ? { color: detailInk } : t.detailStyle}
+        >
           {detail}
         </span>
       </span>
@@ -1250,6 +1265,17 @@ export const PointRow = memo(function PointRow({
             />
           </button>
         </ChromeTooltip>
+      )}
+
+      {trailing !== undefined && (
+        <span
+          data-row-trailing=""
+          className="inline-flex w-[18px] shrink-0 items-center justify-center"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          {trailing}
+        </span>
       )}
 
       {/* The playing row's rule, as the room draws it (`PanelRow`): a bare
