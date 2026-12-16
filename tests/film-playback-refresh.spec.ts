@@ -1769,12 +1769,26 @@ test("T14: with the trace flag set, each jump prints one table", async ({
  *
  * Installed with `page.evaluate` AFTER the room is ready, never with
  * `addInitScript` — at mount it would defer `settle` / `land` too.
+ *
+ * The page's clock is frozen, and only the test moves it. The dim is decided
+ * by a timer (`useSeekSettling`'s 120 ms grace) racing the decoder, and on a
+ * loaded machine the decoder loses: even this buffered clip has taken 120 ms+
+ * to seek, with `el.seeking` still true when the dim appeared. The app is
+ * right to dim then, so a test on the wall clock cannot say which side of the
+ * grace a seek lands. Frozen, the grace and the hold both count the test's
+ * milliseconds, and the real seek takes as long as it likes between them.
  * ---------------------------------------------------------------------- */
 
+/** Well past the grace: the dim must show. */
 const HOLD_MS = 400;
+/** Just inside the grace (120 ms): the dim must not. */
+const BUFFERED_MS = 100;
 const SEEKING = "data-film-seeking";
 
 async function holdSeeks(page: Page, holdMs = HOLD_MS) {
+  // First, so the hold's own `setTimeout` below is on the frozen clock too.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
   await page.evaluate((ms) => {
     const proto = HTMLMediaElement.prototype;
     const real = Object.getOwnPropertyDescriptor(proto, "currentTime")!;
@@ -1790,19 +1804,12 @@ async function holdSeeks(page: Page, holdMs = HOLD_MS) {
   }, holdMs);
 }
 
-/** Present within 200 ms of the click, then gone once the film lands on `c`. */
+/** Present 200 ms after the click, then gone once the film lands on `c`. */
 async function expectSeekingThenLanded(page: Page, selector: string) {
-  await expect
-    .poll(() => page.locator(selector).getAttribute(SEEKING), {
-      timeout: 200,
-      intervals: [20],
-    })
-    .toBe("true");
-  await expect
-    .poll(() => page.locator(selector).getAttribute(SEEKING), {
-      timeout: 5000,
-    })
-    .toBeNull();
+  await page.clock.runFor(200);
+  await expect(page.locator(selector)).toHaveAttribute(SEEKING, "true");
+  await page.clock.runFor(HOLD_MS - 200);
+  await expect(page.locator(selector)).not.toHaveAttribute(SEEKING, /.*/);
   const time = (await state(page, selector))?.time ?? -1;
   expect(Math.abs(time - STOP_START.c)).toBeLessThan(0.1);
 }
@@ -1825,18 +1832,13 @@ test("T16: a held seek in the room dims the frame while the chrome is already on
   await holdSeeks(page);
 
   await page.click(DRAWER_ROW("c"));
-  // Option A: the row lights on the click, not on `seeked`.
-  await expect
-    .poll(
-      () =>
-        page
-          .locator(
-            `aside[aria-label="Points"] [data-point-id="c"][data-playing="true"]`,
-          )
-          .count(),
-      { timeout: 200, intervals: [20] },
-    )
-    .toBe(1);
+  // Option A: the row lights on the click, not on `seeked`, which cannot
+  // come while the clock stands still.
+  await expect(
+    page.locator(
+      `aside[aria-label="Points"] [data-point-id="c"][data-playing="true"]`,
+    ),
+  ).toHaveCount(1);
   await expectSeekingThenLanded(page, ROOM);
 });
 
@@ -1844,6 +1846,11 @@ test("T16: buffered jumps in the room never set the seeking attribute", async ({
   page,
 }) => {
   await openRoomWithDrawer(page, "hold-off");
+  // A frame on screen first: the dim is withheld until there is one, which
+  // would pass the first jump for the wrong reason.
+  await seekTo(page, ROOM, 0.3);
+  await expect(page.locator(ROOM)).not.toHaveAttribute(SEEKING, /.*/);
+  await holdSeeks(page, BUFFERED_MS);
   await page.evaluate(
     ([sel, attr]) => {
       const w = window as unknown as { __seekingSets: number };
@@ -1861,7 +1868,23 @@ test("T16: buffered jumps in the room never set the seeking attribute", async ({
     [ROOM, SEEKING] as const,
   );
 
-  await jumpRows(page);
+  for (const id of ["c", "a", "b"]) {
+    const landed = page.locator(ROOM).evaluate(
+      (el) =>
+        new Promise<void>((done) => {
+          el.addEventListener("seeked", () => done(), { once: true });
+        }),
+    );
+    await page.click(DRAWER_ROW(id));
+    // The film lands inside the grace, then the rest of the grace goes by.
+    await page.clock.runFor(BUFFERED_MS);
+    await landed;
+    await page.clock.runFor(1000);
+    // Real time, for React to commit a dim if the grace did fire.
+    await page.waitForTimeout(200);
+    const time = (await state(page, ROOM))?.time ?? -1;
+    expect(Math.abs(time - STOP_START[id])).toBeLessThan(0.1);
+  }
 
   expect(
     await page.evaluate(
