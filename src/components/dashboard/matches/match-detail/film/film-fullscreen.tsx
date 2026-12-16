@@ -1680,7 +1680,17 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   /* ── Keyboard ────────────────────────────────────────────────────────── */
 
+  // Asked in the capture phase, before Radix's document listener: that one
+  // closes the menu on Escape, so by the time `onKey` runs nothing looks open
+  // and the same press would collapse the drawer too. Not `defaultPrevented`,
+  // which a tooltip closing on Escape also sets. A ref, so a re-render between
+  // the two phases cannot lose the answer.
+  const overlayAtPressRef = useRef(false);
+
   useEffect(() => {
+    const onKeyCapture = () => {
+      overlayAtPressRef.current = overlayIsOpen();
+    };
     const onKey = (e: KeyboardEvent) => {
       // Text fields only — not the wizard's `isFormControl`, which also claims
       // every popup trigger. Radix hands focus back to the trigger when a menu
@@ -1697,7 +1707,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       ) {
         return;
       }
-      if (overlayIsOpen()) return;
+      if (overlayAtPressRef.current || overlayIsOpen()) return;
       wake();
       switch (e.key) {
         case " ":
@@ -1783,8 +1793,12 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
           break;
       }
     };
+    window.addEventListener("keydown", onKeyCapture, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKeyCapture, true);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [
     wake,
     togglePlay,
