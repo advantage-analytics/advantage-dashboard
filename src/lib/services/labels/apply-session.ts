@@ -9,7 +9,7 @@
  *   - the label rows keep their seed, so Reopen, edit, Reset and complete
  *     again all work and simply publish again;
  *   - every publish first backs up the version it replaces — points, shots,
- *     bookmarks and match_stats — to `match-results` under
+ *     bookmarks, playlist items and match_stats — to `match-results` under
  *     `label-backups/{matchId}/{sessionId}/{stamp}.json`, so the first backup
  *     of a match is the vendor's original and `--restore <key>` puts any one
  *     back;
@@ -73,6 +73,11 @@ export interface LabelApplyBackup {
   points: Row[];
   shots: Row[];
   bookmarks: Row[];
+  /**
+   * `match_playlist_items` on the replaced points, kept and re-linked like
+   * `bookmarks`. Absent from backups made before playlists existed.
+   */
+  playlistItems?: Row[];
   matchStats: Row[];
   /**
    * The job's `derivation_quality.fold` before this publish — `null` when it
@@ -198,7 +203,7 @@ export function planApply({ session, beside }: ApplyContext) {
   };
 }
 
-/** The match's current derived points, their shots and bookmarks. */
+/** The match's current derived points, their shots, bookmarks and playlist items. */
 export async function readPublished(db: AdminClient, matchId: string) {
   const points = await readAllPages<Row>(
     db
@@ -212,6 +217,7 @@ export async function readPublished(db: AdminClient, matchId: string) {
   const ids = points.map((p) => p.id as string);
   const shots: Row[] = [];
   const bookmarks: Row[] = [];
+  const playlistItems: Row[] = [];
   for (const part of chunks(ids)) {
     shots.push(
       ...(await readAllPages<Row>(
@@ -229,8 +235,18 @@ export async function readPublished(db: AdminClient, matchId: string) {
         "Could not read the match's bookmarks",
       )),
     );
+    playlistItems.push(
+      ...(await readAllPages<Row>(
+        db
+          .from("match_playlist_items")
+          .select("*")
+          .in("point_id", part)
+          .order("point_id"),
+        "Could not read the match's playlist items",
+      )),
+    );
   }
-  return { points, shots, bookmarks };
+  return { points, shots, bookmarks, playlistItems };
 }
 
 export async function readMatchStats(db: AdminClient, matchId: string) {
@@ -335,7 +351,7 @@ async function insertRows(db: AdminClient, table: string, rows: Row[]) {
   }
 }
 
-/** Put a backup's rows back: points, then shots, then bookmarks. */
+/** Put a backup's rows back: points, then shots, bookmarks and playlist items. */
 export async function restoreRows(db: AdminClient, backup: LabelApplyBackup) {
   await deleteDerived(db, backup.matchId);
   await insertRows(db, "points", backup.points);
@@ -345,6 +361,15 @@ export async function restoreRows(db: AdminClient, backup: LabelApplyBackup) {
       .from("point_bookmarks")
       .upsert(part, { onConflict: "user_id,point_id", ignoreDuplicates: true });
     if (error) throw new Error(`bookmarks restore failed: ${error.message}`);
+  }
+  for (const part of chunks(backup.playlistItems ?? [])) {
+    const { error } = await db.from("match_playlist_items").upsert(part, {
+      onConflict: "playlist_id,point_id",
+      ignoreDuplicates: true,
+    });
+    if (error) {
+      throw new Error(`playlist items restore failed: ${error.message}`);
+    }
   }
 }
 
@@ -535,6 +560,39 @@ async function insertApplied(
   return { idByNumber, shots: shots.length };
 }
 
+/**
+ * Each backed-up row (a bookmark, a playlist item) onto the new point whose
+ * video_time is nearest its old point's. A row whose old point had no time,
+ * or with no timed point to go to, is dropped.
+ */
+function nearestRelinked(
+  backup: LabelApplyBackup,
+  rows: readonly Row[],
+  points: readonly AppliedPointRow[],
+  idByNumber: ReadonlyMap<number, string>,
+): Row[] {
+  const timeOf = new Map(
+    backup.points.map((p) => [p.id as string, p.video_time as number | null]),
+  );
+  // A replayed let is no point to keep a bookmark on.
+  const timed = points.filter(
+    (p) => p.video_time !== null && !isLetPointRow(p),
+  );
+  const relinked: Row[] = [];
+  for (const row of rows) {
+    const t = timeOf.get(row.point_id as string);
+    if (t === null || t === undefined || timed.length === 0) continue;
+    const nearest = timed.reduce((best, p) =>
+      Math.abs((p.video_time as number) - t) <
+      Math.abs((best.video_time as number) - t)
+        ? p
+        : best,
+    );
+    relinked.push({ ...row, point_id: idByNumber.get(nearest.point_number) });
+  }
+  return relinked;
+}
+
 /** Each old bookmark onto the new point whose video_time is nearest. */
 async function relinkBookmarks(
   db: AdminClient,
@@ -543,29 +601,34 @@ async function relinkBookmarks(
   idByNumber: ReadonlyMap<number, string>,
 ): Promise<number> {
   if (backup.bookmarks.length === 0) return 0;
-  const timeOf = new Map(
-    backup.points.map((p) => [p.id as string, p.video_time as number | null]),
-  );
-  // A replayed let is no point to keep a bookmark on.
-  const timed = points.filter(
-    (p) => p.video_time !== null && !isLetPointRow(p),
-  );
-  const rows: Row[] = [];
-  for (const bookmark of backup.bookmarks) {
-    const t = timeOf.get(bookmark.point_id as string);
-    if (t === null || t === undefined || timed.length === 0) continue;
-    const nearest = timed.reduce((best, p) =>
-      Math.abs((p.video_time as number) - t) <
-      Math.abs((best.video_time as number) - t)
-        ? p
-        : best,
-    );
-    rows.push({ ...bookmark, point_id: idByNumber.get(nearest.point_number) });
-  }
+  const rows = nearestRelinked(backup, backup.bookmarks, points, idByNumber);
   const { error } = await db
     .from("point_bookmarks")
     .upsert(rows, { onConflict: "user_id,point_id", ignoreDuplicates: true });
   if (error) throw new Error(`bookmark re-link failed: ${error.message}`);
+  return rows.length;
+}
+
+/**
+ * Each old playlist item onto the new point whose video_time is nearest, the
+ * same rule as bookmarks. Direct writes through the service role:
+ * `add_match_playlist_points()` refuses it. The new point is in the same
+ * match, so `match_playlist_items_same_match` lets the row in.
+ */
+async function relinkPlaylistItems(
+  db: AdminClient,
+  backup: LabelApplyBackup,
+  points: readonly AppliedPointRow[],
+  idByNumber: ReadonlyMap<number, string>,
+): Promise<number> {
+  const items = backup.playlistItems ?? [];
+  if (items.length === 0) return 0;
+  const rows = nearestRelinked(backup, items, points, idByNumber);
+  const { error } = await db.from("match_playlist_items").upsert(rows, {
+    onConflict: "playlist_id,point_id",
+    ignoreDuplicates: true,
+  });
+  if (error) throw new Error(`playlist re-link failed: ${error.message}`);
   return rows.length;
 }
 
@@ -578,6 +641,7 @@ export type PublishResult =
       /** Build problems published past: a point left out, or written partly. */
       leftOut: string[];
       bookmarksRelinked: number;
+      playlistItemsRelinked: number;
       backupKey: string;
       /** Always false with `deferInsights`: nothing was asked for yet. */
       insightsRequested: boolean;
@@ -688,6 +752,7 @@ export async function publishPlanned(params: {
     points: published.points,
     shots: published.shots,
     bookmarks: published.bookmarks,
+    playlistItems: published.playlistItems,
     matchStats: statsBefore,
     ...(reported ?? {}),
     ...(marker ?? {}),
@@ -714,10 +779,17 @@ export async function publishPlanned(params: {
 
   let written: { idByNumber: Map<number, string>; shots: number };
   let bookmarksRelinked: number;
+  let playlistItemsRelinked: number;
   try {
     await deleteDerived(db, matchId);
     written = await insertApplied(db, matchId, plan.built.points);
     bookmarksRelinked = await relinkBookmarks(
+      db,
+      backup,
+      plan.built.points,
+      written.idByNumber,
+    );
+    playlistItemsRelinked = await relinkPlaylistItems(
       db,
       backup,
       plan.built.points,
@@ -766,6 +838,7 @@ export async function publishPlanned(params: {
     shots: written.shots,
     leftOut: plan.built.problems,
     bookmarksRelinked,
+    playlistItemsRelinked,
     backupKey,
     insightsRequested,
     statsBefore,

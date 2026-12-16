@@ -20,8 +20,9 @@
  * → claim it (`deriving` only where the status is still the one read, so two
  * clicks cannot both derive) → derive once, bounded by a deadline.
  *
- * Rebuilding a `completed` job re-creates every point, and bookmarks on the
- * old points go with them (`point_bookmarks` cascades). The dialog says so
+ * Rebuilding a `completed` job re-creates every point, and bookmarks and
+ * playlist points on the old points go with them (`point_bookmarks` and
+ * `match_playlist_items` cascade). The dialog says so
  * before it calls this; the "ready" email is deduped per job, so it does not
  * go out again.
  */

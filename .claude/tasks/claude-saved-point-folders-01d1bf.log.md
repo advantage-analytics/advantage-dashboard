@@ -140,3 +140,15 @@ is the runner's. Newest entries at the bottom.
 **reason:** criterion 2, "its latest staff note", only partly met. `point_note_authors` returns name and photo, no role, so `staffAuthorsOf` counts as staff only the creators of the match's loaded playlists plus a staff viewer. On a team match a coach with no playlist the viewer can see is treated as not staff: their note never shows, and an older known-staff note can show as "the latest" instead. Everything else passed: the O1a opening, the D4 note line, `StickyNote` in the glyph registry, the spec. Fix needs the author's program role from the database (a migration to `point_note_authors` or a sibling), which needs Cj's go-ahead; or Cj accepts the narrower rule.
 **stash:** fa288cfcf9dd8a11b1c3ffbb953a64800ee3f52a (`git stash apply fa288cfcf9dd8a11b1c3ffbb953a64800ee3f52a`, then reset T12 to `todo`)
 **to know before re-running:** layout not on the boards: the scoreboard and court are hidden while the opening shows; the note does not fade with the chrome; the opening's byline drops "· Coach" (no role loaded); "or pick a point from the list" points at the drawer even when it is closed.
+
+## T15 · Keep playlists through publish and rederive — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (copy change only in the dialog)
+**changed:** `apply-session.ts` backs up `match_playlist_items` beside bookmarks and re-links each to the nearest new point by `video_time` through a shared `nearestRelinked`; restore handles backups with and without them; result gains `playlistItemsRelinked`. The rebuild warning in `edit-match-dialog.tsx` now names playlist points ("…the 2 bookmarked points and the 1 playlist point on this match."), counted by `rebuildFor()` in `src/app/api/matches/[matchId]/route.ts`. Doc comment in the rederive handler. 2 new tests in `tests/label-apply-session.spec.ts`.
+**also consulted:** `src/components/dashboard/matches/match-actions/edit-match-dialog.tsx` (the rebuild confirmation).
+**follow-ups:**
+
+1. A rebuild still deletes playlist points (as it does bookmarks); it now warns first.
+2. A playlist deleted between backup and re-link fails the publish (foreign key), as a deleted user does for bookmarks; skipping items whose playlist is gone would fix it.
+3. `scripts/label-apply.ts` log lines do not mention playlist items yet.
+4. If the playlist count query fails, the rebuild offer is hidden (copies the bookmark behaviour).

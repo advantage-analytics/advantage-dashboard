@@ -213,7 +213,7 @@ ready).
 
 ## T15 · Keep playlists through publish and rederive
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1
 - **files:** best guess — `src/lib/services/labels/apply-session.ts`, `tests/label-apply-session.spec.ts`; the rederive confirmation's copy, found from `src/app/api/splitstep/jobs/[jobId]/rederive/handler.ts` outward

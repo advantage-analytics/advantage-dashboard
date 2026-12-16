@@ -296,15 +296,20 @@ async function awaitingRetryFor(
  * Offered on the newest job only when it is `completed` with its results still
  * stored and was created by this viewer, which is what
  * `/api/splitstep/jobs/[jobId]/rederive` accepts. A rebuild re-creates every
- * point and `point_bookmarks` cascades, so the count is every user's
- * bookmarks on this match, read through the service role: a coach's
- * bookmarks on a player's match go too, and RLS would hide them.
+ * point and `point_bookmarks` and `match_playlist_items` cascade, so the
+ * counts are every user's bookmarks and every playlist's points on this
+ * match, read through the service role: a coach's bookmarks on a player's
+ * match go too, so do points in a hidden playlist, and RLS would hide them.
  */
 async function rebuildFor(
   supabase: Supabase,
   matchId: string,
   userId: string,
-): Promise<{ jobId: string; bookmarks: number } | null> {
+): Promise<{
+  jobId: string;
+  bookmarks: number;
+  playlistPoints: number;
+} | null> {
   const { data } = await supabase
     .from("processing_jobs")
     .select("id, status, created_by, results_object_key")
@@ -326,20 +331,45 @@ async function rebuildFor(
   ) {
     return null;
   }
-  const { count, error } = await createAdminClient()
-    .from("point_bookmarks")
-    .select("point_id, points!inner(match_id)", { count: "exact", head: true })
-    .eq("points.match_id", matchId);
-  if (error || count === null) {
+  const admin = createAdminClient();
+  const [bookmarks, playlistPoints] = await Promise.all([
+    admin
+      .from("point_bookmarks")
+      .select("point_id, points!inner(match_id)", {
+        count: "exact",
+        head: true,
+      })
+      .eq("points.match_id", matchId),
+    admin
+      .from("match_playlist_items")
+      .select("point_id, points!inner(match_id)", {
+        count: "exact",
+        head: true,
+      })
+      .eq("points.match_id", matchId),
+  ]);
+  if (bookmarks.error || bookmarks.count === null) {
     // No offer rather than "0 bookmarks": the note is the only warning a
     // rebuild gives before it removes them.
     console.error(
       "GET /api/matches/[matchId]: failed to count bookmarks",
-      error,
+      bookmarks.error,
     );
     return null;
   }
-  return { jobId: job.id, bookmarks: count };
+  if (playlistPoints.error || playlistPoints.count === null) {
+    // The same for playlist points: no offer rather than a missed warning.
+    console.error(
+      "GET /api/matches/[matchId]: failed to count playlist points",
+      playlistPoints.error,
+    );
+    return null;
+  }
+  return {
+    jobId: job.id,
+    bookmarks: bookmarks.count,
+    playlistPoints: playlistPoints.count,
+  };
 }
 
 async function eventContextFor(
