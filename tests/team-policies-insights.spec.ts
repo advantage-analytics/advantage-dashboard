@@ -15,17 +15,19 @@ import type { ProgramRole } from "@/lib/workspace/types";
 
 /**
  * Settings › Teams › Policies: "Players see Statistics and Visualizations",
- * the switch over `programs.players_see_insights`.
+ * the switch over `programs.players_see_insights`, and "Which matches players
+ * can open", the menu over `programs.players_match_scope`.
  *
  * Two halves, both offline. The card is bundled with the team actions mocked
  * (`team-policies-card-harness.tsx`) and driven on and off. The action,
- * `setPlayersSeeInsights`, runs for real from `team-actions.ts`, transpiled
+ * `setPlayersSeeInsights` / `setPlayersMatchScope`, runs for real from `team-actions.ts`, transpiled
  * into a fresh context with only its request-bound imports stubbed (the
  * `admin-team-member-roster-actions.spec.ts` pattern), so "a player never
  * reaches the RPC" is asserted on a recording of the calls, not on a database.
  */
 
 const SWITCH = "Players see Statistics and Visualizations";
+const SCOPE = "Which matches players can open";
 const PROGRAM = "11111111-1111-4111-8111-111111111111";
 
 // ── The card ────────────────────────────────────────────────────────────────
@@ -108,6 +110,102 @@ test.describe("the Policies card's switch", () => {
   });
 });
 
+test.describe("the Policies card's match scope menu", () => {
+  let harness: Awaited<ReturnType<typeof serveHarness>>;
+
+  test.beforeAll(async () => {
+    harness = await serveHarness(
+      "tests/fixtures/team-policies-card-harness.tsx",
+    );
+  });
+
+  test.afterAll(async () => {
+    await harness?.close();
+  });
+
+  const calls = (page: import("@playwright/test").Page) =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __matchScopeCalls?: Array<[string, string]> })
+          .__matchScopeCalls ?? [],
+    );
+
+  const choose = async (
+    page: import("@playwright/test").Page,
+    name: string,
+  ) => {
+    await page.getByRole("button", { name: SCOPE }).click();
+    await page
+      .getByRole("menuitemradio", { name: new RegExp(`^${name}`) })
+      .click();
+  };
+
+  test("all: the row sits after events, reads every match, and saves own", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    await openHarness(page, harness.origin, errors);
+
+    await expect(page.getByText(SCOPE, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Their own matches are always theirs to open."),
+    ).toBeVisible();
+    // Board 10's order: the two ladders, then this row, then the switches.
+    const labels = await page
+      .getByText(
+        /^(Who can create events|Which matches players can open|Players see Statistics and Visualizations)$/,
+      )
+      .allTextContents();
+    expect(labels).toEqual(["Who can create events", SCOPE, SWITCH]);
+
+    const trigger = page.getByRole("button", { name: SCOPE });
+    await expect(trigger).toHaveText("Every team match");
+
+    await choose(page, "Only their own");
+    await expect(trigger).toHaveText("Only their own");
+    await expect.poll(() => calls(page)).toEqual([[PROGRAM, "own"]]);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(await boundaryErrors(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("own: the row reads their own and saves every match", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    await openHarness(page, harness.origin, errors, "/?scope=own");
+
+    const trigger = page.getByRole("button", { name: SCOPE });
+    await expect(trigger).toHaveText("Only their own");
+
+    await choose(page, "Every team match");
+    await expect(trigger).toHaveText("Every team match");
+    await expect.poll(() => calls(page)).toEqual([[PROGRAM, "all"]]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a refusal steps the menu back and says why", async ({ page }) => {
+    const errors: string[] = [];
+    await openHarness(page, harness.origin, errors);
+    await page.evaluate((sentence) => {
+      (
+        window as unknown as { __matchScopeRefusal?: string }
+      ).__matchScopeRefusal = sentence;
+    }, PLAYERS_SEE_INSIGHTS_STAFF_ONLY);
+
+    await choose(page, "Only their own");
+
+    await expect(page.getByRole("alert")).toHaveText(
+      PLAYERS_SEE_INSIGHTS_STAFF_ONLY,
+    );
+    await expect(page.getByRole("button", { name: SCOPE })).toHaveText(
+      "Every team match",
+    );
+    expect(await boundaryErrors(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
 // ── The action ──────────────────────────────────────────────────────────────
 
 type Call = { name: string; args: Record<string, unknown> };
@@ -164,6 +262,7 @@ function actionsAs(role: ProgramRole | null) {
 
   return {
     setPlayersSeeInsights: exports.setPlayersSeeInsights,
+    setPlayersMatchScope: exports.setPlayersMatchScope,
     calls,
     refreshed,
   };
@@ -216,5 +315,56 @@ test("staff reach the setter with the program and the value", async () => {
     expect(run.refreshed, role).toEqual([
       ["/dashboard/settings/teams", "layout"],
     ]);
+  }
+});
+
+test("the scope action refuses a player and never reaches the RPC", async () => {
+  for (const next of ["all", "own"]) {
+    const run = actionsAs("player");
+    expect(typeof run.setPlayersMatchScope).toBe("function");
+    expect(await run.setPlayersMatchScope(PROGRAM, next)).toEqual({
+      ok: false,
+      error: PLAYERS_SEE_INSIGHTS_STAFF_ONLY,
+    });
+    expect(run.calls).toEqual([]);
+    expect(run.refreshed).toEqual([]);
+  }
+});
+
+test("the scope action refuses a caller who is not on the program", async () => {
+  const run = actionsAs(null);
+  expect(await run.setPlayersMatchScope(PROGRAM, "own")).toEqual({
+    ok: false,
+    error: "You're not on that program.",
+  });
+  expect(run.calls).toEqual([]);
+});
+
+test("the scope action refuses a value that is not a scope", async () => {
+  const run = actionsAs("owner");
+  expect(await run.setPlayersMatchScope(PROGRAM, "some")).toEqual({
+    ok: false,
+    error: "Couldn't change that setting.",
+  });
+  expect(run.calls).toEqual([]);
+});
+
+test("staff reach the scope setter with the program and the value", async () => {
+  for (const role of ["owner", "coach", "staff"] as const) {
+    for (const scope of ["all", "own"]) {
+      const run = actionsAs(role);
+      expect(await run.setPlayersMatchScope(PROGRAM, scope), role).toEqual({
+        ok: true,
+      });
+      expect(run.calls, role).toEqual([
+        {
+          name: "set_program_players_match_scope",
+          args: { p_program_id: PROGRAM, p_scope: scope },
+        },
+      ]);
+      expect(run.refreshed, role).toEqual([
+        ["/dashboard/settings/teams", "layout"],
+      ]);
+    }
   }
 });

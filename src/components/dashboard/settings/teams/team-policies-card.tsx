@@ -10,9 +10,11 @@ import { AdvSwitch } from "@/components/ui/adv-switch";
 import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
 import {
   setPlayersCanShareVideo,
+  setPlayersMatchScope,
   setPlayersSeeInsights,
 } from "@/components/dashboard/settings/team-actions";
 import { actionRejected } from "@/lib/ui/action-rejected";
+import type { PlayersMatchScope } from "@/lib/workspace/players-match-access";
 import {
   EVENTS_POLICIES,
   UPLOAD_POLICIES,
@@ -61,6 +63,24 @@ const EVENTS_POLICY_OPTIONS = buildPolicyOptions(
   EVENTS_POLICY_NOTE,
 );
 
+/**
+ * Which matches players can open (`programs.players_match_scope`). "Their
+ * own" is `playedInMatch` (`players-match-access.ts`): a seat by login or a
+ * claimed roster profile, or an unseated match they added.
+ */
+const MATCH_SCOPE_OPTIONS: readonly MenuOption<PlayersMatchScope>[] = [
+  {
+    value: "all",
+    label: "Every team match",
+    description: "Players open any match the team has",
+  },
+  {
+    value: "own",
+    label: "Only their own",
+    description: "Players open the matches they played in",
+  },
+];
+
 /** Appends the owner-only caveat unless the viewer can edit this row. */
 function withOwnerNote(base: string, canEdit: boolean): string {
   return canEdit ? base : `${base} Only the owner can change this.`;
@@ -84,6 +104,10 @@ function withOwnerNote(base: string, canEdit: boolean): string {
  *
  * "Players see Statistics and Visualizations" follows the same pattern: any
  * staff, saved on change. It is the team default; staff always see both.
+ *
+ * "Which matches players can open" is a menu, not a switch, because its two
+ * answers each need naming, but it is saved the same way: any staff, on
+ * change, outside the draft.
  */
 export function TeamPoliciesCard({
   uploadPolicy,
@@ -94,8 +118,11 @@ export function TeamPoliciesCard({
   programId,
   playersCanShareVideo,
   playersSeeInsights,
+  playersMatchScope,
 }: {
   programId: string;
+  /** `programs.players_match_scope`, as the server last rendered it. */
+  playersMatchScope: PlayersMatchScope;
   /** `programs.players_see_insights`, as the server last rendered it. */
   playersSeeInsights: boolean;
   /** `programs.players_can_share_video`, as the server last rendered it. */
@@ -147,12 +174,40 @@ export function TeamPoliciesCard({
     });
   };
 
+  // The same optimistic, server-seeded shape again, for the scope menu.
+  const [matchScope, setMatchScope] = useState(playersMatchScope);
+  const [seededScope, setSeededScope] = useState(playersMatchScope);
+  if (seededScope !== playersMatchScope) {
+    setSeededScope(playersMatchScope);
+    setMatchScope(playersMatchScope);
+  }
+  const [matchScopeError, setMatchScopeError] = useState<string | null>(null);
+  const [savingMatchScope, startMatchScope] = useTransition();
+
+  const changeMatchScope = (next: PlayersMatchScope) => {
+    if (savingMatchScope || next === matchScope) return;
+    const previous = matchScope;
+    setMatchScopeError(null);
+    setMatchScope(next);
+    startMatchScope(async () => {
+      const result = await setPlayersMatchScope(programId, next).catch(
+        actionRejected,
+      );
+      if (!result.ok) {
+        setMatchScope(previous);
+        setMatchScopeError(result.error);
+      }
+    });
+  };
+
   const changeShareVideo = (next: boolean) => {
     if (savingShareVideo) return;
     setShareVideoError(null);
     setShareVideo(next);
     startShareVideo(async () => {
-      const result = await setPlayersCanShareVideo(programId, next);
+      const result = await setPlayersCanShareVideo(programId, next).catch(
+        actionRejected,
+      );
       if (!result.ok) {
         setShareVideo(!next);
         setShareVideoError(result.error);
@@ -196,6 +251,27 @@ export function TeamPoliciesCard({
             onChange={onEventsPolicyChange}
             disabled={!canEditPolicies}
             note="Deleting an event also needs an owner or coach."
+          />
+        }
+      />
+
+      <SettingsCardRow
+        label="Which matches players can open"
+        description={
+          matchScopeError ? (
+            <span role="alert" className="text-[var(--danger)]">
+              {matchScopeError}
+            </span>
+          ) : (
+            "Their own matches are always theirs to open."
+          )
+        }
+        control={
+          <MenuSelect
+            label="Which matches players can open"
+            value={matchScope}
+            options={MATCH_SCOPE_OPTIONS}
+            onChange={changeMatchScope}
           />
         }
       />

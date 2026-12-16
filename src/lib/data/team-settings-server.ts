@@ -2,6 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { toSquad, type Squad } from "@/lib/data/squad";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
+import {
+  playersMatchScope,
+  type PlayersMatchScope,
+} from "@/lib/workspace/players-match-access";
 import { DIVISION_VALUES } from "@/lib/data/programs-server";
 import {
   joinHref,
@@ -85,6 +89,12 @@ export interface TeamIdentity {
    * `setPlayersSeeInsights`, not through the settings draft.
    */
   playersSeeInsights: boolean;
+  /**
+   * Which matches players can open: every team match ('all', the default) or
+   * only their own ('own'). Saved on change through `setPlayersMatchScope`,
+   * not through the settings draft.
+   */
+  playersMatchScope: PlayersMatchScope;
   /**
    * Object key in the `program-crests` bucket, or null for the initials mark.
    * A key, never a URL — see `crestUrl()` in `teams-server.ts`.
@@ -242,7 +252,7 @@ export async function getTeamSettings(
           // The roster count rides on the program read rather than costing a
           // request of its own. Hinted by key: `program_players` points at
           // `programs` twice.
-          "id, school_name, team, org_type, conference, division, home_venue, default_surface, players_can_upload, upload_policy, events_policy, players_can_share_video, players_see_insights, time_zone, crest_path, unclaimed:program_players!program_players_program_id_fkey(count)",
+          "id, school_name, team, org_type, conference, division, home_venue, default_surface, players_can_upload, upload_policy, events_policy, players_can_share_video, players_see_insights, players_match_scope, time_zone, crest_path, unclaimed:program_players!program_players_program_id_fkey(count)",
         )
         .eq("id", programId)
         .is("unclaimed.claimed_by_user_id", null)
@@ -343,6 +353,7 @@ export async function getTeamSettings(
       playersCanShareVideo: row.players_can_share_video === true,
       // Not null in the column; anything else reads as the default, on.
       playersSeeInsights: row.players_see_insights !== false,
+      playersMatchScope: playersMatchScope(row.players_match_scope),
       crestPath: row.crest_path ?? null,
       timeZone: row.time_zone,
     },

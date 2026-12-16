@@ -333,3 +333,16 @@ Applied to production through the Supabase connector as `ask_held_matches` on Cj
 5. The layout's presence read is unfiltered, so a player whose every match is kept may see a list skeleton before the day-zero page.
 6. Suggested tasks for the 38 unapplied loaders (text only): A by-id side doors (video URL, ball paths, page hint, breadcrumb, `getTeamSingleMatch`, drawer stats); B team home; C roster totals; D player profile; E KPI baseline; F opponents (+ MCP `opponent_scouting`); G Ask scope `own` + tag/starter options; H search palette; I wizard lookups; J schedule (behind `SCHEDULE_ENABLED`); K support picker and uploader-only paths after question 1; L `/api/team-insight`.
 7. The new list and detail embeds were not run against production (both foreign keys exist and are unique; offline specs only).
+
+## T27 · Settings: which matches players can open — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** Team Policies gains "Which matches players can open" ("Their own matches are always theirs to open.") as a pill `MenuSelect`: "Every team match" / "Only their own", reading and writing `programs.players_match_scope`. Placed third, as on board 10 (after upload and events, before the Statistics switch). New `setPlayersMatchScope()` in `team-actions.ts` resolves the caller's membership and refuses a player or non-member before `set_program_players_match_scope`; bad values refused. Saves on change; a refusal steps the menu back with the reason. `team-settings-server.ts` and `admin-team-server.ts` read the column; `team-detail.tsx` passes it. T20 follow-up: the share-video row now catches a rejected call. 10 new cases in `tests/team-policies-insights.spec.ts`.
+
+**follow-ups:**
+
+1. The Settings › Teams skeleton (`settings-pending.tsx` ~L1222) lacks this row and T20's switch, so the Policies card grows when the page loads.
+2. Board 10 draws the Statistics row as a "Yes" menu; code keeps T20's switch.
+3. The refusal text is shared with the insights switch ("Only team staff can change what players see."); a separate helper if it should differ.
+4. Option hints ("Players open any match the team has" / "Players open the matches they played in") written without a board; T26's "own" also counts an unseated match the player created.

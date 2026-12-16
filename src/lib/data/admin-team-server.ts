@@ -15,6 +15,7 @@ import {
   type PlanTerm,
 } from "@/lib/billing/plans";
 import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
+import { playersMatchScope } from "@/lib/workspace/players-match-access";
 import { crestUrl, type SeatUsage } from "@/lib/data/teams-server";
 import { onAdvantageStatus } from "@/lib/data/admin-teams-server";
 import { programDisplayName } from "@/lib/data/programs-server";
@@ -442,7 +443,7 @@ const PROGRAM_SELECT = `
   id, program_key, school_name, team, conference, conference_id, division,
   city, state, staff_page_url, home_venue, default_surface, roster_public,
   players_can_upload, upload_policy, events_policy, players_can_share_video,
-  players_see_insights, time_zone, crest_path,
+  players_see_insights, players_match_scope, time_zone, crest_path,
   status, org_type, pilot_eligible, primary_domain, seats, created_at,
   claimed_at, pilot_ends_on, pilot_approved_by, pilot_approved_at,
   pilot_ended_at
@@ -475,6 +476,7 @@ interface RawProgram {
   events_policy: string | null;
   players_can_share_video: boolean | null;
   players_see_insights: boolean | null;
+  players_match_scope: string | null;
   time_zone: string;
   crest_path: string | null;
   status: string;
@@ -1538,6 +1540,7 @@ export const getAdminTeam = cache(
       eventsPolicy: (row.events_policy as EventsPolicy | null) ?? "staff",
       playersCanShareVideo: row.players_can_share_video === true,
       playersSeeInsights: row.players_see_insights !== false,
+      playersMatchScope: playersMatchScope(row.players_match_scope),
       crestPath: row.crest_path ?? null,
       timeZone: row.time_zone,
       status: row.status,

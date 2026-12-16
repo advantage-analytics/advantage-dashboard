@@ -160,3 +160,21 @@ export async function setPlayersSeeInsights(programId: string, next: boolean) {
   }
   return { ok: true as const };
 }
+
+// Records each call in `window.__matchScopeCalls`; `window.__matchScopeRefusal`
+// makes it answer the way the action refuses.
+export async function setPlayersMatchScope(
+  programId: string,
+  next: "all" | "own",
+) {
+  const state = window as unknown as {
+    __matchScopeCalls?: Array<[string, string]>;
+    __matchScopeRefusal?: string;
+  };
+  (state.__matchScopeCalls ??= []).push([programId, next]);
+  await answer();
+  if (state.__matchScopeRefusal) {
+    return { ok: false as const, error: state.__matchScopeRefusal };
+  }
+  return { ok: true as const };
+}

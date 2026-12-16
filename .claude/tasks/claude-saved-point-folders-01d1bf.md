@@ -375,7 +375,7 @@ ready).
 
 ## T27 · Settings: which matches players can open
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T20, T22
 - **files:** best guess — `src/components/dashboard/settings/teams/team-policies-card.tsx`, `src/components/dashboard/settings/team-actions.ts`, `src/lib/data/team-settings-server.ts`, the card's offline spec from T20

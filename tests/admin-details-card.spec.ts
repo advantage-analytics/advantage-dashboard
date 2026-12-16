@@ -93,6 +93,7 @@ const BASE: AdminTeamProgram = {
   eventsPolicy: "staff",
   playersCanShareVideo: false,
   playersSeeInsights: true,
+  playersMatchScope: "all",
   crestPath: null,
   timeZone: "America/New_York",
   status: "active",
