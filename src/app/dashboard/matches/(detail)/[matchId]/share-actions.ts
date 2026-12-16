@@ -52,7 +52,14 @@ export type ShareActionResult =
        */
       videoLeftOff?: "forbidden" | "failed";
     }
-  | { ok: false; error: "forbidden" | "failed" };
+  | {
+      ok: false;
+      /**
+       * `held`: `enableMatchShare` only — the match is held from players
+       * ("Coaches and staff only"), and a held match has no public link.
+       */
+      error: "forbidden" | "failed" | "held";
+    };
 
 // The route group stays in the pattern — see `saved-views-actions.ts`.
 const MATCH_REPORT_PATH_PATTERN = "/dashboard/matches/(detail)/[matchId]";
@@ -71,6 +78,21 @@ export async function enableMatchShare(
   const ctx = await requireWorkspaceContext();
   if (!ctx) return { ok: false, error: "forbidden" };
   const { supabase, viewerId } = ctx;
+
+  // A held match has no public link: holding turns the link off, and nobody
+  // may turn a new one on until staff release the hold. The match's players
+  // and its creator may share it (`can_share_match`), so this is the check
+  // that keeps them from minting a fresh token for a match their staff held.
+  // Read as the caller: the match's workspace reads its settings row; no row,
+  // or a failed read, is not held (the hold's own write turned the link off).
+  const { data: settings } = await supabase
+    .from("match_player_settings")
+    .select("held_from_players")
+    .eq("match_id", matchId)
+    .maybeSingle();
+  if (settings?.held_from_players === true) {
+    return { ok: false, error: "held" };
+  }
 
   const token = generateToken();
   const { error } = await supabase

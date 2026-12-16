@@ -745,6 +745,10 @@ function holdActionAs(
       const query = {
         select: () => query,
         eq: () => query,
+        insert: async () => {
+          steps.push({ op: `insert ${table}` });
+          return { error: null };
+        },
         delete: () => {
           steps.push({ op: `delete ${table}` });
           return {
@@ -797,8 +801,13 @@ function holdActionAs(
       matchId: string,
       held: boolean,
     ) => Promise<Record<string, unknown>>;
+    enableMatchShare: (matchId: string) => Promise<Record<string, unknown>>;
   };
-  return { setMatchHeldFromPlayers: mod.setMatchHeldFromPlayers, steps };
+  return {
+    setMatchHeldFromPlayers: mod.setMatchHeldFromPlayers,
+    enableMatchShare: mod.enableMatchShare,
+    steps,
+  };
 }
 
 const KEPT = {
@@ -897,5 +906,33 @@ test.describe("setMatchHeldFromPlayers", () => {
       },
       { op: "revalidate" },
     ]);
+  });
+});
+
+// ── A held match has no public link: `enableMatchShare` ─────────────────────
+
+test.describe("enableMatchShare on a held match", () => {
+  test("refuses to turn a link on while the match is held, for anyone who may share", async () => {
+    for (const role of ["player", "coach", null] as const) {
+      const run = holdActionAs(role, {
+        current: { ...KEPT, held_from_players: true },
+      });
+      expect(await run.enableMatchShare(MATCH.id), String(role)).toEqual({
+        ok: false,
+        error: "held",
+      });
+      expect(run.steps, String(role)).toEqual([]);
+    }
+  });
+
+  test("turns the link on when the match is not held, or has no settings row", async () => {
+    for (const current of [KEPT, null]) {
+      const run = holdActionAs("player", { current });
+      expect(await run.enableMatchShare(MATCH.id)).toMatchObject({
+        ok: true,
+        url: "https://app.example.com/m/tok",
+      });
+      expect(run.steps[0]).toEqual({ op: "insert match_share_links" });
+    }
   });
 });

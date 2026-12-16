@@ -548,7 +548,11 @@ export function SharePopoverPanel({
       : await disableMatchShare(match.id);
     setConfirming(null);
     if (!result.ok) {
-      setError("Couldn't update sharing. Try again.");
+      setError(
+        result.error === "held"
+          ? "This match is held from players, so it can't have a link."
+          : "Couldn't update sharing. Try again.",
+      );
       return;
     }
     setLink(
