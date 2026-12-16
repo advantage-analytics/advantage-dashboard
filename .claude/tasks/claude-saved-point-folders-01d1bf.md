@@ -389,7 +389,7 @@ ready).
 
 ## T28 · Return note authors' team roles
 
-- **status:** next
+- **status:** done
 - **model:** fable
 - **files:** best guess — `supabase/migrations/<ts>_point_note_author_roles.sql` (new), a new `tests/database/*.test.mjs`
 - **done when:**

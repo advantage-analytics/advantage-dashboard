@@ -152,3 +152,11 @@ is the runner's. Newest entries at the bottom.
 2. A playlist deleted between backup and re-link fails the publish (foreign key), as a deleted user does for bookmarks; skipping items whose playlist is gone would fix it.
 3. `scripts/label-apply.ts` log lines do not mention playlist items yet.
 4. If the playlist count query fails, the rebuild offer is hidden (copies the bookmark behaviour).
+
+## T28 · Return note authors' team roles — done
+
+**gate:** mechanical pass · completion pass
+**changed:** `supabase/migrations/20261215200000_point_note_author_roles.sql` adds `public.point_note_author_roles(uuid)` returning `(user_id, role)`: the author's `program_members` role in the match's program, `'owner'` for a personal match's creator, null otherwise; `stable security definer`, `search_path ''`, every row through `point_in_my_workspace` on the same join as `point_note_authors`; execute revoked from `public`, `anon`, granted to `authenticated`, `service_role`. `tests/database/point-note-author-roles.test.mjs`: 10 PGlite tests, including an add-only check of every function and column.
+**follow-ups:**
+
+1. A team match's uploader who is not a member of the program reads null, not `'owner'`.
