@@ -361,7 +361,7 @@ ready).
 
 ## T26 · List the hold's loaders and apply it to the match page and Matches list
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T4, T22
 - **files:** best guess — `work/saved-point-folders/05_build/references/held-match-loaders.md` (new), `src/app/dashboard/matches/(detail)/[matchId]/layout.tsx`, `src/lib/data/matches-page-server.ts`, loader specs

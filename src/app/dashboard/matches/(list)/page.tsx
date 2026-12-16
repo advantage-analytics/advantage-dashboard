@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import {
   enrichMatches,
+  loadMatchesListRows,
   withRosterProfiles,
   withViewerSide,
 } from "@/lib/data/matches-page-server";
@@ -15,7 +16,6 @@ import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canUploadForProgram } from "@/lib/workspace/types";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import {
-  type DbMatch,
   type DisplayMatch,
   transformDbMatch,
 } from "@/lib/data/matches-list-types";
@@ -54,11 +54,16 @@ export const metadata = { title: "Matches" };
  * meanings. `matches.program_id` is nullable precisely so "no program" is the
  * personal workspace.
  *
- * Team — `program_id = <active program>`, and nothing else. Who may see which
+ * Team — `program_id = <active program>`, and nothing else. Who may READ which
  * of those rows is already decided by `visible_match_ids()`: every member of
  * the program reads that program's matches, staff and player alike. Repeating
  * that rule here would be a second answer that can drift from the one actually
  * enforcing it.
+ *
+ * What a team keeps from its PLAYERS is a different question, and row
+ * security does not answer it: a held match, and under "own matches only" a
+ * teammate's match, are left out by `loadMatchesListRows`
+ * (`matches-page-server.ts`), which owns this page's query.
  *
  * ── A known limit, not an oversight ─────────────────────────────────────────
  * The realtime subscription filters `created_by=eq.<viewer>`, because
@@ -103,29 +108,23 @@ export default async function MatchesPage({
   const user = workspace.viewer;
   const supabase = await createClient();
   const isTeam = workspace.active.kind === "team";
-  const query = supabase
-    .from("matches")
-    .select(
-      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id",
-    )
-    .order("date", { ascending: false });
-  const [drafts, { data, error }] = await Promise.all([
+  // The rows of this scope, less the ones the team keeps from a player (a
+  // held match, or a teammate's under "own matches only"): the loader owns
+  // both the query and that rule.
+  const [drafts, rows] = await Promise.all([
     listMatchDrafts({ programId: isTeam ? workspace.active.id : null }),
-    isTeam
-      ? query.eq("program_id", workspace.active.id)
-      : query.eq("created_by", user.id).is("program_id", null),
+    loadMatchesListRows(supabase, {
+      programId: isTeam ? workspace.active.id : null,
+      role: workspace.active.role,
+      viewerId: user.id,
+    }),
   ]);
-  if (error) throw new Error("Could not load matches", { cause: error });
   if (
     typeof linkedMatch === "string" &&
-    (data ?? []).some((row) => row.id === linkedMatch)
+    rows.some((row) => row.id === linkedMatch)
   ) {
     redirect(`/dashboard/matches/${linkedMatch}`);
   }
-  const rows = (data ?? []) as (DbMatch & {
-    player2_id: string | null;
-    created_by: string | null;
-  })[];
   const matches = rows
     .map((row) => transformDbMatch(row, user.id))
     .filter((m): m is DisplayMatch => m !== null);

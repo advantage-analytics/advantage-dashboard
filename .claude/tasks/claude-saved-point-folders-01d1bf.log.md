@@ -317,3 +317,19 @@ Applied to production through the Supabase connector as `match_player_settings` 
 ## T23 · migration applied
 
 Applied to production through the Supabase connector as `ask_held_matches` on Cj's yes (2026-12-16). Bodies applied without in-body `--` comments, as the earlier live versions were. Verified: both functions still SECURITY DEFINER, STABLE, `search_path=""`, execute held by `ask_reader` only (plus owner), both carry the hold conjunct. No match is held yet (0 rows), so Ask answers are unchanged until staff hold one.
+
+## T26 · List the hold's loaders and apply it to the match page and Matches list — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** New pure rule `src/lib/workspace/players-match-access.ts` (`matchKeptFromViewer`, `playedInMatch`, `playersMatchScope`): for a viewer whose role on the match's program is player, a held match is kept out, and under scope `own` so is a match they didn't play in (seat id in `my_player_ids()`, or an unseated row they created; never scouting). Match page: the cached viewer read embeds `held_from_players` and `players_match_scope` and returns null first, so layout, page and metadata all `notFound()`; `MATCH_DETAIL_COLUMNS` (share loader) unchanged. Matches list: query moved from `(list)/page.tsx` into `loadMatchesListRows()` in `matches-page-server.ts`, which filters for a team player before counting; staff and personal selects unchanged. Inventory `work/saved-point-folders/05_build/references/held-match-loaders.md`: 40 loaders, 2 applied, 38 not yet applied. New `tests/matches-list-player-hold.spec.ts`; gating spec extended.
+
+**follow-ups:**
+
+1. Decide whether the uploader counts as "own" under scope `own` (activity tray and ready mail still link to a match the uploader can't open).
+2. Ask handles the hold only, not scope `own` (new migration needed).
+3. `/m/[token]` still opens for a player under scope `own`, and for a held match whose link wasn't turned off through Share.
+4. Player and coach will see different records for the same teammate once totals apply the rule.
+5. The layout's presence read is unfiltered, so a player whose every match is kept may see a list skeleton before the day-zero page.
+6. Suggested tasks for the 38 unapplied loaders (text only): A by-id side doors (video URL, ball paths, page hint, breadcrumb, `getTeamSingleMatch`, drawer stats); B team home; C roster totals; D player profile; E KPI baseline; F opponents (+ MCP `opponent_scouting`); G Ask scope `own` + tag/starter options; H search palette; I wizard lookups; J schedule (behind `SCHEDULE_ENABLED`); K support picker and uploader-only paths after question 1; L `/api/team-insight`.
+7. The new list and detail embeds were not run against production (both foreign keys exist and are unique; offline specs only).

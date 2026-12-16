@@ -146,6 +146,7 @@ interface Options {
   myPlayerIds: () => Promise<readonly string[]>;
   kpiHistory: boolean;
   viewerRoleOn?: (programId: string) => Promise<Role | null>;
+  viewerId?: string | null;
 }
 
 /** The real loader, with every read beside the `matches` row stubbed. */
@@ -382,8 +383,9 @@ test.describe("loadMatchDetailForViewer, nothing to hide", () => {
       viewerRoleOn: async () => "player",
     });
     expect(calls.selected).toHaveLength(1);
+    // The viewer read: the team's two policies ride on the one embed.
     expect(calls.selected[0]).toContain(
-      "program:programs!matches_program_id_fkey(crest_path, players_see_insights)",
+      "program:programs!matches_program_id_fkey(crest_path, players_see_insights, players_match_scope)",
     );
   });
 });
@@ -529,7 +531,7 @@ test.describe("loadMatchDetailForViewer, this match's own setting", () => {
       viewerRoleOn: async () => "player",
     });
     expect(viewer.calls.selected[0]).toContain(
-      "player_settings:match_player_settings(players_see_statistics, players_see_visualizations)",
+      "player_settings:match_player_settings(players_see_statistics, players_see_visualizations, held_from_players)",
     );
 
     const noViewer = load({});
@@ -611,5 +613,206 @@ test.describe("loadMatchDetailForViewer, this match's own setting", () => {
   test("no row is follow the team", async () => {
     const { detail } = await forViewer("player", withOverride(true, null));
     expect(detail.insightAccess).toEqual(ALL_OPEN);
+  });
+});
+
+/**
+ * A match its team keeps from its players is not found for a player: the
+ * loader answers the same null it answers for a row that does not exist, and
+ * `layout.tsx` and `page.tsx` (which share this read) call `notFound()` on
+ * it. Staff, a non-member and the no-viewer read still get the match.
+ */
+test.describe("loadMatchDetailForViewer, a match kept from players", () => {
+  const TEAMMATE = "00000000-0000-4000-8000-0000000000c2";
+  const HELD = { held_from_players: true };
+  const OWN = {
+    crest_path: null,
+    players_see_insights: true,
+    players_match_scope: "own",
+  };
+
+  function read(
+    role: Role | null,
+    row: Row,
+    viewer: { ids?: string[]; viewerId?: string | null } = {},
+  ) {
+    const { loadMatchDetailForViewer, client, calls } = load({ row });
+    return loadMatchDetailForViewer(client, MATCH_ID, {
+      myPlayerIds: async () => viewer.ids ?? [VIEWER],
+      kpiHistory: true,
+      viewerRoleOn: async () => role,
+      viewerId: viewer.viewerId === undefined ? VIEWER : viewer.viewerId,
+    }).then((detail) => ({ detail, calls }));
+  }
+
+  test("the viewer read asks for the hold and the team's match scope", async () => {
+    const viewer = load({});
+    await viewer.loadMatchDetailForViewer(viewer.client, MATCH_ID, {
+      myPlayerIds: async () => [VIEWER],
+      kpiHistory: true,
+      viewerRoleOn: async () => "player",
+    });
+    expect(viewer.calls.selected[0]).toContain("held_from_players");
+    expect(viewer.calls.selected[0]).toContain(
+      "program:programs!matches_program_id_fkey(crest_path, players_see_insights, players_match_scope)",
+    );
+    // The share loader's and the no-viewer read's string is as it was.
+    const noViewer = load({});
+    await noViewer.loadMatchDetail(noViewer.client, MATCH_ID, {
+      myPlayerIds: async () => [],
+      kpiHistory: false,
+    });
+    expect(noViewer.calls.selected[0]).toContain(
+      "program:programs!matches_program_id_fkey(crest_path, players_see_insights),",
+    );
+    expect(noViewer.calls.selected[0]).not.toContain("players_match_scope");
+  });
+
+  test("a held match is not found for a player, and nothing of it is read", async () => {
+    const { detail, calls } = await read(
+      "player",
+      matchRow({ player_settings: HELD }),
+    );
+    expect(detail).toBeNull();
+    expect(calls.statistics).toBe(0);
+    expect(calls.kpiHistory).toBe(0);
+  });
+
+  test("a held match is not found even for the player who played in it", async () => {
+    const { detail } = await read(
+      "player",
+      matchRow({ player_settings: [HELD] }),
+      { ids: [VIEWER, ROSTER_PLAYER] },
+    );
+    expect(detail).toBeNull();
+  });
+
+  for (const role of ["owner", "coach", "staff"] as const) {
+    test(`a held match opens for ${role}`, async () => {
+      const { detail } = await read(
+        role,
+        matchRow({ player_settings: HELD, program: OWN }),
+      );
+      expect(detail?.match.id).toBe(MATCH_ID);
+      expect(detail?.statsResult).toEqual(STATS);
+    });
+  }
+
+  test("under scope own, a teammate's match is not found for a player", async () => {
+    const { detail, calls } = await read(
+      "player",
+      // Seat one is a teammate's roster id. The viewer uploaded it, which is
+      // not playing in it.
+      matchRow({ player1_id: TEAMMATE, program: OWN }),
+    );
+    expect(detail).toBeNull();
+    expect(calls.statistics).toBe(0);
+  });
+
+  test("under scope own, the player's own match opens, by login or by claimed roster id, in either seat", async () => {
+    const byProfile = await read("player", matchRow({ program: OWN }), {
+      ids: [VIEWER, ROSTER_PLAYER],
+    });
+    expect(byProfile.detail?.match.id).toBe(MATCH_ID);
+
+    const seatTwoByLogin = await read(
+      "player",
+      matchRow({
+        player1_id: TEAMMATE,
+        player2_id: VIEWER,
+        program: [OWN],
+      }),
+    );
+    expect(seatTwoByLogin.detail?.match.id).toBe(MATCH_ID);
+  });
+
+  test("under scope own, an unseated row is the uploader's and nobody else's", async () => {
+    const unseated = matchRow({
+      player1_id: null,
+      player2_id: null,
+      program: OWN,
+    });
+    expect((await read("player", unseated)).detail?.match.id).toBe(MATCH_ID);
+    expect(
+      (await read("player", { ...unseated, created_by: TEAMMATE })).detail,
+    ).toBeNull();
+    // No creator on the row and no viewer id: nobody played in it.
+    expect(
+      (
+        await read(
+          "player",
+          { ...unseated, created_by: null },
+          { viewerId: null },
+        )
+      ).detail,
+    ).toBeNull();
+  });
+
+  test("scope all (the default) keeps a teammate's match open for a player", async () => {
+    const explicit = await read(
+      "player",
+      matchRow({
+        player1_id: TEAMMATE,
+        program: { ...OWN, players_match_scope: "all" },
+      }),
+    );
+    expect(explicit.detail?.match.id).toBe(MATCH_ID);
+    const noEmbed = await read("player", matchRow({ player1_id: TEAMMATE }));
+    expect(noEmbed.detail?.match.id).toBe(MATCH_ID);
+  });
+
+  test("a reader who is not a member of the team is unchanged", async () => {
+    const { detail } = await read(
+      null,
+      matchRow({ player_settings: HELD, program: OWN }),
+    );
+    expect(detail?.match.id).toBe(MATCH_ID);
+  });
+
+  test("a personal match is unchanged", async () => {
+    const { detail } = await read(
+      "player",
+      matchRow({
+        program_id: null,
+        player_settings: HELD,
+        program: OWN,
+      }),
+    );
+    expect(detail?.match.id).toBe(MATCH_ID);
+  });
+
+  test("the no-viewer read (admin console, sample build) is unchanged", async () => {
+    const { loadMatchDetail, client } = load({
+      row: matchRow({ player_settings: HELD, program: OWN }),
+    });
+    const detail = await loadMatchDetail(client, MATCH_ID, {
+      myPlayerIds: async () => [],
+      kpiHistory: false,
+    });
+    expect(detail?.match.id).toBe(MATCH_ID);
+  });
+
+  test("getMatchDetailData: the layout and the page get null for a player, the match for a coach", async () => {
+    const context = (role: Role) => ({
+      available: [{ kind: "team", id: PROGRAM_ID, role }],
+    });
+    const row = matchRow({
+      player1_id: TEAMMATE,
+      player_settings: HELD,
+      program: OWN,
+    });
+    const asPlayer = load({ row, context: context("player") });
+    expect(await asPlayer.getMatchDetailData(MATCH_ID)).toBeNull();
+
+    const ownOnly = load({
+      row: matchRow({ player1_id: TEAMMATE, program: OWN }),
+      context: context("player"),
+    });
+    expect(await ownOnly.getMatchDetailData(MATCH_ID)).toBeNull();
+
+    const asCoach = load({ row, context: context("coach") });
+    expect((await asCoach.getMatchDetailData(MATCH_ID))?.match.id).toBe(
+      MATCH_ID,
+    );
   });
 });
