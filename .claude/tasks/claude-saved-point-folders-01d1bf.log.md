@@ -255,3 +255,15 @@ is the runner's. Newest entries at the bottom.
 2. Ask, the Matches list and other statistics surfaces still show figures to a gated player (design's known Phase 3 limits).
 3. For T24: a per-match hide shows a lock, so `memberReportViews` may need a locked-row notion and `insightsHidden` may need to split into statistics and visualizations.
 4. Not seen in a browser; `/pr-check` eyes-on needs a player on a team with the switch off.
+
+## T22 · Write the per-match settings migration — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** New migration `supabase/migrations/20261216120000_match_player_settings.sql` (written only, not applied by the task): table `match_player_settings` (match_id pk, nullable `players_see_statistics` / `players_see_visualizations`, `held_from_players` default false) with RLS, select for the match's workspace via `user_program_ids()` or a personal match's creator, no direct writes; `set_match_player_settings()` staff-checked upsert; `programs.players_match_scope` ('all'|'own', default 'all') with staff-checked, audited `set_program_players_match_scope()`. Functions granted to authenticated and service_role only. New PGlite test `tests/database/match-player-settings.test.mjs` (21 cases).
+
+**follow-ups:**
+
+1. Per-match settings changes write no audit row; adding an action needs the audit check constraint dropped and re-added.
+2. The upsert replaces all three values (null = follow the team); personal matches and platform admins are refused.
+3. `tests/database/README.md` has no entry for this test or the two earlier playlist tests.

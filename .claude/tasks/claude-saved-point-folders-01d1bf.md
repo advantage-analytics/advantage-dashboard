@@ -308,7 +308,7 @@ ready).
 
 ## T22 · Write the per-match settings migration
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **files:** best guess — `supabase/migrations/<ts>_match_player_settings.sql` (new), a new `tests/database/*.test.mjs`
 - **done when:**
