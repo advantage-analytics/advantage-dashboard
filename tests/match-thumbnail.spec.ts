@@ -13,9 +13,11 @@ import {
   signMatchThumbnails,
 } from "@/lib/data/match-thumbnails-server";
 import {
+  isBlankFrame,
   isThumbnailKeyFor,
   looksLikeJpeg,
   THUMBNAIL_MAX_BYTES,
+  thumbnailCandidateTimes,
   thumbnailCaptureTime,
   thumbnailObjectKey,
   thumbnailPrefixFor,
@@ -105,14 +107,14 @@ test.describe("thumbnail keys", () => {
  * ---------------------------------------------------------------------- */
 
 test.describe("thumbnailCaptureTime", () => {
-  test("90 seconds past the start of play on a full match", () => {
-    expect(thumbnailCaptureTime({ durationSeconds: 5400 })).toBe(90);
+  test("the middle of the match, past any pre-match ad or warm-up", () => {
+    expect(thumbnailCaptureTime({ durationSeconds: 5400 })).toBe(2700);
     expect(
       thumbnailCaptureTime({ durationSeconds: 5400, startSeconds: 300 }),
-    ).toBe(390);
+    ).toBe(2850);
   });
 
-  test("never past the midpoint of a short clip", () => {
+  test("the middle of the kept window when the clip is trimmed", () => {
     expect(thumbnailCaptureTime({ durationSeconds: 60 })).toBe(30);
     expect(
       thumbnailCaptureTime({
@@ -130,7 +132,7 @@ test.describe("thumbnailCaptureTime", () => {
         startSeconds: 0,
         endSeconds: 0,
       }),
-    ).toBe(90);
+    ).toBe(2700);
   });
 
   test("stays inside the file on nonsense input", () => {
@@ -141,6 +143,176 @@ test.describe("thumbnailCaptureTime", () => {
     expect(
       thumbnailCaptureTime({ durationSeconds: 100, startSeconds: -5 }),
     ).toBe(50);
+  });
+});
+
+test("retry times start at the capture time and stay in the kept window", () => {
+  const input = { durationSeconds: 5400, startSeconds: 300, endSeconds: 1300 };
+  const times = thumbnailCandidateTimes(input);
+  expect(times).toEqual([800, 650, 950, 1100]);
+  expect(times[0]).toBe(thumbnailCaptureTime(input));
+});
+
+test("a frame is blank only when it is effectively black", () => {
+  const frame = (value: number) =>
+    new Uint8ClampedArray(400).map((_, i) => (i % 4 === 3 ? 255 : value));
+  expect(isBlankFrame(frame(0))).toBe(true);
+  expect(isBlankFrame(frame(2))).toBe(true);
+  // A dim night court is still a picture.
+  expect(isBlankFrame(frame(12))).toBe(false);
+  expect(isBlankFrame(new Uint8ClampedArray(0))).toBe(true);
+});
+
+/* -------------------------------------------------------------------------
+ * The browser capture: a black frame is never stored
+ * ---------------------------------------------------------------------- */
+
+test.describe("captureVideoThumbnail", () => {
+  type FakeVideo = EventTarget & {
+    kind: string;
+    drawn?: boolean;
+    drawnBeforeSeek?: boolean;
+  };
+
+  /**
+   * A fake browser: `loads[n]` is how the nth load of the file behaves.
+   * `lateStart` is Safari with a first frame after second 0: black after a
+   * seek unless the element was drawn from before it.
+   */
+  function browser(
+    loads: ("picture" | "lateStart" | "black" | "error")[],
+    visibilityState = "visible",
+  ) {
+    const seeks: number[] = [];
+    const listeners = new Set<() => void>();
+    let opened = 0;
+    let revoked = 0;
+    let onHidden = () => {};
+    const document = {
+      visibilityState,
+      addEventListener: (_: string, fn: () => void) => {
+        listeners.add(fn);
+        if (document.visibilityState === "hidden") onHidden();
+      },
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+      createElement: (tag: string) => (tag === "video" ? video() : canvas()),
+    };
+    function video() {
+      const kind = loads[opened++];
+      const el = Object.assign(new EventTarget(), {
+        kind,
+        videoWidth: 1920,
+        videoHeight: 1080,
+        duration: 1000,
+        error: kind === "error" ? { code: 4 } : null,
+        pause() {},
+        load() {},
+        removeAttribute() {},
+      }) as FakeVideo;
+      // Setting `src` or `currentTime` is what makes a video fire its events.
+      Object.defineProperty(el, "src", {
+        set: () =>
+          queueMicrotask(() =>
+            el.dispatchEvent(
+              new Event(el.kind === "error" ? "error" : "loadeddata"),
+            ),
+          ),
+      });
+      Object.defineProperty(el, "currentTime", {
+        set: (seconds: number) => {
+          seeks.push(seconds);
+          el.drawnBeforeSeek = el.drawn;
+          queueMicrotask(() => el.dispatchEvent(new Event("seeked")));
+        },
+      });
+      return el;
+    }
+    function canvas() {
+      let value = 0;
+      return {
+        getContext: () => ({
+          fillRect() {},
+          drawImage: (source: FakeVideo) => {
+            source.drawn = true;
+            const painted =
+              source.kind === "picture" ||
+              (source.kind === "lateStart" && source.drawnBeforeSeek);
+            value = painted ? 120 : 0;
+          },
+          getImageData: () => ({ data: new Uint8ClampedArray(16).fill(value) }),
+        }),
+        toBlob: (done: (blob: Blob) => void) => done(new Blob(["jpeg"])),
+      };
+    }
+    const { captureVideoThumbnail } = createLoader({
+      globals: {
+        document,
+        setTimeout,
+        clearTimeout,
+        URL: {
+          createObjectURL: () => "blob:x",
+          revokeObjectURL: () => revoked++,
+        },
+      },
+    }).load("src/lib/video/capture-thumbnail.ts") as {
+      captureVideoThumbnail: (file: File) => Promise<Blob | null>;
+    };
+    return {
+      capture: () => captureVideoThumbnail(new File(["x"], "match.mp4")),
+      seeks,
+      opened: () => opened,
+      revoked: () => revoked,
+      untilWaiting: () => new Promise<void>((done) => (onHidden = done)),
+      show: () => {
+        document.visibilityState = "visible";
+        for (const fn of [...listeners]) fn();
+      },
+      listeners,
+    };
+  }
+
+  test("a good first frame is kept, from one load", async () => {
+    const page = browser(["picture"]);
+    expect(await page.capture()).not.toBeNull();
+    expect(page.seeks).toEqual([500]);
+  });
+
+  test("Safari: a video whose first frame is after 0 works first time", async () => {
+    const page = browser(["lateStart"]);
+    expect(await page.capture()).not.toBeNull();
+    expect(page.opened()).toBe(1);
+  });
+
+  test("a black frame is retried on a fresh load, at another second", async () => {
+    const page = browser(["black", "picture"]);
+    expect(await page.capture()).not.toBeNull();
+    expect(page.seeks).toEqual([500, 350]);
+    expect(page.revoked()).toBe(2);
+  });
+
+  test("black every time stores nothing", async () => {
+    const page = browser(["black", "black", "black", "black"]);
+    expect(await page.capture()).toBeNull();
+    expect(page.opened()).toBe(4);
+    expect(page.revoked()).toBe(4);
+  });
+
+  test("a hidden tab's retry waits until the tab is visible", async () => {
+    const page = browser(["black", "picture"], "hidden");
+    const waiting = page.untilWaiting();
+    const result = page.capture();
+    await waiting;
+    expect(page.opened()).toBe(1);
+    page.show();
+    expect(await result).not.toBeNull();
+    expect(page.opened()).toBe(2);
+    expect(page.listeners.size).toBe(0);
+  });
+
+  test("a file the browser refuses is not retried", async () => {
+    const page = browser(["error"]);
+    expect(await page.capture()).toBeNull();
+    expect(page.opened()).toBe(1);
   });
 });
 
