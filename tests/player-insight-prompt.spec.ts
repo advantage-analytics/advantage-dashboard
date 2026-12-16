@@ -8,6 +8,7 @@ import {
   seasonFigures,
   seasonInsightSignature,
 } from "@/lib/data/player-insight";
+import { seasonInsightVoice } from "@/lib/data/insight-voice";
 import {
   foldSeasonRows,
   foldSeasonTallies,
@@ -375,6 +376,86 @@ test.describe("buildPlayerInsightPrompt", () => {
   });
 });
 
+/* ── Prompt: the self subject ───────────────────────────────────────────── */
+
+test.describe("buildPlayerInsightPrompt — the self subject", () => {
+  // The name is handed in to prove it is never read: the route passes none.
+  const self = buildPlayerInsightPrompt({
+    name: "Maya Chen",
+    firstName: "Maya",
+    matchesPlayed: 3,
+    analyzed: 2,
+    groups: SEASON.groups,
+    tallies: SEASON.tallies,
+    subject: "self",
+  });
+
+  test("the voice is the one insight-voice.ts picks: player for self, observer otherwise", () => {
+    expect(seasonInsightVoice("self")).toBe("player");
+    expect(seasonInsightVoice("player")).toBe("observer");
+    expect(seasonInsightVoice("opponent")).toBe("observer");
+    expect(seasonInsightVoice()).toBe("observer");
+  });
+
+  test("instructs the second person, and never the third", () => {
+    expect(self).toContain(
+      'Spoken TO the reader, in the second person, present tense: "You…", "your".',
+    );
+    expect(self).toContain("Never a name");
+    expect(self).toContain("never the third person about them");
+    expect(self).toContain('Good: "Second serves are deciding your losses."');
+    expect(self).toContain(
+      "The page is read by that player and nobody else, and the card speaks to them directly.",
+    );
+    // The observer voice's rule is not in it.
+    expect(self).not.toContain("in the third person, present tense");
+    expect(self).not.toContain("coaching staff");
+  });
+
+  test("every row and figure label reads You, and the name is nowhere", () => {
+    expect(self).not.toContain("Maya");
+    expect(self).not.toContain("Chen");
+    expect(self).toContain('Player: the reader, addressed as "you"');
+    expect(self).toContain("  - Aces: You 4.0, opponents 1.5 (per match)");
+    expect(self).toContain("  - First serve in: You 59%, opponents 59%");
+    expect(self).toContain("  - Total points won: You 53%, opponents 47%");
+    expect(self).toContain("{F2} Serve · Aces — You (per match): 4.0");
+    expect(self).toContain(
+      "{F3} Serve · Aces — your opponents' own figure (per match): 1.5",
+    );
+    expect(self).toContain("Points · Total points won — You: 53%");
+    expect(self).not.toContain("their opponents' own figure");
+  });
+
+  test("keeps the sample, the keys and the product's rules", () => {
+    expect(self).toContain("Matches recorded: 3");
+    expect(self).toContain(
+      "Points won per analyzed match (oldest → newest): 67% v Smith, 25% v Jones",
+    );
+    for (const rule of [
+      "ONE sentence, at most 8 words",
+      "falsifiable CLAIM",
+      "NO digits, percentages, counts or ordinals",
+      "No greeting, no markdown",
+      "NO exclamation marks",
+      "If the sample is thin",
+      "LINE 2 — the description: exactly two sentences on the SAME subject",
+      'write "{F3}", never the number beside it',
+      "Return the two lines alone, separated by a single line break",
+      "never present them as a single season's",
+    ])
+      expect(self, rule).toContain(rule);
+    // The same keys in the same order as the observer voice, so one resolver
+    // reads either answer.
+    const you = seasonFigures(2, SEASON.groups, "", "player");
+    const named = seasonFigures(2, SEASON.groups, "Maya");
+    expect(you.map((f) => [f.key, f.display])).toEqual(
+      named.map((f) => [f.key, f.display]),
+    );
+    expect(you.every((f) => !f.label.includes("Maya"))).toBe(true);
+  });
+});
+
 /* ── Reading the answer ─────────────────────────────────────────────────── */
 
 test.describe("resolvePlayerInsight", () => {
@@ -486,6 +567,7 @@ function loadRoute(
     llm?: "stream" | "throw";
   },
   calls: Calls,
+  extraStubs: Record<string, unknown> = {},
 ) {
   const refuseAdmin = () => {
     calls.admin += 1;
@@ -529,6 +611,7 @@ function loadRoute(
           })();
         },
       },
+      ...extraStubs,
     },
     globals: {
       Response,
@@ -713,5 +796,199 @@ test.describe("/api/player-insight", () => {
       code: "internal_error",
       detail: "stream_open",
     });
+  });
+});
+
+/* ── The route: the self subject ────────────────────────────────────────── */
+
+const PERSONAL_WORKSPACE = {
+  viewer: { id: "u-me" },
+  active: { kind: "personal", id: "u-me", name: "Me" },
+  available: [],
+};
+
+/** What `readPersonalMatchSides` answers: the viewer's own matches and seats. */
+const PERSONAL_SIDES = [{ match: { id: "m-a" }, isPlayer1: false }];
+
+interface SelfCalls {
+  ids: number;
+  sides: unknown[][];
+  season: {
+    sides: unknown;
+    deps: { loadBallPathsBody: (matchId: string) => Promise<unknown> };
+  }[];
+}
+
+function loadSelfRoute(
+  scenario: { workspace: unknown; season?: unknown },
+  calls: Calls,
+  self: SelfCalls,
+) {
+  return loadRoute(scenario, calls, {
+    "@/lib/data/player-identity-server": {
+      getMyPlayerIdsOrThrow: async () => {
+        self.ids += 1;
+        return ["u-me", "profile-me"];
+      },
+    },
+    "@/lib/data/personal-season-server": {
+      readPersonalMatchSides: async (_client: unknown, ...args: unknown[]) => {
+        self.sides.push(args);
+        return PERSONAL_SIDES;
+      },
+      loadPersonalSeason: async (
+        _client: unknown,
+        sides: unknown,
+        deps: SelfCalls["season"][number]["deps"],
+      ) => {
+        self.season.push({ sides, deps });
+        return scenario.season;
+      },
+    },
+  });
+}
+
+test.describe("/api/player-insight — { self: true }", () => {
+  test("a personal workspace → the viewer's own season, spoken to them, with no roster, no file read and no service role", async () => {
+    const calls = newCalls();
+    const self: SelfCalls = { ids: 0, sides: [], season: [] };
+    const POST = loadSelfRoute(
+      { workspace: PERSONAL_WORKSPACE, season: SEASON },
+      calls,
+      self,
+    );
+    const res = await POST(post({ self: true }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.claim).toBe("Second serves are deciding Maya's losses.");
+    expect(body.description).toEqual([
+      { text: "Across " },
+      { text: "2", tabular: true },
+      {
+        text: " analyzed matches the second serve sits short. Second serves need more depth.",
+      },
+    ]);
+
+    // T1's loader, for the session's viewer and their `my_player_ids()` — no
+    // id came from the body, and no roster or team season was read.
+    expect(self.ids).toBe(1);
+    expect(self.sides).toEqual([["u-me", ["u-me", "profile-me"]]]);
+    expect(self.season).toHaveLength(1);
+    expect(self.season[0].sides).toBe(PERSONAL_SIDES);
+    expect(calls.sides).toEqual([]);
+    expect(calls.season).toEqual([]);
+    // The route's NO_BALL_PATHS: "no file" for every match, no service role.
+    await expect(self.season[0].deps.loadBallPathsBody("m-a")).resolves.toEqual(
+      { ok: true, value: null },
+    );
+    expect(calls.admin).toBe(0);
+
+    // One model call, with the player-voice prompt: second person, "You".
+    expect(calls.llm).toHaveLength(1);
+    const [prompt, , context] = calls.llm[0] as [string, unknown, unknown];
+    expect(prompt).toContain("in the second person, present tense");
+    expect(prompt).toContain("  - Total points won: You 53%, opponents 47%");
+    expect(prompt).toContain("Points · Total points won — You: 53%");
+    expect(prompt).not.toContain("in the third person");
+    expect(prompt).not.toContain("Player: Maya");
+    expect(context).toEqual({ viewerId: "u-me" });
+  });
+
+  test("a team workspace answers it too, from the personal season", async () => {
+    const calls = newCalls();
+    const self: SelfCalls = { ids: 0, sides: [], season: [] };
+    const POST = loadSelfRoute(
+      { workspace: TEAM_WORKSPACE, season: SEASON },
+      calls,
+      self,
+    );
+    const res = await POST(post({ self: true }));
+    expect(res.status).toBe(200);
+    expect(self.sides).toEqual([["u-coach", ["u-me", "profile-me"]]]);
+    expect(calls.sides).toEqual([]);
+    expect(calls.season).toEqual([]);
+  });
+
+  test("exclusive with playerId and opponentId, only ever true, and no id beside it", async () => {
+    for (const workspace of [PERSONAL_WORKSPACE, TEAM_WORKSPACE]) {
+      const calls = newCalls();
+      const self: SelfCalls = { ids: 0, sides: [], season: [] };
+      const POST = loadSelfRoute({ workspace, season: SEASON }, calls, self);
+
+      for (const two of [
+        { self: true, playerId: PLAYER },
+        { self: true, opponentId: "abc-123" },
+      ]) {
+        const res = await POST(post(two));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({
+          code: "invalid_request",
+          detail: "two_subjects",
+        });
+      }
+
+      const notTrue = await POST(post({ self: false }));
+      expect(notTrue.status).toBe(400);
+      expect(await notTrue.json()).toMatchObject({
+        code: "invalid_request",
+        detail: "self_type",
+      });
+
+      // An id for the viewer is refused by name, never read.
+      const withId = await POST(post({ self: true, viewerId: "u-other" }));
+      expect(withId.status).toBe(400);
+      expect(await withId.json()).toMatchObject({
+        code: "invalid_request",
+        detail: "unexpected_field:viewerId",
+      });
+
+      expect(self.sides).toEqual([]);
+      expect(self.season).toEqual([]);
+      expect(calls.sides).toEqual([]);
+      expect(calls.llm).toEqual([]);
+    }
+  });
+
+  test("no session → 401; nothing analyzed → 204; neither calls the model", async () => {
+    const calls = newCalls();
+    const self: SelfCalls = { ids: 0, sides: [], season: [] };
+    const signedOut = loadSelfRoute({ workspace: null }, calls, self);
+    const refused = await signedOut(post({ self: true }));
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toMatchObject({ code: "unauthenticated" });
+    expect(self.sides).toEqual([]);
+
+    const empty = loadSelfRoute(
+      { workspace: PERSONAL_WORKSPACE, season: season([], 0) },
+      calls,
+      self,
+    );
+    expect((await empty(post({ self: true }))).status).toBe(204);
+    expect(calls.llm).toEqual([]);
+  });
+
+  test("the other subjects are refused in a personal workspace as before, valid or not", async () => {
+    const calls = newCalls();
+    const self: SelfCalls = { ids: 0, sides: [], season: [] };
+    const POST = loadSelfRoute(
+      { workspace: PERSONAL_WORKSPACE, season: SEASON },
+      calls,
+      self,
+    );
+    for (const body of [
+      { playerId: PLAYER },
+      { opponentId: "abc-123" },
+      { playerId: "maya" },
+      {},
+    ]) {
+      const res = await POST(post(body));
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({
+        error: "Switch to a team workspace to read a player's season.",
+        code: "not_a_program",
+      });
+    }
+    expect(self.season).toEqual([]);
+    expect(calls.llm).toEqual([]);
   });
 });

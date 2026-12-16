@@ -2,6 +2,12 @@ import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { getOpponentProfile } from "@/lib/data/opponent-profile-server";
 import { loadScoutedSeason } from "@/lib/data/scouted-player-server";
+import { seasonInsightVoice } from "@/lib/data/insight-voice";
+import {
+  loadPersonalSeason,
+  readPersonalMatchSides,
+} from "@/lib/data/personal-season-server";
+import { getMyPlayerIdsOrThrow } from "@/lib/data/player-identity-server";
 import { rosterPlayerName } from "@/lib/data/player-profile";
 import { getPlayerMatchSides } from "@/lib/data/player-profile-server";
 import {
@@ -59,6 +65,15 @@ export const dynamic = "force-dynamic";
  * personal workspace has no roster, so it is a 404 too — the viewer is
  * signed in, there is simply no such resource for them here.
  *
+ * The third subject is the viewer themself: `{ "self": true }`, the card on
+ * their own Statistics tab. It reads NO id — the season is the personal one
+ * (`personal-season-server.ts`: `created_by = me`, no program, the seat
+ * `viewerSide()` gives) for the `auth.getUser()` viewer `getWorkspaceContext()`
+ * resolved, so there is nobody else it could be asked about and it is answered
+ * in any workspace, a personal one included. It is also the only subject
+ * written in the player voice (`seasonInsightVoice`): the route knows the
+ * reader IS the subject, which a roster id can never tell it.
+ *
  * ── No service role ─────────────────────────────────────────────────────────
  * Every read runs as the viewer under RLS. The one service-role read the
  * page's season loader makes — the ball-paths file behind the Lob rows — is
@@ -96,30 +111,40 @@ function invalid(detail: string): HttpResult<never> {
   return { ok: false, error: transportError("invalid_request", detail) };
 }
 
-interface PlayerInsightBody {
-  /** A roster player, or an opponent of the active team. */
-  subject: "player" | "opponent";
-  /** A `program_roster_full.player_id`, lower-cased, or an opponent profile's id. */
-  id: string;
-}
+type PlayerInsightBody =
+  | {
+      /** A roster player, or an opponent of the active team. */
+      subject: "player" | "opponent";
+      /** A `program_roster_full.player_id`, lower-cased, or an opponent profile's id. */
+      id: string;
+    }
+  /** The viewer's own season. No id: the session says who. */
+  | { subject: "self" };
 
 /** The ids `opponentProfileId` makes: a hash, or a `scouted_players` uuid. */
 const OPPONENT_ID = /^[a-z0-9-]{3,64}$/;
 
 /**
- * `{ playerId }` or `{ opponentId }`, exactly one, and nothing else. An unknown key is refused by name rather
+ * `{ playerId }`, `{ opponentId }` or `{ self: true }`, exactly one, and nothing else. An unknown key is refused by name rather
  * than ignored, as every body here is, so a client that starts sending one
  * learns on its first request that it has no effect. A `playerId` that is not
  * a UUID is refused before the roster is read: a roster id is one, and the
- * RPC has nothing to say about anything else.
+ * RPC has nothing to say about anything else. `self` carries no id and is
+ * only ever `true`: `false` would be a subject that names nobody.
  */
 function parseBody(value: unknown): HttpResult<PlayerInsightBody> {
   if (!isPlainObject(value)) return invalid("body_type");
   for (const key of Object.keys(value)) {
-    if (key !== "playerId" && key !== "opponentId")
+    if (key !== "playerId" && key !== "opponentId" && key !== "self")
       return invalid(`unexpected_field:${key}`);
   }
-  const { playerId, opponentId } = value;
+  const { playerId, opponentId, self } = value;
+  if (self !== undefined) {
+    if (playerId !== undefined || opponentId !== undefined)
+      return invalid("two_subjects");
+    if (self !== true) return invalid("self_type");
+    return { ok: true, value: { subject: "self" } };
+  }
   if (opponentId !== undefined) {
     if (playerId !== undefined) return invalid("two_subjects");
     if (typeof opponentId !== "string") return invalid("opponent_id_type");
@@ -143,6 +168,14 @@ function parseBody(value: unknown): HttpResult<PlayerInsightBody> {
 const NO_BALL_PATHS: PlayerSeasonDeps = {
   loadBallPathsBody: async () => ({ ok: true, value: null }),
 };
+
+/**
+ * Whether a body names the self subject at all, before it is validated — the
+ * one question the workspace check below needs answered first.
+ */
+function namesSelf(raw: HttpResult<unknown>): boolean {
+  return raw.ok && isPlainObject(raw.value) && Object.hasOwn(raw.value, "self");
+}
 
 /** Who the claim is about, and their season read on demand. */
 interface Subject {
@@ -185,6 +218,34 @@ async function opponentSubject(
   };
 }
 
+/**
+ * The viewer themself. Never null: a signed-in viewer always has a personal
+ * season, if an empty one (the 204 below). The name is unread — the player
+ * voice's prompt and labels say "You" (`buildPlayerInsightPrompt`).
+ *
+ * `readPersonalMatchSides` + `loadPersonalSeason` rather than the request
+ * wrapper `getPersonalSeason()`: that one hands the season the service-role
+ * ball-paths reader, and this route reads nothing as the service role.
+ */
+function selfSubject(viewerId: string): Subject {
+  return {
+    name: "",
+    firstName: "",
+    season: async () => {
+      const [supabase, myPlayerIds] = await Promise.all([
+        createClient(),
+        getMyPlayerIdsOrThrow(),
+      ]);
+      const sides = await readPersonalMatchSides(
+        supabase,
+        viewerId,
+        myPlayerIds,
+      );
+      return loadPersonalSeason(supabase, sides, NO_BALL_PATHS);
+    },
+  };
+}
+
 export async function POST(request: Request): Promise<Response> {
   const workspace = await getWorkspaceContext();
   if (!workspace) {
@@ -193,8 +254,14 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  // Read before the workspace check, because the self subject is answered in
+  // any workspace. Every other body is refused there exactly as before: a
+  // personal workspace answers `not_a_program` whatever a body that does not
+  // name `self` holds, valid or not.
+  const raw = await readBoundedJson(request);
+
   const { active } = workspace;
-  if (active.kind !== "team") {
+  if (active.kind !== "team" && !namesSelf(raw)) {
     return errorResponse(
       refusal(
         "not_a_program",
@@ -205,7 +272,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const raw = await readBoundedJson(request);
   if (!raw.ok) return errorResponse(raw.error);
   const parsed = parseBody(raw.value);
   if (!parsed.ok) return errorResponse(parsed.error);
@@ -214,13 +280,16 @@ export async function POST(request: Request): Promise<Response> {
   // cookie resolved to, never one from the body.
   // Inside a try: the reads fail closed (they throw), and a throw answers
   // through `errorResponse` like every other refusal here.
-  const { subject, id } = parsed.value;
+  const body = parsed.value;
+  const { subject } = body;
   let found: Subject | null;
   try {
     found =
-      subject === "opponent"
-        ? await opponentSubject(active.id, workspace.viewer.id, id)
-        : await rosterSubject(active.id, id);
+      body.subject === "self"
+        ? selfSubject(workspace.viewer.id)
+        : body.subject === "opponent"
+          ? await opponentSubject(active.id, workspace.viewer.id, body.id)
+          : await rosterSubject(active.id, body.id);
   } catch (err) {
     console.error("[player-insight] could not read the player's matches", err);
     return errorResponse(transportError("internal_error", "matches_read"));
@@ -303,7 +372,12 @@ export async function POST(request: Request): Promise<Response> {
 
   const insight = resolvePlayerInsight(
     answer,
-    seasonFigures(season.analyzed, season.groups, firstName),
+    seasonFigures(
+      season.analyzed,
+      season.groups,
+      firstName,
+      seasonInsightVoice(subject),
+    ),
   );
   if (!insight) return new Response(null, { status: 204 });
   return jsonResponse(insight);

@@ -96,3 +96,33 @@ export function insightSummaryFor(
     (observerFallback === "player" ? own : null)
   );
 }
+
+/**
+ * Who a SEASON Advantage Intelligence card (`/api/player-insight`, the
+ * Statistics tab's card) is about: the reader's own season in their personal
+ * workspace, a player on the active team's roster, or one of that team's
+ * opponents.
+ */
+export type SeasonInsightSubject = "self" | "player" | "opponent";
+
+/**
+ * The voice a season card is written in. Unlike a match summary there is one
+ * text, not two to choose between: the voice is decided before the model is
+ * asked, and `buildPlayerInsightPrompt` writes its prompt from this answer.
+ *
+ * | Subject    | Reader                                  | Voice    |
+ * | ---------- | --------------------------------------- | -------- |
+ * | `self`     | The player, on their own Statistics tab | player   |
+ * | `player`   | A roster player, their coaches, mates   | observer |
+ * | `opponent` | The team preparing to play them         | observer |
+ *
+ * A roster player reading their OWN team profile still gets the observer
+ * voice: that card is one text per roster id, shared by everybody who opens
+ * the page. Only `self` — a route that reads no id and answers for the
+ * signed-in viewer alone — can say "you" and be right about who is reading.
+ */
+export function seasonInsightVoice(
+  subject: SeasonInsightSubject = "player",
+): InsightVoice {
+  return subject === "self" ? "player" : "observer";
+}

@@ -10,3 +10,15 @@ is the runner's. Newest entries at the bottom.
 **follow-ups:**
 
 1. The `DbPlayerMatchRow` select list now lives as a string in three places (`player-profile-server.ts`, `scouted-player-server.ts`, `personal-season-server.ts`); export one constant to stop drift.
+
+## T2 · Add a "self" subject to the season insight, voiced to the player — done
+
+**gate:** mechanical GATE PASS; completion VERDICT: pass
+**changed:** `POST /api/player-insight` accepts `{ "self": true }` (exclusive with `playerId` / `opponentId`; no id read from the body), resolved from T1's personal sides with `NO_BALL_PATHS`, answered in any workspace; other subjects keep `not_a_program` / `player_not_found`. `insight-voice.ts` exports `seasonInsightVoice()`; the self prompt is second person with "You" labels and no name. `ProfileInsightCard` posts `{ self: true }` (session cache keyed `:self:`), `ProfileStatisticsView` passes `insightSubject`, `ProfileInsightEmpty` speaks to "you". MAP.md's `player-insight` sentence updated. New cases in `tests/player-insight-prompt.spec.ts` and `tests/profile-insight-card.spec.ts`. Widget-states check run (copy and props only; loading, empty and error paths unchanged).
+
+**follow-ups:**
+
+1. Sample the self prompt against the live model before T3 ships (it addresses the model as "you" and labels the player "You").
+2. `docs/llm-setup.md` lines 6–8 still describe `/api/player-insight` as the team profile's claim only.
+3. A small no-service-role wrapper in `personal-season-server.ts` could replace the three calls the route makes inline.
+4. T3: the card still needs `playerId` (cache key only) and `firstName` (unread for self) — pass the viewer's id and first name.

@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  seasonInsightVoice,
+  type SeasonInsightSubject,
+} from "@/lib/data/insight-voice";
 import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
 import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
 
@@ -24,6 +28,11 @@ export type ProfileInsightEmptyReason = "unwritten" | "unavailable";
  * invented sentence a screen reader could read out as a finding: it is a
  * status, and says so.
  *
+ * On the reader's own Statistics tab (`subject="self"`, the player voice of
+ * `seasonInsightVoice`) the two sentences speak to them: "your season", "a
+ * match of yours". Everywhere else they name the player, and `firstName` is
+ * read.
+ *
  * A `"use client"` module because `INSIGHT_SURFACE` lives in one: a Server
  * Component that imported the constant would get a client reference, not
  * the class string.
@@ -31,11 +40,16 @@ export type ProfileInsightEmptyReason = "unwritten" | "unavailable";
 export function ProfileInsightEmpty({
   firstName,
   reason = "unwritten",
+  subject = "player",
 }: {
+  /** The player's given name. Unread for `"self"`. */
   firstName: string;
   reason?: ProfileInsightEmptyReason;
+  /** Who the missing summary is about; `"self"` addresses the reader. */
+  subject?: SeasonInsightSubject;
 }) {
   const unwritten = reason === "unwritten";
+  const toReader = seasonInsightVoice(subject) === "player";
   return (
     <section
       aria-label="Advantage Intelligence summary"
@@ -49,12 +63,13 @@ export function ProfileInsightEmpty({
           className="text-body [text-wrap:pretty]"
           style={{ color: "var(--ink-700)", fontWeight: 500 }}
         >
-          No Advantage Intelligence summary for {firstName}&apos;s season{" "}
+          No Advantage Intelligence summary for{" "}
+          {toReader ? "your" : <>{firstName}&apos;s</>} season{" "}
           {unwritten ? "yet" : "right now"}.
         </p>
         <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-600)]">
           {unwritten
-            ? "One is written once a match of theirs is analysed."
+            ? `One is written once a match of ${toReader ? "yours" : "theirs"} is analysed.`
             : "It couldn't be written just now. The figures below still stand; reload to try again."}
         </p>
         <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
