@@ -6,6 +6,7 @@ import type {
 } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
+import type { AskErrorCode } from "@/lib/services/ask/events";
 import type {
   OnboardingRefusalReason,
   StepViewedProps,
@@ -323,6 +324,12 @@ export interface AnalyticsEvents {
     /** The route's refusal slug; `other` for any slug not listed; null when not refused. */
     refusal_code: AskRefusalCode | null;
     http_status: number | null;
+    /**
+     * The stream's `error` event code (`cannot_answer`, `llm_unavailable`, …);
+     * `other` for any code not listed; null for every other status, and for an
+     * `error` whose flight threw before any event said why.
+     */
+    error_code: AskStreamErrorCode | null;
   };
 
   // Sign-in and sign-up attempts that go nowhere. `login_started` is sent
@@ -434,6 +441,25 @@ export const ASK_REFUSAL_CODES = [
 ] as const;
 
 export type AskRefusalCode = (typeof ASK_REFUSAL_CODES)[number] | "other";
+
+/**
+ * The codes an Ask stream's `error` event carries. Keyed by `AskErrorCode`,
+ * so a code added there fails the build here instead of reading as `other`.
+ */
+const ASK_STREAM_ERROR_CODE_KEYS = {
+  cannot_answer: true,
+  no_data: true,
+  llm_unavailable: true,
+  answer_failed: true,
+  needs_clarification: true,
+  app_help: true,
+} as const satisfies Record<AskErrorCode, true>;
+
+export const ASK_STREAM_ERROR_CODES = Object.keys(
+  ASK_STREAM_ERROR_CODE_KEYS,
+) as AskErrorCode[];
+
+export type AskStreamErrorCode = AskErrorCode | "other";
 
 export type AnalyticsEvent = keyof AnalyticsEvents;
 
