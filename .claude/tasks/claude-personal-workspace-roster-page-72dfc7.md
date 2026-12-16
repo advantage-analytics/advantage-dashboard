@@ -19,7 +19,7 @@ ready).
 
 ## T1 · Add the personal season loader (viewer's own matches, seat by viewerSide)
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **files:** (guess) new `src/lib/data/personal-season-server.ts`; `src/lib/data/player-season-server.ts` (`requestCaching`), `src/lib/data/season-points-cache.ts` (`SeasonPointsScope`); new `tests/personal-season-loader.spec.ts`, `tests/season-points-cache.spec.ts`
 - **done when:**
