@@ -184,7 +184,7 @@ ready).
 
 ## T13 · Fullscreen: note placement and Show notes switch
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T12
 - **files:** best guess — `src/components/dashboard/matches/match-detail/film/film-fullscreen.tsx`, `film/film-room-note.tsx`, `film/film-transport.tsx`, `film/film-room-prefs.ts`, `film/use-corner-drag.ts` (reuse), `tests/film-room-note.spec.ts`

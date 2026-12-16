@@ -2,13 +2,19 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   latestStaffNote,
+  noteFade,
+  noteRest,
   playlistOpeningOf,
   replyCount,
-  roomNoteSlot,
   roomPointNote,
   staffAuthorsOf,
   staffRoleLabel,
+  type RoomStackObject,
 } from "@/components/dashboard/matches/match-detail/film/film-room-note";
+import {
+  NOTES_ON_STORAGE_KEY,
+  parseNotesOn,
+} from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
 import type { NoteAuthorRole, PointNote } from "@/lib/data/point-notes";
 
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
@@ -121,19 +127,92 @@ test.describe("rules", () => {
   });
 
   test("under the court in the board's column, or under the board with it off", () => {
-    const board = {
-      anchor: "top-left" as const,
+    const room = { width: 1280, height: 700 };
+    const note = { width: 320, height: 80 };
+    const board: RoomStackObject = {
+      anchor: "top-left",
       position: { left: 24, top: 24 },
       size: { width: 236, height: 146 },
     };
-    // Board 24 + 146, the court's 28px gap and 296px box, then 20px.
-    expect(roomNoteSlot(board, 296)).toEqual({ left: 24, top: 514 });
-    expect(roomNoteSlot(board, null)).toEqual({ left: 24, top: 190 });
-    expect(roomNoteSlot({ ...board, anchor: "top-right" }, 296)).toEqual({
+    const court: RoomStackObject = {
+      anchor: "top-left",
+      position: { left: 24, top: 198 },
+      size: { width: 168, height: 296 },
+    };
+    // T2b: board 24 + 146, the court's 28px gap and 296px box, then 20px —
+    // on the board's left edge.
+    expect(noteRest(null, { board, court }, note, room)).toEqual({
+      left: 24,
+      top: 514,
+    });
+    // T2c: the court closed, the note moves up under the board.
+    expect(noteRest(null, { board, court: null }, note, room)).toEqual({
+      left: 24,
+      top: 190,
+    });
+    // A board in the right column: the note keeps to the column's right edge.
+    const right: RoomStackObject = {
+      anchor: "top-right",
+      position: { left: 1020, top: 58 },
+      size: board.size,
+    };
+    expect(noteRest(null, { board: right, court: null }, note, room)).toEqual({
+      left: 936,
+      top: 224,
+    });
+    // A court dragged to a bottom corner: the stack grows up, so the note
+    // sits 20px above it.
+    const low: RoomStackObject = {
+      ...court,
+      anchor: "bottom-left",
+      position: { left: 24, top: 260 },
+    };
+    expect(noteRest(null, { board, court: low }, note, room)).toEqual({
+      left: 24,
+      top: 160,
+    });
+    // Dropped into the board's corner while the court is elsewhere, it
+    // stacks under the board rather than over it.
+    expect(noteRest("top-left", { board, court: low }, note, room)).toEqual({
+      left: 24,
+      top: 190,
+    });
+    // An empty corner: the note's own, with the board's clearances.
+    expect(noteRest("bottom-right", { board, court }, note, room)).toEqual({
+      left: 936,
+      top: 476,
+    });
+    // Nothing measured yet: the room's top-left.
+    expect(noteRest(null, { board: null, court: null }, note, room)).toEqual({
       left: 24,
       top: 24,
     });
-    expect(roomNoteSlot(null, 296)).toEqual({ left: 24, top: 24 });
+  });
+
+  test("the fade keeps to the note's side and reaches past it", () => {
+    const note = { width: 320, height: 80 };
+    const room = { width: 1280, height: 700 };
+    expect(noteFade({ left: 24, top: 514 }, note, room)).toEqual({
+      side: "left",
+      width: 520,
+    });
+    expect(noteFade({ left: 936, top: 58 }, note, room)).toEqual({
+      side: "right",
+      width: 520,
+    });
+    // Moved in towards the middle, it widens to keep the note covered.
+    expect(noteFade({ left: 300, top: 58 }, note, room)).toEqual({
+      side: "left",
+      width: 796,
+    });
+  });
+
+  test("Show notes is on until it is turned off", () => {
+    expect(NOTES_ON_STORAGE_KEY).toBe("film-room:notes-on");
+    expect(parseNotesOn(null)).toBe(true);
+    expect(parseNotesOn("junk")).toBe(true);
+    expect(parseNotesOn("1")).toBe(true);
+    expect(parseNotesOn("0")).toBe(false);
   });
 });
 
@@ -354,5 +433,188 @@ test.describe("in the browser", () => {
       ).toHaveCount(0);
       await expect(room.locator("[data-film-room-fade]")).toHaveCount(0);
     }
+  });
+  /** The note's box inside its room, in the room's own pixels. */
+  async function noteBox(page: Page, testId: string) {
+    const room = await page.getByTestId(testId).boundingBox();
+    const note = await page
+      .getByTestId(testId)
+      .getByRole("region", { name: "Note on this point" })
+      .boundingBox();
+    if (!room || !note) return null;
+    return {
+      left: Math.round(note.x - room.x),
+      top: Math.round(note.y - room.y),
+      width: Math.round(note.width),
+    };
+  }
+
+  test("stacks under the court on the board's edge, and moves up when the court is off", async ({
+    page,
+  }) => {
+    const errors = await open(page);
+    const room = page.getByTestId("note-stack");
+    const region = room.getByRole("region", { name: "Note on this point" });
+    await expect(region).toHaveAttribute("data-note-anchor", "follow");
+    // T2b: 20px under the court card (24 + 146 + 28 + 296), on the board's
+    // left edge.
+    await expect
+      .poll(() => noteBox(page, "note-stack"))
+      .toEqual({
+        left: 24,
+        top: 514,
+        width: 320,
+      });
+    const court = await room.locator('[data-stack-box="court"]').boundingBox();
+    const box = await region.boundingBox();
+    expect(Math.round(box!.y - (court!.y + court!.height))).toBe(20);
+
+    // T2c: the court closed, it moves up to sit under the scoreboard.
+    await room.getByRole("button", { name: "Show the court — on" }).click();
+    await expect(room.locator('[data-stack-box="court"]')).toHaveCount(0);
+    await expect
+      .poll(() => noteBox(page, "note-stack"))
+      .toEqual({
+        left: 24,
+        top: 190,
+        width: 320,
+      });
+    // And back down under the court when it returns.
+    await room.getByRole("button", { name: "Show the court — off" }).click();
+    await expect
+      .poll(async () => (await noteBox(page, "note-stack"))?.top)
+      .toBe(514);
+    expect(errors).toEqual([]);
+  });
+
+  test("Show notes: beside the court's switch, hides the note, and is remembered", async ({
+    page,
+  }) => {
+    const errors = await open(page);
+    const room = page.getByTestId("note-stack");
+    const region = room.getByRole("region", { name: "Note on this point" });
+    const on = room.getByRole("button", { name: "Show notes — on" });
+    await expect(on).toHaveAttribute("aria-pressed", "true");
+    // Beside "Show the court", coloured as it is.
+    const order = await room
+      .locator("button[aria-label]")
+      .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    const court = order.indexOf("Show the court — on");
+    expect(order[court + 1]).toBe("Show notes — on");
+    expect(await on.evaluate((el) => getComputedStyle(el).color)).toBe(
+      "rgb(255, 255, 255)",
+    );
+    // The dark tooltip names it.
+    await on.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Show notes — on");
+
+    await on.click();
+    const off = room.getByRole("button", { name: "Show notes — off" });
+    await expect(off).toHaveAttribute("aria-pressed", "false");
+    expect(await off.evaluate((el) => getComputedStyle(el).color)).toBe(
+      "rgba(255, 255, 255, 0.5)",
+    );
+    await expect(region).toHaveCount(0);
+    await expect(room.locator("[data-film-room-fade]")).toHaveCount(0);
+    expect(
+      await page.evaluate((k) => localStorage.getItem(k), NOTES_ON_STORAGE_KEY),
+    ).toBe("0");
+
+    // Remembered across a visit, as the court's switch is.
+    await page.reload();
+    await expect(
+      room.getByRole("button", { name: "Show notes — off" }),
+    ).toBeVisible();
+    await expect(region).toHaveCount(0);
+    await room.getByRole("button", { name: "Show notes — off" }).click();
+    await expect(region).toBeVisible();
+    expect(
+      await page.evaluate((k) => localStorage.getItem(k), NOTES_ON_STORAGE_KEY),
+    ).toBe("1");
+    expect(errors).toEqual([]);
+  });
+
+  test("moves by keyboard, lands in a corner of its own, and its fade goes with it", async ({
+    page,
+  }) => {
+    const errors = await open(page);
+    const room = page.getByTestId("note-stack");
+    const region = room.getByRole("region", { name: "Note on this point" });
+    const fade = room.locator('[data-film-room-fade="note"]');
+    await expect
+      .poll(async () => (await noteBox(page, "note-stack"))?.top)
+      .toBe(514);
+    await expect(fade).toHaveAttribute("data-fade-side", "left");
+    await region.focus();
+
+    // One arrow: 8px, held, with a ghost of the landing corner.
+    await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(async () => (await noteBox(page, "note-stack"))?.left)
+      .toBe(32);
+    await expect(room.locator("[data-film-note-ghost]")).toHaveCount(1);
+    // Escape puts it back and remembers nothing.
+    await page.keyboard.press("Escape");
+    await expect(room.locator("[data-film-note-ghost]")).toHaveCount(0);
+    await expect
+      .poll(async () => (await noteBox(page, "note-stack"))?.left)
+      .toBe(24);
+    await expect(region).toHaveAttribute("data-note-anchor", "follow");
+
+    // Shift moves 40 at a time; over to the top right, then Space drops it.
+    for (let i = 0; i < 25; i++) await page.keyboard.press("Shift+ArrowRight");
+    for (let i = 0; i < 15; i++) await page.keyboard.press("Shift+ArrowUp");
+    await page.keyboard.press(" ");
+    await expect(region).toHaveAttribute("data-note-anchor", "top-right");
+    expect(
+      await page.evaluate(() => localStorage.getItem("film-room:note-anchor")),
+    ).toBe("top-right");
+    // The corner's own spot, clear of the Points trigger: 1280 − 24 − 320.
+    await expect
+      .poll(() => noteBox(page, "note-stack"))
+      .toEqual({
+        left: 936,
+        top: 58,
+        width: 320,
+      });
+    // The fade moved to the right with it.
+    await expect(fade).toHaveAttribute("data-fade-side", "right");
+    const fadeBox = await fade.boundingBox();
+    const roomBox = await room.boundingBox();
+    expect(Math.round(fadeBox!.x + fadeBox!.width)).toBe(
+      Math.round(roomBox!.x + roomBox!.width),
+    );
+
+    // Remembered: a fresh visit puts it straight there.
+    await page.reload();
+    await expect(region).toHaveAttribute("data-note-anchor", "top-right");
+    await expect
+      .poll(async () => (await noteBox(page, "note-stack"))?.left)
+      .toBe(936);
+    expect(errors).toEqual([]);
+  });
+
+  test("a plain click on the note plays or pauses; a drag moves it and does not", async ({
+    page,
+  }) => {
+    const errors = await open(page);
+    const room = page.getByTestId("note-stack");
+    const region = room.getByRole("region", { name: "Note on this point" });
+    await expect
+      .poll(async () => (await noteBox(page, "note-stack"))?.top)
+      .toBe(514);
+
+    await region.click();
+    expect(await page.evaluate(() => window.__toggledPlay)).toBe(1);
+
+    const box = (await region.boundingBox())!;
+    await page.mouse.move(box.x + 40, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 400, box.y + 10, { steps: 8 });
+    await page.mouse.move(box.x + 900, box.y + 10, { steps: 8 });
+    await page.mouse.up();
+    await expect(region).toHaveAttribute("data-note-anchor", /right$/);
+    expect(await page.evaluate(() => window.__toggledPlay)).toBe(1);
+    expect(errors).toEqual([]);
   });
 });

@@ -61,8 +61,10 @@ import { FilmRoomDrawer } from "./film-room-drawer";
 import {
   readCourtMode,
   readCourtOn,
+  readNotesOn,
   writeCourtMode,
   writeCourtOn,
+  writeNotesOn,
   type CourtMode,
 } from "./film-room-prefs";
 import { boardAt, type BoardColumns } from "./film-score";
@@ -118,10 +120,11 @@ import { usePlaybackFailedReport } from "./use-playback-failed-report";
 import {
   FilmRoomNote,
   FilmRoomOpening,
-  roomNoteSlot,
   roomPointNote,
   useRoomOpening,
   type RoomNotes,
+  type RoomStack,
+  type RoomStackObject,
   type RoomPlaylistOpening,
 } from "./film-room-note";
 
@@ -319,16 +322,21 @@ type PanelState = "closed" | "open" | "closing";
  * in the board's column exactly where it has always sat. Once dropped it
  * keeps its corner — and `dock` follows the court's own column rather than
  * the board's, so the readout hangs off the side that has room for it.
+ *
+ * `onRest` reports where the court rests (never where a drag has it), so the
+ * point's note can stack under it (T13); null once the court is put away.
  */
 function FilmCourtLayer({
   board,
   room,
   court,
+  onRest,
 }: {
   /** The board at rest: the column the court follows until it has its own. */
   board: { anchor: BoardAnchor; position: BoardPosition; size: BoardSize };
   room: BoardSize;
   court: Omit<FilmCourtProps, "dock" | "handleProps" | "grabbing">;
+  onRest?: (rest: RoomStackObject | null) => void;
 }) {
   const rest = useCallback(
     (at: BoardAnchor | null, size: BoardSize, roomSize: BoardSize) =>
@@ -357,6 +365,33 @@ function FilmCourtLayer({
     announce,
   });
   const column = move.anchor ?? board.anchor;
+
+  const onRestRef = useRef(onRest);
+  useEffect(() => {
+    onRestRef.current = onRest;
+  });
+  const self = move.sizes?.self ?? null;
+  const restAt =
+    self && move.sizes ? rest(move.anchor, self, move.sizes.room) : null;
+  const restLeft = restAt?.left;
+  const restTop = restAt?.top;
+  const selfWidth = self?.width;
+  const selfHeight = self?.height;
+  useEffect(() => {
+    if (
+      restLeft == null ||
+      restTop == null ||
+      selfWidth == null ||
+      selfHeight == null
+    )
+      return;
+    onRestRef.current?.({
+      anchor: column,
+      position: { left: restLeft, top: restTop },
+      size: { width: selfWidth, height: selfHeight },
+    });
+  }, [column, restLeft, restTop, selfWidth, selfHeight]);
+  useEffect(() => () => onRestRef.current?.(null), []);
 
   return (
     <>
@@ -466,6 +501,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // blocked-storage throw costs nothing per render, and written on every
   // change. A court left off stays off across exit and re-entry (R9).
   const [courtOn, setCourtOn] = useState(readCourtOn);
+  // The point's note over the film (T13), remembered exactly as the court is.
+  const [notesOn, setNotesOn] = useState(readNotesOn);
   const [courtMode, setCourtMode] = useState<CourtMode>(readCourtMode);
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
@@ -556,6 +593,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     setCourtOn(next);
     writeCourtOn(next);
   }, [courtOn]);
+  const toggleNotes = useCallback(() => {
+    const next = !notesOn;
+    setNotesOn(next);
+    writeNotesOn(next);
+  }, [notesOn]);
   const showCourtMode = useCallback((next: CourtMode) => {
     setCourtMode(next);
     writeCourtMode(next);
@@ -855,6 +897,32 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       size: boardRest.size,
     };
   }, [boardRest, roomSize]);
+
+  // Where the court card rests, as its layer reports it — null while the
+  // court is off or not yet placed.
+  const [courtAt, setCourtAt] = useState<RoomStackObject | null>(null);
+  // The stack the point's note joins (T13): under the court card, or under
+  // the board with the court off (boards T2b, T2c). Before the court layer
+  // has reported, the court is where it always starts, in the board's column.
+  const noteStack = useMemo<RoomStack>(
+    () => ({
+      board: boardColumn,
+      court:
+        courtOn && boardColumn
+          ? (courtAt ?? {
+              anchor: boardColumn.anchor,
+              position: courtSlot(
+                boardColumn.anchor,
+                boardColumn.position,
+                boardColumn.size,
+                FILM_COURT_SIZE,
+              ),
+              size: FILM_COURT_SIZE,
+            })
+          : null,
+    }),
+    [boardColumn, courtOn, courtAt],
+  );
 
   const position = useMemo(() => {
     if (!activePoint) return null;
@@ -1930,14 +1998,14 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             {firstPointReached && !openingShown && (
               <>
                 {/* The playing point's note (D4), first so its fade lies
-                    under the board and the court. Placement is T13's. */}
-                {pointNote && (
+                    under the board and the court. It waits for the board's
+                    measurement, so it lands in the stack rather than gliding
+                    in from the fallback (T13). */}
+                {pointNote && notesOn && boardColumn && (
                   <FilmRoomNote
                     note={pointNote}
-                    at={roomNoteSlot(
-                      boardColumn,
-                      courtOn ? FILM_COURT_SIZE.height : null,
-                    )}
+                    stack={noteStack}
+                    onTogglePlay={togglePlay}
                   />
                 )}
                 <FilmScoreboard
@@ -1981,6 +2049,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                     board={boardColumn}
                     room={roomSize}
                     court={court}
+                    onRest={setCourtAt}
                   />
                 )}
               </>
@@ -2070,6 +2139,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onToggleLoop={() => setLooping((v) => !v)}
                 onToggleMute={toggleMute}
                 onToggleCourt={toggleCourt}
+                // Only where the room loads notes: a read-only report and a
+                // match outside its workspace have none to show or hide.
+                notesOn={notesOn}
+                onToggleNotes={p.roomNotes ? toggleNotes : undefined}
                 onExit={exit}
               />
             </div>

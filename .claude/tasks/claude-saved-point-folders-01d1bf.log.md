@@ -174,3 +174,13 @@ is the runner's. Newest entries at the bottom.
 1. The opening's "· Coach" only appears when the playlist's creator also wrote a note on this match (roles cover note authors only).
 2. Layout not on the boards, for Cj: scoreboard and court hidden while the opening shows; the note does not fade with the chrome; the note sits under the court's default slot until T13 makes it movable.
 3. "or pick a point from the list" points at the drawer even when it is closed; the opening could open it.
+
+## T13 · Fullscreen: note placement and Show notes switch — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (unchanged from T12; the switch off draws nothing by choice)
+**changed:** `film-room-note.tsx` replaces `roomNoteSlot` with a stack: the note rests 20px under the court card on the scoreboard's left edge, and under the scoreboard when the court is off (T2b, T2c); it moves with `useCornerDrag` (drag, arrow nudges, its own key `film-room:note-anchor`), and its fade follows. `film-fullscreen.tsx` reports the court's rest and holds `notesOn`; `film-room-prefs.ts` remembers it (`film-room:notes-on`) like `courtOn`; `film-transport.tsx` adds a `StickyNote` "Show notes — on/off" switch beside "Show the court". `use-corner-drag.ts` and the three protected specs unchanged. New cases in `tests/film-room-note.spec.ts` with a stack harness.
+**follow-ups:**
+
+1. Layout not on the boards, for Cj: the whole note is the drag handle and a plain click on it plays or pauses the film; the note is a tab stop and Space lifts it; the fade switches to the right edge when the note crosses the room's middle; the switch appears only where the room loads notes.
+2. No keyboard shortcut for the switch (N would be the obvious one).
+3. In a short room (~700px) with the court on, the note's foot can sit within ~30px of the title row.

@@ -1,16 +1,22 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
   FilmRoomNote,
   FilmRoomOpening,
   playlistOpeningOf,
-  roomNoteSlot,
   roomPointNote,
   staffAuthorsOf,
   useRoomOpening,
   type RoomNotes,
+  type RoomStack,
 } from "@/components/dashboard/matches/match-detail/film/film-room-note";
+import {
+  readNotesOn,
+  writeNotesOn,
+} from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
+import { FilmTransport } from "@/components/dashboard/matches/match-detail/film/film-transport";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type {
   NoteAuthor,
   NoteAuthorRole,
@@ -23,14 +29,20 @@ import type {
  * a black room-sized box. The opening runs on the room's own
  * `useRoomOpening`, with "Start a point" / "Pause" standing in for the film
  * playing (the room's `pointStarted`).
+ *
+ * T13: where the note sits in the room's stack, moving it, and the
+ * transport's "Show notes" switch remembered as `film-fullscreen.tsx`
+ * remembers it (`readNotesOn` / `writeNotesOn`).
  */
 
 declare global {
   interface Window {
     __playedFirst: number;
+    __toggledPlay: number;
   }
 }
 window.__playedFirst = 0;
+window.__toggledPlay = 0;
 
 const COACH = "coach-1";
 const PLAYER = "player-1";
@@ -119,6 +131,34 @@ const BOARD = {
   position: { left: 24, top: 24 },
   size: { width: 236, height: 146 },
 };
+/** The court card in the board's column: 28px under it, its 168×296 box. */
+const COURT = {
+  anchor: "top-left" as const,
+  position: { left: 24, top: 198 },
+  size: { width: 168, height: 296 },
+};
+const WITH_COURT: RoomStack = { board: BOARD, court: COURT };
+const NO_COURT: RoomStack = { board: BOARD, court: null };
+
+/** Stand-ins for the board and the court, so a screenshot reads the stack. */
+function StackBoxes({ stack }: { stack: RoomStack }) {
+  return (
+    <>
+      {[stack.board, stack.court].map(
+        (o, i) =>
+          o && (
+            <div
+              key={i}
+              aria-hidden="true"
+              data-stack-box={i === 0 ? "board" : "court"}
+              className="absolute rounded-[var(--radius-element)] bg-white/[0.08]"
+              style={{ ...o.position, ...o.size }}
+            />
+          ),
+      )}
+    </>
+  );
+}
 
 function Note({
   id,
@@ -132,7 +172,65 @@ function Note({
   const drawn = roomPointNote(notes, pointId);
   return (
     <Room id={id}>
-      {drawn && <FilmRoomNote note={drawn} at={roomNoteSlot(BOARD, 296)} />}
+      {drawn && <FilmRoomNote note={drawn} stack={WITH_COURT} />}
+    </Room>
+  );
+}
+
+/**
+ * The room's wiring for one note: the court switch moves it up under the
+ * board, the transport's "Show notes" switch hides it and is remembered, and
+ * a plain click on it is a click on the film.
+ */
+function StackRoom({ id }: { id: string }) {
+  const [courtOn, setCourtOn] = useState(true);
+  const [notesOn, setNotesOn] = useState(readNotesOn);
+  const stack = useMemo(() => (courtOn ? WITH_COURT : NO_COURT), [courtOn]);
+  const drawn = roomPointNote(notesWith(), "p1");
+  return (
+    <Room id={id}>
+      <StackBoxes stack={stack} />
+      {drawn && notesOn && (
+        <FilmRoomNote
+          note={drawn}
+          stack={stack}
+          onTogglePlay={() => {
+            window.__toggledPlay += 1;
+          }}
+        />
+      )}
+      <FilmTransport
+        title="Lee v Vargas"
+        subtitle={null}
+        position={{ index: 1, total: 4 }}
+        segments={[]}
+        duration={100}
+        currentTime={10}
+        playing={false}
+        muted={false}
+        rate={1}
+        looping={false}
+        skippingDeadTime={false}
+        saved={false}
+        canStep
+        courtOn={courtOn}
+        previewSource={{ url: null, generation: 0 }}
+        onSeek={() => {}}
+        onTogglePlay={() => {}}
+        onStep={() => {}}
+        onToggleSkipDeadTime={() => {}}
+        onCycleRate={() => {}}
+        onToggleLoop={() => {}}
+        onToggleMute={() => {}}
+        onToggleCourt={() => setCourtOn((v) => !v)}
+        notesOn={notesOn}
+        onToggleNotes={() => {
+          const next = !notesOn;
+          setNotesOn(next);
+          writeNotesOn(next);
+        }}
+        onExit={() => {}}
+      />
     </Room>
   );
 }
@@ -182,7 +280,8 @@ function Opening({
 }
 
 createRoot(document.getElementById("root")!).render(
-  <>
+  <TooltipProvider>
+    <StackRoom id="note-stack" />
     <Opening id="opening" note={"Watch how early you take the backhand.\n"} />
     <Opening id="opening-button" note="Play it from the top." />
     <Opening id="opening-no-role" note="Watch it." role={null} />
@@ -212,5 +311,5 @@ createRoot(document.getElementById("root")!).render(
       pointId="p5"
     />
     <Note id="note-mine" notes={notesWith({ viewerId: COACH })} pointId="p1" />
-  </>,
+  </TooltipProvider>,
 );

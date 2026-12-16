@@ -14,6 +14,7 @@ import {
   RotateCw,
   SkipBack,
   SkipForward,
+  StickyNote,
   Timer,
   TimerOff,
   Volume2,
@@ -142,6 +143,13 @@ export interface FilmTransportProps {
   skipDeadShortcut?: string;
   onToggleMute: () => void;
   onToggleCourt: () => void;
+  /** Whether a point's staff note is drawn over the film. */
+  notesOn?: boolean;
+  /**
+   * Absent where the room loads no notes (a read-only report, outside the
+   * match's workspace, the labelling console): the switch is then not drawn.
+   */
+  onToggleNotes?: () => void;
   onExit: () => void;
   /**
    * Controls to leave off the bar. Default none — the room draws all of them.
@@ -168,7 +176,8 @@ export interface FilmTransportProps {
  * (`film-player.tsx`): the plain glyph when on, Lucide's slashed variant when
  * off — `TimerOff`, `VolumeOff`, and `RepeatOff` from `film-glyphs.tsx` for
  * the one the library lacks. Labels follow: "Loop this point — on/off",
- * "Skip dead time — on/off", "Sound — on/off", "Show the court — on/off".
+ * "Skip dead time — on/off", "Sound — on/off", "Show the court — on/off",
+ * "Show notes — on/off".
  *
  * Each control's tooltip carries the key that does the same thing, which is
  * why the room needs no shortcut overlay: space · ← · → · S · D · L · M · C ·
@@ -457,6 +466,24 @@ export function FilmTransport(p: FilmTransportProps) {
             onClick={p.onToggleCourt}
           >
             <Grid2x2
+              className="h-full w-full"
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+          </Glyph>
+        )}
+
+        {/* The note's own switch, beside the court's and coloured the same
+            way: on is white, off dims to --on-dark-muted. Remembered as the
+            court is (`film-room-prefs.ts`). */}
+        {p.onToggleNotes && (
+          <Glyph
+            label={p.notesOn ? "Show notes — on" : "Show notes — off"}
+            pressed={Boolean(p.notesOn)}
+            className={p.notesOn ? "text-white" : "text-[var(--on-dark-muted)]"}
+            onClick={p.onToggleNotes}
+          >
+            <StickyNote
               className="h-full w-full"
               strokeWidth={1.6}
               aria-hidden="true"

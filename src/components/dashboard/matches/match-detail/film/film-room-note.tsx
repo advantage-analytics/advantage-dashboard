@@ -1,7 +1,7 @@
 "use client";
 
 import { Play } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import type {
@@ -12,7 +12,16 @@ import type {
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
-import type { BoardAnchor, BoardPosition, BoardSize } from "./board-position";
+import {
+  BASE_BOARD_INSETS,
+  anchorPosition,
+  clampBoardPosition,
+  type BoardAnchor,
+  type BoardInsets,
+  type BoardPosition,
+  type BoardSize,
+} from "./board-position";
+import { ANCHOR_LABEL, SETTLE_CLASS, useCornerDrag } from "./use-corner-drag";
 
 /**
  * Two things the fullscreen room draws over the film on the left (canvas
@@ -29,9 +38,11 @@ import type { BoardAnchor, BoardPosition, BoardSize } from "./board-position";
  *
  * Presentational, plus the pure rules the room and the Video tab decide by.
  * Nothing here loads: the notes are the Video tab's `usePointNotes`, the
- * playlist is the report's. Where the note sits beyond "under the court on
- * the left" — moving it, a switch to hide it — is T13. It imports nothing
- * heavier than the avatar: the Video tab's main chunk carries its rules.
+ * playlist is the report's. Where the note sits (T13): in the room's stack
+ * under the court card, or under the board with the court off, and movable
+ * on the room's one mechanic (`use-corner-drag.ts`). The "Show notes" switch
+ * lives in the transport. It imports nothing heavier than the avatar and that
+ * hook: the Video tab's main chunk carries its rules.
  */
 
 /* ── Who counts as staff ─────────────────────────────────────────────────── */
@@ -213,34 +224,128 @@ export function useRoomOpening(
   return { shown: id !== null && !pointStarted && goneFor !== id, dismiss };
 }
 
-/* ── Placement ───────────────────────────────────────────────────────────── */
+/* ── Placement ───────────────────────────────────────────────────────── */
 
 /** The gap between the court card (or the board) and the note under it. */
 const NOTE_GAP = 20;
 /** The note's column: the scoreboard's width on the D4 board. */
 export const ROOM_NOTE_WIDTH = 320;
-/** Where the note sits when the board is not in the top-left column. */
+/** Where the note sits with nothing to stack under and no corner of its own. */
 const NOTE_FALLBACK = { left: 24, top: 24 } as const;
 
+/** Where the note's own corner is remembered, once the viewer has moved it. */
+export const ROOM_NOTE_ANCHOR_STORAGE_KEY = "film-room:note-anchor";
+
+/** One object in the room's stack, at rest: its corner, pixels and size. */
+export interface RoomStackObject {
+  anchor: BoardAnchor;
+  position: BoardPosition;
+  size: BoardSize;
+}
+
 /**
- * Under the court card's resting place in the board's top-left column, or
- * under the board with the court off. Any other board corner leaves that
- * column empty, so the note takes its top. Moving it is T13.
+ * The room's stack the note joins: the board, and the court card while it is
+ * shown (null with the court off). Null for an object not yet measured.
  */
-export function roomNoteSlot(
-  board: {
-    anchor: BoardAnchor;
-    position: BoardPosition;
-    size: BoardSize;
-  } | null,
-  /** The court card's height (`FILM_COURT_SIZE`), or null with the court off. */
-  courtHeight: number | null,
+export interface RoomStack {
+  board: RoomStackObject | null;
+  court: RoomStackObject | null;
+}
+
+/**
+ * What the note stacks against in a corner: the court when it rests there,
+ * else the board when it does — or, for a note with no corner of its own,
+ * the foot of the stack wherever it is (the court, or the board with the
+ * court off). Null for a corner nothing else rests in.
+ */
+function stackFoot(
+  stack: RoomStack,
+  corner: BoardAnchor | null,
+): RoomStackObject | null {
+  if (corner === null) return stack.court ?? stack.board;
+  if (stack.court?.anchor === corner) return stack.court;
+  if (stack.board?.anchor === corner) return stack.board;
+  return null;
+}
+
+/**
+ * The note stacked against one object: 20px under it in a top corner, 20px
+ * above it in a bottom one (the stack grows away from its corner, as the
+ * court does from the board), on the column's outer edge — the board's left
+ * edge on the left (T2b), its right edge on the right.
+ */
+export function noteStackSlot(
+  above: RoomStackObject,
+  note: BoardSize,
+  room: BoardSize,
 ): BoardPosition {
-  if (!board || board.anchor !== "top-left") return { ...NOTE_FALLBACK };
-  const boardFoot = board.position.top + board.size.height;
-  // `courtSlot`'s 28px gap under the board, then the court's pinned box.
-  const foot = courtHeight === null ? boardFoot : boardFoot + 28 + courtHeight;
-  return { left: board.position.left, top: foot + NOTE_GAP };
+  const [row, column] = above.anchor.split("-") as [
+    "top" | "bottom",
+    "left" | "right",
+  ];
+  const left =
+    column === "left"
+      ? above.position.left
+      : above.position.left + above.size.width - note.width;
+  const top =
+    row === "top"
+      ? above.position.top + above.size.height + NOTE_GAP
+      : above.position.top - NOTE_GAP - note.height;
+  return clampBoardPosition({ left, top }, note, room);
+}
+
+/**
+ * Where the note rests. With no corner of its own (`null`, a viewer who never
+ * moved it) it is the foot of the room's stack: under the court card, or
+ * under the board with the court off (T2c). Dropped into a corner the board
+ * or the court rests in, it stacks against that object rather than over it;
+ * dropped into an empty corner, it takes that corner with the board's
+ * clearances.
+ */
+export function noteRest(
+  noteAnchor: BoardAnchor | null,
+  stack: RoomStack,
+  note: BoardSize,
+  room: BoardSize,
+  insets: BoardInsets = BASE_BOARD_INSETS,
+): BoardPosition {
+  const foot = stackFoot(stack, noteAnchor);
+  if (foot) return noteStackSlot(foot, note, room);
+  if (noteAnchor === null)
+    return clampBoardPosition({ ...NOTE_FALLBACK }, note, room);
+  return anchorPosition(noteAnchor, note, room, insets);
+}
+
+/** Before the first measurement: under the stack's foot, assuming a left column. */
+function noteFallback(stack: RoomStack): BoardPosition {
+  const foot = stack.court ?? stack.board;
+  if (!foot) return { ...NOTE_FALLBACK };
+  return {
+    left: foot.position.left,
+    top: foot.position.top + foot.size.height + NOTE_GAP,
+  };
+}
+
+/**
+ * The fade behind the note, kept on the note's side of the room and as wide
+ * as it needs to reach past the note: 520px for a note in either top corner
+ * (D4), wider as it is moved in towards the middle.
+ */
+const NOTE_FADE_MIN = 520;
+/** How far the fade runs on past the note's far edge (24 + 320 + 176 = 520). */
+const NOTE_FADE_PAST = 176;
+
+export function noteFade(
+  at: BoardPosition,
+  note: BoardSize,
+  room: BoardSize | null,
+): { side: "left" | "right"; width: number } {
+  const right = room !== null && at.left + note.width / 2 > room.width / 2;
+  const reach = right ? (room?.width ?? 0) - at.left : at.left + note.width;
+  return {
+    side: right ? "right" : "left",
+    width: Math.max(NOTE_FADE_MIN, Math.round(reach + NOTE_FADE_PAST)),
+  };
 }
 
 /* ── Drawing ─────────────────────────────────────────────────────────────── */
@@ -341,36 +446,143 @@ export function FilmRoomOpening({
   );
 }
 
+/** The fade's width follows the note into its corner on the same glide. */
+const FADE_SETTLE_CLASS =
+  "transition-[width] duration-[360ms] ease-[var(--ease-out-expo)] motion-reduce:transition-none";
+
 /**
  * A point's note while it plays (D4): the words, then one line — avatar,
  * name, and the reply count only when there are replies. A soft fade sits
- * behind it on the left. It takes no pointer: a click there is still a click
- * on the film.
+ * behind it on its side of the room and moves with it.
+ *
+ * It moves on the room's one mechanic (`use-corner-drag.ts`): dragged, or
+ * nudged by the arrow keys once focused, with a ghost of the corner it will
+ * land in, and its corner remembered under its own key. Until the viewer
+ * drops it somewhere it has no corner (`data-note-anchor="follow"`) and
+ * stacks under the court card, or under the board with the court off.
+ *
+ * The note itself is the handle, and it takes the pointer only for a drag: a
+ * press that does not travel 3px is a click, and a click on the note is
+ * still a click on the film — `onTogglePlay`, as the video's own.
  */
 export function FilmRoomNote({
   note,
-  at,
+  stack,
+  onTogglePlay,
 }: {
   note: RoomPointNote;
-  at: BoardPosition;
+  /** The board and the court the note stacks under. Memoize it. */
+  stack: RoomStack;
+  /** A plain click on the note plays or pauses the film. */
+  onTogglePlay?: () => void;
 }) {
+  const hintId = useId();
+  const rest = useCallback(
+    (at: BoardAnchor | null, size: BoardSize, room: BoardSize) =>
+      noteRest(at, stack, size, room, BASE_BOARD_INSETS),
+    [stack],
+  );
+  const announce = useCallback(
+    (at: BoardAnchor) => `Note in the ${ANCHOR_LABEL[at]} corner.`,
+    [],
+  );
+  const move = useCornerDrag({
+    storageKey: ROOM_NOTE_ANCHOR_STORAGE_KEY,
+    // Null, not a corner: a viewer who never moved the note sees it in the
+    // stack, wherever the board and the court are.
+    defaultAnchor: null,
+    rest,
+    fallback: noteFallback(stack),
+    announce,
+  });
+  const size = move.sizes?.self ?? { width: ROOM_NOTE_WIDTH, height: 0 };
+  const fade = noteFade(move.position, size, move.sizes?.room ?? null);
+
+  // Where the press began, so a click that is really the end of a drag does
+  // not also play or pause the film. Null for a press that continued a
+  // keyboard hold: that one is finishing a move.
+  const press = useRef<{ x: number; y: number } | null>(null);
+
   return (
     <>
       <div
         aria-hidden="true"
         data-film-room-fade="note"
-        className="pointer-events-none absolute inset-y-0 left-0 w-[520px] max-w-full"
+        data-fade-side={fade.side}
+        className={cn(
+          "pointer-events-none absolute inset-y-0 max-w-full",
+          fade.side === "left" ? "left-0" : "right-0",
+          !move.free && move.placed && FADE_SETTLE_CLASS,
+        )}
         style={{
-          background:
-            "linear-gradient(to right, rgba(0,0,0,0.66), rgba(0,0,0,0.36) 50%, rgba(0,0,0,0))",
+          width: fade.width,
+          background: `linear-gradient(to ${fade.side === "left" ? "right" : "left"}, rgba(0,0,0,0.66), rgba(0,0,0,0.36) 50%, rgba(0,0,0,0))`,
         }}
       />
+      {move.ghost && (
+        <div
+          aria-hidden="true"
+          data-film-note-ghost=""
+          className={cn(
+            "pointer-events-none absolute rounded-[var(--radius-element)] bg-white/[0.06] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.28)]",
+            SETTLE_CLASS,
+          )}
+          style={{
+            left: move.ghost.left,
+            top: move.ghost.top,
+            width: size.width,
+            height: size.height,
+          }}
+        />
+      )}
       <section
+        {...move.containerProps}
         aria-label="Note on this point"
+        aria-describedby={hintId}
         data-film-room-note=""
-        className="pointer-events-none absolute max-w-[calc(100%-48px)]"
-        style={{ left: at.left, top: at.top, width: ROOM_NOTE_WIDTH }}
+        data-note-anchor={move.anchorAttr}
+        className={cn(
+          "absolute max-w-[calc(100%-48px)] touch-none rounded-[var(--radius-element)] select-none",
+          move.free
+            ? "cursor-grabbing"
+            : cn("cursor-grab", move.placed && SETTLE_CLASS),
+          // Held is the focus outline at full weight, as on the board (R6).
+          move.held && "shadow-[var(--focus-ring)]",
+        )}
+        style={{
+          left: move.position.left,
+          top: move.position.top,
+          width: ROOM_NOTE_WIDTH,
+        }}
+        onPointerDown={(e) => {
+          press.current =
+            e.button === 0 && !move.held
+              ? { x: e.clientX, y: e.clientY }
+              : null;
+          move.handleProps.onPointerDown(e);
+        }}
+        onPointerMove={move.handleProps.onPointerMove}
+        onPointerUp={move.handleProps.onPointerUp}
+        onPointerCancel={move.handleProps.onPointerCancel}
+        onLostPointerCapture={move.handleProps.onLostPointerCapture}
+        onClick={(e) => {
+          const from = press.current;
+          press.current = null;
+          if (!from) return;
+          if (Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 3) return;
+          onTogglePlay?.();
+        }}
       >
+        <span id={hintId} className="sr-only">
+          Drag the note to move it, or press the arrow keys to nudge it 8 pixels
+          at a time — 40 with Shift. Space picks it up and drops it into the
+          nearest corner; Escape cancels the move.
+        </span>
+        <span aria-live="polite" className="sr-only">
+          {move.announcement && (
+            <span key={move.announcement.seq}>{move.announcement.text}</span>
+          )}
+        </span>
         <p
           className="text-[14px] leading-[1.65] tracking-[0.1px] text-pretty whitespace-pre-line text-[var(--on-dark-strong)]"
           style={{ textShadow: ON_FILM_TEXT_SHADOW }}
