@@ -4,6 +4,8 @@ import {
   type MatchScore,
 } from "@/lib/data/match-utils";
 import { PLAYLIST_PARAM } from "@/components/dashboard/matches/match-detail/report-view";
+import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
+import type { NoteAuthor, PointNote } from "@/lib/data/point-notes";
 
 /**
  * Pure helpers for the public share page (`/m/[token]`). No server imports,
@@ -334,4 +336,72 @@ export function sharedStaffNotes(
     });
   }
   return notes;
+}
+
+/* ── …and on the page ────────────────────────────────────────────────────── */
+
+/**
+ * A link's playlists in the shape the report reads (`MatchPlaylist`), for
+ * the read-only playlists provider on `/m/[token]`. Every one is shown to
+ * players (the link carries no other kind), and none names its creator: the
+ * link carries no user id, so the playlist note's byline reads "Playlist
+ * note" alone.
+ */
+export function sharedPlaylistsForReport(
+  matchId: string,
+  playlists: readonly SharedPlaylist[],
+): MatchPlaylist[] {
+  return playlists.map((playlist) => ({
+    id: playlist.id,
+    matchId,
+    name: playlist.name,
+    note: playlist.note,
+    visibleToPlayers: true,
+    createdBy: null,
+    createdAt: "",
+    updatedAt: "",
+    pointIds: [...playlist.pointIds],
+  }));
+}
+
+/** A link's staff notes, grouped for the This point card. */
+export interface SharedNotesByPoint {
+  /** Each point's notes, oldest first (the order the link gave them). */
+  byPoint: Map<string, PointNote[]>;
+  /**
+   * How each note's writer is printed, keyed by the note's own id — the link
+   * carries no author id, so each note is its own author key and no two
+   * notes are ever tied to one person by an id.
+   */
+  authors: Map<string, NoteAuthor>;
+}
+
+/**
+ * Groups a link's staff notes by point, as `PointNote`s the card's thread
+ * draws. A writer whose profile has no name prints as "Staff" — every note on
+ * a link is a staff note — never as the dashboard's "Teammate".
+ */
+export function sharedNotesByPoint(
+  notes: readonly SharedNote[],
+): SharedNotesByPoint {
+  const byPoint = new Map<string, PointNote[]>();
+  const authors = new Map<string, NoteAuthor>();
+  for (const note of notes) {
+    const list = byPoint.get(note.pointId) ?? [];
+    list.push({
+      id: note.id,
+      pointId: note.pointId,
+      authorId: note.id,
+      body: note.body,
+      createdAt: note.createdAt,
+      editedAt: null,
+    });
+    byPoint.set(note.pointId, list);
+    authors.set(note.id, {
+      name: note.author.name ?? "Staff",
+      initials: note.author.initials,
+      avatarUrl: note.author.avatarUrl,
+    });
+  }
+  return { byPoint, authors };
 }

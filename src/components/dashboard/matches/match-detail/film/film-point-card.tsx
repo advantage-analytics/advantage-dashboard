@@ -72,8 +72,11 @@ import { useViewerMark } from "./use-viewer-mark";
  * `wonByPlayer1`, never from player1/player2 read off the point.
  *
  * Read-only reports (share page, sample match): the film tab passes no
- * `notes` and no `onToggleSaved`, and the card draws neither —
- * no disabled controls telling a reader that this page writes.
+ * `onToggleSaved`, and the card draws no bookmark — no disabled controls
+ * telling a reader that this page writes. The sample passes no `notes`
+ * either. A share link passes the staff notes it carries, for a point that
+ * has any, with no `onSend`: the thread reads, and there is no reply field
+ * (board 9).
  */
 
 export interface NotesThread {
@@ -83,7 +86,11 @@ export interface NotesThread {
   authors: Map<string, NoteAuthor>;
   /** The signed-in viewer, to mark "You" and offer Delete on their own notes. */
   viewerId: string | null;
-  onSend: (body: string) => Promise<boolean>;
+  /**
+   * Absent on a share link, whose reader writes nothing: no reply field is
+   * drawn.
+   */
+  onSend?: (body: string) => Promise<boolean>;
   onDelete: (noteId: string) => void;
   onRetry: () => void;
 }
@@ -259,7 +266,7 @@ export const FilmPointCard = memo(function FilmPointCard({
         <>
           <PointSummary point={point} />
           {notes && <Thread notes={notes} />}
-          {notes && (
+          {notes?.onSend && (
             <Composer
               key={point.id}
               onSend={notes.onSend}

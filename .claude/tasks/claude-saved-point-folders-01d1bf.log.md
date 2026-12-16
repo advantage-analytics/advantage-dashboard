@@ -220,3 +220,13 @@ is the runner's. Newest entries at the bottom.
 2. Check `opengraph-image.tsx` and `generateMetadata` print no statistic for a link with statistics off.
 3. Playlist and note reads fail closed to none with a console log; worth a look at `/pr-check`.
 4. Eyes-on must open a real shared link to prove the new embeds.
+
+## T19 · Open playlists on the public page — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (rail rows seeded on the server; card notes always ready; no-view-left shows the unavailable pane)
+**changed:** `/m/[token]` wraps the report in a new `ReadOnlyMatchPlaylistsProvider` (refuses every write, never makes a Supabase client) fed by the link's visible playlists, so `?pl=` opens a playlist and an unknown one falls back. The card shows the link's staff notes read-only (`sharedNotesThread`; reply box only when `onSend` exists); no Edit, Add to playlist, bookmark, eyes or menus on the link. Statistics view and row absent when `includesStatistics` is false (`sharedReportViews` / `sharedDefaultView`: Statistics, else Video, else Visualizations). Offline cases in `tests/film-read-only-states.spec.ts` with `tests/fixtures/shared-link-film-harness.tsx`; live cases in `match-share-browser.spec.ts` (skip against production).
+**follow-ups:**
+
+1. A valid link with no view left (statistics off, nothing else ready yet) shows the existing "That link isn't valid" pane; Cj to choose wording.
+2. Run `match-share-browser.spec.ts` against a non-production project.
+3. Layout not on the boards: no thread on a point with no notes; a writer with no name prints "Staff"; the playlist note's byline reads "Playlist note" (the link carries no creator); fullscreen's note overlay is not fed on the link.

@@ -63,7 +63,11 @@ import {
 import type { LandedFilmCut } from "@/components/dashboard/matches/match-detail/film-cut-context";
 import { FilmFilterStrip } from "./film-filter-strip";
 import { useAttachmentPlayback } from "./use-attachment-playback";
-import { FilmReadOnlyContext, useFilmReadOnly } from "./film-read-only";
+import {
+  FilmReadOnlyContext,
+  sharedNotesThread,
+  useFilmReadOnly,
+} from "./film-read-only";
 import { useFilmFilterContext } from "./use-film-filter-context";
 import {
   filmDraftCount,
@@ -77,6 +81,10 @@ import {
   type FilmPlaylistLayer,
 } from "./film-list-filters";
 import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
+import {
+  sharedNotesByPoint,
+  type SharedNote,
+} from "@/lib/data/match-share-format";
 import type { FilmRoomEntry } from "./film-fullscreen";
 import {
   playlistOpeningOf,
@@ -116,6 +124,7 @@ export function FilmTab({
   unit,
   readOnly: readOnlyProp = false,
   playbackEndpoint: playbackEndpointProp,
+  sharedNotes,
 }: {
   video: MatchVideo | null;
   /**
@@ -135,6 +144,13 @@ export function FilmTab({
    * one (`/api/sample-match/video`); a real match's URL is not renewed.
    */
   playbackEndpoint?: string;
+  /**
+   * The staff notes a share link carries (`getSharedMatchData().staffNotes`),
+   * read in the This point card with no reply field. Only `/m/[token]` passes
+   * them; everywhere else the card's notes come from the workspace's own read
+   * (`usePointNotes`), or not at all on a read-only report.
+   */
+  sharedNotes?: readonly SharedNote[];
   /**
    * The viewer's Units preference (Stage 2C), from the match page. Threaded
    * as a PROP rather than read off `useMatchReport()`: the film subtree
@@ -176,6 +192,7 @@ export function FilmTab({
             unit={unit}
             playbackEndpoint={playbackEndpoint}
             sharedLink={readOnlyProp}
+            sharedNotes={sharedNotes}
             openPlaylist={openPlaylist}
             leavePlaylist={leavePlaylist}
           />
@@ -193,10 +210,13 @@ function FilmRoom({
   unit,
   playbackEndpoint,
   sharedLink,
+  sharedNotes,
   openPlaylist,
   leavePlaylist,
 }: {
   video: MatchVideo;
+  /** `FilmTab`'s `sharedNotes`: a share link's staff notes. */
+  sharedNotes?: readonly SharedNote[];
   /**
    * The open playlist, or null for All points (`MatchReportState`). Applied
    * as the list's fifth layer: only its points, in match order, under every
@@ -881,7 +901,14 @@ function FilmRoom({
   });
   const annotate = !readOnly && pointNotes.inWorkspace;
   const forActive = activePointId ? pointNotes.forPoint(activePointId) : null;
+  // A share link's staff notes, grouped once and read only
+  // (`sharedNotesThread`).
+  const linkNotes = useMemo(
+    () => (sharedNotes ? sharedNotesByPoint(sharedNotes) : null),
+    [sharedNotes],
+  );
   const cardNotes = useMemo<NotesThread | undefined>(() => {
+    if (linkNotes) return sharedNotesThread(linkNotes, activePointId);
     if (!annotate || !activePointId || !forActive) return undefined;
     return {
       status: pointNotes.status,
@@ -892,7 +919,7 @@ function FilmRoom({
       onDelete: (noteId) => void pointNotes.remove(noteId),
       onRetry: pointNotes.retry,
     };
-  }, [annotate, activePointId, forActive, pointNotes]);
+  }, [linkNotes, annotate, activePointId, forActive, pointNotes]);
   // The playlist note's byline, before a point plays as well.
   const noteAuthors = useMemo(
     () =>

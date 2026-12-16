@@ -266,7 +266,7 @@ ready).
 
 ## T19 · Open playlists on the public page
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T7, T11, T18
 - **files:** best guess — `src/app/m/[token]/page.tsx`, the read-only branches of the film components it renders (`film/film-read-only.ts`, `film/film-point-card.tsx`, `film/film-tab.tsx`), `tests/match-share-browser.spec.ts`, `tests/film-read-only-states.spec.ts`

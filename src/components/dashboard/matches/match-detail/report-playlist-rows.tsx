@@ -56,8 +56,11 @@ import { cn } from "@/lib/utils";
  * database refuses; a refusal is one line under the block.
  *
  * Drawn only where it can work: a report with a playlists provider (the
- * match page, never the admin report, the sample or a share link), a playable
- * video, and the Video view showing — so every other rail is unchanged.
+ * match page, or a share link's read-only one — never the admin report or the
+ * sample), a playable video, and the Video view showing — so every other rail
+ * is unchanged. A share link's reader is a player who cannot write: the rows
+ * there are All points and the link's playlists, with their counts, and no
+ * eye, menu, New playlist or caption (board 9).
  */
 
 /** A playlist still being created has no row yet: nothing may open or change it. */
@@ -115,7 +118,6 @@ export function usePlaylistRowsShown(): boolean {
   const { state, meta } = useMatchReport();
   return (
     playlists !== null &&
-    !meta.readOnly &&
     meta.hasPlayableVideo &&
     meta.views.includes("film") &&
     state.view === "film"
@@ -155,7 +157,11 @@ function PlaylistRows() {
   const ctx = useOptionalMatchPlaylists()!;
   const { state, actions, meta } = useMatchReport();
   const { points } = useMatchData();
-  const canManage = canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
+  // A read-only report (a share link) writes nothing, whatever its meta
+  // says about the workspace — the share page passes a placeholder one.
+  const canManage =
+    !meta.readOnly &&
+    canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
   // Row security already leaves a player only the playlists turned on; the
   // filter says the same thing on screen, should a read ever carry more.
   const playlists = canManage

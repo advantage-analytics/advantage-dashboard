@@ -352,3 +352,42 @@ export function MatchPlaylistsProvider({
     <MatchPlaylistsContext value={value}>{children}</MatchPlaylistsContext>
   );
 }
+
+/** Every write on a read-only list: refused before anything is sent. */
+function readOnlyRefusal<T>(): Promise<Result<T>> {
+  return refused<T>("read-only");
+}
+
+/**
+ * The playlists a public link carries (`/m/[token]`), for a reader with no
+ * account: the same context, so the report opens `?pl=` and the rail nests
+ * the rows exactly as on the dashboard, but nothing here writes — every
+ * write refuses at once and no client is ever made. The parts that would
+ * offer a write (the rail's eye, menu and New playlist, the card's Add to
+ * playlist and the note's Edit) already stand down on a read-only report
+ * (`meta.readOnly`); the refusals are the floor under them.
+ */
+export function ReadOnlyMatchPlaylistsProvider({
+  playlists = NO_PLAYLISTS,
+  children,
+}: {
+  playlists?: MatchPlaylist[];
+  children: React.ReactNode;
+}) {
+  const value = useMemo<MatchPlaylistsContextValue>(
+    () => ({
+      playlists,
+      createPlaylist: readOnlyRefusal,
+      renamePlaylist: readOnlyRefusal,
+      setPlaylistVisibility: readOnlyRefusal,
+      setPlaylistNote: readOnlyRefusal,
+      deletePlaylist: readOnlyRefusal,
+      addPlaylistPoints: readOnlyRefusal,
+      removePlaylistPoint: readOnlyRefusal,
+    }),
+    [playlists],
+  );
+  return (
+    <MatchPlaylistsContext value={value}>{children}</MatchPlaylistsContext>
+  );
+}

@@ -54,6 +54,39 @@ export const ALL_REPORT_VIEWS: readonly ReportView[] = REPORT_VIEWS.map(
 );
 
 /**
+ * The views a public link (`/m/[token]`) offers, in rail order: Statistics
+ * only when the link carries the statistics (`include_statistics`),
+ * Visualizations when it carries them, Video when a playable video was
+ * resolved. May be empty — the page then draws its unavailable pane rather
+ * than a report with nothing in it.
+ */
+export function sharedReportViews(opts: {
+  statistics: boolean;
+  visualizations: boolean;
+  video: boolean;
+}): ReportView[] {
+  return [
+    ...(opts.statistics ? (["statistics"] as const) : []),
+    ...(opts.visualizations ? (["shots"] as const) : []),
+    ...(opts.video ? (["film"] as const) : []),
+  ];
+}
+
+/**
+ * The view a public link opens at when its URL names none: Statistics when
+ * the link carries it, as before; otherwise Video when there is one (the
+ * playlists and notes live there), else Visualizations. `null` for a link
+ * that offers no view.
+ */
+export function sharedDefaultView(
+  views: readonly ReportView[],
+): ReportView | null {
+  if (views.includes("statistics")) return "statistics";
+  if (views.includes("film")) return "film";
+  return views[0] ?? null;
+}
+
+/**
  * The active view → the query string, carrying every other parameter through
  * so switching views never drops one. Selecting the default view clears `tab`
  * rather than writing it — the same "absent is default" rule `setScopeQuery`
