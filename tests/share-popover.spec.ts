@@ -3,7 +3,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { Match } from "@/lib/data/types";
-import { createLoader } from "./fixtures/vm-modules";
+import { createLoader, renderFunction } from "./fixtures/vm-modules";
 
 /**
  * The Share popover (`share-match-button.tsx`), rendered offline to static
@@ -19,6 +19,10 @@ import { createLoader } from "./fixtures/vm-modules";
  *    match's `/dashboard` URL, which only a signed-in member can open.
  *  - A teammate who cannot publish: the ladder is unavailable (aria-disabled,
  *    never removed from the tab order) and the note names who can.
+ *  - Staff of the match's team: a third rung above the team's, "Coaches and
+ *    staff only", holds the match from players (board 5). With a link on it
+ *    asks first (`LinkOffConfirm`), then `setMatchHeldFromPlayers` turns the
+ *    link off and sets the hold, after checking the caller's role itself.
  */
 
 const passthrough = (tag: string) =>
@@ -46,37 +50,51 @@ const loader = createLoader({
       setMatchShareVisualizations: async () => ({ ok: true, url: null }),
       setMatchShareVideo: async () => ({ ok: true, url: null }),
       setMatchShareStatistics: async () => ({ ok: true, url: null }),
+      setMatchHeldFromPlayers: async () => ({ ok: true, held: true }),
     },
   },
 });
 
-const { SharePopoverPanel } = loader.load(
-  "src/components/dashboard/matches/match-detail/share-match-button.tsx",
-) as {
-  SharePopoverPanel: React.ComponentType<{
-    match: Match;
-    share: {
-      link: {
-        url: string;
-        includesVisualizations: boolean;
-        includesVideo: boolean;
-        includesStatistics?: boolean;
+const { SharePopoverPanel, accessStep, LinkOffConfirm, HELD_NOTE } =
+  loader.load(
+    "src/components/dashboard/matches/match-detail/share-match-button.tsx",
+  ) as {
+    accessStep: (
+      now: { held: boolean; linkOn: boolean },
+      to: "held" | "team" | "public",
+    ) => string;
+    LinkOffConfirm: React.ComponentType<{
+      kind: "off" | "hold";
+      pending: boolean;
+      onKeep: () => void;
+      onConfirm: () => void;
+    }>;
+    HELD_NOTE: string;
+    SharePopoverPanel: React.ComponentType<{
+      match: Match;
+      share: {
+        link: {
+          url: string;
+          includesVisualizations: boolean;
+          includesVideo: boolean;
+          includesStatistics?: boolean;
+        } | null;
+        canShare: boolean;
+        canShareVideo: boolean;
+        canShareStatistics?: boolean;
+        publicLinkOn: boolean;
+        audience: unknown;
+        hold?: { held: boolean } | null;
+      };
+      hasVideo?: boolean;
+      onClose: () => void;
+      openPlaylist?: {
+        id: string;
+        name: string;
+        visibleToPlayers: boolean;
       } | null;
-      canShare: boolean;
-      canShareVideo: boolean;
-      canShareStatistics?: boolean;
-      publicLinkOn: boolean;
-      audience: unknown;
-    };
-    hasVideo?: boolean;
-    onClose: () => void;
-    openPlaylist?: {
-      id: string;
-      name: string;
-      visibleToPlayers: boolean;
-    } | null;
-  }>;
-};
+    }>;
+  };
 
 const MATCH: Match = {
   id: "11111111-2222-4333-8444-555555555555",
@@ -124,6 +142,7 @@ function render(
     audience = { kind: "personal" },
     publicLinkOn = shareLink !== null,
     openPlaylist = null,
+    hold = null,
   }: {
     canShare?: boolean;
     canShareVideo?: boolean;
@@ -136,6 +155,7 @@ function render(
       name: string;
       visibleToPlayers: boolean;
     } | null;
+    hold?: { held: boolean } | null;
   } = {},
 ) {
   return renderToStaticMarkup(
@@ -153,6 +173,7 @@ function render(
         canShareStatistics,
         audience,
         publicLinkOn,
+        hold,
       },
       hasVideo,
       onClose: () => {},
@@ -562,4 +583,319 @@ test("a hidden playlist, no playlist, or a link without the video offers no play
   );
   expect(noVideo).not.toContain("data-share-playlist-row");
   expect(mailedUrl(noVideo)).toBe(PUBLIC_URL);
+});
+
+// ── The hold: "Coaches and staff only" (board 5, T25) ──────────────────────
+
+test("staff of the match's team get the hold rung above the team's, in the boards' words", () => {
+  const html = render(null, { audience: TEAM, hold: { held: false } });
+  expect(rungs(html)).toEqual([
+    { label: "Coaches and staff only", checked: false },
+    { label: "Meridian State", checked: true },
+    { label: "Anyone with the link", checked: false },
+  ]);
+  expect(html).toContain("Hold this match from players");
+  expect(html).toContain("Coaches, staff and players");
+  expect(html).toContain("No sign-in<");
+  expect(html).not.toContain("Everyone on the team can open it");
+  // Not held: the team link is still the team's to copy.
+  expect(html).toContain("Team link");
+  expect(html).toContain(TEAM_URL.replace("https://", ""));
+  expect(html).not.toContain(HELD_NOTE);
+});
+
+test("a held match has the hold chosen, no link of any kind, and says how to give it back", () => {
+  const html = render(null, { audience: TEAM, hold: { held: true } });
+  expect(rungs(html)).toEqual([
+    { label: "Coaches and staff only", checked: true },
+    { label: "Meridian State", checked: false },
+    { label: "Anyone with the link", checked: false },
+  ]);
+  expect(html).toContain("Players can’t open this match");
+  expect(html).toContain(
+    "Players get it back when you choose the team again. A link can’t be on while the match is held.",
+  );
+  expect(html).not.toContain("Team link");
+  expect(html).not.toContain("/dashboard/");
+  expect(html).not.toContain("/m/");
+  expect(html).not.toContain("Copy");
+  // The chosen rung holds the group's one tab stop.
+  const tags = rungTags(html);
+  expect(tags[0]).toContain('tabindex="0"');
+  expect(tags[1]).toContain('tabindex="-1"');
+});
+
+test("staff with a link on see the link chosen and the hold still offered", () => {
+  const html = render(
+    { url: PUBLIC_URL },
+    { audience: TEAM, hold: { held: false } },
+  );
+  expect(rungs(html).map((r) => r.checked)).toEqual([false, false, true]);
+  expect(html).toContain("On the link");
+});
+
+test("nobody but team staff is offered the hold", () => {
+  // A personal match has no players to hold it from.
+  expect(
+    rungs(render(null, { hold: { held: false } })).map((r) => r.label),
+  ).toEqual(["Only you", "Anyone with the link"]);
+  // A player who may share (no `hold` from the loader), and a teammate who
+  // may not share at all.
+  for (const html of [
+    render(null, { audience: TEAM }),
+    render(null, { audience: TEAM, canShare: false, hold: { held: false } }),
+  ]) {
+    expect(html).not.toContain("Coaches and staff only");
+    expect(html).toContain("Everyone on the team can open it");
+    expect(html).toContain("No sign-in needed");
+    expect(rungs(html)).toHaveLength(2);
+  }
+});
+
+test("choosing a rung: the hold asks first only while a link is on, and releasing never revives a link", () => {
+  const free = { held: false, linkOn: false };
+  const linked = { held: false, linkOn: true };
+  const held = { held: true, linkOn: false };
+  // To the hold.
+  expect(accessStep(free, "held")).toBe("hold");
+  expect(accessStep(linked, "held")).toBe("confirm-hold");
+  expect(accessStep(held, "held")).toBe("none");
+  // To the team: a held match is given back without a question, and no link
+  // comes with it.
+  expect(accessStep(held, "team")).toBe("release");
+  expect(accessStep(linked, "team")).toBe("confirm-off");
+  expect(accessStep(free, "team")).toBe("none");
+  // To the link: a held match is given back, then a NEW link goes on.
+  expect(accessStep(held, "public")).toBe("release-and-link");
+  expect(accessStep(free, "public")).toBe("link-on");
+  expect(accessStep(linked, "public")).toBe("none");
+});
+
+test("the hold's confirmation says the link dies, and Keep link takes the focus", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(LinkOffConfirm, {
+      kind: "hold",
+      pending: false,
+      onKeep: () => {},
+      onConfirm: () => {},
+    }),
+  );
+  expect(html).toContain(
+    "Hold this match from players? The link turns off and stops working for everyone who has it.",
+  );
+  const buttons = [...html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)];
+  expect(buttons.map((b) => b[2])).toEqual(["Keep link", "Turn off and hold"]);
+  // `autoFocus` is a client-only prop React does not print; the spec reads
+  // the element tree for it instead.
+  const tree = renderFunction<{
+    kind: "hold";
+    pending: boolean;
+    onKeep: () => void;
+    onConfirm: () => void;
+  }>(LinkOffConfirm)({
+    kind: "hold",
+    pending: true,
+    onKeep: () => {},
+    onConfirm: () => {},
+  }) as React.ReactElement<{ children: React.ReactElement[] }>;
+  const [keep, confirm] = (
+    tree.props.children[1] as React.ReactElement<{
+      children: React.ReactElement<Record<string, unknown>>[];
+    }>
+  ).props.children;
+  expect(keep.props.autoFocus).toBe(true);
+  // A second click while the first is in flight does nothing.
+  expect(confirm.props.disabled).toBe(true);
+
+  // Stepping down from the link keeps today's words.
+  const off = renderToStaticMarkup(
+    React.createElement(LinkOffConfirm, {
+      kind: "off",
+      pending: false,
+      onKeep: () => {},
+      onConfirm: () => {},
+    }),
+  );
+  expect(off).toContain(
+    "Turn off the link? It stops working for everyone who has it. Turning it back on makes a new one.",
+  );
+  expect(off).toContain(">Turn off<");
+});
+
+// ── The hold's action: `setMatchHeldFromPlayers` ───────────────────────────
+
+const PROGRAM_ID = "22222222-3333-4444-8555-666666666666";
+
+type Step = { op: string; args?: unknown };
+
+/** `share-actions.ts`, run with the caller holding `role` on the match's team. */
+function holdActionAs(
+  role: "owner" | "coach" | "staff" | "player" | null,
+  opts: {
+    programId?: string | null;
+    current?: Record<string, unknown> | null;
+    deleteError?: { code: string } | null;
+    rpcError?: { code: string } | null;
+  } = {},
+) {
+  const steps: Step[] = [];
+  const programId = opts.programId === undefined ? PROGRAM_ID : opts.programId;
+  const client = {
+    from(table: string) {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        delete: () => {
+          steps.push({ op: `delete ${table}` });
+          return {
+            eq: async () => ({ error: opts.deleteError ?? null }),
+          };
+        },
+        maybeSingle: async () => ({
+          data:
+            table === "matches"
+              ? { program_id: programId }
+              : (opts.current ?? null),
+          error: null,
+        }),
+      };
+      return query;
+    },
+    async rpc(name: string, args: unknown) {
+      steps.push({ op: name, args });
+      return { data: null, error: opts.rpcError ?? null };
+    },
+  };
+  const context = {
+    viewer: { id: "viewer" },
+    active: { kind: "personal", id: "viewer", role: "owner" },
+    available: [
+      { kind: "personal", id: "viewer", role: "owner" },
+      ...(role === null ? [] : [{ kind: "team", id: PROGRAM_ID, role }]),
+    ],
+  };
+  const mod = createLoader({
+    stubs: {
+      "next/cache": { revalidatePath: () => steps.push({ op: "revalidate" }) },
+      "@/lib/supabase/server": { createClient: async () => client },
+      "@/lib/workspace/active-workspace-server": {
+        getWorkspaceContext: async () => context,
+      },
+      "@/lib/data/action-context": {
+        requireWorkspaceContext: async () => ({
+          supabase: client,
+          viewerId: "viewer",
+        }),
+      },
+      "@/lib/data/match-share-server": {
+        matchShareUrl: (token: string) => `https://app.example.com/m/${token}`,
+      },
+      "@/lib/services/programs/tokens": { generateToken: () => "tok" },
+    },
+  }).load("src/app/dashboard/matches/(detail)/[matchId]/share-actions.ts") as {
+    setMatchHeldFromPlayers: (
+      matchId: string,
+      held: boolean,
+    ) => Promise<Record<string, unknown>>;
+  };
+  return { setMatchHeldFromPlayers: mod.setMatchHeldFromPlayers, steps };
+}
+
+const KEPT = {
+  players_see_statistics: false,
+  players_see_visualizations: null,
+  held_from_players: false,
+};
+
+test.describe("setMatchHeldFromPlayers", () => {
+  test("refuses a player, a non-member and a personal match before touching the link", async () => {
+    for (const run of [
+      holdActionAs("player"),
+      holdActionAs(null),
+      holdActionAs("coach", { programId: null }),
+    ]) {
+      expect(await run.setMatchHeldFromPlayers(MATCH.id, true)).toEqual({
+        ok: false,
+        error: "forbidden",
+        linkOff: false,
+      });
+      expect(run.steps).toEqual([]);
+    }
+    const bad = holdActionAs("coach");
+    expect(await bad.setMatchHeldFromPlayers("nope", true)).toMatchObject({
+      ok: false,
+      error: "forbidden",
+    });
+    expect(bad.steps).toEqual([]);
+  });
+
+  test("staff hold: the link goes off first, then the hold, with the views kept as they were", async () => {
+    for (const role of ["owner", "coach", "staff"] as const) {
+      const run = holdActionAs(role, { current: KEPT });
+      expect(await run.setMatchHeldFromPlayers(MATCH.id, true), role).toEqual({
+        ok: true,
+        held: true,
+      });
+      expect(run.steps, role).toEqual([
+        { op: "delete match_share_links" },
+        {
+          op: "set_match_player_settings",
+          args: {
+            p_match_id: MATCH.id,
+            p_players_see_statistics: false,
+            p_players_see_visualizations: null,
+            p_held_from_players: true,
+          },
+        },
+        { op: "revalidate" },
+      ]);
+    }
+  });
+
+  test("a link that will not turn off holds nothing", async () => {
+    const run = holdActionAs("coach", { deleteError: { code: "42501" } });
+    expect(await run.setMatchHeldFromPlayers(MATCH.id, true)).toEqual({
+      ok: false,
+      error: "failed",
+      linkOff: false,
+    });
+    expect(run.steps).toEqual([{ op: "delete match_share_links" }]);
+  });
+
+  test("a hold that fails after the link went off says the link is off", async () => {
+    const run = holdActionAs("coach", { rpcError: { code: "57014" } });
+    expect(await run.setMatchHeldFromPlayers(MATCH.id, true)).toEqual({
+      ok: false,
+      error: "failed",
+      linkOff: true,
+    });
+    const refused = holdActionAs("coach", { rpcError: { code: "42501" } });
+    expect(await refused.setMatchHeldFromPlayers(MATCH.id, true)).toEqual({
+      ok: false,
+      error: "forbidden",
+      linkOff: true,
+    });
+  });
+
+  test("releasing clears the hold only: no link is touched or turned on", async () => {
+    const run = holdActionAs("staff", {
+      current: { ...KEPT, held_from_players: true },
+    });
+    expect(await run.setMatchHeldFromPlayers(MATCH.id, false)).toEqual({
+      ok: true,
+      held: false,
+    });
+    expect(run.steps).toEqual([
+      {
+        op: "set_match_player_settings",
+        args: {
+          p_match_id: MATCH.id,
+          p_players_see_statistics: false,
+          p_players_see_visualizations: null,
+          p_held_from_players: false,
+        },
+      },
+      { op: "revalidate" },
+    ]);
+  });
 });

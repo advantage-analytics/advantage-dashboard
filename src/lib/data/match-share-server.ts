@@ -278,6 +278,15 @@ export interface MatchShareState {
    */
   canShareStatistics: boolean;
   audience: ShareAudience;
+  /**
+   * The hold ("Coaches and staff only", board 5), for staff (owner, coach or
+   * staff) of the match's own team alone: whether the match is held from
+   * players (`match_player_settings.held_from_players`). Absent or null for
+   * everyone else, a personal match and scouting film (which players cannot
+   * open anyway) — the popover then draws no hold rung.
+   * `setMatchHeldFromPlayers` asks the role again before it writes.
+   */
+  hold?: { held: boolean } | null;
 }
 
 /** "Sep 26" — the note's date. */
@@ -423,14 +432,11 @@ export async function getMatchShareState(
   const createdAt = linkResult.data?.created_at as string | undefined;
   const viewer = workspace?.viewer ?? null;
 
-  const [audience, madeBy, linkExists, staffOrAdmin] = await Promise.all([
+  const scouting = isScoutingMatch(matchResult.data ?? {});
+
+  const [audience, madeBy, linkExists, staffFacts] = await Promise.all([
     programId
-      ? loadTeamAudience(
-          supabase,
-          matchId,
-          programId,
-          isScoutingMatch(matchResult.data ?? {}),
-        )
+      ? loadTeamAudience(supabase, matchId, programId, scouting)
       : Promise.resolve<ShareAudience>({ kind: "personal" }),
     resolveLinkMaker(createdBy, viewer),
     // Only a viewer who could not read the row needs asking, and only once
@@ -446,21 +452,39 @@ export async function getMatchShareState(
     // Who may change the statistics on a team match: the program's staff or
     // an admin (`set_match_share_statistics`). Asked only of a sharer on a
     // team match; a failed read is "may not" — the row then shows read-only
-    // and the function stays the boundary either way.
+    // and the function stays the boundary either way. Staff alone (not an
+    // admin) also get the hold; the match's held flag is read beside the
+    // role, and a failed read of it offers no hold rung.
     canShare && programId
       ? Promise.all([
           supabase.rpc("is_program_staff", { p_program_id: programId }),
           supabase.rpc("is_admin"),
-        ]).then(([staff, admin]) => {
+          scouting
+            ? Promise.resolve(null)
+            : supabase
+                .from("match_player_settings")
+                .select("held_from_players")
+                .eq("match_id", matchId)
+                .maybeSingle(),
+        ]).then(([staff, admin, settings]) => {
           logShareError("read the viewer's staff role", staff.error, {
             matchId,
           });
           logShareError("read the viewer's admin flag", admin.error, {
             matchId,
           });
-          return staff.data === true || admin.data === true;
+          logShareError("read the match's settings", settings?.error ?? null, {
+            matchId,
+          });
+          return {
+            staffOrAdmin: staff.data === true || admin.data === true,
+            hold:
+              staff.data === true && settings && !settings.error
+                ? { held: settings.data?.held_from_players === true }
+                : null,
+          };
         })
-      : Promise.resolve(false),
+      : Promise.resolve({ staffOrAdmin: false, hold: null }),
   ]);
 
   return {
@@ -477,9 +501,10 @@ export async function getMatchShareState(
       : null,
     canShare,
     canShareVideo: canShare && canShareVideoResult.data === true,
-    canShareStatistics: canShare && (!programId || staffOrAdmin),
+    canShareStatistics: canShare && (!programId || staffFacts.staffOrAdmin),
     publicLinkOn: Boolean(token) || linkExists,
     audience,
+    hold: staffFacts.hold,
   };
 }
 

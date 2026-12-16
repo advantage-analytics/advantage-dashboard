@@ -16,10 +16,20 @@
  * thing edited in place (`setMatchShareVisualizations`, `setMatchShareVideo`,
  * `setMatchShareStatistics`), for the same reason: the link is already in
  * someone's inbox.
+ *
+ * `setMatchHeldFromPlayers` is the one write here that is not about the link
+ * row: "Coaches and staff only" holds the match from players. It asks the
+ * caller's role itself (staff of the match's team) before anything changes,
+ * and turns the link off through the same delete as `disableMatchShare`.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { requireWorkspaceContext } from "@/lib/data/action-context";
+import {
+  staffClientForMatch,
+  writeMatchPlayerSettings,
+} from "@/lib/data/match-player-settings-write";
 import { matchShareUrl } from "@/lib/data/match-share-server";
 import { generateToken } from "@/lib/services/programs/tokens";
 
@@ -255,6 +265,22 @@ export async function setMatchShareStatistics(
   };
 }
 
+/**
+ * The revoke itself: delete the match's link row. Shared by `disableMatchShare`
+ * and the hold, so a held match's link dies the same way. Deleting a link
+ * that is not there is no error.
+ */
+async function deleteShareLink(
+  supabase: SupabaseClient,
+  matchId: string,
+): Promise<boolean> {
+  const { error } = await supabase
+    .from("match_share_links")
+    .delete()
+    .eq("match_id", matchId);
+  return !error;
+}
+
 export async function disableMatchShare(
   matchId: string,
 ): Promise<ShareActionResult> {
@@ -263,11 +289,9 @@ export async function disableMatchShare(
   if (!ctx) return { ok: false, error: "forbidden" };
   const { supabase } = ctx;
 
-  const { error } = await supabase
-    .from("match_share_links")
-    .delete()
-    .eq("match_id", matchId);
-  if (error) return { ok: false, error: "forbidden" };
+  if (!(await deleteShareLink(supabase, matchId))) {
+    return { ok: false, error: "forbidden" };
+  }
 
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
@@ -276,4 +300,58 @@ export async function disableMatchShare(
     includesVisualizations: false,
     includesVideo: false,
   };
+}
+
+export type HoldActionResult =
+  | { ok: true; held: boolean }
+  | {
+      ok: false;
+      error: "forbidden" | "failed";
+      /**
+       * The link was turned off before the hold failed to save. The popover
+       * shows it off and says the match is not held yet, rather than leaving
+       * a link it believes is still on.
+       */
+      linkOff: boolean;
+    };
+
+/**
+ * "Coaches and staff only" in Share's "Who can open it" (board 5): keep the
+ * whole match from the team's players (`match_player_settings
+ * .held_from_players`), or give it back.
+ *
+ * The caller's role on the match's own program is checked HERE, before
+ * anything is written (`staffClientForMatch`): owner, coach or staff, never
+ * a player. `set_match_player_settings` checks `is_program_staff` again and
+ * stays the boundary.
+ *
+ * Holding turns the public link off first, through the same delete as
+ * `disableMatchShare` (a link cannot be on while the match is held), then
+ * stores the hold with the match's two `players_see_*` values sent back
+ * unchanged. If the link cannot be turned off nothing is held; if the hold
+ * cannot be saved after the link went off, the result says so (`linkOff`).
+ * The popover asks before it calls this with a link on.
+ *
+ * Releasing (`held: false`) only clears the hold. It never turns a link back
+ * on: a link that was turned off is dead, and a new one is a separate choice.
+ */
+export async function setMatchHeldFromPlayers(
+  matchId: string,
+  held: boolean,
+): Promise<HoldActionResult> {
+  if (typeof held !== "boolean") {
+    return { ok: false, error: "forbidden", linkOff: false };
+  }
+  const staff = await staffClientForMatch(matchId);
+  if (!staff.ok) return { ok: false, error: staff.error, linkOff: false };
+  const { supabase } = staff;
+
+  if (held && !(await deleteShareLink(supabase, matchId))) {
+    return { ok: false, error: "failed", linkOff: false };
+  }
+
+  const write = await writeMatchPlayerSettings(supabase, matchId, { held });
+  revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
+  if (!write.ok) return { ok: false, error: write.error, linkOff: held };
+  return { ok: true, held };
 }

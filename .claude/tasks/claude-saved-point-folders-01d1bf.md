@@ -347,7 +347,7 @@ ready).
 
 ## T25 · Hold a match from Share
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T17, T22
 - **files:** best guess — `src/components/dashboard/matches/match-detail/share-match-button.tsx`, `src/app/dashboard/matches/(detail)/[matchId]/share-actions.ts`, `tests/share-popover.spec.ts`

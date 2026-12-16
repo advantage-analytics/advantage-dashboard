@@ -298,3 +298,18 @@ Applied to production through the Supabase connector as `match_player_settings` 
 2. Visualizations' points and shots still reach a player locked out of it (the Video view needs them).
 3. The staff eye also appears on scouting film, where players can't open the match anyway.
 4. Wording written by analogy beyond the boards: the "shown on this match only" line, the two-view sentence, the eye tooltips.
+
+## T25 · Hold a match from Share — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** Share popover gains a "Coaches and staff only" rung under "Who can open it" for staff of the match's team (not personal matches, scouting film or players). With a link on, choosing it asks first ("Hold this match from players? The link turns off and stops working for everyone who has it." · Keep link / Turn off and hold). New `setMatchHeldFromPlayers()` in `share-actions.ts`: role check, then link delete, then `held_from_players` write; a failed write after the link went off is reported, not hidden. Releasing never turns a link back on. The read-and-preserve write moved to new `src/lib/data/match-player-settings-write.ts`, now shared with T24's `setMatchPlayerView`. `match-share-server.ts` exposes the current hold to team staff only. 11 new cases in `tests/share-popover.spec.ts`.
+
+**follow-ups:**
+
+1. A held match isn't hidden from players anywhere yet: Ask after T23's migration is applied, pages after T26.
+2. `enableMatchShare` doesn't refuse a held match on the server.
+3. Board 5's rail card ("Held from players") is not built; no task asks for it.
+4. Two-rung popover keeps its old copy ("Everyone on the team can open it", "No sign-in needed"); the board's copy shows only in the staff three-rung version. Cj to decide.
+5. Confirmation and error wording written without a board.
+6. Choosing "Anyone with the link" while held releases the hold and turns a new link on (not drawn).
