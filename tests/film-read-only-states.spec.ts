@@ -326,11 +326,16 @@ test.describe("the share link's Video view in a browser", () => {
       "Note actions",
     ])
       await expect(c.getByRole("button", { name }), name).toHaveCount(0);
-    // Only the stepper is left in the header (board 9).
+    // Only the stepper is left in the header (board 9), and the playlist
+    // note's strip offers Read, which only reads.
     const labels = await c
       .locator("button[aria-label]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-    expect(labels).toEqual(["Previous point", "Next point"]);
+    expect(labels).toEqual([
+      "Previous point",
+      "Next point",
+      "Read the playlist note",
+    ]);
     expect(errors).toEqual([]);
   });
 

@@ -235,6 +235,63 @@ function StackRoom({ id }: { id: string }) {
   );
 }
 
+declare global {
+  interface Window {
+    __readPlaylist: number;
+  }
+}
+window.__readPlaylist = 0;
+
+/**
+ * The playlist's one line in the room (A): under a point's note, or alone
+ * when the point has none, and the opening brought back by "Read" with its
+ * "Back to this point".
+ */
+function PlaylistLineRoom({ id, withNote }: { id: string; withNote: boolean }) {
+  const [reading, setReading] = useState(false);
+  const opening = playlistOpeningOf(
+    {
+      id: `pl-${id}`,
+      name: "Dictating with the backhand",
+      note: "Watch how early you take the backhand when you hit through the middle.",
+      pointIds: ["p1", "p2", "p3"],
+      createdBy: COACH,
+    },
+    { name: "Giacomo Revelli", initials: "GR", photoUrl: null, role: "Coach" },
+  );
+  const drawn = withNote ? roomPointNote(notesWith(), "p1") : null;
+  return (
+    <Room id={id}>
+      {reading && opening ? (
+        <FilmRoomOpening
+          opening={opening}
+          onPlayFirst={() => {}}
+          onBack={() => setReading(false)}
+        />
+      ) : (
+        <FilmRoomNote
+          note={drawn}
+          stack={WITH_COURT}
+          onTogglePlay={() => {
+            window.__toggledPlay += 1;
+          }}
+          playlistLine={
+            opening
+              ? {
+                  opening,
+                  onRead: () => {
+                    window.__readPlaylist += 1;
+                    setReading(true);
+                  },
+                }
+              : null
+          }
+        />
+      )}
+    </Room>
+  );
+}
+
 function Opening({
   id,
   note,
@@ -282,6 +339,8 @@ function Opening({
 createRoot(document.getElementById("root")!).render(
   <TooltipProvider>
     <StackRoom id="note-stack" />
+    <PlaylistLineRoom id="playlist-line" withNote />
+    <PlaylistLineRoom id="playlist-line-alone" withNote={false} />
     <Opening id="opening" note={"Watch how early you take the backhand.\n"} />
     <Opening id="opening-button" note="Play it from the top." />
     <Opening id="opening-no-role" note="Watch it." role={null} />

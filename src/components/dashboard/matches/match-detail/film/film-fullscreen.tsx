@@ -724,6 +724,15 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     opening,
     pointStarted,
   );
+  // The note line's "Read" (A): the opening again, over the point the film
+  // paused on, until the film plays or "Back to this point" (Cj 2026-12-16).
+  const [readingFor, setReadingFor] = useState<string | null>(null);
+  const readingOpening =
+    opening !== null && readingFor === opening.id && !openingShown;
+  if (readingFor !== null && (playing || opening?.id !== readingFor)) {
+    setReadingFor(null);
+  }
+  const showOpening = (openingShown || readingOpening) && opening !== null;
 
   // The playing point's latest staff note (D4). Nothing while the notes load
   // or after a failed read: no skeleton over footage.
@@ -1991,21 +2000,38 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 other, and never a board for a point nobody is on. */}
             {/* The playlist's opening (O1a), until a point starts. The board
                 and the court wait for it to go, as the board shows them. */}
-            {openingShown && opening && (
-              <FilmRoomOpening opening={opening} onPlayFirst={playFirst} />
+            {showOpening && opening && (
+              <FilmRoomOpening
+                opening={opening}
+                onPlayFirst={playFirst}
+                onBack={readingOpening ? () => setReadingFor(null) : undefined}
+              />
             )}
 
-            {firstPointReached && !openingShown && (
+            {firstPointReached && !showOpening && (
               <>
                 {/* The playing point's note (D4), first so its fade lies
                     under the board and the court. It waits for the board's
                     measurement, so it lands in the stack rather than gliding
                     in from the fallback (T13). */}
-                {pointNote && notesOn && boardColumn && (
+                {(pointNote || opening) && notesOn && boardColumn && (
                   <FilmRoomNote
                     note={pointNote}
                     stack={noteStack}
                     onTogglePlay={togglePlay}
+                    // The playlist's note as one line under the point's (A),
+                    // hidden with it by "Show notes".
+                    playlistLine={
+                      opening
+                        ? {
+                            opening,
+                            onRead: () => {
+                              videoRef.current?.pause();
+                              setReadingFor(opening.id);
+                            },
+                          }
+                        : null
+                    }
                   />
                 )}
                 <FilmScoreboard

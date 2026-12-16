@@ -42,7 +42,6 @@ import { FilmPointCard, type NotesThread } from "./film-point-card";
 import {
   isPlaylistNoteRequested,
   usePlaylistNoteRequest,
-  useSyncActivePoint,
 } from "./use-playlist-note-request";
 import { usePointNotes } from "./use-point-notes";
 import {
@@ -439,8 +438,7 @@ function FilmRoom({
   }, [clearFilters, setFilmRemainder, setPointSet]);
   // The strip's "Playlist note": shows the note in the This point card again
   // while a point plays (`use-playlist-note-request.ts`).
-  const noteAsk = usePlaylistNoteRequest(openPlaylist, clockRef);
-  const openPlaylistNote = noteAsk.openPlaylistNote;
+  const noteAsk = usePlaylistNoteRequest();
   const clearNoteAsk = noteAsk.clear;
   const showPlaylistNote = noteAsk.showFor;
   // ONE object for both `PointList` mounts — this column and the room's
@@ -457,7 +455,6 @@ function FilmRoom({
       setPointSet,
       playlist,
       leavePlaylist,
-      openPlaylistNote,
       clearAll,
     }),
     [
@@ -470,7 +467,6 @@ function FilmRoom({
       setPointSet,
       playlist,
       leavePlaylist,
-      openPlaylistNote,
       clearAll,
     ],
   );
@@ -876,6 +872,16 @@ function FilmRoom({
     playerRef.current?.seekTo(first.start);
   }, [walkStops, followPlayback, clearNoteAsk]);
 
+  /** The playlist cover's Play: the cut's first point, seeked and playing. */
+  const playFirstPoint = useCallback(() => {
+    const first = walkStops[0];
+    if (!first) return;
+    clearNoteAsk();
+    followPlayback();
+    playerRef.current?.seekTo(first.start);
+    playerRef.current?.play();
+  }, [walkStops, followPlayback, clearNoteAsk]);
+
   /** The transport's own step, handed to anything else that walks points. */
   const handleStep = useCallback(
     (direction: -1 | 1) => {
@@ -980,7 +986,6 @@ function FilmRoom({
   const toggleSaved = readOnly ? undefined : handleToggleSaved;
 
   const activePointId = activePoint?.id ?? null;
-  useSyncActivePoint(noteAsk.activePointIdRef, activePointId);
   const playlistNoteRequested = isPlaylistNoteRequested(
     noteAsk.request,
     openPlaylist?.id ?? null,
@@ -1445,6 +1450,7 @@ function FilmRoom({
             // sample reader cannot open.
             canCopyLink={!readOnly}
             onGoToFirst={walkStops.length > 0 ? goToFirstPoint : undefined}
+            onPlayFirst={walkStops.length > 0 ? playFirstPoint : undefined}
             notes={cardNotes}
             // "– / 9" before a point plays, in a playlist only.
             cutTotal={openPlaylist ? walkStops.length : undefined}

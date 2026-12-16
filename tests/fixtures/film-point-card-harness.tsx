@@ -15,7 +15,6 @@ import { FilmReadOnlyContext } from "@/components/dashboard/matches/match-detail
 import {
   isPlaylistNoteRequested,
   usePlaylistNoteRequest,
-  useSyncActivePoint,
 } from "@/components/dashboard/matches/match-detail/film/use-playlist-note-request";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import {
@@ -43,7 +42,8 @@ import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
  * playlist). `?pl=<id>` opens a playlist through the report's own `?pl=`:
  * `pl-noted` (a note, 4 points), `pl-blank` (no note, 4 points),
  * `pl-empty` (no note, no points). `?playing=0` starts before any point.
- * `window.__playPoint(id | null)` moves the playhead.
+ * `window.__playPoint(id | null)` moves the playhead. `?opened=1` opens the
+ * playlist as the film tab does: its first point cued, the cover asked for.
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -96,6 +96,12 @@ const playlist = (
 const PLAYLISTS: MatchPlaylist[] = [
   playlist("pl-noted", "Backhand through the middle", NOTE_TEXT, 4),
   playlist("pl-blank", "Second-serve returns", null, 4),
+  playlist(
+    "pl-long",
+    "Return depth",
+    "Every return here lands past the service line. Watch where you stand before the toss: a step back on the second serve buys the time to swing through. Then look at the recovery, two shuffles to the middle, not one.",
+    4,
+  ),
   playlist("pl-empty", "Net approaches", null, 0),
 ];
 seedPlaylistRows(
@@ -167,8 +173,20 @@ function Host() {
     state === "long" ? LONG : state === "thread" ? THREAD : [],
   );
 
-  const ask = usePlaylistNoteRequest(openPlaylist, ref);
-  useSyncActivePoint(ask.activePointIdRef, playingId);
+  const ask = usePlaylistNoteRequest();
+  // `?opened=1`: the film tab's open, as `film-tab.tsx` makes it — the
+  // playlist's first point cued and the card asked for the cover over it.
+  const opened = params.get("opened") === "1";
+  useEffect(() => {
+    if (!opened || !openPlaylist) return;
+    const firstId =
+      points.find((p) => openPlaylist.pointIds.includes(p.id))?.id ?? null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPlayingId(firstId);
+    ask.showFor(openPlaylist.id, firstId);
+    // Once, on arrival: the harness's stand-in for opening the playlist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const walk = openPlaylist
     ? points.filter((p) => openPlaylist.pointIds.includes(p.id))
@@ -186,9 +204,8 @@ function Host() {
             pointIds: openPlaylist.pointIds,
           }
         : null,
-      openPlaylistNote: ask.openPlaylistNote,
     }),
-    [openPlaylist, ask.openPlaylistNote],
+    [openPlaylist],
   );
 
   const thread: NotesThread | undefined = playing

@@ -156,8 +156,30 @@ export function ReportPlaylistRows({
 }: { quietCaption?: boolean } = {}) {
   const shown = usePlaylistRowsShown();
   const playlistsCtx = useOptionalMatchPlaylists();
-  if (!shown || !playlistsCtx) return null;
-  return <PlaylistRows quietCaption={quietCaption} />;
+  const { meta } = useMatchReport();
+  // Mounted wherever Video could be chosen, open only while it is: the rows
+  // grow out from under the Video row and fold back into it (the design
+  // system's inline row reveal, globals.css `.inline-reveal`), pushing the
+  // rail below them rather than jumping it. Shut, they are inert and hidden
+  // from assistive tech, so Tab and the accessibility tree skip them.
+  const possible =
+    playlistsCtx !== null &&
+    meta.hasPlayableVideo &&
+    meta.views.includes("film");
+  if (!possible) return null;
+  return (
+    <div
+      className="inline-reveal"
+      data-open={shown ? "" : undefined}
+      data-playlist-rows-reveal=""
+      inert={!shown}
+      aria-hidden={shown ? undefined : true}
+    >
+      <div className="min-h-0 overflow-hidden">
+        <PlaylistRows quietCaption={quietCaption} />
+      </div>
+    </div>
+  );
 }
 
 function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
@@ -552,7 +574,13 @@ function EyeSwitch({
           on ? "text-[var(--ink-700)]" : "text-[var(--ink-400)]",
         )}
       >
-        <Icon className="size-[15px]" strokeWidth={1.5} aria-hidden="true" />
+        {/* Keyed by state, so the new eye fades in (150ms) as it swaps. */}
+        <Icon
+          key={on ? "on" : "off"}
+          className="size-[15px] animate-[fadeIn_150ms_cubic-bezier(0.23,1,0.32,1)]"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
       </button>
     </ChromeTooltip>
   );

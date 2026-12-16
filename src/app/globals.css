@@ -662,6 +662,55 @@
   }
 }
 
+/* The design system's inline row reveal (foundations.md, Animation &
+   Motion), for any row that appears inside a column and pushes what is
+   below it: the rail's playlist rows under Video, the playlist note's strip
+   in the This point card. Height (grid rows 0fr to 1fr over a min-h-0
+   overflow-hidden child) and opacity together on --ease-out-expo, 220ms in
+   and 160ms out. Reduced motion: as .filter-strip-reveal. ASCII only. */
+.inline-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 160ms var(--ease-out-expo),
+    opacity 160ms var(--ease-out-expo);
+}
+.inline-reveal[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms var(--ease-out-expo),
+    opacity 220ms var(--ease-out-expo);
+}
+@media (prefers-reduced-motion: reduce) {
+  .inline-reveal {
+    transition: none;
+  }
+  .inline-reveal[data-open] {
+    transition: opacity var(--duration-fast) var(--ease-out-expo);
+  }
+}
+
+/* The This point card turning to another body (film-point-card.tsx): the
+   playlist's cover, the point, or the empty state. A 200ms fade with a 4px
+   rise on --ease-out-expo, from an already-laid-out box, so the card reads
+   as turning rather than flashing. Reduced motion keeps the fade only. */
+@keyframes card-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.card-swap {
+  animation: card-swap-in 200ms var(--ease-out-expo);
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-swap {
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
+  }
+}
+
 /* Visualizations lightbox: a mark grows a little under the pointer or
    focus (lightbox-court.tsx, data-active on [data-viz-mark]) so the point
    you are on answers where you are looking, not only in the readout. Scaled

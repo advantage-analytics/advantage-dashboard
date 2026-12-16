@@ -91,7 +91,8 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
       />
     ) : null;
   if (playlist) {
-    const openNote = filmFilters.openPlaylistNote;
+    // No action: the note lives in the This point card (its cover and
+    // strip), not behind a link here.
     return (
       <AppliedFilterStrip
         kind="film"
@@ -100,9 +101,9 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
         sentence={playlist.filters}
         count={draftCountLine(shown, total)}
         extra={addCut}
-        action={openNote ? playlist.action : null}
+        action={null}
         actionClears={false}
-        onClear={openNote ?? noop}
+        onClear={noop}
       />
     );
   }

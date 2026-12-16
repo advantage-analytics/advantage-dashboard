@@ -365,9 +365,15 @@ const DARK_AVATAR = "bg-white/[0.14] text-[var(--on-dark-strong)]";
 export function FilmRoomOpening({
   opening,
   onPlayFirst,
+  onBack,
 }: {
   opening: RoomPlaylistOpening;
   onPlayFirst: () => void;
+  /**
+   * Brought back by the note line's "Read" over a point (Cj 2026-12-16): the
+   * one control returns to that point instead of starting the playlist.
+   */
+  onBack?: () => void;
 }) {
   return (
     <>
@@ -426,7 +432,7 @@ export function FilmRoomOpening({
         <div className="mt-7 flex items-center gap-4">
           <button
             type="button"
-            onClick={onPlayFirst}
+            onClick={onBack ?? onPlayFirst}
             className={cn(advButton("primary", "md"), "pointer-events-auto")}
           >
             <Play
@@ -435,14 +441,79 @@ export function FilmRoomOpening({
               fill="currentColor"
               strokeWidth={1.5}
             />
-            Play the first point
+            {onBack ? "Back to this point" : "Play the first point"}
           </button>
-          <span className="text-micro" style={{ color: "var(--on-dark)" }}>
-            or pick a point from the list
-          </span>
+          {!onBack && (
+            <span className="text-micro" style={{ color: "var(--on-dark)" }}>
+              or pick a point from the list
+            </span>
+          )}
         </div>
       </section>
     </>
+  );
+}
+
+/**
+ * The open playlist's note as one line in the room (A): the writer's avatar,
+ * "Playlist note." and the first line, then "Read", which pauses and brings
+ * the opening back over this point. The notice strip's anatomy on film: 11px
+ * at 1.6, one line never wrapped, the lead in the strong ink. Its button
+ * keeps the press to itself, so it neither starts a drag of the stack nor
+ * counts as a click on the film.
+ */
+function RoomPlaylistLine({
+  opening,
+  onRead,
+  spaced,
+}: {
+  opening: RoomPlaylistOpening;
+  onRead: () => void;
+  /** Under a point's note: a little air between the two. */
+  spaced: boolean;
+}) {
+  return (
+    <div
+      data-film-room-playlist-line=""
+      className={cn(
+        "flex items-center gap-2 text-[11px] leading-[1.6]",
+        spaced && "mt-3",
+      )}
+      style={{ textShadow: ON_FILM_TEXT_SHADOW }}
+    >
+      {opening.author ? (
+        <PersonAvatar
+          initials={opening.author.initials}
+          photoUrl={opening.author.photoUrl}
+          className={cn("size-[18px] shrink-0 text-[9px]", DARK_AVATAR)}
+        />
+      ) : null}
+      <p
+        className="min-w-0 flex-1 truncate"
+        style={{ color: "var(--on-dark)" }}
+      >
+        <span
+          className="font-medium"
+          style={{ color: "var(--on-dark-strong)" }}
+        >
+          Playlist note.
+        </span>{" "}
+        {opening.note}
+      </p>
+      <button
+        type="button"
+        aria-label="Read the playlist note"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRead();
+        }}
+        className="focus-room shrink-0 cursor-pointer font-medium underline underline-offset-2"
+        style={{ color: "var(--on-dark-strong)" }}
+      >
+        Read
+      </button>
+    </div>
   );
 }
 
@@ -469,8 +540,18 @@ export function FilmRoomNote({
   note,
   stack,
   onTogglePlay,
+  playlistLine,
 }: {
-  note: RoomPointNote;
+  /** The point's note, or null when only the playlist's line rides here. */
+  note: RoomPointNote | null;
+  /**
+   * The open playlist's one line (A, Cj 2026-12-16), under the point's note
+   * in the same stack, so it moves and hides with it.
+   */
+  playlistLine?: {
+    opening: RoomPlaylistOpening;
+    onRead: () => void;
+  } | null;
   /** The board and the court the note stacks under. Memoize it. */
   stack: RoomStack;
   /** A plain click on the note plays or pauses the film. */
@@ -583,34 +664,48 @@ export function FilmRoomNote({
             <span key={move.announcement.seq}>{move.announcement.text}</span>
           )}
         </span>
-        <p
-          className="text-[14px] leading-[1.65] tracking-[0.1px] text-pretty whitespace-pre-line text-[var(--on-dark-strong)]"
-          style={{ textShadow: ON_FILM_TEXT_SHADOW }}
-        >
-          {note.body}
-        </p>
-        <p
-          data-film-room-note-author=""
-          className="mt-2 flex items-center gap-1.5"
-        >
-          <PersonAvatar
-            initials={note.author.initials}
-            photoUrl={note.author.photoUrl}
-            className={cn("size-[18px] text-[9px]", DARK_AVATAR)}
-          />
-          <span
-            className="text-micro truncate"
-            style={{ color: "var(--on-dark)", textShadow: ON_FILM_TEXT_SHADOW }}
-          >
-            {note.author.name}
-            {note.replies > 0 && (
-              <span style={{ color: "var(--on-dark-muted)" }}>
-                {" · "}
-                {replyCount(note.replies)}
+        {note && (
+          <>
+            <p
+              className="text-[14px] leading-[1.65] tracking-[0.1px] text-pretty whitespace-pre-line text-[var(--on-dark-strong)]"
+              style={{ textShadow: ON_FILM_TEXT_SHADOW }}
+            >
+              {note.body}
+            </p>
+            <p
+              data-film-room-note-author=""
+              className="mt-2 flex items-center gap-1.5"
+            >
+              <PersonAvatar
+                initials={note.author.initials}
+                photoUrl={note.author.photoUrl}
+                className={cn("size-[18px] text-[9px]", DARK_AVATAR)}
+              />
+              <span
+                className="text-micro truncate"
+                style={{
+                  color: "var(--on-dark)",
+                  textShadow: ON_FILM_TEXT_SHADOW,
+                }}
+              >
+                {note.author.name}
+                {note.replies > 0 && (
+                  <span style={{ color: "var(--on-dark-muted)" }}>
+                    {" · "}
+                    {replyCount(note.replies)}
+                  </span>
+                )}
               </span>
-            )}
-          </span>
-        </p>
+            </p>
+          </>
+        )}
+        {playlistLine && (
+          <RoomPlaylistLine
+            opening={playlistLine.opening}
+            onRead={playlistLine.onRead}
+            spaced={note !== null}
+          />
+        )}
       </section>
     </>
   );

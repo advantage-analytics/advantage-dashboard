@@ -478,12 +478,11 @@ test.describe("an open playlist", () => {
     expect(INERT_FILM_LIST_FILTERS.playlist).toBeUndefined();
   });
 
-  test("the strip reads 'Playlist · name · N of M points · Playlist note'", () => {
+  test("the strip reads 'Playlist · name · N of M points', no action", () => {
     const f = { ...base, playlist: playlist(["a", "c"]) };
     expect(filmPlaylistStrip(f, names)).toEqual({
       name: "Dictating with the backhand",
       filters: "",
-      action: "Playlist note",
     });
     // The strip's count is the list's under every layer, of the match.
     expect(draftCountLine(9, 87)).toBe("9 of 87 points");
@@ -502,12 +501,11 @@ test.describe("an open playlist", () => {
     expect(filmPlaylistStrip(base, names)).toBeNull();
   });
 
-  test("an empty playlist: '0 of M points', no note to go to, and its zero state's words", () => {
+  test("an empty playlist: '0 of M points' and its zero state's words", () => {
     const f = { ...base, playlist: playlist([], "Net approaches") };
     expect(filmPlaylistStrip(f, names)).toEqual({
       name: "Net approaches",
       filters: "",
-      action: null,
     });
     expect(draftCountLine(0, 87)).toBe("0 of 87 points");
     expect(PLAYLIST_EMPTY).toEqual({

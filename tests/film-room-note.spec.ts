@@ -327,6 +327,45 @@ test.describe("in the browser", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the playlist's line: under the point's note, Read brings the opening back", async ({
+    page,
+  }) => {
+    const errors = await open(page);
+    const room = page.getByTestId("playlist-line");
+    const note = room.getByRole("region", { name: "Note on this point" });
+    const line = note.locator("[data-film-room-playlist-line]");
+    await expect(note).toContainText("Early, flat, through the middle.");
+    await expect(line).toContainText(
+      "Playlist note. Watch how early you take the backhand",
+    );
+    // One line, never wrapped.
+    expect(
+      await line.locator("p").evaluate((el) => getComputedStyle(el).whiteSpace),
+    ).toBe("nowrap");
+    // Read is its own press: no play/pause on the film.
+    await line.getByRole("button", { name: "Read the playlist note" }).click();
+    expect(await page.evaluate(() => window.__toggledPlay)).toBe(0);
+    expect(await page.evaluate(() => window.__readPlaylist)).toBe(1);
+    const opening = room.getByRole("region", { name: "Playlist" });
+    await expect(opening).toContainText("Dictating with the backhand");
+    await opening.getByRole("button", { name: "Back to this point" }).click();
+    await expect(opening).toHaveCount(0);
+    await expect(line).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("the playlist's line rides alone when the point has no note", async ({
+    page,
+  }) => {
+    await open(page);
+    const room = page.getByTestId("playlist-line-alone");
+    const note = room.getByRole("region", { name: "Note on this point" });
+    await expect(note.locator("[data-film-room-playlist-line]")).toContainText(
+      "Playlist note.",
+    );
+    await expect(note.locator("[data-film-room-note-author]")).toHaveCount(0);
+  });
+
   test("no role, no suffix on the byline", async ({ page }) => {
     await open(page);
     await expect(

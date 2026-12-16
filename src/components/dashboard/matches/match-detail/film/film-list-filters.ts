@@ -115,8 +115,6 @@ export interface FilmListFilters {
   playlist?: FilmPlaylistLayer | null;
   /** Back to All points — the empty playlist's "Go to All points". */
   leavePlaylist?: () => void;
-  /** The strip's "Playlist note": takes the viewer to the playlist's note. */
-  openPlaylistNote?: () => void;
   /**
    * Every filter layer at once — the strip's, the header's and the zero
    * state's "Clear all". Never the playlist: it is not a filter.
@@ -506,15 +504,12 @@ export function filmDrawerName(f: {
   return f.playlist?.name ?? "Filters";
 }
 
-/** The strip's action while a playlist with points is open. */
-export const PLAYLIST_NOTE_ACTION = "Playlist note";
-
 /**
  * The strip's words while a playlist is open (board 3): "Playlist · <name>",
  * then any filter applied inside it in the strip's usual words, then — drawn
- * by the strip — "N of M points" and "Playlist note". An empty playlist has
- * nothing to watch a note before, so it carries no action (board 3c). Null
- * with no playlist open: the strip is the ordinary filter strip.
+ * by the strip — "N of M points". No action: the playlist's note lives in the
+ * This point card (its cover and strip, Cj 2026-12-16). Null with no playlist
+ * open: the strip is the ordinary filter strip.
  */
 export function filmPlaylistStrip(
   f: {
@@ -531,13 +526,11 @@ export function filmPlaylistStrip(
   name: string;
   /** The filters applied inside the playlist, or "" with none. */
   filters: string;
-  action: typeof PLAYLIST_NOTE_ACTION | null;
 } | null {
   if (!f.playlist) return null;
   return {
     name: f.playlist.name,
     filters: filmListActive(f) ? filmListSentence(f, names, labels) : "",
-    action: f.playlist.pointIds.length > 0 ? PLAYLIST_NOTE_ACTION : null,
   };
 }
 

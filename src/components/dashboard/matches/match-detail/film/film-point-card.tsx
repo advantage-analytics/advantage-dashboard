@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useId, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState } from "react";
 import {
   Bookmark,
   ChevronLeft,
@@ -9,6 +9,7 @@ import {
   ListPlus,
   ListVideo,
   MoreHorizontal,
+  Play,
 } from "lucide-react";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
@@ -35,6 +36,7 @@ import {
 } from "@/components/dashboard/loading/pending";
 import { pointResultLabel } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
+import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 
 import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
@@ -113,6 +115,7 @@ export const FilmPointCard = memo(function FilmPointCard({
   onToggleSaved,
   canCopyLink = false,
   onGoToFirst,
+  onPlayFirst,
   notes,
   cutTotal,
   playlistNoteRequested = false,
@@ -131,6 +134,8 @@ export const FilmPointCard = memo(function FilmPointCard({
   canCopyLink?: boolean;
   /** Seek to the applied cut's first point; absent when the cut holds none. */
   onGoToFirst?: () => void;
+  /** Seek to the applied cut's first point and play it (the cover's Play). */
+  onPlayFirst?: () => void;
   notes?: NotesThread;
   /**
    * How many points the applied cut holds, for the counter before a point
@@ -159,12 +164,25 @@ export const FilmPointCard = memo(function FilmPointCard({
   // another playlist closes it with no reset code.
   const [editingFor, setEditingFor] = useState<string | null>(null);
   const editing = playlist !== null && editingFor === playlist.id;
+  // "Read" on the strip shows the cover over this point; the point's own
+  // view comes back when another point plays or on "Back to this point".
+  const [readingFor, setReadingFor] = useState<string | null>(null);
+  const reading = point !== null && readingFor === point.id;
+  // The strip (A) for anyone the note is for: a note to read, or staff who
+  // can write one.
+  const hasStrip =
+    playlist !== null && (playlist.note !== null || writes !== null);
+  const writer = useNoteWriter(
+    playlist?.createdBy ?? null,
+    noteAuthors?.authors,
+    noteAuthors?.viewerId ?? null,
+  );
   // A player has nothing to read in a playlist with no note: the slot stays
   // the card's ordinary before-a-point state rather than an empty one.
   const noteBody =
     playlist !== null &&
     (playlist.note !== null || writes !== null) &&
-    (point === null || playlistNoteRequested || editing);
+    (point === null || playlistNoteRequested || editing || reading);
   // Before a point plays, the playlist note keeps the header's glyphs where
   // the boards draw them, inert: there is no point for them to act on yet.
   const idleIcons = point === null && noteBody;
@@ -183,7 +201,9 @@ export const FilmPointCard = memo(function FilmPointCard({
       style={{ padding: "12px 20px 16px" }}
     >
       <div className="flex h-7 shrink-0 items-center gap-1">
-        <span className="eyebrow">This point</span>
+        <span className="eyebrow">
+          {noteBody && playlist && !editing ? "Playlist" : "This point"}
+        </span>
         <div className="flex-1" />
         {point && onToggleSaved && (
           <ChromeTooltip
@@ -246,39 +266,98 @@ export const FilmPointCard = memo(function FilmPointCard({
         <StepButton direction={1} disabled={!position} onStep={onStep} />
       </div>
 
-      {noteBody && playlist ? (
-        <PlaylistNoteBody
-          playlist={playlist}
-          authors={noteAuthors?.authors}
-          viewerId={noteAuthors?.viewerId ?? null}
-          onSave={
-            writes
-              ? (draft) => writes.setPlaylistNote(playlist.id, draft)
-              : undefined
-          }
-          editing={editing && writes !== null}
-          onEditingChange={(next) => setEditingFor(next ? playlist.id : null)}
-          onGoToFirst={onGoToFirst}
-        />
-      ) : !point ? (
-        <NoPointYet onStart={onGoToFirst} showNotes={Boolean(notes)} />
-      ) : (
-        <>
-          <PointSummary point={point} />
-          {notes && <Thread notes={notes} />}
-          {notes?.onSend && (
-            <Composer
-              key={point.id}
-              onSend={notes.onSend}
-              // "Reply" only once there is something to reply to.
-              hasNotes={notes.notes.length > 0}
-            />
-          )}
-        </>
-      )}
+      {/* One body at a time, swapped with the card's entrance (globals.css
+          `.card-swap`): keyed by what it is, not by the point, so a step from
+          one point to the next does not replay it. */}
+      <div
+        key={noteBody ? "cover" : point ? "point" : "none"}
+        className="card-swap flex flex-1 flex-col"
+      >
+        {noteBody && playlist ? (
+          <PlaylistNoteBody
+            playlist={playlist}
+            authors={noteAuthors?.authors}
+            viewerId={noteAuthors?.viewerId ?? null}
+            onSave={
+              writes
+                ? (draft) => writes.setPlaylistNote(playlist.id, draft)
+                : undefined
+            }
+            editing={editing && writes !== null}
+            onEditingChange={(next) => setEditingFor(next ? playlist.id : null)}
+            onPlayFirst={onPlayFirst ?? onGoToFirst}
+            onBack={reading ? () => setReadingFor(null) : undefined}
+          />
+        ) : !point ? (
+          <NoPointYet onStart={onGoToFirst} showNotes={Boolean(notes)} />
+        ) : (
+          <>
+            {/* One scroll area between the pinned header and the pinned
+                reply field (Cj 2026-12-16): the playlist's strip, the point
+                and its notes move together, so a long thread gets the card's
+                whole height and the strip scrolls out of its way. Side by
+                side the area is out of flow over a floor of about a note and
+                a half; stacked, the card is content height and nothing
+                scrolls here. */}
+            <div className="relative flex flex-1 flex-col @min-[720px]:min-h-24">
+              <div
+                data-card-scroll=""
+                className="flex flex-1 flex-col @min-[720px]:absolute @min-[720px]:inset-0 @min-[720px]:overflow-y-auto @min-[720px]:overscroll-contain"
+              >
+                {hasStrip && playlist && (
+                  // The cover folds into this one line as the point takes
+                  // the card (the inline row reveal), and opens back out on
+                  // Read.
+                  <MountReveal key={playlist.id}>
+                    <div className="pt-2 pb-1">
+                      <PlaylistNoteStrip
+                        note={playlist.note}
+                        writer={writer}
+                        onEdit={
+                          writes ? () => setEditingFor(playlist.id) : undefined
+                        }
+                        onRead={() => setReadingFor(point.id)}
+                      />
+                    </div>
+                  </MountReveal>
+                )}
+                <PointSummary point={point} />
+                {notes && <Thread notes={notes} inFlow />}
+              </div>
+            </div>
+            {notes?.onSend && (
+              <Composer
+                key={point.id}
+                onSend={notes.onSend}
+                // "Reply" only once there is something to reply to.
+                hasNotes={notes.notes.length > 0}
+              />
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
 });
+
+/**
+ * The design system's inline row reveal on mount (foundations.md: height and
+ * opacity together, 220ms in on --ease-out-expo; globals.css
+ * `.inline-reveal`). Opens a frame after it mounts so the browser has the
+ * shut state to ease from; under reduced motion it only fades.
+ */
+function MountReveal({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return (
+    <div className="inline-reveal" data-open={open ? "" : undefined}>
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
 
 /**
  * Before the film reaches a point (the opening seconds, or a seek into dead
@@ -339,7 +418,7 @@ function NoPointYet({
   );
 }
 
-/** The playlist note's words (boards 3d, 3e and the empty playlist). */
+/** The playlist note's words (the cover, the strip and the editor). */
 export const PLAYLIST_NOTE_COPY = {
   byline: "Playlist note",
   edit: "Edit",
@@ -348,24 +427,22 @@ export const PLAYLIST_NOTE_COPY = {
   cancel: "Cancel",
   save: "Save note",
   saveFailed: "The note didn’t save. Try again.",
-  emptyTitle: "No playlist note yet",
-  emptyBody:
-    "Players read it when they open the playlist, before any point plays. Say what to watch for.",
   add: "Add a note",
-  goToFirst: "Go to the first point",
+  empty: "No note yet. Say what players should watch for.",
+  stripEmpty: "None yet.",
+  read: "Read",
+  back: "Back to this point",
+  play: "Play",
+  playLabel: "Play the first point",
+  shown: "Shown to players",
+  hidden: "Hidden from players",
 } as const;
 
 /**
- * The card's body while a playlist is open and no point plays (board 3d), or
- * when the strip's "Playlist note" brought it back: the note as a thread
- * entry — its writer, "Playlist note", the note — and "Go to the first
- * point". No composer: replies belong to points.
- *
- * Staff (`onSave`) get Edit, which turns the body into the editor (board 3e);
- * with no note yet they get "No playlist note yet" and "Add a note". Players
- * get neither, and the card only lands here for them when there is a note.
- *
- * The writer is the playlist's creator — the one person the row records.
+ * The card's body while a playlist's note is up: the cover (C1, Cj
+ * 2026-12-16) — before any point plays, on the cued first point when the
+ * playlist opens, and when the strip's "Read" asks for it — or, for staff
+ * who chose Edit or "Add a note", the editor (board 3e).
  */
 function PlaylistNoteBody({
   playlist,
@@ -374,7 +451,8 @@ function PlaylistNoteBody({
   onSave,
   editing,
   onEditingChange,
-  onGoToFirst,
+  onPlayFirst,
+  onBack,
 }: {
   playlist: MatchPlaylist;
   /** The notes thread's author map, when this viewer has one. */
@@ -384,7 +462,10 @@ function PlaylistNoteBody({
   onSave?: (draft: string) => Promise<{ ok: boolean }>;
   editing: boolean;
   onEditingChange: (editing: boolean) => void;
-  onGoToFirst?: () => void;
+  /** The cover's Play: the first point, playing. */
+  onPlayFirst?: () => void;
+  /** Reading the note over a playing point: the way back to it. */
+  onBack?: () => void;
 }) {
   if (editing && onSave) {
     return (
@@ -395,123 +476,263 @@ function PlaylistNoteBody({
       />
     );
   }
-
-  const goToFirst = onGoToFirst && (
-    <button
-      type="button"
-      onClick={onGoToFirst}
-      className={`${TEXT_ACTION_CLASS} mt-3.5 ml-[42px] w-fit shrink-0`}
-    >
-      {PLAYLIST_NOTE_COPY.goToFirst}
-    </button>
+  return (
+    <PlaylistCover
+      playlist={playlist}
+      authors={authors}
+      viewerId={viewerId}
+      onEdit={onSave ? () => onEditingChange(true) : undefined}
+      onPlayFirst={onPlayFirst}
+      onBack={onBack}
+    />
   );
+}
 
-  if (playlist.note === null) {
-    // Only staff reach here (`noteBody` in the card).
+/**
+ * The playlist note's writer, as the card names them: the viewer's own
+ * playlist reads "You" with their own photo; anyone else's reads their name
+ * where the notes thread knows it, else nothing — never a guessed name. The
+ * writer is the playlist's creator, the one person the row records.
+ */
+function useNoteWriter(
+  createdBy: string | null,
+  authors: Map<string, NoteAuthor> | undefined,
+  notesViewerId: string | null,
+): { name: string | null; initials: string | null; photoUrl: string | null } {
+  const viewer = useOptionalWorkspace()?.viewer ?? null;
+  const viewerId = viewer?.id ?? notesViewerId;
+  const mine = createdBy !== null && createdBy === viewerId;
+  const known = createdBy ? (authors?.get(createdBy) ?? null) : null;
+  return {
+    name: mine ? "You" : (known?.name ?? null),
+    initials: (mine && viewer ? viewer.initials : known?.initials) ?? null,
+    photoUrl: (mine && viewer ? viewer.avatarUrl : known?.avatarUrl) ?? null,
+  };
+}
+
+/**
+ * The writer as an 18px avatar: their photo, else their initials, else the
+ * playlist glyph when the page does not know who wrote it. `onTint` paints
+ * the disc white, for the grey strip.
+ */
+function NoteWriterMark({
+  writer,
+  onTint = false,
+}: {
+  writer: ReturnType<typeof useNoteWriter>;
+  onTint?: boolean;
+}) {
+  if (!writer.initials) {
     return (
-      <div className="flex flex-1 flex-col">
-        <div className="mt-3.5 flex flex-col items-start gap-1.5">
-          <span className="text-[13px] font-medium text-[var(--ink-900)]">
-            {PLAYLIST_NOTE_COPY.emptyTitle}
-          </span>
-          <span className="text-body-sm max-w-[56ch]">
-            {PLAYLIST_NOTE_COPY.emptyBody}
-          </span>
-          {onSave && (
+      <ListVideo
+        aria-hidden="true"
+        className="size-[13px] shrink-0 text-[var(--ink-400)]"
+        strokeWidth={1.5}
+      />
+    );
+  }
+  return (
+    <PersonAvatar
+      initials={writer.initials}
+      photoUrl={writer.photoUrl}
+      className={cn(
+        "size-[18px] shrink-0 text-[9px]",
+        onTint && "bg-[var(--surface-card)]",
+      )}
+    />
+  );
+}
+
+/** "45s", "4 min": how long a playlist's points run, end to end. */
+function playTimeLabel(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`;
+  return `${Math.round(seconds / 60)} min`;
+}
+
+/**
+ * The playlist's cover (C1): what the card shows when a playlist opens. The
+ * playlist's name as the heading, one line of facts (points, play time, and
+ * for staff whether players see it), the note as the thing to read with its
+ * writer under it, then a hairline, the first point it will play and the one
+ * primary action, Play. Read over a later point (the strip's "Read"), the
+ * first point gives way to "Back to this point".
+ *
+ * Staff get Edit, or "Add a note" on a playlist with none; a player never
+ * lands here without a note (`noteBody` in the card).
+ */
+function PlaylistCover({
+  playlist,
+  authors,
+  viewerId,
+  onEdit,
+  onPlayFirst,
+  onBack,
+}: {
+  playlist: MatchPlaylist;
+  authors?: Map<string, NoteAuthor>;
+  viewerId: string | null;
+  onEdit?: () => void;
+  onPlayFirst?: () => void;
+  onBack?: () => void;
+}) {
+  const { points } = useMatchData();
+  const writer = useNoteWriter(playlist.createdBy, authors, viewerId);
+  const listed = useMemo(() => {
+    const ids = new Set(playlist.pointIds);
+    return points.filter((p) => ids.has(p.id));
+  }, [points, playlist.pointIds]);
+  const first = listed[0] ?? null;
+  const seconds = listed.reduce((t, p) => t + (p.duration ?? 0), 0);
+  const count = playlist.pointIds.length;
+  const facts = [
+    `${count} ${count === 1 ? "point" : "points"}`,
+    seconds > 0 ? playTimeLabel(seconds) : null,
+    onEdit
+      ? playlist.visibleToPlayers
+        ? PLAYLIST_NOTE_COPY.shown
+        : PLAYLIST_NOTE_COPY.hidden
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <div className="flex flex-1 flex-col" data-playlist-cover="">
+      <h3 className="text-title mt-2 [text-wrap:balance]">{playlist.name}</h3>
+      <p className="text-micro mt-0.5">{facts}</p>
+
+      {playlist.note !== null ? (
+        <div data-playlist-note="">
+          <p className="mt-4 max-w-[62ch] text-[14px] leading-[1.6] [text-wrap:pretty] break-words whitespace-pre-wrap text-[var(--ink-900)]">
+            {playlist.note}
+          </p>
+          <div className="mt-3 flex items-center gap-2">
+            <NoteWriterMark writer={writer} />
+            <span className="text-micro">
+              {writer.name ? `${writer.name} · ` : ""}
+              {PLAYLIST_NOTE_COPY.byline}
+            </span>
+            {onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                aria-label="Edit playlist note"
+                className={`${TEXT_ACTION_CLASS} ml-auto text-[12px]`}
+              >
+                {PLAYLIST_NOTE_COPY.edit}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-4 flex flex-col items-start gap-1">
+          <p className="text-body-sm">{PLAYLIST_NOTE_COPY.empty}</p>
+          {onEdit && (
             <button
               type="button"
-              onClick={() => onEditingChange(true)}
-              className={`${TEXT_ACTION_CLASS} mt-1`}
+              onClick={onEdit}
+              className={TEXT_ACTION_CLASS}
             >
               {PLAYLIST_NOTE_COPY.add}
             </button>
           )}
         </div>
-      </div>
-    );
-  }
+      )}
 
-  return (
-    <div className="flex flex-1 flex-col">
-      <div className="mt-3.5 flex items-start gap-3" data-playlist-note="">
-        <PlaylistNoteByline
-          createdBy={playlist.createdBy}
-          authors={authors}
-          viewerId={viewerId}
+      {onBack ? (
+        <button
+          type="button"
+          onClick={onBack}
+          className={`${TEXT_ACTION_CLASS} mt-5 w-fit`}
         >
-          <p className={NOTE_BODY_CLASS}>{playlist.note}</p>
-        </PlaylistNoteByline>
-        {onSave && (
-          <button
-            type="button"
-            onClick={() => onEditingChange(true)}
-            aria-label="Edit playlist note"
-            className={`${TEXT_ACTION_CLASS} ml-auto shrink-0`}
+          {PLAYLIST_NOTE_COPY.back}
+        </button>
+      ) : (
+        first && (
+          <div
+            data-playlist-first-point=""
+            className="mt-5 flex items-center gap-4 border-t border-[var(--border-hairline)] pb-0.5"
           >
-            {PLAYLIST_NOTE_COPY.edit}
-          </button>
-        )}
-      </div>
-      {goToFirst}
+            <div className="min-w-0 flex-1">
+              <PointSummary point={first} />
+            </div>
+            {onPlayFirst && (
+              <button
+                type="button"
+                onClick={onPlayFirst}
+                aria-label={PLAYLIST_NOTE_COPY.playLabel}
+                className={cn(
+                  advButton("primary", "sm"),
+                  "mt-3 shrink-0 gap-1.5",
+                )}
+              >
+                <Play
+                  className="size-3.5"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                {PLAYLIST_NOTE_COPY.play}
+              </button>
+            )}
+          </div>
+        )
+      )}
     </div>
   );
 }
 
 /**
- * The note's avatar and "<name> · Playlist note" over its text. The viewer's
- * own playlist reads "You"; anyone else's reads their name where the notes
- * thread already knows it. Otherwise the line names only what it is, beside
- * the playlist glyph — never a guessed name.
+ * The open playlist's note while a point plays (A, Cj 2026-12-16): the
+ * design system's grey notice strip at the top of the card (`primitives.md`,
+ * Notice strips) — 11px at 1.6, one line never wrapped, the lead "Playlist
+ * note." in medium ink-900 — with the writer's avatar where the strip's glyph
+ * goes. "Read" brings the cover back over this point; with no note, staff
+ * get "None yet." and "Add a note", and a player gets no strip at all.
  */
-function PlaylistNoteByline({
-  createdBy,
-  authors,
-  viewerId: notesViewerId,
-  children,
+function PlaylistNoteStrip({
+  note,
+  writer,
+  onEdit,
+  onRead,
 }: {
-  createdBy: string | null;
-  authors?: Map<string, NoteAuthor>;
-  viewerId: string | null;
-  children: React.ReactNode;
+  note: string | null;
+  writer: ReturnType<typeof useNoteWriter>;
+  onEdit?: () => void;
+  onRead: () => void;
 }) {
-  const viewer = useOptionalWorkspace()?.viewer ?? null;
-  const viewerId = viewer?.id ?? notesViewerId;
-  const mine = createdBy !== null && createdBy === viewerId;
-  const known = createdBy ? (authors?.get(createdBy) ?? null) : null;
-  const name = mine ? "You" : (known?.name ?? null);
-  const initials = mine && viewer ? viewer.initials : known?.initials;
-  const photoUrl = mine && viewer ? viewer.avatarUrl : known?.avatarUrl;
-
   return (
-    <>
-      {initials ? (
-        <PersonAvatar
-          initials={initials}
-          photoUrl={photoUrl ?? null}
-          className="size-[30px] text-[10px]"
-        />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[var(--ink-600)]"
+    <div
+      data-playlist-note-strip=""
+      className="flex items-start gap-2 rounded-[var(--radius-element)] bg-[var(--surface-subtle)] px-3 py-2.5 text-[11px] leading-[1.6] text-[var(--ink-700)]"
+    >
+      <NoteWriterMark writer={writer} onTint />
+      <p className="min-w-0 flex-1 truncate">
+        <span className="font-medium text-[var(--ink-900)]">
+          {PLAYLIST_NOTE_COPY.byline}.
+        </span>{" "}
+        {note ?? PLAYLIST_NOTE_COPY.stripEmpty}
+      </p>
+      {note !== null ? (
+        <button
+          type="button"
+          onClick={onRead}
+          aria-label="Read the playlist note"
+          className={`${TEXT_ACTION_CLASS} shrink-0`}
         >
-          <ListVideo className="size-3.5" strokeWidth={1.5} />
-        </span>
+          {PLAYLIST_NOTE_COPY.read}
+        </button>
+      ) : (
+        onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className={`${TEXT_ACTION_CLASS} shrink-0`}
+          >
+            {PLAYLIST_NOTE_COPY.add}
+          </button>
+        )
       )}
-      <div className="min-w-0 flex-1">
-        {name ? (
-          <p className="text-[12px] font-medium text-[var(--ink-900)]">
-            {name}{" "}
-            <span className="text-micro">· {PLAYLIST_NOTE_COPY.byline}</span>
-          </p>
-        ) : (
-          <p className="text-[12px] font-medium text-[var(--ink-900)]">
-            {PLAYLIST_NOTE_COPY.byline}
-          </p>
-        )}
-        {children}
-      </div>
-    </>
+    </div>
   );
 }
 
@@ -769,7 +990,17 @@ function PointSummary({ point }: { point: MatchPoint }) {
   );
 }
 
-function Thread({ notes }: { notes: NotesThread }) {
+function Thread({
+  notes,
+  inFlow = false,
+}: {
+  notes: NotesThread;
+  /**
+   * The card's body scrolls as one (side by side, a playlist or not): the
+   * notes sit in flow inside it instead of scrolling in a box of their own.
+   */
+  inFlow?: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const hidden = expanded ? 0 : Math.max(0, notes.notes.length - THREAD_TAIL);
   const shown = notes.notes.slice(hidden);
@@ -807,10 +1038,16 @@ function Thread({ notes }: { notes: NotesThread }) {
         // has left and the notes scroll within it, but it never drops under
         // the floor. Stacked, the card is content-height and the notes sit
         // in flow, all of them showing.
-        <div className="relative flex-1 @min-[720px]:min-h-20">
+        <div
+          className={cn("relative flex-1", !inFlow && "@min-[720px]:min-h-20")}
+        >
           <div
             data-notes-list
-            className="flex flex-col gap-4 @min-[720px]:absolute @min-[720px]:inset-0 @min-[720px]:overflow-y-auto"
+            className={cn(
+              "flex flex-col gap-4",
+              !inFlow &&
+                "@min-[720px]:absolute @min-[720px]:inset-0 @min-[720px]:overflow-y-auto",
+            )}
           >
             {hidden > 0 && (
               <button
