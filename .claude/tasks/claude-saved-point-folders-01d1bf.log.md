@@ -198,3 +198,14 @@ is the runner's. Newest entries at the bottom.
 ## T16 · migration applied
 
 **applied:** 2026-12-16, to production through the Supabase connector as `playlist_link_and_team_setting`, under Cj's add-only rule (read before applying: two `add column` with constant defaults, two `create function`, grants only on them). Verified after: both columns `boolean not null default true`; all 41 existing links read `true`; `set_match_share_statistics` and `set_program_players_see_insights` callable by `authenticated` and `service_role` only, as their models.
+
+## T17 · Share popover: choose what a link shows — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (no loading state of its own; the playlist row is optional; save errors use the existing one-line note)
+**changed:** `share-match-button.tsx`: Statistics under "On the link" is a tick box (staff on a team match; a sharer who is not staff sees it read-only with "Team staff only"); "Open on this playlist" with the playlist's name appears when a visible playlist is open and Video is on the link, local state only, ticked by default. `share-actions.ts`: `setMatchShareStatistics` calls `set_match_share_statistics` as the user. `match-share-format.ts`: `withPlaylistShare` adds `tab=film&pl=` and keeps a film preset. `match-share-server.ts` (outside `files:`) returns `include_statistics` and `canShareStatistics`. New cases in `tests/share-popover.spec.ts` and `tests/match-share-format.spec.ts`; existing popover assertions adjusted, none removed; `match-share-enable-action.spec.ts` untouched.
+**follow-ups:**
+
+1. Until T18/T19, the public page ignores `include_statistics` and `?pl=`.
+2. A sharer who is not staff can still reset Statistics to on by turning the link off and on (insert policy unchanged, see T16).
+3. `match-share-format.ts` (pure) now imports `PLAYLIST_PARAM` from `match-detail/report-view.ts`; check it stays server- and client-safe.
+4. Layout not on the boards: the read-only Statistics row for a player sharer; the playlist row also needs Video ticked.

@@ -32,6 +32,8 @@ const passthrough = (tag: string) =>
   };
 
 const loader = createLoader({
+  // `withPlaylistShare` builds the handed-out URL with `URLSearchParams`.
+  globals: { URLSearchParams },
   stubs: {
     "@/components/ui/popover": {
       Popover: passthrough("div"),
@@ -43,6 +45,7 @@ const loader = createLoader({
       disableMatchShare: async () => ({ ok: true, url: null }),
       setMatchShareVisualizations: async () => ({ ok: true, url: null }),
       setMatchShareVideo: async () => ({ ok: true, url: null }),
+      setMatchShareStatistics: async () => ({ ok: true, url: null }),
     },
   },
 });
@@ -57,14 +60,21 @@ const { SharePopoverPanel } = loader.load(
         url: string;
         includesVisualizations: boolean;
         includesVideo: boolean;
+        includesStatistics?: boolean;
       } | null;
       canShare: boolean;
       canShareVideo: boolean;
+      canShareStatistics?: boolean;
       publicLinkOn: boolean;
       audience: unknown;
     };
     hasVideo?: boolean;
     onClose: () => void;
+    openPlaylist?: {
+      id: string;
+      name: string;
+      visibleToPlayers: boolean;
+    } | null;
   }>;
 };
 
@@ -104,19 +114,28 @@ function render(
     url: string;
     includesVisualizations?: boolean;
     includesVideo?: boolean;
+    includesStatistics?: boolean;
   } | null,
   {
     canShare = true,
     canShareVideo = canShare,
+    canShareStatistics = canShare,
     hasVideo = false,
     audience = { kind: "personal" },
     publicLinkOn = shareLink !== null,
+    openPlaylist = null,
   }: {
     canShare?: boolean;
     canShareVideo?: boolean;
+    canShareStatistics?: boolean;
     hasVideo?: boolean;
     audience?: unknown;
     publicLinkOn?: boolean;
+    openPlaylist?: {
+      id: string;
+      name: string;
+      visibleToPlayers: boolean;
+    } | null;
   } = {},
 ) {
   return renderToStaticMarkup(
@@ -126,15 +145,18 @@ function render(
         link: shareLink && {
           includesVisualizations: false,
           includesVideo: false,
+          includesStatistics: true,
           ...shareLink,
         },
         canShare,
         canShareVideo,
+        canShareStatistics,
         audience,
         publicLinkOn,
       },
       hasVideo,
       onClose: () => {},
+      openPlaylist,
     }),
   );
 }
@@ -295,12 +317,17 @@ test("the email subject never carries the Unknown Event placeholder", () => {
   expect(mailto).not.toContain("Unknown Event");
 });
 
-test("a public link offers its one option, set as the link has it", () => {
-  const off = render({ url: PUBLIC_URL, includesVisualizations: false });
+test("a public link offers its options, set as the link has them", () => {
+  const off = render({
+    url: PUBLIC_URL,
+    includesVisualizations: false,
+    includesStatistics: false,
+  });
   expect(off).toContain("On the link");
+  expect(off).toContain(">Statistics<");
   expect(off).toContain(">Visualizations<");
-  // Statistics is on every link and is not a choice.
-  expect(off).toContain("Always");
+  // Statistics is a choice now (T17), not "Always".
+  expect(off).not.toContain("Always");
   expect(off).toMatch(/<input[^>]*type="checkbox"/);
   expect(off).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked=""/);
 
@@ -330,14 +357,15 @@ test("the video option is drawn only for a match that has a video", () => {
 
   const withVideo = render({ url: PUBLIC_URL }, { hasVideo: true });
   expect(withVideo).toContain(">Video<");
-  // Visualizations, then video — and a new link never starts with the video.
-  expect(boxes(withVideo)).toEqual([false, false]);
+  // Statistics, Visualizations, then video — and a new link never starts
+  // with the video.
+  expect(boxes(withVideo)).toEqual([true, false, false]);
 
   const on = render(
     { url: PUBLIC_URL, includesVisualizations: true, includesVideo: true },
     { hasVideo: true },
   );
-  expect(boxes(on)).toEqual([true, true]);
+  expect(boxes(on)).toEqual([true, true, true]);
   // No maker to name on this fixture, so the scope shows through the boxes;
   // the note's own wording is `shareScopeLabel`'s (match-share-format.spec).
 });
@@ -349,9 +377,9 @@ test("a player who may share the match but not its video sees the option unavail
   );
   expect(html).toContain(">Video<");
   expect(html).toContain("Team staff only");
-  // Only the visualizations box is a live input; the video row is a
+  // Statistics and visualizations are live inputs; the video row is a
   // described, focusable, unavailable checkbox — never a silent `disabled`.
-  expect(boxes(html)).toEqual([true]);
+  expect(boxes(html)).toEqual([true, true]);
   expect(html).toMatch(/role="checkbox"[^>]*aria-disabled="true"/);
   expect(html).not.toMatch(/<input[^>]*\sdisabled=""/);
 });
@@ -362,7 +390,7 @@ test("anyone who may share the match can take the video back off", () => {
     { url: PUBLIC_URL, includesVideo: true },
     { hasVideo: true, canShareVideo: false, audience: TEAM },
   );
-  expect(boxes(html)).toEqual([false, true]);
+  expect(boxes(html)).toEqual([true, false, true]);
   expect(html).not.toContain("Team staff only");
 });
 
@@ -439,4 +467,99 @@ test("the Video tab's cut is offered on the link only once the link carries the 
     }),
   );
   expect(noPreset).not.toContain("data-share-preset-row");
+});
+
+/* ── T17: Statistics is a choice; the open playlist rides on the URL ─────── */
+
+/** The full URL the panel hands out, read off its `mailto:` body. */
+function mailedUrl(html: string): string {
+  const mailto = decodeURIComponent(
+    (html.match(/href="mailto:[^"]*"/)?.[0] ?? "").replace(/&amp;/g, "&"),
+  );
+  return mailto.match(/Full breakdown: ([^\s"]+)/)?.[1] ?? "";
+}
+
+test("Statistics is a tick box set as the link has it", () => {
+  const on = render({ url: PUBLIC_URL, includesVisualizations: false });
+  expect(on).toContain(">Statistics<");
+  expect(boxes(on)).toEqual([true, false]);
+
+  const off = render({
+    url: PUBLIC_URL,
+    includesVisualizations: false,
+    includesStatistics: false,
+  });
+  expect(boxes(off)).toEqual([false, false]);
+});
+
+test("a sharer who is not team staff sees Statistics read-only, with the reason", () => {
+  const html = render(
+    { url: PUBLIC_URL, includesVisualizations: true },
+    { canShareStatistics: false, audience: TEAM },
+  );
+  expect(html).toContain(">Statistics<");
+  expect(html).toContain("Team staff only");
+  // Only Visualizations is a live input.
+  expect(boxes(html)).toEqual([true]);
+  // A described, focusable, unavailable checkbox carrying the stored value.
+  expect(html).toMatch(
+    /role="checkbox"[^>]*aria-checked="true"[^>]*aria-disabled="true"[^>]*aria-label="Statistics"/,
+  );
+  expect(html).not.toMatch(/<input[^>]*\sdisabled=""/);
+
+  const off = render(
+    { url: PUBLIC_URL, includesStatistics: false },
+    { canShareStatistics: false, audience: TEAM },
+  );
+  expect(off).toMatch(/role="checkbox"[^>]*aria-checked="false"/);
+});
+
+const PLAYLIST = {
+  id: "pl-1111",
+  name: "Dictating with the backhand",
+  visibleToPlayers: true,
+};
+
+test("an open playlist players can see is offered, ticked, and adds ?pl= to the link handed out", () => {
+  const html = render(
+    { url: PUBLIC_URL, includesVisualizations: true, includesVideo: true },
+    { hasVideo: true, openPlaylist: PLAYLIST },
+  );
+  expect(html).toContain("data-share-playlist-row");
+  expect(html).toContain("Open on this playlist");
+  expect(html).toContain("Dictating with the backhand");
+  // Statistics, Visualizations, Video, then the playlist — ticked by default.
+  expect(boxes(html)).toEqual([true, true, true, true]);
+  const url = new URL(mailedUrl(html));
+  expect(url.origin + url.pathname).toBe(PUBLIC_URL);
+  expect(url.searchParams.get("tab")).toBe("film");
+  expect(url.searchParams.get("pl")).toBe("pl-1111");
+});
+
+test("a hidden playlist, no playlist, or a link without the video offers no playlist row", () => {
+  const hidden = render(
+    { url: PUBLIC_URL, includesVideo: true },
+    {
+      hasVideo: true,
+      openPlaylist: { ...PLAYLIST, visibleToPlayers: false },
+    },
+  );
+  expect(hidden).not.toContain("data-share-playlist-row");
+  expect(hidden).not.toContain("pl-1111");
+  expect(mailedUrl(hidden)).toBe(PUBLIC_URL);
+
+  const none = render(
+    { url: PUBLIC_URL, includesVideo: true },
+    {
+      hasVideo: true,
+    },
+  );
+  expect(none).not.toContain("data-share-playlist-row");
+
+  const noVideo = render(
+    { url: PUBLIC_URL, includesVideo: false },
+    { hasVideo: true, openPlaylist: PLAYLIST },
+  );
+  expect(noVideo).not.toContain("data-share-playlist-row");
+  expect(mailedUrl(noVideo)).toBe(PUBLIC_URL);
 });

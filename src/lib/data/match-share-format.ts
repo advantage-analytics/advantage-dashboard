@@ -3,6 +3,7 @@ import {
   scoreWinner,
   type MatchScore,
 } from "@/lib/data/match-utils";
+import { PLAYLIST_PARAM } from "@/components/dashboard/matches/match-detail/report-view";
 
 /**
  * Pure helpers for the public share page (`/m/[token]`). No server imports,
@@ -188,5 +189,24 @@ export function withFilmSharePreset(
   else query.delete("f");
   if (preset.points) query.set("pn", preset.points);
   else query.delete("pn");
+  return `${path}?${query.toString()}${hash ? `#${hash}` : ""}`;
+}
+
+/* ── The open playlist, on a link ────────────────────────────────────────── */
+
+/**
+ * The public URL opened on one playlist: `?tab=film` and `?pl=<id>`, the
+ * same parameter the report's own address bar carries (`PLAYLIST_PARAM`,
+ * `report-view.ts`). Added to the copied URL the way the film preset is,
+ * and stored nowhere: no column, row or action records it, so the link
+ * itself is unchanged and the choice lives only in the URL handed out.
+ * Whatever query the URL already carried (a film preset's `pn`) is kept.
+ */
+export function withPlaylistShare(url: string, playlistId: string): string {
+  const [base, hash = ""] = url.split("#", 2);
+  const [path, search = ""] = base.split("?", 2);
+  const query = new URLSearchParams(search);
+  query.set("tab", "film");
+  query.set(PLAYLIST_PARAM, playlistId);
   return `${path}?${query.toString()}${hash ? `#${hash}` : ""}`;
 }

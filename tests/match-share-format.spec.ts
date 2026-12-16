@@ -7,6 +7,8 @@ import {
   sharedMatchWinner,
   sharedVideoAllowed,
   shareScopeLabel,
+  withFilmSharePreset,
+  withPlaylistShare,
 } from "@/lib/data/match-share-format";
 
 /**
@@ -176,4 +178,20 @@ test("the video stays on a link only while whoever added it may still share it",
         playersCanShareVideo: true,
       }),
     ).toBe(false);
+});
+
+test("an open playlist rides on the shared URL as ?pl=, the way the film preset does", () => {
+  expect(withPlaylistShare("https://app.example/m/abc123", "pl-1")).toBe(
+    "https://app.example/m/abc123?tab=film&pl=pl-1",
+  );
+  // Whatever the URL already carried — a film preset's point set — is kept.
+  expect(
+    withPlaylistShare(
+      withFilmSharePreset("https://app.example/m/abc123#top", {
+        filters: null,
+        points: "3,7",
+      }),
+      "pl-1",
+    ),
+  ).toBe("https://app.example/m/abc123?tab=film&pn=3%2C7&pl=pl-1#top");
 });

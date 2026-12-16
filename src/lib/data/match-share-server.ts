@@ -175,6 +175,11 @@ export interface MatchShareLink {
   /** The link also shows the match video (`include_video`). */
   includesVideo: boolean;
   /**
+   * The link shows the match's statistics (`include_statistics`, default
+   * true). Written only through `set_match_share_statistics`.
+   */
+  includesStatistics: boolean;
+  /**
    * Who turned the link on and when ("Sep 26"), for the popover's closing
    * note. Null right after the viewer turns it on — the action hands back
    * the URL alone, and the page's revalidation fills these in a beat later —
@@ -248,6 +253,13 @@ export interface MatchShareState {
    * own, and its players only where the program allows it. Taking the video off again is anyone's who `canShare`.
    */
   canShareVideo: boolean;
+  /**
+   * May this viewer change whether the link shows the statistics? The rule
+   * `set_match_share_statistics` enforces: whoever may share the match, and
+   * on a team match only the program's staff or an admin — both directions.
+   * A player who may share a team match sees the row and cannot change it.
+   */
+  canShareStatistics: boolean;
   audience: ShareAudience;
 }
 
@@ -366,7 +378,7 @@ export async function getMatchShareState(
     supabase
       .from("match_share_links")
       .select(
-        "token, created_by, created_at, include_visualizations, include_video",
+        "token, created_by, created_at, include_visualizations, include_video, include_statistics",
       )
       .eq("match_id", matchId)
       .maybeSingle(),
@@ -394,7 +406,7 @@ export async function getMatchShareState(
   const createdAt = linkResult.data?.created_at as string | undefined;
   const viewer = workspace?.viewer ?? null;
 
-  const [audience, madeBy, linkExists] = await Promise.all([
+  const [audience, madeBy, linkExists, staffOrAdmin] = await Promise.all([
     programId
       ? loadTeamAudience(
           supabase,
@@ -414,6 +426,24 @@ export async function getMatchShareState(
           .maybeSingle()
           .then(({ data }) => Boolean(data))
       : Promise.resolve(false),
+    // Who may change the statistics on a team match: the program's staff or
+    // an admin (`set_match_share_statistics`). Asked only of a sharer on a
+    // team match; a failed read is "may not" — the row then shows read-only
+    // and the function stays the boundary either way.
+    canShare && programId
+      ? Promise.all([
+          supabase.rpc("is_program_staff", { p_program_id: programId }),
+          supabase.rpc("is_admin"),
+        ]).then(([staff, admin]) => {
+          logShareError("read the viewer's staff role", staff.error, {
+            matchId,
+          });
+          logShareError("read the viewer's admin flag", admin.error, {
+            matchId,
+          });
+          return staff.data === true || admin.data === true;
+        })
+      : Promise.resolve(false),
   ]);
 
   return {
@@ -423,12 +453,14 @@ export async function getMatchShareState(
           includesVisualizations:
             linkResult.data?.include_visualizations === true,
           includesVideo: linkResult.data?.include_video === true,
+          includesStatistics: linkResult.data?.include_statistics !== false,
           madeBy,
           madeOn: createdAt ? shortDate(createdAt) : null,
         }
       : null,
     canShare,
     canShareVideo: canShare && canShareVideoResult.data === true,
+    canShareStatistics: canShare && (!programId || staffOrAdmin),
     publicLinkOn: Boolean(token) || linkExists,
     audience,
   };

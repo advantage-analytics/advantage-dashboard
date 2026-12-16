@@ -239,7 +239,7 @@ ready).
 
 ## T17 · Share popover: choose what a link shows
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T5, T16
 - **files:** best guess — `src/components/dashboard/matches/match-detail/share-match-button.tsx`, `src/app/dashboard/matches/(detail)/[matchId]/share-actions.ts`, `src/lib/data/match-share-format.ts`, `tests/share-popover.spec.ts`, `tests/match-share-format.spec.ts`
