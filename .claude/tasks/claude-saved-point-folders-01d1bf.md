@@ -386,3 +386,15 @@ ready).
   - [ ] The card's offline spec gains the row in both values
   - [ ] A spec case asserts the action refuses a player
 - **notes:** Plan step 28; board 10, first row. Same UI conventions as T6, plus `reference/settings.md`.
+
+## T28 · Return note authors' team roles
+
+- **status:** next
+- **model:** fable
+- **files:** best guess — `supabase/migrations/<ts>_point_note_author_roles.sql` (new), a new `tests/database/*.test.mjs`
+- **done when:**
+  - [ ] A new migration adds `public.point_note_author_roles(p_match_id uuid)` returning `(user_id uuid, role text)`: for each author of a note on the match's points, their `program_members` role in the match's program, or `'owner'` for the creator of a personal match, and null otherwise
+  - [ ] It is `security definer` with `search_path = ''`, returns rows only for points the caller can read (`point_in_my_workspace`, as `point_note_authors` does), and is granted to `authenticated` and `service_role` only
+  - [ ] The migration only adds: `point_note_authors` and every existing object are unchanged, and nothing is granted to `anon`
+  - [ ] A new database test covers a coach, a player, a personal owner, a non-member author, and a caller outside the workspace getting no rows
+- **notes:** Added 2026-12-15 on Cj's call, for T12 (blocked): the fullscreen room needs note authors' roles to show the latest staff note (board D4) and "· Coach" on the opening (O1a). A sibling function, not a change to `point_note_authors`, because changing its result columns means drop and recreate. Write the file only. Cj approved applying it under the add-only rule on the condition that every row goes through `point_in_my_workspace`. After it lands, restore T12's stash fa288cfcf9dd8a11b1c3ffbb953a64800ee3f52a and re-run T12 using these roles.
