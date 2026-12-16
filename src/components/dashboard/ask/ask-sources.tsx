@@ -173,10 +173,10 @@ function SourceRow({
         // A pattern answer's row opens the match's Video view on exactly the
         // points the answer counted there.
         href={askSourceHref(match)}
-        className="group col-span-full -mx-2 grid h-9 grid-cols-subgrid items-center rounded-[var(--radius-element)] px-2 transition-colors duration-[var(--duration-hover)] outline-none hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)]"
+        className="group col-span-full -mx-2 grid min-h-9 grid-cols-subgrid items-center rounded-[var(--radius-element)] px-2 transition-colors duration-[var(--duration-hover)] outline-none hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] @max-[26rem]/sources:gap-y-0.5 @max-[26rem]/sources:py-1.5"
       >
         <SourceResult iWon={match.iWon} />
-        <span className="min-w-0 truncate text-[12px] text-[var(--ink-900)]">
+        <span className="min-w-0 truncate text-[12px] text-[var(--ink-900)] @max-[26rem]/sources:text-pretty @max-[26rem]/sources:whitespace-normal">
           {askMatchPlayers(match)}
           {match.watch && (
             <span className="text-[var(--blue)]">
@@ -186,31 +186,35 @@ function SourceRow({
             </span>
           )}
         </span>
-        {sets ? (
-          <ScoreLine
-            sets={sets}
-            className={`${scoreClass} whitespace-nowrap`}
-          />
-        ) : match.scoreText ? (
-          <span className={`${scoreClass} whitespace-nowrap tabular-nums`}>
-            {match.scoreText}
-          </span>
-        ) : (
-          <span className="text-right">
-            <EmptyMark label="No score" />
-          </span>
-        )}
-        {date ? (
-          <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-600)]">
-            {date}
-          </span>
-        ) : (
-          <span className="text-right">
-            <EmptyMark label="Undated" />
-          </span>
-        )}
+        {/* The score and the date: two columns of the list, or on a phone
+            one quiet line under the names, which then keep the row. */}
+        <span className="contents @max-[26rem]/sources:col-start-2 @max-[26rem]/sources:flex @max-[26rem]/sources:gap-2 @max-[26rem]/sources:[&>*]:text-left">
+          {sets ? (
+            <ScoreLine
+              sets={sets}
+              className={`${scoreClass} whitespace-nowrap`}
+            />
+          ) : match.scoreText ? (
+            <span className={`${scoreClass} whitespace-nowrap tabular-nums`}>
+              {match.scoreText}
+            </span>
+          ) : (
+            <span className="text-right">
+              <EmptyMark label="No score" />
+            </span>
+          )}
+          {date ? (
+            <span className="mono text-right text-[10px] whitespace-nowrap text-[var(--ink-600)]">
+              {date}
+            </span>
+          ) : (
+            <span className="text-right">
+              <EmptyMark label="Undated" />
+            </span>
+          )}
+        </span>
         <ChevronRight
-          className="size-[13px] text-[var(--ink-300)] transition-colors duration-[var(--duration-hover)] group-hover:text-[var(--ink-900)]"
+          className="size-[13px] text-[var(--ink-300)] transition-colors duration-[var(--duration-hover)] group-hover:text-[var(--ink-900)] @max-[26rem]/sources:col-start-3 @max-[26rem]/sources:row-span-2 @max-[26rem]/sources:row-start-1"
           strokeWidth={1.5}
           aria-hidden="true"
         />
@@ -247,7 +251,7 @@ export function AskSources({ matches }: AskSourcesProps) {
   const shown = open ? matches : matches.slice(0, ASK_SOURCES_SHOWN);
 
   return (
-    <section className="flex max-w-[420px] flex-col gap-0.5">
+    <section className="@container/sources flex max-w-[600px] flex-col gap-0.5">
       <div className="flex items-center gap-3 pb-2">
         <h3 className="eyebrow-sm min-w-0 flex-1">
           Computed from {count} {count === 1 ? "match" : "matches"}
@@ -266,7 +270,7 @@ export function AskSources({ matches }: AskSourcesProps) {
       </div>
       <ul
         id={listId}
-        className="grid grid-cols-[14px_minmax(0,1fr)_auto_auto_13px] gap-x-2.5"
+        className="grid grid-cols-[14px_minmax(0,1fr)_auto_auto_13px] gap-x-2.5 @max-[26rem]/sources:grid-cols-[14px_minmax(0,1fr)_13px]"
       >
         {shown.map((match) => (
           <SourceRow key={match.matchId} match={match} thisYear={thisYear} />

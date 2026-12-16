@@ -1,3 +1,4 @@
+import { surnameList } from "@/lib/data/match-utils";
 import {
   type AskSiblingRanking,
   comparedPairs,
@@ -514,6 +515,14 @@ const TOKEN_CLOSE = "\u0002";
 const TOKEN = /\u0001(\d+)\u0002/g;
 const TOKEN_CHARS = /[\u0001\u0002]/g;
 
+/**
+ * A result column that holds a person's name: `player_name`,
+ * `opponent_name`, `paired_m1_player_name`, and the paired answers'
+ * `paired_subject_name` / `paired_other_name` / `paired_absent_name`.
+ */
+const PLAYER_NAME_COLUMN =
+  /(?:^|_)(?:player|opponent|subject|other|absent)_name$/;
+
 function dropTypedNumbers(literal: string, result: AskAnswerResult): string {
   return literal
     .replace(TOKEN_CHARS, "")
@@ -793,6 +802,35 @@ function parseBlock(
     else plots.push(fields);
   }
 
+  /**
+   * The player a label is, when its field is nothing but one name cell
+   * (`{{r1.player_name}}`, `{{r2.opponent_name}}`), else null.
+   */
+  const nameIn = (field: string): string | null => {
+    const whole = /^\s*\u0001(\d+)\u0002\s*$/.exec(field);
+    const token = whole ? tokens[Number(whole[1])] : undefined;
+    if (!token?.ok || !PLAYER_NAME_COLUMN.test(token.column)) return null;
+    return token.text.trim() || null;
+  };
+  /**
+   * Labels with every player named by surname alone, as the match report's
+   * cards name them (`surnameList`): a head-to-head's columns, a team
+   * table's rows. `names` runs beside `labels`, null where a label is not a
+   * name. The prose keeps the full names.
+   */
+  const bySurname = (
+    labelled: readonly string[],
+    names: readonly (string | null)[],
+  ): string[] => {
+    const named = names.flatMap((name) => (name === null ? [] : [name]));
+    if (named.length === 0) return [...labelled];
+    const short = surnameList(named);
+    let next = 0;
+    return labelled.map((label, index) =>
+      names[index] === null ? label : short[next++],
+    );
+  };
+
   /** Labels for a list of fields, or which drop they earn. */
   const labels = (
     fields: readonly string[],
@@ -872,11 +910,15 @@ function parseBlock(
       if (rowLines.length < 1 || rowLines.length > MAX_ASK_BARS_ROWS) {
         return drop("limit", kind, `rows must be 1 to ${MAX_ASK_BARS_ROWS}`);
       }
+      const [subjectLabel, baselineLabel] = bySurname(
+        seriesLabels.labels,
+        series[0].map(nameIn),
+      );
       const out: AskVisual = {
         kind,
         caption,
-        subjectLabel: seriesLabels.labels[0],
-        baselineLabel: seriesLabels.labels[1],
+        subjectLabel,
+        baselineLabel,
         rows: [],
       };
       const skipped = rowSkips(kind);
@@ -951,9 +993,11 @@ function parseBlock(
       const out: AskVisual = {
         kind,
         caption,
-        columns: headings.labels,
+        columns: bySurname(headings.labels, columns[0].map(nameIn)),
         rows: [],
       };
+      // The player each drawn row is, when its label is a name cell.
+      const rowNames: (string | null)[] = [];
       const skipped = rowSkips(kind);
       // Per drawn row: the one result row its cells come from (null when
       // several), and the column each of its cells cites.
@@ -1017,10 +1061,14 @@ function parseBlock(
         });
         sources.push(citedRows.size === 1 ? [...citedRows][0] : null);
         citedColumns.push(cellColumns);
+        rowNames.push(nameIn(fields[0]));
       }
       if (out.rows.length === 0) return skipped.block();
       const labelled = distinctRowLabels(
-        out.rows.map((row) => row.label),
+        bySurname(
+          out.rows.map((row) => row.label),
+          rowNames,
+        ),
         sources,
         rows,
       );
