@@ -75,7 +75,7 @@ ready).
 
 ## T5 · Add a "team" subject to the season insight
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T2, T4
 - **files:** (guess) `src/app/api/player-insight/route.ts`, `src/lib/data/player-insight.ts`, `src/lib/data/insight-voice.ts`, `src/components/dashboard/team/player-profile/profile-insight-card.tsx`, `profile-insight-empty.tsx`; `tests/player-insight-prompt.spec.ts`, `tests/profile-insight-card.spec.ts`

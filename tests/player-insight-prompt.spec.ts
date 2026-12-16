@@ -992,3 +992,201 @@ test.describe("/api/player-insight — { self: true }", () => {
     expect(calls.llm).toEqual([]);
   });
 });
+
+/* ── Prompt: the team subject ───────────────────────────────────────────── */
+
+test.describe("buildPlayerInsightPrompt — the team subject", () => {
+  const team = buildPlayerInsightPrompt({
+    name: "Tech",
+    firstName: "Tech",
+    matchesPlayed: 3,
+    analyzed: 2,
+    groups: SEASON.groups,
+    tallies: SEASON.tallies,
+    subject: "team",
+  });
+
+  test("the voice is the observer one insight-voice.ts picks for a team", () => {
+    expect(seasonInsightVoice("team")).toBe("observer");
+  });
+
+  test("is about the program by name, against opponents", () => {
+    expect(team).toContain("Program: Tech");
+    expect(team).toContain("The card is about the program as a whole, Tech");
+    expect(team).toContain("  - Aces: Tech 4.0, opponents 1.5 (per match)");
+    expect(team).toContain("  - First serve in: Tech 59%, opponents 59%");
+    expect(team).toContain("  - Total points won: Tech 53%, opponents 47%");
+    expect(team).toContain("{F2} Serve · Aces — Tech (per match): 4.0");
+    expect(team).toContain("Points · Total points won — Tech: 53%");
+    expect(team).toContain("their opponents' own figure");
+    expect(team).toContain('the other side "opponents"');
+    expect(team).toContain("About Tech, in the third person, present tense.");
+    // A program, not a player, and no player's name.
+    expect(team).not.toContain("Player:");
+    expect(team).not.toContain("Maya");
+  });
+
+  test("says a count is per singles match and a rate pooled", () => {
+    expect(team).toContain("Singles matches recorded: 3");
+    expect(team).toContain(
+      "Singles matches analyzed (every figure below comes from these): 2",
+    );
+    expect(team).toContain(
+      "A count is the average per singles match, never a team total; a rate is pooled over every point of every analyzed match, whoever on the team played it.",
+    );
+    expect(team).toContain("not a dual meet");
+    expect(team).toContain(
+      'Cite a count figure as an average per singles match ("{F5} aces per match")',
+    );
+  });
+
+  test('never addresses the reader as "you"', () => {
+    // The one place the word appears is the rule that forbids it.
+    const rule = 'no "you" or "your" anywhere';
+    expect(team).toContain(`Never address the\n  reader: ${rule}`);
+    expect(team.replace(rule, "")).not.toMatch(/\byou(r|rs)?\b/i);
+    expect(team).not.toContain("in the second person");
+    expect(team).not.toContain("the reader, addressed as");
+  });
+
+  test("keeps the keys and the product's rules", () => {
+    for (const rule of [
+      "The claim is ONE sentence, at most 8 words.",
+      "NO digits, percentages, counts or ordinals",
+      "NO exclamation marks.",
+      "never present them as a single season's",
+      "a claim\n  drawn from one or two matches must read as provisional",
+    ]) {
+      expect(team, rule).toContain(rule);
+    }
+    // The same keys, in the same order, as the observer figures.
+    expect(team).toContain("{F1} Matches analyzed: 2");
+  });
+});
+
+/* ── The route: the team subject ────────────────────────────────────────── */
+
+/** What `readTeamMatchSides` answers: the team's counted sides, seat one. */
+const TEAM_SIDES = [{ match: { id: "m-a" }, isPlayer1: true }];
+
+function loadTeamRoute(
+  scenario: { workspace: unknown; season?: unknown },
+  calls: Calls,
+  team: unknown[][],
+) {
+  return loadRoute(scenario, calls, {
+    "@/lib/data/team-season-server": {
+      readTeamMatchSides: async (_client: unknown, ...args: unknown[]) => {
+        team.push(args);
+        return { sides: TEAM_SIDES, rosterPlayers: 6 };
+      },
+    },
+  });
+}
+
+test.describe("/api/player-insight — { team: true }", () => {
+  test("a team workspace → the workspace program's season, about the program, with no file read and no service role", async () => {
+    const calls = newCalls();
+    const team: unknown[][] = [];
+    const POST = loadTeamRoute(
+      { workspace: TEAM_WORKSPACE, season: SEASON },
+      calls,
+      team,
+    );
+    const res = await POST(post({ team: true }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.description).toEqual([
+      { text: "Across " },
+      { text: "2", tabular: true },
+      {
+        text: " analyzed matches the second serve sits short. Second serves need more depth.",
+      },
+    ]);
+
+    // T4's sides reader, for the WORKSPACE's program and nothing else — no
+    // roster player was resolved.
+    expect(team).toEqual([[PROGRAM]]);
+    expect(calls.sides).toEqual([]);
+    expect(calls.season).toHaveLength(1);
+    expect(calls.season[0].sides).toBe(TEAM_SIDES);
+    // The route's NO_BALL_PATHS: "no file" for every match, no service role.
+    await expect(
+      calls.season[0].deps.loadBallPathsBody("m-a"),
+    ).resolves.toEqual({ ok: true, value: null });
+    expect(calls.admin).toBe(0);
+
+    // One model call, with the team prompt under the workspace's name.
+    expect(calls.llm).toHaveLength(1);
+    const [prompt, messages, context] = calls.llm[0] as [
+      string,
+      unknown,
+      unknown,
+    ];
+    expect(prompt).toContain("Program: Tech");
+    expect(prompt).toContain("  - Total points won: Tech 53%, opponents 47%");
+    expect(prompt).not.toContain("in the second person");
+    expect(messages).toEqual([
+      { role: "user", content: "Generate this team's season insight." },
+    ]);
+    expect(context).toEqual({ viewerId: "u-coach" });
+  });
+
+  test("a personal workspace → 404 not_a_program, nothing read", async () => {
+    const calls = newCalls();
+    const team: unknown[][] = [];
+    const POST = loadTeamRoute({ workspace: PERSONAL_WORKSPACE }, calls, team);
+    const res = await POST(post({ team: true }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: "not_a_program" });
+    expect(team).toEqual([]);
+    expect(calls.season).toEqual([]);
+    expect(calls.llm).toEqual([]);
+  });
+
+  test("exclusive with every other subject, only ever true, and no program id beside it", async () => {
+    const calls = newCalls();
+    const team: unknown[][] = [];
+    const POST = loadTeamRoute(
+      { workspace: TEAM_WORKSPACE, season: SEASON },
+      calls,
+      team,
+    );
+    for (const body of [
+      { team: true, playerId: PLAYER },
+      { team: true, opponentId: "abc-123" },
+      { team: true, self: true },
+    ]) {
+      const res = await POST(post(body));
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: "invalid_request",
+        detail: "two_subjects",
+      });
+    }
+    const notTrue = await POST(post({ team: false }));
+    expect(notTrue.status).toBe(400);
+    expect(await notTrue.json()).toMatchObject({ detail: "team_type" });
+
+    const withId = await POST(post({ team: true, programId: PROGRAM }));
+    expect(withId.status).toBe(400);
+    expect(await withId.json()).toMatchObject({
+      detail: "unexpected_field:programId",
+    });
+
+    expect(team).toEqual([]);
+    expect(calls.season).toEqual([]);
+    expect(calls.llm).toEqual([]);
+  });
+
+  test("nothing analyzed → 204, no model call", async () => {
+    const calls = newCalls();
+    const POST = loadTeamRoute(
+      { workspace: TEAM_WORKSPACE, season: { ...SEASON, analyzed: 0 } },
+      calls,
+      [],
+    );
+    expect((await POST(post({ team: true }))).status).toBe(204);
+    expect(calls.llm).toEqual([]);
+  });
+});

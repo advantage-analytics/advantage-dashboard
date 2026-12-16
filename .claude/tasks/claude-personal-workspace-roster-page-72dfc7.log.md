@@ -46,3 +46,14 @@ is the runner's. Newest entries at the bottom.
 2. If doubles lines ever carry a `match_type` other than "Doubles", the guard needs an entries read on `discipline`.
 3. The fake client and fixtures are copied across the personal and team loader specs; move them to `tests/fixtures/`.
 4. T6 should call exactly one of `getTeamSeason` / `getTeamSeasonCourts` per request; `/pr-check` Stage 3c will measure the whole-program points read.
+
+## T5 · Add a "team" subject to the season insight — done
+
+**gate:** mechanical GATE PASS; completion VERDICT: pass
+**changed:** `POST /api/player-insight` accepts `{ "team": true }` (exclusive with the other subjects; no program id read from the body — `programId` is refused as an unexpected field), resolved from the active team workspace with T4's `readTeamMatchSides` and `NO_BALL_PATHS`; a personal workspace still gets `not_a_program`. `SeasonInsightSubject` gains "team" (observer voice); `buildTeamInsightPrompt` writes about the program by name against "opponents", counts per singles match and rates pooled, no "you". `ProfileInsightCard` posts `{ team: true }` (cache key `:team:<programId>:`), `ProfileInsightEmpty` has a team sentence. Specs appended only. `/api/team-insight` untouched. Widget-states check run (copy and props only).
+
+**follow-ups:**
+
+1. Sample the team prompt against the live model once T6 mounts the card ("aces per match" about a whole team is the likeliest to read oddly).
+2. T6: pass `subject="team"` and `playerId={programId}`; `firstName` is unread for this subject.
+3. The route now imports `readTeamMatchSides` from a module that also imports `lazyAdminClient`; never called on this path (the spec asserts it), but `/pr-check`'s RLS review may note it.

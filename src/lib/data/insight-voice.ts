@@ -100,10 +100,11 @@ export function insightSummaryFor(
 /**
  * Who a SEASON Advantage Intelligence card (`/api/player-insight`, the
  * Statistics tab's card) is about: the reader's own season in their personal
- * workspace, a player on the active team's roster, or one of that team's
- * opponents.
+ * workspace, a player on the active team's roster, one of that team's
+ * opponents, or the active team itself (the team Statistics page: the program
+ * by name against its opponents).
  */
-export type SeasonInsightSubject = "self" | "player" | "opponent";
+export type SeasonInsightSubject = "self" | "player" | "opponent" | "team";
 
 /**
  * The voice a season card is written in. Unlike a match summary there is one
@@ -115,11 +116,15 @@ export type SeasonInsightSubject = "self" | "player" | "opponent";
  * | `self`     | The player, on their own Statistics tab | player   |
  * | `player`   | A roster player, their coaches, mates   | observer |
  * | `opponent` | The team preparing to play them         | observer |
+ * | `team`     | Everybody in the program                | observer |
  *
  * A roster player reading their OWN team profile still gets the observer
  * voice: that card is one text per roster id, shared by everybody who opens
  * the page. Only `self` — a route that reads no id and answers for the
  * signed-in viewer alone — can say "you" and be right about who is reading.
+ * `team` reads no id either, but its card is one text about a whole program,
+ * opened by its coaches, staff and players alike: it names the program and
+ * never says "you" to any of them.
  */
 export function seasonInsightVoice(
   subject: SeasonInsightSubject = "player",

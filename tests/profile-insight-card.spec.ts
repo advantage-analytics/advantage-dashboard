@@ -410,3 +410,77 @@ test.describe('insightSubject="self" — the reader\'s own season', () => {
     expect(source.match(/subject=\{insightSubject\}/g)).toHaveLength(2);
   });
 });
+
+/* ── The team subject: the team Statistics page ─────────────────────────── */
+
+test.describe('subject="team" — the active program\'s season', () => {
+  const PROGRAM_ID = "11111111-1111-4111-8111-111111111111";
+
+  function renderTeamEmpty(reason?: "unwritten" | "unavailable"): string {
+    const { ProfileInsightEmpty } = loader().load(EMPTY) as {
+      ProfileInsightEmpty: React.ComponentType<Record<string, unknown>>;
+    };
+    return renderToStaticMarkup(
+      React.createElement(ProfileInsightEmpty, {
+        firstName: "Tech",
+        reason,
+        subject: "team",
+      }),
+    );
+  }
+
+  test("the card posts { team: true } and no id, cached under the program id", () => {
+    const { insightRequestBody } = loader().load(CARD) as {
+      insightRequestBody: (subject: string, playerId: string) => unknown;
+    };
+    expect(insightRequestBody("team", PROGRAM_ID)).toEqual({ team: true });
+    expect(JSON.stringify(insightRequestBody("team", PROGRAM_ID))).toBe(
+      '{"team":true}',
+    );
+    // A team answer has its own cache key, on the id the card is given.
+    const source = readFileSync(CARD, "utf8");
+    expect(source).toContain("`${CACHE_KEY}:team:${playerId}:${signature}`");
+  });
+
+  test('the card accepts subject="team" and paints the same first frame', () => {
+    const { ProfileInsightCard } = loader().load(CARD) as {
+      ProfileInsightCard: React.ComponentType<Record<string, unknown>>;
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(ProfileInsightCard, {
+        playerId: PROGRAM_ID,
+        subject: "team",
+        firstName: "Tech",
+        evidence: EVIDENCE,
+        signature: "2:m-a,m-b:2 analyzed",
+      }),
+    );
+    expect(html).toContain('data-testid="insight-card"');
+    expect(text(html)).toContain(
+      "2 analyzed · points won 53% · first serve 59%",
+    );
+  });
+
+  test("the empty state has a team sentence for each reason, and no you", () => {
+    const unwritten = renderTeamEmpty();
+    expect(unwritten).toContain('data-reason="unwritten"');
+    expect(text(unwritten)).toContain(
+      "No Advantage Intelligence summary for the team's season yet.",
+    );
+    expect(text(unwritten)).toContain(
+      "One is written once a team match is analysed.",
+    );
+
+    const unavailable = renderTeamEmpty("unavailable");
+    expect(text(unavailable)).toContain(
+      "No Advantage Intelligence summary for the team's season right now.",
+    );
+    expect(text(unavailable)).toContain("It couldn't be written just now.");
+
+    // Observer voice: one text for everybody in the program.
+    for (const html of [unwritten, unavailable]) {
+      expect(text(html)).not.toMatch(/\byou(r|rs)?\b/i);
+      expect(text(html)).not.toContain("theirs");
+    }
+  });
+});

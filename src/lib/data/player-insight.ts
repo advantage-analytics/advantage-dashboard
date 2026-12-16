@@ -203,7 +203,10 @@ export interface PlayerInsightInput {
    * what it means for FACING them. `"self"` is the reader's own season in
    * their personal workspace, read by nobody else: the player voice
    * (`seasonInsightVoice`), so both lines say "you" and every label reads
-   * "You".
+   * "You". `"team"` is the active program's own season on the team Statistics
+   * page, read by everybody in it: `name` and `firstName` are both the
+   * program's name, the other side is "opponents", and the lines are in the
+   * observer voice (`buildTeamInsightPrompt`).
    */
   subject?: SeasonInsightSubject;
 }
@@ -272,6 +275,7 @@ function figuresText(figures: readonly SeasonFigure[]): string {
 export function buildPlayerInsightPrompt(input: PlayerInsightInput): string {
   if (seasonInsightVoice(input.subject) === "player")
     return buildSelfInsightPrompt(input);
+  if (input.subject === "team") return buildTeamInsightPrompt(input);
   const { name, firstName, matchesPlayed, analyzed, groups, tallies } = input;
   const opponent = input.subject === "opponent";
   const reader = opponent
@@ -389,6 +393,76 @@ The rules below are the product's voice, not style preferences. Breaking one is 
   drawn from one or two matches must read as provisional.
 
 Return the two lines alone, separated by a single line break, with no surrounding text.`;
+}
+
+/**
+ * `buildPlayerInsightPrompt` for the `"team"` subject: the card on the team
+ * Statistics page, about the PROGRAM — every counted singles match the team
+ * played, each from the team's seat (`team-season-server.ts`), against
+ * everybody it faced. The voice is the observer one, as `seasonInsightVoice`
+ * answers for it: the card is one text read by the program's coaches, staff
+ * and players alike, so it names the program and addresses none of them.
+ *
+ * The prompt speaks of the model as "the writer" rather than to it as "you",
+ * so the word "you" appears nowhere in it but in the rule that forbids it —
+ * there is no second person here for an answer to pick up.
+ *
+ * A count is an average per SINGLES MATCH — one player's match, not a dual
+ * meet and not a team total — and a rate is pooled over every point the
+ * team's players played. The prompt says both outright: "aces per match"
+ * about a team otherwise reads as a whole lineup's tally. The keys and their
+ * order are `seasonFigures`' under the program's name, so
+ * `resolvePlayerInsight` reads the answer as it reads the others.
+ */
+function buildTeamInsightPrompt(input: PlayerInsightInput): string {
+  const { name, matchesPlayed, analyzed, groups, tallies } = input;
+  const figures = seasonFigures(analyzed, groups, name);
+  return `This is the brief for the Advantage Intelligence card on a team's Statistics page on Advantage, a tennis analytics platform for collegiate programs. The card is about the program as a whole, ${name}, against its opponents. The page is read by the program's coaches, staff and players alike, so the card is written ABOUT the program and addresses none of them.
+
+Program: ${name}
+Singles matches recorded: ${matchesPlayed}
+Singles matches analyzed (every figure below comes from these): ${analyzed}
+Points won per analyzed match (oldest → newest): ${pointsWonLine(tallies.perMatch)}
+
+Figures over every analyzed singles match on record — ${name}'s players against their opponents. They span every season on record, not one, so never present them as a single season's. Each match is ONE singles match played by one of ${name}'s players, not a dual meet. A count is the average per singles match, never a team total; a rate is pooled over every point of every analyzed match, whoever on the team played it.
+${groupsText(groups, name)}
+
+Citable figures — the ONLY way to put a number in the description is to write its key in braces, exactly as listed. The key is replaced by the figure shown beside it.
+${figuresText(figures)}
+
+The answer is TWO lines and nothing else.
+
+LINE 1 — the claim: ONE sentence, the single most important thing this data says about ${name}'s singles play across these matches.
+LINE 2 — the description: exactly two sentences on the SAME subject as the claim. The first backs the claim with one to three cited figures, usually ${name}'s against the opponents'. The second says what that means for the team's training or match play, plainly and concretely.
+
+The rules below are the product's voice, not style preferences. Breaking one is a defect.
+
+- The claim is ONE sentence, at most 8 words. A headline, not a paragraph.
+- A falsifiable CLAIM about what the data shows — not advice, not encouragement.
+  Good: "Second serves are deciding ${name}'s losses."
+  Bad: "Keep working on that second serve!"
+- NO digits, percentages, counts or ordinals typed anywhere, in either line.
+  The claim carries no figures at all. The description puts a figure in ONLY
+  by its key — "{F3}", never the number beside it. A typed number is a number
+  nobody verified, and a description that types one is thrown away.
+- Cite a count figure as an average per singles match ("{F5} aces per match"),
+  never as a team total. Cite only keys from the list; never invent one.
+- Both lines stay on one subject. No "but", "however" or "meanwhile" pivot to a
+  second area of the game.
+- About ${name}, in the third person, present tense. Call the program ${name},
+  "the team" or "they", and the other side "opponents". Never address the
+  reader: no "you" or "your" anywhere, and no single player singled out —
+  the figures are the whole team's.
+- No greeting, no markdown, no bullet points, no emoji, no quotation marks, no
+  labels such as "Claim:".
+- NO exclamation marks. No cheerleading, praise, encouragement or motivation.
+  Never "great start", "keep it up", "on a roll", "build on this". These
+  readers are competitive athletes and their coaches reading a training-room
+  instrument, not a consumer fitness app.
+- If the sample is thin, say what is thin rather than inflating it — a claim
+  drawn from one or two matches must read as provisional.
+
+The answer is the two lines alone, separated by a single line break, with no surrounding text.`;
 }
 
 /* ── Reading the answer ───────────────────────────────────────────────── */

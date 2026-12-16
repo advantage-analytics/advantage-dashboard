@@ -30,8 +30,10 @@ export type ProfileInsightEmptyReason = "unwritten" | "unavailable";
  *
  * On the reader's own Statistics tab (`subject="self"`, the player voice of
  * `seasonInsightVoice`) the two sentences speak to them: "your season", "a
- * match of yours". Everywhere else they name the player, and `firstName` is
- * read.
+ * match of yours". On the team Statistics page (`subject="team"`) they are
+ * about the program, in the observer voice: "the team's season", "a team
+ * match" — never "your team", since one text serves everybody in it.
+ * Everywhere else they name the player, and `firstName` is read.
  *
  * A `"use client"` module because `INSIGHT_SURFACE` lives in one: a Server
  * Component that imported the constant would get a client reference, not
@@ -42,14 +44,18 @@ export function ProfileInsightEmpty({
   reason = "unwritten",
   subject = "player",
 }: {
-  /** The player's given name. Unread for `"self"`. */
+  /** The player's given name. Unread for `"self"` and `"team"`. */
   firstName: string;
   reason?: ProfileInsightEmptyReason;
-  /** Who the missing summary is about; `"self"` addresses the reader. */
+  /**
+   * Who the missing summary is about; `"self"` addresses the reader, `"team"`
+   * is the active program.
+   */
   subject?: SeasonInsightSubject;
 }) {
   const unwritten = reason === "unwritten";
   const toReader = seasonInsightVoice(subject) === "player";
+  const team = subject === "team";
   return (
     <section
       aria-label="Advantage Intelligence summary"
@@ -64,12 +70,20 @@ export function ProfileInsightEmpty({
           style={{ color: "var(--ink-700)", fontWeight: 500 }}
         >
           No Advantage Intelligence summary for{" "}
-          {toReader ? "your" : <>{firstName}&apos;s</>} season{" "}
-          {unwritten ? "yet" : "right now"}.
+          {toReader ? (
+            "your"
+          ) : team ? (
+            <>the team&apos;s</>
+          ) : (
+            <>{firstName}&apos;s</>
+          )}{" "}
+          season {unwritten ? "yet" : "right now"}.
         </p>
         <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-600)]">
           {unwritten
-            ? `One is written once a match of ${toReader ? "yours" : "theirs"} is analysed.`
+            ? team
+              ? "One is written once a team match is analysed."
+              : `One is written once a match of ${toReader ? "yours" : "theirs"} is analysed.`
             : "It couldn't be written just now. The figures below still stand; reload to try again."}
         </p>
         <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">

@@ -31,7 +31,10 @@ import { ProfileInsightEmpty } from "@/components/dashboard/team/player-profile/
  * reader's own season in their personal workspace: the card posts
  * `{ self: true }` and no id (the route answers for the session), and the
  * answer comes back spoken to them — "You…" — where the other two are
- * written about a named player (`seasonInsightVoice`).
+ * written about a named player (`seasonInsightVoice`). `"team"` is the
+ * active program's season on the team Statistics page: the card posts
+ * `{ team: true }` and no id (the route answers for the active workspace),
+ * and the answer is written about the program by name.
  *
  * ── Cache ───────────────────────────────────────────────────────────────────
  * One answer per session per `playerId` + `signature`, in `sessionStorage`,
@@ -104,8 +107,13 @@ function Parts({ parts }: { parts: readonly EvidencePart[] }) {
 export function insightRequestBody(
   subject: SeasonInsightSubject,
   playerId: string,
-): { self: true } | { opponentId: string } | { playerId: string } {
+):
+  | { self: true }
+  | { team: true }
+  | { opponentId: string }
+  | { playerId: string } {
   if (subject === "self") return { self: true };
+  if (subject === "team") return { team: true };
   return subject === "opponent" ? { opponentId: playerId } : { playerId };
 }
 
@@ -120,12 +128,19 @@ export function ProfileInsightCard({
   /**
    * The roster's own id, or an opponent's profile id — what the route
    * resolves. For `"self"` it is never sent: it only keys the session cache,
-   * so pass the viewer's own id.
+   * so pass the viewer's own id. For `"team"` it is never sent either: pass
+   * the program's id, the stable key a team's answer is cached under.
    */
   playerId: string;
-  /** Which of the two `playerId` is, or `"self"` for the reader's own season. */
+  /**
+   * Which of the two `playerId` is, `"self"` for the reader's own season, or
+   * `"team"` for the active program's.
+   */
   subject?: SeasonInsightSubject;
-  /** For the empty state's sentence when no claim arrives. Unread for `"self"`. */
+  /**
+   * For the empty state's sentence when no claim arrives. Unread for `"self"`
+   * and `"team"`.
+   */
   firstName: string;
   /** `buildSeasonEvidence(season).parts` — shown when no description passed. */
   evidence: EvidencePart[];
@@ -144,10 +159,14 @@ export function ProfileInsightCard({
   useEffect(() => {
     // A self answer says "you": never replayed onto a card about the same
     // person by id, whose words are for everybody who opens that profile.
+    // A team answer is keyed apart too, on the program's id: the id spaces
+    // differ, and the key says so rather than rely on it.
     const cacheKey =
       subject === "self"
         ? `${CACHE_KEY}:self:${playerId}:${signature}`
-        : `${CACHE_KEY}:${playerId}:${signature}`;
+        : subject === "team"
+          ? `${CACHE_KEY}:team:${playerId}:${signature}`
+          : `${CACHE_KEY}:${playerId}:${signature}`;
     let cached: PlayerInsight | null = null;
     try {
       const stored = sessionStorage.getItem(cacheKey);

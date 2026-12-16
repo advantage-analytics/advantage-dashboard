@@ -20,6 +20,7 @@ import {
   type PlayerSeason,
   type PlayerSeasonDeps,
 } from "@/lib/data/player-season-server";
+import { readTeamMatchSides } from "@/lib/data/team-season-server";
 import {
   createLLMObservabilityContext,
   getLLMStream,
@@ -74,6 +75,16 @@ export const dynamic = "force-dynamic";
  * written in the player voice (`seasonInsightVoice`): the route knows the
  * reader IS the subject, which a roster id can never tell it.
  *
+ * The fourth is the team itself: `{ "team": true }`, the card on the team
+ * Statistics page. It reads no id either — the program is the active team
+ * workspace, the same one the roster subjects are resolved against, so a
+ * personal workspace gets the same `not_a_program` refusal. The season is
+ * every counted singles match the program played, each from the team's seat
+ * (`readTeamMatchSides`, `team-season-server.ts`), read as the viewer: a
+ * member sees the claim over the matches RLS lets them see. It is written in
+ * the observer voice, about the program by name — one text for everybody in
+ * it. `/api/team-insight` is Team Home's Focus card, a different contract.
+ *
  * ── No service role ─────────────────────────────────────────────────────────
  * Every read runs as the viewer under RLS. The one service-role read the
  * page's season loader makes — the ball-paths file behind the Lob rows — is
@@ -119,26 +130,45 @@ type PlayerInsightBody =
       id: string;
     }
   /** The viewer's own season. No id: the session says who. */
-  | { subject: "self" };
+  | { subject: "self" }
+  /** The active team's season. No id: the workspace says which program. */
+  | { subject: "team" };
 
 /** The ids `opponentProfileId` makes: a hash, or a `scouted_players` uuid. */
 const OPPONENT_ID = /^[a-z0-9-]{3,64}$/;
 
 /**
- * `{ playerId }`, `{ opponentId }` or `{ self: true }`, exactly one, and nothing else. An unknown key is refused by name rather
+ * `{ playerId }`, `{ opponentId }`, `{ self: true }` or `{ team: true }`,
+ * exactly one, and nothing else. An unknown key is refused by name rather
  * than ignored, as every body here is, so a client that starts sending one
  * learns on its first request that it has no effect. A `playerId` that is not
  * a UUID is refused before the roster is read: a roster id is one, and the
  * RPC has nothing to say about anything else. `self` carries no id and is
- * only ever `true`: `false` would be a subject that names nobody.
+ * only ever `true`: `false` would be a subject that names nobody. `team` is
+ * the same: no id (the program is the workspace's), and only ever `true`.
  */
 function parseBody(value: unknown): HttpResult<PlayerInsightBody> {
   if (!isPlainObject(value)) return invalid("body_type");
   for (const key of Object.keys(value)) {
-    if (key !== "playerId" && key !== "opponentId" && key !== "self")
+    if (
+      key !== "playerId" &&
+      key !== "opponentId" &&
+      key !== "self" &&
+      key !== "team"
+    )
       return invalid(`unexpected_field:${key}`);
   }
-  const { playerId, opponentId, self } = value;
+  const { playerId, opponentId, self, team } = value;
+  if (team !== undefined) {
+    if (
+      playerId !== undefined ||
+      opponentId !== undefined ||
+      self !== undefined
+    )
+      return invalid("two_subjects");
+    if (team !== true) return invalid("team_type");
+    return { ok: true, value: { subject: "team" } };
+  }
   if (self !== undefined) {
     if (playerId !== undefined || opponentId !== undefined)
       return invalid("two_subjects");
@@ -246,6 +276,28 @@ function selfSubject(viewerId: string): Subject {
   };
 }
 
+/**
+ * The active program itself. Never null: the workspace already resolved the
+ * program and proved the viewer's membership, and a team with no counted
+ * match is the 204 below. Both names are the program's — the team prompt
+ * and the figure labels call it by that one name.
+ *
+ * `readTeamMatchSides` + `loadPlayerSeason` rather than the request wrapper
+ * `getTeamSeason()`: that one hands the season the service-role ball-paths
+ * reader, and this route reads nothing as the service role.
+ */
+function teamSubject(programId: string, programName: string): Subject {
+  return {
+    name: programName,
+    firstName: programName,
+    season: async () => {
+      const supabase = await createClient();
+      const { sides } = await readTeamMatchSides(supabase, programId);
+      return loadPlayerSeason(supabase, sides, NO_BALL_PATHS);
+    },
+  };
+}
+
 export async function POST(request: Request): Promise<Response> {
   const workspace = await getWorkspaceContext();
   if (!workspace) {
@@ -260,6 +312,8 @@ export async function POST(request: Request): Promise<Response> {
   // name `self` holds, valid or not.
   const raw = await readBoundedJson(request);
 
+  // `team` is not: in a personal workspace there is no program for it to be
+  // about, so it is refused here with the roster subjects.
   const { active } = workspace;
   if (active.kind !== "team" && !namesSelf(raw)) {
     return errorResponse(
@@ -287,9 +341,11 @@ export async function POST(request: Request): Promise<Response> {
     found =
       body.subject === "self"
         ? selfSubject(workspace.viewer.id)
-        : body.subject === "opponent"
-          ? await opponentSubject(active.id, workspace.viewer.id, body.id)
-          : await rosterSubject(active.id, body.id);
+        : body.subject === "team"
+          ? teamSubject(active.id, active.name)
+          : body.subject === "opponent"
+            ? await opponentSubject(active.id, workspace.viewer.id, body.id)
+            : await rosterSubject(active.id, body.id);
   } catch (err) {
     console.error("[player-insight] could not read the player's matches", err);
     return errorResponse(transportError("internal_error", "matches_read"));
@@ -353,7 +409,15 @@ export async function POST(request: Request): Promise<Response> {
         tallies: season.tallies,
         subject,
       }),
-      [{ role: "user", content: "Generate this player's season insight." }],
+      [
+        {
+          role: "user",
+          content:
+            subject === "team"
+              ? "Generate this team's season insight."
+              : "Generate this player's season insight.",
+        },
+      ],
       createLLMObservabilityContext(workspace.viewer.id),
       { span: "player.insight", model: INSIGHT_MODEL },
     );
