@@ -230,3 +230,15 @@ is the runner's. Newest entries at the bottom.
 1. A valid link with no view left (statistics off, nothing else ready yet) shows the existing "That link isn't valid" pane; Cj to choose wording.
 2. Run `match-share-browser.spec.ts` against a non-production project.
 3. Layout not on the boards: no thread on a point with no notes; a writer with no name prints "Staff"; the playlist note's byline reads "Playlist note" (the link carries no creator); fullscreen's note overlay is not fed on the link.
+
+## T20 · Settings: players see Statistics and Visualizations — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** Team Policies card gains a "Players see Statistics and Visualizations" switch (after "Who can create events"), reading `programs.players_see_insights` through `team-settings-server.ts` and writing it with the new `setPlayersSeeInsights` action. The action resolves the caller's own membership and refuses a player or non-member (`src/lib/workspace/players-see-insights.ts`) before calling `set_program_players_see_insights`. `admin-team-server.ts` and an admin spec fixture read the column too, because they share the program type. New spec `tests/team-policies-insights.spec.ts` (card on/off, refusal rollback, action refuses player and non-member, staff reach the RPC) with harness `tests/fixtures/team-policies-card-harness.tsx`.
+
+**follow-ups:**
+
+1. The row reads "The default for every match. Staff always see them."; board 10's "A coach can change one match from its rail." should return when T24 adds the per-match override. The board draws a "Yes" menu; the task asked for a switch.
+2. The share-video row in the same card doesn't catch a rejected call; add `.catch(actionRejected)` when T27 edits the card.
+3. Nothing acts on the setting until T21.

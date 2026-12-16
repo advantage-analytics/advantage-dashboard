@@ -280,7 +280,7 @@ ready).
 
 ## T20 · Settings: players see Statistics and Visualizations
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T16
 - **files:** best guess — `src/components/dashboard/settings/teams/team-policies-card.tsx`, `src/components/dashboard/settings/team-actions.ts`, `src/lib/data/team-settings-server.ts`, a new offline spec for the card

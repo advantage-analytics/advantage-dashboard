@@ -8,7 +8,11 @@ import {
 import { useState, useTransition } from "react";
 import { AdvSwitch } from "@/components/ui/adv-switch";
 import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
-import { setPlayersCanShareVideo } from "@/components/dashboard/settings/team-actions";
+import {
+  setPlayersCanShareVideo,
+  setPlayersSeeInsights,
+} from "@/components/dashboard/settings/team-actions";
+import { actionRejected } from "@/lib/ui/action-rejected";
 import {
   EVENTS_POLICIES,
   UPLOAD_POLICIES,
@@ -77,6 +81,9 @@ function withOwnerNote(base: string, canEdit: boolean): string {
  * saves on change rather than riding the page's draft and Save bar — it is a
  * yes/no with no ladder to it, and the card is only drawn for staff, so
  * everyone who sees the switch may use it.
+ *
+ * "Players see Statistics and Visualizations" follows the same pattern: any
+ * staff, saved on change. It is the team default; staff always see both.
  */
 export function TeamPoliciesCard({
   uploadPolicy,
@@ -86,8 +93,11 @@ export function TeamPoliciesCard({
   canEditPolicies,
   programId,
   playersCanShareVideo,
+  playersSeeInsights,
 }: {
   programId: string;
+  /** `programs.players_see_insights`, as the server last rendered it. */
+  playersSeeInsights: boolean;
   /** `programs.players_can_share_video`, as the server last rendered it. */
   playersCanShareVideo: boolean;
   uploadPolicy: UploadPolicy;
@@ -109,6 +119,33 @@ export function TeamPoliciesCard({
   }
   const [shareVideoError, setShareVideoError] = useState<string | null>(null);
   const [savingShareVideo, startShareVideo] = useTransition();
+
+  // The same optimistic, server-seeded shape as the share-video switch.
+  const [seeInsights, setSeeInsights] = useState(playersSeeInsights);
+  const [seededInsights, setSeededInsights] = useState(playersSeeInsights);
+  if (seededInsights !== playersSeeInsights) {
+    setSeededInsights(playersSeeInsights);
+    setSeeInsights(playersSeeInsights);
+  }
+  const [seeInsightsError, setSeeInsightsError] = useState<string | null>(null);
+  const [savingSeeInsights, startSeeInsights] = useTransition();
+
+  const changeSeeInsights = (next: boolean) => {
+    if (savingSeeInsights) return;
+    setSeeInsightsError(null);
+    setSeeInsights(next);
+    startSeeInsights(async () => {
+      // A rejected call inside a transition would reach the error boundary;
+      // step the switch back with the reason instead.
+      const result = await setPlayersSeeInsights(programId, next).catch(
+        actionRejected,
+      );
+      if (!result.ok) {
+        setSeeInsights(!next);
+        setSeeInsightsError(result.error);
+      }
+    });
+  };
 
   const changeShareVideo = (next: boolean) => {
     if (savingShareVideo) return;
@@ -159,6 +196,26 @@ export function TeamPoliciesCard({
             onChange={onEventsPolicyChange}
             disabled={!canEditPolicies}
             note="Deleting an event also needs an owner or coach."
+          />
+        }
+      />
+
+      <SettingsCardRow
+        label="Players see Statistics and Visualizations"
+        description={
+          seeInsightsError ? (
+            <span role="alert" className="text-[var(--danger)]">
+              {seeInsightsError}
+            </span>
+          ) : (
+            "The default for every match. Staff always see them."
+          )
+        }
+        control={
+          <AdvSwitch
+            label="Players see Statistics and Visualizations"
+            checked={seeInsights}
+            onCheckedChange={changeSeeInsights}
           />
         }
       />
