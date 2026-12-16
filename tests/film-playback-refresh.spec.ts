@@ -1627,6 +1627,26 @@ test("on the focused Filters button, Space and the arrows are the film's and Ent
   await expect(menu).toHaveCount(1);
 });
 
+test("Escape peels one layer per press: the open Filters menu, the drawer, the room", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "room-menu-escape");
+  const menu = page.getByRole("menu", { name: "Point filters" });
+  await page.locator(DRAWER).getByRole("button", { name: "Filters" }).click();
+  await expect(menu.locator(":focus")).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(DRAWER)).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(DRAWER)).toHaveCount(0);
+  await expect(page.locator(ROOM)).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(ROOM)).toHaveCount(0);
+});
+
 /** Three different rows, 200 ms apart, each landing on its own stop. */
 async function jumpRows(page: Page) {
   for (const id of ["c", "a", "b"]) {
