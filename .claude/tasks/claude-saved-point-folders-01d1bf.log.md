@@ -121,3 +121,15 @@ is the runner's. Newest entries at the bottom.
 2. The prefilled name uses the strip's " · " separators ("Second serve · Backhand"); board 2 shows commas ("Serve wide, backhand +1").
 3. "All N new" is capitalised where board 2 shows "all 9 new" (the drift check rejects lower case after a middot).
 4. A JSDoc block in `add-to-playlist-menu.tsx` now sits above the wrong function.
+
+## T11 · Rebuild the This point card — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (notes loading and error states kept and tested; honest empty states; a failed note save keeps the text)
+**changed:** `film-point-card.tsx` rebuilt to the card-row boards: fixed header (icons, "n / N"), the point, a thread that scrolls inside the card, the composer pinned to the foot. Before a point plays in a playlist the card shows the playlist note ("You · Playlist note", "Go to the first point", Edit for staff saving through `setPlaylistNote`); "No playlist note yet" / "Add a note" for staff. New `film/use-playlist-note-request.ts` and `film-tab.tsx` wiring make the strip's "Playlist note" bring the note back over a playing point. 10 tests in `tests/film-point-card.spec.ts` with `tests/fixtures/film-point-card-harness.tsx`. Notes, bookmark, copy link, Add to playlist, prev/next and read-only views kept.
+**follow-ups:**
+
+1. A playlist does not record who last edited its note, so the byline always names the creator; fixing it needs a column (e.g. `note_edited_by`).
+2. A creator who never wrote a point note has no name to show players; the byline falls back to "Playlist note".
+3. Layout not on the boards, for Cj: a player in a playlist with no note gets the ordinary card and no strip action; a failed save reads "The note didn’t save. Try again."; header glyphs drawn disabled before a point plays; "– / N" only while a playlist is open; "Show N earlier notes" stays 12px; Save note is the standard 32px button.
+4. The strip's "Playlist note" does nothing visible inside the fullscreen room (no card there); T12 covers fullscreen.
+5. `film-tab.tsx` syncs the active point id into a ref by an effect; check it cannot lag a render behind a strip click.

@@ -156,7 +156,7 @@ ready).
 
 ## T11 · Rebuild the This point card
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T7, T9
 - **files:** best guess — `src/components/dashboard/matches/match-detail/film/film-point-card.tsx`, a new offline spec (e.g. `tests/film-point-card.spec.ts`)

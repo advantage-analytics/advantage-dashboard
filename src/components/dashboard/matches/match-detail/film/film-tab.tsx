@@ -32,6 +32,11 @@ import {
   type ShotStop,
 } from "./film-shots";
 import { FilmPointCard, type NotesThread } from "./film-point-card";
+import {
+  isPlaylistNoteRequested,
+  usePlaylistNoteRequest,
+  useSyncActivePoint,
+} from "./use-playlist-note-request";
 import { usePointNotes } from "./use-point-notes";
 import {
   activeStopAt,
@@ -354,23 +359,11 @@ function FilmRoom({
     setSavedOnly(false);
     setPointSet(null);
   }, [clearFilters, setFilmRemainder, setPointSet]);
-  // The strip's "Playlist note". The note itself is the This point card's
-  // (it shows before a point plays and is edited there), so until the card
-  // carries it this brings the card into view — the least it can do without
-  // inventing a second place for the note. Reduced motion jumps.
-  const openPlaylistNote = useCallback(() => {
-    const card = clockRef.current?.querySelector<HTMLElement>(
-      'section[aria-label="This point"]',
-    );
-    if (!card) return;
-    const reduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    card.scrollIntoView({
-      block: "nearest",
-      behavior: reduced ? "auto" : "smooth",
-    });
-  }, []);
+  // The strip's "Playlist note": shows the note in the This point card again
+  // while a point plays (`use-playlist-note-request.ts`).
+  const noteAsk = usePlaylistNoteRequest(openPlaylist, clockRef);
+  const openPlaylistNote = noteAsk.openPlaylistNote;
+  const clearNoteAsk = noteAsk.clear;
   // ONE object for both `PointList` mounts — this column and the room's
   // drawer — so the two can never show different cuts.
   const filmFilters = useMemo<FilmListFilters>(
@@ -751,19 +744,21 @@ function FilmRoom({
   const goToFirstPoint = useCallback(() => {
     const first = walkStops[0];
     if (!first) return;
+    clearNoteAsk();
     followPlayback();
     playerRef.current?.seekTo(first.start);
-  }, [walkStops, followPlayback]);
+  }, [walkStops, followPlayback, clearNoteAsk]);
 
   /** The transport's own step, handed to anything else that walks points. */
   const handleStep = useCallback(
     (direction: -1 | 1) => {
       // Stepping means "take me on": a step re-follows first, then walks
-      // from the playing point.
+      // from the playing point — and leaves the playlist note.
+      clearNoteAsk();
       followPlayback();
       playerRef.current?.step(direction);
     },
-    [followPlayback],
+    [followPlayback, clearNoteAsk],
   );
 
   // "Point n / N" over the applied cut — the prev/next walk.
@@ -858,6 +853,12 @@ function FilmRoom({
   const toggleSaved = readOnly ? undefined : handleToggleSaved;
 
   const activePointId = activePoint?.id ?? null;
+  useSyncActivePoint(noteAsk.activePointIdRef, activePointId);
+  const playlistNoteRequested = isPlaylistNoteRequested(
+    noteAsk.request,
+    openPlaylist?.id ?? null,
+    activePointId,
+  );
   const toggleSavedActive = useCallback(() => {
     if (activePointId) void handleToggleSaved(activePointId);
   }, [activePointId, handleToggleSaved]);
@@ -885,6 +886,14 @@ function FilmRoom({
       onRetry: pointNotes.retry,
     };
   }, [annotate, activePointId, forActive, pointNotes]);
+  // The playlist note's byline, before a point plays as well.
+  const noteAuthors = useMemo(
+    () =>
+      annotate
+        ? { authors: pointNotes.authors, viewerId: pointNotes.viewerId }
+        : undefined,
+    [annotate, pointNotes.authors, pointNotes.viewerId],
+  );
 
   /**
    * The room's keys, on the page while this view is open: ← → step to the
@@ -1230,6 +1239,10 @@ function FilmRoom({
             canCopyLink={!readOnly}
             onGoToFirst={walkStops.length > 0 ? goToFirstPoint : undefined}
             notes={cardNotes}
+            // "– / 9" before a point plays, in a playlist only.
+            cutTotal={openPlaylist ? walkStops.length : undefined}
+            playlistNoteRequested={playlistNoteRequested}
+            noteAuthors={noteAuthors}
           />
         </div>
 
