@@ -184,3 +184,13 @@ is the runner's. Newest entries at the bottom.
 1. Layout not on the boards, for Cj: the whole note is the drag handle and a plain click on it plays or pauses the film; the note is a tab stop and Space lifts it; the fade switches to the right edge when the note crosses the room's middle; the switch appears only where the room loads notes.
 2. No keyboard shortcut for the switch (N would be the obvious one).
 3. In a short room (~700px) with the court on, the note's foot can sit within ~30px of the title row.
+
+## T16 · Write the link and team columns migration — done
+
+**gate:** mechanical pass on the third run (runs one and two failed only on unrelated test pages timing out while the machine was overloaded, load 90–158; each failing spec passed alone) · completion pass
+**changed:** `supabase/migrations/20261216040000_playlist_link_and_team_setting.sql` adds `match_share_links.include_statistics boolean not null default true` (no direct UPDATE, as `include_video`) and `set_match_share_statistics(uuid, boolean)` mirroring `set_match_share_video` (on a team match, staff or admin only); `programs.players_see_insights boolean not null default true` and `set_program_players_see_insights(uuid, boolean)` mirroring `set_program_players_can_share_video` (audit action `program.details_changed`). Both setters security definer, granted to `authenticated` and `service_role` only. `tests/database/playlist-link-and-team-setting.test.mjs`: 20 PGlite tests incl. an add-only check.
+**follow-ups:**
+
+1. The link rule is not binding at insert: a player who may share can still create a link with Statistics on or off; closing it needs a policy change (not add-only). The Share popover (T17) shows the tick only to staff.
+2. The team-setting audit uses `program.details_changed`; a dedicated action needs a CHECK constraint change.
+3. A null argument stores false (less shown); `players_see_insights` is readable signed out like `players_can_share_video`.

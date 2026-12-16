@@ -226,7 +226,7 @@ ready).
 
 ## T16 · Write the link and team columns migration
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **files:** best guess — `supabase/migrations/<ts>_playlist_link_and_team_setting.sql` (new), a new `tests/database/*.test.mjs` beside the others
 - **done when:**
