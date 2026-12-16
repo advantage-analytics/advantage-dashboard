@@ -31,6 +31,7 @@ import { pointResultLabel } from "@/components/dashboard/matches/match-detail/ma
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 
+import { AddToPlaylistButton } from "./add-to-playlist-menu";
 import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
 import { rallyNumbering } from "./film-shots";
@@ -42,7 +43,8 @@ import { useViewerMark } from "./use-viewer-mark";
  * icon row", Page 1b frame). It replaced `FilmThisPoint`'s shot table when the
  * shots moved into the point list's well.
  *
- * Top to bottom: an icon row (bookmark, copy link, the point stepper), the
+ * Top to bottom: an icon row (bookmark, add to playlist for staff, copy
+ * link, the point stepper), the
  * point in one line (winner mark, how it ended, score before · set · game ·
  * shots · seconds), a short thread of notes, and a reply field. The canvas's
  * tag pills are gone (playlists design, Decision 13); the tag tables stay.
@@ -139,6 +141,10 @@ export const FilmPointCard = memo(function FilmPointCard({
               />
             </button>
           </ChromeTooltip>
+        )}
+        {/* Staff only, never read-only: the button decides that itself. */}
+        {point && (
+          <AddToPlaylistButton pointId={point.id} className={ICON_BUTTON} />
         )}
         {point && canCopyLink && (
           <CopyPointLink matchId={matchId} pointId={point.id} />

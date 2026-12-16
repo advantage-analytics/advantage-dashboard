@@ -127,7 +127,7 @@ ready).
 
 ## T9 · Add a point to a playlist from the card
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T4, T8
 - **files:** best guess — `src/components/dashboard/matches/match-detail/film/add-to-playlist-menu.tsx` (new), `film/film-point-card.tsx` (icon row only), `tests/add-to-playlist-menu.spec.ts` (new)

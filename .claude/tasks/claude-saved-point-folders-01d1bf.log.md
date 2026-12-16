@@ -99,3 +99,14 @@ is the runner's. Newest entries at the bottom.
 1. `normalizeTagName`, `sameTagName`, `tagSuggestions` and `TAG_MAX_LENGTH` in `point-notes-logic.ts` are now used only by their own spec; remove them with those assertions if wanted.
 2. `tests/fixtures/supabase-client-browser-mock.ts` still mocks `point_workspace_id`, which nothing calls now.
 3. A doc comment at `film-point-card.tsx:41` still mentions tags.
+
+## T9 · Add a point to a playlist from the card — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (no loading state; empty = header plus New playlist; a refused write reverts with one alert line)
+**changed:** new `film/add-to-playlist-menu.tsx`: `AddToPlaylistMenu` (prop-driven over `pointIds`, ready for T10's many points) and `AddToPlaylistButton` (staff only via `canManagePlaylists`, hidden when read-only). `film-point-card.tsx` puts the `ListPlus` glyph between the bookmark and copy link. Menu: header, one row per playlist with "N points in this match" and a tick when the point is in it, then New playlist opening a field plus Create in place ("Starts with this point, hidden from players."). 10 tests in `tests/add-to-playlist-menu.spec.ts` with `tests/fixtures/add-to-playlist-menu-harness.tsx`.
+**follow-ups:**
+
+1. Layout not on the boards, for Cj: the tick on rows already holding the point (required by the task); a one-line red alert on a refused write; the menu stays open after a tick or a create; Escape in the name field closes the whole menu; a playlist still being made shows dimmed.
+2. The harness screenshot opens the menu from the glyph's left edge; board 1 right-aligns it under the glyph. Check at eyes-on.
+3. `FloatMenuItem` is always `menuitemradio`; a multi-select playlist list should be `menuitemcheckbox` (needs a role option in `float-menu.tsx`).
+4. T10: pass the cut's ids as `pointIds` and the filter sentence as `suggestedName`.
