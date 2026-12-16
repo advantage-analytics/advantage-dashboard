@@ -67,10 +67,24 @@ export function usePlaylistNoteRequest(
 
   const clear = useCallback(() => setRequest(null), []);
 
+  /**
+   * Opening a playlist shows its note (Cj, 2026-12-16): the Video tab calls
+   * this once it has cued the playlist's first point, so the note holds over
+   * that point until another plays, exactly as the strip's ask does. Not
+   * gated on `offered`: a note-less playlist's card falls back to the point
+   * on its own (`PlaylistNoteBody` draws nothing for a player).
+   */
+  const showFor = useCallback(
+    (forPlaylistId: string, pointId: string | null) =>
+      setRequest({ playlistId: forPlaylistId, pointId }),
+    [],
+  );
+
   return {
     openPlaylistNote: offered ? ask : undefined,
     request,
     clear,
+    showFor,
     activePointIdRef,
   };
 }

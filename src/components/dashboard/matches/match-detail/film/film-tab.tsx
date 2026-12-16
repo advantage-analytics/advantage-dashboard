@@ -55,7 +55,10 @@ import { usePublishFilmHead } from "@/components/dashboard/matches/match-detail/
 import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { playlistFilterStep } from "@/components/dashboard/matches/match-detail/report-view";
 import { usePendingFilmCut } from "@/components/dashboard/matches/match-detail/film-cut-context";
-import { bandLabelsOf } from "@/components/dashboard/matches/match-detail/match-filters/model";
+import {
+  bandLabelsOf,
+  hasActiveMatchFilters,
+} from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import {
   FILTER_RAIL_ID,
@@ -359,6 +362,9 @@ function FilmRoom({
   // (`usePlaylistFilterSwap` in `MatchReportProvider`); these reset when the
   // tab unmounts anyway, so the copy lives here.
   const playlistId = playlist?.id ?? null;
+  // The playlist just opened, waiting to be cued (below, once its list is
+  // clean and the film can seek).
+  const [cueFor, setCueFor] = useState<string | null>(null);
   const shownPlaylistId = useRef(playlistId);
   const keptLocal = useRef<{
     savedOnly: boolean;
@@ -373,6 +379,7 @@ function FilmRoom({
       keptLocal.current ??= { savedOnly, pointSet, pointSetLabel };
       setSavedOnly(false);
       setPointSet(null);
+      setCueFor(playlistId);
     } else if (step === "restore") {
       const kept = keptLocal.current;
       keptLocal.current = null;
@@ -383,6 +390,7 @@ function FilmRoom({
     } else {
       setSavedOnly(false);
       setPointSet(null);
+      setCueFor(playlistId);
     }
     // Only a change of playlist moves the layers; their own values are read
     // at that moment, not watched.
@@ -434,6 +442,7 @@ function FilmRoom({
   const noteAsk = usePlaylistNoteRequest(openPlaylist, clockRef);
   const openPlaylistNote = noteAsk.openPlaylistNote;
   const clearNoteAsk = noteAsk.clear;
+  const showPlaylistNote = noteAsk.showFor;
   // ONE object for both `PointList` mounts — this column and the room's
   // drawer — so the two can never show different cuts.
   const filmFilters = useMemo<FilmListFilters>(
@@ -748,6 +757,54 @@ function FilmRoom({
     walkStops,
     playback.url,
     landOnStop,
+  ]);
+
+  /*
+   * Opening a playlist shows its note and waits on its first point (Cj,
+   * 2026-12-16), so the card never sits on a point the playlist does not
+   * hold. In two steps like the landing above: the open sets `cueFor`, and
+   * once the list is the playlist's alone (every layer the open cleared is
+   * clear, so `walkStops[0]` is its first point) and the film can seek, the
+   * film pauses on that point and the card is asked for the note over it.
+   * The note then gives way when another point plays or the viewer steps.
+   * A playlist with no points just shows the note (or its empty state).
+   */
+  const playlistPointIds = playlist?.pointIds;
+  useEffect(() => {
+    if (cueFor === null) return;
+    if (cueFor !== playlistId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCueFor(null);
+      return;
+    }
+    const clean =
+      !hasActiveMatchFilters(shared) &&
+      remainder === null &&
+      !savedOnly &&
+      pointSet === null;
+    if (!clean) return;
+    const first = walkStops[0] ?? null;
+    if (first && !playlistPointIds?.includes(first.point.id)) return;
+    if (first) {
+      if (!playback.url) return;
+      followPlayback();
+      playerRef.current?.pause();
+      playerRef.current?.seekTo(first.start);
+    }
+    showPlaylistNote(cueFor, first?.point.id ?? null);
+    setCueFor(null);
+  }, [
+    cueFor,
+    playlistId,
+    shared,
+    remainder,
+    savedOnly,
+    pointSet,
+    walkStops,
+    playlistPointIds,
+    playback.url,
+    followPlayback,
+    showPlaylistNote,
   ]);
 
   const columns = useMemo(() => scoreColumns(points), [points]);
