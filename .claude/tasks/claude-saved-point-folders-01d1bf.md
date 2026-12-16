@@ -294,7 +294,7 @@ ready).
 
 ## T21 · Apply the team setting for players
 
-- **status:** todo
+- **status:** done
 - **model:** fable
 - **needs:** T5, T16
 - **files:** best guess — `src/lib/data/match-detail-server.ts`, `src/app/dashboard/matches/(detail)/[matchId]/page.tsx`, `src/components/dashboard/matches/match-detail/report-view.ts`, `tests/report-view.spec.ts`, a loader spec

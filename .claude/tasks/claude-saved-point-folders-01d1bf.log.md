@@ -242,3 +242,16 @@ is the runner's. Newest entries at the bottom.
 1. The row reads "The default for every match. Staff always see them."; board 10's "A coach can change one match from its rail." should return when T24 adds the per-match override. The board draws a "Yes" menu; the task asked for a switch.
 2. The share-video row in the same card doesn't catch a rejected call; add `.catch(actionRejected)` when T27 edits the card.
 3. Nothing acts on the setting until T21.
+
+## T21 · Apply the team setting for players — done
+
+**gate:** mechanical pass · completion pass
+
+**changed:** `insightsHiddenForViewer()` (`src/lib/workspace/players-see-insights.ts`) is true only when the match has a program, the viewer's role on that program is player, and `players_see_insights` is false. `match-detail-server.ts` embeds the setting in the match read and adds `loadMatchDetailForViewer()`; `getMatchDetailData` (still `cache()`-wrapped) uses it with the role taken from `getWorkspaceContext().available` for the match's program. For a gated player the loader sends no `statsResult`, `insights`, `keyMoments` or `kpiHistory`, and the page skips saved views; points, let points, band settings, playlists and video stay. `statsPublished` keeps the analysis gate the same. `report-view.ts` adds `memberReportViews()` and clamps `resolveDefaultView` to offered views, so the rail shows only Video and opens there. `loadMatchDetail()` (admin, sample) is unchanged. Specs: six new cases in `tests/report-view.spec.ts`; new offline `tests/match-detail-player-gating.spec.ts`.
+
+**follow-ups:**
+
+1. Non-members (claimed opponents, admins) are not gated; the task said "role is player". One line in `insightsHiddenForViewer` if they should be.
+2. Ask, the Matches list and other statistics surfaces still show figures to a gated player (design's known Phase 3 limits).
+3. For T24: a per-match hide shows a lock, so `memberReportViews` may need a locked-row notion and `insightsHidden` may need to split into statistics and visualizations.
+4. Not seen in a browser; `/pr-check` eyes-on needs a player on a team with the switch off.

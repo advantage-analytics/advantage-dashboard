@@ -54,6 +54,19 @@ export const ALL_REPORT_VIEWS: readonly ReportView[] = REPORT_VIEWS.map(
 );
 
 /**
+ * The views a signed-in reader's report (`/dashboard/matches/[matchId]`)
+ * offers, in rail order. All three, except for a player whose team keeps
+ * Statistics and Visualizations from its players (`insightsHiddenForViewer`):
+ * that report is the Video view alone, with its points, filters and
+ * playlists, and neither of the other rows is drawn.
+ */
+export function memberReportViews(opts: {
+  insightsHidden: boolean;
+}): readonly ReportView[] {
+  return opts.insightsHidden ? ["film"] : ALL_REPORT_VIEWS;
+}
+
+/**
  * The views a public link (`/m/[token]`) offers, in rail order: Statistics
  * only when the link carries the statistics (`include_statistics`),
  * Visualizations when it carries them, Video when a playable video was
@@ -166,10 +179,19 @@ export function deletedOpenPlaylist<T extends { id: string }>(
  * The reader's "Match report opens at" preference → the view a bare URL
  * actually opens at. Video without a playable video would open on an empty
  * player, so that one case falls back to Statistics.
+ *
+ * `views` is what this reader's report offers (`memberReportViews`). A
+ * preference outside it cannot be honoured, so the report opens on Video
+ * when that is offered, else on the first view it has: the Video-only report
+ * opens on Video whatever the preference says, playable video or not.
  */
 export function resolveDefaultView(
   preference: ReportView,
   hasPlayableVideo: boolean,
+  views: readonly ReportView[] = ALL_REPORT_VIEWS,
 ): ReportView {
-  return preference === "film" && !hasPlayableVideo ? "statistics" : preference;
+  const view: ReportView =
+    preference === "film" && !hasPlayableVideo ? "statistics" : preference;
+  if (views.includes(view)) return view;
+  return views.includes("film") ? "film" : (views[0] ?? view);
 }

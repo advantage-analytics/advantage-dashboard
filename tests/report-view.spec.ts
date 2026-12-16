@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  ALL_REPORT_VIEWS,
   PLAYLIST_PARAM,
   REPORT_VIEWS,
+  memberReportViews,
   openPlaylistQuery,
   parseOpenPlaylist,
   parseReportView,
@@ -192,5 +194,57 @@ test.describe("open playlist (?pl=)", () => {
     expect(
       reportViewQuery(new URLSearchParams("tab=film&pl=pl-a"), "statistics"),
     ).toBe("pl=pl-a");
+  });
+});
+
+test.describe("memberReportViews", () => {
+  test("every view, in rail order, unless the team keeps them from players", () => {
+    expect(memberReportViews({ insightsHidden: false })).toEqual([
+      "statistics",
+      "shots",
+      "film",
+    ]);
+    expect(memberReportViews({ insightsHidden: false })).toBe(ALL_REPORT_VIEWS);
+  });
+
+  test("a player the team keeps them from gets Video alone", () => {
+    expect(memberReportViews({ insightsHidden: true })).toEqual(["film"]);
+  });
+
+  test("the reduced report opens on Video, whatever the preference", () => {
+    const views = memberReportViews({ insightsHidden: true });
+    for (const preference of ["statistics", "shots", "film"] as const) {
+      expect(resolveDefaultView(preference, true, views)).toBe("film");
+      // No playable video is no reason to fall back to a view that is not
+      // offered: the point list and its filters are still there.
+      expect(resolveDefaultView(preference, false, views)).toBe("film");
+    }
+  });
+
+  test("the reduced report cannot be opened on a hidden view by its URL", () => {
+    const views = memberReportViews({ insightsHidden: true });
+    const fallback = resolveDefaultView("statistics", true, views);
+    for (const raw of ["statistics", "shots", "stats", null]) {
+      expect(parseReportView(raw, fallback, views)).toBe("film");
+    }
+    // Video is the default there, so its URL carries no `tab` at all, and a
+    // playlist still opens under it.
+    expect(
+      reportViewQuery(new URLSearchParams("pl=abc"), "film", fallback),
+    ).toBe("pl=abc");
+  });
+
+  test("the full report keeps the preference rule it had", () => {
+    const views = memberReportViews({ insightsHidden: false });
+    expect(resolveDefaultView("shots", false, views)).toBe("shots");
+    expect(resolveDefaultView("film", true, views)).toBe("film");
+    expect(resolveDefaultView("film", false, views)).toBe("statistics");
+  });
+
+  test("a preference outside a shared link's views opens what it has", () => {
+    expect(resolveDefaultView("film", true, ["statistics", "shots"])).toBe(
+      "statistics",
+    );
+    expect(resolveDefaultView("statistics", true, ["shots"])).toBe("shots");
   });
 });

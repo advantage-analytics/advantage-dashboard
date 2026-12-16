@@ -40,7 +40,10 @@ import {
   MatchReportSpacer,
   MatchReportWhen,
 } from "@/components/dashboard/matches/match-detail/match-report";
-import { resolveDefaultView } from "@/components/dashboard/matches/match-detail/report-view";
+import {
+  memberReportViews,
+  resolveDefaultView,
+} from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
@@ -244,8 +247,13 @@ export default async function MatchDetailPage({
     { you: sides.you.name, opp: sides.opp.name },
   );
 
-  const p1 = statsResult?.statistics?.player1Stats;
-  const p2 = statsResult?.statistics?.player2Stats;
+  // A player whose team keeps Statistics and Visualizations from its players
+  // (`insightsHiddenForViewer`, decided in the loader against the MATCH's
+  // team and the viewer's role on it). The loader has already left that data
+  // out of `data`; here the report is cut to the Video view to match. Staff,
+  // and every personal match, read false.
+  const { insightsHidden } = data;
+  const views = memberReportViews({ insightsHidden });
 
   // A match whose video hasn't finished analysing has no stats to show. Every
   // section below would render zeroes, and an empty serve chart reads as "you
@@ -265,7 +273,10 @@ export default async function MatchDetailPage({
   // serve as rallies, and aces cannot be told from service winners at all. When
   // the derivation ran but no statistics were published, this resolves to
   // `timeline` and the sections below split accordingly.
-  const statsPublished = Boolean(p1 && p2);
+  // The loader's own reading of `match_stats`, not `statsResult`: that is
+  // null for a reader `insightsHidden` names, and a published match must not
+  // read as "timeline" (or fall back to the steps) because of who opened it.
+  const { statsPublished } = data;
   // A video-derived match publishes what it can measure and withholds what it
   // cannot, per statistic rather than per card. Winners and errors are marked
   // approximate because identifying the stroke that ended a point is a model
@@ -316,10 +327,14 @@ export default async function MatchDetailPage({
   // awaiting-analysis branch below never renders `ShotsTab`, so a match still
   // analysing skips both queries entirely. Run together: neither depends on
   // the other's result.
+  //
+  // Saved views are the Visualizations view's alone, so a reader who is not
+  // offered it is not sent them. The bands stay: the Video view's filters
+  // bucket by them.
   const [savedViews, bandSettings] =
     !isAwaitingAnalysis && activeWorkspace
       ? await Promise.all([
-          getSavedViews(activeWorkspace.id),
+          insightsHidden ? [] : getSavedViews(activeWorkspace.id),
           getBandSettings(activeWorkspace.id),
         ])
       : [[], DEFAULT_BANDS];
@@ -466,11 +481,13 @@ export default async function MatchDetailPage({
           foldUnreconciled={data.foldUnreconciled}
           hasPlayableVideo={Boolean(video)}
           // "Match report opens at" (Settings › Preferences), clamped to an
-          // available view.
+          // available view: Video, for a reader offered nothing else.
           defaultView={resolveDefaultView(
             preferences.matchReportOpensAt,
             Boolean(video),
+            views,
           )}
+          views={views}
           savedViews={savedViews}
           workspaceRole={workspaceRole}
           workspaceKind={workspaceKind}
@@ -504,12 +521,19 @@ export default async function MatchDetailPage({
                 </MatchReportTitleActions>
               </MatchReportTitleRow>
 
-              <MatchReportWhen view="statistics">
-                <StatisticsView />
-              </MatchReportWhen>
-              <MatchReportWhen view="shots">
-                <ShotsTab />
-              </MatchReportWhen>
+              {/* Not mounted at all for a reader they are kept from: their
+                  data is not on this page (`insightsHidden`), and `?tab=`
+                  cannot open a view outside `views` either. */}
+              {!insightsHidden && (
+                <>
+                  <MatchReportWhen view="statistics">
+                    <StatisticsView />
+                  </MatchReportWhen>
+                  <MatchReportWhen view="shots">
+                    <ShotsTab />
+                  </MatchReportWhen>
+                </>
+              )}
               <MatchReportWhen view="film">
                 {/* `video` is the short-lived playback SAS, or null when there
                   is no file to serve. Points come from `MatchDataProvider`. */}
