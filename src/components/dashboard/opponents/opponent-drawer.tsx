@@ -53,10 +53,11 @@ import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
  * figure they are absent, not empty, and one sentence under Recent matches
  * says what will arrive.
  *
- * Nothing in the drawer leads to a coming-soon page. Statistics and Ask are
- * both stubs today, so while the nav still flags them the name and the primary
- * button open the Matches list searched for this opponent, and the Ask button
- * is absent. Each returns on its own the day its nav flag is lifted
+ * Nothing in the drawer leads to a coming-soon page or promises a cut its
+ * destination does not make. The name and the primary button open the Matches
+ * list searched for this opponent: the personal Statistics page is the
+ * viewer's whole season, with no per-opponent cut, so it is not where "this
+ * opponent" leads. The Ask button is present while Ask is a real page
  * (`opponentDrawerFooter` reads `PERSONAL_NAV` through the `isLive` it shares
  * with the team drawer — `opponent-drawer-shared.ts`).
  */
@@ -130,7 +131,6 @@ export function OpponentDrawer({
   const allMatchesHref = opponentMatchesHref(opponent.name);
   const footer = opponentDrawerFooter({
     nav: PERSONAL_NAV,
-    statisticsHref: "/dashboard/statistics",
     askHref: "/dashboard/ask",
     name: opponent.name,
   });

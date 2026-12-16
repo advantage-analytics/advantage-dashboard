@@ -86,9 +86,29 @@ function loadRail(query = "") {
   }).load(
     "src/components/dashboard/team/player-profile/profile-rail.tsx",
   ) as Record<
-    "ProfileRail" | "OpponentProfileRail",
+    "ProfileRail" | "OpponentProfileRail" | "PersonalProfileRail",
     React.FC<Record<string, unknown>>
   >;
+}
+
+function renderPersonal(
+  props: {
+    school?: string | null;
+    matchesCount?: number;
+    opponentsCount?: number;
+  } = {},
+  query = "",
+) {
+  const { PersonalProfileRail } = loadRail(query);
+  return renderToStaticMarkup(
+    React.createElement(PersonalProfileRail, {
+      name: "Giacomo Revelli",
+      photoUrl: null,
+      school: props.school ?? null,
+      matchesCount: props.matchesCount ?? 6,
+      opponentsCount: props.opponentsCount ?? 5,
+    }),
+  );
 }
 
 function renderOpponent(profile: Record<string, unknown> = {}) {
@@ -447,4 +467,80 @@ test("the link back to Roster is still rendered", () => {
   ).toMatch(
     /<nav aria-label="Breadcrumb"[^>]*><a href="\/dashboard\/team\/roster"[^>]*>Roster<\/a>/,
   );
+});
+
+test.describe("the personal Statistics rail", () => {
+  test("the viewer's avatar and name, and nothing a roster or program adds", () => {
+    const html = renderPersonal();
+    expect(html).toContain('aria-label="Player summary"');
+    // The avatar's initials, in the header's 44px slot, then the name.
+    expect(html).toMatch(/size-11[^"]*">GR<\/span>/);
+    expect(html).toMatch(
+      /<p class="[^"]*overflow-wrap:anywhere[^"]*">Giacomo Revelli<\/p>/,
+    );
+    // No crest badge, no facts list (Record / Lineup / Plays), no glyph,
+    // no `You` pill and no "Personal" subtitle.
+    expect(html).not.toContain("data-crest-badge");
+    expect(html).not.toContain("<dl");
+    expect(html).not.toContain("Lineup");
+    expect(html).not.toContain("Coach-managed");
+    expect(html).not.toContain(">You<");
+    expect(html).not.toContain("Personal");
+  });
+
+  test("a school line only when a school is passed", () => {
+    expect(renderPersonal()).not.toContain('text-[var(--ink-600)]">');
+    const withSchool = renderPersonal({ school: "Stanford University" });
+    expect(withSchool).toMatch(
+      /Giacomo Revelli<\/p><span class="[^"]*text-\[var\(--ink-600\)\]">Stanford University<\/span>/,
+    );
+    // Still no crest: a personal workspace has no program.
+    expect(withSchool).not.toContain("data-crest-badge");
+  });
+
+  test("Statistics and Visualizations, and only those", () => {
+    const html = renderPersonal();
+    expect(html.match(/role="tab"/g)).toHaveLength(2);
+    expect(html).toMatch(
+      /aria-selected="true" class="row active"[^>]*>.*?Statistics/,
+    );
+    expect(html).toMatch(
+      /aria-selected="false" class="row"[^>]*>.*?Visualizations/,
+    );
+    expect(html).not.toContain("Trends");
+    expect(renderPersonal({}, "tab=visualizations")).toMatch(
+      /aria-selected="true" class="row active"[^>]*>.*?Visualizations/,
+    );
+  });
+
+  test("Matches and Opponents open the workspace's own lists, with their counts", () => {
+    const html = renderPersonal();
+    expect(html).toMatch(
+      /<a href="\/dashboard\/matches"[^>]*>.*?>Matches<.*?>6<.*?<\/a>/,
+    );
+    expect(html).toMatch(
+      /<a href="\/dashboard\/opponents"[^>]*>.*?>Opponents<.*?>5<.*?<\/a>/,
+    );
+    // No roster or opponent filter: a personal list is the viewer's already.
+    expect(html).not.toContain("rosterPlayer=");
+    expect(html).not.toContain("facedBy=");
+  });
+
+  test("a zero count is plain text, not a link", () => {
+    const html = renderPersonal({ matchesCount: 0, opponentsCount: 0 });
+    expect(html).not.toContain('href="/dashboard/matches"');
+    expect(html).not.toContain('href="/dashboard/opponents"');
+    expect(html).toMatch(
+      /<span[^>]*><span[^>]*>Matches<\/span><span[^>]*>0<\/span><\/span>/,
+    );
+    expect(html).toMatch(
+      /<span[^>]*><span[^>]*>Opponents<\/span><span[^>]*>0<\/span><\/span>/,
+    );
+  });
+
+  test("New match opens the wizard for the viewer's own workspace", () => {
+    expect(renderPersonal()).toMatch(
+      /<footer><a href="\/dashboard\/matches\/new" class="[^"]*w-full[^"]*">New match<\/a><\/footer>/,
+    );
+  });
 });

@@ -22,3 +22,15 @@ is the runner's. Newest entries at the bottom.
 2. `docs/llm-setup.md` lines 6–8 still describe `/api/player-insight` as the team profile's claim only.
 3. A small no-service-role wrapper in `personal-season-server.ts` could replace the three calls the route makes inline.
 4. T3: the card still needs `playerId` (cache key only) and `firstName` (unread for self) — pass the viewer's id and first name.
+
+## T3 · Build personal Statistics as the profile layout and lift its nav flag — done
+
+**gate:** mechanical GATE PASS; completion VERDICT: pass
+**changed:** `/dashboard/statistics` is the profile layout over T1's loaders: `PersonalProfileRail` (avatar, name, school only when non-null; Statistics / Visualizations; Matches N and Opponents N links; New match), `ProfileStatisticsView` with `insightSubject="self"` or `ProfileVisualizationsView` by `?tab=`, and the `SeasonMatchScope` picker. Signed out → login; team workspace → `/dashboard/team/statistics`. New `loading.tsx` (`PlayerProfileSkeleton rail="personal"`), `error.tsx`, and `layout.tsx` (`ProfileBodyCache`). `PERSONAL_NAV` Statistics is live; stub comments rewritten. `opponentDrawerFooter` drops its `statisticsHref` parameter, so the drawer keeps "View matches vs. …". `tests/search-palette-pages.spec.ts` now expects Statistics in the personal palette. `users.school_name` exists but is set on 0 of 118 users, so the page passes `school={null}`. Widget-states check run.
+
+**follow-ups:**
+
+1. "Matches 0" is plain text even when the viewer has practice sessions; the roster rail keeps that row a link. Product call.
+2. `ProfileAnalytics` is not wired on the personal page; a personal-page analytics event may be wanted.
+3. "Open statistics vs. …" in the opponent drawer can return once this page has a per-opponent cut.
+4. Eyes-on check of `/dashboard/statistics` and `?tab=visualizations` signed in as a personal-workspace user (left to `/pr-check` Stage 3b via `routes:`).

@@ -43,9 +43,10 @@ export const ICON_BUTTON =
  * same way.
  *
  * **Ask** is the sidebar's `MessageSquare` linking into the team's Ask page
- * with this player tagged (`askHref`, from `askEntryHref`). Its tooltip names
- * who it asks about — "Ask about Maya", or "Ask about your matches" on the
- * viewer's own page.
+ * with this player tagged (`askHref`, from `askEntryHref`), or — on the
+ * personal Statistics page, which has no team to tag a player in — the
+ * personal Ask page bare. Its tooltip names who it asks about — "Ask about
+ * Maya", or "Ask about your matches" on the viewer's own page.
  *
  * **⋯** holds what changes the player, as every other ⋯ in the dashboard
  * does (match report, match rows, schedule events, the roster drawer). Two
@@ -82,7 +83,7 @@ export function ProfileActions({
    */
   member: RosterSquadMember | null;
   roster: RosterSquadMember[];
-  /** The team's Ask page with this player tagged, or null to draw no link. */
+  /** The team's Ask page with this player tagged (or the personal Ask page on the viewer's own personal page), or null to draw no link. */
   askHref?: string | null;
   /** The player's first name, for the tooltip's words; "your matches" on the viewer's own page. */
   askSubject?: string;

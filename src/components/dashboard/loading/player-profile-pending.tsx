@@ -39,6 +39,10 @@ import { PendingBar, PendingRegion } from "./pending";
  *
  *   `roster/[playerId]/loading.tsx` → `PlayerProfileSkeleton`, the whole page
  *                                     while the profile and roster reads land
+ *   `statistics/loading.tsx`        → `PlayerProfileSkeleton rail="personal"`,
+ *                                     the personal Statistics page: the same
+ *                                     frame, its rail's block the personal
+ *                                     one (avatar and name, no facts list)
  *   `roster/[playerId]/page.tsx`    → `ProfileStatisticsPanePending` and
  *                                     `ProfileVisualizationsPanePending` as
  *                                     the two bodies' Suspense fallbacks, and
@@ -72,7 +76,8 @@ const VIEW_ICONS: Record<ProfileView, LucideIcon> = {
  * Plays (18px each, 6px apart), values on the name's edge. All three rows are
  * always drawn and their names are known, so the names are real text.
  */
-function PlayerBlockPending() {
+function PlayerBlockPending({ personal = false }: { personal?: boolean }) {
+  if (personal) return <PersonalBlockPending />;
   return (
     <div className="px-3">
       <div
@@ -103,6 +108,32 @@ function PlayerBlockPending() {
           <span>Plays</span>
           <div className="flex h-[18px] items-center">
             <PendingBar className="h-2.5 w-28" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * `PersonalPlayerBlock`'s geometry (`profile-rail.tsx`): the 44px avatar
+ * beside the name's 22px line, in the same 18/13/20 slot, and nothing under
+ * them — the personal rail has no facts list. No school line either: the
+ * skeleton cannot know whether there is one, and most viewers have none.
+ */
+function PersonalBlockPending() {
+  return (
+    <div className="px-3">
+      <div
+        className="border-b border-[var(--border-hairline)]"
+        style={{ padding: "18px 13px 20px" }}
+      >
+        <div className="flex items-start gap-3">
+          <PendingBar className="size-11 shrink-0 rounded-full" />
+          <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
+            <div className="flex h-[22px] items-center">
+              <PendingBar className="h-3 w-32" />
+            </div>
           </div>
         </div>
       </div>
@@ -337,13 +368,20 @@ export function ProfileVisualizationsPanePending() {
  * shape the loaded page draws under the title row. Pure props — what the
  * offline spec renders; `PlayerProfileSkeleton` reads the URL.
  */
-export function PlayerProfilePending({ view }: { view: ProfileView }) {
+export function PlayerProfilePending({
+  view,
+  rail = "player",
+}: {
+  view: ProfileView;
+  /** Whose rail: a roster or opponent profile's, or the personal Statistics page's. */
+  rail?: "player" | "personal";
+}) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
       <MatchReportFrame>
         <MatchReportRail label="Player summary">
           <PendingRegion label="player summary">
-            <PlayerBlockPending />
+            <PlayerBlockPending personal={rail === "personal"} />
           </PendingRegion>
           <SwitcherPending active={view} />
           <RailLinksPending />
@@ -372,6 +410,10 @@ export function PlayerProfilePending({ view }: { view: ProfileView }) {
  * the way the loaded switcher and title read it (`useProfileView`), so a
  * statistics table under a "Visualizations" title is never promised.
  */
-export function PlayerProfileSkeleton() {
-  return <PlayerProfilePending view={useProfileView()} />;
+export function PlayerProfileSkeleton({
+  rail = "player",
+}: {
+  rail?: "player" | "personal";
+}) {
+  return <PlayerProfilePending view={useProfileView()} rail={rail} />;
 }

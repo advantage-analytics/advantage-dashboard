@@ -47,13 +47,16 @@ test("a team workspace lists its live rail pages first, under its own name", () 
 });
 
 test("coming-soon pages are never shortcuts", () => {
-  for (const kind of ["team", "personal"] as const) {
-    const labels = pagesFor(kind, true).map((page) => page.label);
-    // Ask is a built page in both workspaces, so it is a shortcut in both.
-    for (const stub of ["Statistics", "Schedule"]) {
-      expect(labels).not.toContain(stub);
-    }
+  // Ask is a built page in both workspaces, so it is a shortcut in both.
+  // Team Statistics and Schedule are still stubs.
+  const team = pagesFor("team", true).map((page) => page.label);
+  for (const stub of ["Statistics", "Schedule"]) {
+    expect(team).not.toContain(stub);
   }
+  // Personal Statistics is built (the viewer's own season), so it is one.
+  expect(pagesFor("personal", true).map((page) => page.label)).toContain(
+    "Statistics",
+  );
 
   // Opponents is built in both workspaces, so it is a shortcut in both.
   for (const kind of ["team", "personal"] as const) {
@@ -85,6 +88,7 @@ test("Teams is only listed for someone on a team", () => {
   expect(labels).toEqual([
     "Home",
     "Matches",
+    "Statistics",
     "Opponents",
     "Ask",
     "Profile",

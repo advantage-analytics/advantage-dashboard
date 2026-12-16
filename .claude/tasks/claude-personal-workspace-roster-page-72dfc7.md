@@ -46,7 +46,7 @@ ready).
 
 ## T3 · Build personal Statistics as the profile layout and lift its nav flag
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T1, T2
 - **files:** (guess) `src/app/dashboard/statistics/page.tsx` (+ new `loading.tsx`, `error.tsx`), `src/components/dashboard/team/player-profile/profile-rail.tsx`, `profile-actions.tsx`, `profile-header-slot.tsx`, `src/lib/dashboard/nav.ts`, `src/components/dashboard/opponents/opponent-drawer.tsx` + `opponent-drawer-shared.ts`; `tests/profile-rail.spec.ts`, `tests/opponent-drawer-shared.spec.ts`

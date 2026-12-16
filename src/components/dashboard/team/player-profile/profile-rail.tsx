@@ -11,6 +11,9 @@ import {
   type PlayerIdentitySchool,
 } from "@/components/dashboard/team/player-identity";
 import { opponentPlaysLabel } from "@/components/dashboard/opponents/opponent-style";
+import { PlayerSchoolLine } from "@/components/dashboard/team/player-school-line";
+import { PersonAvatar } from "@/components/ui/person-avatar";
+import { getInitials } from "@/lib/data/match-utils";
 import { YouPill } from "@/components/ui/you-pill";
 import type { PlayerProfile } from "@/lib/data/player-profile-server";
 import type { OpponentProfile } from "@/lib/data/opponent-profile-server";
@@ -216,6 +219,113 @@ export function ProfilePlayerBlock({
         lineupSpot={profile.lineupSpot}
         plays={opponentPlaysLabel(profile.hand, profile.backhand)}
       />
+    </PlayerBlock>
+  );
+}
+
+/**
+ * The personal Statistics page's rail (`/dashboard/statistics`): the roster
+ * profile's, about the viewer in their own personal workspace (board
+ * FullPersonal). The parts are the same — the block, `ProfileViewSwitcher`,
+ * the two rows out to the lists, New match at the foot — and what changes is
+ * what a personal workspace has:
+ *
+ *   - the block is the viewer's avatar and name, and their school under it
+ *     only when one is passed. No crest (no program), no Record / Lineup /
+ *     Plays list (a lineup is a roster's, and the season below is the
+ *     record), no Coach-managed glyph (nobody manages a personal account but
+ *     its owner), no `You` pill and no "Personal" subtitle: the whole
+ *     workspace is theirs, so a mark saying so marks nothing;
+ *   - Matches and Opponents open the workspace's own lists unfiltered — a
+ *     personal list holds only the viewer's matches already — and a count of
+ *     0 is plain text, as on the roster profile;
+ *   - New match always opens the wizard: the viewer may always upload into
+ *     their own workspace.
+ */
+export function PersonalProfileRail({
+  name,
+  photoUrl,
+  school,
+  matchesCount,
+  opponentsCount,
+}: {
+  /** The viewer's display name (`Viewer.name`). */
+  name: string;
+  /** Their profile photo, or null to draw initials. */
+  photoUrl: string | null;
+  /** Their school, or null to draw no school line. */
+  school: string | null;
+  /** Their personal matches, practice and scouting left out (`PersonalSeasonSummary`). */
+  matchesCount: number;
+  /** Distinct opponents across those matches. */
+  opponentsCount: number;
+}) {
+  return (
+    <MatchReportRail label="Player summary">
+      <PersonalPlayerBlock name={name} photoUrl={photoUrl} school={school} />
+      <ProfileViewSwitcher />
+
+      <div className="mx-6 mt-2.5 h-px bg-[var(--border-hairline)]" />
+      <nav
+        aria-label="More about you"
+        className="flex flex-col gap-0.5 px-3 pt-2.5"
+      >
+        <RailRow
+          label="Matches"
+          count={matchesCount}
+          href="/dashboard/matches"
+        />
+        <RailRow
+          label="Opponents"
+          count={opponentsCount}
+          href="/dashboard/opponents"
+        />
+      </nav>
+
+      <MatchReportSpacer />
+      <MatchReportRailFooter>
+        <Link
+          href="/dashboard/matches/new"
+          className={cn(advButton("primary", "md"), "w-full")}
+        >
+          New match
+        </Link>
+      </MatchReportRailFooter>
+    </MatchReportRail>
+  );
+}
+
+/**
+ * The personal rail's block: `PlayerIdentity`'s header row (header D) alone —
+ * the 44px avatar beside the name, which wraps and is never truncated — with
+ * no crest badge and no facts list under it.
+ */
+function PersonalPlayerBlock({
+  name,
+  photoUrl,
+  school,
+}: {
+  name: string;
+  photoUrl: string | null;
+  school: string | null;
+}) {
+  return (
+    <PlayerBlock>
+      <div className="flex items-start gap-3">
+        <PersonAvatar
+          initials={getInitials(name)}
+          photoUrl={photoUrl}
+          className="size-11 shrink-0 text-[13px] font-light"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
+          <p className="text-[16px] leading-[22px] font-normal [text-wrap:balance] [overflow-wrap:anywhere] text-[var(--ink-900)]">
+            {name}
+          </p>
+          {school && (
+            <PlayerSchoolLine name={school} abbrev={null} conference={null} />
+          )}
+        </div>
+      </div>
     </PlayerBlock>
   );
 }

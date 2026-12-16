@@ -41,12 +41,7 @@ export type NavLink = {
 export const PERSONAL_NAV: readonly NavLink[] = [
   { name: "Home", href: "/dashboard", icon: Home },
   { name: "Matches", href: "/dashboard/matches", icon: GalleryHorizontalEnd },
-  {
-    name: "Statistics",
-    href: "/dashboard/statistics",
-    icon: ChartLine,
-    comingSoon: true,
-  },
+  { name: "Statistics", href: "/dashboard/statistics", icon: ChartLine },
   {
     name: "Opponents",
     href: "/dashboard/opponents",
@@ -102,12 +97,12 @@ export const PERSONAL_NAV: readonly NavLink[] = [
  * are built, so neither entry is flagged.
  *
  * Statistics and Ask are `/dashboard/team/statistics` and `/dashboard/team/ask`
- * — separate routes from `PERSONAL_NAV`'s, not the same href reused. That is
- * the "different page against a different scope" `statistics/page.tsx`'s own
- * comment leaves as a placeholder for: the personal route intentionally shows
- * the viewer's own matches from inside a team workspace, so a program-wide
- * version needs a URL of its own rather than a branch inside that page. Ask
- * is built on both: `/dashboard/team/ask` is the personal page's shell with a
+ * — separate routes from `PERSONAL_NAV`'s, not the same href reused. The
+ * personal `/dashboard/statistics` is the viewer's own season in their
+ * personal workspace — the roster profile's layout over their personal
+ * matches — and redirects a team-workspace request here, so a program-wide
+ * version has a URL of its own rather than a branch inside that page. Ask is
+ * built on both: `/dashboard/team/ask` is the personal page's shell with a
  * team scope, open to every member of the program. Team Statistics is still a
  * `ComingSoonPage` stub. Neither needs a guard of its own — `team/layout.tsx`
  * already redirects anyone here who is not in a team workspace.
