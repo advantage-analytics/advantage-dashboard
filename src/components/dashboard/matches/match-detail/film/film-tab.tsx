@@ -574,6 +574,12 @@ function FilmRoom({
     () => filmListPoints(sharedPoints, local, filterContext),
     [sharedPoints, local, filterContext],
   );
+  // The strip's "Add N to playlist…": the listed points' ids, kept stable
+  // across playback renders so the memoised strip skips them.
+  const filteredPointIds = useMemo(
+    () => filteredPoints.map((p) => p.id),
+    [filteredPoints],
+  );
   // The filters drawer's live count: what this list would show if the draft
   // replaced the shared filters, under the same remainder and saved toggle.
   const countForDraft = useCallback(
@@ -1169,6 +1175,7 @@ function FilmRoom({
         names={filmStripNames}
         shown={filteredPoints.length}
         total={points.length}
+        pointIds={filteredPointIds}
         focusAfterClear={filterRail.focusTrigger}
         bandLabels={bandLabels}
       />

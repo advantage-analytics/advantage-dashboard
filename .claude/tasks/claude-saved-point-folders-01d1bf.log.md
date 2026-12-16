@@ -110,3 +110,14 @@ is the runner's. Newest entries at the bottom.
 2. The harness screenshot opens the menu from the glyph's left edge; board 1 right-aligns it under the glyph. Check at eyes-on.
 3. `FloatMenuItem` is always `menuitemradio`; a multi-select playlist list should be `menuitemcheckbox` (needs a role option in `float-menu.tsx`).
 4. T10: pass the cut's ids as `pointIds` and the filter sentence as `suggestedName`.
+
+## T10 · Add many points from a filter — done
+
+**gate:** mechanical pass · completion pass · widget-states checked (no fetch; empty = the New playlist part; a refused add or create reverts with one alert line)
+**changed:** `add-to-playlist-menu.tsx` gains a `batch` mode (rows only add; the New playlist field starts open, prefilled) and `AddCutToPlaylist`; T9's gating moves to an exported `usePlaylistWrites()` used by both. `film-filter-strip.tsx` shows "Add N to playlist…" before "· Clear filter" whenever a filter is applied (Saved only included), staff only, name prefilled by `playlistNameFromFilter`. `applied-filter-strip.tsx` gains an optional `extra` action slot (other strips unchanged); `film-tab.tsx` passes the cut's point ids. One `add_match_playlist_points` call per row or Create, proved by a write log in `tests/fixtures/match-playlists-client-browser-mock.ts`. 8 new cases in `tests/add-to-playlist-menu.spec.ts`.
+**follow-ups:**
+
+1. Layout not on the boards, for Cj: a row already holding every point is checked and dimmed, and adds nothing; no action on an empty cut or on an open playlist with no filter; after Create the field folds back to the New playlist row.
+2. The prefilled name uses the strip's " · " separators ("Second serve · Backhand"); board 2 shows commas ("Serve wide, backhand +1").
+3. "All N new" is capitalised where board 2 shows "all 9 new" (the drift check rejects lower case after a middot).
+4. A JSDoc block in `add-to-playlist-menu.tsx` now sits above the wrong function.

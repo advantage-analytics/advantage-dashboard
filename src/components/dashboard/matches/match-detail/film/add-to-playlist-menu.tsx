@@ -23,6 +23,7 @@ import {
   type MatchPlaylist,
 } from "@/lib/data/match-playlists-logic";
 import { advButton } from "@/lib/ui/adv-button";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { cn } from "@/lib/utils";
 
 import { useFilmReadOnly } from "./film-read-only";
@@ -34,9 +35,13 @@ import { useFilmReadOnly } from "./film-read-only";
  * in, and a New playlist row at the foot that opens a name field in place.
  *
  * Built for a LIST of points: the card passes its one point
- * (`AddToPlaylistButton`), the filter strip (T10) passes the cut. Ticking a
- * row adds the points the playlist does not hold yet; unticking a checked
- * row takes them out. Every write goes through the playlists context, which
+ * (`AddToPlaylistButton`), the filter strip passes the cut
+ * (`AddCutToPlaylist`, `batch`). Ticking a row adds the points the playlist
+ * does not hold yet, in ONE write (`add_match_playlist_points`); on the card
+ * unticking a checked row takes the point out. The strip's menu only adds: a
+ * row already holding every point of the cut is checked and inert, since
+ * taking a whole cut back out of a playlist from a filter is not what the
+ * action says. Every write goes through the playlists context, which
  * moves the list at once and drops the change again if the database refuses
  * — so a refused tick un-ticks itself, and the menu says so in one line.
  *
@@ -52,6 +57,8 @@ const PENDING_PREFIX = "pending-playlist-";
 
 export const ADD_TO_PLAYLIST_COPY = {
   button: "Add to playlist",
+  /** The filter strip's action (board 2): the cut's points, all at once. */
+  stripAction: (n: number) => `Add ${n} to playlist…`,
   menu: "Add to a playlist",
   headerOne: "Add to a playlist in this match",
   headerMany: (n: number) => `Add these ${n} points to`,
@@ -118,6 +125,7 @@ export function AddToPlaylistMenu({
   writes,
   suggestedName = "",
   align = "end",
+  batch = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -131,8 +139,17 @@ export function AddToPlaylistMenu({
   /** What the New playlist field starts with (the filter's sentence, T10). */
   suggestedName?: string;
   align?: "start" | "end";
+  /**
+   * The filter strip's menu (board 2): rows only add, and the New playlist
+   * field is drawn open from the start, prefilled with `suggestedName`.
+   */
+  batch?: boolean;
 }) {
-  const [naming, setNaming] = useState(false);
+  // "shown": drawn open with the menu (batch); "asked": opened from the row,
+  // so it takes focus.
+  const [naming, setNaming] = useState<false | "shown" | "asked">(
+    batch ? "shown" : false,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   // One write per playlist at a time: a second click while the first is in
   // flight would race it to the database and leave the check on the loser.
@@ -143,7 +160,7 @@ export function AddToPlaylistMenu({
 
   function setOpen(next: boolean) {
     if (!next) {
-      setNaming(false);
+      setNaming(batch ? "shown" : false);
       setNotice(null);
     }
     onOpenChange(next);
@@ -155,7 +172,12 @@ export function AddToPlaylistMenu({
     inFlight.current.add(playlist.id);
     setNotice(null);
     try {
-      if (holdsAll(playlist, pointIds)) {
+      if (batch) {
+        // Adding only: a row with nothing new adds nothing.
+        if (newPointCount(pointIds, playlist.pointIds) === 0) return;
+        const result = await writes.addPlaylistPoints(playlist.id, pointIds);
+        if (!result.ok) setNotice(ADD_TO_PLAYLIST_COPY.addFailed(count));
+      } else if (holdsAll(playlist, pointIds)) {
         const results = await Promise.all(
           [...new Set(pointIds)].map((id) =>
             writes.removePlaylistPoint(playlist.id, id),
@@ -235,7 +257,10 @@ export function AddToPlaylistMenu({
             label={playlist.name}
             description={rowDescription(playlist, pointIds)}
             chosen={holdsAll(playlist, pointIds)}
-            disabled={playlist.id.startsWith(PENDING_PREFIX)}
+            disabled={
+              playlist.id.startsWith(PENDING_PREFIX) ||
+              (batch && holdsAll(playlist, pointIds))
+            }
             onSelect={() => void toggle(playlist)}
           />
         ))}
@@ -245,6 +270,7 @@ export function AddToPlaylistMenu({
         {naming ? (
           <NewPlaylistField
             initial={suggestedName}
+            autoFocus={naming === "asked"}
             helper={
               count === 1
                 ? ADD_TO_PLAYLIST_COPY.helperOne
@@ -260,7 +286,7 @@ export function AddToPlaylistMenu({
             data-add-to-playlist-new=""
             onClick={() => {
               setNotice(null);
-              setNaming(true);
+              setNaming("asked");
             }}
             className="flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-[var(--radius-element)] px-[9px] text-left text-[12px] font-medium text-[var(--blue)] transition-colors duration-100 hover:text-[var(--blue-hover)] focus-visible:bg-[var(--surface-subtle)] focus-visible:outline-none"
           >
@@ -296,10 +322,14 @@ export function AddToPlaylistMenu({
  */
 function NewPlaylistField({
   initial,
+  autoFocus,
   helper,
   onCreate,
 }: {
   initial: string;
+  /** Opened from its row: take focus. Drawn open with the menu: the menu's
+   *  first row keeps it (or the field, with no playlists to list). */
+  autoFocus: boolean;
   helper: string;
   onCreate: (name: string) => void;
 }) {
@@ -316,7 +346,7 @@ function NewPlaylistField({
         className="flex items-center gap-2 px-2"
       >
         <input
-          autoFocus
+          autoFocus={autoFocus}
           type="text"
           value={value}
           aria-label={ADD_TO_PLAYLIST_COPY.newField}
@@ -345,6 +375,67 @@ function NewPlaylistField({
  * — and never on a read-only report or where no playlists are loaded (the
  * share page, the sample, the admin report).
  */
+/**
+ * The playlists context, when the viewer may write this match's playlists
+ * here — staff in a team, the owner of a personal workspace
+ * (`canManagePlaylists`, the rail's rule) — on a report that is not
+ * read-only and has playlists loaded. Null otherwise: players, the share
+ * page, the sample, the admin report. A host that draws a separator beside
+ * `AddCutToPlaylist` asks this first, so it never separates nothing.
+ */
+export function usePlaylistWrites(): MatchPlaylistsContextValue | null {
+  const playlists = useOptionalMatchPlaylists();
+  const report = useOptionalMatchReport();
+  const readOnly = useFilmReadOnly();
+  if (!playlists || !report || readOnly || report.meta.readOnly) return null;
+  if (!canManagePlaylists(report.meta.workspaceKind, report.meta.workspaceRole))
+    return null;
+  return playlists;
+}
+
+/**
+ * The filter strip's "Add N to playlist…" and its menu (board 2): every
+ * point the cut lists, into a playlist in one write, or into a new one named
+ * after the filter. Right-aligned under the blue word. Drawn under the same
+ * rule as the card's glyph (`usePlaylistWrites`), and not at all for an
+ * empty cut — there is nothing to add.
+ */
+export function AddCutToPlaylist({
+  pointIds,
+  suggestedName,
+}: {
+  /** The points the cut lists, in list order — the strip's N. */
+  pointIds: readonly string[];
+  /** The New playlist field's start: the filter's description. */
+  suggestedName: string;
+}) {
+  const playlists = usePlaylistWrites();
+  const [open, setOpen] = useState(false);
+  if (!playlists || pointIds.length === 0) return null;
+  return (
+    <AddToPlaylistMenu
+      batch
+      open={open}
+      onOpenChange={setOpen}
+      pointIds={pointIds}
+      playlists={playlists.playlists}
+      writes={playlists}
+      suggestedName={suggestedName}
+      trigger={
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          data-add-cut-to-playlist=""
+          className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
+        >
+          {ADD_TO_PLAYLIST_COPY.stripAction(pointIds.length)}
+        </button>
+      }
+    />
+  );
+}
+
 export function AddToPlaylistButton({
   pointId,
   className,
@@ -353,14 +444,10 @@ export function AddToPlaylistButton({
   /** The row's own icon-button classes. */
   className: string;
 }) {
-  const playlists = useOptionalMatchPlaylists();
-  const report = useOptionalMatchReport();
-  const readOnly = useFilmReadOnly();
+  const playlists = usePlaylistWrites();
   const [open, setOpen] = useState(false);
 
-  if (!playlists || !report || readOnly || report.meta.readOnly) return null;
-  if (!canManagePlaylists(report.meta.workspaceKind, report.meta.workspaceRole))
-    return null;
+  if (!playlists) return null;
 
   return (
     <ChromeTooltip label={ADD_TO_PLAYLIST_COPY.button} hidden={open}>

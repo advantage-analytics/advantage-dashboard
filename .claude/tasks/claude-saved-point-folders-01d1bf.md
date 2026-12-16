@@ -141,7 +141,7 @@ ready).
 
 ## T10 · Add many points from a filter
 
-- **status:** todo
+- **status:** done
 - **model:** opus
 - **needs:** T7, T9
 - **files:** best guess — `src/components/dashboard/matches/match-detail/film/film-filter-strip.tsx`, `film/add-to-playlist-menu.tsx`, `tests/add-to-playlist-menu.spec.ts`

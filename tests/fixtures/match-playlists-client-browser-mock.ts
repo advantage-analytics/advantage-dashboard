@@ -34,6 +34,9 @@ type Call = {
 
 const rows = new Map<string, Row>();
 const queue: Call[] = [];
+/** Every write ever sent, in order — for specs that count them. */
+const sentLog: { table: string; op: Call["op"]; payload: Call["payload"] }[] =
+  [];
 let created = 0;
 
 export function seedPlaylistRows(seed: Row[]): void {
@@ -87,6 +90,11 @@ declare global {
   interface Window {
     __playlistsSettle: (outcome: "ok" | "refuse") => void;
     __playlistsQueued: () => number;
+    __playlistsSent: () => {
+      table: string;
+      op: string;
+      payload: Record<string, unknown> | null;
+    }[];
   }
 }
 
@@ -97,6 +105,7 @@ if (typeof window !== "undefined") {
     call.resolve(answer(call, outcome));
   };
   window.__playlistsQueued = () => queue.length;
+  window.__playlistsSent = () => sentLog.map((entry) => ({ ...entry }));
 }
 
 function enqueue(
@@ -105,6 +114,7 @@ function enqueue(
   payload: Call["payload"],
   filters: Call["filters"],
 ): Promise<unknown> {
+  sentLog.push({ table, op, payload });
   return new Promise((resolve) => {
     queue.push({ table, op, payload, filters, resolve });
   });

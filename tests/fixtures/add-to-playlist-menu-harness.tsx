@@ -1,8 +1,14 @@
 import { createRoot } from "react-dom/client";
 
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
+import { FilmFilterStrip } from "@/components/dashboard/matches/match-detail/film/film-filter-strip";
+import {
+  INERT_FILM_LIST_FILTERS,
+  type FilmListFilters,
+} from "@/components/dashboard/matches/match-detail/film/film-list-filters";
 import { FilmPointCard } from "@/components/dashboard/matches/match-detail/film/film-point-card";
 import { FilmReadOnlyContext } from "@/components/dashboard/matches/match-detail/film/film-read-only";
+import { EMPTY_MATCH_FILTERS } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
@@ -22,6 +28,11 @@ import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
  * `?kind=personal` a personal workspace's owner, `?ro=1` a read-only report,
  * `?empty=1` a match with no playlists yet. The card shows point 4, which
  * "Second-serve returns" holds and "Dictating with the backhand" does not.
+ *
+ * T10: `?strip=a-b` mounts the Video tab's filter strip instead, its cut the
+ * points a..b-1 (0-based) under "Kim serving" (`&filter=saved`: "Saved
+ * only"; `&filter=none`: nothing applied). `&playlist=1` opens "Second-serve
+ * returns" in the strip as well.
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -29,6 +40,9 @@ const role = params.get("role") === "player" ? "player" : "coach";
 const kind = params.get("kind") === "personal" ? "personal" : "team";
 const readOnly = params.get("ro") === "1";
 const empty = params.get("empty") === "1";
+const strip = params.get("strip");
+const filter = params.get("filter") ?? "server";
+const inPlaylist = params.get("playlist") === "1";
 
 const MATCH_ID = "card-match";
 const points = MATCH.map((point, i) => ({ ...point, pointNumber: i + 1 }));
@@ -90,6 +104,24 @@ seedPlaylistRows(
   })),
 );
 
+const [from, to] = (strip ?? "0-0").split("-").map(Number);
+const cutIds = points.slice(from, to).map((p) => p.id);
+const stripFilters: FilmListFilters = {
+  ...INERT_FILM_LIST_FILTERS,
+  shared:
+    filter === "server"
+      ? { ...EMPTY_MATCH_FILTERS, server: "you" }
+      : EMPTY_MATCH_FILTERS,
+  savedOnly: filter === "saved",
+  playlist: inPlaylist
+    ? {
+        id: "pl-hidden",
+        name: "Second-serve returns",
+        pointIds: points.slice(0, 4).map((p) => p.id),
+      }
+    : null,
+};
+
 const point = points[3];
 (window as unknown as { __cardPointId: string }).__cardPointId = point.id;
 
@@ -114,16 +146,29 @@ createRoot(document.getElementById("root")!).render(
           readOnly={readOnly}
         >
           <FilmReadOnlyContext value={readOnly}>
-            <div className="@container flex w-[640px] flex-col p-6">
-              <FilmPointCard
-                point={point}
-                position={{ index: 4, total: points.length }}
-                matchId={MATCH_ID}
-                onStep={() => {}}
-                onToggleSaved={readOnly ? undefined : () => {}}
-                canCopyLink={!readOnly}
-              />
-            </div>
+            {strip !== null ? (
+              <div className="flex w-[900px] flex-col gap-4 p-6">
+                <FilmFilterStrip
+                  filmFilters={stripFilters}
+                  names={{ you: "Kim", opponent: "Rivera" }}
+                  shown={cutIds.length}
+                  total={points.length}
+                  pointIds={cutIds}
+                />
+                <div data-strip-below="" className="h-40" />
+              </div>
+            ) : (
+              <div className="@container flex w-[640px] flex-col p-6">
+                <FilmPointCard
+                  point={point}
+                  position={{ index: 4, total: points.length }}
+                  matchId={MATCH_ID}
+                  onStep={() => {}}
+                  onToggleSaved={readOnly ? undefined : () => {}}
+                  canCopyLink={!readOnly}
+                />
+              </div>
+            )}
           </FilmReadOnlyContext>
         </MatchReportProvider>
       </MatchFiltersProvider>
