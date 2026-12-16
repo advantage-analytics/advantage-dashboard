@@ -9,6 +9,7 @@ import { personalOpponentKey } from "@/lib/data/personal-opponents";
 import { getMyPlayerIdsOrThrow } from "@/lib/data/player-identity-server";
 import {
   countedSides,
+  PLAYER_MATCH_COLUMNS,
   type DbPlayerMatchRow,
   type PlayerMatchSide,
 } from "@/lib/data/player-profile-server";
@@ -61,10 +62,6 @@ import { isPracticeMatch } from "@/lib/matches/match-type";
  * season looks exactly like a player who has recorded nothing.
  */
 
-/** `DbPlayerMatchRow`'s columns — the select `readPlayerMatchSides` makes. */
-const PERSONAL_SEASON_MATCH_COLUMNS =
-  "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, scouting, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand";
-
 /**
  * The viewer's personal matches, newest first, each with the seat they sat
  * in — practice sessions included, as `PlayerMatchSides.own` keeps them.
@@ -80,7 +77,7 @@ export async function readPersonalMatchSides(
 ): Promise<PlayerMatchSide[]> {
   const { data, error } = await supabase
     .from("matches")
-    .select(PERSONAL_SEASON_MATCH_COLUMNS)
+    .select(PLAYER_MATCH_COLUMNS)
     .eq("created_by", viewerId)
     .is("program_id", null)
     // NULLs last, or an undated row would head the list.

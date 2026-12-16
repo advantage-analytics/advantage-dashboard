@@ -5,9 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { lazyAdminClient } from "@/lib/supabase/admin";
 import { supabaseBallPathsBody } from "@/lib/services/splitstep/ball-paths-access";
 import { matchOutcome } from "@/lib/data/match-utils";
-import type {
-  DbPlayerMatchRow,
-  PlayerMatchSide,
+import {
+  PLAYER_MATCH_COLUMNS,
+  type DbPlayerMatchRow,
+  type PlayerMatchSide,
 } from "@/lib/data/player-profile-server";
 import {
   loadPlayerSeason,
@@ -80,10 +81,6 @@ import { countsTowardRecord } from "@/lib/matches/match-type";
  * match would read as unattributed.
  */
 
-/** `DbPlayerMatchRow`'s columns — the select `readPlayerMatchSides` makes. */
-const TEAM_SEASON_MATCH_COLUMNS =
-  "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, scouting, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand";
-
 /** The two id columns and the role of a `program_roster_full` row. */
 interface DbTeamRosterRow {
   player_id: string | null;
@@ -135,7 +132,7 @@ export async function readTeamMatchSides(
       supabase.rpc("program_roster_full", { p_program_id: programId }),
     supabase
       .from("matches")
-      .select(TEAM_SEASON_MATCH_COLUMNS)
+      .select(PLAYER_MATCH_COLUMNS)
       .eq("program_id", programId)
       // NULLs last, or an undated row would head the list.
       .order("date", { ascending: false, nullsFirst: false }),
