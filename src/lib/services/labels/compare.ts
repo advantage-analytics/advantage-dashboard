@@ -7,8 +7,10 @@
  * every point and shot the vendor gave (`seed` not null) put back to its
  * seeded values, the analyst's additions dropped. A split the analyst made
  * moved vendor shots onto an added point; those go back to the point before
- * it, which is where the split took them from. A combine cannot be undone
- * here (the removed point keeps no shots), so those strokes stay joined.
+ * it, which is where the split took them from. A combine emptied the point it
+ * removed; its strokes go back to it by the vendor rally each was cut from
+ * (`rallyOf`), and where that can't be told the empty point is left out and
+ * the strokes stay joined: a point with no strokes has no place on the film.
  *
  * `agreement` lines the two up by shot: a vendor shot keeps its row id from
  * seed to publish, so the analyst's point and the cleaner's point that hold
@@ -49,11 +51,22 @@ function seededShot(shot: LabelShot, pointId: string): LabelShot | null {
   };
 }
 
-/** The analysis an analyst session started from, as fresh label rows. */
-export function analysisRows(rows: readonly LabelPoint[]): LabelPoint[] {
+/**
+ * The analysis an analyst session started from, as fresh label rows.
+ * `rallyOf`: the vendor rally each stroke was cut from, by stroke id.
+ */
+export function analysisRows(
+  rows: readonly LabelPoint[],
+  rallyOf: ReadonlyMap<string, number> = new Map(),
+): LabelPoint[] {
   const ordered = [...rows].sort((a, b) => a.pointIndex - b.pointIndex);
   const out: LabelPoint[] = [];
+  // Points a combine emptied: removed, and nothing of theirs left on them.
+  const emptied = new Set<string>();
   for (const point of ordered) {
+    if (point.status === "deleted" && point.shots.length === 0) {
+      emptied.add(point.id);
+    }
     const seed = point.seed;
     if (point.status === "added" || seed === null) {
       // The analyst's own point: its vendor shots go back to the point it
@@ -90,7 +103,36 @@ export function analysisRows(rows: readonly LabelPoint[]): LabelPoint[] {
         .sort(byTime),
     });
   }
-  return out;
+  for (const point of out) {
+    if (emptied.has(point.id)) uncombine(point, out, rallyOf);
+  }
+  return out
+    .filter((p) => !emptied.has(p.id) || p.shots.length > 0)
+    .map((p, pointIndex) => ({ ...p, pointIndex }));
+}
+
+/** Gives a combined point its own strokes back, out of the point that took them. */
+function uncombine(
+  point: LabelPoint,
+  points: readonly LabelPoint[],
+  rallyOf: ReadonlyMap<string, number>,
+): void {
+  const own = new Set(point.vendorRallyIds);
+  const isOwn = (s: LabelShot) => {
+    const rally = rallyOf.get(s.id);
+    return rally !== undefined && own.has(rally);
+  };
+  for (const host of points) {
+    if (host.id === point.id) continue;
+    const back = host.shots.filter(isOwn);
+    // All of it: the two were cut from one rally, which says nothing of where.
+    if (back.length === 0 || back.length === host.shots.length) continue;
+    host.shots = host.shots.filter((s) => !isOwn(s));
+    point.shots = [
+      ...point.shots,
+      ...back.map((s) => ({ ...s, labelPointId: point.id })),
+    ].sort(byTime);
+  }
 }
 
 function byTime(a: LabelShot, b: LabelShot): number {

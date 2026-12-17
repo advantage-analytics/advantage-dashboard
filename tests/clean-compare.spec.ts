@@ -112,3 +112,46 @@ test.describe("Clean match: compare mode", () => {
     expect(done.differences).toEqual([]);
   });
 });
+
+test.describe("a point the analyst combined away", () => {
+  /** b joined into a: a holds both points' strokes, b is an empty tombstone. */
+  const before = toLabelPoints([
+    serveAt("a", 0, false),
+    serveAt("b", 10, true),
+    serveAt("c", 20, true),
+  ]).map((p, i) => ({ ...p, vendorRallyIds: [i + 1] }));
+  const joined: LabelPoint[] = before.map((p) =>
+    p.id === "a"
+      ? {
+          ...p,
+          status: "edited" as const,
+          vendorRallyIds: [1, 2],
+          shots: [...p.shots, ...before[1].shots],
+        }
+      : p.id === "b"
+        ? { ...p, status: "deleted" as const, shots: [] }
+        : p,
+  );
+  const shape = (rows: LabelPoint[]) =>
+    rows.map((p) => `${p.id}: ${p.shots.map((s) => s.id).join(" ")}`);
+
+  test("gets its own strokes back, by the rally each was cut from", () => {
+    const rallyOf = new Map(
+      before.flatMap((p, i) => p.shots.map((s) => [s.id, i + 1] as const)),
+    );
+    const rebuilt = analysisRows(joined, rallyOf);
+    expect(shape(rebuilt)).toEqual([
+      "a: a-s1 a-s2",
+      "b: b-s1 b-s2",
+      "c: c-s1 c-s2",
+    ]);
+    expect(rebuilt[1].shots.every((s) => s.labelPointId === "b")).toBe(true);
+  });
+
+  test("is left out where that can't be told, never listed with no strokes", () => {
+    expect(shape(analysisRows(joined))).toEqual([
+      "a: a-s1 a-s2 b-s1 b-s2",
+      "c: c-s1 c-s2",
+    ]);
+  });
+});

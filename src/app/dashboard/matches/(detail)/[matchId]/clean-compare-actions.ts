@@ -46,10 +46,28 @@ export async function loadCleanCompare(
   const read = await readLabelSessionRows(db, data.id);
   if (!read) return { ok: false, error: "Could not read the labels." };
   const truth = read.session.points;
+  // Which rally the vendor cut each stroke from: how a point the analyst
+  // combined away gets its own back. Read in pages, past PostgREST's 1,000.
+  const rallyOf = new Map<string, number>();
+  for (let from = 0; ; from += 1000) {
+    const { data: cut, error: cutError } = await db
+      .from("label_shots")
+      .select("id, rally:vendor->pred_rally_id")
+      .eq("session_id", data.id)
+      .order("id")
+      .range(from, from + 999)
+      .returns<{ id: string; rally: unknown }[]>();
+    if (cutError) return { ok: false, error: "Could not read the labels." };
+    for (const s of cut) {
+      const rally = Number(s.rally ?? NaN);
+      if (Number.isInteger(rally)) rallyOf.set(s.id, rally);
+    }
+    if (cut.length < 1000) break;
+  }
   return {
     ok: true,
     sessionId: data.id,
-    analysis: analysisRows(truth),
+    analysis: analysisRows(truth, rallyOf),
     truth,
   };
 }
