@@ -388,7 +388,12 @@ function FilmRoom({
   const cleanRequest = useCleanRequest();
   const clean = useCleanSession(points, match.adScoring ?? null);
   const cleaning = room?.clean === true;
-  const filmPoints = cleaning ? clean.points : points;
+  // The room's film follows the edits, cleaning or watching again after it;
+  // the report around it stays Advantage's until edits are saved. Compare
+  // mode's rows are another reading, so they show only while comparing.
+  const showsEdits =
+    cleaning || (room !== null && clean.changed > 0 && !clean.compare);
+  const filmPoints = showsEdits ? clean.points : points;
   // Follow the film, or hold the point being read (T17 design). Owned HERE,
   // not by the room or the list: the room unmounts on exit and `PointList`
   // is mounted twice (shell column and room drawer), while this view is what
@@ -572,12 +577,21 @@ function FilmRoom({
     followPlayback();
   }, [filteredPoints, pointFocus, followPlayback]);
 
+  // The cut the room lists: the report's, over the edited points. With
+  // nothing cut, every edited point, a split's new one included.
+  const roomPoints = useMemo(() => {
+    if (cleaning) return filmPoints;
+    if (!showsEdits) return filteredPoints;
+    if (filteredPoints.length === points.length) return filmPoints;
+    const ids = new Set(filteredPoints.map((p) => p.id));
+    return filmPoints.filter((p) => ids.has(p.id));
+  }, [cleaning, showsEdits, filmPoints, filteredPoints, points.length]);
   const walkStops = useMemo(() => {
     // Cleaning walks every point: the filters were cleared on the way in.
     if (cleaning) return stops;
-    const ids = new Set(filteredPoints.map((p) => p.id));
+    const ids = new Set(roomPoints.map((p) => p.id));
     return stops.filter((s) => ids.has(s.point.id));
-  }, [stops, filteredPoints, cleaning]);
+  }, [stops, roomPoints, cleaning]);
 
   /**
    * A "watch this cut" intent from the report (T2, `film-cut-context.tsx`),
@@ -1144,6 +1158,22 @@ function FilmRoom({
     setRoom(null);
     writeRoomParam(false);
   }, [handlePlaybackPlaying, writeRoomParam]);
+  const startCleaning = useCallback(
+    () => setRoom((r) => (r ? { ...r, clean: true } : r)),
+    [],
+  );
+  const stopCleaning = useCallback(
+    () => setRoom((r) => (r ? { ...r, clean: false } : r)),
+    [],
+  );
+  const cleanRoom = canClean
+    ? {
+        session: clean,
+        active: cleaning,
+        onStart: startCleaning,
+        onDone: stopCleaning,
+      }
+    : null;
   const originRect = useCallback(
     () => playerRef.current?.frameRect() ?? null,
     [],
@@ -1361,8 +1391,8 @@ function FilmRoom({
             // column draws (`PointList tone="dark"`), so it is handed the same
             // filter-applied points rather than a tab-scoped slice of its own.
             // Cleaning shows every point, edited.
-            visiblePoints={cleaning ? filmPoints : filteredPoints}
-            clean={cleaning ? { session: clean } : null}
+            visiblePoints={roomPoints}
+            clean={cleanRoom}
             filmFilters={filmFilters}
             onToggleSaved={toggleSaved}
             // The room derives its own displayed point from its own playhead

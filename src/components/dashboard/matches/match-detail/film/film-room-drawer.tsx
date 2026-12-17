@@ -66,11 +66,14 @@ export interface FilmRoomDrawerProps {
    */
   compact?: { width: number; scale: number };
   /**
-   * Clean match (prototype): the sheet's width and what it holds instead of
-   * the point list. Absent, it is the 320px points drawer it always was.
+   * Clean match (prototype): the sheet's width, what it holds instead of the
+   * point list, and the bar under either. A width change while the sheet is
+   * open is a 250ms move of its left edge. Absent, it is the 320px points
+   * drawer it always was.
    */
   width?: number;
   content?: React.ReactNode;
+  footer?: React.ReactNode;
 }
 
 export function FilmRoomDrawer({
@@ -96,6 +99,7 @@ export function FilmRoomDrawer({
   compact,
   width = 320,
   content,
+  footer,
 }: FilmRoomDrawerProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -155,36 +159,42 @@ export function FilmRoomDrawer({
         // In on the room's expo curve; out quicker, accelerating off-screen.
         // Reduced motion keeps the state change as a short fade, no travel.
         "transition-[translate] motion-reduce:transition-opacity motion-reduce:duration-[var(--duration-hover)]",
+        // The cleaning list is wider: the left edge slides over the film on
+        // its own 250ms, beside whatever the translate is doing.
+        "motion-safe:[transition-property:translate,width]",
         shown
-          ? "translate-x-0 duration-[420ms] ease-[var(--ease-out-expo)] motion-reduce:opacity-100"
+          ? "translate-x-0 duration-[420ms] ease-[var(--ease-out-expo)] motion-safe:[transition-duration:420ms,250ms] motion-reduce:opacity-100"
           : "translate-x-full duration-[260ms] ease-[cubic-bezier(0.32,0,0.67,0)] motion-reduce:translate-x-0 motion-reduce:opacity-0",
       )}
     >
       {content ?? (
-        <PointList
-          allPoints={allPoints}
-          visiblePoints={visiblePoints}
-          filmFilters={filmFilters}
-          advancedOpen={advancedOpen}
-          onAdvancedOpenChange={setAdvancedOpen}
-          activePointId={activePointId}
-          activeStart={activeStart}
-          activeEnd={activeEnd}
-          onSelect={onSelect}
-          onToggleSaved={onToggleSaved}
-          tone="dark"
-          spaceIsPlayPause
-          onCollapse={onCollapse}
-          shotStops={shotStops}
-          activeShotId={activeShotId}
-          onSelectShot={onSelectShot}
-          pointFocus={pointFocus}
-          displayedPointId={displayedPointId}
-          onHoldPoint={onHoldPoint}
-          onFollow={onFollow}
-          nowPlaying={nowPlaying}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <PointList
+            allPoints={allPoints}
+            visiblePoints={visiblePoints}
+            filmFilters={filmFilters}
+            advancedOpen={advancedOpen}
+            onAdvancedOpenChange={setAdvancedOpen}
+            activePointId={activePointId}
+            activeStart={activeStart}
+            activeEnd={activeEnd}
+            onSelect={onSelect}
+            onToggleSaved={onToggleSaved}
+            tone="dark"
+            spaceIsPlayPause
+            onCollapse={onCollapse}
+            shotStops={shotStops}
+            activeShotId={activeShotId}
+            onSelectShot={onSelectShot}
+            pointFocus={pointFocus}
+            displayedPointId={displayedPointId}
+            onHoldPoint={onHoldPoint}
+            onFollow={onFollow}
+            nowPlaying={nowPlaying}
+          />
+        </div>
       )}
+      {footer}
     </aside>
   );
 }

@@ -14,6 +14,8 @@
  * server loader.
  */
 
+import { labelShotValues } from "@/lib/services/labels/edit";
+import { shotPlacement } from "@/lib/services/labels/shot-derived";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
   labelEnding,
@@ -198,11 +200,20 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
 }
 
 function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {
+  const moved =
+    shot.contactX !== original.contactX ||
+    shot.contactY !== original.contactY ||
+    shot.landingX !== original.landingX ||
+    shot.landingY !== original.landingY;
   return {
     ...original,
     isPlayer1: shot.hitter === null ? original.isPlayer1 : shot.hitter === "p1",
     shotType: shot.stroke ? STROKE_NAME[shot.stroke] : original.shotType,
     spinType: shot.spin ? titleCase(shot.spin) : original.spinType,
+    // A ball that was moved went somewhere else: read where, as the list does.
+    zone: moved
+      ? (shotPlacement(labelShotValues(shot)) ?? original.zone)
+      : original.zone,
     result: shot.result ? titleCase(shot.result) : original.result,
     contactX: shot.contactX,
     contactY: shot.contactY,

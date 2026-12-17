@@ -52,9 +52,14 @@ import {
 } from "./film-court";
 import { CleanCourtOverlay } from "./clean/clean-court-overlay";
 import { cleanCallOf, shotDepth, shotDirection } from "./clean/clean-edits";
+import { CleanBar } from "./clean/clean-bar";
+import { cleanFlagStops, pointsToCheck } from "./clean/clean-flags";
+import { CLEAN_LIST_WIDTH } from "./clean/clean-point-list";
 import { CleanRail, cleanPermissions } from "./clean/clean-rail";
 import { allows } from "@/components/admin/labels/label-row-parts";
 import type { CleanSession } from "./clean/use-clean-session";
+import { stepFlag } from "@/lib/services/labels/flag-nav";
+import type { MatchScore } from "@/lib/services/labels/session";
 import {
   FILM_COURT_SIZE,
   FilmCourt,
@@ -269,12 +274,18 @@ export interface FilmFullscreenProps {
    */
   phone?: boolean;
   /**
-   * Clean match (prototype): present when the room opened in clean mode. The
-   * drawer becomes the 560px cleaning list, the court shows the playing point
-   * and takes clicks, and ⌘Z undoes. `stops` and `allPoints` already carry
-   * the edits; `source` is the analysis's own reading, for Reset.
+   * Clean match (prototype): present for whoever may clean this match. While
+   * `active` the drawer is the 420px cleaning list, the court shows the
+   * picked shot and takes clicks, and ⌘Z undoes; otherwise it is the points
+   * list with the bar that starts it. `stops` and `allPoints` already carry
+   * the edits.
    */
-  clean?: { session: CleanSession } | null;
+  clean?: {
+    session: CleanSession;
+    active: boolean;
+    onStart: () => void;
+    onDone: () => void;
+  } | null;
 }
 
 /**
@@ -378,9 +389,8 @@ function letBarsFold(): () => void {
 const NO_MARKS: readonly FilmCourtMark[] = [];
 const NO_ORIGINALS: ReadonlyMap<string, MatchShot> = new Map();
 
-/** The points drawer's width, and the cleaning list's. */
+/** The points drawer's width; cleaning, it widens to `CLEAN_LIST_WIDTH`. */
 const DRAWER_WIDTH = 320;
-const CLEAN_DRAWER_WIDTH = 560;
 
 const IDLE_MS = 3000;
 
@@ -591,7 +601,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const [courtModePref, setCourtMode] = useState<CourtMode>(readCourtMode);
   // Cleaning needs the court, on the playing point, whatever the viewer's own
   // preference is; the preference itself is left alone.
-  const cleaning = Boolean(p.clean);
+  const cleaning = p.clean?.active === true;
   // Clean match: the shot picked in the list, if any. While one is picked
   // the court shows it, on, in point mode; otherwise the court is the room's
   // own and follows the viewer's preference (C, the mode switch).
@@ -600,7 +610,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const courtOn = courtPref || picking;
   // Cleaning reads one shot at a time, so the court stays on the point.
   const courtMode: CourtMode = cleaning ? "point" : courtModePref;
-  const drawerWidth = cleaning ? CLEAN_DRAWER_WIDTH : DRAWER_WIDTH;
+  const drawerWidth = cleaning ? CLEAN_LIST_WIDTH : DRAWER_WIDTH;
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
   const [seekKey, setSeekKey] = useState(0);
@@ -1430,9 +1440,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // A pick belongs to its point: once the film is on another point (a step,
   // a seek, playing on), the pick lets go — adjusted during render, as
   // React's docs advise for state that follows a prop.
+  // Between points, or in the wait between two serves, the film is on no
+  // point: the list keeps the last one open, and its pick, until another.
   const pointNow = activePoint?.id ?? null;
   const [pickedOn, setPickedOn] = useState<string | null>(pointNow);
-  if (pickedOn !== pointNow) {
+  if (pointNow !== null && pickedOn !== pointNow) {
     setPickedOn(pointNow);
     if (
       cleanShotId !== null &&
@@ -1441,15 +1453,22 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       setCleanShotId(null);
     }
   }
+  const cleanPoint = useMemo(
+    () =>
+      cleaning
+        ? (activePoint ?? p.allPoints.find((q) => q.id === pickedOn) ?? null)
+        : null,
+    [cleaning, activePoint, p.allPoints, pickedOn],
+  );
   const cleanShot = useMemo(() => {
-    if (!cleaning || !activePoint) return null;
-    const shots = activePoint.shots ?? [];
+    if (!cleanPoint) return null;
+    const shots = cleanPoint.shots ?? [];
     return (
       shots.find((s) => s.id === cleanShotId) ??
       shots.find((s) => s.id === activeShot?.stop.shot.id) ??
       null
     );
-  }, [cleaning, activePoint, cleanShotId, activeShot]);
+  }, [cleanPoint, cleanShotId, activeShot]);
   // Which end a click on empty court places: the landing unless the rail's
   // "hit at" cell or C asked for the hit.
   const [cleanTarget, setCleanTarget] = useState<"contact" | "landing">(
@@ -1483,9 +1502,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     cleaning && cleanShotId !== null && cleanShot?.id === cleanShotId;
   const letGoOfCleanShot = useCallback(() => {
     setCleanShotId(null);
-    if (activePoint) selectPoint(activePoint);
+    if (cleanPoint) selectPoint(cleanPoint);
     void videoRef.current?.play();
-  }, [activePoint, selectPoint]);
+  }, [cleanPoint, selectPoint]);
   const selectCleanPoint = useCallback(
     (pointId: string) => {
       const point = p.allPoints.find((q) => q.id === pointId);
@@ -1493,16 +1512,63 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     },
     [p.allPoints, selectPoint],
   );
+  // The points to check: the bar counts them whether or not the room is
+  // cleaning, and the list carries their questions.
+  const cleanSession = p.clean?.session ?? null;
+  const cleanVerified = Boolean(match.verification) && !cleanSession?.compare;
+  const flagInput = cleanSession && !cleanVerified ? cleanSession : null;
+  const flagRows = flagInput?.rows;
+  const flagStart = flagInput?.startScore;
+  const flagStops = useMemo(
+    () =>
+      flagInput
+        ? cleanFlagStops(
+            flagInput,
+            match.score.sets.length > 0
+              ? ({
+                  player1: match.score.sets.map((s) => s.player1),
+                  player2: match.score.sets.map((s) => s.player2),
+                } as MatchScore)
+              : null,
+          )
+        : [],
+    // The session is a new object each render; its scores and marks are
+    // worked out from its rows and start score alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [flagRows, flagStart, match.score.sets],
+  );
+  const toCheck = pointsToCheck(flagStops);
+  const { onStart: startCleanMode, onDone: endCleanMode } = p.clean ?? {};
+  // Cleaning starts where the viewer is: the film pauses, the point it is on
+  // stays open. Between points, the one it last left.
+  const startClean = useCallback(() => {
+    if (!startCleanMode) return;
+    setCleanShotId(null);
+    if (pickedOn === null) {
+      const now = filmNow();
+      const last = p.stops.findLast((s) => s.start <= now) ?? p.stops[0];
+      if (last) selectPoint(last.point);
+    }
+    videoRef.current?.pause();
+    openPanel();
+    startCleanMode();
+  }, [startCleanMode, pickedOn, filmNow, p.stops, selectPoint, openPanel]);
+  const endClean = useCallback(() => {
+    setCleanShotId(null);
+    endCleanMode?.();
+  }, [endCleanMode]);
+  const nextToCheck = () => {
+    const rows = cleanSession?.rows;
+    const next = rows && stepFlag(flagStops, rows, cleanPoint?.id ?? null, 1);
+    if (next) selectCleanPoint(next.pointId);
+  };
   // Positions move on the court only where the room allows it
   // (`cleanPermissions`); otherwise the card shows its ordinary marks.
   const canPlace =
     cleaning &&
     allows(
       {
-        permissions: cleanPermissions(
-          Boolean(match.verification),
-          Boolean(p.clean?.session.compare),
-        ),
+        permissions: cleanPermissions(cleanVerified),
       },
       "positions",
     );
@@ -1513,14 +1579,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const pickedShot = held ? cleanShot : null;
   const courtCleans = pickedShot !== null;
   const cleanOverlay = useMemo(() => {
-    if (!placeCleanShot || !activePoint || !pickedShot) return undefined;
+    if (!placeCleanShot || !cleanPoint || !pickedShot) return undefined;
     // The court's own orientation for the point (`pointMarks`): the camera
     // frame never rotates; any other source reads it from the shots.
     const youLow =
       courtView === "camera"
         ? true
-        : (youAreAtLowEnd(activePoint.shots ?? [], sides.you.isPlayer1) ??
-          true);
+        : (youAreAtLowEnd(cleanPoint.shots ?? [], sides.you.isPlayer1) ?? true);
     return (
       <CleanCourtOverlay
         shots={[pickedShot]}
@@ -1537,7 +1602,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     pickedShot,
     cleanTarget,
     courtView,
-    activePoint,
+    cleanPoint,
     sides.you.isPlayer1,
   ]);
   // The card's header in clean mode (Distilled board): which shot the clicks
@@ -2461,6 +2526,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onToggleMute={toggleMute}
                 onToggleCourt={toggleCourt}
                 onExit={exit}
+                onCleanMatch={p.clean && !cleaning ? startClean : undefined}
                 // The phone's bar has no title line: at 402px tall it would sit
                 // under a bottom corner, and the board already names both.
                 hide={p.phone ? ["more", "title"] : undefined}
@@ -2494,10 +2560,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 compact={p.phone ? PHONE_ROOM.drawer : undefined}
                 width={drawerWidth}
                 content={
-                  p.clean ? (
+                  cleaning && cleanSession ? (
                     <CleanRail
-                      session={p.clean.session}
-                      openPointId={displayedPointId}
+                      session={cleanSession}
+                      openPointId={cleanPoint?.id ?? null}
                       playingPointId={activePoint?.id ?? null}
                       playingShotId={activeShot?.stop.shot.id ?? null}
                       playingWindow={
@@ -2506,12 +2572,24 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                           : null
                       }
                       selectedShotId={cleanShot?.id ?? null}
-                      fileOffset={p.clock.offset}
+                      flagStops={flagStops}
                       onSelectPoint={selectCleanPoint}
                       onSelectShot={selectCleanShot}
                       onToggleTarget={toggleCleanTarget}
                       onLetGo={held ? letGoOfCleanShot : null}
                       onCollapse={collapsePanel}
+                    />
+                  ) : undefined
+                }
+                footer={
+                  cleanSession && (cleaning || toCheck > 0) ? (
+                    <CleanBar
+                      count={toCheck}
+                      cleaning={cleaning}
+                      verified={cleanVerified}
+                      onNext={nextToCheck}
+                      onStart={startClean}
+                      onDone={endClean}
                     />
                   ) : undefined
                 }

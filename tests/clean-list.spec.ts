@@ -1,0 +1,194 @@
+import { readFileSync } from "node:fs";
+
+import { expect, test } from "@playwright/test";
+
+import {
+  NO_HANDS,
+  placementLabel,
+} from "@/components/admin/labels/label-format";
+import {
+  directionOptions,
+  directionPatch,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
+import {
+  cleanFlagStops,
+  pointsToCheck,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
+import {
+  toLabelPoints,
+  toMatchPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import type { MatchShot } from "@/lib/data/match-points-server";
+import { applyLabelShotPatch } from "@/lib/services/labels/edit";
+import type { LabelMarks } from "@/lib/services/labels/marks";
+import { labelScores } from "@/lib/services/labels/score";
+import type { LabelPoint } from "@/lib/services/labels/session";
+
+import { pt } from "./fixtures/film-point";
+
+const FILM = "src/components/dashboard/matches/match-detail/film";
+
+/** A rally of one serve and one backhand, hit from the far end. */
+function rally(backhand: Partial<MatchShot> = {}) {
+  const base: MatchShot = {
+    id: "s1",
+    shotNumber: 1,
+    isPlayer1: true,
+    shotType: "First Serve",
+    spinType: "Flat",
+    zone: "Wide",
+    result: "In",
+    videoTime: 1,
+    bounceVideoTime: null,
+    contactX: 0.7,
+    contactY: 0,
+    landingX: -3.5,
+    landingY: 16.6,
+  };
+  return pt({
+    id: "a",
+    videoTime: 1,
+    resultType: "Backhand Winner",
+    wonByPlayer1: false,
+    shots: [
+      base,
+      {
+        ...base,
+        id: "s2",
+        shotNumber: 2,
+        isPlayer1: false,
+        shotType: "Backhand",
+        zone: "Down the Line",
+        videoTime: 2,
+        contactX: 2.5,
+        contactY: 24,
+        landingX: 2.6,
+        landingY: 3,
+        ...backhand,
+      },
+    ],
+  });
+}
+const shotOf = (points: LabelPoint[], id: string) =>
+  points[0].shots.find((s) => s.id === id)!;
+
+test.describe("Clean match: a direction, picked", () => {
+  const shot = shotOf(toLabelPoints([rally()]), "s2");
+
+  test("offers the ways this ball could have gone, and no others", () => {
+    expect([...directionOptions(shot, NO_HANDS)].sort()).toEqual([
+      "Crosscourt",
+      "Down the Line",
+      "Middle",
+    ]);
+    const serve = shotOf(toLabelPoints([rally()]), "s1");
+    expect([...directionOptions(serve, NO_HANDS)].sort()).toEqual([
+      "Body",
+      "T",
+      "Wide",
+    ]);
+  });
+
+  test("moves the landing so the shot reads as it, at its depth and call", () => {
+    for (const direction of ["Crosscourt", "Middle"]) {
+      const patch = directionPatch(shot, direction, NO_HANDS);
+      const moved = applyLabelShotPatch(shot, patch!);
+      expect(placementLabel(moved, NO_HANDS)).toBe(direction);
+      expect(moved.landingY).toBe(shot.landingY);
+      expect(moved.result).toBe("in");
+      expect(Math.abs(moved.landingX!)).toBeLessThanOrEqual(4.12);
+    }
+  });
+
+  test("a ball that went out stays out", () => {
+    const out = shotOf(
+      toLabelPoints([rally({ landingY: -1, result: "Out" })]),
+      "s2",
+    );
+    const moved = applyLabelShotPatch(
+      out,
+      directionPatch(out, "Crosscourt", NO_HANDS)!,
+    );
+    expect(moved.result).toBe("out");
+  });
+
+  test("the one it already is writes nothing", () => {
+    expect(directionPatch(shot, "Down the Line", NO_HANDS)).toBeNull();
+  });
+
+  test("the film reads the new direction too", () => {
+    const source = [rally()];
+    const seeded = toLabelPoints(source);
+    const rows = seeded.map((p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        s.id === "s2"
+          ? applyLabelShotPatch(s, directionPatch(s, "Crosscourt", NO_HANDS)!)
+          : s,
+      ),
+    }));
+    const [back] = toMatchPoints(rows, seeded, source);
+    expect(back.shots?.find((s) => s.id === "s2")?.zone).toBe("Crosscourt");
+    expect(back.shots?.find((s) => s.id === "s1")?.zone).toBe("Wide");
+  });
+});
+
+test.describe("Clean match: points to check", () => {
+  // Game 1 stops at 30-0: the checks ask about it on its last point.
+  const rows = toLabelPoints(
+    ["a", "b", "c"].map((id, i) =>
+      pt({
+        id,
+        videoTime: i * 10 + 1,
+        gameNumber: i < 2 ? 1 : 2,
+        serverIsPlayer1: i < 2,
+        wonByPlayer1: true,
+        resultType: "Ace",
+        shots: rally()
+          .shots!.slice(0, 1)
+          .map((s) => ({ ...s, id: `${id}1` })),
+      }),
+    ),
+  );
+  const stopsOf = (points: LabelPoint[]) =>
+    cleanFlagStops(
+      {
+        rows: points,
+        scores: labelScores(points, false),
+        marks: { points: {}, shots: {} } as unknown as LabelMarks,
+        adScoring: false,
+        startScore: null,
+      },
+      { player1: [6], player2: [4] },
+    );
+
+  test("counts points, not questions", () => {
+    const stops = stopsOf(rows);
+    expect(stops.length).toBeGreaterThan(0);
+    expect(pointsToCheck(stops)).toBe(
+      new Set(stops.map((s) => s.pointId)).size,
+    );
+    expect(pointsToCheck([...stops, ...stops])).toBe(pointsToCheck(stops));
+  });
+
+  test("a ticked point is answered; untick it and it is asked again", () => {
+    const ticked = rows.map((p) => ({ ...p, checkedAt: "2026-12-16" }));
+    expect(stopsOf(ticked)).toEqual([]);
+    expect(stopsOf(rows).length).toBeGreaterThan(0);
+  });
+});
+
+test.describe("Clean match: in the room", () => {
+  const room = readFileSync(`${FILM}/film-fullscreen.tsx`, "utf8");
+  const rail = readFileSync(`${FILM}/clean/clean-rail.tsx`, "utf8");
+
+  test("the bar is drawn while there is something to check, or cleaning", () => {
+    expect(room).toContain("(cleaning || toCheck > 0)");
+    expect(room).toContain("onCleanMatch={p.clean && !cleaning");
+  });
+
+  test("the keys still run from a control focused in the list", () => {
+    // The room is itself a dialog: a menu hands focus back inside it.
+    expect(rail).toContain('!owner.querySelector("[data-clean-list]")');
+  });
+});

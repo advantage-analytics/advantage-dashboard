@@ -234,7 +234,9 @@ function settleWell(well: HTMLElement) {
 }
 
 /** Settled when the LAST row's arrival ends — or, reduced, the well's fade. */
-function settleWellOnArrival(event: React.AnimationEvent<HTMLDivElement>) {
+export function settleWellOnArrival(
+  event: React.AnimationEvent<HTMLDivElement>,
+) {
   const well = event.currentTarget;
   if (event.animationName === "film-shot-well-fade") {
     if (event.target === well) settleWell(well);
@@ -247,7 +249,7 @@ function settleWellOnArrival(event: React.AnimationEvent<HTMLDivElement>) {
 }
 
 /** Reaching into the well ends the arrival: nothing holds a row from a click. */
-function settleWellOnReach(event: React.SyntheticEvent<HTMLDivElement>) {
+export function settleWellOnReach(event: React.SyntheticEvent<HTMLDivElement>) {
   settleWell(event.currentTarget);
 }
 
@@ -1323,7 +1325,7 @@ function BlackSuggestedShot({
  * Dismiss held at the right edge as Delete is. Dismiss stores the hint's key
  * on the point (`pointEndedKey`), so it stays gone.
  */
-function BlackEndedSuggestion({
+export function BlackEndedSuggestion({
   hint,
   point,
   edit,
@@ -1332,7 +1334,7 @@ function BlackEndedSuggestion({
 }: {
   hint: PointHint;
   point: LabelPoint;
-  edit: EditContext;
+  edit: Pick<EditContext, "editable" | "operations">;
   arrive?: number;
   /** The row the accept key answers: its first answer wears the key. */
   accepted?: boolean;
@@ -1639,7 +1641,7 @@ export const SHOT_CALLS = ["in", "out", "net"] as const;
  *
  * No hooks: a spec calls it and reads its buttons off the tree.
  */
-function ShotTray({
+export function ShotTray({
   number,
   actions,
   errorKind = null,

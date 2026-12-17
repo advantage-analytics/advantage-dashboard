@@ -55,15 +55,15 @@ import {
   type MatchScore,
 } from "@/lib/services/labels/session";
 
-import { CleanCompareStrip } from "./clean-compare-strip";
-import { CleanPointList } from "./clean-point-list";
+import { CleanCompareStrip, useStartCompare } from "./clean-compare-strip";
+import { cleanHints, CleanPointList } from "./clean-point-list";
 import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
 
 /**
- * Clean match (prototype): the film room's drawer in clean mode is the room's
- * own Video list made editable (`CleanPointList`, canvas "SimpleReal4" with
- * tray B) — the console's session, checks and keys underneath it — driven by
+ * Clean match (prototype): the film room's drawer while cleaning is the label
+ * console's list at 420px (`CleanPointList`, canvas "The clean list") with
+ * the console's session, checks and keys underneath it, driven by
  * an in-browser session (`useCleanSession`) instead of the console's server
  * actions, with `permissions` (`cleanPermissions`) limiting what a reviewer
  * may change.
@@ -83,7 +83,7 @@ export function CleanRail({
   playingShotId,
   playingWindow,
   selectedShotId,
-  fileOffset,
+  flagStops,
   onSelectPoint,
   onSelectShot,
   onToggleTarget,
@@ -96,8 +96,8 @@ export function CleanRail({
   playingShotId: string | null;
   playingWindow: PlayingWindow | null;
   selectedShotId: string | null;
-  /** The film clock's offset: rows print times on the file's clock. */
-  fileOffset: number;
+  /** The points to check (`cleanFlagStops`), counted on the room's bar too. */
+  flagStops: readonly FlagStop[];
   onSelectPoint: (pointId: string) => void;
   onSelectShot: (
     shotId: string,
@@ -115,26 +115,13 @@ export function CleanRail({
   onCollapse?: () => void;
 }) {
   const { match } = useMatchData();
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const permissions = cleanPermissions(
-    Boolean(match.verification),
-    session.compare !== null,
-  );
+  const verified = Boolean(match.verification) && session.compare === null;
+  const permissions = cleanPermissions(verified);
+  const compare = useStartCompare(session, match.id);
   const names = useMemo(
     () => sideNames(match.player1.name, match.player2.name),
     [match.player1.name, match.player2.name],
   );
-  const matchScore = useMemo<MatchScore | null>(
-    () =>
-      match.score.sets.length > 0
-        ? ({
-            player1: match.score.sets.map((s) => s.player1),
-            player2: match.score.sets.map((s) => s.player2),
-          } as MatchScore)
-        : null,
-    [match.score.sets],
-  );
-
   const {
     setChecked,
     resetShot,
@@ -153,7 +140,7 @@ export function CleanRail({
     const none = () => {};
     return {
       // No confirm, as for a stroke the console's labeller added: the room
-      // keeps nothing until Update stats, and Undo is one key away.
+      // saves nothing, and Undo is one key away.
       onAskDeleteShot: (shotId) => deleteShot(shotId),
       onAskDeletePoint: none,
       onRestoreShot: none,
@@ -189,48 +176,6 @@ export function CleanRail({
     onSelectShot,
   ]);
 
-  // The score flags ] and [ walk, as the console builds them: the flags on
-  // points, the entered score against the rows, and the amber slots between
-  // rows (a game won early, a point missing). The header counts the same.
-  const { rows, scores, marks, adScoring, startScore } = session;
-  const slotJumpStops = useMemo(
-    () =>
-      withoutAnswered(
-        rows,
-        consoleSlotStops(
-          {
-            points: rows,
-            games: scores.games,
-            finalScore: null,
-            matchScore,
-            videoEndsEarly: null,
-            startScore,
-            adScoring,
-            matchTiebreakSet: null,
-          },
-          false,
-        ),
-      ),
-    [rows, scores.games, matchScore, adScoring, startScore],
-  );
-  const scoreStops = useMemo<readonly FlagStop[]>(() => {
-    const stop = scoreStop(
-      sessionScoreMismatch({
-        points: rows,
-        games: scores.games,
-        finalScore: null,
-        matchScore,
-        videoEndsEarly: null,
-        startScore,
-      }),
-      rows,
-    );
-    return [
-      ...openFlags(rows, marks).filter((flag) => !flag.data),
-      ...(stop ? [stop] : []),
-      ...slotJumpStops,
-    ];
-  }, [rows, scores.games, matchScore, marks, slotJumpStops, startScore]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const shortcutGroups = useMemo(
     () => cleanShortcutGroups(permissions),
@@ -254,7 +199,8 @@ export function CleanRail({
     permissions,
     operations,
     names,
-    scoreStops,
+    flagStops,
+    verified,
   });
   useEffect(() => {
     latest.current = {
@@ -269,16 +215,25 @@ export function CleanRail({
       permissions,
       operations,
       names,
-      scoreStops,
+      flagStops,
+      verified,
     };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
+      const owner = target?.closest?.(
+        "input, select, textarea, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']",
+      );
+      // The room is a dialog too: a control focused in the list (the trigger
+      // a menu closed back to) is the room's, and the keys still run.
+      if (owner && !owner.querySelector("[data-clean-list]")) return;
+      // Enter presses the control it is on.
       if (
-        target?.closest?.(
-          "input, select, textarea, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']",
-        )
+        e.key === "Enter" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        target?.closest?.("button")
       ) {
         return;
       }
@@ -310,7 +265,10 @@ export function CleanRail({
       if (key === "Enter" && (e.metaKey || e.ctrlKey)) {
         if (!point) return;
         take();
-        if (!e.repeat) s.setChecked(point.id, !point.checkedAt);
+        // A verified match's ticks are Advantage's.
+        if (!e.repeat && !latest.current.verified) {
+          s.setChecked(point.id, !point.checkedAt);
+        }
         return;
       }
       if (key === "]" || key === "[" || key === "'" || key === ";") {
@@ -319,7 +277,7 @@ export function CleanRail({
         const direction = key === "]" || key === "'" ? 1 : -1;
         const flags: readonly FlagStop[] = data
           ? openFlags(s.rows, s.marks).filter((f) => f.data)
-          : latest.current.scoreStops;
+          : latest.current.flagStops;
         take();
         // With no score flag open, ] and [ carry on into the errors to mark.
         const next =
@@ -470,7 +428,7 @@ export function CleanRail({
           return;
         }
         const hint = acceptedHint(
-          pointHints(point, s.marks, latest.current.names, {
+          cleanHints(point, s.marks, latest.current.names, {
             onPatchPoint: s.patchPoint,
             onPatchShot: s.patchShot,
             operations: latest.current.operations,
@@ -522,59 +480,28 @@ export function CleanRail({
         names={names}
         permissions={permissions}
         operations={operations}
+        verified={verified}
         openPointId={openPointId}
         playingPointId={playingPointId}
         playingShotId={playingShotId}
         playingWindow={playingWindow}
-        selectedShotId={selectedShotId}
-        flagStops={scoreStops}
-        onNextFlag={() => {
-          const next = stepFlag(scoreStops, session.rows, openPointId, 1);
-          if (next) onSelectPoint(next.pointId);
-        }}
+        pickedShotId={onLetGo ? selectedShotId : null}
+        flagStops={flagStops}
         onSelectPoint={onSelectPoint}
-        onSelectShot={(shotId) => onSelectShot(shotId)}
+        onSelectShot={onSelectShot}
         onShowShortcuts={() => setSheetOpen(true)}
         onCollapse={onCollapse}
-        headerEnd={
-          <ChromeTooltip label="Prototype: nothing is saved" side="bottom">
-            {/* A span carries the tooltip: a disabled button fires no hover. */}
-            <span className="inline-flex">
-              <button
-                type="button"
-                disabled
-                className="h-7 cursor-default rounded-[6px] bg-[#3B82F6] px-3 text-[12px] font-medium whitespace-nowrap text-white opacity-50"
-              >
-                Update stats{session.changed > 0 ? ` · ${session.changed}` : ""}
-              </button>
-            </span>
-          </ChromeTooltip>
-        }
+        onCompare={compare.start}
         strip={
           <CleanCompareStrip
             session={session}
-            matchId={match.id}
+            message={compare.message}
             onGoToPoint={onSelectPoint}
           />
         }
       />
     </>
   );
-}
-
-/**
- * The room's slot stops less those on a row the reviewer already called a
- * let or not a point: a game won early whose leftover is no point at all
- * asks nothing (the console still asks its labeller to move the row).
- */
-function withoutAnswered<T extends { pointId: string }>(
-  rows: readonly LabelPoint[],
-  stops: readonly T[],
-): T[] {
-  const answered = new Set(
-    rows.filter((p) => isNonPointEnding(p.ending)).map((p) => p.id),
-  );
-  return stops.filter((stop) => !answered.has(stop.pointId));
 }
 
 /**

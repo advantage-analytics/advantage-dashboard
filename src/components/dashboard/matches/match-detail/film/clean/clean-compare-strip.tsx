@@ -15,65 +15,53 @@ function pct({ agree, of }: Tally): string {
   return of === 0 ? "—" : `${Math.round((agree / of) * 100)}%`;
 }
 
-/**
- * Clean match, compare mode (prototype, admins): under the rail's header,
- * the line that starts a clean from the analysis an analyst already
- * labelled, and once started, how the rows agree with the analyst's final
- * labels against how the analysis did.
- */
-export function CleanCompareStrip({
-  session,
-  matchId,
-  onGoToPoint,
-}: {
-  session: CleanSession;
-  matchId: string;
-  onGoToPoint: (pointId: string) => void;
-}) {
+/** Compare mode's start (admins): load an analyst's labels and score against them. */
+export function useStartCompare(session: CleanSession, matchId: string) {
   const { loadCompare } = useCleanRequest();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const start = loadCompare
+    ? () =>
+        startTransition(async () => {
+          setError(null);
+          const read = await loadCompare(matchId);
+          if (!read.ok) return setError(read.error);
+          session.startCompare(read.analysis, read.truth);
+        })
+    : undefined;
+  return { start, message: pending ? "Loading the analyst’s labels…" : error };
+}
+
+/**
+ * Clean match, compare mode (prototype, admins): under the list's header, how
+ * the rows agree with the analyst's final labels against how the analysis
+ * did. Otherwise nothing, unless there is something to say: a refused edit,
+ * or compare mode on its way.
+ */
+export function CleanCompareStrip({
+  session,
+  message,
+  onGoToPoint,
+}: {
+  session: CleanSession;
+  message: string | null;
+  onGoToPoint: (pointId: string) => void;
+}) {
   const [at, setAt] = useState(0);
   const compare = session.compare;
 
-  if (session.notice) {
+  const words = session.notice ?? (compare ? null : message);
+  if (words) {
     return (
       <p
         role="status"
         className="px-3.5 py-2 text-[11px] text-[var(--rail-amber)]"
       >
-        {session.notice}
+        {words}
       </p>
     );
   }
-
-  if (!compare) {
-    return (
-      <p className="flex items-center gap-2 px-3.5 py-2 text-[11px] text-white/50">
-        <span className="min-w-0 flex-1">
-          {error ?? "Prototype: changes last until you leave the page."}
-        </span>
-        {loadCompare ? (
-          <button
-            type="button"
-            disabled={pending}
-            className={LINK}
-            onClick={() =>
-              startTransition(async () => {
-                setError(null);
-                const read = await loadCompare(matchId);
-                if (!read.ok) return setError(read.error);
-                session.startCompare(read.analysis, read.truth);
-                setAt(0);
-              })
-            }
-          >
-            {pending ? "Loading…" : "Compare with the analyst"}
-          </button>
-        ) : null}
-      </p>
-    );
-  }
+  if (!compare) return null;
 
   const { yours, analysis } = compare;
   const rows: [string, Tally, Tally][] = [
