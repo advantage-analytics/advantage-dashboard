@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
-const MIGRATION = "20261217210000_match_data_bucket_private.sql";
+const MIGRATION = "20261217213824_match_data_bucket_private.sql";
 
 const uploader = "00000000-0000-4000-8000-000000000001";
 const stranger = "00000000-0000-4000-8000-000000000002";
