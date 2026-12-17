@@ -11,14 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Check,
-  ChevronDown,
-  Flag,
-  GripVertical,
-  MoreHorizontal,
-  Undo2,
-} from "lucide-react";
+import { Check, Flag, GripVertical, MoreHorizontal, Undo2 } from "lucide-react";
 
 import {
   acceptedHint,
@@ -58,7 +51,6 @@ import {
   LabelStartScoreLine,
   zeroStartScore,
 } from "@/components/admin/labels/label-start-score";
-import { errorKindShotId } from "@/components/admin/labels/stroke-keys";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
@@ -94,11 +86,6 @@ import {
   FilmDarkMenuNote,
 } from "../film-dark-menu";
 import {
-  FILM_ROW_ACTION_HELD,
-  FILM_ROW_ACTION_ON_REACH,
-  FILM_ROW_ACTION_TRANSITION,
-} from "../film-row-reveal";
-import {
   rallyNumbering,
   shotRowCells,
   shotRowRevealDelay,
@@ -106,7 +93,6 @@ import {
 } from "../film-shots";
 import type { PointListTools } from "../point-list";
 import {
-  SHOT_CALL_BUTTON,
   SHOT_TRACKS,
   SHOT_WELL_CONTAINER,
   WELL_TONE,
@@ -153,7 +139,7 @@ function useCleanList(): CleanContext {
  *
  * The parts are the label console's where the console has them: the shot
  * tray, the suggestion row, the game drag, the tick and its motion. On a
- * verified match only forced / unforced may change: no menus, handles, Split
+ * verified match nothing may change: no menus, handles, Split
  * or Delete, and the ticks are Advantage's.
  *
  * Everything writes through the in-browser session (`useCleanSession`); the
@@ -634,63 +620,22 @@ function SessionMenu({
 
 /* ── A row's own tools ─────────────────────────────────────────────────── */
 
-/** Before the score: the flag or, reached for, the point's ⋯ in its place. */
-const RowLead = memo(function RowLead({
-  pointId,
-  open,
-}: {
-  pointId: string;
-  open: boolean;
-}) {
-  const { rowById, flags, verified } = useCleanList();
-  const point = rowById.get(pointId);
-  if (!point || verified) return null;
+/** Before the score: the flag. It steps aside with it. */
+const RowLead = memo(function RowLead({ pointId }: { pointId: string }) {
+  const { flags, verified } = useCleanList();
+  if (verified || !flags.has(pointId)) return null;
   return (
-    <RowLeadParts point={point} open={open} flagged={flags.has(pointId)} />
-  );
-});
-
-const RowLeadParts = memo(function RowLeadParts({
-  point,
-  open,
-  flagged,
-}: {
-  point: LabelPoint;
-  open: boolean;
-  flagged: boolean;
-}) {
-  return (
-    <span className="relative flex size-[22px] shrink-0 items-center justify-center">
-      {flagged ? (
-        <Flag
-          className={cn(
-            "absolute size-3 text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)]",
-            open
-              ? "opacity-0"
-              : "group-focus-within/row:opacity-0 group-hover/row:opacity-0 touch:opacity-0",
-          )}
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-      ) : null}
-      <span
-        className={cn(
-          FILM_ROW_ACTION_TRANSITION,
-          open
-            ? FILM_ROW_ACTION_HELD
-            : cn(
-                FILM_ROW_ACTION_ON_REACH,
-                "has-[[aria-expanded=true]]:opacity-100",
-              ),
-        )}
-      >
-        <PointMenu point={point} />
-      </span>
+    <span className="film-clean-aside flex size-[22px] shrink-0 items-center justify-center">
+      <Flag
+        className="size-3 text-[rgb(252,211,77)]"
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
     </span>
   );
 });
 
-/** After the score: the tick. */
+/** After the score: the point's ⋯ as the row is reached for, and its tick. */
 const RowEnd = memo(function RowEnd({
   pointId,
   open,
@@ -702,12 +647,20 @@ const RowEnd = memo(function RowEnd({
   const point = rowById.get(pointId);
   if (!point) return null;
   return (
-    <RowEndParts
-      point={point}
-      open={open}
-      verified={verified}
-      onSetChecked={operations.onSetChecked}
-    />
+    <>
+      {verified ? null : (
+        // Over the place the score leaves, as the bookmark while watching.
+        <span className="film-clean-reach absolute top-1/2 right-[40px] -translate-y-1/2">
+          <PointMenu point={point} />
+        </span>
+      )}
+      <RowEndParts
+        point={point}
+        open={open}
+        verified={verified}
+        onSetChecked={operations.onSetChecked}
+      />
+    </>
   );
 });
 
@@ -1082,7 +1035,6 @@ function OpenPoint({
           accepted={hint === accepted}
         />
       ));
-  const errorShotId = errorKindShotId(point);
   return (
     <div
       ref={wellRef}
@@ -1099,17 +1051,6 @@ function OpenPoint({
         {shots.map((shot, i) => {
           const picked = shot.id === pickedShotId;
           const number = numbering.numbers.get(shot.id) ?? i + 1;
-          const errorKind =
-            errorShotId === shot.id && may("errorKind")
-              ? {
-                  kind: point.errorKind,
-                  pick: (kind: "forced" | "unforced") => {
-                    if (kind !== point.errorKind) {
-                      session.patchPoint(point.id, { error_kind: kind });
-                    }
-                  },
-                }
-              : null;
           // Reset shot is R and Undo: the tray keeps to the two that matter.
           const actions = picked
             ? shotTrayActions({
@@ -1135,12 +1076,8 @@ function OpenPoint({
                 lit={pickedShotId === null && shot.id === playingShotId}
                 onSelect={onSelectShot}
               />
-              {picked && (actions.length > 0 || errorKind) ? (
-                <ShotTray
-                  number={number}
-                  actions={actions}
-                  errorKind={errorKind}
-                />
+              {picked && actions.length > 0 ? (
+                <ShotTray number={number} actions={actions} />
               ) : null}
               {hintRows(shot.id)}
             </div>
@@ -1198,7 +1135,12 @@ function CleanShotRow({
       data-shot-id={shot.id}
       data-selected={picked ? "" : undefined}
       onClick={(event) => {
-        if ((event.target as Element).closest("[data-cell]")) return;
+        // Anywhere on the row goes to the shot, the space beside a word
+        // included; the word itself answers for its own click, and a menu's
+        // click arrives here through its portal.
+        const at = event.target as Element;
+        if (!event.currentTarget.contains(at)) return;
+        if (at.closest("[data-value-menu]")) return;
         select();
       }}
       style={{ animationDelay: `${shotRowRevealDelay(order)}ms` }}
@@ -1295,11 +1237,9 @@ interface ValueOption {
 }
 
 /**
- * One value of a shot, and its menu. On the picked shot all five wear a
- * quiet arrow, so it reads as a row of menus; on any other, only the value
- * under the pointer answers (or under focus), with a ground that holds its
- * word and its arrow. Pointing at a row never lights all of it. Opening one
- * picks the shot. Without `options` it only reads.
+ * One value of a shot. On the picked shot it is a menu, with a ground under
+ * the pointer and nothing else; on any other, a click goes to the shot, as a
+ * click anywhere on its row does. Without `options` it only reads.
  */
 function ValueMenu({
   name,
@@ -1374,8 +1314,9 @@ function ValueMenu({
       <FilmDarkMenu
         open={open}
         onOpenChange={(next) => {
+          // The first click on a shot goes to it, wherever it lands.
           if (next && !picked) onReach();
-          setOpen(next);
+          else setOpen(next);
         }}
         label={`Shot ${number} ${name}`}
         width={name === "call" ? 232 : name === "direction" ? 150 : 176}
@@ -1385,30 +1326,19 @@ function ValueMenu({
             type="button"
             data-value-menu={name}
             aria-label={`Shot ${number} ${name}: ${text ?? "not set"}`}
+            // Reached by Tab on the picked shot alone, where it is a menu.
+            tabIndex={picked ? undefined : -1}
             className={cn(
-              "group/value inline-flex h-6 max-w-[calc(100%+15px)] min-w-0 shrink-0 cursor-pointer items-center gap-[3px] rounded-[var(--radius-button)] px-[5px] hover:bg-white/[0.1] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-              end ? SHOT_CALL_BUTTON : "-ml-[5px]",
+              "inline-flex h-6 max-w-[calc(100%+10px)] min-w-0 shrink-0 cursor-pointer items-center rounded-[var(--radius-button)] px-[5px] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+              end ? "-mr-[5px]" : "-ml-[5px]",
               strong && "font-medium",
               ink,
               RAIL_PRESS,
-              open && "bg-white/[0.1] text-white",
+              picked && "hover:bg-white/[0.12]",
+              open && "bg-white/[0.12]",
             )}
           >
             {words}
-            <ChevronDown
-              className={cn(
-                "size-2.5 shrink-0 text-white/45 transition-opacity duration-[var(--duration-hover)]",
-                picked || open
-                  ? "opacity-100"
-                  : end
-                    ? // The call keeps the arrow's room, so it never shifts.
-                      "opacity-0 group-hover/value:opacity-100 group-focus-visible/value:opacity-100"
-                    : // The others have their whole track for words at rest.
-                      "hidden group-hover/value:block group-focus-visible/value:block",
-              )}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
           </button>
         }
       >

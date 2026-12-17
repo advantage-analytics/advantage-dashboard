@@ -55,6 +55,8 @@ export interface FilmRoomDrawerProps {
   /** Follow-or-hold, the room's pass-through from `FilmRoom` to the list. */
   pointFocus: PointFocus;
   displayedPointId: string | null;
+  /** Its shots are folded away: the cleaner has checked it. */
+  folded?: boolean;
   onHoldPoint: (pointId: string | null) => void;
   onFollow: () => void;
   /** The playing point and its place in the cut: the pill's inputs. */
@@ -93,6 +95,7 @@ export function FilmRoomDrawer({
   onSelectShot,
   pointFocus,
   displayedPointId,
+  folded,
   onHoldPoint,
   onFollow,
   nowPlaying,
@@ -185,6 +188,7 @@ export function FilmRoomDrawer({
           onSelectShot={onSelectShot}
           pointFocus={pointFocus}
           displayedPointId={displayedPointId}
+          folded={folded}
           onHoldPoint={onHoldPoint}
           onFollow={onFollow}
           nowPlaying={nowPlaying}

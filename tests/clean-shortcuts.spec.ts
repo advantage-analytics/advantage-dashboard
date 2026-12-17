@@ -2,10 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { readFileSync } from "node:fs";
 
-import {
-  USER_REVIEW_ACTIONS,
-  VERIFIED_TAG_ACTIONS,
-} from "@/components/admin/labels/label-row-parts";
+import { USER_REVIEW_ACTIONS } from "@/components/admin/labels/label-row-parts";
 import { cleanShortcutGroups } from "@/components/dashboard/matches/match-detail/film/clean/clean-shortcuts";
 
 /**
@@ -36,8 +33,6 @@ test.describe("Clean match shortcuts", () => {
       "H",
       "N",
       "L",
-      "E",
-      "U",
       "C",
       "⌫",
       "Y",
@@ -56,13 +51,14 @@ test.describe("Clean match shortcuts", () => {
     expect(keys).not.toContain("A");
     expect(keys).not.toContain("⇧+A");
     expect(keys).not.toContain("T");
+    // Nor forced / unforced: a later step, once the match is clean.
+    expect(keys).not.toContain("E");
+    expect(keys).not.toContain("U");
   });
 
-  test("a verified match's sheet keeps forced / unforced and drops the rest", () => {
-    const keys = keysOf(cleanShortcutGroups(VERIFIED_TAG_ACTIONS));
-    expect(keys).toContain("E");
-    expect(keys).toContain("U");
-    for (const key of ["F", "H", "N", "L", "A", "R", "C"]) {
+  test("a verified match's sheet lists no edits", () => {
+    const keys = keysOf(cleanShortcutGroups(new Set()));
+    for (const key of ["E", "U", "F", "H", "N", "L", "A", "R", "C"]) {
       expect(keys, key).not.toContain(key);
     }
   });
@@ -76,13 +72,12 @@ test.describe("Clean match shortcuts", () => {
       "isLetKey(key)",
       'lower === "a"',
       "ACCEPT_KEY",
-      "errorStops(s.rows)",
       "isStrokeKey(key)",
       'lower === "h"',
       "isNetKey(key)",
       'lower === "c"',
       'lower === "r"',
-      "s.setChecked",
+      "operations.onSetChecked",
     ]) {
       expect(RAIL, handled).toContain(handled);
     }

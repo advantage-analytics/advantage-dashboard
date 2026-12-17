@@ -179,16 +179,9 @@ export const WELL_TONE = {
  * and cleaning (420px): # · player · stroke · spin · direction · call.
  *
  * Every track is read off the list's width (`SHOT_WELL_CONTAINER`), not off
- * the mode: spin opens from nothing and the call makes room for its arrow as
- * the sheet widens. So wherever the sheet is, both wells put a word in the
+ * the mode: spin opens from nothing as the sheet widens. So wherever the sheet is, both wells put a word in the
  * same place, and one replacing the other moves nothing.
  */
 export const SHOT_WELL_CONTAINER = "[container-type:inline-size]";
 export const SHOT_TRACKS =
-  "grid-cols-[12px_57px_minmax(0,1fr)_clamp(0px,calc((100cqw_-_320px)*0.62),62px)_92px_clamp(22px,calc(22px_+_(100cqw_-_320px)*0.18),40px)]";
-/** The call's word stops short of the edge by its arrow's 13px. */
-export const SHOT_CALL_INSET =
-  "pr-[clamp(0px,calc((100cqw_-_320px)*0.13),13px)]";
-/** The same, for the cleaning row's button, whose arrow hangs past the edge. */
-export const SHOT_CALL_BUTTON =
-  "max-w-none mr-[clamp(-18px,calc(-18px_+_(100cqw_-_320px)*0.13),-5px)]";
+  "grid-cols-[12px_57px_minmax(0,1fr)_clamp(0px,calc((100cqw_-_320px)*0.62),62px)_92px_22px]";

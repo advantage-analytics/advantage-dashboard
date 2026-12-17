@@ -56,12 +56,12 @@ export type RailAction =
 /**
  * A player or coach reviewing an analysed match (Match Cleaning canvas,
  * "Final screens"; widened 2026-12-14): the shot's hitter, stroke, spin,
- * call and court positions, forced / unforced, a point's players, splitting
- * a point, combining two, deleting a shot the analysis found that was never
+ * call and court positions, a point's players, splitting a point, combining two, deleting a shot the analysis found that was never
  * hit, calling a point a let or not a point (how a reviewer takes out an
  * extra one), moving a game's end, and resets. No adding shots (a new stroke
  * needs a time and positions a reviewer never sets; 2026-12-16), deleting or
- * inserting points, or retiming.
+ * inserting points, or retiming. No forced / unforced either: it is to be its
+ * own step, offered once the match is clean (2026-12-17).
  */
 export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
   "hitter",
@@ -72,17 +72,11 @@ export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
   "combinePoints",
   "letOrNotAPoint",
   "result",
-  "errorKind",
   "splitPoint",
   "deleteShot",
   "resetShot",
   "resetPoint",
   "gameBoundary",
-]);
-
-/** A verified match: forced / unforced is the one thing anyone may change. */
-export const VERIFIED_TAG_ACTIONS: ReadonlySet<RailAction> = new Set([
-  "errorKind",
 ]);
 
 /** Whether the rail lets this person do `action`. No set: everything. */
@@ -146,8 +140,8 @@ export interface EditContext {
   editable: boolean;
   /**
    * What the rail may change (`RailAction`). Absent: everything — the label
-   * console. The film room's review passes a preset (`USER_REVIEW_ACTIONS`,
-   * `VERIFIED_TAG_ACTIONS`); read it through `allows`, never directly.
+   * console. The film room's review passes a preset (`USER_REVIEW_ACTIONS`);
+   * read it through `allows`, never directly.
    */
   permissions?: ReadonlySet<RailAction>;
   /**

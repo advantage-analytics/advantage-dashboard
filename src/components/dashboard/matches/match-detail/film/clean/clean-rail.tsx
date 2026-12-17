@@ -13,20 +13,16 @@ import { sideNames } from "@/components/admin/labels/label-format";
 import {
   allows,
   USER_REVIEW_ACTIONS,
-  VERIFIED_TAG_ACTIONS,
   type LabelRowOperations,
   type RailAction,
 } from "@/components/admin/labels/label-row-parts";
 import { isShortcutSheetKey } from "@/components/admin/labels/label-shortcuts";
 import { LabelShortcutsDialog } from "@/components/admin/labels/label-shortcuts-dialog";
 import {
-  errorKindKeyPatch,
   hasEarlierServe,
-  isErrorKindKey,
   isLetKey,
   isNetKey,
   isStrokeKey,
-  isUnforcedKey,
   letKeyPatch,
   netKeyPatch,
   strokeKeyChange,
@@ -35,7 +31,6 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import {
   consoleSlotStops,
-  errorStops,
   openFlags,
   scoreStop,
   stepFlag,
@@ -74,10 +69,10 @@ import type { CleanSession } from "./use-clean-session";
  *
  * The console's keys come with it, read only while the room is cleaning
  * (the sheet, ⌘ / or ?, lists them: `cleanShortcutGroups`): F B V O S and
- * 1–4 on the selected stroke, H its hitter, N into the net, L a let, E / U
- * forced or unforced, C hit or landing on the court, ⌫ delete the shot,
+ * 1–4 on the selected stroke, H its hitter, N into the net, L a let,
+ * C hit or landing on the court, ⌫ delete the shot,
  * Y accept, R / ⇧R reset, ↑ ↓ the shots, esc let go, ⌘↩ check the point,
- * ] [ and ' ; step the flags (then the errors to mark), ⌘Z / ⌘⇧Z undo and
+ * ] [ and ' ; step the flags, ⌘Z / ⌘⇧Z undo and
  * redo.
  */
 export function CleanRail({
@@ -91,6 +86,7 @@ export function CleanRail({
   flagStops,
   onSelectPoint,
   onSelectShot,
+  onChecked,
   onToggleTarget,
   onLetGo,
   children,
@@ -112,6 +108,8 @@ export function CleanRail({
     target?: "contact" | "landing",
     options?: { seek?: boolean },
   ) => void;
+  /** A point was checked or unchecked, by its tick or ⌘↩. */
+  onChecked: (pointId: string, checked: boolean) => void;
   /** C: the court's clicks move the hit, or the landing. */
   onToggleTarget: () => void;
   /**
@@ -165,7 +163,10 @@ export function CleanRail({
       onShiftGameOverflow: shiftGameOverflow,
       onSplitPoint: splitPoint,
       onCombinePoints: combinePoints,
-      onSetChecked: setChecked,
+      onSetChecked: (pointId, checked) => {
+        setChecked(pointId, checked);
+        onChecked(pointId, checked);
+      },
       onAskResetShot: (shotId) => resetShot(shotId),
       onAskResetPoint: resetPoint,
       onSwitchPlayers: switchPlayers,
@@ -182,6 +183,7 @@ export function CleanRail({
     combinePoints,
     dismissSuggestion,
     onSelectShot,
+    onChecked,
   ]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -303,7 +305,7 @@ export function CleanRail({
         take();
         // A verified match's ticks are Advantage's.
         if (!e.repeat && !latest.current.verified) {
-          s.setChecked(point.id, !point.checkedAt);
+          latest.current.operations.onSetChecked(point.id, !point.checkedAt);
         }
         return;
       }
@@ -315,11 +317,7 @@ export function CleanRail({
           ? openFlags(s.rows, s.marks).filter((f) => f.data)
           : latest.current.flagStops;
         take();
-        // With no score flag open, ] and [ carry on into the errors to mark.
-        const next =
-          !data && flags.length === 0
-            ? stepFlag(errorStops(s.rows), s.rows, openId, direction)
-            : stepFlag(flags, s.rows, openId, direction);
+        const next = stepFlag(flags, s.rows, openId, direction);
         if (next) latest.current.onSelectPoint(next.pointId);
         return;
       }
@@ -412,22 +410,6 @@ export function CleanRail({
         if (patch) s.patchShot(shot.id, patch);
         return;
       }
-      if (
-        (isErrorKindKey(key) || isUnforcedKey(key)) &&
-        !e.shiftKey &&
-        may("errorKind")
-      ) {
-        take();
-        if (isUnforcedKey(key)) {
-          if (errorKindKeyPatch(point, shot.id)) {
-            s.patchPoint(point.id, { error_kind: "unforced" });
-          }
-        } else {
-          const patch = errorKindKeyPatch(point, shot.id);
-          if (patch) s.patchPoint(point.id, patch);
-        }
-        return;
-      }
       // C: which end a court click moves — only with a shot picked, when the
       // court shows it alone. Otherwise the room's own C (show the court).
       if (
@@ -516,9 +498,11 @@ export function CleanRail({
   );
 }
 
+const NOTHING: ReadonlySet<RailAction> = new Set();
+
 /**
  * What the room lets this reviewer change: the review preset
- * (`USER_REVIEW_ACTIONS`), or on a verified match forced / unforced alone.
+ * (`USER_REVIEW_ACTIONS`), or on a verified match nothing.
  * Compare mode starts from the analysis, before anyone verified it, so it
  * always has the review preset.
  */
@@ -526,5 +510,5 @@ export function cleanPermissions(
   verified: boolean,
   compare = false,
 ): ReadonlySet<RailAction> {
-  return verified && !compare ? VERIFIED_TAG_ACTIONS : USER_REVIEW_ACTIONS;
+  return verified && !compare ? NOTHING : USER_REVIEW_ACTIONS;
 }

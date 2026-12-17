@@ -78,7 +78,6 @@ import {
   ROW_TONE,
   WELL_TONE,
   type FilmListTone,
-  SHOT_CALL_INSET,
   SHOT_TRACKS,
   SHOT_WELL_CONTAINER,
 } from "./point-list-tone";
@@ -271,6 +270,8 @@ interface PointListProps {
    * one. Absent, it is `activePointId`.
    */
   displayedPointId?: string | null;
+  /** The displayed point's shots are folded away (Clean match: checked). */
+  folded?: boolean;
   /** Stable identity, please — the click wrappers below are memoized on both. */
   /** `null` holds with no well: a hand scroll with nothing displayed (T25). */
   onHoldPoint?: (pointId: string | null) => void;
@@ -310,9 +311,9 @@ export interface PointListTools {
   strip: React.ReactNode;
   /** What the checks ask about a point, in place of its grey line. */
   flags: ReadonlyMap<string, string>;
-  /** After the score: the tick. Stable identity, as `RowLead`. */
+  /** After the score: the point's ⋯, on hover, and the tick. Stable identity. */
   RowEnd: React.ComponentType<{ pointId: string; open: boolean }>;
-  /** Just before the score: the flag, or the point's ⋯ in its place. */
+  /** Just before the score: the flag. Stable identity. */
   RowLead: React.ComponentType<{ pointId: string; open: boolean }>;
   /** The open point's shots, as menus. `still`: already open, no unfolding. */
   Shots: React.ComponentType<{ pointId: string; still: boolean }>;
@@ -453,6 +454,7 @@ export const PointList = memo(function PointList({
   onSelectShot,
   pointFocus = FOLLOW,
   displayedPointId: displayedPointIdProp,
+  folded = false,
   onHoldPoint = NOOP,
   onFollow = NOOP,
   nowPlaying = null,
@@ -867,24 +869,28 @@ export const PointList = memo(function PointList({
                             The lit shot inside it is the playing shot, which
                             is in this well only when the displayed point is
                             the playing point. */}
-                          {isOpen && cleaning ? (
-                            <tools.Shots
-                              pointId={point.id}
-                              still={turned.still === point.id}
-                            />
-                          ) : isOpen ? (
-                            <ShotWell
-                              still={turned.still === point.id}
-                              cleanable={tools !== undefined}
-                              stops={wellStops}
-                              activeShotId={activeShotId}
-                              youIsPlayer1={youIsPlayer1}
-                              youLastName={youLastName}
-                              oppLastName={oppLastName}
-                              onSelectShot={selectShot}
-                              tone={tone}
-                            />
-                          ) : null}
+                          {isOpen && (
+                            <WellFold on={tools !== undefined} folded={folded}>
+                              {cleaning ? (
+                                <tools.Shots
+                                  pointId={point.id}
+                                  still={turned.still === point.id}
+                                />
+                              ) : (
+                                <ShotWell
+                                  still={turned.still === point.id}
+                                  cleanable={tools !== undefined}
+                                  stops={wellStops}
+                                  activeShotId={activeShotId}
+                                  youIsPlayer1={youIsPlayer1}
+                                  youLastName={youLastName}
+                                  oppLastName={oppLastName}
+                                  onSelectShot={selectShot}
+                                  tone={tone}
+                                />
+                              )}
+                            </WellFold>
+                          )}
                         </Group>
                       );
                     })}
@@ -1358,7 +1364,7 @@ export const PointRow = memo(function PointRow({
             // One width for every score, so the flags before it stand in a
             // column; its right edge is where the tick's place begins.
             End &&
-              "group-data-[cleaning]/list:min-w-[36px] group-data-[cleaning]/list:!translate-x-0 group-data-[cleaning]/list:text-right",
+              "film-clean-aside group-data-[cleaning]/list:min-w-[36px] group-data-[cleaning]/list:text-right",
           )}
           style={t.scoreStyle}
         >
@@ -1504,6 +1510,35 @@ const LetRow = memo(function LetRow({
     </div>
   );
 });
+
+/**
+ * The open point's shots, folding shut as the point is checked. The fold is
+ * around both wells, so one folded while cleaning stays so when the list goes
+ * back to watching. A list that can't be cleaned draws the well bare.
+ */
+function WellFold({
+  on,
+  folded,
+  children,
+}: {
+  on: boolean;
+  folded: boolean;
+  children: React.ReactNode;
+}) {
+  if (!on) return children;
+  return (
+    <div
+      data-well-fold={folded ? "shut" : "open"}
+      inert={folded}
+      className={cn(
+        "grid transition-[grid-template-rows,opacity] duration-[250ms] ease-[var(--ease-out-expo)] motion-reduce:transition-none",
+        folded ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]",
+      )}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
 
 /* ── The playing point's shots ───────────────────────────────────────────── */
 
@@ -1690,10 +1725,7 @@ const ShotWellRow = memo(function ShotWellRow({
         {cells.placement}
       </span>
       <span
-        className={cn(
-          "truncate text-right text-[11px]",
-          cleanable && SHOT_CALL_INSET,
-        )}
+        className="truncate text-right text-[11px]"
         style={{ color: w.muted }}
       >
         {cells.result}

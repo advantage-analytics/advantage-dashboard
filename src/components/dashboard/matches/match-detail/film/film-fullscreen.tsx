@@ -1408,8 +1408,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   // Stable, because the panel's rows are memoized on them and the room
   // re-renders several times a second while the film plays.
+  //
+  // Clean match: the point folded shut as it was checked. Its row stays the
+  // open one, and going to it again (its row, a shot, unchecking) unfolds it.
+  const [folded, setFolded] = useState<string | null>(null);
   const selectPoint = useCallback(
     (point: MatchPoint) => {
+      setFolded(null);
       const stop = p.stops.find((s) => s.point.id === point.id);
       if (stop) seek(stop.start);
     },
@@ -1463,6 +1468,15 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         : null,
     [cleaning, activePoint, p.allPoints, pickedOn],
   );
+  // A fold belongs to the open point: another one opening lets it go. With
+  // its shots away, none of them is picked.
+  const openNow = cleaning ? (cleanPoint?.id ?? null) : displayedPointId;
+  const isFolded = folded !== null && folded === openNow;
+  if (folded !== null && !isFolded) setFolded(null);
+  if (isFolded && cleanShotId !== null) setCleanShotId(null);
+  const foldChecked = useCallback((pointId: string, checked: boolean) => {
+    setFolded((was) => (checked ? pointId : was === pointId ? null : was));
+  }, []);
   const cleanShot = useMemo(() => {
     if (!cleanPoint) return null;
     const shots = cleanPoint.shots ?? [];
@@ -1488,6 +1502,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       options?: { seek?: boolean },
     ) => {
       setCleanShotId(shotId);
+      setFolded(null);
       if (target) setCleanTarget(target);
       if (options?.seek === false) return;
       const stop = shotStops.find((s) => s.shot.id === shotId);
@@ -2174,9 +2189,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         // Untouched by cleaning: letting go of a hold jumps the list to the
         // playing row, and turning it must not move a row.
         pointFocus={p.pointFocus}
-        displayedPointId={
-          cleaning ? (cleanPoint?.id ?? null) : displayedPointId
-        }
+        displayedPointId={openNow}
+        folded={isFolded}
         onHoldPoint={cleaning ? NO_HOLD : p.onHoldPoint}
         onFollow={cleaning ? NO_HOLD : p.onFollow}
         nowPlaying={nowPlaying}
@@ -2605,7 +2619,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 openPointId={cleanPoint?.id ?? null}
                 playingPointId={activePoint?.id ?? null}
                 playingShotId={activeShot?.stop.shot.id ?? null}
-                selectedShotId={cleanShot?.id ?? null}
+                selectedShotId={isFolded ? null : (cleanShot?.id ?? null)}
+                onChecked={foldChecked}
                 flagStops={flagStops}
                 onSelectPoint={selectCleanPoint}
                 onSelectShot={selectCleanShot}

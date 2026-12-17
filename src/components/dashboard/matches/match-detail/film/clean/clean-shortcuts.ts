@@ -3,7 +3,7 @@
  * them. The label console's own keys (`LABEL_SHORTCUT_GROUPS`) where the room
  * does the same thing, the film room's for playback, and each edit key tied
  * to the `RailAction` it needs: a key the reviewer may not use is left off
- * their sheet (a verified match lists forced / unforced alone).
+ * their sheet (a verified match lists no edits).
  *
  * The handlers: clean-rail.tsx (shot keys, ↑ ↓, enter, esc, the flag walks,
  * A, Y, L, ⌘Z, ⌘⇧Z, ⌘ enter, ⌘ /) and film-fullscreen.tsx (playback).
@@ -46,16 +46,8 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
         action: "Let go of the shot",
         note: "Plays the whole point. Again to hide the list",
       },
-      {
-        keys: ["]"],
-        action: "Next score flag",
-        note: "With none open, the next error to mark",
-      },
-      {
-        keys: ["["],
-        action: "Previous score flag",
-        note: "With none open, the previous error to mark",
-      },
+      { keys: ["]"], action: "Next score flag" },
+      { keys: ["["], action: "Previous score flag" },
       { keys: ["'"], action: "Next data flag" },
       { keys: [";"], action: "Previous data flag" },
       { keys: ["P"], action: "Show or hide the list" },
@@ -78,18 +70,6 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
         action: "Serve",
         note: "Again to switch 1st and 2nd",
         needs: "stroke",
-      },
-      {
-        keys: ["E"],
-        action: "Forced or unforced error",
-        note: "On a missed last shot. Again to switch back",
-        needs: "errorKind",
-      },
-      {
-        keys: ["U"],
-        action: "Unforced error",
-        note: "On a missed last shot",
-        needs: "errorKind",
       },
       {
         keys: ["1", "2", "3", "4"],

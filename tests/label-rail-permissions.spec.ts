@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 import {
   allows,
   USER_REVIEW_ACTIONS,
-  VERIFIED_TAG_ACTIONS,
   type RailAction,
 } from "@/components/admin/labels/label-row-parts";
 import { cleanPermissions } from "@/components/dashboard/matches/match-detail/film/clean/clean-rail";
@@ -38,7 +37,7 @@ test.describe("rail permissions", () => {
     }
   });
 
-  test("a reviewer of an analysed match: the shot's values, forced/unforced, split, delete a shot, combine, let or not a point, game ends, resets", () => {
+  test("a reviewer of an analysed match: the shot's values, split, delete a shot, combine, let or not a point, game ends, resets", () => {
     expect([...USER_REVIEW_ACTIONS].sort()).toEqual(
       [
         "hitter",
@@ -49,7 +48,6 @@ test.describe("rail permissions", () => {
         "combinePoints",
         "letOrNotAPoint",
         "deleteShot",
-        "errorKind",
         "gameBoundary",
         "resetPoint",
         "resetShot",
@@ -59,6 +57,8 @@ test.describe("rail permissions", () => {
     );
     for (const never of [
       "addShot",
+      // Its own step, once the match is clean.
+      "errorKind",
       "deletePoint",
       "insertPoint",
       "movePoint",
@@ -68,13 +68,9 @@ test.describe("rail permissions", () => {
     }
   });
 
-  test("a verified match: forced / unforced alone", () => {
-    expect([...VERIFIED_TAG_ACTIONS]).toEqual(["errorKind"]);
-  });
-
-  test("the room gives a reviewer the whole review preset", () => {
+  test("the room gives a reviewer the whole review preset, and nothing on a verified match", () => {
     expect(cleanPermissions(false)).toBe(USER_REVIEW_ACTIONS);
-    expect([...cleanPermissions(true)]).toEqual(["errorKind"]);
+    expect([...cleanPermissions(true)]).toEqual([]);
   });
 
   test("compare mode has the review preset even on a verified match", () => {

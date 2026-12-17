@@ -731,6 +731,48 @@
   }
 }
 
+/* Clean match: a row's ⋯ comes in between its score and its tick as the row is
+   reached for, and the score (and a flag before it) slides 26px out of its
+   way, as they do for the bookmark while watching (film-row-reveal.ts). Not on
+   plain focus, which the open row holds from its click: the pointer, a
+   keyboard's focus or the open menu. Over the watching rules, so a saved
+   point's held slide rests too. A row with no menu (verified) never moves. */
+[data-cleaning] .film-clean-aside {
+  translate: 0 !important;
+  transition: translate var(--duration-hover) var(--ease-primary);
+}
+.film-clean-reach {
+  opacity: 0;
+  transition: opacity var(--duration-hover) var(--ease-primary);
+}
+[data-cleaning]
+  [data-point-id]:has([data-point-menu]):is(
+    :hover,
+    :focus-visible,
+    :has(:focus-visible),
+    :has([data-point-menu][aria-expanded="true"])
+  ) {
+  .film-clean-aside {
+    translate: -26px !important;
+  }
+  .film-clean-reach {
+    opacity: 1;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  [data-cleaning] [data-point-id]:has([data-point-menu]) .film-clean-aside {
+    translate: -26px !important;
+  }
+  .film-clean-reach {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cleaning] .film-clean-aside {
+    transition: none;
+  }
+}
+
 /* Shot rows arriving when a point opens — `ShotWellRow` in the room's drawer
    and in the report column's list (both point-list.tsx). One keyframe for
    both, because it is one event on one tab: the rally you are

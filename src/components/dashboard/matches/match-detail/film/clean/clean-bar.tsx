@@ -25,7 +25,7 @@ export function CleanBar({
   /** Points to check (`pointsToCheck`). */
   count: number;
   cleaning: boolean;
-  /** Only forced / unforced may change here. */
+  /** Advantage checked it: nothing here may change. */
   verified: boolean;
   /** Cleaning: the line itself goes to the next point to check, as `]` does. */
   onNext: () => void;
@@ -40,7 +40,7 @@ export function CleanBar({
     >
       <span className="flex min-w-0 flex-1" aria-live="polite">
         {cleaning && verified ? (
-          <span className="truncate">Verified. Mark forced or unforced.</span>
+          <span className="truncate">Verified by Advantage</span>
         ) : count === 0 ? (
           <span className="inline-flex items-center gap-[7px]">
             <Check
