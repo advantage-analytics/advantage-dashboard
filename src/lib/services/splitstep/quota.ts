@@ -26,6 +26,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAST_DUE_SENTENCE } from "@/lib/billing/checkout-view";
 import {
+  creditKindForPlan,
+  FREE_MATCH_HOURS,
+  type CreditKind,
+} from "@/lib/billing/plans";
+import {
   formatHoursLong,
   secondsLeft,
   UNLIMITED_CAP_SECONDS,
@@ -575,6 +580,12 @@ export interface QuotaPeek {
   allowanceKind?: AllowanceKind;
   /** `VideoAllowance.pastDue`: the plan's hours are waiting on a payment. */
   pastDue?: boolean;
+  /**
+   * The free first match still open to this account: up to this long, on its
+   * own (it never adds to credits). 0 or absent once used, or when the account
+   * has a plan.
+   */
+  freeMatchSeconds?: number;
 }
 
 /**
@@ -619,6 +630,10 @@ export function peekRefusalMessage(
   if (neededSeconds <= peek.remainingSeconds) {
     return null;
   }
+  // The free first match covers a short enough video by itself.
+  if (peek.freeMatchSeconds && neededSeconds <= peek.freeMatchSeconds) {
+    return null;
+  }
   if (workspace.kind === "personal") {
     return personalRefusalMessage({
       neededSeconds,
@@ -634,6 +649,14 @@ export function peekRefusalMessage(
     kind: peek.allowanceKind,
   });
 }
+
+export type { CreditKind };
+
+/**
+ * The kind of extra hours an upload spends when nothing chooses otherwise:
+ * what `reserve_plan_personal_quota` does with `p_verify` null.
+ */
+export const defaultCreditKind = creditKindForPlan;
 
 /** A player's usable credit balance and when the next of it expires. */
 export interface CreditBalance {
@@ -663,14 +686,17 @@ export async function readCreditBalance(
   supabase: SupabaseClient,
   userId: string,
   now: Date = new Date(),
+  /** Only this kind (`video_credits.kind`); every kind when omitted. */
+  kind?: CreditKind,
 ): Promise<CreditBalance> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("video_credits")
     .select("remaining_seconds, expires_at, source")
     .eq("user_id", userId)
     .gt("remaining_seconds", 0)
-    .gt("expires_at", now.toISOString())
-    .order("expires_at", { ascending: true });
+    .gt("expires_at", now.toISOString());
+  if (kind) query = query.eq("kind", kind);
+  const { data, error } = await query.order("expires_at", { ascending: true });
 
   if (error) {
     throw new Error(`Could not read video credits: ${error.message}`);
@@ -719,7 +745,12 @@ export async function peekQuota(
   const allowance = allowanceFor(workspace, now);
   const capSeconds = allowance.capSeconds;
 
-  const [usage, credits] = await Promise.all([
+  const personal = workspace.kind === "personal";
+  // The free first match: an unpaid personal account once plans apply, until
+  // a live `free_match` row says it is used.
+  const freeMatchOpen =
+    personal && allowance.windowed && allowance.kind === "none";
+  const [usage, credits, freeMatch] = await Promise.all([
     scopeToAllowance(
       supabase
         .from("processing_usage")
@@ -729,10 +760,32 @@ export async function peekQuota(
         .eq("released", false),
       allowance,
     ),
-    workspace.kind === "personal"
-      ? readCreditBalance(supabase, workspace.id, now)
+    personal
+      ? readCreditBalance(
+          supabase,
+          workspace.id,
+          now,
+          defaultCreditKind(workspace.plan),
+        )
       : Promise.resolve<CreditBalance>(NO_CREDITS),
+    freeMatchOpen
+      ? supabase
+          .from("processing_usage")
+          .select("id", { count: "exact", head: true })
+          .eq("account_id", workspace.id)
+          .eq("paid_basis", "free_match")
+          .eq("released", false)
+      : Promise.resolve(null),
   ]);
+  if (freeMatch?.error) {
+    throw new Error(
+      `Could not read the free match: ${freeMatch.error.message}`,
+    );
+  }
+  const freeMatchSeconds =
+    freeMatchOpen && (freeMatch?.count ?? 0) === 0
+      ? FREE_MATCH_HOURS * 3600
+      : 0;
 
   if (usage.error) {
     throw new Error(`Could not read processing usage: ${usage.error.message}`);
@@ -744,6 +797,7 @@ export async function peekQuota(
     resetsOn: allowanceResetsOn(allowance),
     allowanceKind: allowance.kind,
     ...(allowance.pastDue ? { pastDue: true } : {}),
+    ...(freeMatchSeconds > 0 ? { freeMatchSeconds } : {}),
   };
 }
 

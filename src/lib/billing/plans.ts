@@ -63,6 +63,24 @@ export function verifiedMatchCents(seconds: number): number {
 /** Every account's first match is free: AI analysis, up to this many hours, once. */
 export const FREE_MATCH_HOURS = 2;
 
+/**
+ * A player's invite: the inviter's reward when a friend's first subscription
+ * invoice is paid, in verified hours, and how many friends a year earn it.
+ */
+export const INVITE_REWARD_HOURS = 2;
+export const INVITE_REWARDS_PER_YEAR = 10;
+
+/** `video_credits.kind`: AI analysis, or checked by a person. */
+export type CreditKind = "ai" | "verified";
+
+/**
+ * The kind of hours a plan's extra hours are: Player Verified's are verified,
+ * every other plan's (and an account with none) AI.
+ */
+export function creditKindForPlan(plan: string | null | undefined): CreditKind {
+  return plan === "player-pro" ? "verified" : "ai";
+}
+
 /** Yearly billing is this many months free: ten months' price for twelve. */
 export const YEARLY_FREE_MONTHS = 2;
 

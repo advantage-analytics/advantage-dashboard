@@ -220,7 +220,7 @@ test.describe("the card", () => {
     expect(text(markup)).not.toContain("earned");
   });
 
-  test("one friend paid: one hour, from the inviter-side grant", async () => {
+  test("one friend paid: 2 verified hours, from the inviter-side grant", async () => {
     const view = await load(
       fakeDb({
         affiliates: [mine],
@@ -252,16 +252,16 @@ test.describe("the card", () => {
     );
     expect(view!.paid).toBe(1);
     const page = text(render(view!));
-    expect(page).toMatch(/Invite a player 1 hour earned/);
+    expect(page).toMatch(/Invite a player 2 verified hours earned/);
     expect(page).toMatch(/Invites 3/);
     expect(page).toMatch(
-      /MK Maya K\. Subscribed Dec 1 · 1 hour added for you Subscribed/,
+      /MK Maya K\. Subscribed Dec 1 · 2 verified hours added for you Subscribed/,
     );
     expect(page).toMatch(/EP Ethan P\. Joined Nov 27 · on Free Pending/);
     expect(page).toMatch(/SR Sofia R\. Joined Dec 1 · on Free Pending/);
   });
 
-  test("the copy: an hour each once they pay, and no discount", async () => {
+  test("the copy: 2 verified hours for the inviter once they subscribe, and no discount", async () => {
     const view = await load(
       fakeDb({
         affiliates: [mine],
@@ -272,9 +272,9 @@ test.describe("the card", () => {
       }),
     );
     const page = text(render(view!));
-    expect(page).toContain("You both get an hour when they subscribe.");
+    expect(page).toContain("You get 2 verified hours when they subscribe.");
     expect(page).toContain(
-      "An invite counts once they pay for Player or Player Pro. Free sign-ups don't earn an hour.",
+      "An invite counts once they subscribe to Player or Player Verified. Free sign-ups don't earn an hour.",
     );
     expect(page).not.toMatch(/%|discount|\boff\b/i);
   });

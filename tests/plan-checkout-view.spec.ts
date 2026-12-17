@@ -1711,7 +1711,7 @@ test.describe("Have a code? (board 2b)", () => {
     expect(v.code).toEqual({
       kind: "strip",
       name: "Jordan L.'s invite",
-      detail: "you both get an hour when you subscribe",
+      detail: "your friend gets 2 verified hours when you subscribe",
       removable: true,
     });
     expect(rows(v)).toEqual(LIST);

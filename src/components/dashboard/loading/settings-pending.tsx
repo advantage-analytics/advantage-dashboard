@@ -1339,7 +1339,7 @@ export function SettingsAffiliatePending() {
           Earnings
         </SettingsCardTitle>
         {[
-          ["Pending", "Each payment waits 60 days in case of a refund"],
+          ["Pending", "Each payment waits 30 days in case of a refund"],
           ["Next payout", "Approved, sent to your bank around Apr 1"],
           ["Paid to date", "Last paid Mar 1"],
         ].map(([label, detail]) => (

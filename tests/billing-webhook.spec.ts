@@ -753,6 +753,8 @@ test.describe("extra hours", () => {
         remaining_seconds: 10800,
         expires_at: "2028-02-10T00:00:00.000Z",
         source: "purchase",
+        // A session made before hour kinds, or by a non-Verified plan: AI.
+        kind: "ai",
         pack: null,
         stripe_checkout_session: "cs_test_hours000000",
         stripe_payment_intent: "pi_hours",
@@ -760,6 +762,24 @@ test.describe("extra hours", () => {
         amount_cents: 10500,
         currency: "usd",
       },
+    ]);
+  });
+
+  test("hours bought on Player Verified are verified hours", async () => {
+    const { send, db } = world();
+    await send(
+      "checkout.session.completed",
+      hoursSession({
+        metadata: {
+          kind: "hours",
+          hours: "3",
+          user_id: "u1",
+          hour_kind: "verified",
+        },
+      }),
+    );
+    expect(db.tables.video_credits.map((row) => row.kind)).toEqual([
+      "verified",
     ]);
   });
 
