@@ -15,8 +15,8 @@ import type { AffiliateType } from "@/lib/services/affiliates/types";
 import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
 
 import {
-  FIRST_MONTH_DISCOUNT_PERCENT,
-  INVITE_REWARD_HOURS,
+  CODE_DISCOUNT_MONTHS,
+  CODE_DISCOUNT_PERCENT,
   type PlanPeriod,
 } from "./plans";
 
@@ -80,10 +80,9 @@ export type CodeStripView =
       removable: boolean;
     };
 
-const FIRST_MONTH = `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
-const YEARLY_INSTEAD =
-  "for monthly plans. Yearly's 2 free months save you more.";
-const INVITE = `your friend gets ${INVITE_REWARD_HOURS} verified hours when you subscribe`;
+/** What any code takes off, by the billing period chosen. */
+const MONTHLY_OFF = `${CODE_DISCOUNT_PERCENT}% off your plan for ${CODE_DISCOUNT_MONTHS} months`;
+const YEARLY_OFF = `${CODE_DISCOUNT_PERCENT}% off your first year`;
 
 /** The code the account is checking out with, typed or saved. */
 function activeCode(
@@ -163,14 +162,8 @@ export function codeStripView(
     return {
       kind: "strip",
       name: active.name,
-      detail:
-        active.type === "player"
-          ? INVITE
-          : period === "yearly"
-            ? YEARLY_INSTEAD
-            : active.grants
-              ? FIRST_MONTH
-              : INVITE,
+      // Every code takes the same off: a coach's, a creator's or a friend's.
+      detail: period === "yearly" ? YEARLY_OFF : MONTHLY_OFF,
       removable: !active.saved,
     };
   }

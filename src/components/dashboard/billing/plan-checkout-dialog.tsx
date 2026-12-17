@@ -517,7 +517,9 @@ function PlanCheckoutContent({
             period: action.period,
             ...(action.code ? { code: action.code } : {}),
           }
-        : { kind: "hours", hours: action.hours }),
+        : action.matchSeconds !== undefined
+          ? { kind: "match", seconds: action.matchSeconds }
+          : { kind: "hours", hours: action.hours }),
       ...(replaces ? { replaces } : {}),
     }).catch(() => null);
     const body = answer?.body as {

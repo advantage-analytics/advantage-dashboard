@@ -51,6 +51,7 @@ import {
 } from "@/lib/services/credits/checkout";
 import {
   HOURS_CHECKOUT_KIND,
+  MATCH_CHECKOUT_KIND,
   PLAN_CHECKOUT_KIND,
   fulfilHoursCheckout,
   fulfilPlanCheckout,
@@ -136,7 +137,7 @@ async function handleCheckoutSession(
   let result;
   try {
     result =
-      kind === HOURS_CHECKOUT_KIND
+      kind === HOURS_CHECKOUT_KIND || kind === MATCH_CHECKOUT_KIND
         ? await fulfilHoursCheckout({ admin, session, eventId: event.id })
         : await fulfilCreditCheckout({ admin, session, eventId: event.id });
   } catch (error) {

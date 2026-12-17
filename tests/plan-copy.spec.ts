@@ -431,7 +431,7 @@ test.describe("Home's usage card", () => {
       line1: "hours of match video",
       line2: "on the Free plan",
       sentence:
-        "Choose a plan or buy extra hours to analyze your next match. You joined during the beta, so your first month is 30% off through March 31.",
+        "Choose a plan, or have one match verified, to analyze your next match.",
       facts: [
         { text: "20 Ask questions a month" },
         { text: "4 matches analyzed" },
@@ -441,20 +441,23 @@ test.describe("Home's usage card", () => {
     });
   });
 
-  test("Free does not promise the first-month offer to a returning subscriber", () => {
-    const view = homeCardView({
-      standing: standing(FREE),
-      owner: "Jordan Reyes",
-      usedSeconds: 0,
-      capSeconds: 0,
-      analyzed: 1,
-      today: TODAY,
-      firstMonthEligible: false,
-    });
-    expect(view.sentence).toBe(
-      "Choose a plan or buy extra hours to analyze your next match.",
-    );
-    expect(view.facts[1]).toEqual({ text: "1 match analyzed" });
+  test("Free promises no discount, whoever is looking: the beta offer is gone", () => {
+    for (const firstMonthEligible of [true, false]) {
+      const view = homeCardView({
+        standing: standing(FREE),
+        owner: "Jordan Reyes",
+        usedSeconds: 0,
+        capSeconds: 0,
+        analyzed: 1,
+        today: TODAY,
+        firstMonthEligible,
+      });
+      expect(view.sentence).toBe(
+        "Choose a plan, or have one match verified, to analyze your next match.",
+      );
+      expect(view.sentence).not.toMatch(/beta|% off|first month|extra hours/i);
+      expect(view.facts[1]).toEqual({ text: "1 match analyzed" });
+    }
   });
 
   test("a season team: this season, the term's end, days left", () => {

@@ -658,6 +658,28 @@ export type { CreditKind };
  */
 export const defaultCreditKind = creditKindForPlan;
 
+/**
+ * Whether the account holds an unspent verified match it paid for
+ * (`video_credits.pack = 'match'`). While it does, the next upload is a
+ * verified match: `reserve_plan_personal_quota` spends verified hours.
+ */
+export async function hasPaidMatch(
+  supabase: SupabaseClient,
+  userId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("video_credits")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("pack", "match")
+    .gt("remaining_seconds", 0)
+    .gt("expires_at", now.toISOString())
+    .limit(1);
+  if (error) throw new Error(`Could not read a paid match: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
 /** A player's usable credit balance and when the next of it expires. */
 export interface CreditBalance {
   seconds: number;
@@ -765,7 +787,9 @@ export async function peekQuota(
           supabase,
           workspace.id,
           now,
-          defaultCreditKind(workspace.plan),
+          (await hasPaidMatch(supabase, workspace.id, now))
+            ? "verified"
+            : defaultCreditKind(workspace.plan),
         )
       : Promise.resolve<CreditBalance>(NO_CREDITS),
     freeMatchOpen

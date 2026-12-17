@@ -31,6 +31,8 @@ export type BillingRefusalCode =
    * and has been cancelled and refunded (`detail: "duplicate_subscription"`).
    */
   | "already_subscribed"
+  /** Extra hours come with a paid plan; a Free account buys none. */
+  | "hours_need_plan"
   /** No subscription to upgrade, open a portal for, or change. */
   | "no_subscription"
   /**
