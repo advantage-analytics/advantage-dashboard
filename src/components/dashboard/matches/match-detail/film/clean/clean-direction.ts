@@ -61,12 +61,13 @@ function tries(shot: LabelShot, hands: SideHands): Try[] {
   return out;
 }
 
-/** The directions this ball could have gone, in the order they cross the court. */
+/**
+ * The directions this ball could have gone, in the order they cross the court.
+ * Every one, whatever its call: a ball called wide may have been read wide of
+ * where it went, and `directionPatch` keeps the call either way.
+ */
 export function directionOptions(shot: LabelShot, hands: SideHands): string[] {
-  const seen = new Set<string>();
-  const all = tries(shot, hands);
-  const called = all.filter((t) => t.keepsCall);
-  for (const t of called.length > 0 ? called : all) seen.add(t.direction);
+  const seen = new Set(tries(shot, hands).map((t) => t.direction));
   const now = placementLabel(shot, hands);
   if (now) seen.add(now);
   return [...seen];

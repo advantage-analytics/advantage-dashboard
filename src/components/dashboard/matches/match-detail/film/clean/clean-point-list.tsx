@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  Fragment,
   memo,
   use,
   useCallback,
@@ -406,7 +407,11 @@ export function CleanPointList({
             onCompare={session.compare ? undefined : onCompare}
           />
           {onCollapse ? (
-            <ChromeTooltip label="Collapse point list">
+            <ChromeTooltip
+              label="Collapse point list"
+              shortcut="P"
+              side="bottom"
+            >
               <button
                 type="button"
                 onClick={onCollapse}
@@ -548,7 +553,7 @@ export function CleanPointList({
 /* ── The header ────────────────────────────────────────────────────────── */
 
 const HEADER_ICON =
-  "mb-[7px] inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--on-dark)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent";
+  "mb-[7px] inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-white [&>svg]:opacity-70 hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent";
 
 function HeaderIcon({
   label,
@@ -984,10 +989,10 @@ function PointMenuItems({
     .map((group) => group.filter((node) => node !== null))
     .filter((group) => group.length > 0);
   return groups.map((group, i) => (
-    <div key={i}>
+    <Fragment key={i}>
       {i > 0 ? <FilmDarkMenuDivider /> : null}
       {group}
-    </div>
+    </Fragment>
   ));
 }
 
@@ -1070,7 +1075,7 @@ function asQuestion<T extends { label: string }>(hint: T): T {
 
 /** # · player · stroke · spin · direction · call. */
 const SHOT_GRID =
-  "grid grid-cols-[22px_52px_minmax(0,1fr)_66px_99px_38px] items-center gap-x-1.5 h-[34px] px-[14px] text-[11px] leading-[14px]";
+  "grid grid-cols-[22px_50px_minmax(0,1fr)_66px_93px_42px] items-center gap-x-1.5 h-[34px] px-[14px] text-[11px] leading-[14px]";
 
 function OpenPoint({
   point,
@@ -1313,9 +1318,11 @@ interface ValueOption {
 }
 
 /**
- * One value of a shot, and its menu: plain words until the shot is picked or
- * the row is hovered, when the arrow says it opens. Opening it picks the shot.
- * Without `options` it only reads.
+ * One value of a shot, and its menu. On the picked shot all five wear a
+ * quiet arrow, so it reads as a row of menus; on any other, only the value
+ * under the pointer answers (or under focus), with a ground that holds its
+ * word and its arrow. Pointing at a row never lights all of it. Opening one
+ * picks the shot. Without `options` it only reads.
  */
 function ValueMenu({
   name,
@@ -1386,7 +1393,7 @@ function ValueMenu({
           setOpen(next);
         }}
         label={`Shot ${number} ${name}`}
-        width={name === "call" ? 232 : 176}
+        width={name === "call" ? 232 : name === "direction" ? 150 : 176}
         align={end ? "end" : "start"}
         trigger={
           <button
@@ -1394,7 +1401,7 @@ function ValueMenu({
             data-value-menu={name}
             aria-label={`Shot ${number} ${name}: ${text ?? "not set"}`}
             className={cn(
-              "inline-flex h-6 max-w-[calc(100%+10px)] min-w-0 cursor-pointer items-center gap-[3px] rounded-[var(--radius-button)] px-[5px] hover:bg-white/[0.1] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+              "group/value inline-flex h-6 max-w-[calc(100%+15px)] min-w-0 shrink-0 cursor-pointer items-center gap-[3px] rounded-[var(--radius-button)] px-[5px] hover:bg-white/[0.1] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
               end ? "-mr-[5px]" : "-ml-[5px]",
               strong && "font-medium",
               ink,
@@ -1405,12 +1412,14 @@ function ValueMenu({
             {words}
             <ChevronDown
               className={cn(
-                "size-2.5 shrink-0 text-white/40 transition-opacity duration-[var(--duration-hover)]",
+                "size-2.5 shrink-0 text-white/45 transition-opacity duration-[var(--duration-hover)]",
                 picked || open
                   ? "opacity-100"
                   : end
-                    ? "hidden group-hover/shot:block"
-                    : "opacity-0 group-hover/shot:opacity-100",
+                    ? // The call keeps the arrow's room, so it never shifts.
+                      "opacity-0 group-hover/value:opacity-100 group-focus-visible/value:opacity-100"
+                    : // The others have their whole track for words at rest.
+                      "hidden group-hover/value:block group-focus-visible/value:block",
               )}
               strokeWidth={2}
               aria-hidden="true"
@@ -1421,7 +1430,8 @@ function ValueMenu({
         {open
           ? (typeof options === "function" ? options() : options).map(
               (option) => (
-                <div key={option.value}>
+                // A fragment: a row is as wide as the menu only as its child.
+                <Fragment key={option.value}>
                   {option.divider ? <FilmDarkMenuDivider /> : null}
                   <FilmDarkMenuItem
                     label={option.label}
@@ -1432,7 +1442,7 @@ function ValueMenu({
                       if (option.value !== value) onPick(option.value);
                     }}
                   />
-                </div>
+                </Fragment>
               ),
             )
           : null}

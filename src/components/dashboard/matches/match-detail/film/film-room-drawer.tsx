@@ -162,6 +162,8 @@ export function FilmRoomDrawer({
         // The cleaning list is wider: the left edge slides over the film on
         // its own 250ms, beside whatever the translate is doing.
         "motion-safe:[transition-property:translate,width]",
+        // Cleaning is reading and editing: the film must not show through it.
+        content && "bg-[rgba(13,13,13,0.96)]",
         shown
           ? "translate-x-0 duration-[420ms] ease-[var(--ease-out-expo)] motion-safe:[transition-duration:420ms,250ms] motion-reduce:opacity-100"
           : "translate-x-full duration-[260ms] ease-[cubic-bezier(0.32,0,0.67,0)] motion-reduce:translate-x-0 motion-reduce:opacity-0",

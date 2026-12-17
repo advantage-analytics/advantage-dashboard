@@ -112,6 +112,20 @@ test.describe("Clean match: a direction, picked", () => {
     expect(moved.result).toBe("out");
   });
 
+  test("a ball called wide still offers Middle, and stays out when picked", () => {
+    const wide = shotOf(
+      toLabelPoints([rally({ landingX: 5.2, result: "Out" })]),
+      "s2",
+    );
+    expect(directionOptions(wide, NO_HANDS)).toContain("Middle");
+    const moved = applyLabelShotPatch(
+      wide,
+      directionPatch(wide, "Middle", NO_HANDS)!,
+    );
+    expect(placementLabel(moved, NO_HANDS)).toBe("Middle");
+    expect(moved.result).toBe("out");
+  });
+
   test("the one it already is writes nothing", () => {
     expect(directionPatch(shot, "Down the Line", NO_HANDS)).toBeNull();
   });

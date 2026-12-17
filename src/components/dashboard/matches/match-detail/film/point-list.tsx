@@ -637,7 +637,7 @@ export const PointList = memo(function PointList({
             the report column has nowhere to collapse to, so it passes no
             handler and the header ends at the count. */}
             {onCollapse && (
-              <ChromeTooltip label="Collapse point list">
+              <ChromeTooltip label="Collapse point list" shortcut="P">
                 <button
                   type="button"
                   onClick={onCollapse}

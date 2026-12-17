@@ -51,7 +51,7 @@ import {
   type CourtView,
 } from "./film-court";
 import { CleanCourtOverlay } from "./clean/clean-court-overlay";
-import { cleanCallOf, shotDepth, shotDirection } from "./clean/clean-edits";
+import { cleanCallOf } from "./clean/clean-edits";
 import { CleanBar } from "./clean/clean-bar";
 import { cleanFlagStops, pointsToCheck } from "./clean/clean-flags";
 import { CLEAN_LIST_WIDTH } from "./clean/clean-point-list";
@@ -1605,39 +1605,23 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     cleanPoint,
     sides.you.isPlayer1,
   ]);
-  // The card's header in clean mode (Distilled board): which shot the clicks
-  // move, then what to do — and, once it has a landing, what that reads as.
+  // The card in clean mode: the shot as the list numbers it, then the one
+  // thing a click does here. What a placed shot reads as is the list's to
+  // say, in the list's words; the card is 168px wide and holds one line.
   const cleanCardTitle = cleanShot
-    ? `Shot ${cleanShot.shotNumber} · ${lastNameOf(
-        cleanShot.isPlayer1 === sides.you.isPlayer1
-          ? sides.you.name
-          : sides.opp.name,
-      )} ${(cleanShot.shotType ?? "shot").toLowerCase()}`
+    ? `Shot ${(cleanPoint?.shots ?? []).findIndex((s) => s.id === cleanShot.id) + 1} · ${cleanShot.shotType ?? "Shot"}`
     : "Pick a shot";
   const cleanCardCaption = !cleanShot
     ? "Pick a shot in the list"
     : !courtCleans
-      ? // Following the film: what the shot reads as, nothing to click.
-        [
-          shotDirection(cleanShot),
-          shotDepth(cleanShot),
-          cleanCallOf(cleanShot.result),
-        ]
-          .filter(Boolean)
-          .join(" · ") || "Pick it in the list to move it"
+      ? (cleanCallOf(cleanShot.result) ?? "Pick it to move it")
       : cleanTarget === "contact"
         ? cleanShot.contactX == null
           ? "Click where it was hit"
-          : "Click to move where it was hit · C for the landing"
+          : "Click to move the hit"
         : cleanShot.landingX == null
           ? "Click where it landed"
-          : [
-              shotDirection(cleanShot),
-              shotDepth(cleanShot),
-              cleanCallOf(cleanShot.result),
-            ]
-              .filter(Boolean)
-              .join(" · ") + " — click to move the landing";
+          : "Click to move it";
 
   // The literal `<FilmCourtLayer court={{ … }}>` reads below would otherwise
   // rebuild every render; every field here is already stable (a primitive,
@@ -1647,7 +1631,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     Omit<FilmCourtProps, "dock" | "handleProps" | "grabbing">
   >(
     () => ({
-      mode: courtCardMode,
+      // A picked shot is on the card wherever the film stands.
+      mode: courtCleans ? "point" : courtCardMode,
       // Cleaning: one shot at a time — the picked one, else the one the
       // film is on — its hit and its landing alone.
       title: cleaning && cleanShot ? cleanCardTitle : courtTitle,
