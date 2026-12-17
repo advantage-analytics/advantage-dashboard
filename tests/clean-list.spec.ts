@@ -234,6 +234,6 @@ test.describe("Clean match: in the room", () => {
 
   test("the keys still run from a control focused in the list", () => {
     // The room is itself a dialog: a menu hands focus back inside it.
-    expect(rail).toContain('!owner.querySelector("[data-clean-list]")');
+    expect(rail).toContain('!owner.querySelector("[data-clean-bar=cleaning]")');
   });
 });

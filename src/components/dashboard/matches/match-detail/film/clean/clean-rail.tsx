@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   acceptedHint,
@@ -15,7 +15,6 @@ import {
   USER_REVIEW_ACTIONS,
   VERIFIED_TAG_ACTIONS,
   type LabelRowOperations,
-  type PlayingWindow,
   type RailAction,
 } from "@/components/admin/labels/label-row-parts";
 import { isShortcutSheetKey } from "@/components/admin/labels/label-shortcuts";
@@ -56,17 +55,22 @@ import {
 } from "@/lib/services/labels/session";
 
 import { CleanCompareStrip, useStartCompare } from "./clean-compare-strip";
-import { cleanHints, CleanPointList } from "./clean-point-list";
+import type { PointListTools } from "../point-list";
+import {
+  cleanHints,
+  CleanListContext,
+  useCleanTools,
+} from "./clean-point-list";
 import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
 
 /**
- * Clean match (prototype): the film room's drawer while cleaning is the label
- * console's list at 420px (`CleanPointList`, canvas "The clean list") with
- * the console's session, checks and keys underneath it, driven by
- * an in-browser session (`useCleanSession`) instead of the console's server
- * actions, with `permissions` (`cleanPermissions`) limiting what a reviewer
- * may change.
+ * Clean match (prototype), around the film room's drawer in both states: the
+ * drawer's one list gets its cleaning tools from here (`useCleanTools`) and
+ * turns them on with `on`. The label console's session, checks and keys are
+ * underneath, driven by an in-browser session (`useCleanSession`) instead of
+ * the console's server actions, with `permissions` (`cleanPermissions`)
+ * limiting what a reviewer may change.
  *
  * The console's keys come with it, read only while the room is cleaning
  * (the sheet, ⌘ / or ?, lists them: `cleanShortcutGroups`): F B V O S and
@@ -77,24 +81,28 @@ import type { CleanSession } from "./use-clean-session";
  * redo.
  */
 export function CleanRail({
+  on,
+  keys,
   session,
   openPointId,
   playingPointId,
   playingShotId,
-  playingWindow,
   selectedShotId,
   flagStops,
   onSelectPoint,
   onSelectShot,
   onToggleTarget,
   onLetGo,
-  onCollapse,
+  children,
 }: {
+  /** Cleaning. Off, the list is the one watched, and no key is taken. */
+  on: boolean;
+  /** The list is on screen: its keys are read only then. */
+  keys: boolean;
   session: CleanSession;
   openPointId: string | null;
   playingPointId: string | null;
   playingShotId: string | null;
-  playingWindow: PlayingWindow | null;
   selectedShotId: string | null;
   /** The points to check (`cleanFlagStops`), counted on the room's bar too. */
   flagStops: readonly FlagStop[];
@@ -111,8 +119,8 @@ export function CleanRail({
    * start. Null while no shot is picked (the film's own shot is followed).
    */
   onLetGo: (() => void) | null;
-  /** Hide the list: the room's drawer folds away (P, or "Points" to bring it back). */
-  onCollapse?: () => void;
+  /** The room's drawer, in both states: its list takes the tools. */
+  children: (tools: PointListTools) => React.ReactNode;
 }) {
   const { match } = useMatchData();
   const verified = Boolean(match.verification) && session.compare === null;
@@ -219,7 +227,35 @@ export function CleanRail({
       verified,
     };
   });
+  const strip = useMemo(
+    () => (
+      <CleanCompareStrip
+        session={session}
+        message={compare.message}
+        onGoToPoint={onSelectPoint}
+      />
+    ),
+    [session, compare.message, onSelectPoint],
+  );
+  const onShowShortcuts = useCallback(() => setSheetOpen(true), []);
+  const { tools, context } = useCleanTools({
+    on,
+    session,
+    names,
+    permissions,
+    operations,
+    verified,
+    pickedShotId: onLetGo ? selectedShotId : null,
+    playingShotId,
+    flagStops,
+    onSelectPoint,
+    onSelectShot,
+    onShowShortcuts,
+    onCompare: compare.start,
+    strip,
+  });
   useEffect(() => {
+    if (!on || !keys) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
       const owner = target?.closest?.(
@@ -227,7 +263,7 @@ export function CleanRail({
       );
       // The room is a dialog too: a control focused in the list (the trigger
       // a menu closed back to) is the room's, and the keys still run.
-      if (owner && !owner.querySelector("[data-clean-list]")) return;
+      if (owner && !owner.querySelector("[data-clean-bar=cleaning]")) return;
       // Enter presses the control it is on.
       if (
         e.key === "Enter" &&
@@ -466,41 +502,17 @@ export function CleanRail({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [on, keys]);
 
   return (
-    <>
+    <CleanListContext value={context}>
       <LabelShortcutsDialog
         open={sheetOpen}
         groups={shortcutGroups}
         onOpenChange={setSheetOpen}
       />
-      <CleanPointList
-        session={session}
-        names={names}
-        permissions={permissions}
-        operations={operations}
-        verified={verified}
-        openPointId={openPointId}
-        playingPointId={playingPointId}
-        playingShotId={playingShotId}
-        playingWindow={playingWindow}
-        pickedShotId={onLetGo ? selectedShotId : null}
-        flagStops={flagStops}
-        onSelectPoint={onSelectPoint}
-        onSelectShot={onSelectShot}
-        onShowShortcuts={() => setSheetOpen(true)}
-        onCollapse={onCollapse}
-        onCompare={compare.start}
-        strip={
-          <CleanCompareStrip
-            session={session}
-            message={compare.message}
-            onGoToPoint={onSelectPoint}
-          />
-        }
-      />
-    </>
+      {children(tools)}
+    </CleanListContext>
   );
 }
 

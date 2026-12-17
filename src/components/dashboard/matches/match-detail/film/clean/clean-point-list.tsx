@@ -15,18 +15,16 @@ import {
   Check,
   ChevronDown,
   Flag,
+  GripVertical,
   MoreHorizontal,
-  PanelRightClose,
   Undo2,
 } from "lucide-react";
 
-import { pointSentence } from "@/components/admin/labels/label-black-format";
 import {
   acceptedHint,
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
 import { RAIL_PRESS } from "@/components/admin/labels/label-black-parts";
-import { pointRowSlide } from "@/components/admin/labels/label-black-point-row";
 import {
   BlackEndedSuggestion,
   settleWellOnArrival,
@@ -39,9 +37,6 @@ import {
   TRAY_ACTION_PERMISSION,
 } from "@/components/admin/labels/label-black-shot-row";
 import {
-  labelHands,
-  placementLabel,
-  pointSummary,
   RESULT_LABEL,
   sideOptions,
   spinLabel,
@@ -51,13 +46,11 @@ import {
   type SideHands,
   type SideNames,
 } from "@/components/admin/labels/label-format";
-import { LabelGameBand } from "@/components/admin/labels/label-game-band";
 import { pointMenuActions } from "@/components/admin/labels/label-point-menu";
 import { RAIL_TONE_CLASS } from "@/components/admin/labels/label-rail-tone";
 import {
   allows,
   type LabelRowOperations,
-  type PlayingWindow,
   type RailAction,
 } from "@/components/admin/labels/label-row-parts";
 import {
@@ -66,9 +59,9 @@ import {
   zeroStartScore,
 } from "@/components/admin/labels/label-start-score";
 import { errorKindShotId } from "@/components/admin/labels/stroke-keys";
-import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
+import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
+import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { LabelShotPatch } from "@/lib/services/labels/edit";
 import type { FlagStop } from "@/lib/services/labels/flag-nav";
 import {
@@ -85,7 +78,6 @@ import { gameInSetOf, type LabelGame } from "@/lib/services/labels/operations";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { gameKey } from "@/lib/services/labels/score";
 import {
-  isServeStroke,
   liveShotsInOrder,
   type LabelPoint,
   type LabelShot,
@@ -94,7 +86,6 @@ import {
 import { playedOnResult } from "@/lib/services/labels/shot-derived";
 import { cn } from "@/lib/utils";
 
-import { filmProgressWidth } from "../film-clock";
 import { reducedMotionNow } from "../film-motion";
 import {
   FilmDarkMenu,
@@ -107,104 +98,114 @@ import {
   FILM_ROW_ACTION_ON_REACH,
   FILM_ROW_ACTION_TRANSITION,
 } from "../film-row-reveal";
-import { shotRowRevealDelay } from "../film-shots";
-import { LIST_TONE, ROW_TONE } from "../point-list-tone";
-import { useViewerMark } from "../use-viewer-mark";
+import {
+  rallyNumbering,
+  shotRowCells,
+  shotRowRevealDelay,
+  UNMEASURED,
+} from "../film-shots";
+import type { PointListTools } from "../point-list";
+import { WELL_TONE } from "../point-list-tone";
 import { directionOptions, directionPatch } from "./clean-direction";
 import type { CleanSession } from "./use-clean-session";
 
 /** The cleaning list's width: the console's rail less its time and positions. */
 export const CLEAN_LIST_WIDTH = 420;
 
-/** What the open rows read without re-rendering every row with it. */
-interface ListContext {
+/** What the tools in the rows read. */
+interface CleanContext {
   session: CleanSession;
   names: SideNames;
   hands: SideHands;
   permissions: ReadonlySet<RailAction>;
   operations: LabelRowOperations;
   ghosts: boolean;
+  /** Verified by Advantage, and not being compared: ticks are not the reader's. */
+  verified: boolean;
+  flags: ReadonlyMap<string, string>;
+  rowById: ReadonlyMap<string, LabelPoint>;
+  filmById: ReadonlyMap<string, MatchPoint>;
+  playingShotId: string | null;
+  /** The shot picked in the list: its arrows, its tray. Null while the film leads. */
+  pickedShotId: string | null;
+  onSelectShot: (shotId: string) => void;
 }
-const CleanListContext = createContext<ListContext | null>(null);
-function useCleanList(): ListContext {
+export const CleanListContext = createContext<CleanContext | null>(null);
+function useCleanList(): CleanContext {
   const value = use(CleanListContext);
-  if (!value) throw new Error("useCleanList is for CleanPointList's rows");
+  if (!value) throw new Error("useCleanList is for the cleaning tools");
   return value;
 }
 
 /**
- * Clean match's list (Match Cleaning canvas, "The clean list" with "Clean
- * match, distilled", 2026-12-16): the label console's list at 420px, less its
- * time and coordinate columns, which a reviewer never sees. What it shares
- * with the console is the console's own — the game bands and their drag, the
- * tray under the picked shot, the suggestion row, the tick and the motion
- * (`film-shot-well-open`, `film-shot-row-in`, `label-check-in`, the score
- * sliding aside for the ⋯) — so the two read and move as one list.
+ * Clean match's tools for the room's points list (`PointListTools`; Match
+ * Cleaning canvas, "The clean list" and "Clean match, distilled"). There is
+ * one list: the one the viewer was watching. Cleaning widens it from 320 to
+ * 420px and adds to the rows already there — a flag or the point's ⋯ and a
+ * tick at each row's end, menus on the open point's shots, a handle on each
+ * game — so nothing on screen changes places but the sheet's left edge.
  *
- * Every value of a shot is a menu: player, stroke, spin, direction and call.
- * The arrows are drawn on the picked shot and appear on hover on the others.
- * Each row ends in a tick that stays in view, the open row's too (⌘↩).
- *
- * On a verified match only forced / unforced may change: the list reads, with
- * no arrows, grips, Split or Delete, and the ticks are Advantage's.
+ * The parts are the label console's where the console has them: the shot
+ * tray, the suggestion row, the game drag, the tick and its motion. On a
+ * verified match only forced / unforced may change: no menus, handles, Split
+ * or Delete, and the ticks are Advantage's.
  *
  * Everything writes through the in-browser session (`useCleanSession`); the
  * console's keys are `CleanRail`'s.
  */
-export function CleanPointList({
+export function useCleanTools({
+  on,
   session,
   names,
   permissions,
   operations,
   verified,
-  openPointId,
-  playingPointId,
-  playingShotId,
-  playingWindow,
   pickedShotId,
+  playingShotId,
   flagStops,
   onSelectPoint,
   onSelectShot,
   onShowShortcuts,
-  onCollapse,
   onCompare,
   strip,
 }: {
+  on: boolean;
   session: CleanSession;
   names: SideNames;
   permissions: ReadonlySet<RailAction>;
   operations: LabelRowOperations;
-  /** Verified by Advantage, and not being compared: ticks are not the reader's. */
   verified: boolean;
-  openPointId: string | null;
-  playingPointId: string | null;
-  playingShotId: string | null;
-  playingWindow: PlayingWindow | null;
-  /** The shot picked in the list: its menus, its tray. Null while the film leads. */
   pickedShotId: string | null;
+  playingShotId: string | null;
   /** The points to check (`cleanFlagStops`): the rows carry their questions. */
   flagStops: readonly FlagStop[];
   onSelectPoint: (pointId: string) => void;
   onSelectShot: (shotId: string) => void;
   onShowShortcuts: () => void;
-  onCollapse?: () => void;
   /** Admins: start scoring against an analyst's labels. */
   onCompare?: () => void;
   /** Compare mode's strip, or the last refusal, under the header. */
   strip: React.ReactNode;
-}) {
-  const t = LIST_TONE.dark;
-  const sides = useMatchSides();
-  const workspace = useViewerMark();
-  const youIsPlayer1 = sides.you.isPlayer1;
-  const { rows, marks, scores, adScoring, startScore, moveGameBoundary } =
-    session;
+}): { tools: PointListTools; context: CleanContext } {
+  const { rows, points, marks, scores, adScoring, startScore } = session;
+  const { moveGameBoundary } = session;
   const ghosts = drawsGhosts(marks);
-  const hands = useMemo(() => labelHands(rows), [rows]);
   const canDrag = allows({ permissions }, "gameBoundary");
+  // The hands the list's own words use, so a direction reads one way.
+  const { context: filterContext } = useMatchFilters();
+  const { player1, player2 } = filterContext.hands;
+  const hands = useMemo<SideHands>(
+    () => ({ p1: player1, p2: player2 }),
+    [player1, player2],
+  );
+  const rowById = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
+  const filmById = useMemo(
+    () => new Map(points.map((p) => [p.id, p])),
+    [points],
+  );
 
   // A point's flag: its first open question, or the score stop's words.
-  const flagByPoint = useMemo(() => {
+  const flags = useMemo(() => {
     const out = new Map<string, string>();
     for (const stop of flagStops) {
       if (out.has(stop.pointId)) continue;
@@ -214,74 +215,24 @@ export function CleanPointList({
     return out;
   }, [flagStops]);
 
-  const live = useMemo(
-    () => rows.filter((p) => p.status !== "deleted"),
-    [rows],
-  );
-  // Each game's band above its first point, the score read your way round.
-  const bandBefore = useMemo(() => {
-    const byKey = new Map(scores.games.map((g) => [gameKey(g), g]));
-    const out = new Map<string, (typeof scores.games)[number]>();
-    for (const point of live) {
-      if (point.setNumber === null || point.gameNumber === null) continue;
-      const key = gameKey(point as LabelGame);
-      const band = byKey.get(key);
-      if (!band) continue;
-      byKey.delete(key);
-      out.set(
-        point.id,
-        youIsPlayer1
-          ? band
-          : {
-              ...band,
-              gamesBefore: band.gamesBefore.split("–").reverse().join("–"),
-            },
-      );
-    }
-    return out;
-  }, [live, scores, youIsPlayer1]);
-  const firstBandId = live[0]?.id ?? null;
-
-  // A game won early: its leftovers' question, on the bands.
+  // A game won early: its leftovers' question, in the game's header.
   const { onShiftGameOverflow } = operations;
-  const bandQuestions = useMemo(() => {
-    if (!canDrag) return null;
-    const asked = overflowBandQuestions(
-      gameOverflow(rows, adScoring, null, startScore),
-      scores.games,
-      rows,
-      marks.serveSides,
-    );
-    return new Map(
-      [...asked].map(([key, q]) => [
-        key,
-        {
-          text: q.text,
-          title: q.title,
-          actions: q.actions.map((a) => ({
-            label: a.label,
-            run:
-              a.kind === "recheck"
-                ? () => onSelectPoint(a.pointId)
-                : () => onShiftGameOverflow(a.fromPointId),
-          })),
-        },
-      ]),
-    );
-  }, [
-    canDrag,
-    rows,
-    adScoring,
-    startScore,
-    scores.games,
-    marks,
-    onSelectPoint,
-    onShiftGameOverflow,
-  ]);
+  const questions = useMemo(
+    () =>
+      on && canDrag
+        ? overflowBandQuestions(
+            gameOverflow(rows, adScoring, null, startScore),
+            scores.games,
+            rows,
+            marks.serveSides,
+          )
+        : null,
+    [on, canDrag, rows, adScoring, startScore, scores.games, marks],
+  );
 
-  // A band in the air and the point it would land above, as the console's
-  // rail plans it (`gameDropPoints`): the gap nearest the cursor, and no line
-  // where the band already sits.
+  // A game's header in the air and the point it would land above, as the
+  // console's rail plans it (`gameDropPoints`): the gap nearest the cursor,
+  // and no line where the game already starts.
   const [drag, setDrag] = useState<{
     game: LabelGame;
     before: string | null;
@@ -291,263 +242,233 @@ export function CleanPointList({
     () => (dragged ? gameDropPoints(rows, dragged) : null),
     [rows, dragged],
   );
-  const dragHandlers = useMemo(
-    () =>
-      canDrag
-        ? {
-            onStart: (game: LabelGame, event: React.DragEvent) => {
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/plain", "");
-              setDrag({ game, before: null });
-            },
-            onEnd: () => setDrag(null),
-          }
-        : undefined,
-    [canDrag],
-  );
-  const dropTarget = (event: React.DragEvent): string | null => {
-    if (!dragged || !dropPoints || dropPoints.size === 0) return null;
-    const start = gameStartPoint(rows, dragged);
-    const gaps = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>("[data-game-gap]"),
-    ].flatMap((gap) => {
-      const pointId = gap.dataset.gameGap;
-      return pointId && (dropPoints.has(pointId) || pointId === start)
-        ? [{ pointId, y: gap.getBoundingClientRect().top }]
-        : [];
-    });
-    const nearest = nearestGameDrop(gaps, event.clientY);
-    return nearest === start ? null : nearest;
-  };
 
   // Where the video starts: the saved line, or the editor once asked for.
   const [startEditing, setStartEditing] = useState(false);
-  const firstGame = scores.games[0];
-  const firstServer: LabelSide = firstGame?.server ?? "p1";
-  const firstGameType = firstGame?.gameType ?? "game";
 
-  // The open point stays in view as the flags and arrows move it.
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  // Once its shots have unfolded (250ms) they are brought in too, or, where
-  // they are taller than the list, its row to the top.
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!openPointId || !scroller) return;
-    const row = scroller.querySelector<HTMLElement>(
-      `[data-point-id="${CSS.escape(openPointId)}"]`,
-    );
-    row?.scrollIntoView({ block: "nearest" });
-    const unfolded = window.setTimeout(() => {
-      const group = row?.parentElement;
-      if (!group) return;
-      const under =
-        group.getBoundingClientRect().bottom -
-        scroller.getBoundingClientRect().bottom;
-      const above =
-        row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      if (under <= 0) return;
-      scroller.scrollBy({
-        top: Math.min(under + 8, above),
-        behavior: reducedMotionNow() ? "auto" : "smooth",
+  const tools = useMemo<PointListTools>(() => {
+    const gameOf = (pointId: string): LabelGame | null => {
+      const row = rowById.get(pointId);
+      return row && row.setNumber !== null && row.gameNumber !== null
+        ? { setNumber: row.setNumber, gameNumber: row.gameNumber }
+        : null;
+    };
+    const first = scores.games[0];
+    const firstType = first?.gameType ?? "game";
+    const same = (a: LabelGame | null, b: LabelGame | null) =>
+      a !== null &&
+      b !== null &&
+      a.setNumber === b.setNumber &&
+      a.gameNumber === b.gameNumber;
+    const movable = (pointId: string) =>
+      canDrag && !same(gameOf(pointId), first ?? null);
+    const dropTarget = (event: React.DragEvent): string | null => {
+      if (!dragged || !dropPoints || dropPoints.size === 0) return null;
+      const start = gameStartPoint(rows, dragged);
+      const gaps = [
+        ...event.currentTarget.querySelectorAll<HTMLElement>("[data-game-gap]"),
+      ].flatMap((gap) => {
+        const pointId = gap.dataset.gameGap;
+        return pointId && (dropPoints.has(pointId) || pointId === start)
+          ? [{ pointId, y: gap.getBoundingClientRect().top }]
+          : [];
       });
-    }, 270);
-    return () => window.clearTimeout(unfolded);
-  }, [openPointId]);
-
-  const context = useMemo<ListContext>(
-    () => ({ session, names, hands, permissions, operations, ghosts }),
-    [session, names, hands, permissions, operations, ghosts],
-  );
-  const { onSetChecked } = operations;
-  const you = useMemo(
-    () => ({
-      initials: sides.you.initials,
-      crestUrl: sides.you.player.crestUrl ?? null,
-    }),
-    [sides.you.initials, sides.you.player.crestUrl],
-  );
-  const opp = useMemo(
-    () => ({
-      initials: sides.opp.initials,
-      crestUrl: sides.opp.player.crestUrl ?? null,
-    }),
-    [sides.opp.initials, sides.opp.player.crestUrl],
-  );
-
-  return (
-    <CleanListContext value={context}>
-      <section
-        aria-label="Clean match"
-        data-clean-list=""
-        className={cn(
-          RAIL_TONE_CLASS.dark,
-          "flex min-h-0 flex-1 flex-col text-white",
-        )}
-      >
-        <div className={t.header}>
-          <HeaderIcon
-            label="Undo"
-            shortcut="⌘Z"
-            disabled={!session.canUndo}
-            onClick={session.undo}
-          >
-            <Undo2 className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-          </HeaderIcon>
-          <div className="flex-1" />
-          <SessionMenu
-            canEdit={canDrag}
-            changed={session.changed}
-            startSet={startScore !== null}
-            onSetStart={() => {
-              setStartEditing(true);
-              scrollerRef.current?.scrollTo({ top: 0 });
-            }}
-            onShowShortcuts={onShowShortcuts}
-            onResetAll={session.resetAll}
-            onCompare={session.compare ? undefined : onCompare}
-          />
-          {onCollapse ? (
-            <ChromeTooltip
-              label="Collapse point list"
-              shortcut="P"
-              side="bottom"
-            >
-              <button
-                type="button"
-                onClick={onCollapse}
-                aria-label="Collapse point list"
-                className={t.collapse}
-              >
-                <PanelRightClose
-                  className={t.collapseIcon}
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-              </button>
-            </ChromeTooltip>
+      const nearest = nearestGameDrop(gaps, event.clientY);
+      return nearest === start ? null : nearest;
+    };
+    return {
+      on,
+      flags,
+      RowEnd,
+      RowLead,
+      Shots,
+      header: (
+        <CleanHeader
+          canEdit={canDrag}
+          canUndo={session.canUndo}
+          onUndo={session.undo}
+          changed={session.changed}
+          startSet={startScore !== null}
+          onSetStart={() => setStartEditing(true)}
+          onShowShortcuts={onShowShortcuts}
+          onResetAll={session.resetAll}
+          onCompare={session.compare ? undefined : onCompare}
+        />
+      ),
+      strip: (
+        <>
+          {strip}
+          {startScore !== null && !startEditing ? (
+            <div className={RAIL_TONE_CLASS.dark}>
+              <LabelStartScoreLine
+                start={startScore}
+                names={names}
+                gameType={firstType}
+                onEdit={canDrag ? () => setStartEditing(true) : undefined}
+              />
+            </div>
           ) : null}
-        </div>
-
-        {strip}
-
-        {startScore !== null && !startEditing ? (
-          <LabelStartScoreLine
-            start={startScore}
-            names={names}
-            gameType={firstGameType}
-            onEdit={canDrag ? () => setStartEditing(true) : undefined}
-          />
-        ) : null}
-
-        <div
-          ref={scrollerRef}
-          className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2"
-          onDragOver={
-            drag
-              ? (event) => {
-                  const before = dropTarget(event);
-                  if (before !== null) {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
-                  }
-                  if (before !== drag.before) {
-                    setDrag({ game: drag.game, before });
-                  }
-                }
-              : undefined
-          }
-          onDrop={
-            drag
-              ? (event) => {
-                  const before = dropTarget(event);
-                  setDrag(null);
-                  if (before === null) return;
-                  event.preventDefault();
-                  moveGameBoundary(drag.game, before);
-                }
-              : undefined
-          }
-        >
           {startEditing ? (
-            <LabelStartScoreEditor
-              initial={startScore}
-              defaultServer={firstServer}
-              names={names}
-              gameType={firstGameType}
-              onCancel={() => setStartEditing(false)}
-              onSave={(start) => {
-                setStartEditing(false);
-                session.setStartScore(start);
-              }}
-            />
+            <div className={RAIL_TONE_CLASS.dark}>
+              <LabelStartScoreEditor
+                initial={startScore}
+                defaultServer={first?.server ?? "p1"}
+                names={names}
+                gameType={firstType}
+                onCancel={() => setStartEditing(false)}
+                onSave={(start) => {
+                  setStartEditing(false);
+                  session.setStartScore(start);
+                }}
+              />
+            </div>
           ) : null}
-          {live.map((point) => {
-            const band = bandBefore.get(point.id);
-            const isOpen = point.id === openPointId;
-            const isPlaying = point.id === playingPointId;
-            const isYou =
-              point.winner !== null && (point.winner === "p1") === youIsPlayer1;
-            return (
-              <div key={point.id}>
-                {drag ? (
-                  <div
-                    data-game-gap={point.id}
-                    data-game-drop={drag.before === point.id ? "" : undefined}
-                    aria-hidden="true"
-                    className="pointer-events-none relative h-0"
-                  >
-                    {drag.before === point.id ? (
-                      <span className="absolute inset-x-2 -top-px h-0.5 rounded-full bg-[var(--blue)]" />
-                    ) : null}
-                  </div>
-                ) : null}
-                {band ? (
-                  <LabelGameBand
-                    band={band}
-                    points={rows}
-                    names={names}
-                    drag={point.id === firstBandId ? undefined : dragHandlers}
-                    gripTrack
-                    dragging={
-                      dragged?.setNumber === band.setNumber &&
-                      dragged.gameNumber === band.gameNumber
-                    }
-                    question={bandQuestions?.get(gameKey(band))}
-                  />
-                ) : null}
-                <CleanPointRow
-                  point={point}
-                  names={names}
-                  hands={hands}
-                  score={scores.points.get(point.id)?.scoreBefore ?? null}
-                  flag={flagByPoint.get(point.id) ?? null}
-                  who={isYou ? you : opp}
-                  mark={isYou ? workspace : null}
-                  isYou={isYou}
-                  open={isOpen}
-                  playingStart={
-                    isPlaying ? (playingWindow?.start ?? null) : null
-                  }
-                  playingEnd={isPlaying ? (playingWindow?.end ?? null) : null}
-                  verified={verified}
-                  onSelect={onSelectPoint}
-                  onSetChecked={onSetChecked}
-                />
-                {isOpen ? (
-                  <OpenPoint
-                    point={point}
-                    playingShotId={playingShotId}
-                    pickedShotId={pickedShotId}
-                    onSelectShot={onSelectShot}
-                  />
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    </CleanListContext>
+        </>
+      ),
+      bandProps: (pointId) => {
+        const game = gameOf(pointId);
+        if (!game || !movable(pointId)) return {};
+        return {
+          draggable: true,
+          "data-game-draggable": "",
+          "data-dragging": same(dragged, game) ? "" : undefined,
+          onDragStart: (event: React.DragEvent) => {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", "");
+            setDrag({ game, before: null });
+          },
+          onDragEnd: () => setDrag(null),
+        } as React.HTMLAttributes<HTMLDivElement>;
+      },
+      bandLead: (pointId) =>
+        movable(pointId) ? (
+          <GripVertical
+            data-game-grip=""
+            className="label-court-view-in absolute left-px size-3 text-white/35 transition-colors duration-[var(--duration-hover)] group-hover/band:text-white/80"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        ) : null,
+      bandEnd: (pointId) => {
+        const game = gameOf(pointId);
+        const q = game ? questions?.get(gameKey(game)) : undefined;
+        if (!q) return null;
+        return (
+          <span
+            data-game-question=""
+            className="mono tabular flex items-center gap-2 text-[10px] text-[rgb(252,211,77)]"
+          >
+            <ChromeTooltip label={q.title} side="bottom" wrap>
+              <span>{q.text}</span>
+            </ChromeTooltip>
+            {q.actions.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                draggable={false}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={
+                  a.kind === "recheck"
+                    ? () => onSelectPoint(a.pointId)
+                    : () => onShiftGameOverflow(a.fromPointId)
+                }
+                className="cursor-pointer rounded-[4px] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+              >
+                {a.label}
+              </button>
+            ))}
+          </span>
+        );
+      },
+      gap: (pointId) =>
+        drag ? (
+          <div
+            data-game-gap={pointId}
+            data-game-drop={drag.before === pointId ? "" : undefined}
+            aria-hidden="true"
+            className="pointer-events-none relative z-[1] h-0"
+          >
+            {drag.before === pointId ? (
+              <span className="absolute inset-x-2 -top-px h-0.5 rounded-full bg-[var(--blue)]" />
+            ) : null}
+          </div>
+        ) : null,
+      scroller: drag
+        ? {
+            onDragOver: (event) => {
+              const before = dropTarget(event);
+              if (before !== null) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              }
+              if (before !== drag.before) setDrag({ game: drag.game, before });
+            },
+            onDrop: (event) => {
+              const before = dropTarget(event);
+              setDrag(null);
+              if (before === null) return;
+              event.preventDefault();
+              moveGameBoundary(drag.game, before);
+            },
+          }
+        : {},
+    };
+  }, [
+    on,
+    rowById,
+    rows,
+    scores.games,
+    canDrag,
+    dragged,
+    dropPoints,
+    drag,
+    flags,
+    questions,
+    names,
+    session,
+    startScore,
+    startEditing,
+    strip,
+    onShowShortcuts,
+    onCompare,
+    onSelectPoint,
+    onShiftGameOverflow,
+    moveGameBoundary,
+  ]);
+
+  const context = useMemo<CleanContext>(
+    () => ({
+      session,
+      names,
+      hands,
+      permissions,
+      operations,
+      ghosts,
+      verified,
+      flags,
+      rowById,
+      filmById,
+      playingShotId,
+      pickedShotId,
+      onSelectShot,
+    }),
+    [
+      session,
+      names,
+      hands,
+      permissions,
+      operations,
+      ghosts,
+      verified,
+      flags,
+      rowById,
+      filmById,
+      playingShotId,
+      pickedShotId,
+      onSelectShot,
+    ],
   );
+  return { tools, context };
 }
 
 /* ── The header ────────────────────────────────────────────────────────── */
@@ -583,6 +504,30 @@ function HeaderIcon({
         </button>
       </span>
     </ChromeTooltip>
+  );
+}
+
+/** Undo and the ⋯, beside the list's own count and collapse. */
+function CleanHeader({
+  canUndo,
+  onUndo,
+  ...menu
+}: {
+  canUndo: boolean;
+  onUndo: () => void;
+} & React.ComponentProps<typeof SessionMenu>) {
+  return (
+    <span className="label-court-view-in flex items-center gap-0.5">
+      <HeaderIcon
+        label="Undo"
+        shortcut="⌘Z"
+        disabled={!canUndo}
+        onClick={onUndo}
+      >
+        <Undo2 className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+      </HeaderIcon>
+      <SessionMenu {...menu} />
+    </span>
   );
 }
 
@@ -664,209 +609,145 @@ function SessionMenu({
   );
 }
 
-/* ── A point ───────────────────────────────────────────────────────────── */
+/* ── A row's own tools ─────────────────────────────────────────────────── */
 
-/** The console's tracks: number · mark · the two lines · flag · score · tick. */
-const POINT_GRID =
-  "grid grid-cols-[22px_30px_minmax(0,1fr)_auto_auto_22px] items-center gap-x-[10px] min-h-[52px] px-[14px] py-1.5";
-
-/** "Backspin Middle · 4 shot rally": the console's second line, less its time. */
-function pointDetail(point: LabelPoint, hands: SideHands): string {
-  const last = point.shots.filter((s) => s.status !== "deleted").at(-1);
-  const how = last
-    ? [spinLabel(last.stroke, last.spin), placementLabel(last, hands)]
-        .filter(Boolean)
-        .join(" ")
-    : "";
-  const { rally } = pointSummary(point);
-  const serveOnly =
-    rally === 0 || (rally === 1 && !!last && isServeStroke(last.stroke));
-  return [how, serveOnly ? "serve only" : `${rally} shot rally`]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-const CleanPointRow = memo(function CleanPointRow({
-  point,
-  names,
-  hands,
-  score,
-  flag,
-  who,
-  mark,
-  isYou,
+/** Before the score: the flag or, reached for, the point's ⋯ in its place. */
+const RowLead = memo(function RowLead({
+  pointId,
   open,
-  playingStart,
-  playingEnd,
+}: {
+  pointId: string;
+  open: boolean;
+}) {
+  const { rowById, flags, verified } = useCleanList();
+  const point = rowById.get(pointId);
+  if (!point || verified) return null;
+  return (
+    <RowLeadParts point={point} open={open} flagged={flags.has(pointId)} />
+  );
+});
+
+const RowLeadParts = memo(function RowLeadParts({
+  point,
+  open,
+  flagged,
+}: {
+  point: LabelPoint;
+  open: boolean;
+  flagged: boolean;
+}) {
+  return (
+    <span className="relative flex size-[22px] shrink-0 items-center justify-center">
+      {flagged ? (
+        <Flag
+          className={cn(
+            "absolute size-3 text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)]",
+            open
+              ? "opacity-0"
+              : "group-focus-within/row:opacity-0 group-hover/row:opacity-0 touch:opacity-0",
+          )}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      ) : null}
+      <span
+        className={cn(
+          FILM_ROW_ACTION_TRANSITION,
+          open
+            ? FILM_ROW_ACTION_HELD
+            : cn(
+                FILM_ROW_ACTION_ON_REACH,
+                "has-[[aria-expanded=true]]:opacity-100",
+              ),
+        )}
+      >
+        <PointMenu point={point} />
+      </span>
+    </span>
+  );
+});
+
+/** After the score: the tick. */
+const RowEnd = memo(function RowEnd({
+  pointId,
+  open,
+}: {
+  pointId: string;
+  open: boolean;
+}) {
+  const { rowById, verified, operations } = useCleanList();
+  const point = rowById.get(pointId);
+  if (!point) return null;
+  return (
+    <RowEndParts
+      point={point}
+      open={open}
+      verified={verified}
+      onSetChecked={operations.onSetChecked}
+    />
+  );
+});
+
+const RowEndParts = memo(function RowEndParts({
+  point,
+  open,
   verified,
-  onSelect,
   onSetChecked,
 }: {
   point: LabelPoint;
-  names: SideNames;
-  hands: SideHands;
-  score: string | null;
-  /** What the checks ask about this point, in place of its grey line. */
-  flag: string | null;
-  who: { initials: string; crestUrl: string | null };
-  mark: ReturnType<typeof useViewerMark>;
-  isYou: boolean;
   open: boolean;
-  playingStart: number | null;
-  playingEnd: number | null;
   verified: boolean;
-  onSelect: (pointId: string) => void;
   onSetChecked: (pointId: string, checked: boolean) => void;
 }) {
-  const number = point.pointIndex + 1;
-  const sentence = pointSentence(point, names);
-  const checked = verified || point.checkedAt !== null;
-  const slide = pointRowSlide(!verified, open);
+  const checked = point.checkedAt !== null;
   const justChecked = useJustChecked(checked);
-  return (
-    <div
-      data-row="point"
-      data-point-id={point.id}
-      data-open={open ? "true" : undefined}
-      onClick={(event) => {
-        // A click that lands in a control is that control's.
-        if ((event.target as Element).closest("[data-cell]")) return;
-        onSelect(point.id);
-      }}
+  const number = point.pointIndex + 1;
+  if (verified) {
+    return (
+      <span className="flex size-[22px] shrink-0 items-center justify-center text-[var(--success)]">
+        <Check className="size-3.5" strokeWidth={2.2} aria-label="Verified" />
+      </span>
+    );
+  }
+  const tick = (
+    <button
+      type="button"
+      data-check-row=""
+      // The glyph answers a tick made while the row is on screen, by the
+      // click or by ⌘↩; a row that mounts ticked plays nothing.
+      data-just-checked={justChecked ? "" : undefined}
+      aria-pressed={checked}
+      aria-label={`Point ${number} checked`}
+      onClick={() => onSetChecked(point.id, !checked)}
       className={cn(
-        POINT_GRID,
-        "group/row relative cursor-pointer transition-colors duration-200",
-        open ? "bg-white/[0.08]" : "hover:bg-white/[0.06]",
+        "flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        RAIL_PRESS,
+        checked
+          ? "text-[var(--success)]"
+          : open
+            ? "text-white/50 hover:text-white"
+            : "text-white/[0.22] group-hover/row:text-white/50 hover:text-white",
       )}
     >
-      <span className="mono tabular text-[10px] text-white/35">{number}</span>
-      {mark || who.crestUrl ? (
-        <WorkspaceMark
-          workspace={
-            mark ?? { kind: "team", mark: who.initials, iconUrl: who.crestUrl }
-          }
-          className="size-[30px] rounded-[var(--radius-button)] text-[11px] tracking-[0.3px]"
-        />
-      ) : (
-        <span aria-hidden="true" className={ROW_TONE.dark.mark}>
-          {who.initials}
-        </span>
-      )}
-      <button
-        type="button"
-        data-point-go=""
-        aria-label={`Point ${number}: ${sentence}${isYou ? ", your point" : ""}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onSelect(point.id);
-        }}
-        className="flex min-w-0 cursor-pointer flex-col gap-px rounded-[var(--radius-button)] text-left focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-      >
-        <span className="truncate text-[12px] font-medium text-white">
-          {sentence}
-        </span>
-        <span
-          data-point-flag={flag ? "" : undefined}
-          className={cn(
-            "truncate text-[11px]",
-            flag ? "text-[var(--rail-amber)]" : "text-white/45",
-          )}
-        >
-          {flag ?? pointDetail(point, hands)}
-        </span>
-      </button>
-      <span className={cn("inline-flex", slide)}>
-        {flag ? (
-          <Flag
-            className="size-3 text-[var(--rail-amber)]"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        ) : null}
-      </span>
-      <span
-        className={cn(
-          "mono tabular min-w-[34px] text-right text-[11px] text-white/85",
-          slide,
-        )}
-      >
-        {score ?? (
-          <>
-            <span aria-hidden="true" className="text-white/35">
-              —
-            </span>
-            <span className="sr-only">No score</span>
-          </>
-        )}
-      </span>
-      {verified ? null : (
-        <span
-          data-row-actions=""
-          data-cell=""
-          onClick={(event) => event.stopPropagation()}
-          className={cn(
-            "absolute inset-y-0 right-[42px] inline-flex items-center",
-            FILM_ROW_ACTION_TRANSITION,
-            open
-              ? FILM_ROW_ACTION_HELD
-              : cn(
-                  FILM_ROW_ACTION_ON_REACH,
-                  "has-[[aria-expanded=true]]:opacity-100",
-                ),
-          )}
-        >
-          <PointMenu point={point} />
-        </span>
-      )}
-      {verified ? (
-        <span className="flex size-[22px] items-center justify-center text-[var(--success)]">
-          <Check className="size-3.5" strokeWidth={2.2} aria-label="Verified" />
-        </span>
-      ) : (
-        <ChromeTooltip
-          label={checked ? "Uncheck point" : "Mark point checked"}
-          shortcut={open ? "⌘↩" : undefined}
-          side="top"
-        >
-          <button
-            type="button"
-            data-cell=""
-            data-check-row=""
-            // The glyph answers a tick made while the row is on screen, by
-            // the click or by ⌘↩; a row that mounts ticked plays nothing.
-            data-just-checked={justChecked ? "" : undefined}
-            aria-pressed={checked}
-            aria-label={`Point ${number} checked`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onSetChecked(point.id, !checked);
-            }}
-            className={cn(
-              "flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-              RAIL_PRESS,
-              checked
-                ? "text-[var(--success)]"
-                : open
-                  ? "text-white/50 hover:text-white"
-                  : "text-white/[0.22] group-hover/row:text-white/50 hover:text-white",
-            )}
-          >
-            <Check
-              className="label-check-in size-3.5"
-              strokeWidth={2.2}
-              aria-hidden="true"
-            />
-          </button>
-        </ChromeTooltip>
-      )}
-      {playingStart !== null && playingEnd !== null ? (
-        <span
-          aria-hidden="true"
-          className="absolute bottom-0 left-0 h-0.5 bg-[var(--blue)]"
-          style={{ width: filmProgressWidth(playingStart, playingEnd) }}
-        />
-      ) : null}
-    </div>
+      <Check
+        className="label-check-in size-3.5"
+        strokeWidth={2.2}
+        aria-hidden="true"
+      />
+    </button>
+  );
+  // The open row's tick alone has a tooltip: one on every row is much of what
+  // a match's list costs, and the others carry its words for a reader who
+  // needs them.
+  if (!open) return tick;
+  return (
+    <ChromeTooltip
+      label={checked ? "Uncheck point" : "Mark point checked"}
+      shortcut="⌘↩"
+      side="top"
+    >
+      {tick}
+    </ChromeTooltip>
   );
 });
 
@@ -885,32 +766,46 @@ function useJustChecked(checked: boolean): boolean {
 
 function PointMenu({ point }: { point: LabelPoint }) {
   const [open, setOpen] = useState(false);
+  // The menu's own machinery arrives with the first press.
+  const [made, setMade] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const number = point.pointIndex + 1;
+  const trigger = (
+    <button
+      type="button"
+      aria-label={`Point ${number} actions`}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      data-point-menu=""
+      onClick={
+        made
+          ? undefined
+          : () => {
+              setMade(true);
+              setOpen(true);
+            }
+      }
+      className={cn(
+        "inline-flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-white/75 hover:bg-white/[0.14] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        RAIL_PRESS,
+        open && "bg-white/[0.14] text-white",
+      )}
+    >
+      <MoreHorizontal
+        className="size-3.5"
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+    </button>
+  );
+  if (!made) return trigger;
   return (
     <FilmDarkMenu
       open={open}
       onOpenChange={setOpen}
       label={`Point ${number}`}
       width={236}
-      trigger={
-        <button
-          type="button"
-          aria-label={`Point ${number} actions`}
-          data-point-menu=""
-          className={cn(
-            "inline-flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-white/75 hover:bg-white/[0.14] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-            RAIL_PRESS,
-            open && "bg-white/[0.14] text-white",
-          )}
-        >
-          <MoreHorizontal
-            className="size-3.5"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        </button>
-      }
+      trigger={trigger}
     >
       {/* Planned only while open: it scans every row. */}
       {open ? <PointMenuItems point={point} close={close} /> : null}
@@ -1073,22 +968,73 @@ function asQuestion<T extends { label: string }>(hint: T): T {
 
 /* ── The open point's shots ────────────────────────────────────────────── */
 
-/** # · player · stroke · spin · direction · call. */
+/**
+ * # · player · stroke · spin · direction · call: the watching list's columns,
+ * on its tracks (12px, then 57px, 8px apart), with spin let in. The rows are
+ * as wide as the cleaning list from the first frame, so as the sheet opens it
+ * uncovers the columns instead of squeezing them.
+ */
 const SHOT_GRID =
-  "grid grid-cols-[22px_50px_minmax(0,1fr)_66px_93px_42px] items-center gap-x-1.5 h-[34px] px-[14px] text-[11px] leading-[14px]";
+  "grid min-w-[420px] grid-cols-[12px_57px_minmax(0,1fr)_62px_92px_40px] items-center gap-x-2 h-[34px] px-[14px] text-[11px] leading-[14px]";
+
+const Shots = memo(function Shots({
+  pointId,
+  still,
+}: {
+  pointId: string;
+  still: boolean;
+}) {
+  const { rowById, filmById } = useCleanList();
+  const point = rowById.get(pointId);
+  const film = filmById.get(pointId);
+  return point && film ? (
+    <OpenPoint key={pointId} point={point} film={film} still={still} />
+  ) : null;
+});
 
 function OpenPoint({
   point,
-  playingShotId,
-  pickedShotId,
-  onSelectShot,
+  film,
+  still,
 }: {
   point: LabelPoint;
-  playingShotId: string | null;
-  pickedShotId: string | null;
-  onSelectShot: (shotId: string) => void;
+  film: MatchPoint;
+  /** Already open as the list turned: the shots are simply there. */
+  still: boolean;
 }) {
-  const { session, names, operations, permissions, ghosts } = useCleanList();
+  const {
+    session,
+    names,
+    operations,
+    permissions,
+    ghosts,
+    pickedShotId,
+    playingShotId,
+    onSelectShot,
+  } = useCleanList();
+  // Opened by the reader, its shots are brought into view once unfolded
+  // (250ms); or, where they are taller than the list, its row to the top.
+  const wellRef = useRef<HTMLDivElement>(null);
+  const [unfolds] = useState(!still);
+  useEffect(() => {
+    if (!unfolds) return;
+    const unfolded = window.setTimeout(() => {
+      const well = wellRef.current;
+      const scroller = well?.closest<HTMLElement>(".overflow-y-auto");
+      if (!well || !scroller) return;
+      const box = scroller.getBoundingClientRect();
+      const at = well.getBoundingClientRect();
+      const under = at.bottom - box.bottom;
+      if (under <= 0) return;
+      scroller.scrollBy({
+        top: Math.min(under + 8, at.top - 52 - box.top),
+        behavior: reducedMotionNow() ? "auto" : "smooth",
+      });
+    }, 270);
+    return () => window.clearTimeout(unfolded);
+  }, [unfolds]);
+  const numbering = useMemo(() => rallyNumbering(film.shots), [film]);
+  const filmShots = new Map((film.shots ?? []).map((s) => [s.id, s]));
   const may = (action: RailAction) => allows({ permissions }, action);
   const shots = liveShotsInOrder(point, ghosts);
   const edit = {
@@ -1121,17 +1067,20 @@ function OpenPoint({
   const errorShotId = errorKindShotId(point);
   return (
     <div
+      ref={wellRef}
       data-clean-open-point=""
-      data-shots-for={point.id}
-      className="film-shot-well-open"
-      onAnimationEnd={settleWellOnArrival}
-      onPointerDownCapture={settleWellOnReach}
-      onKeyDownCapture={settleWellOnReach}
+      className={cn(
+        RAIL_TONE_CLASS.dark,
+        unfolds ? "film-shot-well-open" : "film-shot-well-still",
+      )}
+      onAnimationEnd={unfolds ? settleWellOnArrival : undefined}
+      onPointerDownCapture={unfolds ? settleWellOnReach : undefined}
+      onKeyDownCapture={unfolds ? settleWellOnReach : undefined}
     >
-      <div className="min-h-0 overflow-hidden bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),inset_0_-1px_0_rgba(255,255,255,0.06)]">
+      <div className={WELL_TONE.dark.inner}>
         {shots.map((shot, i) => {
           const picked = shot.id === pickedShotId;
-          const number = i + 1;
+          const number = numbering.numbers.get(shot.id) ?? i + 1;
           const errorKind =
             errorShotId === shot.id && may("errorKind")
               ? {
@@ -1159,6 +1108,7 @@ function OpenPoint({
             <div key={shot.id}>
               <CleanShotRow
                 shot={shot}
+                film={filmShots.get(shot.id) ?? null}
                 point={point}
                 next={shots[i + 1] ?? null}
                 number={number}
@@ -1186,6 +1136,7 @@ function OpenPoint({
 
 function CleanShotRow({
   shot,
+  film,
   next,
   point,
   number,
@@ -1195,6 +1146,8 @@ function CleanShotRow({
   onSelect,
 }: {
   shot: LabelShot;
+  /** The same shot as the film reads it: where it went. */
+  film: MatchShot | null;
   /** The shot that answered it, if any. */
   next: LabelShot | null;
   point: LabelPoint;
@@ -1211,7 +1164,12 @@ function CleanShotRow({
     if (values) session.patchShot(shot.id, values);
   };
   const select = () => onSelect(shot.id);
-  const direction = placementLabel(shot, hands);
+  // In the watching list's own words, so nothing is renamed as it turns.
+  const side = shot.hitter;
+  const placed = film
+    ? shotRowCells(film, number, "", null, side ? hands[side] : null).placement
+    : null;
+  const direction = placed && placed !== UNMEASURED ? placed : null;
   // An empty call the next shot settles: it played the ball, so it was in.
   const result = playedOnResult(shot, next, point.ending);
   const results = shotResultMenu(shot, false);
@@ -1229,7 +1187,7 @@ function CleanShotRow({
       className={cn(
         SHOT_GRID,
         "film-shot-row-in group/shot cursor-pointer transition-colors duration-200",
-        picked || lit ? "bg-white/[0.12]" : "hover:bg-white/[0.06]",
+        picked || lit ? WELL_TONE.dark.lit : WELL_TONE.dark.rest,
       )}
     >
       <button
@@ -1242,7 +1200,7 @@ function CleanShotRow({
         }}
         className={cn(
           "mono tabular h-[22px] cursor-pointer rounded-[var(--radius-button)] text-left text-[10px] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-          picked || lit ? "text-white/80" : "text-white/35",
+          "text-white/35",
         )}
       >
         {number}
@@ -1355,11 +1313,11 @@ function ValueMenu({
   const [open, setOpen] = useState(false);
   const ink = missed
     ? "text-[#F87171]"
-    : picked || lit
+    : picked || (lit && strong)
       ? "text-white"
       : strong
-        ? "text-white/72"
-        : "text-white/45";
+        ? "text-white/[0.72]"
+        : "text-white/50";
   const words = (
     <span className="min-w-0 truncate">
       {text ?? (

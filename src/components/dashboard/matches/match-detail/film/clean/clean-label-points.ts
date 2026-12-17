@@ -14,6 +14,7 @@
  * server loader.
  */
 
+import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
 import { isServeStroke } from "@/lib/services/labels/session";
@@ -214,9 +215,46 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
       const kind = point.errorKind === "forced" ? "Forced" : "Unforced";
       return stroke ? `${stroke} ${kind} Error` : `${kind} Error`;
     }
+    case "not_a_point":
+      return "Not a point";
     default:
       return fallback;
   }
+}
+
+/**
+ * The scores an edit moved, written onto the film's points so the list and
+ * the board call them as they now stand. Only where the rows' own count moved
+ * (`now` against `was`): elsewhere the analysis's score stands, as read.
+ */
+export function withMovedScores(
+  points: readonly MatchPoint[],
+  was: LabelScores,
+  now: LabelScores,
+): MatchPoint[] {
+  const games = (scores: LabelScores) =>
+    new Map(scores.games.map((g) => [`${g.setNumber}-${g.gameNumber}`, g]));
+  const wasGames = games(was);
+  const nowGames = games(now);
+  return points.map((point) => {
+    const before = was.points.get(point.id)?.scoreBefore ?? null;
+    const after = now.points.get(point.id)?.scoreBefore ?? null;
+    const key = `${point.setNumber}-${point.gameNumber}`;
+    const gameBefore = wasGames.get(key)?.gamesBefore;
+    const gameAfter = nowGames.get(key)?.gamesBefore;
+    let next = point;
+    if (after !== null && after !== before) {
+      const raw = after.replace("–", "-").replace(/\bAd\b/, "AD");
+      next = { ...next, pointScore: raw, pointScoreRaw: raw };
+    }
+    if (gameAfter && gameAfter !== gameBefore) {
+      // The rows count player 1 first; the film's points, the server.
+      const pair = gameAfter.split("–");
+      const raw = (point.serverIsPlayer1 ? pair : pair.reverse()).join("-");
+      next = { ...next, gameScore: raw, gameScoreRaw: raw };
+    }
+    return next;
+  });
 }
 
 function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {

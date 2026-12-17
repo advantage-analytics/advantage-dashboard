@@ -391,8 +391,11 @@ function FilmRoom({
   // The room's film follows the edits, cleaning or watching again after it;
   // the report around it stays Advantage's until edits are saved. Compare
   // mode's rows are another reading, so they show only while comparing.
+  // With nothing edited they are the report's own array, so starting to clean
+  // hands the film nothing new to work out.
   const showsEdits =
-    cleaning || (room !== null && clean.changed > 0 && !clean.compare);
+    (cleaning && (clean.changed > 0 || clean.compare !== null)) ||
+    (room !== null && clean.changed > 0 && !clean.compare);
   const filmPoints = showsEdits ? clean.points : points;
   // Follow the film, or hold the point being read (T17 design). Owned HERE,
   // not by the room or the list: the room unmounts on exit and `PointList`
@@ -580,18 +583,17 @@ function FilmRoom({
   // The cut the room lists: the report's, over the edited points. With
   // nothing cut, every edited point, a split's new one included.
   const roomPoints = useMemo(() => {
-    if (cleaning) return filmPoints;
     if (!showsEdits) return filteredPoints;
     if (filteredPoints.length === points.length) return filmPoints;
-    const ids = new Set(filteredPoints.map((p) => p.id));
-    return filmPoints.filter((p) => ids.has(p.id));
-  }, [cleaning, showsEdits, filmPoints, filteredPoints, points.length]);
+    // A point the cut dropped stays out; one made by a split is in.
+    const kept = new Set(filteredPoints.map((p) => p.id));
+    const cut = new Set(points.map((p) => p.id).filter((id) => !kept.has(id)));
+    return filmPoints.filter((p) => !cut.has(p.id));
+  }, [showsEdits, filmPoints, filteredPoints, points]);
   const walkStops = useMemo(() => {
-    // Cleaning walks every point: the filters were cleared on the way in.
-    if (cleaning) return stops;
     const ids = new Set(roomPoints.map((p) => p.id));
     return stops.filter((s) => ids.has(s.point.id));
-  }, [stops, roomPoints, cleaning]);
+  }, [stops, roomPoints]);
 
   /**
    * A "watch this cut" intent from the report (T2, `film-cut-context.tsx`),

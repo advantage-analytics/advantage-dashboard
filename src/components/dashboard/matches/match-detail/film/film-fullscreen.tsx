@@ -77,6 +77,7 @@ import {
 import { FOCUSABLE_SELECTOR, nextFocusTarget } from "./film-focus-trap";
 import { FILM_REFUSAL_COPY } from "./film-refusal-copy";
 import { FilmRoomDrawer } from "./film-room-drawer";
+import type { PointListTools } from "./point-list";
 import {
   readCourtMode,
   readCourtOn,
@@ -388,6 +389,8 @@ function letBarsFold(): () => void {
 /** The court card's marks in clean mode: the overlay draws them instead. */
 const NO_MARKS: readonly FilmCourtMark[] = [];
 const NO_ORIGINALS: ReadonlyMap<string, MatchShot> = new Map();
+
+const NO_HOLD = () => {};
 
 /** The points drawer's width; cleaning, it widens to `CLEAN_LIST_WIDTH`. */
 const DRAWER_WIDTH = 320;
@@ -1544,7 +1547,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const startClean = useCallback(() => {
     if (!startCleanMode) return;
     setCleanShotId(null);
-    if (pickedOn === null) {
+    // The open point stays open: the film goes to it where it is elsewhere
+    // (a point held while the film played on), or to the one it last left.
+    if (displayedPointId !== null) {
+      setPickedOn(displayedPointId);
+      const open = p.allPoints.find((q) => q.id === displayedPointId);
+      if (open && displayedPointId !== pointNow) selectPoint(open);
+    } else if (pickedOn === null) {
       const now = filmNow();
       const last = p.stops.findLast((s) => s.start <= now) ?? p.stops[0];
       if (last) selectPoint(last.point);
@@ -1552,15 +1561,36 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     videoRef.current?.pause();
     openPanel();
     startCleanMode();
-  }, [startCleanMode, pickedOn, filmNow, p.stops, selectPoint, openPanel]);
+  }, [
+    startCleanMode,
+    displayedPointId,
+    pointNow,
+    pickedOn,
+    filmNow,
+    p.stops,
+    p.allPoints,
+    selectPoint,
+    openPanel,
+  ]);
+  const { onHoldPoint } = p;
+  const holding = p.pointFocus.mode === "held";
+  const openClean = cleanPoint?.id ?? null;
   const endClean = useCallback(() => {
     setCleanShotId(null);
+    // And stays open: a hold moves to it, and so does a film that stands
+    // between points, where following would show none.
+    if (holding || openClean !== pointNow) onHoldPoint(openClean);
     endCleanMode?.();
-  }, [endCleanMode]);
+  }, [endCleanMode, openClean, pointNow, holding, onHoldPoint]);
   const nextToCheck = () => {
     const rows = cleanSession?.rows;
     const next = rows && stepFlag(flagStops, rows, cleanPoint?.id ?? null, 1);
-    if (next) selectCleanPoint(next.pointId);
+    if (!next) return;
+    // A cut that hides it gives way: the bar counts every point.
+    if (!p.visiblePoints.some((q) => q.id === next.pointId)) {
+      p.filmFilters.clearAll();
+    }
+    selectCleanPoint(next.pointId);
   };
   // Positions move on the court only where the room allows it
   // (`cleanPermissions`); otherwise the card shows its ordinary marks.
@@ -2119,6 +2149,55 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     chrome ? "opacity-100" : "pointer-events-none opacity-0",
   );
 
+  // One drawer, one list: cleaning gives it tools and 100px, and takes
+  // nothing down (`PointListTools`).
+  const drawer = (tools?: PointListTools) =>
+    panel !== "closed" && (
+      <FilmRoomDrawer
+        state={panel}
+        onExited={() => setPanel("closed")}
+        onCollapse={collapsePanel}
+        allPoints={p.allPoints}
+        visiblePoints={p.visiblePoints}
+        filmFilters={p.filmFilters}
+        // Between points no row is lit, and the progress rule belongs
+        // to the row that is (R7) — so both read the playing point,
+        // never the last one reached.
+        activePointId={activePoint?.id ?? null}
+        activeStart={playingStop?.start ?? 0}
+        activeEnd={playingStop?.end ?? 0}
+        onSelect={selectPoint}
+        onToggleSaved={p.onToggleSaved}
+        shotStops={shotStops}
+        activeShotId={activeShot?.stop.shot.id ?? null}
+        onSelectShot={selectShot}
+        // Untouched by cleaning: letting go of a hold jumps the list to the
+        // playing row, and turning it must not move a row.
+        pointFocus={p.pointFocus}
+        displayedPointId={
+          cleaning ? (cleanPoint?.id ?? null) : displayedPointId
+        }
+        onHoldPoint={cleaning ? NO_HOLD : p.onHoldPoint}
+        onFollow={cleaning ? NO_HOLD : p.onFollow}
+        nowPlaying={nowPlaying}
+        compact={p.phone ? PHONE_ROOM.drawer : undefined}
+        width={drawerWidth}
+        tools={tools}
+        footer={
+          cleanSession && (cleaning || toCheck > 0) ? (
+            <CleanBar
+              count={toCheck}
+              cleaning={cleaning}
+              verified={cleanVerified}
+              onNext={nextToCheck}
+              onStart={startClean}
+              onDone={endClean}
+            />
+          ) : undefined
+        }
+      />
+    );
+
   return createPortal(
     <TooltipProvider>
       <div
@@ -2518,67 +2597,25 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               />
             </div>
 
-            {panel !== "closed" && (
-              <FilmRoomDrawer
-                state={panel}
-                onExited={() => setPanel("closed")}
-                onCollapse={collapsePanel}
-                allPoints={p.allPoints}
-                visiblePoints={p.visiblePoints}
-                filmFilters={p.filmFilters}
-                // Between points no row is lit, and the progress rule belongs
-                // to the row that is (R7) — so both read the playing point,
-                // never the last one reached.
-                activePointId={activePoint?.id ?? null}
-                activeStart={playingStop?.start ?? 0}
-                activeEnd={playingStop?.end ?? 0}
-                onSelect={selectPoint}
-                onToggleSaved={p.onToggleSaved}
-                shotStops={shotStops}
-                activeShotId={activeShot?.stop.shot.id ?? null}
-                onSelectShot={selectShot}
-                pointFocus={p.pointFocus}
-                displayedPointId={displayedPointId}
-                onHoldPoint={p.onHoldPoint}
-                onFollow={p.onFollow}
-                nowPlaying={nowPlaying}
-                compact={p.phone ? PHONE_ROOM.drawer : undefined}
-                width={drawerWidth}
-                content={
-                  cleaning && cleanSession ? (
-                    <CleanRail
-                      session={cleanSession}
-                      openPointId={cleanPoint?.id ?? null}
-                      playingPointId={activePoint?.id ?? null}
-                      playingShotId={activeShot?.stop.shot.id ?? null}
-                      playingWindow={
-                        playingStop
-                          ? { start: playingStop.start, end: playingStop.end }
-                          : null
-                      }
-                      selectedShotId={cleanShot?.id ?? null}
-                      flagStops={flagStops}
-                      onSelectPoint={selectCleanPoint}
-                      onSelectShot={selectCleanShot}
-                      onToggleTarget={toggleCleanTarget}
-                      onLetGo={held ? letGoOfCleanShot : null}
-                      onCollapse={collapsePanel}
-                    />
-                  ) : undefined
-                }
-                footer={
-                  cleanSession && (cleaning || toCheck > 0) ? (
-                    <CleanBar
-                      count={toCheck}
-                      cleaning={cleaning}
-                      verified={cleanVerified}
-                      onNext={nextToCheck}
-                      onStart={startClean}
-                      onDone={endClean}
-                    />
-                  ) : undefined
-                }
-              />
+            {cleanSession ? (
+              <CleanRail
+                on={cleaning}
+                keys={panelOpen}
+                session={cleanSession}
+                openPointId={cleanPoint?.id ?? null}
+                playingPointId={activePoint?.id ?? null}
+                playingShotId={activeShot?.stop.shot.id ?? null}
+                selectedShotId={cleanShot?.id ?? null}
+                flagStops={flagStops}
+                onSelectPoint={selectCleanPoint}
+                onSelectShot={selectCleanShot}
+                onToggleTarget={toggleCleanTarget}
+                onLetGo={held ? letGoOfCleanShot : null}
+              >
+                {drawer}
+              </CleanRail>
+            ) : (
+              drawer()
             )}
           </>
         )}

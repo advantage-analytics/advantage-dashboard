@@ -63,6 +63,7 @@ import {
   serveSidesOf,
   toLabelPoints,
   toMatchPoints,
+  withMovedScores,
 } from "./clean-label-points";
 
 /**
@@ -382,10 +383,16 @@ export function useCleanSession(
     () => withLiveScoreMarks(baseMarks, rows, adScoring, scores, startScore),
     [baseMarks, rows, adScoring, scores, startScore],
   );
-  const points = useMemo(
-    () => toMatchPoints(rows, seeded, source),
-    [rows, seeded, source],
-  );
+  const points = useMemo(() => {
+    const read = toMatchPoints(rows, seeded, source);
+    return rows === seeded
+      ? read
+      : withMovedScores(
+          read,
+          labelScores(seeded, adScoring, startScore),
+          scores,
+        );
+  }, [rows, seeded, source, adScoring, startScore, scores]);
   const { checked, total } = labelProgress(rows);
   const baseline = useMemo(
     () => (truth ? agreement(seeded, truth) : null),
