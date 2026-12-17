@@ -226,21 +226,24 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
  * The scores an edit moved, written onto the film's points so the list and
  * the board call them as they now stand. Only where the rows' own count moved
  * (`now` against `was`): elsewhere the analysis's score stands, as read.
+ * With no `was` the rows are not the match's own (compare mode) and the film
+ * has no score for any of them, so every one is written, the sets' too.
  */
 export function withMovedScores(
   points: readonly MatchPoint[],
-  was: LabelScores,
+  was: LabelScores | null,
   now: LabelScores,
 ): MatchPoint[] {
   const games = (scores: LabelScores) =>
     new Map(scores.games.map((g) => [`${g.setNumber}-${g.gameNumber}`, g]));
-  const wasGames = games(was);
+  const wasGames = was ? games(was) : null;
   const nowGames = games(now);
+  const setsBefore = was ? null : setsBeforeOf(now);
   return points.map((point) => {
-    const before = was.points.get(point.id)?.scoreBefore ?? null;
+    const before = was?.points.get(point.id)?.scoreBefore ?? null;
     const after = now.points.get(point.id)?.scoreBefore ?? null;
     const key = `${point.setNumber}-${point.gameNumber}`;
-    const gameBefore = wasGames.get(key)?.gamesBefore;
+    const gameBefore = wasGames?.get(key)?.gamesBefore;
     const gameAfter = nowGames.get(key)?.gamesBefore;
     let next = point;
     if (after !== null && after !== before) {
@@ -253,8 +256,28 @@ export function withMovedScores(
       const raw = (point.serverIsPlayer1 ? pair : pair.reverse()).join("-");
       next = { ...next, gameScore: raw, gameScoreRaw: raw };
     }
+    const sets = setsBefore?.get(point.setNumber);
+    if (sets) {
+      const pair = point.serverIsPlayer1 ? sets : [sets[1], sets[0]];
+      next = { ...next, setScore: pair.join("-") };
+    }
     return next;
   });
+}
+
+/** Sets won before each set, player 1 first, by who leads its last game's count. */
+function setsBeforeOf(scores: LabelScores): Map<number, [number, number]> {
+  const last = new Map(scores.games.map((g) => [g.setNumber, g]));
+  const out = new Map<number, [number, number]>();
+  const won: [number, number] = [0, 0];
+  for (const [set, game] of [...last].sort(([a], [b]) => a - b)) {
+    out.set(set, [...won]);
+    const [p1, p2] = game.gamesBefore.split("–").map(Number);
+    const lead =
+      p1 + (game.winner === "p1" ? 1 : 0) - p2 - (game.winner === "p2" ? 1 : 0);
+    if (lead !== 0) won[lead > 0 ? 0 : 1] += 1;
+  }
+  return out;
 }
 
 function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {
@@ -280,7 +303,7 @@ function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {
   };
 }
 
-/** A stroke the analysis never had (added in the room), as the film reads one. */
+/** A stroke the film has none for (added in the room; compare mode), from its row. */
 function addedMatchShot(shot: LabelShot, number: number): MatchShot {
   return {
     id: shot.id,
@@ -288,7 +311,8 @@ function addedMatchShot(shot: LabelShot, number: number): MatchShot {
     isPlayer1: shot.hitter !== "p2",
     shotType: shot.stroke ? STROKE_NAME[shot.stroke] : null,
     spinType: shot.spin ? titleCase(shot.spin) : null,
-    zone: null,
+    // Where it went, where its positions say: in compare mode every shot.
+    zone: shotPlacement(labelShotValues(shot)),
     result: shot.result ? titleCase(shot.result) : null,
     videoTime: shot.videoTime,
     bounceVideoTime: null,

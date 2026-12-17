@@ -4,6 +4,7 @@ import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
   toLabelPoints,
   toMatchPoints,
+  withMovedScores,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import {
   addShotRows,
@@ -280,4 +281,48 @@ test.describe("Clean match: game won, asked on the bands (variant D)", () => {
     );
     expect(q.size).toBe(0);
   });
+});
+
+test("compare mode: rows the film has no score for are scored from themselves", () => {
+  const film = (id: string, setNumber: number, server: boolean) =>
+    ({
+      id,
+      setNumber,
+      gameNumber: setNumber,
+      serverIsPlayer1: server,
+      setScore: "0-0",
+      gameScore: "0-0",
+      pointScore: "0-0",
+    }) as Parameters<typeof withMovedScores>[0][number];
+  const row = (id: string, set: number, winner: "p1" | "p2") => ({
+    id,
+    status: "unchanged" as const,
+    setNumber: set,
+    gameNumber: set,
+    server: set === 1 ? ("p1" as const) : ("p2" as const),
+    winner,
+    ending: "winner" as const,
+  });
+  const scores = labelScores(
+    [
+      row("a", 1, "p1"),
+      row("b", 1, "p1"),
+      row("c", 2, "p2"),
+      row("d", 2, "p1"),
+    ],
+    true,
+  );
+  const read = withMovedScores(
+    [
+      film("a", 1, true),
+      film("b", 1, true),
+      film("c", 2, false),
+      film("d", 2, false),
+    ],
+    null,
+    scores,
+  );
+  expect(read.map((p) => p.pointScore)).toEqual(["0-0", "15-0", "0-0", "15-0"]);
+  // The server's count first: player 2 serves the second set, a set down.
+  expect(read.map((p) => p.setScore)).toEqual(["0-0", "0-0", "0-1", "0-1"]);
 });

@@ -385,6 +385,7 @@ export function useCleanSession(
   );
   const points = useMemo(() => {
     const read = toMatchPoints(rows, seeded, source);
+    if (truth) return withMovedScores(read, null, scores);
     return rows === seeded
       ? read
       : withMovedScores(
@@ -392,7 +393,7 @@ export function useCleanSession(
           labelScores(seeded, adScoring, startScore),
           scores,
         );
-  }, [rows, seeded, source, adScoring, startScore, scores]);
+  }, [rows, seeded, source, truth, adScoring, startScore, scores]);
   const { checked, total } = labelProgress(rows);
   const baseline = useMemo(
     () => (truth ? agreement(seeded, truth) : null),

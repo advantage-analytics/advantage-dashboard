@@ -98,27 +98,29 @@ export function CleanCompareStrip({
           Stop
         </button>
       </div>
-      <div className="flex items-center gap-3 font-mono text-[10px]">
+      <div className="grid grid-cols-4 gap-3 text-[10px] whitespace-nowrap">
         {rows.map(([label, mine, was]) => (
           <ChromeTooltip
             key={label}
             label={`${label}: you ${mine.agree} of ${mine.of}, the analysis ${was.agree} of ${was.of}`}
             side="bottom"
           >
-            <span className="inline-flex items-baseline gap-1">
+            <span className="flex flex-col gap-0.5">
               <span className="text-white/40">{label}</span>
-              <span
-                className={
-                  mine.agree > was.agree
-                    ? "text-[#86EFAC]"
-                    : mine.agree < was.agree
-                      ? "text-[#FCA5A5]"
-                      : "text-white/80"
-                }
-              >
-                {pct(mine)}
+              <span className="inline-flex items-baseline gap-1 font-mono">
+                <span
+                  className={
+                    mine.agree > was.agree
+                      ? "text-[#86EFAC]"
+                      : mine.agree < was.agree
+                        ? "text-[#FCA5A5]"
+                        : "text-white/80"
+                  }
+                >
+                  {pct(mine)}
+                </span>
+                <span className="text-white/30">from {pct(was)}</span>
               </span>
-              <span className="text-white/30">from {pct(was)}</span>
             </span>
           </ChromeTooltip>
         ))}
