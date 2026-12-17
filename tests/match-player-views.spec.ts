@@ -560,13 +560,10 @@ test.describe("setMatchPlayerView", () => {
       ).toEqual({ ok: true });
       expect(run.calls, role).toEqual([
         {
-          name: "set_match_player_settings",
-          args: {
-            p_match_id: MATCH_ID,
-            p_players_see_statistics: true,
-            p_players_see_visualizations: false,
-            p_held_from_players: true,
-          },
+          // Only the view that changed: the hold and the other view are
+          // kept by the database, under the row's lock.
+          name: "patch_match_player_settings",
+          args: { p_match_id: MATCH_ID, p_patch: { visualizations: false } },
         },
       ]);
       expect(run.refreshed, role).toEqual([
@@ -575,20 +572,15 @@ test.describe("setMatchPlayerView", () => {
     }
   });
 
-  test("a match with no row yet follows the team for the other view and is not held", async () => {
+  test("following the team is sent as a value, and nothing else is", async () => {
     const run = actionAs("coach", { current: null });
     expect(await run.setMatchPlayerView(MATCH_ID, "statistics", null)).toEqual({
       ok: true,
     });
     expect(run.calls).toEqual([
       {
-        name: "set_match_player_settings",
-        args: {
-          p_match_id: MATCH_ID,
-          p_players_see_statistics: null,
-          p_players_see_visualizations: null,
-          p_held_from_players: false,
-        },
+        name: "patch_match_player_settings",
+        args: { p_match_id: MATCH_ID, p_patch: { statistics: null } },
       },
     ]);
   });

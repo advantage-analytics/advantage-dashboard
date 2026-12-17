@@ -833,6 +833,7 @@ function holdActionAs(
       },
       "@/lib/data/match-share-server": {
         matchShareUrl: (token: string) => `https://app.example.com/m/${token}`,
+        linkKeptFor: async () => ({ statistics: false, visualizations: false }),
       },
       "@/lib/services/programs/tokens": { generateToken: () => "tok" },
     },
@@ -888,13 +889,9 @@ test.describe("setMatchHeldFromPlayers", () => {
       expect(run.steps, role).toEqual([
         { op: "delete match_share_links" },
         {
-          op: "set_match_player_settings",
-          args: {
-            p_match_id: MATCH.id,
-            p_players_see_statistics: false,
-            p_players_see_visualizations: null,
-            p_held_from_players: true,
-          },
+          // Only the hold changes; the views stay whatever the row holds.
+          op: "patch_match_player_settings",
+          args: { p_match_id: MATCH.id, p_patch: { held: true } },
         },
         { op: "revalidate" },
       ]);
@@ -936,13 +933,8 @@ test.describe("setMatchHeldFromPlayers", () => {
     });
     expect(run.steps).toEqual([
       {
-        op: "set_match_player_settings",
-        args: {
-          p_match_id: MATCH.id,
-          p_players_see_statistics: false,
-          p_players_see_visualizations: null,
-          p_held_from_players: false,
-        },
+        op: "patch_match_player_settings",
+        args: { p_match_id: MATCH.id, p_patch: { held: false } },
       },
       { op: "revalidate" },
     ]);

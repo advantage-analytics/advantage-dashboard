@@ -16,10 +16,12 @@ function setup({
   insertError = null,
   videoError = null,
   existing = null,
+  kept = { statistics: false, visualizations: false },
 }: {
   insertError?: { code: string } | null;
   videoError?: { code: string } | null;
   existing?: Record<string, unknown> | null;
+  kept?: { statistics: boolean; visualizations: boolean };
 } = {}) {
   const inserts: unknown[] = [];
   const rpcs: unknown[] = [];
@@ -49,6 +51,7 @@ function setup({
       },
       "@/lib/data/match-share-server": {
         matchShareUrl: (token: string) => `https://app.example.com/m/${token}`,
+        linkKeptFor: async () => kept,
       },
       "@/lib/services/programs/tokens": { generateToken: () => "tok" },
     },
@@ -85,6 +88,20 @@ test("a new link carries visualizations and video", async () => {
     url: "https://app.example.com/m/tok",
     includesVisualizations: true,
     includesVideo: true,
+    kept: { statistics: false, visualizations: false },
+  });
+});
+
+test("a new link that cannot carry a view says so at once, off and kept", async () => {
+  // A player's link on a team that keeps both views from players: the
+  // popover must lock them now, not on the page's next render.
+  const kept = { statistics: true, visualizations: true };
+  const { enableMatchShare } = setup({ kept });
+  expect(await enableMatchShare(MATCH_ID)).toMatchObject({
+    ok: true,
+    includesVisualizations: false,
+    includesStatistics: false,
+    kept,
   });
 });
 
@@ -108,6 +125,7 @@ for (const [code, reason] of [
       url: "https://app.example.com/m/tok",
       includesVisualizations: true,
       includesVideo: false,
+      kept: { statistics: false, visualizations: false },
       videoLeftOff: reason,
     });
   });

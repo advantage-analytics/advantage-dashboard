@@ -4371,3 +4371,121 @@ test("the two Ask functions keep their scouting branch, signature, settings and 
     await db.exec(sql);
   });
 });
+
+// ── "Own matches" scope in Ask (20261217090000_ask_own_scope) ──────────────
+
+const ASK_OWN_SCOPE_MIGRATION = "20261217090000_ask_own_scope.sql";
+
+async function withScopeDb(run) {
+  const db = await accessFixture();
+  try {
+    // The settings migration adds programs.players_match_scope too.
+    await db.exec(await heldMigrationText(PLAYER_SETTINGS_MIGRATION));
+    await db.exec(await heldMigrationText(ASK_HELD_MIGRATION));
+    await db.exec(await heldMigrationText(ASK_OWN_SCOPE_MIGRATION));
+    await run(db);
+  } finally {
+    await db.close();
+  }
+}
+
+const setMatchScope = (db, scope) =>
+  db.query("update programs set players_match_scope = $1 where id = $2", [
+    scope,
+    program,
+  ]);
+
+const seatTeamMatch = (db, { p1 = null, p2 = null, by = null } = {}) =>
+  db.query(
+    "update matches set player1_id = $1, player2_id = $2, created_by = $3 where id = $4",
+    [p1, p2, by, rows.teamMatch],
+  );
+
+test("scope 'all' leaves Ask as the hold left it", () =>
+  withScopeDb(async (db) => {
+    for (const fn of askFns) {
+      for (const uid of [player, demoted])
+        assert.deepEqual(
+          await askRows(db, uid, program, fn),
+          ["teamMatch"],
+          fn,
+        );
+      for (const uid of [owner, coach, staff])
+        assert.deepEqual(
+          await askRows(db, uid, program, fn),
+          ["scouting", "teamMatch"],
+          fn,
+        );
+    }
+  }));
+
+test("scope 'own': a player gets only the matches they played in, staff get all", () =>
+  withScopeDb(async (db) => {
+    await setMatchScope(db, "own");
+    // Nobody seated, nobody uploaded: no player played it.
+    for (const fn of askFns) {
+      for (const uid of [player, demoted])
+        assert.deepEqual(await askRows(db, uid, program, fn), [], fn);
+      for (const uid of [owner, coach, staff])
+        assert.deepEqual(
+          await askRows(db, uid, program, fn),
+          ["scouting", "teamMatch"],
+          `${fn} as staff ${uid}`,
+        );
+    }
+
+    // Seated by their login: theirs, and only theirs.
+    await seatTeamMatch(db, { p1: player });
+    for (const fn of askFns) {
+      assert.deepEqual(await askRows(db, player, program, fn), ["teamMatch"]);
+      assert.deepEqual(await askRows(db, demoted, program, fn), [], fn);
+    }
+    assert.deepEqual(await sideTurned(db, player, program), [
+      ["teamMatch", true],
+    ]);
+
+    // Seat two counts the same.
+    await seatTeamMatch(db, { p2: demoted });
+    for (const fn of askFns)
+      assert.deepEqual(await askRows(db, demoted, program, fn), ["teamMatch"]);
+
+    // No seat set, and they uploaded it: the only evidence, so theirs.
+    await seatTeamMatch(db, { by: player });
+    for (const fn of askFns)
+      assert.deepEqual(await askRows(db, player, program, fn), ["teamMatch"]);
+
+    // Uploading a teammate's match does not make it theirs.
+    await seatTeamMatch(db, { p1: demoted, by: player });
+    for (const fn of askFns) {
+      assert.deepEqual(await askRows(db, player, program, fn), [], fn);
+      assert.deepEqual(await askRows(db, demoted, program, fn), ["teamMatch"]);
+    }
+  }));
+
+test("scope 'own' never gives back a held match, the player's own included", () =>
+  withScopeDb(async (db) => {
+    await setMatchScope(db, "own");
+    await seatTeamMatch(db, { p1: player, by: player });
+    await hold(db, rows.teamMatch);
+    for (const fn of askFns) {
+      assert.deepEqual(await askRows(db, player, program, fn), [], fn);
+      assert.deepEqual(
+        await askRows(db, coach, program, fn),
+        ["scouting", "teamMatch"],
+        fn,
+      );
+    }
+  }));
+
+test("scope 'own' leaves the personal scope alone", () =>
+  withScopeDb(async (db) => {
+    await setMatchScope(db, "own");
+    for (const fn of askFns) {
+      assert.deepEqual(await askRows(db, former, null, fn), [
+        "createdByFormer",
+      ]);
+      assert.deepEqual(await askRows(db, coach, null, fn), [
+        "personalScouting",
+      ]);
+    }
+  }));

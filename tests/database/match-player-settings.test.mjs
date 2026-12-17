@@ -937,3 +937,119 @@ test("the file replaces and removes nothing, and grants nothing to anon", async 
   assert.deepEqual(actions, ["program.details_changed"]);
   assert.ok(AUDIT_ACTIONS.includes(actions[0]));
 });
+
+// ── patch_match_player_settings (20261217090100) ────────────────────────────
+
+const PATCH_MIGRATION = "20261217090100_patch_match_player_settings.sql";
+
+async function withPatchDb(fn) {
+  const db = await migrated();
+  try {
+    await db.exec(
+      await readFile(
+        new URL(
+          `../../supabase/migrations/${PATCH_MIGRATION}`,
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    await fn(db);
+  } finally {
+    await db.close();
+  }
+}
+
+const patchSettings = (db, who, match, patch) =>
+  as(db, who, async () => {
+    const { rows } = await db.query(
+      `select ${COLUMNS} from public.patch_match_player_settings($1, $2::jsonb)`,
+      [match, JSON.stringify(patch)],
+    );
+    return rows[0];
+  });
+
+test("a patch changes only the keys it carries, null included", () =>
+  withPatchDb(async (db) => {
+    // No row yet: the keys left out start as follow-the-team and not held.
+    assert.deepEqual(
+      await patchSettings(db, COACH, TEAM_MATCH, { statistics: false }),
+      row(TEAM_MATCH, false, null, false),
+    );
+    // Holding keeps the views as they are.
+    assert.deepEqual(
+      await patchSettings(db, STAFF, TEAM_MATCH, { held: true }),
+      row(TEAM_MATCH, false, null, true),
+    );
+    // A null is a value: back to following the team, hold kept.
+    assert.deepEqual(
+      await patchSettings(db, OWNER, TEAM_MATCH, { statistics: null }),
+      row(TEAM_MATCH, null, null, true),
+    );
+    // An empty patch changes nothing.
+    assert.deepEqual(
+      await patchSettings(db, COACH, TEAM_MATCH, {}),
+      row(TEAM_MATCH, null, null, true),
+    );
+  }));
+
+test("two staff changing different settings both land, in either order", () =>
+  withPatchDb(async (db) => {
+    // Each call reads nothing first, so neither can put back the other's
+    // stale value: the race the read-then-write helper had.
+    await patchSettings(db, COACH, TEAM_MATCH, { held: true });
+    await patchSettings(db, STAFF, TEAM_MATCH, { statistics: false });
+    assert.deepEqual(await storedSettings(db), [
+      row(TEAM_MATCH, false, null, true),
+    ]);
+    await patchSettings(db, STAFF, TEAM_MATCH, { visualizations: false });
+    await patchSettings(db, COACH, TEAM_MATCH, { held: false });
+    assert.deepEqual(await storedSettings(db), [
+      row(TEAM_MATCH, false, false, false),
+    ]);
+  }));
+
+test("the patch is refused as the old function refuses, and to a non-object", () =>
+  withPatchDb(async (db) => {
+    for (const [who, match] of [
+      [PLAYER, TEAM_MATCH],
+      [RIVAL_COACH, TEAM_MATCH],
+      [COACH, PERSONAL_MATCH],
+      [COACH, MISSING_MATCH],
+    ]) {
+      await assert.rejects(
+        patchSettings(db, who, match, { held: true }),
+        REFUSED,
+        `${who} on ${match}`,
+      );
+    }
+    await assert.rejects(
+      as(db, COACH, () =>
+        db.query("select public.patch_match_player_settings($1, $2::jsonb)", [
+          TEAM_MATCH,
+          "[]",
+        ]),
+      ),
+      { code: "22023" },
+    );
+    assert.deepEqual(await storedSettings(db), []);
+  }));
+
+test("the patch is for authenticated and service_role only, never anon", () =>
+  withPatchDb(async (db) => {
+    const { rows } = await db.query(`
+      select r.rolname,
+             has_function_privilege(r.rolname,
+               'public.patch_match_player_settings(uuid, jsonb)', 'execute') as can
+        from pg_roles r
+       where r.rolname in ('anon', 'authenticated', 'service_role')
+       order by r.rolname`);
+    assert.deepEqual(
+      rows.map((r) => [r.rolname, r.can]),
+      [
+        ["anon", false],
+        ["authenticated", true],
+        ["service_role", true],
+      ],
+    );
+  }));

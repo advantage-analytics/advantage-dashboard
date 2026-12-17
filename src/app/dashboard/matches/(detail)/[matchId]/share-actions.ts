@@ -30,7 +30,8 @@ import {
   staffClientForMatch,
   writeMatchPlayerSettings,
 } from "@/lib/data/match-player-settings-write";
-import { matchShareUrl } from "@/lib/data/match-share-server";
+import { linkKeptFor, matchShareUrl } from "@/lib/data/match-share-server";
+import type { SharedInsightViews } from "@/lib/data/match-share-format";
 import { generateToken } from "@/lib/services/programs/tokens";
 
 export type ShareActionResult =
@@ -51,6 +52,12 @@ export type ShareActionResult =
        * write did. The link itself is on; the popover says what is missing.
        */
       videoLeftOff?: "forbidden" | "failed";
+      /**
+       * `enableMatchShare` only: the views this new link cannot carry
+       * (`MatchShareLink.kept`), so the popover locks them at once rather
+       * than on the page's next render.
+       */
+      kept?: SharedInsightViews;
     }
   | {
       ok: false;
@@ -150,12 +157,15 @@ export async function enableMatchShare(
     }
   }
 
+  const kept = await linkKeptFor(supabase, matchId, viewerId);
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
     url: matchShareUrl(token),
-    includesVisualizations: true,
+    includesVisualizations: !kept.visualizations,
     includesVideo,
+    ...(kept.statistics ? { includesStatistics: false } : {}),
+    kept,
     ...(videoLeftOff ? { videoLeftOff } : {}),
   };
 }

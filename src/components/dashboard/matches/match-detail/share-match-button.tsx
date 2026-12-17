@@ -562,6 +562,7 @@ export function SharePopoverPanel({
             includesVisualizations: result.includesVisualizations,
             includesVideo: result.includesVideo,
             includesStatistics: result.includesStatistics ?? true,
+            kept: result.kept,
           }
         : null,
     );

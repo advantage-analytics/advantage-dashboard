@@ -73,44 +73,29 @@ export async function staffClientForMatch(
 }
 
 /**
- * Store `patch` over the match's current settings. Call only with a client
- * `staffClientForMatch` handed back. 42501 from the function is `forbidden`;
- * a failed read or any other error is `failed`.
+ * Apply `patch` to the match's settings: only the keys it carries change, and
+ * the merge happens in the database under the row's lock
+ * (`patch_match_player_settings`), so two staff changing different settings
+ * at once both land. Call only with a client `staffClientForMatch` handed
+ * back. 42501 from the function is `forbidden`; any other error is `failed`.
  */
 export async function writeMatchPlayerSettings(
   supabase: SupabaseClient,
   matchId: string,
   patch: MatchPlayerSettingsPatch,
 ): Promise<{ ok: true } | { ok: false; error: PlayerSettingsRefusal }> {
-  const { data: current, error: readError } = await supabase
-    .from("match_player_settings")
-    .select(
-      "players_see_statistics, players_see_visualizations, held_from_players",
-    )
-    .eq("match_id", matchId)
-    .maybeSingle();
-  if (readError) return { ok: false, error: "failed" };
+  // A key left out keeps the stored value; `null` is a value (follow the
+  // team) and is sent as one.
+  const change: Record<string, boolean | null> = {};
+  if (patch.statistics !== undefined) change.statistics = patch.statistics;
+  if (patch.visualizations !== undefined) {
+    change.visualizations = patch.visualizations;
+  }
+  if (patch.held !== undefined) change.held = patch.held === true;
 
-  const statistics =
-    patch.statistics !== undefined
-      ? patch.statistics
-      : ((current?.players_see_statistics as boolean | null | undefined) ??
-        null);
-  const visualizations =
-    patch.visualizations !== undefined
-      ? patch.visualizations
-      : ((current?.players_see_visualizations as boolean | null | undefined) ??
-        null);
-  const held =
-    patch.held !== undefined
-      ? patch.held === true
-      : current?.held_from_players === true;
-
-  const { error } = await supabase.rpc("set_match_player_settings", {
+  const { error } = await supabase.rpc("patch_match_player_settings", {
     p_match_id: matchId,
-    p_players_see_statistics: statistics,
-    p_players_see_visualizations: visualizations,
-    p_held_from_players: held,
+    p_patch: change,
   });
   if (error) {
     return {

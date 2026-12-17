@@ -1085,6 +1085,30 @@ async function resolveLinkKept(
 }
 
 /**
+ * What a link `makerId` has just made on this match can carry, for the Share
+ * popover's own answer right after it turns the link on (the page's next
+ * render recomputes it in `getMatchShareState`). The match's program comes
+ * from the caller's own RLS read, so the service-role reads behind it run only
+ * for a match the caller can open. A personal match, or one the read cannot
+ * place, keeps nothing.
+ */
+export async function linkKeptFor(
+  supabase: SupabaseClient,
+  matchId: string,
+  makerId: string,
+): Promise<SharedInsightViews> {
+  const { data } = await supabase
+    .from("matches")
+    .select("program_id")
+    .eq("id", matchId)
+    .maybeSingle();
+  const programId = (data?.program_id as string | null | undefined) ?? null;
+  return programId
+    ? resolveLinkKept(matchId, programId, makerId, undefined)
+    : NOTHING_KEPT;
+}
+
+/**
  * What a player may open of this match, as far as the page's own detail read
  * says: from the team setting and overrides it hands staff, or from the
  * reader's own access when it refuses a view (only a player of the team is
