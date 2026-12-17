@@ -125,7 +125,11 @@ async function confirmOnConsole(options: {
           events.push({ event, properties }),
       },
     },
-    globals: { window: { location: { replace: () => {} } } },
+    globals: {
+      window: {
+        location: { pathname: `/label/${SESSION}`, replace: () => {} },
+      },
+    },
   }).load("src/components/admin/labels/label-console.tsx") as {
     LabelConsole: React.ComponentType<Props>;
   };
