@@ -1,4 +1,4 @@
-import { loadCleanCompare } from "./clean-compare-actions";
+import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -487,6 +487,9 @@ export default async function MatchDetailPage({
           // Compare mode reads analyst labels: admins only (the action checks).
           loadCleanCompare={
             workspace?.viewer.isInternal === true ? loadCleanCompare : undefined
+          }
+          loadVendorCalls={
+            workspace?.viewer.isInternal === true ? loadVendorCalls : undefined
           }
           unit={unit}
         >

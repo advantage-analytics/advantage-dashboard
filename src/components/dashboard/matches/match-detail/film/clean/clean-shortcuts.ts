@@ -79,6 +79,18 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
       },
       {
         keys: ["C"],
+        action: "Change the call",
+        note: "In, out, net. A miss takes the shot or two after it",
+        needs: "result",
+      },
+      {
+        keys: ["D"],
+        action: "Change the direction",
+        note: "The next one for that shot",
+        needs: "positions",
+      },
+      {
+        keys: ["T"],
         action: "Contact or landing",
         note: "On a picked shot: which end a click on the court moves",
         needs: "positions",
@@ -88,12 +100,6 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
         action: "Switch hitter",
         note: "To the other player",
         needs: "hitter",
-      },
-      {
-        keys: ["N"],
-        action: "Net",
-        note: "Calls the shot Net. Again for where it landed",
-        needs: "result",
       },
       {
         keys: ["L"],
@@ -106,7 +112,7 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
         action: "Yes to the question",
         note: "The answer on the open point's question",
       },
-      { keys: ["X"], action: "No to the question" },
+      { keys: ["N"], action: "No to the question" },
     ],
   },
   {

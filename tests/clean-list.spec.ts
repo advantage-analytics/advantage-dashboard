@@ -205,8 +205,10 @@ test.describe("Clean match: points to check", () => {
         marks: { points: {}, shots: {} } as unknown as LabelMarks,
         adScoring: false,
         startScore: null,
+        calls: {},
       },
       { player1: [6], player2: [4] },
+      { p1: "Lee", p2: "Kim" },
     );
 
   test("counts points, not questions", () => {

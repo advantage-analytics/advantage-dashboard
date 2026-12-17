@@ -18,11 +18,10 @@ import { railAmber } from "./label-rail-tone";
 export const ACCEPT_KEY = "Y";
 
 /**
- * The key that answers a question "No" in the film room: the × it is drawn
- * with. Not N, which calls the selected shot into the net. The console's X
- * flips the court, so its rows never wear it.
+ * The key that answers a question "No" in the film room, beside Y. The
+ * console's N calls the selected shot into the net, so its rows never wear it.
  */
-export const REFUSE_KEY = "X";
+export const REFUSE_KEY = "N";
 
 /**
  * The key on the answer Y takes: drawn on the one suggestion row the accept

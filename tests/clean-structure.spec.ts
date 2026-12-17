@@ -9,13 +9,13 @@ import {
 import {
   addShotRows,
   boundaryRows,
+  callShotRows,
   deleteShotRows,
   endPointRows,
   restoreShotRows,
   shiftRows,
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
-import { lastBallOut } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
@@ -385,24 +385,46 @@ test.describe("the point ended here", () => {
   });
 });
 
-test("a last ball called in but well out is asked about, until it is answered", () => {
-  const at = (
-    landingY: number,
-    result: "in" | "out" = "in",
-    called = false,
-  ) => {
-    const [p] = toLabelPoints([
-      pt({ id: "m", shots: [shot("m1", 1, true, "Forehand", "In", 10)] }),
+test.describe("a call takes the dead balls after it", () => {
+  const rally = (n: number) =>
+    toLabelPoints([
+      pt({
+        id: "m",
+        resultType: "Forehand Winner",
+        wonByPlayer1: n % 2 === 1,
+        shots: Array.from({ length: n }, (_, i) =>
+          shot(
+            `m${i + 1}`,
+            i + 1,
+            i % 2 === 0,
+            i === 0 ? "First Serve" : "Forehand",
+            "In",
+            10 + i,
+          ),
+        ),
+      }),
     ]);
-    const last = { ...p.shots[0], landingX: 0, landingY, result };
-    return { ...p, shots: [{ ...last, resultCalled: called }] };
-  };
-  expect(lastBallOut(at(27.4))?.by).toBeCloseTo(3.63);
-  // A close call is left alone, and so is one the cleaner has made.
-  expect(lastBallOut(at(24.2))).toBeNull();
-  expect(lastBallOut(at(27.4, "out"))).toBeNull();
-  expect(lastBallOut(at(27.4, "in", true))).toBeNull();
-  expect(
-    lastBallOut({ ...at(27.4), dismissed: ["hint:last_call_overruled"] }),
-  ).toBeNull();
+  const call = (rows: LabelPoint[], id: string, result: "in" | "out" | "net") =>
+    callShotRows(rows, id, { result, result_called: true });
+  const live = (rows: LabelPoint[]) =>
+    rows[0].shots.filter((s) => s.status !== "deleted").map((s) => s.id);
+
+  test("one or two go; called in again, they come back", () => {
+    const out = call(rally(5), "m3", "out");
+    expect(live(out)).toEqual(["m1", "m2", "m3"]);
+    expect([out[0].winner, out[0].ending]).toEqual(["p2", "error"]);
+    const net = call(out, "m3", "net");
+    expect(live(net)).toEqual(["m1", "m2", "m3"]);
+    expect(live(call(net, "m3", "in"))).toEqual(["m1", "m2", "m3", "m4", "m5"]);
+  });
+
+  test("three or more stay", () => {
+    expect(live(call(rally(6), "m3", "out"))).toHaveLength(6);
+  });
+
+  test("a shot deleted by hand stays deleted", () => {
+    const cut = deleteShotRows(rally(4), "m4");
+    const round = call(call(cut, "m3", "out"), "m3", "in");
+    expect(live(round)).toEqual(["m1", "m2", "m3"]);
+  });
 });

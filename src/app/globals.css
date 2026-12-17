@@ -872,6 +872,27 @@
 .film-cut-shot-in {
   animation: film-mark-in 260ms var(--ease-primary);
 }
+@keyframes film-clean-ask-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.film-clean-ask-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  animation: film-clean-ask-in 220ms var(--ease-out-expo) 450ms backwards;
+}
+.film-clean-ask-in > div {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .film-clean-ask-in {
+    animation: none;
+  }
+}
 /* A word an edit changed: on the shot, the point's line, its score, the count. */
 .film-changed-word {
   animation: film-mark-in 260ms var(--ease-primary);

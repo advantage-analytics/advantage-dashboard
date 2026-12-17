@@ -25,6 +25,8 @@ import {
   applyPointMove,
   applyShotDelete,
   applyShotRestore,
+  deadBallReason,
+  deadBallsAfterMiss,
   destinationServerIn,
   planAddedShot,
   planPointMove,
@@ -60,6 +62,7 @@ import {
 } from "@/lib/services/labels/session";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
+import type { VendorCalls } from "./clean-checks";
 import type { CourtPoint } from "./clean-edits";
 import {
   dropCleaning,
@@ -90,6 +93,8 @@ export interface CleanSession {
   rows: LabelPoint[];
   /** The rows read back for the film: stops, board and court follow them. */
   points: MatchPoint[];
+  /** The vendor's own in / out / net on each ball; empty until read. */
+  calls: VendorCalls;
   /** The analysis's own points, untouched. */
   source: readonly MatchPoint[];
   adScoring: boolean;
@@ -111,7 +116,15 @@ export interface CleanSession {
   undo(): void;
   redo(): void;
   patchShot(shotId: string, patch: LabelShotPatch): void;
+  /**
+   * In, out, net or a let, called by the cleaner. A miss takes the one or two
+   * shots after it, as players hit on after a point; called in again, it gives
+   * them back. Three or more stay, and are asked about.
+   */
+  callShot(shotId: string, patch: LabelShotPatch): void;
   patchPoint(pointId: string, patch: LabelPointPatch): void;
+  /** Who won and how, as the shots say it. */
+  settlePoint(pointId: string): void;
   placeShot(shotId: string, end: "contact" | "landing", at: CourtPoint): void;
   setChecked(pointId: string, checked: boolean): void;
   switchPlayers(pointId: string): void;
@@ -127,10 +140,10 @@ export interface CleanSession {
   /** A deleted ball put back where it was, the ending read again. */
   restoreShot(shotId: string): void;
   /**
-   * The point ended on this shot: it is called out (a net stays a net) and
-   * what follows goes, or starts a new point where it is a serve.
+   * The point ended on this shot: it is called out (or `call`; a net stays a
+   * net) and what follows goes, or starts a new point where it is a serve.
    */
-  endPointAt(pointId: string, shotId: string): void;
+  endPointAt(pointId: string, shotId: string, call?: "out" | "net"): void;
   /** Two points of one game as one: the later one's shots join the earlier. */
   combinePoints(pointId: string, direction: CombineDirection): void;
   /** Answer a question on a point with "no": its key is dismissed. */
@@ -142,7 +155,11 @@ export interface CleanSession {
   /** Compare mode: how the rows agree with the analyst's final labels. */
   compare: { yours: Agreement; analysis: Agreement } | null;
   /** Start again from the analysis an analyst labelled, scored against their labels. */
-  startCompare(analysis: LabelPoint[], truth: LabelPoint[]): void;
+  startCompare(
+    analysis: LabelPoint[],
+    truth: LabelPoint[],
+    calls: VendorCalls,
+  ): void;
   /** Back to the match's own points. */
   stopCompare(): void;
   /** The last refusal ("This is the point's first shot…"), until the next edit. */
@@ -269,12 +286,65 @@ export function restoreShotRows(
   return withShotChange(rows, shotId, applyShotRestore);
 }
 
+/** Shots a miss took with it, not ones deleted by hand. */
+const isDeadBall = (s: LabelShot) =>
+  s.status === "deleted" &&
+  (s.deleteReason === "dead_ball_after_point" ||
+    s.deleteReason === "dead_ball_after_fault");
+
+/** A shot's call, with what a miss takes after it or an "in" gives back. */
+export function callShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const point = pointOfShot(rows, shotId);
+  const before = point?.shots.find((s) => s.id === shotId);
+  if (!point || !before) return [...rows];
+  const called = withShotChange(rows, shotId, (s) =>
+    applyLabelShotPatch(s, patch),
+  );
+  const shots = called.find((p) => p.id === point.id)!.shots;
+  // Without `result_called` the rule keeps its cap of two: a longer tail may
+  // be a second point, which "Did the point end here?" asks about.
+  const { result_called: _called, ...read } = patch;
+  const taken = new Set(
+    deadBallsAfterMiss(shots, shotId, before, read, false).map((s) => s.id),
+  );
+  const ordered = orderLabelShots(shots);
+  const back =
+    patch.result === "in" || patch.result === null
+      ? ordered.slice(ordered.findIndex((s) => s.id === shotId) + 1)
+      : [];
+  // Only the run right after it: past a live shot they are another miss's.
+  const returned = new Set<string>();
+  for (const s of back) {
+    if (!isDeadBall(s)) break;
+    returned.add(s.id);
+  }
+  if (taken.size === 0 && returned.size === 0) return called;
+  return settleEnding(
+    replace(called, point.id, (p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        taken.has(s.id)
+          ? applyShotDelete(s, deadBallReason(before.stroke))
+          : returned.has(s.id)
+            ? applyShotRestore(s)
+            : s,
+      ),
+    })),
+    point.id,
+  );
+}
+
 /** "Did the point end here?" answered yes, in one step back. */
 export function endPointRows(
   rows: readonly LabelPoint[],
   pointId: string,
   shotId: string,
   newId: string,
+  call: "out" | "net" = "out",
 ): LabelPoint[] | { error: string } {
   const point = rows.find((p) => p.id === pointId);
   const live = point ? liveShotsInOrder(point, false) : [];
@@ -285,7 +355,7 @@ export function endPointRows(
     live[at].result === "net"
       ? [...rows]
       : withShotChange(rows, shotId, (s) =>
-          applyLabelShotPatch(s, { result: "out", result_called: true }),
+          applyLabelShotPatch(s, { result: call, result_called: true }),
         );
   // A serve after it is a point of its own, with every shot from there on.
   const serve = after.findIndex((s) => isServeStroke(s.stroke));
@@ -303,7 +373,9 @@ export function endPointRows(
       ...p,
       status: p.status === "added" ? "added" : "edited",
       shots: p.shots.map((s) =>
-        stray.has(s.id) ? applyShotDelete(s, "other") : s,
+        stray.has(s.id)
+          ? applyShotDelete(s, deadBallReason(live[at].stroke))
+          : s,
       ),
     })),
     pointId,
@@ -372,8 +444,15 @@ export function boundaryRows(
 function startOf(
   seeded: LabelPoint[],
   truth: LabelPoint[] | null = null,
-): { seeded: LabelPoint[]; baseMarks: LabelMarks; truth: LabelPoint[] | null } {
+  calls: VendorCalls = NO_CALLS,
+): {
+  seeded: LabelPoint[];
+  baseMarks: LabelMarks;
+  truth: LabelPoint[] | null;
+  calls: VendorCalls;
+} {
   return {
+    calls,
     seeded,
     baseMarks: {
       points: {},
@@ -385,11 +464,15 @@ function startOf(
   };
 }
 
+const NO_CALLS: VendorCalls = {};
+
 /** What a reload needs to carry on: Undo included, as far back as this. */
 const KEPT_STEPS = 60;
 interface KeptCleaning {
   seeded: LabelPoint[];
   truth: LabelPoint[] | null;
+  /** Compare mode's own; the match's are read afresh. */
+  calls?: VendorCalls;
   history: History;
   startScore: LabelStartScore | null;
 }
@@ -400,11 +483,14 @@ export function useCleanSession(
   matchAdScoring: boolean | null = null,
   /** The match whose cleaning this browser keeps; null keeps none. */
   keepAs: string | null = null,
+  /** The vendor's calls on the match's own shots (`loadVendorCalls`). */
+  sourceCalls: VendorCalls = NO_CALLS,
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
   const [start, setStart] = useState(() => startOf(toLabelPoints(source)));
   const { seeded, baseMarks, truth } = start;
+  const calls = truth ? start.calls : sourceCalls;
   const [adScoring] = useState(
     () => matchAdScoring ?? readsAsAdScoring(source),
   );
@@ -442,7 +528,7 @@ export function useCleanSession(
       if (gone) return;
       // Cleaning that began before the read came back wins.
       if (kept && untouchedRef.current) {
-        setStart(startOf(kept.seeded, kept.truth));
+        setStart(startOf(kept.seeded, kept.truth, kept.calls));
         setHistory(kept.history);
         setStartScore(kept.startScore);
       }
@@ -467,6 +553,7 @@ export function useCleanSession(
       void keepCleaning<KeptCleaning>(keepAs, sourceKey, {
         seeded,
         truth,
+        calls: truth ? start.calls : undefined,
         history: {
           past: history.past.slice(-KEPT_STEPS),
           now: history.now,
@@ -476,7 +563,16 @@ export function useCleanSession(
       });
     }, 200);
     return () => window.clearTimeout(write);
-  }, [keepAs, looked, sourceKey, seeded, truth, history, startScore]);
+  }, [
+    keepAs,
+    looked,
+    sourceKey,
+    seeded,
+    truth,
+    start.calls,
+    history,
+    startScore,
+  ]);
 
   const commit = useCallback((next: (rows: LabelPoint[]) => LabelPoint[]) => {
     setNotice(null);
@@ -556,6 +652,7 @@ export function useCleanSession(
   return {
     rows,
     points,
+    calls,
     source,
     adScoring,
     scores,
@@ -565,7 +662,8 @@ export function useCleanSession(
     changed,
     compare: yours && baseline ? { yours, analysis: baseline } : null,
     startCompare: useCallback(
-      (analysis, analystRows) => restart(startOf(analysis, analystRows)),
+      (analysis, analystRows, vendorCalls) =>
+        restart(startOf(analysis, analystRows, vendorCalls)),
       [restart],
     ),
     stopCompare: useCallback(
@@ -600,8 +698,10 @@ export function useCleanSession(
       [commit],
     ),
     endPointAt: useCallback(
-      (pointId, shotId) => {
-        operate((r) => endPointRows(r, pointId, shotId, crypto.randomUUID()));
+      (pointId, shotId, call) => {
+        operate((r) =>
+          endPointRows(r, pointId, shotId, crypto.randomUUID(), call),
+        );
       },
       [operate],
     ),
@@ -664,6 +764,14 @@ export function useCleanSession(
         commit((r) =>
           withShotChange(r, shotId, (s) => applyLabelShotPatch(s, patch)),
         ),
+      [commit],
+    ),
+    callShot: useCallback(
+      (shotId, patch) => commit((r) => callShotRows(r, shotId, patch)),
+      [commit],
+    ),
+    settlePoint: useCallback(
+      (pointId) => commit((r) => settleEnding(r, pointId)),
       [commit],
     ),
     patchPoint: useCallback(

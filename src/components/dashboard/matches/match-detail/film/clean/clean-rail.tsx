@@ -12,7 +12,10 @@ import {
   REFUSE_KEY,
 } from "@/components/admin/labels/label-black-parts";
 import { strokeChangePatch } from "@/components/admin/labels/label-black-shot-row";
-import { sideNames } from "@/components/admin/labels/label-format";
+import {
+  placementLabel,
+  sideNames,
+} from "@/components/admin/labels/label-format";
 import {
   allows,
   USER_REVIEW_ACTIONS,
@@ -24,10 +27,8 @@ import { LabelShortcutsDialog } from "@/components/admin/labels/label-shortcuts-
 import {
   hasEarlierServe,
   isLetKey,
-  isNetKey,
   isStrokeKey,
   letKeyPatch,
-  netKeyPatch,
   strokeKeyChange,
 } from "@/components/admin/labels/stroke-keys";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
@@ -49,6 +50,7 @@ import {
   isNonPointEnding,
   liveShotsInOrder,
   type LabelPoint,
+  type LabelShot,
   type MatchScore,
 } from "@/lib/services/labels/session";
 
@@ -60,6 +62,7 @@ import {
   CleanListContext,
   useCleanTools,
 } from "./clean-point-list";
+import { directionOptions, directionPatch } from "./clean-direction";
 import { cleaningExport, downloadCleaning } from "./clean-export";
 import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
@@ -74,9 +77,9 @@ import type { CleanSession } from "./use-clean-session";
  *
  * The console's keys come with it, read only while the room is cleaning
  * (the sheet, ⌘ / or ?, lists them: `cleanShortcutGroups`): F B V O S and
- * 1–4 on the selected stroke, H its hitter, N into the net, L a let,
- * C hit or landing on the court, ⌫ delete the shot,
- * Y yes and X no to a question, R / ⇧R reset, ↑ ↓ the shots, esc let go, ⌘↩ check the point,
+ * 1–4 on the selected stroke, H its hitter, C its call, D its direction, L a
+ * let, T hit or landing on the court, ⌫ delete the shot,
+ * Y yes and N no to a question, R / ⇧R reset, ↑ ↓ the shots, esc let go, ⌘↩ check the point,
  * ] [ and ' ; step the flags, ⌘Z / ⌘⇧Z undo and
  * redo.
  */
@@ -276,6 +279,10 @@ export function CleanRail({
     onExport,
     strip,
   });
+  const handsRef = useRef(context.hands);
+  useEffect(() => {
+    handsRef.current = context.hands;
+  }, [context.hands]);
   useEffect(() => {
     if (!on || !keys) return;
     const onKey = (e: KeyboardEvent) => {
@@ -383,7 +390,46 @@ export function CleanRail({
       }
       if (e.repeat) return;
       const shot = point?.shots.find((x) => x.id === shotId) ?? null;
-      if (!point || !shot) return;
+      if (!point) return;
+      // Y answers the open point's question: a row the rail armed, else the
+      // hint under the selected shot, or the first one with none selected:
+      // a flagged point is reached before any shot of it is. N is that hint's No.
+      const refuses = lower === REFUSE_KEY.toLowerCase();
+      if ((lower === ACCEPT_KEY.toLowerCase() || refuses) && !e.shiftKey) {
+        const row = acceptRowRef.current;
+        if (row && !refuses) {
+          take();
+          row();
+          return;
+        }
+        const hint = acceptedHint(
+          cleanHints(point, s.marks, latest.current.names, {
+            onPatchPoint: s.patchPoint,
+            onPatchShot: s.patchShot,
+            onEndPointAt: s.endPointAt,
+            calls: s.calls,
+            onCallShot: s.callShot,
+            onSettlePoint: s.settlePoint,
+            operations: latest.current.operations,
+          }),
+          point,
+          shot?.id ?? null,
+        );
+        if (!hint) return;
+        if (refuses) {
+          if (!hint.dismissKey || !asQuestion(hint).asks) return;
+          take();
+          s.dismissSuggestion(point.id, hint.dismissKey);
+          return;
+        }
+        const action = firstHintAction(hint);
+        if (action) {
+          take();
+          action.run();
+        }
+        return;
+      }
+      if (!shot) return;
       // A key whose field this reviewer may not change falls through to the
       // film's own shortcuts.
       const may = (action: RailAction) =>
@@ -417,23 +463,38 @@ export function CleanRail({
         if (hitter) s.patchShot(shot.id, { hitter });
         return;
       }
-      if (isNetKey(key) && !e.shiftKey && may("result")) {
-        const patch = netKeyPatch(shot);
-        take();
-        if (patch) s.patchShot(shot.id, patch);
-        return;
-      }
       // L is a let on a serve, as in the console; ⇧L stays the film's Loop.
       if (isLetKey(key) && !e.shiftKey && may("result")) {
         const patch = letKeyPatch(shot, false);
         take();
+        if (patch) s.callShot(shot.id, patch);
+        return;
+      }
+      // C: the shot's call, in to out to net and round again.
+      if (lower === "c" && !e.shiftKey && may("result")) {
+        take();
+        s.callShot(shot.id, {
+          result: nextCall(shot.result),
+          result_called: true,
+        });
+        return;
+      }
+      // D: its direction, the next one across the court. ⇧D stays Skip dead
+      // time, and so does D with no shot in hand.
+      if (lower === "d" && !e.shiftKey && may("positions")) {
+        const hands = handsRef.current;
+        const ways = directionOptions(shot, hands);
+        const now = ways.indexOf(placementLabel(shot, hands) ?? "");
+        const way = ways[(now + 1) % ways.length];
+        const patch = way ? directionPatch(shot, way, hands) : null;
+        take();
         if (patch) s.patchShot(shot.id, patch);
         return;
       }
-      // C: which end a court click moves — only with a shot picked, when the
-      // court shows it alone. Otherwise the room's own C (show the court).
+      // T: which end a court click moves — only with a shot picked, when the
+      // court shows it alone.
       if (
-        lower === "c" &&
+        lower === "t" &&
         !e.shiftKey &&
         may("positions") &&
         latest.current.onLetGo
@@ -454,40 +515,6 @@ export function CleanRail({
           : shot.id;
         const id = s.addShot(point.id, after);
         if (id) latest.current.onSelectShot(id, undefined, { seek: false });
-        return;
-      }
-      // Y answers the open point's question: a row the rail armed, else the
-      // hint under the selected shot (or the first one). X is that hint's No.
-      const refuses = lower === REFUSE_KEY.toLowerCase();
-      if ((lower === ACCEPT_KEY.toLowerCase() || refuses) && !e.shiftKey) {
-        const row = acceptRowRef.current;
-        if (row && !refuses) {
-          take();
-          row();
-          return;
-        }
-        const hint = acceptedHint(
-          cleanHints(point, s.marks, latest.current.names, {
-            onPatchPoint: s.patchPoint,
-            onPatchShot: s.patchShot,
-            onEndPointAt: s.endPointAt,
-            operations: latest.current.operations,
-          }),
-          point,
-          shot.id,
-        );
-        if (!hint) return;
-        if (refuses) {
-          if (!hint.dismissKey || !asQuestion(hint).asks) return;
-          take();
-          s.dismissSuggestion(point.id, hint.dismissKey);
-          return;
-        }
-        const action = firstHintAction(hint);
-        if (action) {
-          take();
-          action.run();
-        }
         return;
       }
       // ⌫ (or Delete) takes the selected stroke out of the rally, as in the
@@ -525,6 +552,11 @@ export function CleanRail({
       {children(tools)}
     </CleanListContext>
   );
+}
+
+/** C's round: a let, or no call yet, starts from in. */
+export function nextCall(call: LabelShot["result"]): "in" | "out" | "net" {
+  return call === "in" ? "out" : call === "out" ? "net" : "in";
 }
 
 const NOTHING: ReadonlySet<RailAction> = new Set();

@@ -122,7 +122,13 @@ import {
   type WashPlace,
 } from "./clean-shot-motion";
 import { directionOptions, directionPatch } from "./clean-direction";
-import { LAST_BALL_OUT, lastBallOut } from "./clean-flags";
+import {
+  CHECK_CODE,
+  checkQuestion,
+  endingCheck,
+  type EndingCheck,
+  type VendorCalls,
+} from "./clean-checks";
 import type { CleanSession } from "./use-clean-session";
 
 /** The cleaning list's width: the console's rail less its time and positions. */
@@ -1036,28 +1042,62 @@ export function cleanHints(
           }
         : hint;
     });
-  // The last ball landed well out and nothing above asks about it.
-  const out = lastBallOut(point);
-  if (out && !hints.some((hint) => hint.afterShotId === out.shotId)) {
+  const check = endingCheck(point, edit.calls);
+  if (check && !hints.some((hint) => hint.afterShotId === check.shotId)) {
     hints.push({
-      code: "last_call_overruled",
-      label: LAST_BALL_OUT,
-      detail: `It landed ${out.by.toFixed(1)} m out of the court.`,
-      afterShotId: out.shotId,
-      actions: [
-        {
-          label: "Yes, make it out",
-          run: () =>
-            edit.onPatchShot(out.shotId, {
-              result: "out",
-              result_called: true,
-            }),
-        },
-      ],
-      dismissKey: hintDismissKey("last_call_overruled"),
+      code: CHECK_CODE[check.kind],
+      label: checkQuestion(check, names),
+      afterShotId: check.shotId,
+      dismissKey: hintDismissKey(CHECK_CODE[check.kind]),
+      ...checkAnswer(check, point, names, edit),
     });
   }
   return hints;
+}
+
+/** What a check says on hover, and what its yes writes. */
+function checkAnswer(
+  check: EndingCheck,
+  point: LabelPoint,
+  names: SideNames,
+  edit: CleanHintEdit,
+): Pick<PointHint, "detail" | "actions"> {
+  switch (check.kind) {
+    case "double_fault":
+      return {
+        detail: "The second serve may have missed, and the return played on.",
+        actions: [
+          {
+            label: "Yes",
+            run: () => edit.onEndPointAt(point.id, check.shotId, check.call),
+          },
+        ],
+      };
+    case "last_ball":
+      return {
+        detail:
+          check.by !== null
+            ? `It landed ${check.by.toFixed(1)} m out of the court.`
+            : `The ball tracking first called it ${check.call === "net" ? "in the net" : "out"}.`,
+        actions: [
+          {
+            label: check.call === "net" ? "Yes, net" : "Yes, out",
+            run: () =>
+              edit.onCallShot(check.shotId, {
+                result: check.call,
+                result_called: true,
+              }),
+          },
+        ],
+      };
+    case "missed_but_won": {
+      const other = check.missedBy === "p1" ? "p2" : "p1";
+      return {
+        detail: `The point went to ${names[check.missedBy]} all the same. Yes gives it to ${names[other]}.`,
+        actions: [{ label: "Yes", run: () => edit.onSettlePoint(point.id) }],
+      };
+    }
+  }
 }
 
 type CleanHintEdit = Required<
@@ -1065,7 +1105,12 @@ type CleanHintEdit = Required<
     NonNullable<Parameters<typeof pointHints>[3]>,
     "onPatchPoint" | "onPatchShot" | "operations"
   >
-> & { onEndPointAt: (pointId: string, shotId: string) => void };
+> & {
+  calls: VendorCalls;
+  onEndPointAt: CleanSession["endPointAt"];
+  onCallShot: CleanSession["callShot"];
+  onSettlePoint: CleanSession["settlePoint"];
+};
 
 /** The yes of a question whose console answer names its write instead. */
 const YES: Partial<Record<string, string>> = {
@@ -1083,7 +1128,13 @@ export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
   if (end === -1) return { ...hint, asks: false };
   const yes = YES[hint.code];
   const actions = hint.actions.map((action) =>
-    yes && !action.label.startsWith("Yes") ? { ...action, label: yes } : action,
+    yes && !action.label.startsWith("Yes")
+      ? { ...action, label: yes }
+      : {
+          ...action,
+          // "Yes, make it a net" is "Yes, net" at this width.
+          label: action.label.replace(/^Yes, make it (?:a )?/, "Yes, "),
+        },
   );
   return {
     ...hint,
@@ -1183,6 +1234,9 @@ function OpenPoint({
     onPatchPoint: session.patchPoint,
     onPatchShot: session.patchShot,
     onEndPointAt: session.endPointAt,
+    calls: session.calls,
+    onCallShot: session.callShot,
+    onSettlePoint: session.settlePoint,
     operations,
   };
   const hints = may("stroke")
@@ -1198,14 +1252,26 @@ function OpenPoint({
           : h.afterShotId === shotId,
       )
       .map((hint) => (
-        <BlackEndedSuggestion
+        <div
           key={hint.code}
-          hint={asQuestion(hint)}
-          point={point}
-          edit={edit}
-          accepted={hint === accepted}
-          asks={asQuestion(hint).asks}
-        />
+          // C passes through Out on its way to Net: a question it raises
+          // waits for the call to settle before it opens.
+          className={
+            hint.code === "shot_after_point_end"
+              ? "film-clean-ask-in"
+              : undefined
+          }
+        >
+          <div>
+            <BlackEndedSuggestion
+              hint={asQuestion(hint)}
+              point={point}
+              edit={edit}
+              accepted={hint === accepted}
+              asks={asQuestion(hint).asks}
+            />
+          </div>
+        </div>
       ));
   return (
     <div
@@ -1485,7 +1551,9 @@ function CleanShotRow({
         text={result ? RESULT_LABEL[result] : null}
         value={result}
         options={may("result") && results ? results.options : null}
-        onPick={(value) => patch(shotResultPatch(value, results?.derived))}
+        onPick={(value) =>
+          session.callShot(shot.id, shotResultPatch(value, results?.derived))
+        }
       />
     </div>
   );

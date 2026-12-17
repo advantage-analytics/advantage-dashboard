@@ -77,6 +77,7 @@ import {
 import type { FilmRoomEntry } from "./film-fullscreen";
 import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
+import type { VendorCalls } from "./clean/clean-checks";
 import { isNotAPoint } from "./clean/clean-label-points";
 import { useCleanSession } from "./clean/use-clean-session";
 
@@ -387,10 +388,30 @@ function FilmRoom({
   // the stops, the board and the court follow them there, and the report
   // around it never sees them. Nothing is saved.
   const cleanRequest = useCleanRequest();
+  // The vendor's own ball calls, read once the room opens: cleaning's checks
+  // on how a point ended ask for them.
+  const [vendorCalls, setVendorCalls] = useState<VendorCalls>();
+  const loadCalls = cleanRequest.canClean ? cleanRequest.loadCalls : null;
+  const roomIsOpen = room !== null;
+  useEffect(() => {
+    if (!roomIsOpen || !loadCalls || vendorCalls) return;
+    let gone = false;
+    loadCalls(match.id).then(
+      (calls) => {
+        if (!gone) setVendorCalls(calls);
+      },
+      // Offline or refused: the other checks still run.
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [roomIsOpen, loadCalls, vendorCalls, match.id]);
   const clean = useCleanSession(
     points,
     match.adScoring ?? null,
     cleanRequest.canClean ? match.id : null,
+    vendorCalls,
   );
   const cleaning = room?.clean === true;
   // The room's film follows the edits, cleaning or watching again after it;

@@ -36,7 +36,8 @@ test.describe("Clean match shortcuts", () => {
       "C",
       "⌫",
       "Y",
-      "X",
+      "D",
+      "T",
       "R",
       "⇧+R",
       "↑",
@@ -51,7 +52,7 @@ test.describe("Clean match shortcuts", () => {
     // Never offered in the room: no adding shots, no retiming.
     expect(keys).not.toContain("A");
     expect(keys).not.toContain("⇧+A");
-    expect(keys).not.toContain("T");
+    expect(keys).not.toContain("X");
     // Nor forced / unforced: a later step, once the match is clean.
     expect(keys).not.toContain("E");
     expect(keys).not.toContain("U");
@@ -59,7 +60,7 @@ test.describe("Clean match shortcuts", () => {
 
   test("a verified match's sheet lists no edits", () => {
     const keys = keysOf(cleanShortcutGroups(new Set()));
-    for (const key of ["E", "U", "F", "H", "N", "L", "A", "R", "C"]) {
+    for (const key of ["E", "U", "F", "H", "L", "A", "R", "C", "D"]) {
       expect(keys, key).not.toContain(key);
     }
   });
@@ -76,7 +77,9 @@ test.describe("Clean match shortcuts", () => {
       "REFUSE_KEY",
       "isStrokeKey(key)",
       'lower === "h"',
-      "isNetKey(key)",
+      "s.callShot",
+      'lower === "d"',
+      'lower === "t"',
       'lower === "c"',
       'lower === "r"',
       "operations.onSetChecked",

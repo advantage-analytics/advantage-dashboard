@@ -55,6 +55,7 @@ import { cleanCallOf } from "./clean/clean-edits";
 import { CleanBar } from "./clean/clean-bar";
 import { cleanFlagStops, pointsToCheck } from "./clean/clean-flags";
 import { CLEAN_LIST_WIDTH } from "./clean/clean-point-list";
+import { sideNames } from "@/components/admin/labels/label-format";
 import { CleanRail, cleanPermissions } from "./clean/clean-rail";
 import { allows } from "@/components/admin/labels/label-row-parts";
 import type { CleanSession } from "./clean/use-clean-session";
@@ -1594,6 +1595,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const flagInput = cleanSession && !cleanVerified ? cleanSession : null;
   const flagRows = flagInput?.rows;
   const flagStart = flagInput?.startScore;
+  const flagCalls = flagInput?.calls;
   const flagStops = useMemo(
     () =>
       flagInput
@@ -1605,12 +1607,20 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                   player2: match.score.sets.map((s) => s.player2),
                 } as MatchScore)
               : null,
+            sideNames(match.player1.name, match.player2.name),
           )
         : [],
     // The session is a new object each render; its scores and marks are
-    // worked out from its rows and start score alone.
+    // worked out from its rows, start score and vendor calls alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flagRows, flagStart, match.score.sets],
+    [
+      flagRows,
+      flagStart,
+      flagCalls,
+      match.score.sets,
+      match.player1.name,
+      match.player2.name,
+    ],
   );
   const toCheck = pointsToCheck(flagStops);
   const { onStart: startCleanMode, onDone: endCleanMode } = p.clean ?? {};

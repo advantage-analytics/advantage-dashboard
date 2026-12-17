@@ -26,7 +26,7 @@ export function useStartCompare(session: CleanSession, matchId: string) {
           setError(null);
           const read = await loadCompare(matchId);
           if (!read.ok) return setError(read.error);
-          session.startCompare(read.analysis, read.truth);
+          session.startCompare(read.analysis, read.truth, read.calls);
         })
     : undefined;
   return { start, message: pending ? "Loading the analyst’s labels…" : error };
