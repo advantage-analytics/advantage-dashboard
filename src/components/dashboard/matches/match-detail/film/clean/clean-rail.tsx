@@ -7,7 +7,10 @@ import {
   firstHintAction,
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
-import { ACCEPT_KEY } from "@/components/admin/labels/label-black-parts";
+import {
+  ACCEPT_KEY,
+  REFUSE_KEY,
+} from "@/components/admin/labels/label-black-parts";
 import { strokeChangePatch } from "@/components/admin/labels/label-black-shot-row";
 import { sideNames } from "@/components/admin/labels/label-format";
 import {
@@ -52,6 +55,7 @@ import {
 import { CleanCompareStrip, useStartCompare } from "./clean-compare-strip";
 import type { PointListTools } from "../point-list";
 import {
+  asQuestion,
   cleanHints,
   CleanListContext,
   useCleanTools,
@@ -71,7 +75,7 @@ import type { CleanSession } from "./use-clean-session";
  * (the sheet, ⌘ / or ?, lists them: `cleanShortcutGroups`): F B V O S and
  * 1–4 on the selected stroke, H its hitter, N into the net, L a let,
  * C hit or landing on the court, ⌫ delete the shot,
- * Y accept, R / ⇧R reset, ↑ ↓ the shots, esc let go, ⌘↩ check the point,
+ * Y yes and X no to a question, R / ⇧R reset, ↑ ↓ the shots, esc let go, ⌘↩ check the point,
  * ] [ and ' ; step the flags, ⌘Z / ⌘⇧Z undo and
  * redo.
  */
@@ -437,10 +441,11 @@ export function CleanRail({
         return;
       }
       // Y answers the open point's question: a row the rail armed, else the
-      // hint under the selected shot (or the first one).
-      if (lower === ACCEPT_KEY.toLowerCase() && !e.shiftKey) {
+      // hint under the selected shot (or the first one). X is that hint's No.
+      const refuses = lower === REFUSE_KEY.toLowerCase();
+      if ((lower === ACCEPT_KEY.toLowerCase() || refuses) && !e.shiftKey) {
         const row = acceptRowRef.current;
-        if (row) {
+        if (row && !refuses) {
           take();
           row();
           return;
@@ -454,7 +459,14 @@ export function CleanRail({
           point,
           shot.id,
         );
-        const action = hint ? firstHintAction(hint) : null;
+        if (!hint) return;
+        if (refuses) {
+          if (!hint.dismissKey || !asQuestion(hint).asks) return;
+          take();
+          s.dismissSuggestion(point.id, hint.dismissKey);
+          return;
+        }
+        const action = firstHintAction(hint);
         if (action) {
           take();
           action.run();

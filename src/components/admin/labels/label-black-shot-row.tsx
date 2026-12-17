@@ -65,6 +65,7 @@ import {
 import { courtPair } from "./label-black-format";
 import {
   AcceptKeyChip,
+  REFUSE_KEY,
   AMBER_SUGGESTION_INK,
   RAIL_PRESS,
   BlackTextAction,
@@ -1411,6 +1412,7 @@ export function BlackEndedSuggestion({
             }}
           >
             {asks ? "No" : "Dismiss"}
+            {asks && accepted ? <AcceptKeyChip letter={REFUSE_KEY} /> : null}
           </BlackTextAction>
         </>
       ) : null}

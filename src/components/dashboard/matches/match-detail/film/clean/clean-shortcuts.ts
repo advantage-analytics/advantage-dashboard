@@ -103,9 +103,10 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
       },
       {
         keys: ["Y"],
-        action: "Accept the suggestion",
+        action: "Yes to the question",
         note: "The answer on the open point's question",
       },
+      { keys: ["X"], action: "No to the question" },
     ],
   },
   {

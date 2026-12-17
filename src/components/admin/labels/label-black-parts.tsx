@@ -18,10 +18,17 @@ import { railAmber } from "./label-rail-tone";
 export const ACCEPT_KEY = "Y";
 
 /**
+ * The key that answers a question "No" in the film room: the × it is drawn
+ * with. Not N, which calls the selected shot into the net. The console's X
+ * flips the court, so its rows never wear it.
+ */
+export const REFUSE_KEY = "X";
+
+/**
  * The key on the answer Y takes: drawn on the one suggestion row the accept
  * key would answer, so what the key does is on screen before it is pressed.
  */
-export function AcceptKeyChip() {
+export function AcceptKeyChip({ letter = ACCEPT_KEY }: { letter?: string }) {
   return (
     <Kbd
       size="sm"
@@ -30,7 +37,7 @@ export function AcceptKeyChip() {
       data-accept-key=""
       className="ml-1.5 bg-white/[0.08] text-white/60 shadow-none"
     >
-      {ACCEPT_KEY}
+      {letter}
     </Kbd>
   );
 }
