@@ -4489,3 +4489,142 @@ test("scope 'own' leaves the personal scope alone", () =>
       ]);
     }
   }));
+
+// ── The hold in the read rule (20261217120000_hold_in_read_rules) ──────────
+
+const HOLD_IN_READ_RULES_MIGRATION = "20261217120000_hold_in_read_rules.sql";
+
+async function withReadHoldDb(run) {
+  const db = await accessFixture();
+  try {
+    await db.exec(await heldMigrationText(PLAYER_SETTINGS_MIGRATION));
+    await db.exec(await heldMigrationText(ASK_HELD_MIGRATION));
+    await db.exec(await heldMigrationText(ASK_OWN_SCOPE_MIGRATION));
+    await db.exec(await heldMigrationText(HOLD_IN_READ_RULES_MIGRATION));
+    await run(db);
+  } finally {
+    await db.close();
+  }
+}
+
+// The three statements of the read rule for one login: the policy (as
+// `authenticated`), can_read_match() and visible_match_ids() (as the owner,
+// past RLS, with the same login in the claim). Named by player1_name.
+async function threeWays(db, uid) {
+  const names = (result) => result.rows.map((row) => row.name).sort();
+  const policy = await as(db, uid, async () =>
+    names(await db.query("select player1_name as name from matches")),
+  );
+  await db.exec(`select set_config('request.jwt.claim.sub', '${uid}', false)`);
+  try {
+    const byFunction = names(
+      await db.query(
+        "select m.player1_name as name from matches m where public.can_read_match(m)",
+      ),
+    );
+    const byVisible = names(
+      await db.query(
+        "select m.player1_name as name from matches m where m.id in (select public.visible_match_ids())",
+      ),
+    );
+    return { policy, byFunction, byVisible };
+  } finally {
+    await db.exec("select set_config('request.jwt.claim.sub', '', false)");
+  }
+}
+
+test("a held match is unreadable to the team's players and readable to its staff, in all three places", () =>
+  withReadHoldDb(async (db) => {
+    // The player plays in it and uploaded it, and a non-member holds seat two.
+    await db.query(
+      "update matches set player1_id = $1, created_by = $1, player2_id = $2 where id = $3",
+      [player, stranger, rows.teamMatch],
+    );
+    const before = {};
+    for (const uid of [owner, coach, staff, player, demoted, stranger])
+      before[uid] = (await threeWays(db, uid)).policy;
+    for (const uid of [player, demoted])
+      assert.ok(before[uid].includes("teamMatch"), uid);
+
+    await hold(db, rows.teamMatch);
+    for (const [who, uid] of Object.entries({
+      owner,
+      coach,
+      staff,
+      player,
+      demoted,
+      stranger,
+      rivalOwner,
+      former,
+    })) {
+      const { policy, byFunction, byVisible } = await threeWays(db, uid);
+      assert.deepEqual(policy, byFunction, `policy vs can_read_match, ${who}`);
+      assert.deepEqual(byVisible, byFunction, `visible vs can_read, ${who}`);
+      const kept = who === "player" || who === "demoted";
+      assert.equal(
+        policy.includes("teamMatch"),
+        !kept && (before[uid] ?? policy).includes("teamMatch"),
+        who,
+      );
+    }
+    // Everything else a player read is unchanged.
+    for (const uid of [player, demoted])
+      assert.deepEqual(
+        (await threeWays(db, uid)).policy,
+        before[uid].filter((name) => name !== "teamMatch"),
+      );
+
+    // Releasing the hold gives it back.
+    await hold(db, rows.teamMatch, false);
+    for (const uid of [player, demoted])
+      assert.deepEqual((await threeWays(db, uid)).policy, before[uid]);
+  }));
+
+test("a held match's points, shots and stats are unreadable to its players, and they cannot share it", () =>
+  withReadHoldDb(async (db) => {
+    await db.query(
+      "update matches set player1_id = $1, created_by = $1 where id = $2",
+      [player, rows.teamMatch],
+    );
+    await hold(db, rows.teamMatch);
+    for (const table of ["points", "shots", "match_stats"]) {
+      assert.ok(
+        !(await matchIdsIn(db, player, table)).includes("teamMatch"),
+        table,
+      );
+      assert.ok(
+        (await matchIdsIn(db, coach, table)).includes("teamMatch"),
+        table,
+      );
+    }
+    assert.equal(await mayShare(db, player, rows.teamMatch), false);
+    assert.equal(await mayShare(db, coach, rows.teamMatch), true);
+  }));
+
+test("the hold reads the viewer's role in the match's own program", () =>
+  withReadHoldDb(async (db) => {
+    const rivalMatch = "00000000-0000-4000-8000-0000000000b8";
+    await db.exec(`
+      insert into matches(id, player1_name, player2_name, date, program_id)
+        values ('${rivalMatch}', 'rivalMatch', 'x', '2026-11-20', '${rival}');
+      insert into program_members(program_id, user_id, role) values
+        ('${program}', '${rivalOwner}', 'player'),
+        ('${rival}', '${coach}', 'player');
+    `);
+    await hold(db, rows.teamMatch);
+    await hold(db, rivalMatch);
+    const rivalOwnerReads = (await threeWays(db, rivalOwner)).policy;
+    assert.ok(!rivalOwnerReads.includes("teamMatch"));
+    assert.ok(rivalOwnerReads.includes("rivalMatch"));
+    const coachReads = (await threeWays(db, coach)).policy;
+    assert.ok(coachReads.includes("teamMatch"));
+    assert.ok(!coachReads.includes("rivalMatch"));
+  }));
+
+test("a hold row on a personal match changes nobody's read", () =>
+  withReadHoldDb(async (db) => {
+    const before = (await threeWays(db, former)).policy;
+    await hold(db, rows.createdByFormer);
+    assert.deepEqual((await threeWays(db, former)).policy, before);
+    assert.ok(before.includes("createdByFormer"));
+  }));
