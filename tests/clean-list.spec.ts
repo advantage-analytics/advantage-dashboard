@@ -147,6 +147,37 @@ test.describe("Clean match: a direction, picked", () => {
   });
 });
 
+test.describe("Clean match: a missed return", () => {
+  const ended = (over: Parameters<typeof rally>[0], result: string) =>
+    toLabelPoints([
+      { ...rally(over), resultType: result, wonByPlayer1: true },
+    ])[0].ending;
+
+  test("out or in the net, it is the server's service winner", () => {
+    expect(ended({ result: "Out" }, "Backhand Unforced Error")).toBe(
+      "service_winner",
+    );
+    expect(ended({ result: "Net" }, "Backhand Unforced Error")).toBe(
+      "service_winner",
+    );
+  });
+
+  test("a return that landed, or a longer rally, keeps what was stored", () => {
+    expect(ended({ result: "In" }, "Backhand Winner")).toBe("winner");
+    const base = rally();
+    const third = { ...base.shots![0], id: "s3", shotNumber: 3 };
+    const long = {
+      ...base,
+      resultType: "Forehand Unforced Error",
+      shots: [
+        ...base.shots!,
+        { ...third, shotType: "Forehand", result: "Out", videoTime: 3 },
+      ],
+    };
+    expect(toLabelPoints([long])[0].ending).toBe("error");
+  });
+});
+
 test.describe("Clean match: points to check", () => {
   // Game 1 stops at 30-0: the checks ask about it on its last point.
   const rows = toLabelPoints(

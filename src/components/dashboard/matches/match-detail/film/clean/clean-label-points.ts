@@ -16,6 +16,7 @@
 
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
+import { isServeStroke } from "@/lib/services/labels/session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
   labelEnding,
@@ -100,12 +101,31 @@ function endedByOf(shots: readonly LabelShot[]): LabelSide | null {
   return null;
 }
 
+/** The point ended on its return, struck by the receiver and missed. */
+function missedReturn(
+  point: Pick<MatchPoint, "serverIsPlayer1">,
+  shots: readonly LabelShot[],
+): boolean {
+  const last = shots.at(-1);
+  const serve = shots.at(-2);
+  return (
+    (last?.result === "out" || last?.result === "net") &&
+    !isServeStroke(last.stroke) &&
+    isServeStroke(serve?.stroke) &&
+    last.hitter !== sideOf(point.serverIsPlayer1)
+  );
+}
+
 function endingOf(
   point: MatchPoint,
   shots: readonly LabelShot[],
 ): LabelEnding | null {
   if (point.letReplayed) return "let_replayed";
   const ending = labelEnding(point.resultType || null);
+  // A serve touched and missed is the server's service winner. A match
+  // analysed before 0.8.5 of the derivation (2026-10-18) still stores it as
+  // the returner's error.
+  if (ending === "error" && missedReturn(point, shots)) return "service_winner";
   if (ending !== "service_winner") return ending;
   // An unreturned serve is an ace, as the seed reads it (`seedEnding`).
   const last = shots.at(-1);
