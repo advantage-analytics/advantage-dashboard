@@ -848,6 +848,29 @@
 .film-shot-well-still .film-shot-row-in {
   animation: none;
 }
+/* A shot deleted in cleaning folds shut (a transition, `Fold`); brought back, it
+   folds open from its first frame. */
+.film-clean-fold-in {
+  animation: film-shot-well-open 220ms var(--ease-out-expo);
+}
+@keyframes film-clean-fold-clip {
+  from,
+  to {
+    overflow: hidden;
+  }
+}
+.film-clean-fold-in > * {
+  animation: film-clean-fold-clip 220ms;
+}
+/* A word an edit changed: on the shot, the point's line, its score, the count. */
+.film-changed-word {
+  animation: film-mark-in 260ms var(--ease-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .film-clean-fold-in {
+    animation: none;
+  }
+}
 /* Spin is cleaning's own column: its words come and go with their track. */
 @keyframes film-shot-spin-out {
   from {

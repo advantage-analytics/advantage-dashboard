@@ -103,6 +103,7 @@ export function BlackTextAction({
         small ? "text-[10px]" : large ? "text-[13px]" : "text-[11px]",
         pressed ? "bg-white/[0.16] text-white" : TEXT_ACTION_INK[ink],
         RAIL_PRESS,
+        "aria-disabled:cursor-default aria-disabled:text-white/25 aria-disabled:hover:text-white/25 aria-disabled:active:scale-100",
       )}
     >
       {Icon ? (

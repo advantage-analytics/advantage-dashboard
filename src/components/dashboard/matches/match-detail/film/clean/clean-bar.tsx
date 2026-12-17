@@ -4,6 +4,8 @@ import { Check } from "lucide-react";
 
 import { advButton } from "@/lib/ui/adv-button";
 
+import { ChangedWord } from "./clean-shot-motion";
+
 /**
  * The bar under the room's list (Match Cleaning canvas, "Clean match,
  * distilled", 2026-12-16): one line and one button, in one place from start
@@ -58,10 +60,12 @@ export function CleanBar({
             onClick={onNext}
             className="-ml-1.5 cursor-pointer truncate rounded-[var(--radius-button)] px-1.5 py-1 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           >
-            {words}
+            <ChangedWord word={words} />
           </button>
         ) : (
-          <span className="truncate">{words}</span>
+          <span className="truncate">
+            <ChangedWord word={words} />
+          </span>
         )}
       </span>
       <button

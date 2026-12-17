@@ -1331,6 +1331,7 @@ export function BlackEndedSuggestion({
   edit,
   arrive,
   accepted = false,
+  asks = false,
 }: {
   hint: PointHint;
   point: LabelPoint;
@@ -1338,6 +1339,8 @@ export function BlackEndedSuggestion({
   arrive?: number;
   /** The row the accept key answers: its first answer wears the key. */
   accepted?: boolean;
+  /** A yes-or-no question: waving it away is its "No". */
+  asks?: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const operations = edit.editable ? edit.operations : undefined;
@@ -1398,16 +1401,16 @@ export function BlackEndedSuggestion({
           <span aria-hidden="true" className="min-w-0 flex-1" />
           <BlackTextAction
             ink="muted"
-            icon={EyeOff}
+            icon={asks ? X : EyeOff}
             small
             data-suggestion-dismiss=""
-            aria-label={`Dismiss: ${hint.label}`}
+            aria-label={`${asks ? "No" : "Dismiss"}: ${hint.label}`}
             onClick={(event) => {
               event.stopPropagation();
               operations.onDismissSuggestion(point.id, hint.dismissKey!);
             }}
           >
-            Dismiss
+            {asks ? "No" : "Dismiss"}
           </BlackTextAction>
         </>
       ) : null}
@@ -1507,6 +1510,8 @@ export type ShotTrayAction = {
   /** The button's name, naming the stroke ("Delete shot 2"). */
   ariaLabel: string;
   description?: string;
+  /** Why it can't be done on this shot: drawn greyed, saying so on hover. */
+  blocked?: string;
   run: () => void;
 };
 
@@ -1672,22 +1677,39 @@ export function ShotTray({
               className="min-w-0 flex-1"
             />
           ) : null}
-          <BlackTextAction
-            ink={action.key === "delete" ? "muted" : "plain"}
-            icon={SHOT_TRAY_ICON[action.key]}
-            // Delete holds its place; the others give way first.
-            shrinks={action.key !== "delete"}
-            small
-            data-shot-action={action.key}
-            aria-keyshortcuts={action.key === "reset" ? "R" : undefined}
-            aria-label={action.ariaLabel}
-            onClick={(event) => {
-              event.stopPropagation();
-              action.run();
-            }}
-          >
-            {action.label}
-          </BlackTextAction>
+          {action.blocked ? (
+            <ChromeTooltip label={action.blocked} side="top">
+              <BlackTextAction
+                ink="plain"
+                icon={SHOT_TRAY_ICON[action.key]}
+                shrinks
+                small
+                data-shot-action={action.key}
+                aria-disabled="true"
+                aria-label={`${action.ariaLabel}. ${action.blocked}`}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {action.label}
+              </BlackTextAction>
+            </ChromeTooltip>
+          ) : (
+            <BlackTextAction
+              ink={action.key === "delete" ? "muted" : "plain"}
+              icon={SHOT_TRAY_ICON[action.key]}
+              // Delete holds its place; the others give way first.
+              shrinks={action.key !== "delete"}
+              small
+              data-shot-action={action.key}
+              aria-keyshortcuts={action.key === "reset" ? "R" : undefined}
+              aria-label={action.ariaLabel}
+              onClick={(event) => {
+                event.stopPropagation();
+                action.run();
+              }}
+            >
+              {action.label}
+            </BlackTextAction>
+          )}
         </Fragment>
       ))}
       {/* With no Delete to sit before (a reviewer's tray), the pair goes last. */}

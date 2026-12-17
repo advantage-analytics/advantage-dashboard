@@ -72,7 +72,9 @@ import {
   type FilmListFilters,
 } from "./film-list-filters";
 import { useFollowScroll } from "./use-follow-scroll";
+import { usePointSwitch } from "./use-point-switch";
 import { useWellTurn } from "./use-well-turn";
+import { ChangedWord } from "./clean/clean-shot-motion";
 import {
   LIST_TONE,
   ROW_TONE,
@@ -325,7 +327,10 @@ export interface PointListTools {
   bandEnd: (pointId: string) => React.ReactNode;
   /** Before a row while a game is dragged: where it would land. */
   gap: (pointId: string) => React.ReactNode;
-  scroller: Pick<React.HTMLAttributes<HTMLDivElement>, "onDragOver" | "onDrop">;
+  scroller: Pick<
+    React.HTMLAttributes<HTMLDivElement>,
+    "onDragEnter" | "onDragOver" | "onDrop"
+  >;
 }
 
 /** The let rows' title: what the labeller called it, and nothing more. */
@@ -602,6 +607,21 @@ export const PointList = memo(function PointList({
     displayedPointId,
     onHoldPoint,
   });
+  // After the follow: while one point gives way to another, this has the
+  // scroller. Only in a list that can be cleaned, for now.
+  const closing = usePointSwitch({
+    on: tools !== undefined,
+    scroller: listRef,
+    openId: displayedPointId ?? null,
+    held,
+  });
+  const closingStops = useMemo(
+    () =>
+      closing === null || !shotStops
+        ? NO_STOPS
+        : shotStops.filter((stop) => stop.point.id === closing),
+    [shotStops, closing],
+  );
 
   // Going between watching and cleaning, the open point's shots are already
   // open: they unfold only for a point opened afterwards.
@@ -869,8 +889,12 @@ export const PointList = memo(function PointList({
                             The lit shot inside it is the playing shot, which
                             is in this well only when the displayed point is
                             the playing point. */}
-                          {isOpen && (
-                            <WellFold on={tools !== undefined} folded={folded}>
+                          {(isOpen || point.id === closing) && (
+                            <WellFold
+                              on={tools !== undefined}
+                              pointId={point.id}
+                              folded={!isOpen || folded}
+                            >
                               {cleaning ? (
                                 <tools.Shots
                                   pointId={point.id}
@@ -880,7 +904,7 @@ export const PointList = memo(function PointList({
                                 <ShotWell
                                   still={turned.still === point.id}
                                   cleanable={tools !== undefined}
-                                  stops={wellStops}
+                                  stops={isOpen ? wellStops : closingStops}
                                   activeShotId={activeShotId}
                                   youIsPlayer1={youIsPlayer1}
                                   youLastName={youLastName}
@@ -1240,6 +1264,9 @@ export const PointRow = memo(function PointRow({
   const t = ROW_TONE[tone];
   const readOnly = useFilmReadOnly();
   const pointScore = readPointScore(point);
+  // Where a list can be cleaned, what an edit changed on the row fades in.
+  const scoreWord =
+    pointScore !== null ? pointScoreLabel(pointScore) : UNREAD_SCORE;
   // A point with no `videoTime` has nowhere to seek to. It still reads, it
   // just cannot be clicked — imports predating video timing are full of them.
   const seekable = selectable || point.videoTime != null;
@@ -1332,13 +1359,15 @@ export const PointRow = memo(function PointRow({
       </span>
 
       <span className="flex min-w-0 flex-col gap-px">
-        <span className={t.title}>{title}</span>
+        <span className={t.title}>
+          {End ? <ChangedWord word={title} /> : title}
+        </span>
         <span
           className={t.detail}
           style={flagged ? FLAG_STYLE : t.detailStyle}
           data-point-flag={flagged ? "" : undefined}
         >
-          {detail}
+          {End ? <ChangedWord word={detail} /> : detail}
         </span>
       </span>
 
@@ -1369,7 +1398,11 @@ export const PointRow = memo(function PointRow({
           style={t.scoreStyle}
         >
           {pointScore !== null ? (
-            pointScoreLabel(pointScore)
+            End ? (
+              <ChangedWord word={scoreWord} />
+            ) : (
+              scoreWord
+            )
           ) : (
             // A frozen reading (`score_frozen`): a dash, never a made-up 0-0.
             <>
@@ -1512,16 +1545,18 @@ const LetRow = memo(function LetRow({
 });
 
 /**
- * The open point's shots, folding shut as the point is checked. The fold is
+ * The open point's shots, folding shut as the point is checked or another opens. The fold is
  * around both wells, so one folded while cleaning stays so when the list goes
  * back to watching. A list that can't be cleaned draws the well bare.
  */
 function WellFold({
   on,
+  pointId,
   folded,
   children,
 }: {
   on: boolean;
+  pointId: string;
   folded: boolean;
   children: React.ReactNode;
 }) {
@@ -1529,6 +1564,7 @@ function WellFold({
   return (
     <div
       data-well-fold={folded ? "shut" : "open"}
+      data-well-of={pointId}
       inert={folded}
       className={cn(
         "grid transition-[grid-template-rows,opacity] duration-[250ms] ease-[var(--ease-out-expo)] motion-reduce:transition-none",

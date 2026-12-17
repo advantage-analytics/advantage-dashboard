@@ -10,6 +10,8 @@ import {
   directionOptions,
   directionPatch,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
+import { asQuestion } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
+import { switchRest } from "@/components/dashboard/matches/match-detail/film/use-point-switch";
 import {
   cleanFlagStops,
   pointsToCheck,
@@ -236,4 +238,43 @@ test.describe("Clean match: in the room", () => {
     // The room is itself a dialog: a menu hands focus back inside it.
     expect(rail).toContain('!owner.querySelector("[data-clean-bar=cleaning]")');
   });
+});
+
+test.describe("the checks' questions", () => {
+  const run = () => {};
+  const hint = (code: string, label: string, ...actions: string[]) =>
+    asQuestion({
+      code,
+      label,
+      detail: "",
+      actions: actions.map((a) => ({ label: a, run })),
+    } as Parameters<typeof asQuestion>[0]);
+
+  test("a yes-or-no question is answered in kind", () => {
+    const ended = hint(
+      "shot_after_point_end",
+      "Did the point end here? 3 shots follow",
+      "Split here",
+    );
+    expect(ended.label).toBe("Did the point end here?");
+    expect(ended.actions.map((a) => a.label)).toEqual(["Yes, end it here"]);
+    expect(ended.asks).toBe(true);
+  });
+
+  test("a statement keeps its own words", () => {
+    const two = hint(
+      "serve_after_serve_in",
+      "Serve after a serve in play",
+      "Split here",
+    );
+    expect(two.actions[0].label).toBe("Split here");
+    expect(two.asks).toBe(false);
+  });
+});
+
+test("opening a point keeps its row in place unless its shots would not fit", () => {
+  const box = { top: 100, bottom: 800 };
+  expect(switchRest({ top: 300, height: 52 }, 136, box)).toBe(300);
+  expect(switchRest({ top: 700, height: 52 }, 136, box)).toBe(612);
+  expect(switchRest({ top: 700, height: 52 }, 900, box)).toBe(100);
 });

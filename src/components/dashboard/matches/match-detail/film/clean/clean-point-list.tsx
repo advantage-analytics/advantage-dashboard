@@ -15,6 +15,7 @@ import { Check, Flag, GripVertical, MoreHorizontal, Undo2 } from "lucide-react";
 
 import {
   acceptedHint,
+  type PointHint,
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
 import { RAIL_PRESS } from "@/components/admin/labels/label-black-parts";
@@ -98,6 +99,13 @@ import {
   WELL_TONE,
 } from "../point-list-tone";
 import { useWellTurn } from "../use-well-turn";
+import {
+  ChangedWord,
+  Fold,
+  ShotWash,
+  useDrawnShots,
+  type WashPlace,
+} from "./clean-shot-motion";
 import { directionOptions, directionPatch } from "./clean-direction";
 import type { CleanSession } from "./use-clean-session";
 
@@ -404,6 +412,11 @@ export function useCleanTools({
         ) : null,
       scroller: drag
         ? {
+            // Safari takes a drop made as the pointer crosses into another
+            // element only where entering it was answered too.
+            onDragEnter: (event) => {
+              if (dropTarget(event) !== null) event.preventDefault();
+            },
             onDragOver: (event) => {
               const before = dropTarget(event);
               if (before !== null) {
@@ -936,10 +949,35 @@ export function cleanHints(
   );
 }
 
-/** "Did the point end here? 1 shot follows": the question alone fits 420px. */
-function asQuestion<T extends { label: string }>(hint: T): T {
+/**
+ * The yes of a question whose console answer names its write instead. "End it
+ * here", not "split here": the tray's Split, right above, cuts before the shot
+ * and this cuts after it.
+ */
+const YES: Partial<Record<string, string>> = {
+  shot_after_point_end: "Yes, end it here",
+  second_serve_as_first: "Yes, make it a second serve",
+  first_serve_after_let: "Yes, make it a first serve",
+};
+
+/**
+ * A hint as the room asks it. "Did the point end here? 1 shot follows" is its
+ * question alone, which fits 420px; and a yes-or-no question is answered in
+ * kind ("Yes, end it here", "No"), so Y reads as the yes it is.
+ */
+export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
   const end = hint.label.indexOf("?");
-  return end === -1 ? hint : { ...hint, label: hint.label.slice(0, end + 1) };
+  if (end === -1) return { ...hint, asks: false };
+  const yes = YES[hint.code];
+  const actions = hint.actions.map((action) =>
+    yes && !action.label.startsWith("Yes") ? { ...action, label: yes } : action,
+  );
+  return {
+    ...hint,
+    label: hint.label.slice(0, end + 1),
+    actions,
+    asks: actions.some((action) => action.label.startsWith("Yes")),
+  };
 }
 
 /* ── The open point's shots ────────────────────────────────────────────── */
@@ -1008,6 +1046,17 @@ function OpenPoint({
   const filmShots = new Map((film.shots ?? []).map((s) => [s.id, s]));
   const may = (action: RailAction) => allows({ permissions }, action);
   const shots = liveShotsInOrder(point, ghosts);
+  const drawn = useDrawnShots(
+    shots.map((row, i) => ({
+      id: row.id,
+      row,
+      film: filmShots.get(row.id) ?? null,
+      next: shots[i + 1] ?? null,
+      number: numbering.numbers.get(row.id) ?? i + 1,
+      order: i + 1,
+    })),
+  );
+  const washRef = useRef<WashPlace | null>(null);
   const edit = {
     editable: true,
     onPatchPoint: session.patchPoint,
@@ -1033,6 +1082,7 @@ function OpenPoint({
           point={point}
           edit={edit}
           accepted={hint === accepted}
+          asks={asQuestion(hint).asks}
         />
       ));
   return (
@@ -1048,39 +1098,54 @@ function OpenPoint({
       onKeyDownCapture={unfolds ? settleWellOnReach : undefined}
     >
       <div className={cn(WELL_TONE.dark.inner, SHOT_WELL_CONTAINER)}>
-        {shots.map((shot, i) => {
-          const picked = shot.id === pickedShotId;
-          const number = numbering.numbers.get(shot.id) ?? i + 1;
+        {drawn.map(({ shot: item, leaving, arrived }) => {
+          const { row: shot, number } = item;
+          const picked = !leaving && shot.id === pickedShotId;
+          const lit =
+            !leaving && pickedShotId === null && shot.id === playingShotId;
           // Reset shot is R and Undo: the tray keeps to the two that matter.
-          const actions = picked
-            ? shotTrayActions({
-                shot,
-                number,
-                point,
-                pointNumber: point.pointIndex + 1,
-                operations,
-              }).filter(
-                (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
-              )
-            : [];
+          const actions = shotTrayActions({
+            shot,
+            number,
+            point,
+            pointNumber: point.pointIndex + 1,
+            operations,
+          }).filter(
+            (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
+          );
+          // The first shot has no split, but keeps its place in the tray.
+          if (may("splitPoint") && !actions.some((a) => a.key === "split")) {
+            actions.unshift({
+              key: "split",
+              label: "Split point here",
+              ariaLabel: `Split point at shot ${number}`,
+              blocked: "The point already starts here",
+              run: () => {},
+            });
+          }
           return (
-            <div key={shot.id}>
-              <CleanShotRow
-                shot={shot}
-                film={filmShots.get(shot.id) ?? null}
-                point={point}
-                next={shots[i + 1] ?? null}
-                number={number}
-                order={i + 1}
-                picked={picked}
-                lit={pickedShotId === null && shot.id === playingShotId}
-                onSelect={onSelectShot}
-              />
-              {picked && actions.length > 0 ? (
-                <ShotTray number={number} actions={actions} />
-              ) : null}
+            <Fold key={shot.id} open={!leaving} arrives={arrived} passes>
+              {/* The row and its tray on one wash, which travels between
+                  shots; the tray's own paint gives way to it. */}
+              <div className="relative isolate [&_[data-shot-tray]]:bg-transparent">
+                {picked ? <ShotWash lastRef={washRef} /> : null}
+                <CleanShotRow
+                  shot={shot}
+                  film={item.film}
+                  point={point}
+                  next={item.next}
+                  number={number}
+                  order={item.order}
+                  picked={picked}
+                  lit={lit}
+                  onSelect={onSelectShot}
+                />
+                <Fold open={picked && actions.length > 0}>
+                  <ShotTray number={number} actions={actions} />
+                </Fold>
+              </div>
               {hintRows(shot.id)}
-            </div>
+            </Fold>
           );
         })}
         {hintRows(null)}
@@ -1148,7 +1213,9 @@ function CleanShotRow({
         SHOT_GRID,
         SHOT_TRACKS,
         "film-shot-row-in group/shot cursor-pointer transition-colors duration-200",
-        picked || lit ? WELL_TONE.dark.lit : WELL_TONE.dark.rest,
+        // The film's own shot changes in place, as in the list watched: only
+        // a shot picked by hand has the wash that travels.
+        lit ? WELL_TONE.dark.lit : !picked && WELL_TONE.dark.rest,
       )}
     >
       <button
@@ -1279,7 +1346,9 @@ function ValueMenu({
         : "text-white/50";
   const words = (
     <span className="min-w-0 truncate">
-      {text ?? (
+      {text !== null ? (
+        <ChangedWord word={text} />
+      ) : (
         <>
           <span aria-hidden="true">—</span>
           <span className="sr-only">Not set</span>
