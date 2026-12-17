@@ -372,6 +372,10 @@ test("the strip's Read brings the cover back over a playing point", async ({
   await page.evaluate(() => window.__playPoint(window.__otherPointId));
   await expect(cover(page)).toHaveCount(0);
   await expect(counter(page)).toHaveText("3 / 4");
+  // Coming back to the point read on shows the point, not the cover again.
+  await page.evaluate(() => window.__playPoint(window.__cardPointId));
+  await expect(counter(page)).toHaveText("4 / 4");
+  await expect(cover(page)).toHaveCount(0);
 
   // Editing holds the note while the film moves on.
   await readNote(page).click();

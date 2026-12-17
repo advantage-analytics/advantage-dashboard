@@ -167,6 +167,14 @@ export const FilmPointCard = memo(function FilmPointCard({
   // "Read" on the strip shows the cover over this point; the point's own
   // view comes back when another point plays or on "Back to this point".
   const [readingFor, setReadingFor] = useState<string | null>(null);
+  // Cleared as soon as another point plays, so coming back to the point read
+  // on shows the point, not the cover again (adjusting state during render).
+  const pointId = point?.id ?? null;
+  const [readPointSeen, setReadPointSeen] = useState(pointId);
+  if (readPointSeen !== pointId) {
+    setReadPointSeen(pointId);
+    if (readingFor !== null) setReadingFor(null);
+  }
   const reading = point !== null && readingFor === point.id;
   // The strip (A) for anyone the note is for: a note to read, or staff who
   // can write one.

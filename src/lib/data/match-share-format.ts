@@ -6,11 +6,68 @@ import {
 import { PLAYLIST_PARAM } from "@/components/dashboard/matches/match-detail/report-view";
 import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { NoteAuthor, PointNote } from "@/lib/data/point-notes";
+import {
+  insightAccessForViewer,
+  type MatchPlayerOverrides,
+} from "@/lib/workspace/players-see-insights";
+import type { ProgramRole } from "@/lib/workspace/types";
 
 /**
  * Pure helpers for the public share page (`/m/[token]`). No server imports,
  * so the offline specs can load them directly.
  */
+
+/** What a share link may show of the report's two insight views. */
+export interface SharedInsightViews {
+  statistics: boolean;
+  visualizations: boolean;
+}
+
+/**
+ * What a live link shows, decided on every view rather than when the link was
+ * made, so a later hold, setting or roster change reaches links already sent.
+ * `null` for a match held from players: a held match has no link, whoever
+ * made it.
+ *
+ * On a team match the link's own choices stand only for a link made by the
+ * team's staff (owner, coach, staff) or an admin (`sharerKeepsLink`). Any
+ * other maker, a player or someone no longer on the team, gets no more than a
+ * player may open (`insightAccessForViewer`): a view the team or the match
+ * keeps from players is off on the link too, whatever the link row says. A
+ * link written straight into `match_share_links` meets the same rule, because
+ * it is applied here and not only in the Share popover. A personal match has
+ * no team to say otherwise.
+ */
+export function sharedInsightViews(facts: {
+  held: boolean;
+  matchProgramId: string | null | undefined;
+  sharerKeepsLink: boolean;
+  playersSeeInsights: boolean | null | undefined;
+  overrides?: Partial<MatchPlayerOverrides> | null;
+  /** The link row's own choices. */
+  link: SharedInsightViews;
+}): SharedInsightViews | null {
+  if (facts.held) return null;
+  if (!facts.matchProgramId || facts.sharerKeepsLink) return facts.link;
+  const access = insightAccessForViewer({
+    matchProgramId: facts.matchProgramId,
+    role: "player",
+    playersSeeInsights: facts.playersSeeInsights,
+    overrides: facts.overrides,
+  });
+  return {
+    statistics: facts.link.statistics && access.statistics === "open",
+    visualizations:
+      facts.link.visualizations && access.visualizations === "open",
+  };
+}
+
+/** The roles whose links keep their own choices on a team match. */
+export const LINK_KEEPING_ROLES: readonly ProgramRole[] = [
+  "owner",
+  "coach",
+  "staff",
+];
 
 /**
  * The token in a share URL, decoded — or "" when the percent-encoding is

@@ -25,6 +25,7 @@ import {
   writeMatchPlayerSettings,
 } from "@/lib/data/match-player-settings-write";
 import {
+  PLAYER_INSIGHT_VIEWS,
   PLAYERS_SEE_INSIGHTS_STAFF_ONLY,
   type PlayerInsightView,
 } from "@/lib/workspace/players-see-insights";
@@ -48,7 +49,7 @@ export async function setMatchPlayerView(
   value: boolean | null,
 ): Promise<PlayerViewActionResult> {
   if (
-    (view !== "statistics" && view !== "visualizations") ||
+    !PLAYER_INSIGHT_VIEWS.includes(view) ||
     (value !== null && typeof value !== "boolean")
   ) {
     return { ok: false, error: PLAYERS_SEE_INSIGHTS_STAFF_ONLY };

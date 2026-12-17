@@ -154,9 +154,12 @@ export default async function MatchDetailPage({
   // check, and nothing else here depends on them. No link for every match
   // with sharing off; `canShare` false for a viewer who may see the match
   // but not publish it.
+  // Started once and shared: the Share popover's locked views read what
+  // players may open off this same report (`getMatchShareState`).
+  const detailRead = getMatchDetailData(matchId);
   const [data, jobs, video, workspace, preferences, shareState] =
     await Promise.all([
-      getMatchDetailData(matchId),
+      detailRead,
       createClient().then(async (supabase) => {
         // Ask the vendor about jobs that look stuck BEFORE reading, so what the
         // poll learns is what this page renders. Never fatal — and not inside
@@ -194,7 +197,7 @@ export default async function MatchDetailPage({
       getMatchVideo(matchId),
       getWorkspaceContext(),
       getPreferences(),
-      getMatchShareState(matchId),
+      getMatchShareState(matchId, detailRead),
     ]);
   const unit = preferences.unit;
 

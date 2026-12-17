@@ -656,7 +656,8 @@ async function resolveVerificationPending(
  * points at `programs` three times, and PostgREST refuses an ambiguous one.
  * `player1_program` is seat one's school on a scouting match (`match-crests.ts`).
  * `program` also carries `players_see_insights`, the team's switch for what
- * its players are shown (`resolveInsightAccess`); the share loader ignores it.
+ * its players are shown (`resolveInsightAccess`); the share loader reads it
+ * too, to limit a link made by anyone but staff (`sharedInsightViews`).
  */
 export const MATCH_DETAIL_COLUMNS = matchDetailColumns(
   "crest_path, players_see_insights",

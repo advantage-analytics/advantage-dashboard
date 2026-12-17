@@ -78,6 +78,7 @@ const { SharePopoverPanel, accessStep, LinkOffConfirm, HELD_NOTE } =
           includesVisualizations: boolean;
           includesVideo: boolean;
           includesStatistics?: boolean;
+          kept?: { statistics: boolean; visualizations: boolean };
         } | null;
         canShare: boolean;
         canShareVideo: boolean;
@@ -133,6 +134,7 @@ function render(
     includesVisualizations?: boolean;
     includesVideo?: boolean;
     includesStatistics?: boolean;
+    kept?: { statistics: boolean; visualizations: boolean };
   } | null,
   {
     canShare = true,
@@ -403,6 +405,44 @@ test("a player who may share the match but not its video sees the option unavail
   expect(boxes(html)).toEqual([true, true]);
   expect(html).toMatch(/role="checkbox"[^>]*aria-disabled="true"/);
   expect(html).not.toMatch(/<input[^>]*\sdisabled=""/);
+});
+
+test("a view the link cannot carry is drawn locked and off, never a box", () => {
+  // A player's link where the team keeps both views from players: the page
+  // drops them whatever the row says, so the popover must not claim them.
+  const kept = {
+    url: PUBLIC_URL,
+    includesVisualizations: false,
+    includesStatistics: false,
+    kept: { statistics: true, visualizations: true },
+  };
+  // The player who made it: the setting is the staff's.
+  const player = render(kept, { audience: TEAM, canShareStatistics: false });
+  expect(boxes(player)).toEqual([]);
+  expect(player.match(/Team staff only/g)).toHaveLength(2);
+  expect(player).toMatch(
+    /role="checkbox"[^>]*aria-checked="false"[^>]*aria-label="Statistics"/,
+  );
+  expect(player).toMatch(
+    /role="checkbox"[^>]*aria-checked="false"[^>]*aria-label="Visualizations"/,
+  );
+
+  // A coach looking at it: they are staff, so the reason is the real one.
+  const coach = render(kept, { audience: TEAM, canShareStatistics: true });
+  expect(boxes(coach)).toEqual([]);
+  expect(coach.match(/Hidden from players/g)).toHaveLength(2);
+  expect(coach).not.toContain("Team staff only");
+
+  // Only Visualizations kept: Statistics stays a live box.
+  const one = render(
+    {
+      url: PUBLIC_URL,
+      kept: { statistics: false, visualizations: true },
+    },
+    { audience: TEAM },
+  );
+  expect(boxes(one)).toEqual([true]);
+  expect(one.match(/Hidden from players/g)).toHaveLength(1);
 });
 
 test("anyone who may share the match can take the video back off", () => {

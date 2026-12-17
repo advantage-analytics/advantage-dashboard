@@ -675,7 +675,7 @@ export function SharePopoverPanel({
           aria-label="What the link shows"
           className="flex flex-col"
         >
-          {canShareStatistics ? (
+          {canShareStatistics && !link.kept?.statistics ? (
             <label className={cn(SCOPE_ROW, ROW_HOVER, "cursor-pointer")}>
               <ScopeGlyph view="statistics" />
               <span className={SCOPE_NAME}>Statistics</span>
@@ -685,51 +685,34 @@ export function SharePopoverPanel({
               />
             </label>
           ) : (
-            // A sharer who is not team staff: the setting is the staff's in
-            // both directions, so the row says so where the box would be —
-            // the Video row's unavailable form, with the stored value kept in
-            // `aria-checked` and the name muted only when it is off.
-            <div
-              role="checkbox"
-              aria-checked={link.includesStatistics !== false}
-              aria-disabled="true"
-              aria-label="Statistics"
-              tabIndex={0}
-              className={cn(
-                SCOPE_ROW,
-                "outline-none focus-visible:shadow-[var(--focus-ring)]",
-              )}
-            >
-              <ScopeGlyph
-                view="statistics"
-                muted={link.includesStatistics === false}
-              />
-              <span
-                className={cn(
-                  SCOPE_NAME,
-                  link.includesStatistics === false && "text-[var(--ink-600)]",
-                )}
-              >
-                Statistics
-              </span>
-              <span className="text-micro inline-flex items-center gap-[5px] text-[var(--ink-600)]">
-                <Lock
-                  className="size-[11px] text-[var(--ink-400)]"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-                Team staff only
-              </span>
-            </div>
-          )}
-          <label className={cn(SCOPE_ROW, ROW_HOVER, "cursor-pointer")}>
-            <ScopeGlyph view="shots" />
-            <span className={SCOPE_NAME}>Visualizations</span>
-            <Checkbox
-              checked={link.includesVisualizations}
-              onChange={setVisualizations}
+            // A sharer who is not team staff, or a view this link cannot
+            // carry (a player's link where players may not open it): the
+            // setting is the staff's, so the row says so where the box
+            // would be.
+            <StaffOnlyScopeRow
+              view="statistics"
+              name="Statistics"
+              on={link.includesStatistics !== false}
+              reason={keptReason(canShareStatistics, link.kept?.statistics)}
             />
-          </label>
+          )}
+          {link.kept?.visualizations ? (
+            <StaffOnlyScopeRow
+              view="shots"
+              name="Visualizations"
+              on={false}
+              reason={keptReason(canShareStatistics, true)}
+            />
+          ) : (
+            <label className={cn(SCOPE_ROW, ROW_HOVER, "cursor-pointer")}>
+              <ScopeGlyph view="shots" />
+              <span className={SCOPE_NAME}>Visualizations</span>
+              <Checkbox
+                checked={link.includesVisualizations}
+                onChange={setVisualizations}
+              />
+            </label>
+          )}
           {hasVideo &&
             (videoRowLive ? (
               <label className={cn(SCOPE_ROW, ROW_HOVER, "cursor-pointer")}>
@@ -1091,6 +1074,62 @@ const ROW_HOVER =
 const ROW_TEXT = "text-[13px] leading-[18px] text-[var(--ink-900)]";
 /** A row's name, taking the width between its glyph and its control. */
 const SCOPE_NAME = `flex-1 ${ROW_TEXT}`;
+
+/**
+ * A "what the link shows" row the viewer cannot change: the Video row's
+ * unavailable form, "Team staff only" where the box would be, the value in
+ * `aria-checked` and the name muted only when it is off.
+ */
+function StaffOnlyScopeRow({
+  view,
+  name,
+  on,
+  reason = STAFF_ONLY,
+}: {
+  view: ReportView;
+  name: string;
+  on: boolean;
+  reason?: string;
+}) {
+  return (
+    <div
+      role="checkbox"
+      aria-checked={on}
+      aria-disabled="true"
+      aria-label={name}
+      tabIndex={0}
+      className={cn(
+        SCOPE_ROW,
+        "outline-none focus-visible:shadow-[var(--focus-ring)]",
+      )}
+    >
+      <ScopeGlyph view={view} muted={!on} />
+      <span className={cn(SCOPE_NAME, !on && "text-[var(--ink-600)]")}>
+        {name}
+      </span>
+      <span className="text-micro inline-flex items-center gap-[5px] text-[var(--ink-600)]">
+        <Lock
+          className="size-[11px] text-[var(--ink-400)]"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+        {reason}
+      </span>
+    </div>
+  );
+}
+
+const STAFF_ONLY = "Team staff only";
+
+/**
+ * Why a "what the link shows" row is locked. A view the link cannot carry
+ * (`kept`, a link made by someone other than staff) is locked for staff too,
+ * and for them "Team staff only" would be untrue: the view is locked because
+ * players may not open it.
+ */
+function keptReason(viewerIsStaff: boolean, kept: boolean | undefined) {
+  return viewerIsStaff && kept ? "Hidden from players" : STAFF_ONLY;
+}
 
 /** The view's glyph, the one the report's rail switcher draws for it. */
 function ScopeGlyph({ view, muted }: { view: ReportView; muted?: boolean }) {

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUuid } from "@/lib/admin/validation";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { playersSeeInsightsRefusal } from "@/lib/workspace/players-see-insights";
@@ -26,8 +27,6 @@ import { playersSeeInsightsRefusal } from "@/lib/workspace/players-see-insights"
 
 export type PlayerSettingsRefusal = "forbidden" | "failed";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** What one call changes; a key left out keeps the stored value. */
 export interface MatchPlayerSettingsPatch {
   statistics?: boolean | null;
@@ -47,7 +46,7 @@ export async function staffClientForMatch(
   | { ok: true; supabase: SupabaseClient }
   | { ok: false; error: PlayerSettingsRefusal }
 > {
-  if (typeof matchId !== "string" || !UUID.test(matchId)) {
+  if (!isUuid(matchId)) {
     return { ok: false, error: "forbidden" };
   }
   const context = await getWorkspaceContext();
