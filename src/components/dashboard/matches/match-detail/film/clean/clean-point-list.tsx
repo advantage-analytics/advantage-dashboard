@@ -344,10 +344,27 @@ export function useCleanTools({
         movable(pointId) ? (
           <GripVertical
             data-game-grip=""
-            className="label-court-view-in absolute left-px size-3 text-white/35 transition-colors duration-[var(--duration-hover)] group-hover/band:text-white/80"
+            className="label-court-view-in size-3.5 text-white/35 transition-colors duration-[var(--duration-hover)] group-hover/band:text-white/80"
             strokeWidth={1.8}
             aria-hidden="true"
           />
+        ) : canDrag ? (
+          // The first game starts where the film does: no game before it to
+          // trade a point with.
+          <ChromeTooltip label="The first game can’t be moved" side="top">
+            <span
+              data-game-fixed=""
+              role="img"
+              aria-label="The first game can’t be moved"
+              className="label-court-view-in -my-1 flex size-[22px] items-center justify-center text-white/[0.14]"
+            >
+              <GripVertical
+                className="size-3.5"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            </span>
+          </ChromeTooltip>
         ) : null,
       bandEnd: (pointId) => {
         const game = gameOf(pointId);

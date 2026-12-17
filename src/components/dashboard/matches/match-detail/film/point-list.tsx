@@ -314,7 +314,7 @@ export interface PointListTools {
   Shots: React.ComponentType<{ pointId: string; still: boolean }>;
   /** A game header's drag handlers, by its first point. */
   bandProps: (pointId: string) => React.HTMLAttributes<HTMLDivElement>;
-  /** The handle in the header's left margin. */
+  /** The header's handle, under the rows' badges; greyed on the first game. */
   bandLead: (pointId: string) => React.ReactNode;
   /** A question about the game, in place of its score and server. */
   bandEnd: (pointId: string) => React.ReactNode;
@@ -760,7 +760,20 @@ export const PointList = memo(function PointList({
                           "group/band relative [&[data-dragging]]:opacity-40 [&[draggable=true]]:cursor-grab [&[draggable=true]]:active:cursor-grabbing",
                       )}
                     >
-                      {cleaning && tools.bandLead(group.points[0].id)}
+                      {/* Cleaning, the header takes the rows' own columns:
+                          the handle (greyed on the first game) under their
+                          badges, 34px and the 12px gap, and the name under
+                          their titles. */}
+                      {tools && (
+                        <span
+                          data-band-lead=""
+                          className="flex w-0 shrink-0 overflow-hidden transition-[width] duration-[420ms] ease-[var(--ease-out-expo)] group-data-[cleaning]/list:w-[46px] motion-reduce:transition-none"
+                        >
+                          <span className="flex w-[34px] shrink-0 items-center justify-center">
+                            {cleaning && tools.bandLead(group.points[0].id)}
+                          </span>
+                        </span>
+                      )}
                       <span className={t.gameLabel}>
                         Set {group.setNumber} · Game {group.gameNumber}
                       </span>
