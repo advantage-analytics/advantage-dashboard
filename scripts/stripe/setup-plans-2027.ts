@@ -47,8 +47,8 @@ import Stripe from "stripe";
 import { loadEnvLocal } from "../lib/env";
 import {
   COLLEGE_PLANS,
-  EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
+  VERIFIED_HOUR_PRICE,
   FIRST_MONTH_DISCOUNT_PERCENT,
   PLAN_TERM_LABELS,
   firstMonthOffer,
@@ -255,13 +255,16 @@ async function main(): Promise<void> {
       `${plan.hours} hours of match video analysed a month, about ${plan.matches} verified singles matches. Hours do not carry over.`,
     );
     for (const period of PLAN_PERIODS) {
+      // Player Verified is monthly only: no yearly Price to sell.
+      const dollars = plan[period];
+      if (dollars === null) continue;
       const lookupKey = planLookupKey(planId, period);
       found.push([
         `price    ${lookupKey}`,
         await ensurePrice(stripe, {
           lookupKey,
           product,
-          dollars: plan[period],
+          dollars,
           interval: INTERVAL[period],
           nickname: `${plan.name}, ${period}`,
         }),
@@ -281,7 +284,9 @@ async function main(): Promise<void> {
     await ensurePrice(stripe, {
       lookupKey: EXTRA_HOUR_LOOKUP_KEY,
       product: hourProduct,
-      dollars: EXTRA_HOUR_PRICE,
+      // The one extra-hour Price checkout sells until the AI-hour Price and
+      // one verified match get their own (the Stripe stage of the 2027 build).
+      dollars: VERIFIED_HOUR_PRICE,
       nickname: "Extra video hour",
     }),
   ]);

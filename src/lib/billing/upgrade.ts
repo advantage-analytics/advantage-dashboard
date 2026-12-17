@@ -5,7 +5,7 @@
  * Exactly two changes are charged today (`upgradeKind()`), and both start a
  * new billing period the moment they happen:
  *
- *   plan     Player → Player Pro on the same period: the new plan's full period
+ *   plan     Player → Player Verified on the same period: the new plan's full period
  *            price, less a credit for the unused part of the old plan, and
  *            the new plan's full hours fresh.
  *   period   monthly → yearly on the same plan: the yearly price, less the
@@ -22,14 +22,14 @@
  * "What the old plan cost" is what the customer PAID for the current period
  * before tax (`paidForPeriodCents`: the period's invoice after discounts),
  * never more than the list price. A subscriber on the first-month offer paid
- * less than list for the month (at 30% off, $105 of $150), so 15 of 30 days
- * left credits $52.50, not $75 — a credit from list price would hand back
+ * less than list for the month (at 30% off, $34.30 of $49), so 15 of 30 days
+ * left credits $17.15, not $24.50 — a credit from list price would hand back
  * more than was paid. This function stays
  * pure: the server reads the invoice and passes the figure in; with none
  * given, the list price is the basis.
  *
  * The smaller share, so hours already used are never refunded: half the
- * month left but 23m of 5h left credits $11.50, not $75. Stripe's own
+ * month left but 23m of 10h left credits $1.88, not $24.50. Stripe's own
  * proration only counts days, which is why the server computes this and
  * hands Stripe the figure (`services/billing/upgrade.ts`).
  *
@@ -56,6 +56,8 @@ import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import {
   personalPlan,
   planHoursSeconds,
+  hasYearly,
+  planPrice,
   type PersonalPlanId,
   type PlanPeriod,
 } from "./plans";
@@ -86,6 +88,9 @@ export function upgradeKind(
   from: UpgradeTarget,
   to: UpgradeTarget,
 ): UpgradeKind | null {
+  // A period the target plan is not sold on (yearly Player Verified) is no
+  // change at all.
+  if (to.period === "yearly" && !hasYearly(to.plan)) return null;
   if (from.period === to.period) {
     return isUpgrade(from.plan, to.plan) ? "plan" : null;
   }
@@ -102,8 +107,7 @@ export function periodPriceCents(
   plan: PersonalPlanId,
   period: PlanPeriod,
 ): number {
-  const { monthly, yearly } = personalPlan(plan);
-  return (period === "monthly" ? monthly : yearly) * 100;
+  return planPrice(plan, period) * 100;
 }
 
 export interface UpgradeInput {

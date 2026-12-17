@@ -69,7 +69,7 @@ test.describe("a player's plan: 80% used", () => {
       "You've used 4h of your 5h on Player. The hour left covers about half a match, and your hours reset on February 14.",
     );
     expect(message.text).toContain(
-      "Playing more before then? Extra hours are $35 each and last 12 months, or Player Pro gives you 10h a month.",
+      "Playing more before then? Extra hours are $5 each and last 12 months.",
     );
   });
 
@@ -116,7 +116,7 @@ test.describe("a player's plan: used up", () => {
       "New matches wait until your hours reset on February 14. Anything you've already sent keeps processing.",
     );
     expect(message.text).toContain(
-      "To analyze a match sooner, add extra hours at $35 each, or move up to Player Pro for 10h a month.",
+      "To analyze a match sooner, add extra hours at $5 each.",
     );
   });
 
@@ -131,7 +131,7 @@ test.describe("a player's plan: used up", () => {
 });
 
 test.describe("a player's plan: the figures are the account's", () => {
-  test("Player Pro reads its ten hours and offers no step up", () => {
+  test("Player Verified reads its ten hours and offers no step up", () => {
     const low = planUsageAlertEmail({
       to: "sam@example.com",
       planId: "player-pro",
@@ -142,7 +142,7 @@ test.describe("a player's plan: the figures are the account's", () => {
     });
     expect(low.subject).toBe("2h of match video left this month");
     expect(low.text).toContain(
-      "You've used 8h of your 10h on Player Pro. The 2h left covers about 1 match, and your hours reset on March 2.",
+      "You've used 8h of your 10h on Player Verified. The 2h left covers about 1 match, and your hours reset on March 2.",
     );
     expect(low.text).toContain(
       "Playing more before then? Extra hours are $35 each and last 12 months.",

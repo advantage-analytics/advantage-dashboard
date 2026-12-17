@@ -17,6 +17,8 @@ import {
   EXTRA_HOUR_VALIDITY_MONTHS,
   FIRST_MONTH_DISCOUNT_PERCENT,
   formatUsdCents,
+  billedPeriod,
+  planPrice,
   personalPlan,
   planHoursLine,
   usd,
@@ -134,9 +136,9 @@ function planOrder(
   firstMonth: boolean,
 ) {
   const plan = personalPlan(action.plan);
-  const yearly = action.period === "yearly";
+  const yearly = billedPeriod(action.plan, action.period) === "yearly";
   const unit = yearly ? "year" : "month";
-  const price = yearly ? plan.yearly : plan.monthly;
+  const price = planPrice(action.plan, action.period);
   const hours = planHoursLine(action.plan);
   return {
     label: plan.name,

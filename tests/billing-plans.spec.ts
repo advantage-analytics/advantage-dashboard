@@ -8,9 +8,18 @@ import {
   ASK_QUESTIONS_PER_MONTH,
   ASK_TEAM_QUESTIONS_PER_MONTH,
   COLLEGE_PLANS,
-  EXTRA_HOUR_PRICE,
+  AI_EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
-  EXTRA_MATCH_PRICE,
+  FREE_MATCH_HOURS,
+  VERIFIED_HOUR_PRICE,
+  VERIFIED_MATCH_HOURS,
+  VERIFIED_MATCH_PRICE,
+  YEARLY_FREE_MONTHS,
+  billedPeriod,
+  hasYearly,
+  planPrice,
+  planPriceLabel,
+  verifiedMatchCents,
   FIRST_MONTH_DISCOUNT_PERCENT,
   FREE_PLAN_HEADLINE,
   HOURS_PER_MATCH,
@@ -65,34 +74,37 @@ import { isPaidPlan, isProPlan, planFor } from "@/lib/user/plan";
  */
 
 test.describe("personal plans", () => {
-  test("the three plans: Free, Player and Player Pro", () => {
+  test("the three plans: Free, Player and Player Verified", () => {
     expect(PERSONAL_PLANS).toEqual([
       {
         id: "free",
         name: "Free",
         monthly: 0,
-        yearly: 0,
+        yearly: null,
         hours: null,
         matches: 0,
         verified: false,
+        extraHour: null,
       },
       {
         id: "player",
         name: "Player",
-        monthly: 150,
-        yearly: 1650,
-        hours: 5,
-        matches: 3,
-        verified: true,
+        monthly: 49,
+        yearly: 490,
+        hours: 10,
+        matches: 5,
+        verified: false,
+        extraHour: { price: 5, verified: false, perMatch: 9 },
       },
       {
         id: "player-pro",
-        name: "Player Pro",
-        monthly: 300,
-        yearly: 3300,
+        name: "Player Verified",
+        monthly: 299,
+        yearly: null,
         hours: 10,
-        matches: 6,
+        matches: 5,
         verified: true,
+        extraHour: { price: 35, verified: true, perMatch: 60 },
       },
     ]);
     expect(PERSONAL_PLAN_AUDIENCE).toBe("For players and parents.");
@@ -102,47 +114,52 @@ test.describe("personal plans", () => {
     expect(FREE_PLAN_HEADLINE).toBe("Free for SwingVision users");
     expect(planHeadline("free")).toBe("Free for SwingVision users");
     expect(planHoursLine("free")).toBeNull();
-    expect(planHeadline("player")).toBe("About 3 verified matches a month");
-    expect(planHoursLine("player")).toBe("5 hours of match video");
-    expect(planHeadline("player-pro")).toBe("About 6 verified matches a month");
+    expect(planHeadline("player")).toBe("About 5 matches a month");
+    expect(planHoursLine("player")).toBe("10 hours of match video");
+    expect(planHeadline("player-pro")).toBe("About 5 verified matches a month");
     expect(planHoursLine("player-pro")).toBe("10 hours of match video");
     // The checkout dialog's narrower rows drop "of match video".
     expect(planHoursShort("free")).toBeNull();
-    expect(planHoursShort("player")).toBe("5 hours");
+    expect(planHoursShort("player")).toBe("10 hours");
     expect(planHoursShort("player-pro")).toBe("10 hours");
   });
 
   test("the full approved sub-copy stays whole for the landing handoff", () => {
     expect(planSubCopy("free")).toBeNull();
-    expect(planSubCopy("player")).toBe(
-      "5 hours of match video · every match verified",
-    );
+    expect(planSubCopy("player")).toBe("10 hours of match video");
     expect(planSubCopy("player-pro")).toBe(
       "10 hours of match video · every match verified",
     );
   });
 
   test("the match counts are stated, not worked out from the hours", () => {
-    // 10 hours at 1.8 a match rounds to 6, but 5 hours rounds to 3 only by
-    // luck: the card shows what was agreed, whatever the arithmetic says.
-    expect(personalPlan("player").matches).toBe(3);
-    expect(personalPlan("player-pro").matches).toBe(6);
+    // 10 hours at 1.8 a match rounds to 6: the card shows the 5 agreed.
+    expect(personalPlan("player").matches).toBe(5);
+    expect(personalPlan("player-pro").matches).toBe(5);
   });
 
-  test("Free has no video at all: no free match", () => {
+  test("Free has no plan hours: its first match is free, once", () => {
     expect(personalPlan("free").hours).toBeNull();
     expect(personalPlan("free").matches).toBe(0);
     expect(planHoursSeconds("free")).toBe(0);
+    expect(FREE_MATCH_HOURS).toBe(2);
   });
 
-  test("yearly is eleven months' price", () => {
-    for (const plan of PERSONAL_PLANS) {
-      expect(plan.yearly).toBe(plan.monthly * 11);
-    }
+  test("yearly is ten months' price; Player Verified is monthly only", () => {
+    expect(YEARLY_FREE_MONTHS).toBe(2);
+    expect(personalPlan("player").yearly).toBe(49 * 10);
+    expect(personalPlan("player-pro").yearly).toBeNull();
+    expect(hasYearly("player")).toBe(true);
+    expect(hasYearly("player-pro")).toBe(false);
+    expect(billedPeriod("player-pro", "yearly")).toBe("monthly");
+    expect(planPrice("player", "yearly")).toBe(490);
+    expect(planPrice("player-pro", "yearly")).toBe(299);
+    expect(planPriceLabel("player", "yearly")).toBe("$490 a year");
+    expect(planPriceLabel("player-pro", "yearly")).toBe("$299 a month");
   });
 
   test("monthly hours in seconds", () => {
-    expect(planHoursSeconds("player")).toBe(18_000);
+    expect(planHoursSeconds("player")).toBe(36_000);
     expect(planHoursSeconds("player-pro")).toBe(36_000);
   });
 
@@ -151,8 +168,8 @@ test.describe("personal plans", () => {
     expect(firstMonthOffer()).toBe("30% off your first month");
     const firstMonth = (monthly: number) =>
       (monthly * (100 - FIRST_MONTH_DISCOUNT_PERCENT)) / 100;
-    expect(firstMonth(personalPlan("player").monthly)).toBe(105);
-    expect(firstMonth(personalPlan("player-pro").monthly)).toBe(210);
+    expect(firstMonth(personalPlan("player").monthly)).toBe(34.3);
+    expect(firstMonth(personalPlan("player-pro").monthly)).toBe(209.3);
   });
 
   test("plan ids are recognised, anything else is not", () => {
@@ -334,15 +351,32 @@ test.describe("college programs", () => {
 test.describe("rules across plans", () => {
   test("add-on prices and terms", () => {
     expect(HOURS_PER_MATCH).toBe(1.8);
-    expect(EXTRA_HOUR_PRICE).toBe(35);
+    expect(AI_EXTRA_HOUR_PRICE).toBe(5);
+    expect(VERIFIED_HOUR_PRICE).toBe(35);
     expect(EXTRA_HOUR_VALIDITY_MONTHS).toBe(12);
     expect(RUSH_PRICE).toBe(25);
     expect(PRIORITY_ADDON_PERCENT).toBe(15);
   });
 
-  test("extra hours: $35 an hour, about $60 a match, both stated", () => {
-    expect(EXTRA_MATCH_PRICE).toBe(60);
-    expect(extraHourRate()).toBe("$35 an hour (about $60 per extra match)");
+  test("extra hours: subscribers only, at their plan's rate", () => {
+    expect(extraHourRate("free")).toBeNull();
+    expect(extraHourRate("player")).toBe(
+      "$5 an hour (about $9 per extra match)",
+    );
+    expect(extraHourRate("player-pro")).toBe(
+      "$35 an hour, verified (about $60 per extra match)",
+    );
+  });
+
+  test("one verified match: $69 for up to 2 hours, then $35 an hour by length", () => {
+    expect(VERIFIED_MATCH_PRICE).toBe(69);
+    expect(VERIFIED_MATCH_HOURS).toBe(2);
+    expect(verifiedMatchCents(0)).toBe(6900);
+    expect(verifiedMatchCents(90 * 60)).toBe(6900);
+    expect(verifiedMatchCents(2 * 3600)).toBe(6900);
+    expect(verifiedMatchCents(2.5 * 3600)).toBe(8650);
+    expect(verifiedMatchCents(3 * 3600)).toBe(10400);
+    expect(verifiedMatchCents(Number.NaN)).toBe(6900);
   });
 
   test("Ask limits: a month per person, and one pool a month per team", () => {

@@ -176,6 +176,8 @@ test.describe("what opens on arrival", () => {
 
   test("Player who picked Player Pro gets the upgrade; nobody is sold the plan they have", () => {
     expect(dialogForIntent(proYearly, "player")).toEqual({ kind: "upgrade" });
+    // A yearly Player is not offered the monthly-only Player Verified here.
+    expect(dialogForIntent(proYearly, "player", "yearly")).toBeNull();
     expect(dialogForIntent(playerMonthly, "player")).toBeNull();
     expect(dialogForIntent(playerMonthly, "player-pro")).toBeNull();
     expect(dialogForIntent(proYearly, "player-pro")).toBeNull();
@@ -259,7 +261,7 @@ test.describe("wiring", () => {
   test("the Plan page validates the query itself and drops it from the URL", () => {
     const page = read("src/app/dashboard/settings/plan/page.tsx");
     expect(page).toContain("parsePlanIntent(query.plan, query.period)");
-    expect(page).toContain("dialogForIntent(intent, plan)");
+    expect(page).toContain("dialogForIntent(intent, plan, billing.period)");
     // On sale, or the viewer already holds a paid plan.
     expect(page).toContain("plansOnSale() || isPaidPlan(context.viewer.plan)");
     expect(
