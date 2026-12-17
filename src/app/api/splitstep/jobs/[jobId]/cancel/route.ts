@@ -53,13 +53,22 @@ export async function POST(
     async loadJob(id) {
       const { data, error } = await admin
         .from("processing_jobs")
-        .select("id, created_by, status, external_job_id")
+        .select("id, match_id, created_by, status, external_job_id")
         .eq("id", id)
         .maybeSingle();
       return {
         job: (data as CancelJobRow | null) ?? null,
         error: error?.message ?? null,
       };
+    },
+
+    async callerReadsMatch(matchId) {
+      const { data, error } = await supabase
+        .from("matches")
+        .select("id")
+        .eq("id", matchId)
+        .maybeSingle();
+      return !error && data !== null;
     },
 
     async deleteAtVendor(externalJobId) {

@@ -142,9 +142,11 @@ alter table public.match_playlist_items enable row level security;
   profile (the 2026-11-04 notes review).
 - Decision 6 said hiding is screen-only. The playlist table was the first
   place it was enforced properly, because the table is new, so a hidden
-  playlist is not readable by players. Held matches and the "own matches"
-  scope are now in RLS too (2026-12-17: 20261217120000, 20261217140000,
-  `kept_from_me_ids()`). Statistics and Visualizations are still hidden in the
+  playlist is not readable by players. Held matches are now in RLS too
+  (2026-12-17: 20261217120000, `kept_from_me_ids()`). A team-wide "only their
+  own matches" setting was added and removed the same day (20261217160000):
+  players open every team match but a held one. Statistics and
+  Visualizations are still hidden in the
   app's loaders and components only, not in RLS: points, shots and
   match_stats of a readable match stay readable.
 
@@ -273,7 +275,8 @@ Steps 1 and 2 are what several coaches asked for. Step 3 has thinner evidence
   Ask and Statistics read through RLS, so this is the one place screen-only
   hiding is likely to leak in a way a coach would notice.
 - **A playlist is visible to every player who can open the match**, not to one
-  player. The team rule "only their own matches" narrows it.
+  player. (A team rule "only their own matches" that would have narrowed it
+  was removed on 2026-12-17.)
 - **Staff notes on a link** are new exposure: notes are not shown on share
   links today.
 - **The link serves the whole match file** when Video is ticked, as it does

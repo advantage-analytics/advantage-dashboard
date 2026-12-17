@@ -62,6 +62,15 @@ export async function POST(
       };
     },
 
+    async callerReadsMatch(matchId) {
+      const { data, error } = await supabase
+        .from("matches")
+        .select("id")
+        .eq("id", matchId)
+        .maybeSingle();
+      return !error && data !== null;
+    },
+
     async claimJob(id, from) {
       const { data, error } = await adminClient()
         .from("processing_jobs")

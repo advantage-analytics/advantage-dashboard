@@ -8,8 +8,9 @@ the match RPCs and the `ask.*` views in `src/` and `supabase/functions/`.
 
 > **Superseded 2026-12-17.** Row security now applies both rules:
 > 20261217120000 put the hold in the `matches` read policy,
-> `visible_match_ids()` and `can_read_match()`, and 20261217140000 added the
-> scope (`kept_from_me_ids()`). Every RLS-scoped reader below is covered by
+> `visible_match_ids()` and `can_read_match()` (`kept_from_me_ids()`). The
+> scope was added there too (20261217140000) and then removed with the whole
+> setting (20261217160000), so only the hold remains. Every RLS-scoped reader below is covered by
 > the database, so the "not yet applied" column no longer means a leak. What
 > still needs a loader is a **service-role** reader (it reads past RLS), and
 > the two edge functions that authorise by uploader now read as the caller.

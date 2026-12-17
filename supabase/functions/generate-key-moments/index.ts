@@ -104,8 +104,8 @@ async function callerOwnsMatch(
 ): Promise<boolean> {
   if (caller.kind === "service") return true;
   // Read as the caller, not the service role: the matches read rule then
-  // decides, so a match their team holds from them (or, under the 'own'
-  // scope, a teammate's) is not theirs to review even if they uploaded it.
+  // decides, so a match their team holds from them is not theirs to review
+  // even if they uploaded it.
   const asCaller = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_ANON_KEY")!,

@@ -1062,9 +1062,8 @@ export type ViewerMatchDetailData = MatchDetailData & {
  * The dashboard's read: the same fetch as `loadMatchDetail`, with the team's
  * `players_see_insights` and this match's overrides of it applied for
  * whoever `viewerRoleOn` describes, and null for a match that team keeps from
- * them altogether (`matchIsKeptFromViewer`: held, or a teammate's under
- * scope 'own'). This
- * is the one place that hiding is more than a missing rail row, so
+ * them altogether (`matchIsKeptFromViewer`: a match held from players).
+ * This is the one place that hiding is more than a missing rail row, so
  * `tests/match-detail-player-gating.spec.ts` asserts what it returns.
  * `getMatchDetailData` is its only caller in `src`.
  */

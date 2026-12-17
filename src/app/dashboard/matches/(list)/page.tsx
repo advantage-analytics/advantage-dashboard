@@ -60,9 +60,8 @@ export const metadata = { title: "Matches" };
  * that rule here would be a second answer that can drift from the one actually
  * enforcing it.
  *
- * What a team keeps from its PLAYERS (a held match, and under "own matches
- * only" a teammate's match) row security answers too, since 20261217120000
- * and 20261217140000 (`kept_from_me_ids()`). `loadMatchesListRows`
+ * What a team keeps from its PLAYERS (a match staff hold) row security
+ * answers too, since 20261217120000 (`kept_from_me_ids()`). `loadMatchesListRows`
  * (`matches-page-server.ts`) applies the same rule again in TypeScript, so
  * this page's counts and empty states agree with what the database returns.
  *
@@ -109,9 +108,8 @@ export default async function MatchesPage({
   const user = workspace.viewer;
   const supabase = await createClient();
   const isTeam = workspace.active.kind === "team";
-  // The rows of this scope, less the ones the team keeps from a player (a
-  // held match, or a teammate's under "own matches only"): the loader owns
-  // both the query and that rule.
+  // The rows of this scope, less a match the team holds from a player: the
+  // loader owns both the query and that rule.
   const [drafts, rows] = await Promise.all([
     listMatchDrafts({ programId: isTeam ? workspace.active.id : null }),
     loadMatchesListRows(supabase, {
