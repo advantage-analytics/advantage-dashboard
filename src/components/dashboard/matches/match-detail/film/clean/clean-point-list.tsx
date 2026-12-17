@@ -11,7 +11,19 @@ import {
   useRef,
   useState,
 } from "react";
-import { Check, Flag, GripVertical, MoreHorizontal, Undo2 } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Ban,
+  Check,
+  CornerDownRight,
+  Flag,
+  GripVertical,
+  Merge,
+  MoreHorizontal,
+  RotateCcw,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
 
 import {
   acceptedHint,
@@ -71,12 +83,15 @@ import { gameInSetOf, type LabelGame } from "@/lib/services/labels/operations";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { gameKey } from "@/lib/services/labels/score";
 import {
+  isServeStroke,
   liveShotsInOrder,
+  orderLabelShots,
   type LabelPoint,
   type LabelShot,
   type LabelSide,
 } from "@/lib/services/labels/session";
 import { playedOnResult } from "@/lib/services/labels/shot-derived";
+import { hintDismissKey } from "@/lib/services/labels/suggestions";
 import { cn } from "@/lib/utils";
 
 import { reducedMotionNow } from "../film-motion";
@@ -107,6 +122,7 @@ import {
   type WashPlace,
 } from "./clean-shot-motion";
 import { directionOptions, directionPatch } from "./clean-direction";
+import { LAST_BALL_OUT, lastBallOut } from "./clean-flags";
 import type { CleanSession } from "./use-clean-session";
 
 /** The cleaning list's width: the console's rail less its time and positions. */
@@ -129,6 +145,8 @@ interface CleanContext {
   /** The shot picked in the list: its arrows, its tray. Null while the film leads. */
   pickedShotId: string | null;
   onSelectShot: (shotId: string) => void;
+  /** Fold the open point shut, or open again: it was settled, or is back. */
+  onFold: (pointId: string, folded: boolean) => void;
 }
 export const CleanListContext = createContext<CleanContext | null>(null);
 function useCleanList(): CleanContext {
@@ -165,6 +183,7 @@ export function useCleanTools({
   flagStops,
   onSelectPoint,
   onSelectShot,
+  onFold,
   onShowShortcuts,
   onCompare,
   strip,
@@ -181,6 +200,7 @@ export function useCleanTools({
   flagStops: readonly FlagStop[];
   onSelectPoint: (pointId: string) => void;
   onSelectShot: (shotId: string) => void;
+  onFold: (pointId: string, folded: boolean) => void;
   onShowShortcuts: () => void;
   /** Admins: start scoring against an analyst's labels. */
   onCompare?: () => void;
@@ -473,6 +493,7 @@ export function useCleanTools({
       playingShotId,
       pickedShotId,
       onSelectShot,
+      onFold,
     }),
     [
       session,
@@ -488,6 +509,7 @@ export function useCleanTools({
       playingShotId,
       pickedShotId,
       onSelectShot,
+      onFold,
     ],
   );
   return { tools, context };
@@ -625,7 +647,7 @@ function SessionMenu({
         </>
       ) : null}
       <FilmDarkMenuNote>
-        Prototype: changes last until you leave the page.
+        Prototype: changes are kept in this browser only.
       </FilmDarkMenuNote>
     </FilmDarkMenu>
   );
@@ -809,7 +831,8 @@ function PointMenuItems({
   point: LabelPoint;
   close: () => void;
 }) {
-  const { session, names, operations, permissions, ghosts } = useCleanList();
+  const { session, names, operations, permissions, ghosts, onFold } =
+    useCleanList();
   const may = (action: RailAction) => allows({ permissions }, action);
   const plan = pointMenuActions(
     point,
@@ -824,16 +847,29 @@ function PointMenuItems({
     },
     operations,
   );
+  // The console menu's glyphs (`label-point-menu.tsx`).
   const item = (
     label: string,
+    Icon: LucideIcon,
     run: (() => void) | null | undefined,
     description?: string,
+    turned = false,
   ) =>
     run ? (
       <FilmDarkMenuItem
         key={label}
         label={label}
         description={description}
+        icon={
+          <Icon
+            className={cn(
+              "-mt-px size-3 text-white/50",
+              turned && "rotate-180",
+            )}
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        }
         onSelect={() => {
           close();
           run();
@@ -843,17 +879,24 @@ function PointMenuItems({
   const groups = [
     [
       ...(may("gameBoundary") ? gameMoves(point, session) : []).map((m) =>
-        item(m.label, m.run, m.description),
+        item(m.label, CornerDownRight, m.run, m.description),
       ),
       may("combinePoints")
-        ? item("Combine with point above", plan.combineAbove?.run)
+        ? item("Combine with point above", Merge, plan.combineAbove?.run)
         : null,
       may("combinePoints")
-        ? item("Combine with point below", plan.combineBelow?.run)
+        ? item(
+            "Combine with point below",
+            Merge,
+            plan.combineBelow?.run,
+            undefined,
+            true,
+          )
         : null,
       may("switchPlayers")
         ? item(
             "Switch players",
+            ArrowLeftRight,
             plan.switchPlayers?.run,
             plan.switchPlayers?.contradicts
               ? plan.switchPlayers.description
@@ -863,12 +906,28 @@ function PointMenuItems({
     ],
     may("letOrNotAPoint")
       ? [
-          item("Mark as a let", plan.markLet),
-          item("Not a point", plan.markNotAPoint),
-          item("Count this point", plan.countPoint),
+          item("Mark as a let", RotateCcw, plan.markLet),
+          item(
+            "Not a point",
+            Ban,
+            plan.markNotAPoint &&
+              (() => {
+                plan.markNotAPoint?.();
+                onFold(point.id, true);
+              }),
+          ),
+          item(
+            "Count this point",
+            Undo2,
+            plan.countPoint &&
+              (() => {
+                plan.countPoint?.();
+                onFold(point.id, false);
+              }),
+          ),
         ]
       : [],
-    may("resetPoint") ? [item("Reset point", plan.reset)] : [],
+    may("resetPoint") ? [item("Reset point", RotateCcw, plan.reset)] : [],
   ]
     .map((group) => group.filter((node) => node !== null))
     .filter((group) => group.length > 0);
@@ -942,22 +1001,60 @@ export function cleanHints(
   point: LabelPoint,
   marks: CleanSession["marks"],
   names: SideNames,
-  edit: Parameters<typeof pointHints>[3],
-): ReturnType<typeof pointHints> {
-  return pointHints(point, marks, names, edit).filter(
-    (hint) => !isStrokeDataCode(hint.code) && hint.actions.length > 0,
-  );
+  edit: CleanHintEdit,
+): PointHint[] {
+  const hints = pointHints(point, marks, names, edit)
+    .filter((hint) => !isStrokeDataCode(hint.code) && hint.actions.length > 0)
+    .map((hint) => {
+      // Yes ends the point: the ball is out, and what follows goes with it.
+      const shotId = hint.afterShotId;
+      return hint.code === "shot_after_point_end" && shotId
+        ? {
+            ...hint,
+            actions: [
+              {
+                label: "Yes, end it here",
+                run: () => edit.onEndPointAt(point.id, shotId),
+              },
+            ],
+          }
+        : hint;
+    });
+  // The last ball landed well out and nothing above asks about it.
+  const out = lastBallOut(point);
+  if (out && !hints.some((hint) => hint.afterShotId === out.shotId)) {
+    hints.push({
+      code: "last_call_overruled",
+      label: LAST_BALL_OUT,
+      detail: `It landed ${out.by.toFixed(1)} m out of the court.`,
+      afterShotId: out.shotId,
+      actions: [
+        {
+          label: "Yes, make it out",
+          run: () =>
+            edit.onPatchShot(out.shotId, {
+              result: "out",
+              result_called: true,
+            }),
+        },
+      ],
+      dismissKey: hintDismissKey("last_call_overruled"),
+    });
+  }
+  return hints;
 }
 
-/**
- * The yes of a question whose console answer names its write instead. "End it
- * here", not "split here": the tray's Split, right above, cuts before the shot
- * and this cuts after it.
- */
+type CleanHintEdit = Required<
+  Pick<
+    NonNullable<Parameters<typeof pointHints>[3]>,
+    "onPatchPoint" | "onPatchShot" | "operations"
+  >
+> & { onEndPointAt: (pointId: string, shotId: string) => void };
+
+/** The yes of a question whose console answer names its write instead. */
 const YES: Partial<Record<string, string>> = {
-  shot_after_point_end: "Yes, end it here",
-  second_serve_as_first: "Yes, make it a second serve",
-  first_serve_after_let: "Yes, make it a first serve",
+  second_serve_as_first: "Yes, second serve",
+  first_serve_after_let: "Yes, first serve",
 };
 
 /**
@@ -1046,21 +1143,30 @@ function OpenPoint({
   const filmShots = new Map((film.shots ?? []).map((s) => [s.id, s]));
   const may = (action: RailAction) => allows({ permissions }, action);
   const shots = liveShotsInOrder(point, ghosts);
+  // A shot deleted here keeps its place, greyed, until Done.
+  const places = new Map(shots.map((s, i) => [s.id, i]));
   const drawn = useDrawnShots(
-    shots.map((row, i) => ({
-      id: row.id,
-      row,
-      film: filmShots.get(row.id) ?? null,
-      next: shots[i + 1] ?? null,
-      number: numbering.numbers.get(row.id) ?? i + 1,
-      order: i + 1,
-    })),
+    orderLabelShots(point.shots)
+      .filter((row) => places.has(row.id) || isCut(row))
+      .map((row, order) => {
+        const i = places.get(row.id);
+        return {
+          id: row.id,
+          row,
+          cut: i === undefined,
+          film: filmShots.get(row.id) ?? null,
+          next: i === undefined ? null : (shots[i + 1] ?? null),
+          number: numbering.numbers.get(row.id) ?? (i ?? order) + 1,
+          order: order + 1,
+        };
+      }),
   );
   const washRef = useRef<WashPlace | null>(null);
   const edit = {
     editable: true,
     onPatchPoint: session.patchPoint,
     onPatchShot: session.patchShot,
+    onEndPointAt: session.endPointAt,
     operations,
   };
   const hints = may("stroke")
@@ -1100,6 +1206,20 @@ function OpenPoint({
       <div className={cn(WELL_TONE.dark.inner, SHOT_WELL_CONTAINER)}>
         {drawn.map(({ shot: item, leaving, arrived }) => {
           const { row: shot, number } = item;
+          if (item.cut && !leaving) {
+            return (
+              <Fold key={shot.id} open passes>
+                <CutShotRow
+                  shot={shot}
+                  onRestore={
+                    may("deleteShot")
+                      ? () => session.restoreShot(shot.id)
+                      : undefined
+                  }
+                />
+              </Fold>
+            );
+          }
           const picked = !leaving && shot.id === pickedShotId;
           const lit =
             !leaving && pickedShotId === null && shot.id === playingShotId;
@@ -1110,9 +1230,11 @@ function OpenPoint({
             point,
             pointNumber: point.pointIndex + 1,
             operations,
-          }).filter(
-            (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
-          );
+          })
+            .filter(
+              (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
+            )
+            .map((a) => (a.key === "delete" ? { ...a, shortcut: "⌫" } : a));
           // The first shot has no split, but keeps its place in the tray.
           if (may("splitPoint") && !actions.some((a) => a.key === "split")) {
             actions.unshift({
@@ -1150,6 +1272,63 @@ function OpenPoint({
         })}
         {hintRows(null)}
       </div>
+    </div>
+  );
+}
+
+/** Deleted by the cleaner: not a stroke the site took out before them. */
+function isCut(shot: LabelShot): boolean {
+  return shot.status === "deleted" && shot.siteRemoval === null;
+}
+
+/**
+ * A deleted shot, in its place until Done: what it read, struck through, and
+ * Put back where its call was, as the row is reached for.
+ */
+function CutShotRow({
+  shot,
+  onRestore,
+}: {
+  shot: LabelShot;
+  onRestore?: () => void;
+}) {
+  const { names } = useCleanList();
+  const stroke = shot.stroke ? STROKE_LABEL[shot.stroke] : "Shot";
+  return (
+    <div
+      data-row="cut-shot"
+      data-shot-id={shot.id}
+      className={cn(
+        SHOT_GRID,
+        SHOT_TRACKS,
+        "film-cut-shot-in group/cut relative text-white/30",
+      )}
+    >
+      <span aria-hidden="true" className="mono text-[10px]">
+        –
+      </span>
+      <span className="truncate line-through">
+        {shot.hitter ? names[shot.hitter] : "—"}
+      </span>
+      <span className="truncate line-through">
+        <span className="sr-only">Deleted: </span>
+        {stroke}
+      </span>
+      <span className="truncate line-through">
+        {spinLabel(shot.stroke, shot.spin)}
+      </span>
+      {onRestore ? (
+        <button
+          type="button"
+          data-restore-shot=""
+          aria-label={`Put back ${stroke.toLowerCase()}`}
+          onClick={onRestore}
+          className="absolute top-1/2 right-[9px] inline-flex h-6 -translate-y-1/2 cursor-pointer items-center gap-[5px] rounded-[var(--radius-button)] px-[5px] text-[11px] font-medium text-white/80 opacity-0 transition-opacity duration-[var(--duration-hover)] group-hover/cut:opacity-100 hover:bg-white/[0.12] hover:text-white focus-visible:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:opacity-100"
+        >
+          <Undo2 className="size-[11px]" strokeWidth={1.6} aria-hidden="true" />
+          Put back
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -77,6 +77,7 @@ import {
 import type { FilmRoomEntry } from "./film-fullscreen";
 import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
+import { isNotAPoint } from "./clean/clean-label-points";
 import { useCleanSession } from "./clean/use-clean-session";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
@@ -386,17 +387,24 @@ function FilmRoom({
   // the stops, the board and the court follow them there, and the report
   // around it never sees them. Nothing is saved.
   const cleanRequest = useCleanRequest();
-  const clean = useCleanSession(points, match.adScoring ?? null);
+  const clean = useCleanSession(
+    points,
+    match.adScoring ?? null,
+    cleanRequest.canClean ? match.id : null,
+  );
   const cleaning = room?.clean === true;
   // The room's film follows the edits, cleaning or watching again after it;
-  // the report around it stays Advantage's until edits are saved. Compare
-  // mode's rows are another reading, so they show only while comparing.
+  // the report around it stays Advantage's until edits are saved.
   // With nothing edited they are the report's own array, so starting to clean
   // hands the film nothing new to work out.
   const showsEdits =
-    (cleaning && (clean.changed > 0 || clean.compare !== null)) ||
-    (room !== null && clean.changed > 0 && !clean.compare);
-  const filmPoints = showsEdits ? clean.points : points;
+    room !== null && (clean.changed > 0 || clean.compare !== null);
+  // Done, what was called "not a point" is out of the match.
+  const filmPoints = useMemo(() => {
+    if (!showsEdits) return points;
+    if (cleaning || !clean.points.some(isNotAPoint)) return clean.points;
+    return clean.points.filter((p) => !isNotAPoint(p));
+  }, [showsEdits, cleaning, clean.points, points]);
   // Follow the film, or hold the point being read (T17 design). Owned HERE,
   // not by the room or the list: the room unmounts on exit and `PointList`
   // is mounted twice (shell column and room drawer), while this view is what

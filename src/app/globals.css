@@ -868,6 +868,10 @@
 .film-clean-fold-in > * {
   animation: film-clean-fold-clip 220ms;
 }
+/* A deleted shot greys where it stands; its row does not move. */
+.film-cut-shot-in {
+  animation: film-mark-in 260ms var(--ease-primary);
+}
 /* A word an edit changed: on the shot, the point's line, its score, the count. */
 .film-changed-word {
   animation: film-mark-in 260ms var(--ease-primary);

@@ -252,12 +252,12 @@ test.describe("the checks' questions", () => {
 
   test("a yes-or-no question is answered in kind", () => {
     const ended = hint(
-      "shot_after_point_end",
-      "Did the point end here? 3 shots follow",
-      "Split here",
+      "second_serve_as_first",
+      "Second serve? The first was out",
+      "Make it a second serve",
     );
-    expect(ended.label).toBe("Did the point end here?");
-    expect(ended.actions.map((a) => a.label)).toEqual(["Yes, end it here"]);
+    expect(ended.label).toBe("Second serve?");
+    expect(ended.actions.map((a) => a.label)).toEqual(["Yes, second serve"]);
     expect(ended.asks).toBe(true);
   });
 

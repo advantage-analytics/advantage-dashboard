@@ -10,9 +10,12 @@ import {
   addShotRows,
   boundaryRows,
   deleteShotRows,
+  endPointRows,
+  restoreShotRows,
   shiftRows,
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import { lastBallOut } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
@@ -325,4 +328,81 @@ test("compare mode: rows the film has no score for are scored from themselves", 
   expect(read.map((p) => p.pointScore)).toEqual(["0-0", "15-0", "0-0", "15-0"]);
   // The server's count first: player 2 serves the second set, a set down.
   expect(read.map((p) => p.setScore)).toEqual(["0-0", "0-0", "0-1", "0-1"]);
+});
+
+test.describe("the point ended here", () => {
+  const rally = () =>
+    toLabelPoints([
+      pt({
+        id: "m",
+        resultType: "Forehand Winner",
+        wonByPlayer1: true,
+        shots: [
+          shot("m1", 1, true, "First Serve", "In", 10),
+          shot("m2", 2, false, "Forehand", "In", 11),
+          shot("m3", 3, true, "Forehand", "In", 12),
+          shot("m4", 4, false, "Backhand", "In", 13),
+        ],
+      }),
+    ]);
+  const ended = (rows: LabelPoint[], id: string) => {
+    const next = endPointRows(rows, "m", id, "new");
+    if ("error" in next) throw new Error(next.error);
+    return next;
+  };
+
+  test("calls the ball out, deletes what follows and settles who won", () => {
+    const [m, ...rest] = ended(rally(), "m2");
+    expect(rest).toEqual([]);
+    expect(m.shots.map((s) => [s.result, s.status])).toEqual([
+      ["in", "kept"],
+      ["out", "edited"],
+      ["in", "deleted"],
+      ["in", "deleted"],
+    ]);
+    // m2 was player 2's: a service winner, player 1's, as a missed return is.
+    expect(m.winner).toBe("p1");
+    expect(m.ending).toBe("service_winner");
+  });
+
+  test("a deleted shot goes back as it was", () => {
+    const [m] = restoreShotRows(ended(rally(), "m2"), "m3");
+    expect(m.shots[2].status).toBe("kept");
+  });
+
+  test("a serve after it starts a point of its own", () => {
+    const rows = rally();
+    rows[0].shots[2] = { ...rows[0].shots[2], stroke: "first_serve" };
+    const next = ended(rows, "m2");
+    expect(
+      next.map((p) =>
+        p.shots.filter((s) => s.status !== "deleted").map((s) => s.id),
+      ),
+    ).toEqual([
+      ["m1", "m2"],
+      ["m3", "m4"],
+    ]);
+  });
+});
+
+test("a last ball called in but well out is asked about, until it is answered", () => {
+  const at = (
+    landingY: number,
+    result: "in" | "out" = "in",
+    called = false,
+  ) => {
+    const [p] = toLabelPoints([
+      pt({ id: "m", shots: [shot("m1", 1, true, "Forehand", "In", 10)] }),
+    ]);
+    const last = { ...p.shots[0], landingX: 0, landingY, result };
+    return { ...p, shots: [{ ...last, resultCalled: called }] };
+  };
+  expect(lastBallOut(at(27.4))?.by).toBeCloseTo(3.63);
+  // A close call is left alone, and so is one the cleaner has made.
+  expect(lastBallOut(at(24.2))).toBeNull();
+  expect(lastBallOut(at(27.4, "out"))).toBeNull();
+  expect(lastBallOut(at(27.4, "in", true))).toBeNull();
+  expect(
+    lastBallOut({ ...at(27.4), dismissed: ["hint:last_call_overruled"] }),
+  ).toBeNull();
 });

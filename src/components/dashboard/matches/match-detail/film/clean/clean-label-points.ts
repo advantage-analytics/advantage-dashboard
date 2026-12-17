@@ -216,10 +216,17 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
       return stroke ? `${stroke} ${kind} Error` : `${kind} Error`;
     }
     case "not_a_point":
-      return "Not a point";
+      return NOT_A_POINT;
     default:
       return fallback;
   }
+}
+
+const NOT_A_POINT = "Not a point";
+
+/** A point the cleaner called "not a point": greyed, and gone once done. */
+export function isNotAPoint(point: Pick<MatchPoint, "resultType">): boolean {
+  return point.resultType === NOT_A_POINT;
 }
 
 /**

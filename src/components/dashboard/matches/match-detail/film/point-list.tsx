@@ -74,6 +74,7 @@ import {
 import { useFollowScroll } from "./use-follow-scroll";
 import { usePointSwitch } from "./use-point-switch";
 import { useWellTurn } from "./use-well-turn";
+import { isNotAPoint } from "./clean/clean-label-points";
 import { ChangedWord } from "./clean/clean-shot-motion";
 import {
   LIST_TONE,
@@ -861,6 +862,7 @@ export const PointList = memo(function PointList({
                               flag ?? pointDetail(point, labelContext.hands)
                             }
                             flagged={flag !== null}
+                            out={cleaning && isNotAPoint(point)}
                             lead={tools?.RowLead}
                             end={tools?.RowEnd}
                             open={isOpen}
@@ -1204,6 +1206,7 @@ export const PointRow = memo(function PointRow({
   showProgress = true,
   inset = false,
   flagged = false,
+  out = false,
   end: End,
   lead: Lead,
   open = false,
@@ -1249,6 +1252,8 @@ export const PointRow = memo(function PointRow({
   inset?: boolean;
   /** Clean match: `detail` is a question about the point, in amber. */
   flagged?: boolean;
+  /** Clean match: called "not a point", so greyed until it goes with Done. */
+  out?: boolean;
   /**
    * Clean match (`PointListTools.RowEnd`): the row's end, after its score.
    * Always drawn and hidden while watching; the list's `data-cleaning` opens
@@ -1332,7 +1337,10 @@ export const PointRow = memo(function PointRow({
         // the selected row (`t.playing`), so one hover reads in both panes.
         inset && seekable && !isActive && "hover:bg-[var(--surface-page)]",
         isActive && t.playing,
+        out &&
+          "[&>*]:transition-opacity [&>:not([data-cleaning-slot=end])]:opacity-35",
       )}
+      data-not-a-point={out ? "" : undefined}
     >
       <span
         className="inline-flex shrink-0 basis-[34px] items-center justify-center"

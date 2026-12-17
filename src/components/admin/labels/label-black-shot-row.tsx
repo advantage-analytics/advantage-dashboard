@@ -1514,6 +1514,8 @@ export type ShotTrayAction = {
   description?: string;
   /** Why it can't be done on this shot: drawn greyed, saying so on hover. */
   blocked?: string;
+  /** Its key, drawn after its words. */
+  shortcut?: string;
   run: () => void;
 };
 
@@ -1709,7 +1711,14 @@ export function ShotTray({
                 action.run();
               }}
             >
-              {action.label}
+              {action.shortcut ? (
+                <>
+                  {action.label}
+                  <AcceptKeyChip letter={action.shortcut} />
+                </>
+              ) : (
+                action.label
+              )}
             </BlackTextAction>
           )}
         </Fragment>

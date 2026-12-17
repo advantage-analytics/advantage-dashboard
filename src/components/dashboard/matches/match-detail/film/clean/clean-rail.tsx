@@ -140,6 +140,7 @@ export function CleanRail({
     splitPoint,
     addShot,
     deleteShot,
+    restoreShot,
     shiftGameOverflow,
     combinePoints,
     dismissSuggestion,
@@ -153,7 +154,7 @@ export function CleanRail({
       // saves nothing, and Undo is one key away.
       onAskDeleteShot: (shotId) => deleteShot(shotId),
       onAskDeletePoint: none,
-      onRestoreShot: none,
+      onRestoreShot: restoreShot,
       onRestorePoint: none,
       onMovePoint: none,
       onAddShot: (pointId, afterShotId) => {
@@ -183,6 +184,7 @@ export function CleanRail({
     splitPoint,
     addShot,
     deleteShot,
+    restoreShot,
     shiftGameOverflow,
     combinePoints,
     dismissSuggestion,
@@ -256,6 +258,7 @@ export function CleanRail({
     flagStops,
     onSelectPoint,
     onSelectShot,
+    onFold: onChecked,
     onShowShortcuts,
     onCompare: compare.start,
     strip,
@@ -454,6 +457,7 @@ export function CleanRail({
           cleanHints(point, s.marks, latest.current.names, {
             onPatchPoint: s.patchPoint,
             onPatchShot: s.patchShot,
+            onEndPointAt: s.endPointAt,
             operations: latest.current.operations,
           }),
           point,

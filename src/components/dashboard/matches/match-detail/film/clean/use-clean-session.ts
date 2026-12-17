@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import {
@@ -24,6 +24,7 @@ import type { LabelMarks } from "@/lib/services/labels/marks";
 import {
   applyPointMove,
   applyShotDelete,
+  applyShotRestore,
   destinationServerIn,
   planAddedShot,
   planPointMove,
@@ -49,7 +50,9 @@ import { agreement, type Agreement } from "@/lib/services/labels/compare";
 import { labelScores, type LabelScores } from "@/lib/services/labels/score";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
+  isServeStroke,
   labelProgress,
+  liveShotsInOrder,
   orderLabelShots,
   type LabelPoint,
   type LabelShot,
@@ -58,6 +61,12 @@ import {
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
 import type { CourtPoint } from "./clean-edits";
+import {
+  dropCleaning,
+  keepCleaning,
+  readCleaning,
+  sourceKeyOf,
+} from "./clean-store";
 import {
   readsAsAdScoring,
   serveSidesOf,
@@ -72,8 +81,9 @@ import {
  * with the console's own pure writers — `applyLabelShotPatch`, the ending
  * that follows a shot change (`endingPatchForShotChange`), the player switch,
  * a placement's derived call (`positionPatch`) — so the rail, its checks and
- * its scores behave as they do there. Nothing is written anywhere: Undo and
- * Redo walk an in-memory history, and leaving the page drops it.
+ * its scores behave as they do there. Nothing is sent anywhere: Undo and Redo
+ * walk a history this browser keeps (`clean-store.ts`), so a reload picks the
+ * cleaning up where it stood.
  */
 export interface CleanSession {
   /** The console's rows, as edited. */
@@ -114,6 +124,13 @@ export interface CleanSession {
   addShot(pointId: string, afterShotId: string | null): string | null;
   /** A ball the analysis found that was never hit: out of the rally, the ending read again. */
   deleteShot(shotId: string): void;
+  /** A deleted ball put back where it was, the ending read again. */
+  restoreShot(shotId: string): void;
+  /**
+   * The point ended on this shot: it is called out (a net stays a net) and
+   * what follows goes, or starts a new point where it is a serve.
+   */
+  endPointAt(pointId: string, shotId: string): void;
   /** Two points of one game as one: the later one's shots join the earlier. */
   combinePoints(pointId: string, direction: CombineDirection): void;
   /** Answer a question on a point with "no": its key is dismissed. */
@@ -245,6 +262,54 @@ export function deleteShotRows(
   return withShotChange(rows, shotId, (s) => applyShotDelete(s, "other"));
 }
 
+export function restoreShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+): LabelPoint[] {
+  return withShotChange(rows, shotId, applyShotRestore);
+}
+
+/** "Did the point end here?" answered yes, in one step back. */
+export function endPointRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  shotId: string,
+  newId: string,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  const live = point ? liveShotsInOrder(point, false) : [];
+  const at = live.findIndex((s) => s.id === shotId);
+  if (at === -1) return { error: "That shot is not in this point." };
+  const after = live.slice(at + 1);
+  const called =
+    live[at].result === "net"
+      ? [...rows]
+      : withShotChange(rows, shotId, (s) =>
+          applyLabelShotPatch(s, { result: "out", result_called: true }),
+        );
+  // A serve after it is a point of its own, with every shot from there on.
+  const serve = after.findIndex((s) => isServeStroke(s.stroke));
+  let next: LabelPoint[] = called;
+  if (serve !== -1) {
+    const split = splitRows(called, pointId, after[serve].id, newId);
+    if ("error" in split) return split;
+    next = split;
+  }
+  const stray = new Set(
+    (serve === -1 ? after : after.slice(0, serve)).map((s) => s.id),
+  );
+  return settleEnding(
+    replace(next, pointId, (p) => ({
+      ...p,
+      status: p.status === "added" ? "added" : "edited",
+      shots: p.shots.map((s) =>
+        stray.has(s.id) ? applyShotDelete(s, "other") : s,
+      ),
+    })),
+    pointId,
+  );
+}
+
 /** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
 export function shiftRows(
   rows: readonly LabelPoint[],
@@ -320,10 +385,21 @@ function startOf(
   };
 }
 
+/** What a reload needs to carry on: Undo included, as far back as this. */
+const KEPT_STEPS = 60;
+interface KeptCleaning {
+  seeded: LabelPoint[];
+  truth: LabelPoint[] | null;
+  history: History;
+  startScore: LabelStartScore | null;
+}
+
 export function useCleanSession(
   source: readonly MatchPoint[],
   /** `Match.adScoring`, the match record's format; null falls back to the points. */
   matchAdScoring: boolean | null = null,
+  /** The match whose cleaning this browser keeps; null keeps none. */
+  keepAs: string | null = null,
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
@@ -346,6 +422,61 @@ export function useCleanSession(
   const rows = history.now;
   const [notice, setNotice] = useState<string | null>(null);
   const [startScore, setStartScore] = useState<LabelStartScore | null>(null);
+
+  // Kept as it goes, and picked up on the next visit. Nothing is written until
+  // the last visit's has been read, so an empty start never overwrites it.
+  const sourceKey = useMemo(
+    () => (keepAs === null ? "" : sourceKeyOf(source)),
+    [keepAs, source],
+  );
+  const [looked, setLooked] = useState<string | null>(null);
+  const untouchedRef = useRef(true);
+  useEffect(() => {
+    untouchedRef.current =
+      history.past.length === 0 && truth === null && startScore === null;
+  }, [history, truth, startScore]);
+  useEffect(() => {
+    if (keepAs === null) return;
+    let gone = false;
+    void readCleaning<KeptCleaning>(keepAs, sourceKey).then((kept) => {
+      if (gone) return;
+      // Cleaning that began before the read came back wins.
+      if (kept && untouchedRef.current) {
+        setStart(startOf(kept.seeded, kept.truth));
+        setHistory(kept.history);
+        setStartScore(kept.startScore);
+      }
+      setLooked(keepAs);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [keepAs, sourceKey]);
+  useEffect(() => {
+    if (keepAs === null || looked !== keepAs) return;
+    const write = window.setTimeout(() => {
+      if (
+        history.past.length === 0 &&
+        history.future.length === 0 &&
+        truth === null &&
+        startScore === null
+      ) {
+        void dropCleaning(keepAs);
+        return;
+      }
+      void keepCleaning<KeptCleaning>(keepAs, sourceKey, {
+        seeded,
+        truth,
+        history: {
+          past: history.past.slice(-KEPT_STEPS),
+          now: history.now,
+          future: history.future.slice(0, KEPT_STEPS),
+        },
+        startScore,
+      });
+    }, 200);
+    return () => window.clearTimeout(write);
+  }, [keepAs, looked, sourceKey, seeded, truth, history, startScore]);
 
   const commit = useCallback((next: (rows: LabelPoint[]) => LabelPoint[]) => {
     setNotice(null);
@@ -463,6 +594,16 @@ export function useCleanSession(
     deleteShot: useCallback(
       (shotId) => commit((r) => deleteShotRows(r, shotId)),
       [commit],
+    ),
+    restoreShot: useCallback(
+      (shotId) => commit((r) => restoreShotRows(r, shotId)),
+      [commit],
+    ),
+    endPointAt: useCallback(
+      (pointId, shotId) => {
+        operate((r) => endPointRows(r, pointId, shotId, crypto.randomUUID()));
+      },
+      [operate],
     ),
     combinePoints: useCallback(
       (pointId, direction) => {
