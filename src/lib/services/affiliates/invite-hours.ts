@@ -1,19 +1,27 @@
 /**
- * A player's invite (T6 of docs/plans/affiliate-program.md, board 4) — server
- * only. When the invited friend's FIRST invoice is paid, each side gets one
- * bonus hour: a `video_credits` grant that lasts 12 months, like extra hours.
- * No discount and no toast.
+ * A player's invite — server only. When the invited friend's FIRST
+ * subscription invoice is paid, the inviter gets `INVITE_REWARD_SECONDS` of
+ * VERIFIED hours: a `video_credits` grant (`kind = 'verified'`) that lasts 12
+ * months, like extra hours. The friend gets no hours (their thanks is the code
+ * discount at checkout). At most `INVITE_REWARDS_PER_YEAR` rewarded friends
+ * per inviter in any 12 months. No toast.
  *
- * Each side's hour is keyed by the friend's account
- * (`ref:<user_id>:invitee`, `ref:<user_id>:inviter`, unique), so a replay or
- * a later invoice grants nothing more and fails nothing.
+ * Keyed by the friend's account (`ref:<user_id>:inviter`, unique), so a
+ * replay or a later invoice grants nothing more and fails nothing. Grants made
+ * before January 2027 also wrote an `invitee` row; `inviteGrantKey` keeps
+ * naming it so those rows still read back.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { extraHoursExpiry } from "@/lib/services/billing/checkout";
 
-export const INVITE_BONUS_SECONDS = 3600;
+/** The inviter's reward per friend who subscribes: 2 verified hours. */
+export const INVITE_REWARD_SECONDS = 2 * 3600;
+/** Rewarded friends per inviter in any 12 months. */
+export const INVITE_REWARDS_PER_YEAR = 10;
+
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 export function inviteGrantKey(
   invitedUserId: string,
@@ -23,9 +31,11 @@ export function inviteGrantKey(
 }
 
 /**
- * Grant both hours. `inviterUserId` null (an invite row with no account
- * behind it any more) grants the friend's side only. Returns how many rows
- * were new. Throws on a failed write other than a replay.
+ * Grant the inviter's reward. Null `inviterUserId` (an invite row with no
+ * account behind it any more), a self-invite, or an inviter already rewarded
+ * for `INVITE_REWARDS_PER_YEAR` friends in the 12 months before `paidAt`
+ * grants nothing. Returns how many rows were new (0 or 1). Throws on a failed
+ * write other than a replay.
  */
 export async function grantInviteHours(params: {
   admin: SupabaseClient;
@@ -35,29 +45,39 @@ export async function grantInviteHours(params: {
   paidAt: Date;
 }): Promise<number> {
   const { admin, invitedUserId, inviterUserId, paidAt } = params;
-  const expiresAt = extraHoursExpiry(paidAt).toISOString();
-  const sides: Array<["invitee" | "inviter", string]> = [
-    ["invitee", invitedUserId],
-  ];
-  if (inviterUserId && inviterUserId !== invitedUserId) {
-    sides.push(["inviter", inviterUserId]);
-  }
-  let granted = 0;
-  for (const [side, userId] of sides) {
-    const { error } = await admin.from("video_credits").insert({
-      user_id: userId,
-      seconds: INVITE_BONUS_SECONDS,
-      remaining_seconds: INVITE_BONUS_SECONDS,
-      expires_at: expiresAt,
-      source: "grant",
-      pack: null,
-      referral_grant_key: inviteGrantKey(invitedUserId, side),
-    });
-    if (error?.code === "23505") continue;
-    // The inviter's account is gone: their side has no one to go to.
-    if (error?.code === "23503" && side === "inviter") continue;
-    if (error) throw new Error(`invite hour (${side}): ${error.message}`);
-    granted += 1;
-  }
-  return granted;
+  if (!inviterUserId || inviterUserId === invitedUserId) return 0;
+
+  const since = paidAt.getTime() - YEAR_MS;
+  const { data: grants, error: readError } = await admin
+    .from("video_credits")
+    .select("referral_grant_key, created_at")
+    .eq("user_id", inviterUserId);
+  if (readError) throw new Error(`invite reward count: ${readError.message}`);
+  const rewarded = (
+    (grants ?? []) as {
+      referral_grant_key: string | null;
+      created_at: string;
+    }[]
+  ).filter(
+    (row) =>
+      row.referral_grant_key?.endsWith(":inviter") &&
+      Date.parse(row.created_at) >= since,
+  ).length;
+  if (rewarded >= INVITE_REWARDS_PER_YEAR) return 0;
+
+  const { error } = await admin.from("video_credits").insert({
+    user_id: inviterUserId,
+    seconds: INVITE_REWARD_SECONDS,
+    remaining_seconds: INVITE_REWARD_SECONDS,
+    expires_at: extraHoursExpiry(paidAt).toISOString(),
+    source: "grant",
+    kind: "verified",
+    pack: null,
+    referral_grant_key: inviteGrantKey(invitedUserId, "inviter"),
+  });
+  if (error?.code === "23505") return 0;
+  // The inviter's account is gone: there is no one to reward.
+  if (error?.code === "23503") return 0;
+  if (error) throw new Error(`invite reward: ${error.message}`);
+  return 1;
 }

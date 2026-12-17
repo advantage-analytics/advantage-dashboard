@@ -173,7 +173,7 @@ test.describe("the reads", () => {
 });
 
 test.describe("checkout success (the friend)", () => {
-  test("referred by a player's invite: the hour joins the line", () => {
+  test("referred by a player's invite: the line thanks the friend who invited", () => {
     expect(
       purchaseNote(
         { kind: "plan", plan: "player", period: "monthly" },
@@ -181,7 +181,7 @@ test.describe("checkout success (the friend)", () => {
       ),
     ).toEqual({
       lead: "You're on Player.",
-      rest: "11 hours this month, 1 of them from Jordan L.'s invite. A receipt is on its way to your email.",
+      rest: "Your 10 hours are ready, and Jordan L. gets 2 verified hours for inviting you. A receipt is on its way to your email.",
     });
   });
 

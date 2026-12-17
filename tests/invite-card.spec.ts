@@ -261,7 +261,7 @@ test.describe("the card", () => {
     expect(page).toMatch(/SR Sofia R\. Joined Dec 1 · on Free Pending/);
   });
 
-  test("the copy: an hour each once they pay, and no discount", async () => {
+  test("the copy: 2 verified hours for the inviter once they subscribe, and no discount", async () => {
     const view = await load(
       fakeDb({
         affiliates: [mine],
@@ -272,9 +272,9 @@ test.describe("the card", () => {
       }),
     );
     const page = text(render(view!));
-    expect(page).toContain("You both get an hour when they subscribe.");
+    expect(page).toContain("You get 2 verified hours when they subscribe.");
     expect(page).toContain(
-      "An invite counts once they pay for Player or Player Pro. Free sign-ups don't earn an hour.",
+      "An invite counts once they subscribe to Player or Player Verified. Free sign-ups don't earn an hour.",
     );
     expect(page).not.toMatch(/%|discount|\boff\b/i);
   });

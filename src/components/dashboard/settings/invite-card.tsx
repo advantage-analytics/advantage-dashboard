@@ -27,7 +27,7 @@ export function InviteCard({ view }: { view: InviteCardView }) {
           Invite a player
         </SettingsCardTitle>
         <span className="text-[12px] leading-[1.5] text-[var(--ink-600)]">
-          You both get an hour when they subscribe.
+          You get 2 verified hours when they subscribe.
         </span>
       </div>
 
@@ -83,8 +83,8 @@ export function InviteCard({ view }: { view: InviteCardView }) {
 
       {view.invites.length > 0 && (
         <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
-          An invite counts once they pay for Player or Player Pro. Free sign-ups
-          don&apos;t earn an hour.
+          An invite counts once they subscribe to Player or Player Verified.
+          Free sign-ups don&apos;t earn an hour.
         </span>
       )}
     </SettingsCard>

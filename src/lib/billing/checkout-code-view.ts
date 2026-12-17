@@ -79,7 +79,7 @@ export type CodeStripView =
 const FIRST_MONTH = `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
 const YEARLY_INSTEAD =
   "for monthly plans. Yearly's 2 free months save you more.";
-const INVITE = "you both get an hour when you subscribe";
+const INVITE = "your friend gets 2 verified hours when you subscribe";
 
 /** The code the account is checking out with, typed or saved. */
 function activeCode(

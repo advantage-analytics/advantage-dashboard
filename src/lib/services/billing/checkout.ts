@@ -537,6 +537,10 @@ export async function startCheckout(params: {
         kind: HOURS_CHECKOUT_KIND,
         hours: String(request.hours),
         user_id: user.id,
+        // Extra hours are the plan's kind: verified on Player Verified, AI
+        // otherwise. Fixed at checkout, so a later plan change can't turn
+        // bought hours into the other kind.
+        hour_kind: extraHourKind(row.plan),
       };
       const sessionParams: ElementsParams = {
         ...base,
@@ -856,6 +860,17 @@ export type HoursFulfilResult =
  * unique violation (23505) reads as "already recorded". `expectedUserId` is
  * confirm's: a player cannot confirm someone else's session onto themselves.
  */
+/** `video_credits.kind`: AI analysis, or checked by a person. */
+export type ExtraHourKind = "ai" | "verified";
+
+/**
+ * The kind of extra hours a plan buys: Player Verified's are verified, every
+ * other plan's (and a session made before plans had kinds) AI.
+ */
+export function extraHourKind(plan: string | null | undefined): ExtraHourKind {
+  return plan === "player-pro" ? "verified" : "ai";
+}
+
 export async function fulfilHoursCheckout(params: {
   admin: SupabaseClient;
   session: Stripe.Checkout.Session;
@@ -887,6 +902,8 @@ export async function fulfilHoursCheckout(params: {
   }
 
   const seconds = hours * 3600;
+  const kind: ExtraHourKind =
+    metadata.hour_kind === "verified" ? "verified" : "ai";
   // From when Stripe created the session, not when this runs: a webhook
   // retried days later must not stretch the 12 months.
   const expiresAt = extraHoursExpiry(
@@ -916,6 +933,7 @@ export async function fulfilHoursCheckout(params: {
     remaining_seconds: seconds,
     expires_at: expiresAt,
     source: "purchase",
+    kind,
     pack: null,
     stripe_checkout_session: session.id,
     stripe_payment_intent: expandableId(session.payment_intent),
