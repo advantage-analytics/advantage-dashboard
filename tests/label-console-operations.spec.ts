@@ -808,8 +808,6 @@ test("Publish: the confirm lists what is still open, and the session is complete
 async function labellerPublish(
   session: LabelSession,
   answer: { ok: true; status: LabelSession["status"] } | { error: string },
-  /** Where the browser is when the answer lands. */
-  pathname = `/label/${session.id}`,
 ) {
   const { calls, operations } = spies();
   const submitted: unknown[][] = [];
@@ -819,9 +817,7 @@ async function labellerPublish(
   const { LabelConsole } = createLoader({
     stubs: { "@/components/ui/confirm-dialog": { ConfirmDialog: PrintProps } },
     globals: {
-      window: {
-        location: { pathname, replace: (to: string) => navigated.push(to) },
-      },
+      window: { location: { replace: (to: string) => navigated.push(to) } },
     },
   }).load("src/components/admin/labels/label-console.tsx") as {
     LabelConsole: React.ComponentType<Props>;
@@ -880,23 +876,6 @@ test("a labeller's Publish: the same confirm, through submitSession, then back t
   expect(completed).toEqual([]);
   expect(calls).toEqual({});
   expect(navigated).toEqual(["/label"]);
-});
-
-test("a Publish that lands after the labeller left: the board reloads, another match is left alone", async () => {
-  const published = { ok: true, status: "complete" } as const;
-  const session = labelSessionFixture();
-  expect(
-    (await labellerPublish(session, published, "/label")).navigated,
-  ).toEqual(["/label"]);
-  for (const elsewhere of ["/label/another-match", "/label/guide"]) {
-    const { submitted, navigated } = await labellerPublish(
-      session,
-      published,
-      elsewhere,
-    );
-    expect(submitted).toHaveLength(1);
-    expect(navigated, elsewhere).toEqual([]);
-  }
 });
 
 test("a labeller's refused Publish stays on the page", async () => {

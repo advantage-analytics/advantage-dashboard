@@ -2332,14 +2332,9 @@ export function LabelConsole({
     dispatchSave({ type: "success", at: Date.now() });
     // A labeller reads only labelling and submitted sessions
     // (`requireLabelReader`): once theirs is published, this page would
-    // 404 on a reload, so they go back to their matches. A publish takes long
-    // enough to walk away from: the board is loaded again so it shows this
-    // one done, but a labeller already on another match is left there.
+    // 404 on a reload, so they go back to their matches.
     if (labeller && result.status === "complete") {
-      const { pathname } = window.location;
-      if (pathname === "/label" || pathname === `/label/${session.id}`) {
-        window.location.replace("/label");
-      }
+      window.location.replace("/label");
     }
   }
 

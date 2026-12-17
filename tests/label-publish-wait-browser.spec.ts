@@ -4,8 +4,8 @@ import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
 /**
  * Publish rebuilds the match and takes most of a minute. The confirm closes at
  * once, so the button itself has to say the publish is running: with only a
- * greyed "Publish" on screen, a labeller left the page, came back and
- * published the same match again.
+ * greyed "Publish" on screen, a labeller left mid-publish, came back and
+ * pressed Publish again.
  */
 
 let origin: string;
