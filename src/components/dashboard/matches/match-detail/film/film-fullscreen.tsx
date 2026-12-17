@@ -392,6 +392,9 @@ const NO_ORIGINALS: ReadonlyMap<string, MatchShot> = new Map();
 
 const NO_HOLD = () => {};
 
+/** How far the film may stand from a picked shot and still be on it. */
+const PICK_HOLD_SECONDS = 0.25;
+
 /** The points drawer's width; cleaning, it widens to `CLEAN_LIST_WIDTH`. */
 const DRAWER_WIDTH = 320;
 
@@ -609,6 +612,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // the court shows it, on, in point mode; otherwise the court is the room's
   // own and follows the viewer's preference (C, the mode switch).
   const [cleanShotId, setCleanShotId] = useState<string | null>(null);
+  // Where the film was sent for it, and the point it was picked in.
+  const [pickedAt, setPickedAt] = useState<{
+    time: number;
+    pointId: string;
+  } | null>(null);
   const picking = cleaning && cleanShotId !== null;
   const courtOn = courtPref || picking;
   // Cleaning reads one shot at a time, so the court stays on the point.
@@ -782,13 +790,28 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // everything that NAMES a point reads that one, so the point line, the
   // position counter, the drawer's lit row and the court's point mode all go
   // quiet together instead of the room insisting on a point nobody is on.
+  //
+  // A shot picked in Clean match is in its own point, whatever window covers
+  // its moment: the next point's opens a beat before its serve, so it can
+  // reach back over this one's last ball. Until the film moves on.
+  const pinned = useMemo(
+    () =>
+      pickedAt !== null &&
+      Math.abs(currentTime - pickedAt.time) < PICK_HOLD_SECONDS
+        ? (p.stops.find((s) => s.point.id === pickedAt.pointId) ?? null)
+        : null,
+    [pickedAt, currentTime, p.stops],
+  );
   const active = useMemo(
-    () => activeStopAt(p.stops, currentTime),
-    [p.stops, currentTime],
+    () =>
+      pinned
+        ? { stop: pinned, progress: 1 }
+        : activeStopAt(p.stops, currentTime),
+    [pinned, p.stops, currentTime],
   );
   const playingStop = useMemo(
-    () => playingStopAt(p.stops, currentTime),
-    [p.stops, currentTime],
+    () => pinned ?? playingStopAt(p.stops, currentTime),
+    [pinned, p.stops, currentTime],
   );
   // No fallback to the first point: until the playhead has reached one there
   // is no board at all (R11), rather than a board for a point nobody is on.
@@ -1415,6 +1438,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const selectPoint = useCallback(
     (point: MatchPoint) => {
       setFolded(null);
+      setPickedAt(null);
       const stop = p.stops.find((s) => s.point.id === point.id);
       if (stop) seek(stop.start);
     },
@@ -1508,6 +1532,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       const stop = shotStops.find((s) => s.shot.id === shotId);
       if (stop) {
         // Parked on the shot: the cleaner is reading it, not watching.
+        setPickedAt({ time: stop.start, pointId: stop.point.id });
         selectShot(stop);
         videoRef.current?.pause();
       }
