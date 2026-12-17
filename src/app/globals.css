@@ -806,6 +806,21 @@
 .film-shot-well-still .film-shot-row-in {
   animation: none;
 }
+/* Spin is cleaning's own column: its words come and go with their track. */
+@keyframes film-shot-spin-out {
+  from {
+    opacity: 1;
+  }
+}
+.film-shot-spin-out {
+  opacity: 0;
+}
+.film-shot-well-still .film-shot-spin-out {
+  animation: film-shot-spin-out 160ms var(--ease-primary) both;
+}
+.film-shot-well-still .film-shot-spin-in {
+  animation: film-mark-in 260ms var(--ease-primary) 100ms both;
+}
 /* Reduced motion keeps the acknowledgement and drops the unfold: the well is
    at full height from the first frame and only fades in, 150ms, so a click
    on a point still visibly answers. Opacity-only, which DS foundations keep

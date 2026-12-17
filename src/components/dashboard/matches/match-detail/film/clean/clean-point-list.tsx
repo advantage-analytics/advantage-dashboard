@@ -105,7 +105,13 @@ import {
   UNMEASURED,
 } from "../film-shots";
 import type { PointListTools } from "../point-list";
-import { WELL_TONE } from "../point-list-tone";
+import {
+  SHOT_CALL_BUTTON,
+  SHOT_TRACKS,
+  SHOT_WELL_CONTAINER,
+  WELL_TONE,
+} from "../point-list-tone";
+import { useWellTurn } from "../use-well-turn";
 import { directionOptions, directionPatch } from "./clean-direction";
 import type { CleanSession } from "./use-clean-session";
 
@@ -985,14 +991,8 @@ function asQuestion<T extends { label: string }>(hint: T): T {
 
 /* ── The open point's shots ────────────────────────────────────────────── */
 
-/**
- * # · player · stroke · spin · direction · call: the watching list's columns,
- * on its tracks (12px, then 57px, 8px apart), with spin let in. The rows are
- * as wide as the cleaning list from the first frame, so as the sheet opens it
- * uncovers the columns instead of squeezing them.
- */
 const SHOT_GRID =
-  "grid min-w-[420px] grid-cols-[12px_57px_minmax(0,1fr)_62px_92px_40px] items-center gap-x-2 h-[34px] px-[14px] text-[11px] leading-[14px]";
+  "grid items-center gap-x-2 h-[34px] px-[14px] text-[11px] leading-[14px]";
 
 const Shots = memo(function Shots({
   pointId,
@@ -1033,6 +1033,7 @@ function OpenPoint({
   // (250ms); or, where they are taller than the list, its row to the top.
   const wellRef = useRef<HTMLDivElement>(null);
   const [unfolds] = useState(!still);
+  useWellTurn(wellRef, still);
   useEffect(() => {
     if (!unfolds) return;
     const unfolded = window.setTimeout(() => {
@@ -1094,7 +1095,7 @@ function OpenPoint({
       onPointerDownCapture={unfolds ? settleWellOnReach : undefined}
       onKeyDownCapture={unfolds ? settleWellOnReach : undefined}
     >
-      <div className={WELL_TONE.dark.inner}>
+      <div className={cn(WELL_TONE.dark.inner, SHOT_WELL_CONTAINER)}>
         {shots.map((shot, i) => {
           const picked = shot.id === pickedShotId;
           const number = numbering.numbers.get(shot.id) ?? i + 1;
@@ -1203,6 +1204,7 @@ function CleanShotRow({
       style={{ animationDelay: `${shotRowRevealDelay(order)}ms` }}
       className={cn(
         SHOT_GRID,
+        SHOT_TRACKS,
         "film-shot-row-in group/shot cursor-pointer transition-colors duration-200",
         picked || lit ? WELL_TONE.dark.lit : WELL_TONE.dark.rest,
       )}
@@ -1360,7 +1362,15 @@ function ValueMenu({
     );
   }
   return (
-    <span data-cell="" className={cn("flex min-w-0", end && "justify-end")}>
+    <span
+      data-cell=""
+      className={cn(
+        "flex min-w-0",
+        end && "justify-end",
+        // Its track opens as the sheet widens.
+        name === "spin" && "film-shot-spin-in",
+      )}
+    >
       <FilmDarkMenu
         open={open}
         onOpenChange={(next) => {
@@ -1377,7 +1387,7 @@ function ValueMenu({
             aria-label={`Shot ${number} ${name}: ${text ?? "not set"}`}
             className={cn(
               "group/value inline-flex h-6 max-w-[calc(100%+15px)] min-w-0 shrink-0 cursor-pointer items-center gap-[3px] rounded-[var(--radius-button)] px-[5px] hover:bg-white/[0.1] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-              end ? "-mr-[5px]" : "-ml-[5px]",
+              end ? SHOT_CALL_BUTTON : "-ml-[5px]",
               strong && "font-medium",
               ink,
               RAIL_PRESS,

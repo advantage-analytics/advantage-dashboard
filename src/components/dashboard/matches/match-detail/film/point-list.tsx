@@ -72,11 +72,15 @@ import {
   type FilmListFilters,
 } from "./film-list-filters";
 import { useFollowScroll } from "./use-follow-scroll";
+import { useWellTurn } from "./use-well-turn";
 import {
   LIST_TONE,
   ROW_TONE,
   WELL_TONE,
   type FilmListTone,
+  SHOT_CALL_INSET,
+  SHOT_TRACKS,
+  SHOT_WELL_CONTAINER,
 } from "./point-list-tone";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useViewerMark } from "./use-viewer-mark";
@@ -871,6 +875,7 @@ export const PointList = memo(function PointList({
                           ) : isOpen ? (
                             <ShotWell
                               still={turned.still === point.id}
+                              cleanable={tools !== undefined}
                               stops={wellStops}
                               activeShotId={activeShotId}
                               youIsPlayer1={youIsPlayer1}
@@ -1524,6 +1529,7 @@ const LetRow = memo(function LetRow({
  */
 function ShotWell({
   still,
+  cleanable,
   stops,
   activeShotId,
   youIsPlayer1,
@@ -1534,6 +1540,8 @@ function ShotWell({
 }: {
   /** Already open as the list came back from cleaning: nothing unfolds. */
   still: boolean;
+  /** The list can turn to cleaning: its rows stand on `SHOT_TRACKS`. */
+  cleanable: boolean;
   stops: ShotStop[];
   activeShotId: string | null;
   youIsPlayer1: boolean;
@@ -1550,6 +1558,8 @@ function ShotWell({
   // The hands the Direction filter uses, so a row it keeps as Inside Out is
   // labelled Inside Out here too.
   const { context: filterContext } = useMatchFilters();
+  const wellRef = useRef<HTMLDivElement>(null);
+  useWellTurn(wellRef, still);
   return (
     // Two elements, not one: the outer grid is what `film-shot-well-open`
     // (globals.css) unfolds — its single row track grows from 0fr to 1fr on
@@ -1558,10 +1568,13 @@ function ShotWell({
     // the well slide down with the track instead of jumping when it mounts;
     // the rows' own stagger plays inside the clip from the same instant.
     <div
+      ref={wellRef}
       data-shot-well
       className={still ? "film-shot-well-still" : "film-shot-well-open"}
     >
-      <div className={WELL_TONE[tone].inner}>
+      <div
+        className={cn(WELL_TONE[tone].inner, cleanable && SHOT_WELL_CONTAINER)}
+      >
         {stops.map((stop, i) => (
           <ShotWellRow
             key={stop.shot.id}
@@ -1575,6 +1588,7 @@ function ShotWell({
             isLit={stop.shot.id === activeShotId}
             onSelect={onSelectShot}
             tone={tone}
+            cleanable={cleanable}
           />
         ))}
       </div>
@@ -1607,8 +1621,10 @@ const ShotWellRow = memo(function ShotWellRow({
   isLit,
   onSelect,
   tone,
+  cleanable,
 }: {
   tone: FilmListTone;
+  cleanable: boolean;
   stop: ShotStop;
   /** Place in the well, 1-based — the reveal stagger only. */
   order: number;
@@ -1638,7 +1654,7 @@ const ShotWellRow = memo(function ShotWellRow({
       className={cn(
         "film-shot-row-in grid h-[34px] w-full shrink-0 cursor-pointer items-center gap-x-2 text-left transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         w.rowPad,
-        SHOT_COLUMNS,
+        cleanable ? SHOT_TRACKS : SHOT_COLUMNS,
         isLit ? w.lit : w.rest,
       )}
     >
@@ -1651,16 +1667,33 @@ const ShotWellRow = memo(function ShotWellRow({
       {/* The one cell that carries the lit state: the strongest ink while it
           plays, a step quieter the rest of the time. */}
       <span
-        className="truncate text-[11px] font-medium"
+        className={cn(
+          "truncate text-[11px] font-medium",
+          // Spin's track is shut at rest, and its gap is the stroke's.
+          cleanable && "-mr-2",
+        )}
         style={{ color: isLit ? w.strokeLit : w.stroke }}
       >
         {cells.stroke}
       </span>
+      {cleanable && (
+        // Cleaning's column, fading as its track shuts. Never read here.
+        <span
+          aria-hidden="true"
+          className="film-shot-spin-out overflow-hidden text-[11px] whitespace-nowrap"
+          style={{ color: w.muted }}
+        >
+          {cells.spin}
+        </span>
+      )}
       <span className="truncate text-[11px]" style={{ color: w.muted }}>
         {cells.placement}
       </span>
       <span
-        className="truncate text-right text-[11px]"
+        className={cn(
+          "truncate text-right text-[11px]",
+          cleanable && SHOT_CALL_INSET,
+        )}
         style={{ color: w.muted }}
       >
         {cells.result}
