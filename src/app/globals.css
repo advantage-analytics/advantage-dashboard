@@ -848,6 +848,12 @@
 .film-shot-well-still .film-shot-row-in {
   animation: none;
 }
+/* A fold is as wide as the list, never as wide as what is in it: a long
+   question under a shot gives way instead of pushing its row off the edge. */
+[data-well-fold],
+[data-clean-open-point] [class*="grid-rows-["] {
+  grid-template-columns: minmax(0, 1fr);
+}
 /* A shot deleted in cleaning folds shut (a transition, `Fold`); brought back, it
    folds open from its first frame. */
 .film-clean-fold-in {
