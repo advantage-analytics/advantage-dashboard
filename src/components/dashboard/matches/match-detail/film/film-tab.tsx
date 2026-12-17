@@ -991,6 +991,10 @@ function FilmRoom({
     openPlaylist?.id ?? null,
     activePointId,
   );
+  // The card is on the playlist's cover: before any point, or asked for over
+  // the cued first point. Fullscreen opened from here opens on the opening.
+  const coverUp =
+    openPlaylist !== null && (activePointId === null || playlistNoteRequested);
   const toggleSavedActive = useCallback(() => {
     if (activePointId) void handleToggleSaved(activePointId);
   }, [activePointId, handleToggleSaved]);
@@ -1135,6 +1139,9 @@ function FilmRoom({
     },
     [walkStops, clock, currentTime, followPlayback],
   );
+  // F opens the film room, like the maximize control. `enterRoom` is built
+  // further down (it reads the player), so the keys reach it through a ref.
+  const enterRoomRef = useRef<() => void>(() => {});
   useEffect(() => {
     if (roomOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1223,6 +1230,11 @@ function FilmRoom({
         case "S":
           e.preventDefault();
           toggleSavedActive();
+          break;
+        case "f":
+        case "F":
+          e.preventDefault();
+          enterRoomRef.current();
           break;
       }
     };
@@ -1325,6 +1337,9 @@ function FilmRoom({
     setRoom({ ...snapshot, source });
     writeRoomParam(true);
   }, [currentTime, writeRoomParam]);
+  useEffect(() => {
+    enterRoomRef.current = enterRoom;
+  }, [enterRoom]);
 
   /**
    * Door two: ⇧-click on a row of the shell's point list, which opens the room
@@ -1540,6 +1555,7 @@ function FilmRoom({
             onHandoff={handoff}
             originRect={originRect}
             playlistOpening={playlistOpening}
+            coverUp={coverUp}
             roomNotes={roomNotes}
           />
         )}

@@ -11,6 +11,7 @@ import {
   staffRoleLabel,
   type RoomStackObject,
   readingStep,
+  roomPointStarted,
   type RoomReading,
 } from "@/components/dashboard/matches/match-detail/film/film-room-note";
 import {
@@ -215,6 +216,40 @@ test.describe("rules", () => {
     expect(parseNotesOn("junk")).toBe(true);
     expect(parseNotesOn("1")).toBe(true);
     expect(parseNotesOn("0")).toBe(false);
+  });
+});
+
+test.describe("the opening when the room opens (roomPointStarted)", () => {
+  const listedIds = ["p1", "p2", "p3"];
+  test("from the cover, parked on the first point: not started, so the opening shows", () => {
+    expect(
+      roomPointStarted({
+        playing: false,
+        activePointId: "p1",
+        listedIds,
+        coverUp: true,
+      }),
+    ).toBe(false);
+  });
+  test("playing, a later point, or no cover: started, straight to the film", () => {
+    const base = { activePointId: "p1", listedIds, coverUp: true };
+    expect(roomPointStarted({ ...base, playing: true })).toBe(true);
+    expect(
+      roomPointStarted({ ...base, playing: false, activePointId: "p2" }),
+    ).toBe(true);
+    expect(roomPointStarted({ ...base, playing: false, coverUp: false })).toBe(
+      true,
+    );
+  });
+  test("before any listed point: not started", () => {
+    expect(
+      roomPointStarted({
+        playing: false,
+        activePointId: null,
+        listedIds,
+        coverUp: false,
+      }),
+    ).toBe(false);
   });
 });
 

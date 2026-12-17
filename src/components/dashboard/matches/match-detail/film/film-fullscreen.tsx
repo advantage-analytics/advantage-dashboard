@@ -120,6 +120,7 @@ import { usePlaybackFailedReport } from "./use-playback-failed-report";
 import {
   FilmRoomNote,
   readingStep,
+  roomPointStarted,
   FilmRoomOpening,
   roomPointNote,
   useRoomOpening,
@@ -267,6 +268,12 @@ export interface FilmFullscreenProps {
    * room always has.
    */
   playlistOpening?: RoomPlaylistOpening | null;
+  /**
+   * The Video tab's card was on the playlist's cover when the room opened
+   * (Cj 2026-12-16): the film paused on the playlist's first point counts as
+   * not started, so the room opens on the opening and its Play.
+   */
+  coverUp?: boolean;
   /**
    * The Video tab's point notes, for the playing point's latest staff note
    * (board D4). Absent where none are loaded: a read-only report, a viewer
@@ -717,10 +724,16 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   // The playlist's opening (O1a), until a point starts (`useRoomOpening`).
   const opening = p.playlistOpening ?? null;
-  const pointStarted =
-    playing ||
-    (activePoint !== null &&
-      p.walkStops.some((s) => s.point.id === activePoint.id));
+  // Started: the film playing, or the playhead in a listed point — except
+  // the playlist's first point while the tab's card was on the cover, where
+  // opening a playlist parks the film (`coverUp`). A step on from there, or
+  // Play, starts it.
+  const pointStarted = roomPointStarted({
+    playing,
+    activePointId: activePoint?.id ?? null,
+    listedIds: p.walkStops.map((s) => s.point.id),
+    coverUp: p.coverUp === true,
+  });
   const { shown: openingShown, dismiss: dismissOpening } = useRoomOpening(
     opening,
     pointStarted,

@@ -529,6 +529,31 @@ function RoomPlaylistLine({
 }
 
 /**
+ * Whether a point has started, for the opening (`useRoomOpening`): the film
+ * playing, or the playhead in a listed point — except the playlist's first
+ * point while the Video tab's card was on the cover (`coverUp`), where
+ * opening a playlist parks the film (Cj 2026-12-16). Play, or a step on to
+ * another point, starts it.
+ */
+export function roomPointStarted({
+  playing,
+  activePointId,
+  listedIds,
+  coverUp,
+}: {
+  playing: boolean;
+  activePointId: string | null;
+  listedIds: readonly string[];
+  coverUp: boolean;
+}): boolean {
+  if (playing) return true;
+  if (activePointId === null || !listedIds.includes(activePointId)) {
+    return false;
+  }
+  return !(coverUp && activePointId === listedIds[0]);
+}
+
+/**
  * The room's "Read" state (A): which playlist's opening was asked for over a
  * point, and whether the film has been seen paused since. Read pauses the
  * film and asks in one click, but the room hears the pause a moment later,
