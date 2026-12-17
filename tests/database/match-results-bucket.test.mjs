@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
-const MIGRATION = "20261217230000_drop_match_results_owner_read.sql";
+const MIGRATION = "20261217214739_drop_match_results_owner_read.sql";
 
 const owner = "00000000-0000-4000-8000-000000000001";
 const key = `results/${owner}/00000000-0000-4000-8000-0000000000a1/job.json`;
