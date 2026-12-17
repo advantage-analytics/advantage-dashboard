@@ -28,6 +28,8 @@ import type { PlanIntent } from "./plan-intent";
 import {
   ASK_QUESTIONS_PER_MONTH,
   EXTRA_HOUR_VALIDITY_MONTHS,
+  YEARLY_FREE_MONTHS,
+  planPrice,
   extraHourRate,
   personalPlan,
   planHeadline,
@@ -347,14 +349,16 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     if (day && !pastDue && mock?.kind !== "scheduled") {
       billingLine =
         renewal.kind === "renews"
-          ? `Renews ${day} at ${usd(yearly ? current.yearly : current.monthly)}`
+          ? `Renews ${day} at ${usd(planPrice(plan, yearly ? "yearly" : "monthly"))}`
           : renewal.kind === "ends"
             ? `Ends ${day}`
             : `Current period ends ${day}`;
     }
 
-    // Pay yearly: one month free, for a monthly subscriber in good standing.
+    // Pay yearly: two months free, for a monthly subscriber in good standing
+    // on a plan that has a yearly price.
     if (
+      current.yearly !== null &&
       billing.period === "monthly" &&
       !pastDue &&
       !ending &&
@@ -363,7 +367,7 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
       rows.push({
         id: "yearly",
         label: "Pay yearly",
-        description: `${usd(current.yearly)} a year. 1 month free.`,
+        description: `${usd(current.yearly)} a year. ${YEARLY_FREE_MONTHS} months free.`,
         action: {
           kind: "dialog",
           label: "Switch to yearly",
@@ -375,13 +379,13 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
   }
 
   // An admin's hours cover every upload, so extra hours would never be spent.
-  if (!isUnlimitedCap(input.capSeconds)) {
+  // Extra hours are for subscribers: Free has its first match, then a plan.
+  const rate = extraHourRate(plan);
+  if (!isUnlimitedCap(input.capSeconds) && rate) {
     rows.push({
       id: "extra",
       label: "Extra hours",
-      description: `${extraHourRate()} · Last ${EXTRA_HOUR_VALIDITY_MONTHS} months · ${
-        plan === "free" ? "No plan needed" : "Used after your plan's hours"
-      }`,
+      description: `${rate} · Last ${EXTRA_HOUR_VALIDITY_MONTHS} months · Used after your plan's hours`,
       action: {
         kind: "dialog",
         label: "Buy hours",

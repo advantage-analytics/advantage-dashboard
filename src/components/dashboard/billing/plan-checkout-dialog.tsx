@@ -913,7 +913,7 @@ function PlanCheckoutContent({
                   }
                   options={[
                     { value: "monthly", label: "Monthly" },
-                    { value: "yearly", label: "Yearly · 1 month free" },
+                    { value: "yearly", label: "Yearly · 2 months free" },
                   ]}
                 />
               )}

@@ -142,12 +142,11 @@ test.describe("Video hours", () => {
 });
 
 test.describe("Plan rows", () => {
-  test("Free: choose a plan, or buy hours", () => {
-    expect(rows(FREE)).toEqual([
-      ["plan", "Free", "Choose a plan"],
-      ["extra", "Extra hours", "Buy hours"],
-    ]);
-    const [plan, extra] = buildPlanPage(FREE).rows;
+  test("Free: choose a plan, and no extra hours to buy", () => {
+    // Free has its first match, then a plan or one verified match: it buys
+    // no extra hours.
+    expect(rows(FREE)).toEqual([["plan", "Free", "Choose a plan"]]);
+    const [plan] = buildPlanPage(FREE).rows;
     expect(plan.description).toBe(
       "Free for SwingVision users · 20 Ask questions a month",
     );
@@ -156,13 +155,6 @@ test.describe("Plan rows", () => {
       label: "Choose a plan",
       tone: "primary",
       mode: { kind: "choose" },
-    });
-    expect(extra.description).toBe(
-      "$35 an hour (about $60 per extra match) · Last 12 months · No plan needed",
-    );
-    expect(extra.action).toMatchObject({
-      tone: "outline",
-      mode: { kind: "hours" },
     });
   });
 
@@ -179,7 +171,7 @@ test.describe("Plan rows", () => {
 
   test("Player: upgrade, buy hours, manage billing", () => {
     expect(rows(PLAYER)).toEqual([
-      ["plan", "Player", "Upgrade to Player Pro"],
+      ["plan", "Player", "Upgrade to Player Verified"],
       ["yearly", "Pay yearly", "Switch to yearly"],
       ["extra", "Extra hours", "Buy hours"],
       ["billing", "Billing", "Manage billing"],
@@ -188,24 +180,24 @@ test.describe("Plan rows", () => {
     const [plan, , extra, billing] = buildPlanPage(PLAYER).rows;
     expect(plan.pill).toBe("Monthly");
     expect(plan.description).toBe(
-      "About 3 verified matches a month · 5 hours of match video",
+      "About 5 matches a month · 10 hours of match video",
     );
     expect(plan.action).toMatchObject({
       tone: "primary",
       mode: { kind: "upgrade" },
     });
     expect(extra.description).toBe(
-      "$35 an hour (about $60 per extra match) · Last 12 months · Used after your plan's hours",
+      "$5 an hour (about $9 per extra match) · Last 12 months · Used after your plan's hours",
     );
     // The renewal is the Billing row's line: the plan row has no room for it.
-    expect(billing.description).toBe("Renews Feb 14 at $150");
+    expect(billing.description).toBe("Renews Feb 14 at $49");
 
     // The same line, by what Stripe says of the period's end.
     const said = (over: Partial<PlanPageInput>) => {
       const view = buildPlanPage({ ...PLAYER, ...over }).rows;
       return view.find((row) => row.id === "billing")?.description;
     };
-    expect(said({ renewal: { kind: "renews" } })).toBe("Renews Feb 14 at $150");
+    expect(said({ renewal: { kind: "renews" } })).toBe("Renews Feb 14 at $49");
     expect(said({ renewal: { kind: "ends", on: null } })).toBe("Ends Feb 14");
     expect(
       said({ renewal: { kind: "ends", on: "2027-02-10T08:00:00Z" } }),
@@ -221,32 +213,28 @@ test.describe("Plan rows", () => {
     });
   });
 
-  test("Player Pro has no upgrade", () => {
+  test("Player Verified has no upgrade", () => {
     const input: PlanPageInput = {
       ...PLAYER,
       plan: "player-pro",
-      billing: { ...ACTIVE, plan: "player-pro", period: "yearly" },
+      billing: { ...ACTIVE, plan: "player-pro" },
       capSeconds: planHoursSeconds("player-pro"),
     };
     expect(rows(input)).toEqual([
-      ["plan", "Player Pro", undefined],
+      ["plan", "Player Verified", undefined],
       ["extra", "Extra hours", "Buy hours"],
       ["billing", "Billing", "Manage billing"],
       ["cancel", "Cancel plan", "Cancel plan"],
     ]);
-    const [plan, , billing] = buildPlanPage(input).rows;
-    expect(plan.pill).toBe("Yearly");
-    expect(plan.description).toBe(
-      "About 6 verified matches a month · 10 hours of match video",
+    const [plan, extra, billing] = buildPlanPage(input).rows;
+    expect(extra.description).toBe(
+      "$35 an hour, verified (about $60 per extra match) · Last 12 months · Used after your plan's hours",
     );
-    // A yearly renewal is far enough off to need its year.
-    expect(billing.description).toBe("Renews Feb 14, 2027 at $3,300");
-    expect(
-      buildPlanPage({
-        ...input,
-        billing: { ...input.billing, periodEnd: "2028-01-14T00:00:00Z" },
-      }).rows[2].description,
-    ).toBe("Renews Jan 14, 2028 at $3,300");
+    expect(plan.pill).toBe("Monthly");
+    expect(plan.description).toBe(
+      "About 5 verified matches a month · 10 hours of match video",
+    );
+    expect(billing.description).toBe("Renews Feb 14 at $299");
     // No renewal day on record: the row says what the portal holds.
     expect(
       buildPlanPage({
@@ -256,12 +244,37 @@ test.describe("Plan rows", () => {
     ).toBe("Card, receipts and cancelling.");
   });
 
+  test("a yearly Player: the Yearly pill, and a renewal far enough off to need its year", () => {
+    const input: PlanPageInput = {
+      ...PLAYER,
+      billing: { ...ACTIVE, period: "yearly" },
+    };
+    expect(rows(input)).toEqual([
+      ["plan", "Player", "Upgrade to Player Verified"],
+      ["extra", "Extra hours", "Buy hours"],
+      ["billing", "Billing", "Manage billing"],
+      ["cancel", "Cancel plan", "Cancel plan"],
+    ]);
+    const [plan, , billing] = buildPlanPage(input).rows;
+    expect(plan.pill).toBe("Yearly");
+    expect(plan.description).toBe(
+      "About 5 matches a month · 10 hours of match video",
+    );
+    expect(billing.description).toBe("Renews Feb 14, 2027 at $490");
+    expect(
+      buildPlanPage({
+        ...input,
+        billing: { ...input.billing, periodEnd: "2028-01-14T00:00:00Z" },
+      }).rows[2].description,
+    ).toBe("Renews Jan 14, 2028 at $490");
+  });
+
   test("Pay yearly: a monthly subscriber's own plan, a year at a time", () => {
     const yearly = buildPlanPage(PLAYER).rows[1];
     expect(yearly).toEqual({
       id: "yearly",
       label: "Pay yearly",
-      description: "$1,650 a year. 1 month free.",
+      description: "$490 a year. 2 months free.",
       action: {
         kind: "dialog",
         label: "Switch to yearly",
@@ -269,22 +282,18 @@ test.describe("Plan rows", () => {
         mode: { kind: "yearly" },
       },
     });
-    // Player Pro's own figure, from the plan module.
+    // Player Verified is monthly only: no Pay yearly row, whoever asks.
     const pro: PlanPageInput = {
       ...PLAYER,
       plan: "player-pro",
       billing: { ...ACTIVE, plan: "player-pro" },
     };
     expect(rows(pro)).toEqual([
-      ["plan", "Player Pro", undefined],
-      ["yearly", "Pay yearly", "Switch to yearly"],
+      ["plan", "Player Verified", undefined],
       ["extra", "Extra hours", "Buy hours"],
       ["billing", "Billing", "Manage billing"],
       ["cancel", "Cancel plan", "Cancel plan"],
     ]);
-    expect(buildPlanPage(pro).rows[1].description).toBe(
-      "$3,300 a year. 1 month free.",
-    );
     // Nobody already paying yearly, and nobody without a plan.
     for (const input of [
       FREE,
@@ -331,14 +340,14 @@ test.describe("Plan rows", () => {
       unit: "left this month",
       line: "Payment failed. Update your card to get this month's hours.",
     });
-    // Player Pro the same, with no upgrade to lose.
+    // Player Verified the same, with no upgrade to lose.
     expect(
       rows({
         ...pastDue,
         plan: "player-pro",
         billing: { ...ACTIVE, plan: "player-pro", status: "past_due" },
       })[0],
-    ).toEqual(["plan", "Player Pro", "Update card"]);
+    ).toEqual(["plan", "Player Verified", "Update card"]);
     // A Free account whose old subscription ended past due is just Free.
     expect(
       rows({ ...FREE, billing: { ...NEVER, status: "past_due" } })[0],
@@ -492,7 +501,7 @@ test.describe("Plan rows", () => {
       mock: { kind: "change-plan", change },
     }).rows[0];
     expect(offered.description).toBe(
-      "About 6 verified matches a month · 10 hours of match video",
+      "About 5 verified matches a month · 10 hours of match video",
     );
     expect(offered.action).toEqual({
       kind: "quiet",
@@ -507,7 +516,7 @@ test.describe("Plan rows", () => {
     expect(scheduled.rows[0].description).toBe("Moves to Player on Feb 14");
     expect(scheduled.rows[0].action).toEqual({
       kind: "quiet",
-      label: "Keep Player Pro",
+      label: "Keep Player Verified",
     });
     // A plan on its way down is not also offered a year.
     expect(scheduled.rows.map((row) => row.id)).toEqual([

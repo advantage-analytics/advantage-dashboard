@@ -29,7 +29,6 @@
 
 import { formatHoursLong } from "@/lib/data/usage-format";
 import {
-  EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
   FIRST_MONTH_DISCOUNT_PERCENT,
   PERSONAL_PLAN_AUDIENCE,
@@ -43,6 +42,11 @@ import {
   planHoursShort,
   planHoursSeconds,
   usd,
+  VERIFIED_HOUR_PRICE,
+  YEARLY_FREE_MONTHS,
+  billedPeriod,
+  planPrice,
+  planPriceLabel,
   type PersonalPlanId,
   type PlanPeriod,
 } from "./plans";
@@ -445,11 +449,11 @@ export function planPricing(
   period: PlanPeriod,
   firstMonthEligible: boolean,
 ): { dueCents: number; wasCents: number | null; then: string } {
-  const { monthly, yearly } = personalPlan(plan);
-  if (period === "yearly") {
-    // Eleven months' price: the struck figure is the twelve it replaces.
+  const { monthly } = personalPlan(plan);
+  if (billedPeriod(plan, period) === "yearly") {
+    // Ten months' price: the struck figure is the twelve it replaces.
     return {
-      dueCents: yearly * 100,
+      dueCents: planPrice(plan, "yearly") * 100,
       wasCents: monthly * 12 * 100,
       then: "a year",
     };
@@ -491,10 +495,14 @@ function hoursCoverLine(hours: number): string {
     : HOURS_LAST;
 }
 
-/** The price beside an extra-hours figure, where the row's line says the rest. */
-const HOUR_RATE = `${usd(EXTRA_HOUR_PRICE)} an hour`;
-/** The buy-hours band's rate: the price, and about what a match costs. */
-const HOUR_RATE_LINE = extraHourRate();
+/**
+ * What one extra hour costs this account: its plan's rate. Free buys no extra
+ * hours from January, but its paywall still sells hours until one verified
+ * match replaces that row, at the verified rate checkout charges today.
+ */
+function hourPrice(plan: PersonalPlanId): number {
+  return personalPlan(plan).extraHour?.price ?? VERIFIED_HOUR_PRICE;
+}
 const HOURS_LAST = `Last ${EXTRA_HOUR_VALIDITY_MONTHS} months`;
 const SALES_FINAL = "All sales final, except where required by law.";
 
@@ -556,8 +564,8 @@ function upgradeRow(
   const exact = total !== null;
   const then =
     quote.period === "yearly"
-      ? `then ${usd(pro.yearly)} a year`
-      : `then ${usd(pro.monthly)} a month`;
+      ? `then ${planPriceLabel("player-pro", "yearly")}`
+      : `then ${planPriceLabel("player-pro", "monthly")}`;
   return {
     id: "upgrade",
     name: pro.name,
@@ -827,7 +835,12 @@ export function buildCheckoutView(input: {
   const sendsAfterPay = input.sendsAfterPay === true;
   const scene = checkoutScene(mode, account);
   const hours = clampHours(selection.hours);
-  const hoursCents = hours * EXTRA_HOUR_PRICE * 100;
+  const rate = hourPrice(account.plan);
+  /** The price beside an extra-hours figure, where the row's line says the rest. */
+  const HOUR_RATE = `${usd(rate)} an hour`;
+  /** The buy-hours band's rate: the price, and about what a match costs. */
+  const HOUR_RATE_LINE = extraHourRate(account.plan) ?? HOUR_RATE;
+  const hoursCents = hours * rate * 100;
   const secondary =
     input.canShortenTrim && mode.kind === "paywall"
       ? "Shorten the trim instead"
@@ -876,15 +889,16 @@ export function buildCheckoutView(input: {
         figure: plan.name,
         trail: ".",
         body: `${PERSONAL_PLAN_AUDIENCE} ${planHeadline(chosen)}, from ${plan.hours ?? 0} hours of match video.`,
-        offer:
-          selection.period === "yearly"
-            ? "1 month free"
+        offer: !plan.yearly
+          ? "Monthly only"
+          : selection.period === "yearly"
+            ? `${YEARLY_FREE_MONTHS} months free`
             : pricing.wasCents !== null
               ? offerLine
               : "Billed monthly",
         offerDetail:
-          selection.period === "yearly"
-            ? `${usd(plan.yearly)} a year`
+          billedPeriod(chosen, selection.period) === "yearly"
+            ? planPriceLabel(chosen, "yearly")
             : pricing.wasCents !== null
               ? `${formatUsdCents(due)} today, then ${usd(plan.monthly)} a month`
               : `${usd(plan.monthly)} a month`,
@@ -904,7 +918,8 @@ export function buildCheckoutView(input: {
         : {
             kind: "plan",
             plan: chosen,
-            period: selection.period,
+            // A monthly-only plan chosen under the Yearly pill bills monthly.
+            period: billedPeriod(chosen, selection.period),
             amountCents: due,
             ...(code ? { code } : {}),
             ...(codeLabel ? { codeLabel } : {}),
@@ -1002,7 +1017,9 @@ export function buildCheckoutView(input: {
         after >= needed
           ? `${plan.name} covers this match with ${unbroken(formatHoursLong(after - needed))} to spare.`
           : `${plan.name} covers ${unbroken(formatHoursLong(after))} of this match; shorten the trim to fit.`;
-      aside = `${covers} Prefer yearly? ${usd(plan.yearly)}, one month free.`;
+      aside = plan.yearly
+        ? `${covers} Prefer yearly? ${usd(plan.yearly)}, ${YEARLY_FREE_MONTHS} months free.`
+        : covers;
       action = {
         kind: "plan",
         plan: chosen,
@@ -1125,7 +1142,7 @@ export function buildCheckoutView(input: {
     name: player.name,
     pill: "Your plan",
     line: planLine("player"),
-    price: usd(yearly ? player.yearly : player.monthly),
+    price: usd(planPrice("player", period)),
     then: yearly ? "a year" : "a month",
     selectable: false,
     selected: false,
@@ -1134,8 +1151,9 @@ export function buildCheckoutView(input: {
     id: "upgrade",
     name: pro.name,
     line: planLine("player-pro"),
-    price: usd(yearly ? pro.yearly : pro.monthly),
-    then: yearly ? "a year" : "a month",
+    price: usd(planPrice("player-pro", period)),
+    then:
+      billedPeriod("player-pro", period) === "yearly" ? "a year" : "a month",
     selectable: true,
     selected: true,
   };
@@ -1225,7 +1243,7 @@ function payYearlyView(input: {
       id: "yearly",
       name,
       line: planLine(current.id as PaidPlan),
-      price: usd(current.yearly),
+      price: usd(planPrice(current.id, "yearly")),
       then: "a year",
       selectable: true,
       selected: true,
@@ -1250,7 +1268,7 @@ function payYearlyView(input: {
       trail: ".",
       body: noHoursToCredit(preview)
         ? `You've used this month's hours, so there's no credit. Starts today with ${hours} fresh hours, then ${hours} more each month.`
-        : `12 months for the price of ${Math.round(current.yearly / current.monthly)}. Starts today with ${hours} fresh hours, then ${hours} more each month.`,
+        : `12 months for the price of ${Math.round(planPrice(current.id, "yearly") / current.monthly)}. Starts today with ${hours} fresh hours, then ${hours} more each month.`,
       offer: `You're on ${current.name}, monthly · ${changeLeftLabel(account)} left`,
       offerDetail: "",
     },
@@ -1296,10 +1314,7 @@ function scheduledChangeView(input: {
   const wasYearly = account.period === "yearly";
   // A year's renewal is far enough off to want its year.
   const on = utcDayLabel(change.effectiveOn, wasYearly) ?? "renewal";
-  const toPrice =
-    change.to.period === "yearly"
-      ? `${usd(to.yearly)} a year`
-      : `${usd(to.monthly)} a month`;
+  const toPrice = planPriceLabel(to.id, change.to.period);
   const periodOnly = change.to.plan === current.id;
   const currentHours = current.hours ?? 0;
   const offer = {
@@ -1345,7 +1360,7 @@ function scheduledChangeView(input: {
           : current.name,
         pill: "Your plan",
         line: planLine(current.id as PaidPlan),
-        price: usd(wasYearly ? current.yearly : current.monthly),
+        price: usd(planPrice(current.id, wasYearly ? "yearly" : "monthly")),
         then: wasYearly ? "a year" : "a month",
         selectable: false,
         selected: false,

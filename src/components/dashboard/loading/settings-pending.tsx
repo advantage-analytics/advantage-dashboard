@@ -562,7 +562,7 @@ export function SettingsPlanPending() {
             control={
               planFor(viewer.plan).id === "player-pro" ? null : (
                 <Button>
-                  {paid ? "Upgrade to Player Pro" : "Choose a plan"}
+                  {paid ? "Upgrade to Player Verified" : "Choose a plan"}
                 </Button>
               )
             }
@@ -1380,7 +1380,7 @@ export function SettingsAffiliatePending() {
             className="flex items-center gap-4 border-t border-[var(--border-hairline)] py-2.5"
           >
             <Text className="flex-1 text-[12px]">Maya K.</Text>
-            <Text className="flex-1 text-[12px]">Player Pro</Text>
+            <Text className="flex-1 text-[12px]">Player Verified</Text>
             <Text className="flex-1 text-[12px]">Jan 3</Text>
             <Text className="text-[12px]">$52.50</Text>
           </div>

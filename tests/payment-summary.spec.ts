@@ -15,21 +15,21 @@ const MONTHLY: PaidAction = {
   kind: "plan",
   plan: "player",
   period: "monthly",
-  amountCents: 10500,
+  amountCents: 3430,
 };
 const YEARLY: PaidAction = {
   kind: "plan",
-  plan: "player-pro",
+  plan: "player",
   period: "yearly",
-  amountCents: 330000,
+  amountCents: 49000,
 };
 const HOURS: PaidAction = { kind: "hours", hours: 2, amountCents: 7000 };
 
 const totals = (over: Partial<CheckoutTotals> = {}): CheckoutTotals => ({
-  subtotalCents: 15000,
-  discountCents: 4500,
+  subtotalCents: 4900,
+  discountCents: 1470,
   taxCents: null,
-  totalCents: 10500,
+  totalCents: 3430,
   ...over,
 });
 
@@ -38,19 +38,19 @@ test("a first month, before Stripe has answered", () => {
     buildPaymentSummary({ action: MONTHLY, firstMonth: true, totals: null }),
   ).toEqual({
     name: "Player, monthly",
-    amount: "$105",
-    after: "Today, then $150 a month",
+    amount: "$34.30",
+    after: "Today, then $49 a month",
     lines: [
       {
         label: "Player",
-        detail: "5 hours of match video a month",
-        amount: "$150.00",
+        detail: "10 hours of match video a month",
+        amount: "$49.00",
       },
-      { label: "30% off your first month", amount: "−$45.00" },
+      { label: "30% off your first month", amount: "−$14.70" },
     ],
     tax: "Added with your address",
-    due: "$105.00",
-    pay: "Pay $105.00 and subscribe",
+    due: "$34.30",
+    pay: "Pay $34.30 and subscribe",
     terms:
       "You authorize Advantage to charge this card each month until you cancel. Payments by Stripe.",
     note: "Cancel any time in Settings › Plan.",
@@ -65,7 +65,7 @@ test("no discount, no discount line", () => {
     totals: null,
   });
   expect(summary.lines.map((line) => line.label)).toEqual(["Player"]);
-  expect(summary.due).toBe("$150.00");
+  expect(summary.due).toBe("$49.00");
 });
 
 test("a year: the yearly price, and what is agreed to is a year", () => {
@@ -76,11 +76,11 @@ test("a year: the yearly price, and what is agreed to is a year", () => {
     totals: null,
   });
   expect(summary).toMatchObject({
-    name: "Player Pro, yearly",
-    amount: "$3,300",
-    after: "Today, then $3,300 a year",
-    lines: [{ label: "Player Pro", amount: "$3,300.00" }],
-    pay: "Pay $3,300.00 and subscribe",
+    name: "Player, yearly",
+    amount: "$490",
+    after: "Today, then $490 a year",
+    lines: [{ label: "Player", amount: "$490.00" }],
+    pay: "Pay $490.00 and subscribe",
   });
   expect(summary.terms).toContain("each year until you cancel");
 });
@@ -107,14 +107,14 @@ test("Stripe's totals replace every figure, tax included", () => {
   const taxed = buildPaymentSummary({
     action: MONTHLY,
     firstMonth: true,
-    totals: totals({ taxCents: 866, totalCents: 11366 }),
+    totals: totals({ taxCents: 260, totalCents: 3690 }),
   });
   expect(taxed).toMatchObject({
-    amount: "$113.66",
-    after: "Today, then $150 a month plus tax",
-    tax: "$8.66",
-    due: "$113.66",
-    pay: "Pay $113.66 and subscribe",
+    amount: "$36.90",
+    after: "Today, then $49 a month plus tax",
+    tax: "$2.60",
+    due: "$36.90",
+    pay: "Pay $36.90 and subscribe",
   });
   // An address with no tax is $0.00, not "Added with your address".
   const untaxed = buildPaymentSummary({
@@ -124,16 +124,16 @@ test("Stripe's totals replace every figure, tax included", () => {
   });
   expect([untaxed.tax, untaxed.after]).toEqual([
     "$0.00",
-    "Today, then $150 a month",
+    "Today, then $49 a month",
   ]);
   // The server found no discount: Stripe's word, not the account's guess.
   const full = buildPaymentSummary({
     action: MONTHLY,
     firstMonth: true,
-    totals: totals({ discountCents: 0, totalCents: 15000 }),
+    totals: totals({ discountCents: 0, totalCents: 4900 }),
   });
   expect(full.lines).toHaveLength(1);
-  expect(full.pay).toBe("Pay $150.00 and subscribe");
+  expect(full.pay).toBe("Pay $49.00 and subscribe");
 });
 
 test("from the wizard: paying sends, and the video stays put", () => {

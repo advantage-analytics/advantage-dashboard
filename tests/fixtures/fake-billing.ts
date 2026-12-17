@@ -98,9 +98,9 @@ export const TEST_PRICES: readonly FakePrice[] = [
 
 /** What each subscription Price charges, in cents, before tax. */
 const TEST_AMOUNTS: Record<string, number> = {
-  price_player_m: 15000,
-  price_player_y: 165000,
-  price_pro_m: 30000,
+  price_player_m: 4900,
+  price_player_y: 49000,
+  price_pro_m: 29900,
   price_pro_y: 330000,
 };
 
@@ -490,7 +490,7 @@ export function fakeInvoice(over: {
   /** Leave `total_excluding_tax` off, as a newer API version might. */
   noTotalExcludingTax?: boolean;
 }): FakeInvoice {
-  const paid = over.paid ?? 15000;
+  const paid = over.paid ?? 4900;
   const tax = over.tax ?? 0;
   const id = over.id ?? "in_1";
   return {

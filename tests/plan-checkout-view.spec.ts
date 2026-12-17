@@ -110,6 +110,9 @@ function view(
   });
 }
 
+/** Player plan hours left that set no credit: more of the 10 hours than of the 30 days. */
+const LEFT = 6 * H + 24 * M;
+
 const NEEDED = 1 * H + 52 * M;
 const PAYWALL: CheckoutMode = { kind: "paywall", neededSeconds: NEEDED };
 
@@ -117,7 +120,7 @@ test.describe("money", () => {
   test("cents show only when there are any", () => {
     expect(formatUsdCents(28850)).toBe("$288.50");
     expect(formatUsdCents(22500)).toBe("$225");
-    expect(formatUsdCents(165000)).toBe("$1,650");
+    expect(formatUsdCents(49000)).toBe("$490");
     expect(formatUsdCents(1150)).toBe("$11.50");
     expect(formatUsdCents(5)).toBe("$0.05");
     expect(formatUsdCents(0)).toBe("$0");
@@ -131,28 +134,34 @@ test.describe("money", () => {
 
   test("the first month is 30% off monthly only, for a first-time customer", () => {
     expect(planPricing("player", "monthly", true)).toEqual({
-      dueCents: 10500,
-      wasCents: 15000,
-      then: "then $150 a month",
+      dueCents: 3430,
+      wasCents: 4900,
+      then: "then $49 a month",
     });
     expect(planPricing("player-pro", "monthly", true)).toEqual({
-      dueCents: 21000,
-      wasCents: 30000,
-      then: "then $300 a month",
+      dueCents: 20930,
+      wasCents: 29900,
+      then: "then $299 a month",
     });
     expect(planPricing("player", "monthly", false)).toEqual({
-      dueCents: 15000,
+      dueCents: 4900,
       wasCents: null,
       then: "a month",
     });
-    // Yearly is eleven months' price whoever buys it.
+    // Yearly is ten months' price whoever buys it.
     for (const eligible of [true, false]) {
-      expect(planPricing("player-pro", "yearly", eligible)).toEqual({
-        dueCents: 330000,
-        wasCents: 360000,
+      expect(planPricing("player", "yearly", eligible)).toEqual({
+        dueCents: 49000,
+        wasCents: 58800,
         then: "a year",
       });
     }
+    // Player Verified is monthly only: asked for yearly, it prices the month.
+    expect(planPricing("player-pro", "yearly", false)).toEqual({
+      dueCents: 29900,
+      wasCents: null,
+      then: "a month",
+    });
   });
 });
 
@@ -165,7 +174,7 @@ test.describe("which scene an account is shown", () => {
     );
   });
 
-  test("choosing a plan while on one is the upgrade, and Player Pro has nothing above it", () => {
+  test("choosing a plan while on one is the upgrade, and Player Verified has nothing above it", () => {
     expect(checkoutScene({ kind: "choose" }, FREE)).toBe("choose");
     expect(checkoutScene({ kind: "choose" }, PLAYER)).toBe("upgrade");
     expect(checkoutScene({ kind: "upgrade" }, FREE)).toBe("choose");
@@ -194,10 +203,10 @@ test.describe("Choose a plan", () => {
       figure: "Player",
       trail: ".",
       offer: "Beta offer: 30% off, ends March 31",
-      offerDetail: "$105 today, then $150 a month",
+      offerDetail: "$34.30 today, then $49 a month",
     });
     expect(v.band.body).toBe(
-      "For players and parents. About 3 verified matches a month, from 5 hours of match video.",
+      "For players and parents. About 5 matches a month, from 10 hours of match video.",
     );
     expect(v.periodPills).toBe(true);
     expect(
@@ -206,62 +215,84 @@ test.describe("Choose a plan", () => {
       [
         "player",
         "Player",
-        "About 3 verified matches a month · 5 hours",
-        "$150",
-        "$105",
-        "then $150 a month",
+        "About 5 matches a month · 10 hours",
+        "$49",
+        "$34.30",
+        "then $49 a month",
       ],
       [
         "player-pro",
-        "Player Pro",
-        "About 6 verified matches a month · 10 hours",
-        "$300",
-        "$210",
-        "then $300 a month",
+        "Player Verified",
+        "About 5 verified matches a month · 10 hours",
+        "$299",
+        "$209.30",
+        "then $299 a month",
       ],
     ]);
     expect(v.rows.map((r) => r.selected)).toEqual([true, false]);
     expect(v.secondary).toBe("Not now");
-    expect(v.primary).toBe("Continue to pay $105");
+    expect(v.primary).toBe("Continue to pay $34.30");
     expect(v.action).toEqual({
       kind: "plan",
       plan: "player",
       period: "monthly",
-      amountCents: 10500,
+      amountCents: 3430,
     });
     expect(v.sampleLink).toBe(true);
   });
 
-  test("arriving with ?plan=player-pro&period=yearly opens on that plan", () => {
-    const v = view(
-      { kind: "choose", plan: "player-pro", period: "yearly" },
-      FREE,
-    );
-    expect(v.band.figure).toBe("Player Pro");
-    expect(v.band.offer).toBe("1 month free");
-    expect(v.band.offerDetail).toBe("$3,300 a year");
+  test("arriving with ?plan=player&period=yearly opens on that plan", () => {
+    const v = view({ kind: "choose", plan: "player", period: "yearly" }, FREE);
+    expect(v.band.figure).toBe("Player");
+    expect(v.band.offer).toBe("2 months free");
+    expect(v.band.offerDetail).toBe("$490 a year");
     expect(v.rows.map((r) => [r.was, r.price, r.then, r.selected])).toEqual([
-      ["$1,800", "$1,650", "a year", false],
-      ["$3,600", "$3,300", "a year", true],
+      ["$588", "$490", "a year", true],
+      // Player Verified has no yearly price: its row stays on the month.
+      ["$299", "$209.30", "then $299 a month", false],
     ]);
-    expect(v.primary).toBe("Continue to pay $3,300");
+    expect(v.primary).toBe("Continue to pay $490");
     expect(v.action).toEqual({
       kind: "plan",
-      plan: "player-pro",
+      plan: "player",
       period: "yearly",
-      amountCents: 330000,
+      amountCents: 49000,
     });
+  });
+
+  test("arriving with ?plan=player-pro&period=yearly: Player Verified is monthly only", () => {
+    const v = view(
+      { kind: "choose", plan: "player-pro", period: "yearly" },
+      { ...FREE, firstMonthEligible: false },
+    );
+    expect(v.band.figure).toBe("Player Verified");
+    expect(v.band.offer).toBe("Monthly only");
+    expect(v.band.offerDetail).toBe("$299 a month");
+    expect(v.primary).toBe("Continue to pay $299");
+    expect(v.action).toMatchObject({
+      kind: "plan",
+      plan: "player-pro",
+      amountCents: 29900,
+    });
+  });
+
+  test("a monthly-only plan chosen under the Yearly pill is charged, and named, as monthly", () => {
+    const v = view(
+      { kind: "choose", plan: "player-pro", period: "yearly" },
+      { ...FREE, firstMonthEligible: false },
+    );
+    expect(v.action).toMatchObject({ kind: "plan", period: "monthly" });
   });
 
   test("a returning subscriber is shown the full price, with nothing struck through", () => {
     const v = view({ kind: "choose" }, { ...FREE, firstMonthEligible: false });
     expect(v.band.offer).toBe("Billed monthly");
-    expect(v.band.offerDetail).toBe("$150 a month");
+    expect(v.band.offerDetail).toBe("$49 a month");
     expect(v.rows.map((r) => [r.was, r.price, r.then])).toEqual([
-      [undefined, "$150", "a month"],
-      [undefined, "$300", "a month"],
+      [undefined, "$49", "a month"],
+      [undefined, "$299", "a month"],
     ]);
-    expect(v.primary).toBe("Continue to pay $150");
+    expect(v.primary).toBe("Continue to pay $49");
   });
 });
 
@@ -277,26 +308,26 @@ test.describe("Upload paywall, a Free player", () => {
       figure: "1h 52m",
       trail: ".",
       offer: "Beta offer: 30% off, ends March 31",
-      offerDetail: "Player $105 today, then $150 a month",
+      offerDetail: "Player $34.30 today, then $49 a month",
     });
     expect(v.periodPills).toBe(false);
     expect(v.rows.map((r) => [r.id, r.name, r.price, r.caption])).toEqual([
-      ["player", "Player", "$105", undefined],
-      ["player-pro", "Player Pro", "$210", undefined],
+      ["player", "Player", "$34.30", undefined],
+      ["player-pro", "Player Verified", "$209.30", undefined],
       ["hours", "2 extra hours", "$70", "Or pay for just this match"],
     ]);
-    expect(v.rows[0].line).toBe("About 3 verified matches a month · 5 hours");
+    expect(v.rows[0].line).toBe("About 5 matches a month · 10 hours");
     expect(v.rows[2].line).toBe("$35 an hour · No plan · Last 12 months");
     expect(v.aside).toBe(
-      "Player covers this match with 3h\u00A008m to spare. Prefer yearly? $1,650, one month free.",
+      "Player covers this match with 8h\u00A008m to spare. Prefer yearly? $490, 2 months free.",
     );
     expect(v.secondary).toBe("Shorten the trim instead");
-    expect(v.primary).toBe("Pay $105 and send");
+    expect(v.primary).toBe("Pay $34.30 and send");
     expect(v.action).toEqual({
       kind: "plan",
       plan: "player",
       period: "monthly",
-      amountCents: 10500,
+      amountCents: 3430,
     });
   });
 
@@ -328,10 +359,10 @@ test.describe("Upload paywall, a Free player", () => {
   });
 
   test("a plan that does not cover the match says so instead of promising it", () => {
-    const long: CheckoutMode = { kind: "paywall", neededSeconds: 6 * H };
+    const long: CheckoutMode = { kind: "paywall", neededSeconds: 12 * H };
     const v = view(long, FREE);
     expect(v.aside).toContain(
-      "Player covers 5h of this match; shorten the trim to fit.",
+      "Player covers 10h of this match; shorten the trim to fit.",
     );
   });
 });
@@ -353,24 +384,24 @@ test.describe("Upload paywall, a subscriber out of hours", () => {
         "hours",
         "2 extra hours",
         "Covers it, 31m to spare · Last 12 months",
-        "$70",
-        "$35 an hour",
+        "$10",
+        "$5 an hour",
         true,
       ],
       [
         "upgrade",
-        "Move up to Player Pro",
-        "10 fresh hours today · $11.50 credit for your 23m",
-        "$288.50",
-        "then $300 a month",
+        "Move up to Player Verified",
+        "10 fresh hours today · $1.88 credit for your 23m",
+        "$297.12",
+        "then $299 a month",
         false,
       ],
     ]);
     expect(v.aside).toBe(
       "Or keep it as a draft and send it when your hours reset on May 14.",
     );
-    expect(v.primary).toBe("Pay $70 and send");
-    expect(v.action).toEqual({ kind: "hours", hours: 2, amountCents: 7000 });
+    expect(v.primary).toBe("Pay $10 and send");
+    expect(v.action).toEqual({ kind: "hours", hours: 2, amountCents: 1000 });
   });
 
   test("choosing the upgrade charges the previewed figure", () => {
@@ -384,11 +415,11 @@ test.describe("Upload paywall, a subscriber out of hours", () => {
       sendsAfterPay: true,
     });
     expect(v.rows.map((r) => r.selected)).toEqual([false, true]);
-    expect(v.primary).toBe("Pay $288.50 and send");
+    expect(v.primary).toBe("Pay $297.12 and send");
     expect(v.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 28850,
-      totalCents: 28850,
+      payTodayCents: 29712,
+      totalCents: 29712,
     });
   });
 
@@ -410,7 +441,7 @@ test.describe("Upload paywall, a subscriber out of hours", () => {
     expect(loading.action).toEqual({
       kind: "hours",
       hours: 2,
-      amountCents: 7000,
+      amountCents: 1000,
     });
 
     const failed = view(PAYWALL, PLAYER_SPENT, {
@@ -422,10 +453,10 @@ test.describe("Upload paywall, a subscriber out of hours", () => {
     expect(failed.rows.map((r) => r.id)).toEqual(["hours"]);
   });
 
-  test("Player Pro has no plan to move up to", () => {
+  test("Player Verified has no plan to move up to", () => {
     const v = view(PAYWALL, { ...PLAYER_SPENT, plan: "player-pro" });
     expect(v.rows.map((r) => r.id)).toEqual(["hours"]);
-    expect(v.band.offer).toBe("Player Pro · 23m left this month");
+    expect(v.band.offer).toBe("Player Verified · 23m left this month");
     expect(v.band.body).not.toContain("move up");
   });
 });
@@ -457,12 +488,12 @@ function receiptOf(v: ReturnType<typeof buildCheckoutView>): ReceiptView {
 
 test.describe("Upgrade", () => {
   test("shows the full price, the credit and what set it", () => {
-    const ready = preview(3 * H + 12 * M);
+    const ready = preview(LEFT);
     const v = view({ kind: "upgrade" }, PLAYER, { preview: priced(ready) });
     expect(v.scene).toBe("upgrade");
     expect(v.band).toEqual({
       lead: "Upgrade to",
-      figure: "Player Pro",
+      figure: "Player Verified",
       trail: ".",
       body: "Starts today with 10 fresh hours. What's left of Player comes off the price.",
       offer: "You're on Player · 4h 12m left",
@@ -474,18 +505,18 @@ test.describe("Upgrade", () => {
     ).toEqual([
       [
         "upgrade",
-        "Player Pro",
+        "Player Verified",
         undefined,
-        "About 6 verified matches a month · 10 hours",
-        "$300",
+        "About 5 verified matches a month · 10 hours",
+        "$299",
         "a month",
       ],
       [
         "current",
         "Player",
         "Your plan",
-        "About 3 verified matches a month · 5 hours",
-        "$150",
+        "About 5 matches a month · 10 hours",
+        "$49",
         "a month",
       ],
     ]);
@@ -496,28 +527,28 @@ test.describe("Upgrade", () => {
     expect(v.receipt).toEqual({
       lines: [
         {
-          label: "Player Pro",
+          label: "Player Verified",
           detail: "Apr 29 to May 29",
-          amount: "$300.00",
+          amount: "$299.00",
         },
         {
           label: "Player credit",
-          detail: "15 of 30 days left, of your $150 month",
-          amount: "−$75.00",
+          detail: "15 of 30 days left, of your $49 month",
+          amount: "−$24.50",
         },
         { label: "Tax", amount: "$0.00" },
       ],
-      due: "$225.00",
+      due: "$274.50",
     });
     expect(v.aside).toBe(
-      "Charged to Visa ending 4242. Next bill: $300 on May 29, then monthly. Your 1h of extra hours stays.",
+      "Charged to Visa ending 4242. Next bill: $299 on May 29, then monthly. Your 1h of extra hours stays.",
     );
     expect(v.secondary).toBe("Not now");
-    expect(v.primary).toBe("Pay $225 and upgrade");
+    expect(v.primary).toBe("Pay $274.50 and upgrade");
     expect(v.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 22500,
-      totalCents: 22500,
+      payTodayCents: 27450,
+      totalCents: 27450,
     });
   });
 
@@ -527,17 +558,17 @@ test.describe("Upgrade", () => {
     });
     expect(receiptOf(v).lines[1]).toEqual({
       label: "Player credit",
-      detail: "23m of 5h left, of your $150 month",
-      amount: "−$11.50",
+      detail: "23m of 10h left, of your $49 month",
+      amount: "−$1.88",
     });
-    expect(receiptOf(v).due).toBe("$288.50");
+    expect(receiptOf(v).due).toBe("$297.12");
     // No extra hours held: the sentence does not mention any.
     expect(v.aside).not.toContain("extra hours");
-    expect(v.primary).toBe("Pay $288.50 and upgrade");
+    expect(v.primary).toBe("Pay $297.12 and upgrade");
   });
 
   test("a part hour reads as minutes, and the credit counts its seconds", () => {
-    // 3.52 hours: 12,672 of 18,000 seconds of a $105 month.
+    // 7.04 hours: 25,344 of 36,000 seconds of a $34.30 month.
     const v = view({ kind: "upgrade" }, PLAYER, {
       preview: {
         status: "ready",
@@ -549,21 +580,21 @@ test.describe("Upgrade", () => {
             periodStart: new Date("2027-04-14T00:00:00Z"),
             periodEnd: new Date("2027-05-14T00:00:00Z"),
             now: new Date("2027-04-14T00:05:00Z"),
-            usedSeconds: planHoursSeconds("player") - 12672,
-            paidForPeriodCents: 10500,
+            usedSeconds: planHoursSeconds("player") - 25344,
+            paidForPeriodCents: 3430,
           }),
           period: "monthly",
         },
       },
     });
     expect(receiptOf(v).lines[1]).toMatchObject({
-      detail: "3h 31m of 5h left, of the $105 you paid",
-      amount: "−$73.92",
+      detail: "7h 02m of 10h left, of the $34.30 you paid",
+      amount: "−$24.15",
     });
   });
 
   test("the tax is in the total and on the button; unknown, it is named without a figure", () => {
-    const ready = preview(3 * H + 12 * M);
+    const ready = preview(LEFT);
     const taxed = view({ kind: "upgrade" }, PLAYER, {
       preview: priced(ready, { taxCents: 2475 }),
     });
@@ -571,14 +602,14 @@ test.describe("Upgrade", () => {
       label: "Tax",
       amount: "$24.75",
     });
-    expect(receiptOf(taxed).due).toBe("$249.75");
-    expect(taxed.primary).toBe("Pay $249.75 and upgrade");
-    expect(taxed.aside).toContain("Next bill: $300 plus tax on May 29");
+    expect(receiptOf(taxed).due).toBe("$299.25");
+    expect(taxed.primary).toBe("Pay $299.25 and upgrade");
+    expect(taxed.aside).toContain("Next bill: $299 plus tax on May 29");
     // Both figures go back: the server checks the quote and Stripe's total.
     expect(taxed.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 22500,
-      totalCents: 24975,
+      payTodayCents: 27450,
+      totalCents: 29925,
     });
 
     const unknown = view({ kind: "upgrade" }, PLAYER, { preview: ready });
@@ -587,31 +618,31 @@ test.describe("Upgrade", () => {
       amount: "Added where it applies",
     });
     // No exact total is stated, and none is sent back to be held to.
-    expect(receiptOf(unknown).due).toBe("$225.00 plus tax");
-    expect(unknown.primary).toBe("Pay $225 plus tax and upgrade");
-    expect(unknown.aside).toContain("Next bill: $300 plus tax on May 29");
-    expect(unknown.action).toEqual({ kind: "upgrade", payTodayCents: 22500 });
+    expect(receiptOf(unknown).due).toBe("$274.50 plus tax");
+    expect(unknown.primary).toBe("Pay $274.50 plus tax and upgrade");
+    expect(unknown.aside).toContain("Next bill: $299 plus tax on May 29");
+    expect(unknown.action).toEqual({ kind: "upgrade", payTodayCents: 27450 });
     // Stripe's charge before tax is what "plus tax" is said of, and checked.
     const before = view({ kind: "upgrade" }, PLAYER, {
       preview: priced(ready, {
         taxCents: null,
         totalCents: null,
-        beforeTaxCents: 25000,
+        beforeTaxCents: 29950,
       }),
     });
-    expect(receiptOf(before).due).toBe("$250.00 plus tax");
-    expect(before.primary).toBe("Pay $250 plus tax and upgrade");
+    expect(receiptOf(before).due).toBe("$299.50 plus tax");
+    expect(before.primary).toBe("Pay $299.50 plus tax and upgrade");
     expect(before.aside).toContain("Due today is $25 more for other amounts");
     expect(before.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 22500,
-      beforeTaxCents: 25000,
+      payTodayCents: 27450,
+      beforeTaxCents: 29950,
     });
     // Tax read and the total not: still no figure that looks final.
     const half = view({ kind: "upgrade" }, PLAYER, {
       preview: priced(ready, { taxCents: 2475, totalCents: null }),
     });
-    expect(receiptOf(half).due).toBe("$225.00 plus tax");
+    expect(receiptOf(half).due).toBe("$274.50 plus tax");
     expect(receiptOf(half).lines[2].amount).toBe("Added where it applies");
     // Nor a period or a card Stripe did not give.
     expect(receiptOf(unknown).lines[0]).not.toHaveProperty("detail");
@@ -626,20 +657,20 @@ test.describe("Upgrade", () => {
   test("other amounts on the account: the total is Stripe's, and why it is not the lines", () => {
     const at = (totalCents: number) =>
       view({ kind: "upgrade" }, PLAYER, {
-        preview: priced(preview(3 * H + 12 * M), {
+        preview: priced(preview(LEFT), {
           taxCents: 120,
           totalCents,
         }),
       });
-    const less = at(18970);
-    expect(receiptOf(less).due).toBe("$189.70");
-    expect(less.primary).toBe("Pay $189.70 and upgrade");
+    const less = at(23920);
+    expect(receiptOf(less).due).toBe("$239.20");
+    expect(less.primary).toBe("Pay $239.20 and upgrade");
     // A discount may carry on: the next bill's date, not an amount.
     expect(less.aside).toBe(
       "Charged to Visa ending 4242. Due today is $36.50 less for other amounts on your account. Next bill on May 29, then monthly. Your 1h of extra hours stays.",
     );
-    expect(at(25120).aside).toContain("Due today is $25 more for other");
-    expect(at(22620).aside).not.toContain("other amounts");
+    expect(at(30070).aside).toContain("Due today is $25 more for other");
+    expect(at(27570).aside).not.toContain("other amounts");
   });
 
   test("no hours left: no credit, said on the line and up front", () => {
@@ -653,13 +684,14 @@ test.describe("Upgrade", () => {
     );
     expect(receiptOf(v).lines[1]).toEqual({
       label: "Player credit",
-      detail: "0h of 5h left, of your $150 month",
+      detail: "0h of 10h left, of your $49 month",
       amount: "$0.00",
     });
-    expect(v.primary).toBe("Pay $300 and upgrade");
+    expect(v.primary).toBe("Pay $299 and upgrade");
   });
 
-  test("a year to a year: the year's price, its dates and its hours", () => {
+  // Player Verified is monthly only; the yearly upgrade path is rebuilt with the Stripe stage.
+  test.skip("a year to a year: the year's price, its dates and its hours", () => {
     const quote = quoteUpgrade({
       from: "player",
       to: "player-pro",
@@ -689,7 +721,7 @@ test.describe("Upgrade", () => {
     expect(v.rows[0]).toMatchObject({ price: "$3,300", then: "a year" });
     expect(v.band.body).toContain("10 fresh hours, then 10 more each month.");
     expect(receiptOf(v).lines[0].detail).toBe("Apr 29, 2027 to Apr 29, 2028");
-    expect(receiptOf(v).lines[1].detail).toMatch(/, of your \$1,650 year$/);
+    expect(receiptOf(v).lines[1].detail).toMatch(/, of your \$490 year$/);
     expect(v.aside).toContain("Next bill: $3,300 on Apr 29, 2028.");
   });
 
@@ -700,7 +732,7 @@ test.describe("Upgrade", () => {
     expect(loading.action).toBeNull();
     expect(loading.primary).toBe("Pay and upgrade");
     // The plan's own price is known already; only the receipt waits.
-    expect(loading.rows[0]).toMatchObject({ id: "upgrade", price: "$300" });
+    expect(loading.rows[0]).toMatchObject({ id: "upgrade", price: "$299" });
     expect(loading.receipt).toBe("pending");
 
     const refused = view({ kind: "upgrade" }, PLAYER, {
@@ -716,7 +748,7 @@ test.describe("Upgrade", () => {
   });
 
   test("five minutes after subscribing: the 30 days printed are the 30 days credited", () => {
-    // A discounted $105 first month, upgraded at once. Counted to the second
+    // A discounted $34.30 first month, upgraded at once. Counted to the second
     // the credit came out a cent short of what was paid, under a line reading
     // "30 days left".
     const fresh: PreviewState = {
@@ -730,27 +762,27 @@ test.describe("Upgrade", () => {
           periodEnd: new Date("2027-05-14T00:00:00Z"),
           now: new Date("2027-04-14T00:05:00Z"),
           usedSeconds: 0,
-          paidForPeriodCents: 10500,
+          paidForPeriodCents: 3430,
         }),
         period: "monthly",
       },
     };
     const v = view(
       { kind: "upgrade" },
-      { ...PLAYER, planLeftSeconds: 5 * H },
+      { ...PLAYER, planLeftSeconds: 10 * H },
       { preview: priced(fresh) },
     );
     expect(receiptOf(v).lines[1]).toEqual({
       label: "Player credit",
-      detail: "30 of 30 days left, of the $105 you paid",
-      amount: "−$105.00",
+      detail: "30 of 30 days left, of the $34.30 you paid",
+      amount: "−$34.30",
     });
-    expect(receiptOf(v).due).toBe("$195.00");
-    expect(v.primary).toBe("Pay $195 and upgrade");
+    expect(receiptOf(v).due).toBe("$264.70");
+    expect(v.primary).toBe("Pay $264.70 and upgrade");
     expect(v.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 19500,
-      totalCents: 19500,
+      payTodayCents: 26470,
+      totalCents: 26470,
     });
   });
 
@@ -759,12 +791,12 @@ test.describe("Upgrade", () => {
       preview: priced(preview(23 * M), { taxCents: 2475 }),
       selection: { choice: "upgrade", period: "monthly", hours: 2 },
     });
-    expect(v.rows.find((r) => r.id === "upgrade")?.price).toBe("$313.25");
-    expect(v.primary).toContain("$313.25");
+    expect(v.rows.find((r) => r.id === "upgrade")?.price).toBe("$321.87");
+    expect(v.primary).toContain("$321.87");
     expect(v.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 28850,
-      totalCents: 31325,
+      payTodayCents: 29712,
+      totalCents: 32187,
     });
   });
 
@@ -777,13 +809,13 @@ test.describe("Upgrade", () => {
       });
     const v = at(true);
     expect(v.rows.find((r) => r.id === "upgrade")).toMatchObject({
-      line: "10 fresh hours today · $11.50 credit",
-      price: "$288.50",
-      then: "plus tax, then $300 a month",
+      line: "10 fresh hours today · $1.88 credit",
+      price: "$297.12",
+      then: "plus tax, then $299 a month",
     });
-    expect(v.primary).toBe("Pay $288.50 plus tax and send");
-    expect(v.action).toEqual({ kind: "upgrade", payTodayCents: 28850 });
-    expect(at(false).primary).toBe("Continue to pay $288.50 plus tax");
+    expect(v.primary).toBe("Pay $297.12 plus tax and send");
+    expect(v.action).toEqual({ kind: "upgrade", payTodayCents: 29712 });
+    expect(at(false).primary).toBe("Continue to pay $297.12 plus tax");
   });
 });
 
@@ -798,11 +830,11 @@ test.describe("A refused upgrade", () => {
         periodStart: new Date("2027-04-14T00:00:00Z"),
         periodEnd: new Date("2027-05-14T00:00:00Z"),
         now: new Date("2027-04-29T00:00:00Z"),
-        usedSeconds: planHoursSeconds("player") - (3 * H + 12 * M),
+        usedSeconds: planHoursSeconds("player") - LEFT,
       }),
       period: "monthly" as const,
       taxCents: 0,
-      totalCents: 22500,
+      totalCents: 27450,
     },
   };
 
@@ -813,11 +845,11 @@ test.describe("A refused upgrade", () => {
     const after = view({ kind: "upgrade" }, PLAYER, { preview: next.preview });
     expect(after).toEqual(before);
     expect(after.rows.map((r) => r.id)).toEqual(["upgrade", "current"]);
-    expect(after.primary).toBe("Pay $225 and upgrade");
+    expect(after.primary).toBe("Pay $274.50 and upgrade");
     expect(after.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 22500,
-      totalCents: 22500,
+      payTodayCents: 27450,
+      totalCents: 27450,
     });
   });
 
@@ -830,14 +862,14 @@ test.describe("A refused upgrade", () => {
 
     const moved: PreviewState = {
       status: "ready",
-      preview: { ...ready.preview, payTodayCents: 25000, totalCents: 25000 },
+      preview: { ...ready.preview, payTodayCents: 30000, totalCents: 30000 },
     };
     const v = view({ kind: "upgrade" }, PLAYER, { preview: moved });
-    expect(v.primary).toBe("Pay $250 and upgrade");
+    expect(v.primary).toBe("Pay $300 and upgrade");
     expect(v.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 25000,
-      totalCents: 25000,
+      payTodayCents: 30000,
+      totalCents: 30000,
     });
   });
 });
@@ -856,11 +888,11 @@ test.describe("Extra hours", () => {
     expect(v.rows[0]).toMatchObject({
       id: "hours",
       name: "1 extra hour",
-      price: "$35",
-      then: "$35 an hour",
+      price: "$5",
+      then: "$5 an hour",
       adjustable: true,
     });
-    expect(v.primary).toBe("Continue to pay $35");
+    expect(v.primary).toBe("Continue to pay $5");
     expect(v.aside).toBe("All sales final, except where required by law.");
   });
 
@@ -1015,12 +1047,12 @@ test.describe("small words", () => {
       purchaseNote({ kind: "plan", plan: "player", period: "monthly" }),
     ).toEqual({
       lead: "Player started.",
-      rest: "Your 5 hours are ready. A receipt is on its way to your email.",
+      rest: "Your 10 hours are ready. A receipt is on its way to your email.",
     });
     expect(
       purchaseNote({ kind: "upgrade", plan: "player-pro", period: "monthly" }),
     ).toEqual({
-      lead: "You're on Player Pro.",
+      lead: "You're on Player Verified.",
       rest: "Your 10 hours are ready. A receipt is on its way to your email.",
     });
   });
@@ -1145,14 +1177,14 @@ test.describe("Pay yearly", () => {
 
   test("the year at its full price, the credit in the receipt, the month beneath it", () => {
     const v = view(YEARLY, PLAYER, {
-      preview: priced(yearlyPreview(3 * H + 12 * M)),
+      preview: priced(yearlyPreview(LEFT)),
     });
     expect(v.scene).toBe("pay-yearly");
     expect(v.band).toEqual({
       lead: "Switch to",
       figure: "yearly",
       trail: ".",
-      body: "12 months for the price of 11. Starts today with 5 fresh hours, then 5 more each month.",
+      body: "12 months for the price of 10. Starts today with 10 fresh hours, then 10 more each month.",
       offer: "You're on Player, monthly · 4h 12m left",
       offerDetail: "",
     });
@@ -1161,8 +1193,8 @@ test.describe("Pay yearly", () => {
       {
         id: "yearly",
         name: "Player, yearly",
-        line: "About 3 verified matches a month · 5 hours",
-        price: "$1,650",
+        line: "About 5 matches a month · 10 hours",
+        price: "$490",
         then: "a year",
         selectable: true,
         selected: true,
@@ -1171,8 +1203,8 @@ test.describe("Pay yearly", () => {
         id: "current",
         name: "Player, monthly",
         pill: "Your plan",
-        line: "About 3 verified matches a month · 5 hours",
-        price: "$150",
+        line: "About 5 matches a month · 10 hours",
+        price: "$49",
         then: "a month",
         selectable: false,
         selected: false,
@@ -1183,27 +1215,27 @@ test.describe("Pay yearly", () => {
         {
           label: "Player, yearly",
           detail: "Apr 29, 2027 to Apr 29, 2028",
-          amount: "$1,650.00",
+          amount: "$490.00",
         },
         {
           label: "Player credit",
-          detail: "15 of 30 days left, of your $150 month",
-          amount: "−$75.00",
+          detail: "15 of 30 days left, of your $49 month",
+          amount: "−$24.50",
         },
         { label: "Tax", amount: "$0.00" },
       ],
-      due: "$1,575.00",
+      due: "$465.50",
     });
     expect(v.aside).toBe(
-      "Charged to Visa ending 4242. Next bill: $1,650 on Apr 29, 2028. Your 1h of extra hours stays.",
+      "Charged to Visa ending 4242. Next bill: $490 on Apr 29, 2028. Your 1h of extra hours stays.",
     );
-    expect(v.primary).toBe("Pay $1,575 and switch");
+    expect(v.primary).toBe("Pay $465.50 and switch");
     expect(v.secondary).toBe("Not now");
     // Charged to the card on file, like the upgrade: never a checkout form.
     expect(v.action).toEqual({
       kind: "upgrade",
-      payTodayCents: 157500,
-      totalCents: 157500,
+      payTodayCents: 46550,
+      totalCents: 46550,
       period: "yearly",
     });
     expect(v.working).toBe("Switching you to yearly…");
@@ -1215,24 +1247,22 @@ test.describe("Pay yearly", () => {
       preview: priced(yearlyPreview(23 * M)),
     });
     expect(receiptOf(v).lines[1]).toMatchObject({
-      detail: "23m of 5h left, of your $150 month",
-      amount: "−$11.50",
+      detail: "23m of 10h left, of your $49 month",
+      amount: "−$1.88",
     });
-    expect(receiptOf(v).due).toBe("$1,638.50");
-    expect(v.primary).toBe("Pay $1,638.50 and switch");
+    expect(receiptOf(v).due).toBe("$488.12");
+    expect(v.primary).toBe("Pay $488.12 and switch");
   });
 
   test("a discounted first month says what was paid", () => {
     const v = view(YEARLY, PLAYER, {
-      preview: priced(
-        yearlyPreview(3 * H + 12 * M, { paidForPeriodCents: 10500 }),
-      ),
+      preview: priced(yearlyPreview(LEFT, { paidForPeriodCents: 3430 })),
     });
     expect(receiptOf(v).lines[1]).toMatchObject({
-      detail: "15 of 30 days left, of the $105 you paid",
-      amount: "−$52.50",
+      detail: "15 of 30 days left, of the $34.30 you paid",
+      amount: "−$17.15",
     });
-    expect(receiptOf(v).due).toBe("$1,597.50");
+    expect(receiptOf(v).due).toBe("$472.85");
   });
 
   test("nothing left to credit: the full year, and why", () => {
@@ -1244,17 +1274,18 @@ test.describe("Pay yearly", () => {
       },
     );
     expect(v.band.body).toBe(
-      "You've used this month's hours, so there's no credit. Starts today with 5 fresh hours, then 5 more each month.",
+      "You've used this month's hours, so there's no credit. Starts today with 10 fresh hours, then 10 more each month.",
     );
     expect(receiptOf(v).lines[1]).toMatchObject({
-      detail: "0h of 5h left, of your $150 month",
+      detail: "0h of 10h left, of your $49 month",
       amount: "$0.00",
     });
-    expect(v.primary).toBe("Pay $1,650 and switch");
-    expect(v.action).toMatchObject({ payTodayCents: 165000 });
+    expect(v.primary).toBe("Pay $490 and switch");
+    expect(v.action).toMatchObject({ payTodayCents: 49000 });
   });
 
-  test("Player Pro switches to its own year", () => {
+  // Player Verified is monthly only; the yearly upgrade path is rebuilt with the Stripe stage.
+  test.skip("Player Verified switches to its own year", () => {
     const pro: CheckoutAccount = { ...PLAYER, plan: "player-pro" };
     const v = view(YEARLY, pro, {
       preview: priced(
@@ -1266,10 +1297,10 @@ test.describe("Pay yearly", () => {
       ),
     });
     expect(v.rows.map((row) => [row.name, row.price, row.then])).toEqual([
-      ["Player Pro, yearly", "$3,300", "a year"],
-      ["Player Pro, monthly", "$300", "a month"],
+      ["Player Verified, yearly", "$3,300", "a year"],
+      ["Player Verified, monthly", "$299", "a month"],
     ]);
-    expect(receiptOf(v).lines[1].label).toBe("Player Pro credit");
+    expect(receiptOf(v).lines[1].label).toBe("Player Verified credit");
     expect(receiptOf(v).due).toBe("$3,150.00");
     expect(v.aside).toContain("Next bill: $3,300 on Apr 29, 2028.");
   });
@@ -1279,7 +1310,7 @@ test.describe("Pay yearly", () => {
     expect(loading.rows[0]).toMatchObject({
       id: "yearly",
       name: "Player, yearly",
-      price: "$1,650",
+      price: "$490",
     });
     expect(loading.receipt).toBe("pending");
     expect(loading.rows[1].id).toBe("current");
@@ -1305,7 +1336,7 @@ test.describe("Pay yearly", () => {
       purchaseNote({ kind: "yearly", plan: "player", period: "yearly" }),
     ).toEqual({
       lead: "Player is now paid yearly.",
-      rest: "Your 5 hours are ready. A receipt is on its way to your email.",
+      rest: "Your 10 hours are ready. A receipt is on its way to your email.",
     });
   });
 });
@@ -1335,7 +1366,7 @@ test.describe("MOCK: a change at renewal", () => {
     effectiveOn: "2028-01-14",
   };
 
-  test("move down to Player: nothing today, Player Pro until the renewal", () => {
+  test("move down to Player: nothing today, Player Verified until the renewal", () => {
     const mode: CheckoutMode = { kind: "change", change: DOWN };
     const v = view(mode, PRO);
     expect(v.scene).toBe("change");
@@ -1348,7 +1379,7 @@ test.describe("MOCK: a change at renewal", () => {
       {
         id: "change",
         name: "Player",
-        line: "$150 a month from Feb 14 · 5 hours a month",
+        line: "$49 a month from Feb 14 · 10 hours a month",
         price: "$0",
         then: "today",
         selectable: true,
@@ -1356,17 +1387,17 @@ test.describe("MOCK: a change at renewal", () => {
       },
       {
         id: "current",
-        name: "Player Pro",
+        name: "Player Verified",
         pill: "Your plan",
-        line: "About 6 verified matches a month · 10 hours",
-        price: "$300",
+        line: "About 5 verified matches a month · 10 hours",
+        price: "$299",
         then: "a month",
         selectable: false,
         selected: false,
       },
     ]);
     expect(v.aside).toBe(
-      "You keep Player Pro and its 10 hours until Feb 14. Nothing is charged today.",
+      "You keep Player Verified and its 10 hours until Feb 14. Nothing is charged today.",
     );
     expect([v.secondary, v.primary]).toEqual([
       "Not now",
@@ -1387,12 +1418,8 @@ test.describe("MOCK: a change at renewal", () => {
       trail: ".",
     });
     expect(v.rows.map((row) => [row.name, row.line, row.price])).toEqual([
-      ["Player, monthly", "$150 a month from Jan 14, 2028", "$0"],
-      [
-        "Player, yearly",
-        "About 3 verified matches a month · 5 hours",
-        "$1,650",
-      ],
+      ["Player, monthly", "$49 a month from Jan 14, 2028", "$0"],
+      ["Player, yearly", "About 5 matches a month · 10 hours", "$490"],
     ]);
     expect(v.rows[1].pill).toBe("Your plan");
     expect(v.aside).toBe(
@@ -1518,8 +1545,8 @@ test.describe("Have a code? (board 2b)", () => {
   const rows = (v: ReturnType<typeof view>) =>
     v.rows.map((r) => [r.id, r.was ?? null, r.price, r.then]);
   const LIST = [
-    ["player", null, "$150", "a month"],
-    ["player-pro", null, "$300", "a month"],
+    ["player", null, "$49", "a month"],
+    ["player-pro", null, "$299", "a month"],
   ];
 
   test("shown only to an account with no code that never paid", () => {
@@ -1547,8 +1574,8 @@ test.describe("Have a code? (board 2b)", () => {
       detail: "30% off your first month",
       removable: false,
     });
-    expect(saved.band.offerDetail).toBe("$105 today, then $150 a month");
-    expect(saved.action).toMatchObject({ amountCents: 10500 });
+    expect(saved.band.offerDetail).toBe("$34.30 today, then $49 a month");
+    expect(saved.action).toMatchObject({ amountCents: 3430 });
     // A saved code is on file: nothing is sent with checkout.
     expect(saved.action).not.toHaveProperty("code");
   });
@@ -1557,7 +1584,7 @@ test.describe("Have a code? (board 2b)", () => {
     const v = view(CHOOSE, NEW, { codeEntry: CODE_CLOSED });
     expect(v.code).toEqual({ kind: "link", label: "Have a code?" });
     expect(rows(v)).toEqual(LIST);
-    expect(v.primary).toBe("Continue to pay $150");
+    expect(v.primary).toBe("Continue to pay $49");
   });
 
   test("2 · Open: an empty field, Apply grey; blurring it closes it", () => {
@@ -1584,7 +1611,7 @@ test.describe("Have a code? (board 2b)", () => {
       apply: "Apply",
       applyDisabled: false,
     });
-    expect(v.primary).toBe("Continue to pay $150");
+    expect(v.primary).toBe("Continue to pay $49");
   });
 
   test("4 · Checking: Continue waits, the price stays", () => {
@@ -1610,19 +1637,19 @@ test.describe("Have a code? (board 2b)", () => {
       removable: true,
     });
     expect(rows(v)).toEqual([
-      ["player", "$150", "$105", "then $150 a month"],
-      ["player-pro", "$300", "$210", "then $300 a month"],
+      ["player", "$49", "$34.30", "then $49 a month"],
+      ["player-pro", "$299", "$209.30", "then $299 a month"],
     ]);
     expect(v.band).toMatchObject({
       offer: "30% off your first month",
-      offerDetail: "$105 today, then $150 a month",
+      offerDetail: "$34.30 today, then $49 a month",
     });
-    expect(v.primary).toBe("Continue to pay $105");
+    expect(v.primary).toBe("Continue to pay $34.30");
     expect(v.action).toEqual({
       kind: "plan",
       plan: "player",
       period: "monthly",
-      amountCents: 10500,
+      amountCents: 3430,
       code: "coachrivera",
       codeLabel: "Coach Rivera's code",
     });
@@ -1646,15 +1673,15 @@ test.describe("Have a code? (board 2b)", () => {
     });
     expect(v.code).toMatchObject({
       name: "Coach Rivera's code",
-      detail: "for monthly plans. Yearly's free month saves you more.",
+      detail: "for monthly plans. Yearly's 2 free months save you more.",
       removable: true,
     });
-    expect(v.rows[0]).toMatchObject({ was: "$1,800", price: "$1,650" });
-    expect(v.primary).toBe("Continue to pay $1,650");
+    expect(v.rows[0]).toMatchObject({ was: "$588", price: "$490" });
+    expect(v.primary).toBe("Continue to pay $490");
     // Still sent: the coach earns on the yearly invoice too.
     expect(v.action).toMatchObject({
       code: "coachrivera",
-      amountCents: 165000,
+      amountCents: 49000,
     });
     expect(v.action).not.toHaveProperty("codeLabel");
   });
@@ -1678,7 +1705,7 @@ test.describe("Have a code? (board 2b)", () => {
       removable: true,
     });
     expect(rows(v)).toEqual(LIST);
-    expect(v.primary).toBe("Continue to pay $150");
+    expect(v.primary).toBe("Continue to pay $49");
     expect(v.action).toMatchObject({ code: "jordan-k4r2" });
   });
 
@@ -1698,7 +1725,7 @@ test.describe("Have a code? (board 2b)", () => {
     });
     expect(rows(v)).toEqual(LIST);
     // Paying at list price is never blocked.
-    expect(v.action).toMatchObject({ amountCents: 15000 });
+    expect(v.action).toMatchObject({ amountCents: 4900 });
     expect(v.action).not.toHaveProperty("code");
     expect(
       view(CHOOSE, NEW, { codeEntry: editCode(refused, "COACHRIVER") }).code,
@@ -1741,21 +1768,21 @@ test.describe("Have a code? (board 2b)", () => {
       firstMonth: true,
       totals: null,
     });
-    expect(summary.amount).toBe("$105");
-    expect(summary.after).toBe("Today, then $150 a month");
+    expect(summary.amount).toBe("$34.30");
+    expect(summary.after).toBe("Today, then $49 a month");
     expect(summary.lines).toEqual([
       {
         label: "Player",
-        detail: "5 hours of match video a month",
-        amount: "$150.00",
+        detail: "10 hours of match video a month",
+        amount: "$49.00",
       },
       {
         label: "30% off your first month",
         detail: "Coach Rivera's code",
-        amount: "−$45.00",
+        amount: "−$14.70",
       },
     ]);
-    expect(summary.due).toBe("$105.00");
+    expect(summary.due).toBe("$34.30");
     expect(summary.back).toBe("Change plan");
     // Checkout said no discount after all: its word, not the dialog's.
     const declined = buildPaymentSummary({
@@ -1763,7 +1790,7 @@ test.describe("Have a code? (board 2b)", () => {
       firstMonth: false,
       totals: null,
     });
-    expect(declined.due).toBe("$150.00");
+    expect(declined.due).toBe("$49.00");
     expect(declined.lines).toHaveLength(1);
   });
 
@@ -1775,6 +1802,6 @@ test.describe("Have a code? (board 2b)", () => {
         codeEntry: applied(),
       },
     );
-    expect(v.rows[0]).toMatchObject({ was: "$150", price: "$105" });
+    expect(v.rows[0]).toMatchObject({ was: "$49", price: "$34.30" });
   });
 });

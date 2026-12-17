@@ -24,15 +24,48 @@ export const HOURS_PER_MATCH = 1.8;
 
 /* ---------- Add-ons and terms that apply across plans ---------- */
 
-/** One extra hour of video, US dollars. Anyone can buy, with or without a plan. */
-export const EXTRA_HOUR_PRICE = 35;
+/**
+ * Extra hours are sold to subscribers only, at their plan's rate: AI hours on
+ * Player, verified hours on Player Verified (`PersonalPlan.extraHour`). Free
+ * buys none: it has its first match, then a plan or one verified match.
+ */
+/** One extra AI hour on Player, US dollars. */
+export const AI_EXTRA_HOUR_PRICE = 5;
+/**
+ * One verified hour, US dollars: an extra hour on Player Verified, and each
+ * hour of a single verified match past its first `VERIFIED_MATCH_HOURS`.
+ */
+export const VERIFIED_HOUR_PRICE = 35;
 /** Extra hours last this long from the moment they are bought. */
 export const EXTRA_HOUR_VALIDITY_MONTHS = 12;
+
 /**
- * About what one more match costs in extra hours, US dollars. A stated
- * figure, agreed with the price: not `EXTRA_HOUR_PRICE × HOURS_PER_MATCH`.
+ * One verified match, for anyone with or without a plan: this price covers up
+ * to `VERIFIED_MATCH_HOURS` of video, then `VERIFIED_HOUR_PRICE` an hour by
+ * the video's actual length.
  */
-export const EXTRA_MATCH_PRICE = 60;
+export const VERIFIED_MATCH_PRICE = 69;
+export const VERIFIED_MATCH_HOURS = 2;
+
+/**
+ * What one verified match of `seconds` of video costs, in US cents: the
+ * base price, plus every second past the included hours at the hourly rate.
+ * `2h 30m` → 8650.
+ */
+export function verifiedMatchCents(seconds: number): number {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const over = Math.max(0, safe - VERIFIED_MATCH_HOURS * 3600);
+  return (
+    VERIFIED_MATCH_PRICE * 100 +
+    Math.round((over / 3600) * VERIFIED_HOUR_PRICE * 100)
+  );
+}
+
+/** Every account's first match is free: AI analysis, up to this many hours, once. */
+export const FREE_MATCH_HOURS = 2;
+
+/** Yearly billing is this many months free: ten months' price for twelve. */
+export const YEARLY_FREE_MONTHS = 2;
 
 /**
  * Rush and Priority. Not in any plan and not on sale: every job runs
@@ -189,7 +222,7 @@ export function aboutMatches(hours: number): number {
  * `fromWholeMatch` is for a row that SELLS hours: it answers null until the
  * hours round to a whole match, so one hour prints no count. "About half a
  * match" beside one hour's price would imply a dearer match than
- * `EXTRA_MATCH_PRICE`, which the same dialog prints. The usage email says
+ * the plan's stated per-match figure, which the same dialog prints. The usage email says
  * what a remaining hour covers, sells nothing, and keeps the half.
  */
 export function matchesPhrase(
@@ -207,11 +240,13 @@ export function matchesPhrase(
 }
 
 /**
- * `$35 an hour (about $60 per extra match)` — the extra-hours price as the
- * extra-hours row says it. The only place a price per hour is shown.
+ * `$5 an hour (about $9 per extra match)` — a plan's extra-hours price as the
+ * extra-hours row says it. Null for a plan that sells none (Free).
  */
-export function extraHourRate(): string {
-  return `${usd(EXTRA_HOUR_PRICE)} an hour (about ${usd(EXTRA_MATCH_PRICE)} per extra match)`;
+export function extraHourRate(id: PersonalPlanId): string | null {
+  const extra = personalPlan(id).extraHour;
+  if (!extra) return null;
+  return `${usd(extra.price)} an hour${extra.verified ? ", verified" : ""} (about ${usd(extra.perMatch)} per extra match)`;
 }
 
 /* ---------- Personal plans: billed monthly or yearly ---------- */
@@ -227,14 +262,23 @@ export type PersonalPlan = {
   name: string;
   /** US dollars a month, billed monthly. */
   monthly: number;
-  /** US dollars a year, billed yearly: eleven months' price. */
-  yearly: number;
+  /**
+   * US dollars a year, billed yearly: ten months' price
+   * (`YEARLY_FREE_MONTHS`). Null: the plan is billed monthly only.
+   */
+  yearly: number | null;
   /** Hours of video a month, which do not carry over. Null: the plan has none. */
   hours: number | null;
-  /** About this many verified singles matches a month. Stated, not computed. */
+  /** About this many singles matches a month. Stated, not computed. */
   matches: number;
   /** Whether every match on the plan is Verified by Advantage. */
   verified: boolean;
+  /**
+   * The plan's extra hours: the price of one, whether it is verified, and
+   * about what one more match costs (a stated figure, not price × hours).
+   * Null: the plan sells none.
+   */
+  extraHour: { price: number; verified: boolean; perMatch: number } | null;
 };
 
 export const PERSONAL_PLANS: readonly PersonalPlan[] = [
@@ -242,29 +286,33 @@ export const PERSONAL_PLANS: readonly PersonalPlan[] = [
     id: "free",
     name: "Free",
     monthly: 0,
-    yearly: 0,
-    // No free match. Free is SwingVision imports and Ask.
+    yearly: null,
+    // No plan hours: Free has its first match (`FREE_MATCH_HOURS`), once.
     hours: null,
     matches: 0,
     verified: false,
+    extraHour: null,
   },
   {
     id: "player",
     name: "Player",
-    monthly: 150,
-    yearly: 1650,
-    hours: 5,
-    matches: 3,
-    verified: true,
+    monthly: 49,
+    yearly: 490,
+    hours: 10,
+    matches: 5,
+    verified: false,
+    extraHour: { price: AI_EXTRA_HOUR_PRICE, verified: false, perMatch: 9 },
   },
   {
+    // The id predates the name: `users.plan` stores "player-pro".
     id: "player-pro",
-    name: "Player Pro",
-    monthly: 300,
-    yearly: 3300,
+    name: "Player Verified",
+    monthly: 299,
+    yearly: null,
     hours: 10,
-    matches: 6,
+    matches: 5,
     verified: true,
+    extraHour: { price: VERIFIED_HOUR_PRICE, verified: true, perMatch: 60 },
   },
 ];
 
@@ -300,6 +348,35 @@ export function personalPlan(id: PersonalPlanId): PersonalPlan {
   return plan;
 }
 
+/** Whether a plan can be billed yearly. Player Verified is monthly only. */
+export function hasYearly(id: PersonalPlanId): boolean {
+  return personalPlan(id).yearly !== null;
+}
+
+/**
+ * The period a plan is billed on when `period` is asked for: yearly only
+ * where the plan has a yearly price, monthly otherwise.
+ */
+export function billedPeriod(
+  id: PersonalPlanId,
+  period: PlanPeriod,
+): PlanPeriod {
+  return period === "yearly" && hasYearly(id) ? "yearly" : "monthly";
+}
+
+/** A plan's price in whole US dollars for `period` (see `billedPeriod`). */
+export function planPrice(id: PersonalPlanId, period: PlanPeriod): number {
+  const plan = personalPlan(id);
+  return billedPeriod(id, period) === "yearly"
+    ? (plan.yearly ?? plan.monthly)
+    : plan.monthly;
+}
+
+/** `$490 a year`, `$49 a month` — a plan's price for `period`, in words. */
+export function planPriceLabel(id: PersonalPlanId, period: PlanPeriod): string {
+  return `${usd(planPrice(id, period))} ${billedPeriod(id, period) === "yearly" ? "a year" : "a month"}`;
+}
+
 /** A personal plan's monthly video allowance in seconds; 0 for Free. */
 export function planHoursSeconds(id: PersonalPlanId): number {
   return (personalPlan(id).hours ?? 0) * 3600;
@@ -309,14 +386,15 @@ export function planHoursSeconds(id: PersonalPlanId): number {
 export const FREE_PLAN_HEADLINE = "Free for SwingVision users";
 
 /**
- * A personal plan in one line, matches first: `About 3 verified matches a
- * month`. Free has no video and says what it is instead.
+ * A personal plan in one line, matches first: `About 5 matches a month`, or
+ * `About 5 verified matches a month` on a verified plan. Free has no plan
+ * video and says what it is instead.
  */
 export function planHeadline(id: PersonalPlanId): string {
-  const { hours, matches } = personalPlan(id);
+  const { hours, matches, verified } = personalPlan(id);
   return hours === null
     ? FREE_PLAN_HEADLINE
-    : `About ${matches} verified ${matches === 1 ? "match" : "matches"} a month`;
+    : `About ${matches} ${verified ? "verified " : ""}${matches === 1 ? "match" : "matches"} a month`;
 }
 
 /** `5 hours of match video`; the hours a plan carries, as a phrase. */

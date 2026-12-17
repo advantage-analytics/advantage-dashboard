@@ -160,15 +160,15 @@ test.describe("the header pill once plans apply", () => {
     [
       "Player",
       PLAYER,
-      { remainingSeconds: 3 * H + 12 * M, capSeconds: 5 * H },
+      { remainingSeconds: 3 * H + 12 * M, capSeconds: 10 * H },
       "Player",
       "3.2h left",
     ],
     [
-      "Player Pro",
+      "Player Verified",
       { ...PLAYER, plan: "player-pro" },
       { remainingSeconds: 7.5 * H, capSeconds: 10 * H },
-      "Player Pro",
+      "Player Verified",
       "7.5h left",
     ],
     [

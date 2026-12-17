@@ -117,7 +117,7 @@ test.describe("standing: the tag every surface shares", () => {
   test("a player's is their plan's name", () => {
     expect(standing(FREE).name).toBe("Free");
     expect(standing(PLAYER).name).toBe("Player");
-    expect(standing(PLAYER_PRO).name).toBe("Player Pro");
+    expect(standing(PLAYER_PRO).name).toBe("Player Verified");
     // The legacy Lifetime value reads as Free; nothing says "Lifetime".
     expect(standing({ ...FREE, plan: "pro" }).name).toBe("Free");
   });
@@ -282,12 +282,12 @@ test.describe("the header pill", () => {
     );
   });
 
-  test("Player Pro reads its own ten hours", () => {
+  test("Player Verified reads its own ten hours", () => {
     const view = planPillView(standing(PLAYER_PRO), {
       remainingSeconds: 10 * H,
       capSeconds: 10 * H,
     });
-    expect(view.tag).toBe("Player Pro");
+    expect(view.tag).toBe("Player Verified");
     expect(view.detail).toContain("10 of 10 plan hours left this month.");
   });
 
