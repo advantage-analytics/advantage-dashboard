@@ -56,6 +56,7 @@ import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import {
   personalPlan,
   planHoursSeconds,
+  hasYearly,
   planPrice,
   type PersonalPlanId,
   type PlanPeriod,
@@ -87,6 +88,9 @@ export function upgradeKind(
   from: UpgradeTarget,
   to: UpgradeTarget,
 ): UpgradeKind | null {
+  // A period the target plan is not sold on (yearly Player Verified) is no
+  // change at all.
+  if (to.period === "yearly" && !hasYearly(to.plan)) return null;
   if (from.period === to.period) {
     return isUpgrade(from.plan, to.plan) ? "plan" : null;
   }

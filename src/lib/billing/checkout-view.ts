@@ -45,6 +45,7 @@ import {
   VERIFIED_HOUR_PRICE,
   YEARLY_FREE_MONTHS,
   billedPeriod,
+  hasYearly,
   planPrice,
   planPriceLabel,
   type PersonalPlanId,
@@ -363,7 +364,9 @@ export function checkoutScene(
   if (mode.kind === "change") return "change";
   if (mode.kind === "yearly") {
     // Only a monthly subscriber has a year to switch to.
-    return account.period === "monthly" ? "pay-yearly" : "hours";
+    return account.period === "monthly" && hasYearly(account.plan)
+      ? "pay-yearly"
+      : "hours";
   }
   // Choosing or upgrading: by the plan the account is already on.
   if (account.plan === "player") return "upgrade";
@@ -562,10 +565,7 @@ function upgradeRow(
   const quote = preview.preview;
   const total = exactTotalCents(quote);
   const exact = total !== null;
-  const then =
-    quote.period === "yearly"
-      ? `then ${planPriceLabel("player-pro", "yearly")}`
-      : `then ${planPriceLabel("player-pro", "monthly")}`;
+  const then = `then ${planPriceLabel("player-pro", quote.period)}`;
   return {
     id: "upgrade",
     name: pro.name,
@@ -837,9 +837,9 @@ export function buildCheckoutView(input: {
   const hours = clampHours(selection.hours);
   const rate = hourPrice(account.plan);
   /** The price beside an extra-hours figure, where the row's line says the rest. */
-  const HOUR_RATE = `${usd(rate)} an hour`;
+  const hourRate = `${usd(rate)} an hour`;
   /** The buy-hours band's rate: the price, and about what a match costs. */
-  const HOUR_RATE_LINE = extraHourRate(account.plan) ?? HOUR_RATE;
+  const hourRateLine = extraHourRate(account.plan) ?? hourRate;
   const hoursCents = hours * rate * 100;
   const secondary =
     input.canShortenTrim && mode.kind === "paywall"
@@ -935,13 +935,13 @@ export function buildCheckoutView(input: {
         figure: "extra hours",
         trail: ".",
         body: current
-          ? `${HOUR_RATE_LINE}. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months and are used after your plan's hours.`
-          : `${HOUR_RATE_LINE}, no plan needed. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months.`,
+          ? `${hourRateLine}. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months and are used after your plan's hours.`
+          : `${hourRateLine}, no plan needed. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months.`,
         ...(current
           ? subscriberOffer
           : {
               offer: `Free · ${totalLeftLabel(account.planLeftSeconds, account.extraSeconds)} left`,
-              offerDetail: HOUR_RATE,
+              offerDetail: hourRate,
             }),
       },
       periodPills: false,
@@ -952,7 +952,7 @@ export function buildCheckoutView(input: {
           name: hoursName(hours),
           line: hoursCoverLine(hours),
           price: formatUsdCents(hoursCents),
-          then: HOUR_RATE,
+          then: hourRate,
           selectable: true,
           selected: true,
           adjustable: true,
@@ -994,7 +994,7 @@ export function buildCheckoutView(input: {
     const hoursRow: CheckoutRowView = {
       id: "hours",
       name: hoursName(hours),
-      line: `${HOUR_RATE} · No plan · ${HOURS_LAST}`,
+      line: `${hourRate} · No plan · ${HOURS_LAST}`,
       price: formatUsdCents(hoursCents),
       selectable: true,
       selected: chosen === "hours",
@@ -1040,7 +1040,7 @@ export function buildCheckoutView(input: {
         offerDetail:
           playerPricing.wasCents !== null
             ? `${player.name} ${formatUsdCents(playerPricing.dueCents)} today, then ${usd(player.monthly)} a month`
-            : `Extra hours ${HOUR_RATE}`,
+            : `Extra hours ${hourRate}`,
       },
       periodPills: false,
       radioLabel: "How to pay",
@@ -1057,7 +1057,9 @@ export function buildCheckoutView(input: {
   if (scene === "paywall-subscriber") {
     // A failed payment: no plan change is offered; extra hours still work.
     const pastDue = account.pastDue === true;
-    const canUpgrade = account.plan === "player" && !pastDue;
+    // Player Verified is monthly only: a yearly Player is not offered it here.
+    const canUpgrade =
+      account.plan === "player" && account.period !== "yearly" && !pastDue;
     const upgrade = canUpgrade
       ? upgradeRow(preview, selection.choice === "upgrade")
       : null;
@@ -1071,7 +1073,7 @@ export function buildCheckoutView(input: {
           ? `Covers it, ${formatHoursLong(afterHours - needed)} to spare · ${HOURS_LAST}`
           : HOURS_LAST,
       price: formatUsdCents(hoursCents),
-      then: HOUR_RATE,
+      then: hourRate,
       selectable: true,
       selected: !upgrading,
     };

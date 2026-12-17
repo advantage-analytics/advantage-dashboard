@@ -244,13 +244,13 @@ test.describe("Plan rows", () => {
     ).toBe("Card, receipts and cancelling.");
   });
 
-  test("a yearly Player: the Yearly pill, and a renewal far enough off to need its year", () => {
+  test("a yearly Player: the Yearly pill, a renewal far enough off to need its year, and no upgrade to a monthly-only plan", () => {
     const input: PlanPageInput = {
       ...PLAYER,
       billing: { ...ACTIVE, period: "yearly" },
     };
     expect(rows(input)).toEqual([
-      ["plan", "Player", "Upgrade to Player Verified"],
+      ["plan", "Player", undefined],
       ["extra", "Extra hours", "Buy hours"],
       ["billing", "Billing", "Manage billing"],
       ["cancel", "Cancel plan", "Cancel plan"],

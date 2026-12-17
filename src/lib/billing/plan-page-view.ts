@@ -36,6 +36,7 @@ import {
   planHoursLine,
   usd,
   type PersonalPlanId,
+  type PlanPeriod,
 } from "./plans";
 
 /**
@@ -288,8 +289,10 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     const current = personalPlan(plan);
     const yearly = billing.period === "yearly";
     const pastDue = isPastDue(input);
+    // Player Verified is monthly only, so the upgrade is offered on monthly
+    // Player; a yearly Player's move waits for the Stripe stage.
     const upgrade: PlanPageAction | undefined =
-      plan === "player"
+      plan === "player" && !yearly
         ? {
             kind: "dialog",
             label: `Upgrade to ${personalPlan("player-pro").name}`,
@@ -445,12 +448,13 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
 export function dialogForIntent(
   intent: PlanIntent | null,
   plan: PersonalPlanId,
+  period: PlanPeriod | null = null,
 ): CheckoutMode | null {
   if (!intent) return null;
   if (plan === "free") {
     return { kind: "choose", plan: intent.plan, period: intent.period };
   }
-  if (plan === "player" && intent.plan === "player-pro")
+  if (plan === "player" && intent.plan === "player-pro" && period !== "yearly")
     return { kind: "upgrade" };
   return null;
 }

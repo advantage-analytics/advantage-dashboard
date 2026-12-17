@@ -1464,16 +1464,17 @@ test.describe("pay yearly: the quote", () => {
     expect(
       upgradeKind(at("player", "monthly"), at("player-pro", "monthly")),
     ).toBe("plan");
+    // Player Verified is monthly only: no yearly target exists.
     expect(
       upgradeKind(at("player", "yearly"), at("player-pro", "yearly")),
-    ).toBe("plan");
+    ).toBeNull();
     // The same plan, monthly → yearly.
     expect(upgradeKind(at("player", "monthly"), at("player", "yearly"))).toBe(
       "period",
     );
     expect(
       upgradeKind(at("player-pro", "monthly"), at("player-pro", "yearly")),
-    ).toBe("period");
+    ).toBeNull();
     for (const [from, to] of [
       // Both at once.
       [at("player", "monthly"), at("player-pro", "yearly")],

@@ -182,6 +182,13 @@ test.describe("which scene an account is shown", () => {
       "hours",
     );
     expect(checkoutScene({ kind: "hours" }, PLAYER)).toBe("hours");
+    // Player Verified is monthly only: no year to switch to.
+    expect(
+      checkoutScene(
+        { kind: "yearly" },
+        { plan: "player-pro", period: "monthly" },
+      ),
+    ).toBe("hours");
   });
 
   test("only Player asks the server what an upgrade costs", () => {
@@ -1160,8 +1167,9 @@ test.describe("Pay yearly", () => {
 
   test("only a monthly subscriber has a year to switch to", () => {
     expect(checkoutScene(YEARLY, PLAYER)).toBe("pay-yearly");
+    // Player Verified is monthly only: no year to switch to.
     expect(checkoutScene(YEARLY, { ...PLAYER, plan: "player-pro" })).toBe(
-      "pay-yearly",
+      "hours",
     );
     expect(checkoutScene(YEARLY, { ...PLAYER, period: "yearly" })).toBe(
       "hours",

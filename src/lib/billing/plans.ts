@@ -25,11 +25,10 @@ export const HOURS_PER_MATCH = 1.8;
 /* ---------- Add-ons and terms that apply across plans ---------- */
 
 /**
- * Extra hours are sold to subscribers only, at their plan's rate: AI hours on
- * Player, verified hours on Player Verified (`PersonalPlan.extraHour`). Free
- * buys none: it has its first match, then a plan or one verified match.
+ * One extra AI hour on Player, US dollars. Extra hours are sold to subscribers
+ * only, at their plan's rate (`PersonalPlan.extraHour`); Free buys none: it has
+ * its first match, then a plan or one verified match.
  */
-/** One extra AI hour on Player, US dollars. */
 export const AI_EXTRA_HOUR_PRICE = 5;
 /**
  * One verified hour, US dollars: an extra hour on Player Verified, and each
