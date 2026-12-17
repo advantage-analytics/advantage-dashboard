@@ -1882,6 +1882,18 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   /* ── Keyboard ────────────────────────────────────────────────────────── */
 
+  // Whether a menu or dialog was up when the current key went down, read in
+  // the window's capture phase — before Radix closes the menu on the
+  // document — for the room's own keys below.
+  const overlayAtKeydown = useRef(false);
+  useEffect(() => {
+    const mark = () => {
+      overlayAtKeydown.current = overlayIsOpen();
+    };
+    window.addEventListener("keydown", mark, true);
+    return () => window.removeEventListener("keydown", mark, true);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isFormControl(e.target)) return;
@@ -1893,7 +1905,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       ) {
         return;
       }
-      if (overlayIsOpen()) return;
+      // A key that found a menu or dialog open is the overlay's, even once it
+      // has shut it: Esc closes a menu on the document before it bubbles up
+      // here, and must not also fold the drawer away (or leave the room).
+      if (overlayIsOpen() || overlayAtKeydown.current) return;
       wake();
       switch (e.key) {
         case " ":
