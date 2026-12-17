@@ -60,6 +60,7 @@ import {
   CleanListContext,
   useCleanTools,
 } from "./clean-point-list";
+import { cleaningExport, downloadCleaning } from "./clean-export";
 import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
 
@@ -246,6 +247,17 @@ export function CleanRail({
     [session, compare.message, onSelectPoint],
   );
   const onShowShortcuts = useCallback(() => setSheetOpen(true), []);
+  const onExport = useCallback(
+    () =>
+      downloadCleaning(
+        cleaningExport(latest.current.session, {
+          id: match.id,
+          p1: match.player1.name,
+          p2: match.player2.name,
+        }),
+      ),
+    [match.id, match.player1.name, match.player2.name],
+  );
   const { tools, context } = useCleanTools({
     on,
     session,
@@ -261,6 +273,7 @@ export function CleanRail({
     onFold: onChecked,
     onShowShortcuts,
     onCompare: compare.start,
+    onExport,
     strip,
   });
   useEffect(() => {

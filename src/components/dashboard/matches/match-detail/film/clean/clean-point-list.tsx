@@ -186,6 +186,7 @@ export function useCleanTools({
   onFold,
   onShowShortcuts,
   onCompare,
+  onExport,
   strip,
 }: {
   on: boolean;
@@ -204,6 +205,8 @@ export function useCleanTools({
   onShowShortcuts: () => void;
   /** Admins: start scoring against an analyst's labels. */
   onCompare?: () => void;
+  /** The cleaning as a file. */
+  onExport: () => void;
   /** Compare mode's strip, or the last refusal, under the header. */
   strip: React.ReactNode;
 }): { tools: PointListTools; context: CleanContext } {
@@ -313,6 +316,9 @@ export function useCleanTools({
           onShowShortcuts={onShowShortcuts}
           onResetAll={session.resetAll}
           onCompare={session.compare ? undefined : onCompare}
+          onExport={
+            session.changed > 0 || session.checked > 0 ? onExport : undefined
+          }
         />
       ),
       strip: (
@@ -473,6 +479,7 @@ export function useCleanTools({
     strip,
     onShowShortcuts,
     onCompare,
+    onExport,
     onSelectPoint,
     onShiftGameOverflow,
     moveGameBoundary,
@@ -584,6 +591,7 @@ function SessionMenu({
   onShowShortcuts,
   onResetAll,
   onCompare,
+  onExport,
 }: {
   canEdit: boolean;
   changed: number;
@@ -592,6 +600,7 @@ function SessionMenu({
   onShowShortcuts: () => void;
   onResetAll: () => void;
   onCompare?: () => void;
+  onExport?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const pick = (run: () => void) => () => {
@@ -634,6 +643,13 @@ function SessionMenu({
         <FilmDarkMenuItem
           label="Compare with the analyst"
           onSelect={pick(onCompare)}
+        />
+      ) : null}
+      {onExport ? (
+        <FilmDarkMenuItem
+          label="Export my cleaning"
+          description="Downloads a file of your changes"
+          onSelect={pick(onExport)}
         />
       ) : null}
       {changed > 0 ? (
