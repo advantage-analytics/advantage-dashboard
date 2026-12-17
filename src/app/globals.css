@@ -711,6 +711,40 @@
   }
 }
 
+/* The film room's playlist opening (film-room-note.tsx, FilmRoomOpening):
+   the biggest change the room makes, so its most deliberate motion. In: the
+   dark wash fades over 300ms and the text fades and rises 8px (the design
+   system's page enter), on --ease-out-expo. Out ([data-leaving], while the
+   room keeps it for 200ms): a faster fade, no travel. Reduced motion keeps
+   the fades and drops the rise; the room skips the linger, so leaving is
+   instant. ASCII only. */
+@keyframes room-opening-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes room-opening-out {
+  to {
+    opacity: 0;
+  }
+}
+.room-opening-wash {
+  animation: fadeIn 300ms var(--ease-out-expo);
+}
+.room-opening-text {
+  animation: room-opening-rise 300ms var(--ease-out-expo);
+}
+.room-opening-wash[data-leaving],
+.room-opening-text[data-leaving] {
+  animation: room-opening-out 200ms var(--ease-out-expo) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-opening-text {
+    animation: fadeIn 300ms var(--ease-out-expo);
+  }
+}
+
 /* Visualizations lightbox: a mark grows a little under the pointer or
    focus (lightbox-court.tsx, data-active on [data-viz-mark]) so the point
    you are on answers where you are looking, not only in the readout. Scaled

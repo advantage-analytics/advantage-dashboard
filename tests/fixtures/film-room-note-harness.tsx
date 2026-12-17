@@ -339,6 +339,22 @@ function Opening({
 createRoot(document.getElementById("root")!).render(
   <TooltipProvider>
     <StackRoom id="note-stack" />
+    <Room id="opening-leaving">
+      <FilmRoomOpening
+        opening={playlistOpeningOf(
+          {
+            id: "pl-leaving",
+            name: "Dictating with the backhand",
+            note: "Watch how early you take the backhand.",
+            pointIds: ["p1"],
+            createdBy: COACH,
+          },
+          null,
+        )!}
+        onPlayFirst={() => {}}
+        leaving
+      />
+    </Room>
     <PlaylistLineRoom id="playlist-line" withNote />
     <PlaylistLineRoom id="playlist-line-alone" withNote={false} />
     <Opening id="opening" note={"Watch how early you take the backhand.\n"} />

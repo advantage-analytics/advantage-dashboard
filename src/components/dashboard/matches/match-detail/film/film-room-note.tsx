@@ -366,6 +366,7 @@ export function FilmRoomOpening({
   opening,
   onPlayFirst,
   onBack,
+  leaving = false,
 }: {
   opening: RoomPlaylistOpening;
   onPlayFirst: () => void;
@@ -374,13 +375,20 @@ export function FilmRoomOpening({
    * one control returns to that point instead of starting the playlist.
    */
   onBack?: () => void;
+  /**
+   * The room keeps it for its 200ms fade out (globals.css
+   * `.room-opening-*`): drawn, but inert and out of the accessibility tree.
+   */
+  leaving?: boolean;
 }) {
+  const out = leaving ? "" : undefined;
   return (
     <>
       <div
         aria-hidden="true"
         data-film-room-fade="opening"
-        className="pointer-events-none absolute inset-y-0 left-0 w-[780px] max-w-full"
+        data-leaving={out}
+        className="room-opening-wash pointer-events-none absolute inset-y-0 left-0 w-[780px] max-w-full"
         style={{
           background:
             "linear-gradient(to right, rgba(0,0,0,0.84), rgba(0,0,0,0.66) 48%, rgba(0,0,0,0))",
@@ -389,8 +397,11 @@ export function FilmRoomOpening({
       <section
         aria-label="Playlist"
         data-film-room-opening={opening.id}
+        data-leaving={out}
+        inert={leaving}
+        aria-hidden={leaving ? true : undefined}
         // Centred in the room above the transport block (its 140px foot).
-        className="pointer-events-none absolute top-0 bottom-[140px] left-16 flex w-[420px] max-w-[calc(100%-128px)] flex-col justify-center"
+        className="room-opening-text pointer-events-none absolute top-0 bottom-[140px] left-16 flex w-[420px] max-w-[calc(100%-128px)] flex-col justify-center"
       >
         <p className="eyebrow" style={{ color: "var(--on-dark-muted)" }}>
           Playlist · {pointCount(opening.pointCount)}

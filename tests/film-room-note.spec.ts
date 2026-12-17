@@ -366,6 +366,36 @@ test.describe("in the browser", () => {
     await expect(note.locator("[data-film-room-note-author]")).toHaveCount(0);
   });
 
+  test("the opening comes in with a fade and an 8px rise, and leaves inert on a fade", async ({
+    page,
+  }) => {
+    await open(page);
+    const room = page.getByTestId("opening");
+    const animation = (selector: string, scope = room) =>
+      scope
+        .locator(selector)
+        .first()
+        .evaluate((el) => getComputedStyle(el).animationName);
+    expect(await animation("[data-film-room-opening]")).toBe(
+      "room-opening-rise",
+    );
+    expect(await animation('[data-film-room-fade="opening"]')).toBe("fadeIn");
+
+    const leaving = page.getByTestId("opening-leaving");
+    expect(await animation("[data-film-room-opening]", leaving)).toBe(
+      "room-opening-out",
+    );
+    // Kept only for its fade: out of the accessibility tree, no presses.
+    await expect(leaving.getByRole("region", { name: "Playlist" })).toHaveCount(
+      0,
+    );
+    expect(
+      await leaving
+        .locator("[data-film-room-opening]")
+        .evaluate((el) => (el as HTMLElement).inert),
+    ).toBe(true);
+  });
+
   test("no role, no suffix on the byline", async ({ page }) => {
     await open(page);
     await expect(

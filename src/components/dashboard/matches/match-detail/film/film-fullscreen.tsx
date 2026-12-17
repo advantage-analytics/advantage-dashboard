@@ -733,6 +733,23 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     setReadingFor(null);
   }
   const showOpening = (openingShown || readingOpening) && opening !== null;
+  // As the opening goes (Play, Back to this point, the film playing), the
+  // room keeps it 200ms for its fade out (globals.css `.room-opening-*`).
+  // Reduced motion skips the linger: it goes at once.
+  const [leavingOpening, setLeavingOpening] =
+    useState<RoomPlaylistOpening | null>(null);
+  const openingWasShown = useRef(showOpening);
+  useEffect(() => {
+    const was = openingWasShown.current;
+    openingWasShown.current = showOpening;
+    if (!was || showOpening || !opening) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // The opening going is the event; this runs once per close.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLeavingOpening(opening);
+    const timer = window.setTimeout(() => setLeavingOpening(null), 200);
+    return () => window.clearTimeout(timer);
+  }, [showOpening, opening]);
 
   // The playing point's latest staff note (D4). Nothing while the notes load
   // or after a failed read: no skeleton over footage.
@@ -2000,12 +2017,20 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 other, and never a board for a point nobody is on. */}
             {/* The playlist's opening (O1a), until a point starts. The board
                 and the court wait for it to go, as the board shows them. */}
-            {showOpening && opening && (
+            {showOpening && opening ? (
               <FilmRoomOpening
                 opening={opening}
                 onPlayFirst={playFirst}
                 onBack={readingOpening ? () => setReadingFor(null) : undefined}
               />
+            ) : (
+              leavingOpening && (
+                <FilmRoomOpening
+                  opening={leavingOpening}
+                  onPlayFirst={playFirst}
+                  leaving
+                />
+              )
             )}
 
             {firstPointReached && !showOpening && (
