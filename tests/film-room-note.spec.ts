@@ -10,6 +10,8 @@ import {
   staffAuthorsOf,
   staffRoleLabel,
   type RoomStackObject,
+  readingStep,
+  type RoomReading,
 } from "@/components/dashboard/matches/match-detail/film/film-room-note";
 import {
   NOTES_ON_STORAGE_KEY,
@@ -213,6 +215,26 @@ test.describe("rules", () => {
     expect(parseNotesOn("junk")).toBe(true);
     expect(parseNotesOn("1")).toBe(true);
     expect(parseNotesOn("0")).toBe(false);
+  });
+});
+
+test.describe("Read in the room (readingStep)", () => {
+  test("one press: the film still reads as playing, then pauses, then plays again", () => {
+    // Read pauses and asks at once; the pause event lands a render later.
+    const asked: RoomReading = { id: "pl-a", paused: false };
+    expect(readingStep(asked, "pl-a", true)).toBe(asked);
+    const paused = readingStep(asked, "pl-a", false);
+    expect(paused).toEqual({ id: "pl-a", paused: true });
+    // Staying paused keeps it; playing again closes it.
+    expect(readingStep(paused, "pl-a", false)).toBe(paused);
+    expect(readingStep(paused, "pl-a", true)).toBeNull();
+  });
+
+  test("another playlist, or none, closes it; nothing asked stays nothing", () => {
+    const asked: RoomReading = { id: "pl-a", paused: true };
+    expect(readingStep(asked, "pl-b", false)).toBeNull();
+    expect(readingStep(asked, null, false)).toBeNull();
+    expect(readingStep(null, "pl-a", true)).toBeNull();
   });
 });
 

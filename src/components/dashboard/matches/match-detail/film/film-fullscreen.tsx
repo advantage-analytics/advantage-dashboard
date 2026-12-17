@@ -119,6 +119,7 @@ import { useFilmReadOnly } from "./film-read-only";
 import { usePlaybackFailedReport } from "./use-playback-failed-report";
 import {
   FilmRoomNote,
+  readingStep,
   FilmRoomOpening,
   roomPointNote,
   useRoomOpening,
@@ -726,12 +727,21 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   );
   // The note line's "Read" (A): the opening again, over the point the film
   // paused on, until the film plays or "Back to this point" (Cj 2026-12-16).
-  const [readingFor, setReadingFor] = useState<string | null>(null);
+  // `paused`: the room has seen the film stop since Read. Read pauses the
+  // film and asks for the opening in one click, but `playing` only turns
+  // false a moment later (the video's pause event), so "the film plays"
+  // closes the opening only once it has been seen paused — not in that gap.
+  const [reading, setReading] = useState<{
+    id: string;
+    paused: boolean;
+  } | null>(null);
+  const readingFor = reading?.id ?? null;
+  const nextReading = readingStep(reading, opening?.id ?? null, playing);
+  if (nextReading !== reading) setReading(nextReading);
+  const setReadingFor = (id: string | null) =>
+    setReading(id === null ? null : { id, paused: false });
   const readingOpening =
     opening !== null && readingFor === opening.id && !openingShown;
-  if (readingFor !== null && (playing || opening?.id !== readingFor)) {
-    setReadingFor(null);
-  }
   const showOpening = (openingShown || readingOpening) && opening !== null;
   // As the opening goes (Play, Back to this point, the film playing), the
   // room keeps it 200ms for its fade out (globals.css `.room-opening-*`).

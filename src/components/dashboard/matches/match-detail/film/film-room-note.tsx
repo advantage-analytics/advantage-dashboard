@@ -528,6 +528,27 @@ function RoomPlaylistLine({
   );
 }
 
+/**
+ * The room's "Read" state (A): which playlist's opening was asked for over a
+ * point, and whether the film has been seen paused since. Read pauses the
+ * film and asks in one click, but the room hears the pause a moment later,
+ * so the opening closes on the film playing only after that pause was seen.
+ * The same object back means no change.
+ */
+export type RoomReading = { id: string; paused: boolean } | null;
+
+export function readingStep(
+  reading: RoomReading,
+  openingId: string | null,
+  playing: boolean,
+): RoomReading {
+  if (reading === null) return null;
+  if (openingId !== reading.id) return null;
+  if (!reading.paused && !playing) return { id: reading.id, paused: true };
+  if (reading.paused && playing) return null;
+  return reading;
+}
+
 /** The fade's width follows the note into its corner on the same glide. */
 const FADE_SETTLE_CLASS =
   "transition-[width] duration-[360ms] ease-[var(--ease-out-expo)] motion-reduce:transition-none";
