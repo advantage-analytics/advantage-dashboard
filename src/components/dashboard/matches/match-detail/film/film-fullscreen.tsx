@@ -601,6 +601,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     setCourtOn(next);
     writeCourtOn(next);
   }, [courtOn]);
+  // The notes switch exists only where the room has notes to show.
+  const hasNotes = Boolean(p.roomNotes);
   const toggleNotes = useCallback(() => {
     const next = !notesOn;
     setNotesOn(next);
@@ -1707,6 +1709,14 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
           e.preventDefault();
           toggleSkipDead();
           break;
+        // N: the transport's "Show notes" switch, where the room has one.
+        case "n":
+        case "N":
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          if (!hasNotes) return;
+          e.preventDefault();
+          toggleNotes();
+          break;
         case "p":
         case "P":
           if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1742,6 +1752,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     toggleMute,
     toggleCourt,
     toggleSkipDead,
+    toggleNotes,
+    hasNotes,
     cycleRate,
     panelOpen,
     openPanel,

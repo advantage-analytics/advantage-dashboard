@@ -181,7 +181,7 @@ export interface FilmTransportProps {
  *
  * Each control's tooltip carries the key that does the same thing, which is
  * why the room needs no shortcut overlay: space · ← · → · S · D · L · M · C ·
- * Esc.
+ * N · < · > · Esc.
  */
 export function FilmTransport(p: FilmTransportProps) {
   // Nothing on the bar is disabled, so the controls that need something to
@@ -398,7 +398,11 @@ export function FilmTransport(p: FilmTransportProps) {
           )}
         </Glyph>
 
-        <ChromeTooltip label={`Playback speed, ${p.rate}×`} side="top">
+        <ChromeTooltip
+          label={`Playback speed, ${p.rate}×`}
+          shortcut="< >"
+          side="top"
+        >
           <button
             type="button"
             aria-label={`Playback speed, ${p.rate}×`}
@@ -479,6 +483,7 @@ export function FilmTransport(p: FilmTransportProps) {
         {p.onToggleNotes && (
           <Glyph
             label={p.notesOn ? "Show notes — on" : "Show notes — off"}
+            shortcut="N"
             pressed={Boolean(p.notesOn)}
             className={p.notesOn ? "text-white" : "text-[var(--on-dark-muted)]"}
             onClick={p.onToggleNotes}

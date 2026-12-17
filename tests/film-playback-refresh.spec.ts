@@ -737,6 +737,32 @@ test("F opens the film room, and not while typing or on a control", async ({
   await leaveRoom(page);
 });
 
+test("in the room, N switches the notes and the speed shows its keys", async ({
+  page,
+}) => {
+  await open(page, "ok-room-n-key");
+  await page
+    .getByRole("button", { name: "Open the film room fullscreen" })
+    .click();
+  await page.waitForSelector(ROOM);
+  const notes = page.getByRole("button", { name: /^Show notes — / });
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — on");
+  // Hands off the controls: N is the switch's key.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.keyboard.press("n");
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — off");
+  await page.keyboard.press("n");
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — on");
+  // Speed's keys are named on its tooltip.
+  await page
+    .getByRole("button", { name: /^Playback speed/ })
+    .last()
+    .hover();
+  await expect(page.getByRole("tooltip")).toContainText("<");
+  await expect(page.getByRole("tooltip")).toContainText(">");
+  await leaveRoom(page);
+});
+
 test("the room swaps with the report player and hands the playhead back", async ({
   page,
 }) => {
