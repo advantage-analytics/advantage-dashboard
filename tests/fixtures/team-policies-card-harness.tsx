@@ -11,8 +11,6 @@ import { HarnessBoundary } from "./admin-team-harness-boundary";
 // Visualizations" off.
 const query = new URLSearchParams(location.search);
 const insightsOff = query.get("insights") === "off";
-// `?scope=own`: players open only their own matches.
-const scopeOwn = query.get("scope") === "own";
 
 createRoot(document.getElementById("root")!).render(
   <HarnessBoundary>
@@ -21,7 +19,6 @@ createRoot(document.getElementById("root")!).render(
         programId="11111111-1111-4111-8111-111111111111"
         playersCanShareVideo={false}
         playersSeeInsights={!insightsOff}
-        playersMatchScope={scopeOwn ? "own" : "all"}
         uploadPolicy="everyone"
         onUploadPolicyChange={() => {}}
         eventsPolicy="staff"

@@ -4723,3 +4723,86 @@ test("scope 'own' leaves personal matches and other teams alone", () =>
       before.rivalOwner,
     );
   }));
+
+// ── The "own matches" setting removed (20261217160000) ─────────────────────
+
+const REMOVE_MATCH_SCOPE_MIGRATION = "20261217160000_remove_match_scope.sql";
+
+async function withScopeRemovedDb(run) {
+  await withScopeReadDb(async (db) => {
+    await db.exec(await heldMigrationText(REMOVE_MATCH_SCOPE_MIGRATION));
+    await run(db);
+  });
+}
+
+test("the setting is gone: no column, no setter, and the kept set is the hold alone", () =>
+  withScopeRemovedDb(async (db) => {
+    const { rows: columns } = await db.query(
+      "select 1 from information_schema.columns where table_name = 'programs' and column_name = 'players_match_scope'",
+    );
+    assert.deepEqual(columns, []);
+    const { rows: fns } = await db.query(
+      "select proname from pg_proc where proname in ('set_program_players_match_scope', 'kept_from_me_ids', 'held_from_me_ids') order by 1",
+    );
+    assert.deepEqual(
+      fns.map((row) => row.proname),
+      ["kept_from_me_ids"],
+    );
+  }));
+
+test("with the setting gone, a player reads teammates' matches and their uploads for teammates", () =>
+  withScopeRemovedDb(async (db) => {
+    // A teammate's seat, uploaded by the player: the case that broke 'own'.
+    await seatTeamMatch(db, { p1: demoted, by: player });
+    for (const uid of [player, demoted])
+      assert.ok((await agreeFor(db, uid, uid)).includes("teamMatch"), uid);
+    for (const fn of askFns)
+      for (const uid of [player, demoted])
+        assert.deepEqual(await askRows(db, uid, program, fn), ["teamMatch"]);
+    // The hold still keeps it from every player, in all three places and Ask.
+    await hold(db, rows.teamMatch);
+    for (const uid of [player, demoted]) {
+      assert.ok(!(await agreeFor(db, uid, uid)).includes("teamMatch"), uid);
+      for (const fn of askFns)
+        assert.deepEqual(await askRows(db, uid, program, fn), []);
+    }
+    assert.ok((await agreeFor(db, "coach", coach)).includes("teamMatch"));
+  }));
+
+// ── pooled_results leaves out a held match (20261217160100) ────────────────
+
+const POOLED_SKIP_HELD_MIGRATION =
+  "20261217160100_pooled_results_skip_held.sql";
+
+test("the results pool leaves out a held match, and keeps every other", () =>
+  withScopeRemovedDb(async (db) => {
+    // The columns the pool reads that this fixture does not carry.
+    await db.exec(`
+      alter table programs add column if not exists roster_public boolean not null default true;
+      alter table matches add column if not exists private boolean;
+      alter table matches add column if not exists round text;
+      alter table matches add column if not exists score jsonb;
+      alter table matches add column if not exists source_provider text;
+    `);
+    await db.exec(await heldMigrationText(POOLED_SKIP_HELD_MIGRATION));
+    const entry = "00000000-0000-4000-8000-0000000000e1";
+    const other = "00000000-0000-4000-8000-0000000000b9";
+    await db.exec(`
+      insert into program_event_entries(id, program_id) values ('${entry}', '${program}');
+      update matches set event_entry_id = '${entry}' where id = '${rows.teamMatch}';
+      insert into matches(id, player1_name, player2_name, date, program_id, event_entry_id)
+        values ('${other}', 'other', 'x', '2026-11-21', '${program}', '${entry}');
+    `);
+    const pooled = async () =>
+      (
+        await db.query(
+          "select match_date from public.pooled_results($1) order by match_date",
+          [[entry]],
+        )
+      ).rows.length;
+    assert.equal(await pooled(), 2);
+    await hold(db, rows.teamMatch);
+    assert.equal(await pooled(), 1);
+    await hold(db, rows.teamMatch, false);
+    assert.equal(await pooled(), 2);
+  }));

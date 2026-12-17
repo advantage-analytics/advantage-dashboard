@@ -16,11 +16,7 @@ import {
   getMyPlayerIdsOrThrow,
 } from "@/lib/data/player-identity-server";
 import { canonicalRosterIds, type RosterIdRow } from "@/lib/data/roster-ids";
-import {
-  matchKeptFromViewer,
-  playedInMatch,
-  playersMatchScope,
-} from "@/lib/workspace/players-match-access";
+import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
 import type { ProgramRole } from "@/lib/workspace/types";
 
 /** A stored row as the Matches list reads it. */
@@ -35,11 +31,10 @@ export const MATCHES_LIST_COLUMNS =
 
 /**
  * What a team PLAYER's read adds: each match's hold
- * (`match_player_settings.held_from_players`) and the team's
- * `players_match_scope`, embedded so the rule costs the list no second
- * request. Staff and the personal list never ask for them.
+ * (`match_player_settings.held_from_players`), embedded so the rule costs the
+ * list no second request. Staff and the personal list never ask for it.
  */
-export const PLAYER_MATCHES_LIST_COLUMNS = `${MATCHES_LIST_COLUMNS}, player_settings:match_player_settings(held_from_players), player_scope:programs!matches_program_id_fkey(players_match_scope)`;
+export const PLAYER_MATCHES_LIST_COLUMNS = `${MATCHES_LIST_COLUMNS}, player_settings:match_player_settings(held_from_players)`;
 
 /** Whose list is being read: the active workspace and the viewer in it. */
 export interface MatchesListScope {
@@ -60,10 +55,6 @@ type KeptFacts = {
     | { held_from_players: boolean | null }
     | { held_from_players: boolean | null }[]
     | null;
-  player_scope?:
-    | { players_match_scope: string | null }
-    | { players_match_scope: string | null }[]
-    | null;
 };
 
 /**
@@ -73,21 +64,16 @@ type KeptFacts = {
  * matches, which row security already limits to its members. See the page
  * (`matches/(list)/page.tsx`) for why those are the two scopes.
  *
- * For a player of the team, the matches the team keeps from its players are
- * left out (`matchKeptFromViewer`, the rule the match page applies too): a
- * held match, and under scope 'own' a match the player did not play in. Row
- * security does not do this (design Decision 6), so the read asks for the two
- * facts beside each row and drops the rows here, before anything is counted,
- * enriched or drawn. One request either way: the facts ride on the same
- * select. The viewer's player ids are read only when the scope is 'own', and
- * a failed read of them throws rather than list nothing as if that were true.
- *
- * `myPlayerIds` is injectable for the specs; the page lets it default.
+ * For a player of the team, a match the team holds from its players is left
+ * out (`matchKeptFromViewer`, the rule the match page applies too). Row
+ * security already hides it (20261217120000); the read still asks for the
+ * hold beside each row and drops it here, so the rule is stated once in
+ * TypeScript too and a list built on a laxer client agrees. One request
+ * either way: the fact rides on the same select.
  */
 export async function loadMatchesListRows(
   supabase: SupabaseClient,
   scope: MatchesListScope,
-  myPlayerIds: () => Promise<readonly string[]> = getMyPlayerIdsOrThrow,
 ): Promise<MatchesListRow[]> {
   const { programId, role, viewerId } = scope;
   const asPlayer = programId != null && role === "player";
@@ -104,11 +90,6 @@ export async function loadMatchesListRows(
   const rows = (data ?? []) as unknown as (MatchesListRow & KeptFacts)[];
   if (!asPlayer) return rows;
 
-  const ownOnly = rows.some(
-    (row) =>
-      playersMatchScope(one(row.player_scope)?.players_match_scope) === "own",
-  );
-  const ids = ownOnly ? await myPlayerIds() : [];
   return rows
     .filter(
       (row) =>
@@ -116,11 +97,9 @@ export async function loadMatchesListRows(
           matchProgramId: programId,
           role,
           held: one(row.player_settings)?.held_from_players,
-          scope: one(row.player_scope)?.players_match_scope,
-          playedIn: ownOnly && playedInMatch(row, ids, viewerId),
         }),
     )
-    .map(({ player_settings: _settings, player_scope: _scope, ...row }) => row);
+    .map(({ player_settings: _settings, ...row }) => row);
 }
 
 export async function enrichMatches(

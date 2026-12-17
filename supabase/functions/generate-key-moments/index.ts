@@ -93,8 +93,9 @@ function jwtClientId(token: string): string | null {
  * Whether `caller` may (re)write this match's key moments. The service role
  * may — it is what `process-match`'s chained invoke sends. A user must be the
  * match's uploader, read as that user so the matches read rule applies (a
- * match their team keeps from them is refused); a match that cannot be read, or has no uploader, is
- * refused the same way, so the answer never says whether a match id exists.
+ * match their team keeps from them is refused); a match that cannot be read,
+ * or has no uploader, is refused the same way, so the answer never says
+ * whether a match id exists.
  * Same body as generate-insights' copy.
  */
 async function callerOwnsMatch(

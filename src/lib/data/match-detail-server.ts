@@ -37,11 +37,7 @@ import {
   type InsightAccess,
   type MatchPlayerOverrides,
 } from "@/lib/workspace/players-see-insights";
-import {
-  matchKeptFromViewer,
-  playedInMatch,
-  playersMatchScope,
-} from "@/lib/workspace/players-match-access";
+import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
 import type { ProgramRole } from "@/lib/workspace/types";
 
 /** The match's own program as the report embeds it: its crest and its policy. */
@@ -49,8 +45,6 @@ type ProgramEmbed = {
   crest_path: string | null;
   /** `programs.players_see_insights` (`insightAccessForViewer`). */
   players_see_insights?: boolean | null;
-  /** `programs.players_match_scope`, on the viewer read only (`matchKeptFromViewer`). */
-  players_match_scope?: string | null;
 };
 
 /** The match's own `match_player_settings` row, as the viewer read embeds it. */
@@ -672,18 +666,15 @@ function matchDetailColumns(programColumns: string): string {
  * The signed-in viewer's read adds the match's own player settings
  * (`match_player_settings`, one row or none per match): the per-match
  * override of `players_see_insights` for each view, and whether the match is
- * held from players. Beside it, the team's `players_match_scope`, one more
- * column on the `program` embed; the shared string above does not change.
- * Embedded
- * rather than read on their own so the report spends no extra request on
- * them. Only this read: the
+ * held from players. Embedded rather than read on its own so the report
+ * spends no extra request on it. Only this read: the
  * table is granted to `authenticated` alone, and the share loader (no
  * session) and the service-role reads have no viewer to apply it to. Row
  * security returns the row to the match's workspace; anyone else gets none,
  * which reads as "follow the team".
  */
 export const VIEWER_MATCH_DETAIL_COLUMNS = `${matchDetailColumns(
-  "crest_path, players_see_insights, players_match_scope",
+  "crest_path, players_see_insights",
 )}, player_settings:match_player_settings(players_see_statistics, players_see_visualizations, held_from_players)`;
 
 /**
@@ -724,11 +715,7 @@ export interface ViewerMatchDetailOptions extends LoadMatchDetailOptions {
    * and called only for a team match: a personal match never asks.
    */
   viewerRoleOn: (programId: string) => Promise<ProgramRole | null>;
-  /**
-   * The viewer's login, for the one clause of `playedInMatch` that reads it
-   * (a row with no seat ids that the viewer created). Null when nobody is
-   * signed in.
-   */
+  /** The viewer's login. Null when nobody is signed in. */
   viewerId?: string | null;
 }
 
@@ -795,43 +782,21 @@ async function resolveInsightAccess(
 
 /**
  * Is this match kept from the reader (`matchKeptFromViewer`, which owns the
- * rule)? A held match is, for a player of its team, and so is a teammate's
- * match when the team's scope is 'own'.
+ * rule)? A held match is, for a player of its team.
  *
  * Like `resolveInsightAccess`, every fact is on the row already in hand
  * except the role, and a personal match or a read with no viewer never asks.
- * The viewer's player ids are read only for a player under scope 'own' with
- * no hold, the one case they decide.
  */
 async function matchIsKeptFromViewer(
-  row: Pick<
-    DbMatch,
-    | "program_id"
-    | "program"
-    | "player_settings"
-    | "player1_id"
-    | "player2_id"
-    | "scouting"
-    | "created_by"
-  >,
-  options: LoadMatchDetailOptions &
-    Partial<Pick<ViewerMatchDetailOptions, "viewerRoleOn" | "viewerId">>,
+  row: Pick<DbMatch, "program_id" | "player_settings">,
+  options: Partial<Pick<ViewerMatchDetailOptions, "viewerRoleOn">>,
 ): Promise<boolean> {
   if (!options.viewerRoleOn || !row.program_id) return false;
   const role = await options.viewerRoleOn(row.program_id);
-  if (role !== "player") return false;
-  const held = one(row.player_settings)?.held_from_players === true;
-  const scope = playersMatchScope(one(row.program)?.players_match_scope);
-  const playedIn =
-    !held && scope === "own"
-      ? playedInMatch(row, await options.myPlayerIds(), options.viewerId ?? "")
-      : false;
   return matchKeptFromViewer({
     matchProgramId: row.program_id,
     role,
-    held,
-    scope,
-    playedIn,
+    held: one(row.player_settings)?.held_from_players === true,
   });
 }
 

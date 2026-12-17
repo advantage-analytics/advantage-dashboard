@@ -197,7 +197,6 @@ export function TeamDetail({
           programId={programId}
           playersCanShareVideo={data.program.playersCanShareVideo}
           playersSeeInsights={data.program.playersSeeInsights}
-          playersMatchScope={data.program.playersMatchScope}
         />
       )}
 

@@ -23,7 +23,6 @@ import type { ActionResult } from "@/components/dashboard/settings/actions";
 import { joinLinkUrl, type MemberRole } from "@/lib/data/team-settings-server";
 import type { JoinLinkMode } from "@/lib/services/programs/join-links";
 import { playersSeeInsightsRefusal } from "@/lib/workspace/players-see-insights";
-import type { PlayersMatchScope } from "@/lib/workspace/players-match-access";
 import type {
   EventsPolicy,
   UploadPolicy,
@@ -847,47 +846,6 @@ export async function setPlayersSeeInsights(
   const { error } = await supabase.rpc("set_program_players_see_insights", {
     p_program_id: programId,
     p_enabled: next === true,
-  });
-  if (error) {
-    return {
-      ok: false,
-      error: toMessage(error, "Couldn't change that setting."),
-    };
-  }
-
-  revalidatePath(SETTINGS_PATH, "layout");
-  return { ok: true };
-}
-
-/**
- * "Which matches players can open" — `programs.players_match_scope`: every
- * team match ('all', the default), or only the matches each player played in
- * ('own', `playedInMatch` in `players-match-access.ts`).
- *
- * The same shape as `setPlayersSeeInsights` above, and for the same reason:
- * the setting decides what players are shown, so the caller's role is asked
- * here, before the RPC, and a player (or a non-member) never reaches the
- * write. `set_program_players_match_scope` checks `is_program_staff` again,
- * refuses any value but 'all' or 'own', and writes the audit row.
- */
-export async function setPlayersMatchScope(
-  programId: string,
-  next: PlayersMatchScope,
-): Promise<ActionResult> {
-  const member = await memberWorkspace(programId);
-  if (!member) return { ok: false, error: NOT_A_MEMBER };
-
-  const refusal = playersSeeInsightsRefusal(member.program.role);
-  if (refusal) return { ok: false, error: refusal };
-
-  if (next !== "all" && next !== "own") {
-    return { ok: false, error: "Couldn't change that setting." };
-  }
-
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("set_program_players_match_scope", {
-    p_program_id: programId,
-    p_scope: next,
   });
   if (error) {
     return {
