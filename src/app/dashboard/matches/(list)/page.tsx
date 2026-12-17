@@ -60,10 +60,11 @@ export const metadata = { title: "Matches" };
  * that rule here would be a second answer that can drift from the one actually
  * enforcing it.
  *
- * What a team keeps from its PLAYERS is a different question, and row
- * security does not answer it: a held match, and under "own matches only" a
- * teammate's match, are left out by `loadMatchesListRows`
- * (`matches-page-server.ts`), which owns this page's query.
+ * What a team keeps from its PLAYERS (a held match, and under "own matches
+ * only" a teammate's match) row security answers too, since 20261217120000
+ * and 20261217140000 (`kept_from_me_ids()`). `loadMatchesListRows`
+ * (`matches-page-server.ts`) applies the same rule again in TypeScript, so
+ * this page's counts and empty states agree with what the database returns.
  *
  * ── A known limit, not an oversight ─────────────────────────────────────────
  * The realtime subscription filters `created_by=eq.<viewer>`, because

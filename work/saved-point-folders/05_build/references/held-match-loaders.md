@@ -6,8 +6,18 @@ the match RPCs and the `ask.*` views in `src/` and `supabase/functions/`.
 
 ## The rule
 
-A team keeps a match from its **players** in two ways. Row security applies
-neither (design Decision 6), so every loader below has to.
+> **Superseded 2026-12-17.** Row security now applies both rules:
+> 20261217120000 put the hold in the `matches` read policy,
+> `visible_match_ids()` and `can_read_match()`, and 20261217140000 added the
+> scope (`kept_from_me_ids()`). Every RLS-scoped reader below is covered by
+> the database, so the "not yet applied" column no longer means a leak. What
+> still needs a loader is a **service-role** reader (it reads past RLS), and
+> the two edge functions that authorise by uploader now read as the caller.
+> The table is kept as the record of the sweep.
+
+A team keeps a match from its **players** in two ways. When this sweep was
+written row security applied neither (design Decision 6), so every loader
+below had to.
 
 - **Held:** `match_player_settings.held_from_players = true`. No row is not
   held. A held match is kept from every player, the ones who played in it

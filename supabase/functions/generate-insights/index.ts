@@ -439,7 +439,8 @@ function refuse(status: number, error: string): Response {
   });
 }
 
-type Caller = { kind: "service" } | { kind: "user"; userId: string };
+type Caller =
+  { kind: "service" } | { kind: "user"; userId: string; token: string };
 
 /**
  * Who is calling. `verify_jwt` only proves the bearer is *a* JWT signed for
@@ -484,7 +485,7 @@ async function authorizeCaller(
       error: "Apps connected to Advantage have read-only access",
     };
   }
-  return { caller: { kind: "user", userId: data.user.id } };
+  return { caller: { kind: "user", userId: data.user.id, token } };
 }
 
 /** The `client_id` claim of a JWT already verified by `auth.getUser`, or null. */
@@ -505,17 +506,28 @@ function jwtClientId(token: string): string | null {
 /**
  * Whether `caller` may (re)write this match's review. The service role may —
  * it is what `process-match`'s chained invoke and the video webhook's
- * `requestMatchInsights` send. A user must be the match's uploader; a match
- * that cannot be read, or has no uploader, is refused the same way, so the
- * answer never says whether a match id exists.
+ * `requestMatchInsights` send. A user must be the match's uploader, read as
+ * that user so the matches read rule applies (a match their team keeps from
+ * them is refused); a match that cannot be read, or has no uploader, is
+ * refused the same way, so the answer never says whether a match id exists.
  */
 async function callerOwnsMatch(
-  supabase: ReturnType<typeof createClient>,
   caller: Caller,
   matchId: string,
 ): Promise<boolean> {
   if (caller.kind === "service") return true;
-  const { data: match, error } = await supabase
+  // Read as the caller, not the service role: the matches read rule then
+  // decides, so a match their team holds from them (or, under the 'own'
+  // scope, a teammate's) is not theirs to review even if they uploaded it.
+  const asCaller = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_ANON_KEY")!,
+    {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${caller.token}` } },
+    },
+  );
+  const { data: match, error } = await asCaller
     .from("matches")
     .select("created_by")
     .eq("id", matchId)
@@ -634,7 +646,7 @@ serve(async (req) => {
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-    if (!(await callerOwnsMatch(supabase, caller, matchId))) {
+    if (!(await callerOwnsMatch(caller, matchId))) {
       return refuse(403, "You do not have access to this match");
     }
 

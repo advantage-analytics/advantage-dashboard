@@ -140,10 +140,13 @@ alter table public.match_playlist_items enable row level security;
 - Use the workspace helpers (`point_in_my_workspace`, `is_program_staff`),
   **not** `visible_match_ids()`, which admits an opponent who claimed a player
   profile (the 2026-11-04 notes review).
-- Decision 6 says hiding is screen-only. The playlist table is the one place
-  it is cheap to enforce properly, because the table is new, so a hidden
-  playlist is not readable by players. Statistics, Visualizations and held
-  matches are hidden in the app's loaders and components, not in RLS.
+- Decision 6 said hiding is screen-only. The playlist table was the first
+  place it was enforced properly, because the table is new, so a hidden
+  playlist is not readable by players. Held matches and the "own matches"
+  scope are now in RLS too (2026-12-17: 20261217120000, 20261217140000,
+  `kept_from_me_ids()`). Statistics and Visualizations are still hidden in the
+  app's loaders and components only, not in RLS: points, shots and
+  match_stats of a readable match stay readable.
 
 ### Database rules to hold to
 

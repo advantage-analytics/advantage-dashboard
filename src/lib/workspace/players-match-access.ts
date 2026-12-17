@@ -8,12 +8,12 @@ import type { ProgramRole } from "@/lib/workspace/types";
  * `programs.players_match_scope` is 'own', every match the player did not
  * play in.
  *
- * Row security does not read either value (design Decision 6): a player can
- * still read the row, and each loader that shows or totals matches has to
- * leave it out. This module is the one statement of the rule, so the loaders
- * that apply it cannot disagree.
- * `work/saved-point-folders/05_build/references/held-match-loaders.md` lists
- * those loaders and which apply it so far.
+ * Row security applies both (20261217120000 the hold, 20261217140000 the
+ * scope, through `kept_from_me_ids()`): every RLS-scoped read already leaves
+ * such a match out for the team's players. This module is the same rule in
+ * TypeScript, for the loaders that also decide what to draw (the match page
+ * answers "not found", the Matches list counts) and for the service-role
+ * readers that row security does not reach. Change the two together.
  *
  * Pure and dependency-free (it imports only `viewer-side.ts` and
  * `match-type.ts`, which are the same), so the specs call it directly and a client module may import it.

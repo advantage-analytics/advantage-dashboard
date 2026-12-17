@@ -1137,9 +1137,20 @@ export const getMatchDetailData = cache(async (matchId: string) => {
     // The role on the match's own team, wherever the viewer's switcher is
     // pointing: a team workspace's id is its program's. `cache()`d, and the
     // dashboard layout above this route has already resolved it.
-    viewerRoleOn: async (programId) =>
-      (await getWorkspaceContext())?.available.find(
-        (workspace) => workspace.kind === "team" && workspace.id === programId,
-      )?.role ?? null,
+    //
+    // A context that did not resolve is not "not a member": that would open
+    // every view the team keeps from its players. It reads as the least
+    // privileged role a team match's reader can have, a player. A program
+    // missing from a context that did resolve is a real non-member.
+    viewerRoleOn: async (programId) => {
+      const context = await getWorkspaceContext();
+      if (!context) return "player";
+      return (
+        context.available.find(
+          (workspace) =>
+            workspace.kind === "team" && workspace.id === programId,
+        )?.role ?? null
+      );
+    },
   });
 });

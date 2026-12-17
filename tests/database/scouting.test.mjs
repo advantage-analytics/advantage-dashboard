@@ -4628,3 +4628,98 @@ test("a hold row on a personal match changes nobody's read", () =>
     assert.deepEqual((await threeWays(db, former)).policy, before);
     assert.ok(before.includes("createdByFormer"));
   }));
+
+// ── The "own matches" scope in the read rule (20261217140000) ──────────────
+
+const SCOPE_IN_READ_RULES_MIGRATION = "20261217140000_scope_in_read_rules.sql";
+
+async function withScopeReadDb(run) {
+  await withReadHoldDb(async (db) => {
+    await db.exec(await heldMigrationText(SCOPE_IN_READ_RULES_MIGRATION));
+    await run(db);
+  });
+}
+
+const agreeFor = async (db, who, uid) => {
+  const { policy, byFunction, byVisible } = await threeWays(db, uid);
+  assert.deepEqual(policy, byFunction, `policy vs can_read_match, ${who}`);
+  assert.deepEqual(byVisible, byFunction, `visible vs can_read, ${who}`);
+  return policy;
+};
+
+test("scope 'all': the read rule is the hold's, unchanged", () =>
+  withScopeReadDb(async (db) => {
+    for (const uid of [player, demoted])
+      assert.ok((await agreeFor(db, uid, uid)).includes("teamMatch"));
+    await hold(db, rows.teamMatch);
+    for (const uid of [player, demoted])
+      assert.ok(!(await agreeFor(db, uid, uid)).includes("teamMatch"));
+    assert.ok((await agreeFor(db, "coach", coach)).includes("teamMatch"));
+    // The old set is gone; the rule reads the new one.
+    const { rows: fns } = await db.query(
+      "select proname from pg_proc where proname in ('held_from_me_ids', 'kept_from_me_ids') order by 1",
+    );
+    assert.deepEqual(
+      fns.map((row) => row.proname),
+      ["kept_from_me_ids"],
+    );
+  }));
+
+test("scope 'own': a player reads only the matches they played in, in all three places", () =>
+  withScopeReadDb(async (db) => {
+    await setMatchScope(db, "own");
+    const reads = async (uid) =>
+      (await agreeFor(db, uid, uid)).includes("teamMatch");
+    const staffRead = async () => {
+      for (const [who, uid] of Object.entries({ owner, coach, staff }))
+        assert.ok((await agreeFor(db, who, uid)).includes("teamMatch"), who);
+    };
+
+    // Nobody seated, nobody uploaded: no player played it.
+    assert.equal(await reads(player), false);
+    assert.equal(await reads(demoted), false);
+    await staffRead();
+    // Not a member: as before (a seat or the creator arm still decides).
+    await seatTeamMatch(db, { p2: stranger });
+    assert.equal(await reads(stranger), true);
+
+    // Seated by their login.
+    await seatTeamMatch(db, { p1: player });
+    assert.equal(await reads(player), true);
+    assert.equal(await reads(demoted), false);
+    // Their points, shots and stats follow.
+    for (const table of ["points", "shots", "match_stats"]) {
+      assert.ok((await matchIdsIn(db, player, table)).includes("teamMatch"));
+      assert.ok(!(await matchIdsIn(db, demoted, table)).includes("teamMatch"));
+    }
+
+    // Unseated and uploaded by them: theirs.
+    await seatTeamMatch(db, { by: player });
+    assert.equal(await reads(player), true);
+
+    // Uploading a teammate's match does not make it theirs.
+    await seatTeamMatch(db, { p1: demoted, by: player });
+    assert.equal(await reads(player), false);
+    assert.equal(await reads(demoted), true);
+    assert.equal(await mayShare(db, player, rows.teamMatch), false);
+    await staffRead();
+
+    // A hold still wins over playing in it.
+    await hold(db, rows.teamMatch);
+    assert.equal(await reads(demoted), false);
+    await staffRead();
+  }));
+
+test("scope 'own' leaves personal matches and other teams alone", () =>
+  withScopeReadDb(async (db) => {
+    const before = {
+      former: await agreeFor(db, "former", former),
+      rivalOwner: await agreeFor(db, "rivalOwner", rivalOwner),
+    };
+    await setMatchScope(db, "own");
+    assert.deepEqual(await agreeFor(db, "former", former), before.former);
+    assert.deepEqual(
+      await agreeFor(db, "rivalOwner", rivalOwner),
+      before.rivalOwner,
+    );
+  }));
