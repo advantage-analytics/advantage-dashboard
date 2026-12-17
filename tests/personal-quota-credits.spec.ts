@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 import { freeHoursReturnOn } from "@/lib/services/splitstep/config";
 import {
   buildPeek,
+  defaultCreditKind,
   monthlyCapSecondsFor,
+  readCreditBalance,
   peekRefusalMessage,
   personalRefusalMessage,
   quotaTierFor,
@@ -202,4 +204,43 @@ test("no refusal mentions splitstep or a shared booking", () => {
     expect(message?.toLowerCase()).not.toContain("splitstep");
     expect(message?.toLowerCase()).not.toContain("fully booked");
   }
+});
+
+test.describe("January 2027: two kinds of hours and the free match", () => {
+  test("an upload spends the plan's kind unless something chooses otherwise", () => {
+    expect(defaultCreditKind("player-pro")).toBe("verified");
+    expect(defaultCreditKind("player")).toBe("ai");
+    expect(defaultCreditKind("free")).toBe("ai");
+    expect(defaultCreditKind(null)).toBe("ai");
+  });
+
+  test("the free match covers a video up to 2 hours on its own, never added to credits", () => {
+    const peek = { ...buildPeek(0, 0, HOUR), freeMatchSeconds: 2 * HOUR };
+    expect(peekRefusalMessage(peek, 2 * HOUR, PERSONAL)).toBeNull();
+    expect(peekRefusalMessage(peek, 90 * 60, PERSONAL)).toBeNull();
+    // 2h30m: the free match is too short and an hour of credits too few.
+    expect(peekRefusalMessage(peek, 2.5 * HOUR, PERSONAL)).not.toBeNull();
+    // Used: nothing but credits.
+    const used = buildPeek(0, 0, HOUR);
+    expect(peekRefusalMessage(used, 90 * 60, PERSONAL)).not.toBeNull();
+  });
+
+  test("the credit balance can read one kind", async () => {
+    const filters: [string, unknown][] = [];
+    const query = {
+      select: () => query,
+      eq: (column: string, value: unknown) => {
+        filters.push([column, value]);
+        return query;
+      },
+      gt: () => query,
+      order: async () => ({ data: [], error: null }),
+    };
+    const supabase = { from: () => query } as never;
+    await readCreditBalance(supabase, "u1", new Date(), "verified");
+    expect(filters).toContainEqual(["kind", "verified"]);
+    filters.length = 0;
+    await readCreditBalance(supabase, "u1", new Date());
+    expect(filters.some(([column]) => column === "kind")).toBe(false);
+  });
 });

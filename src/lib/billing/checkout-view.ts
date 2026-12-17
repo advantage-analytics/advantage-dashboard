@@ -1524,7 +1524,7 @@ export function purchaseNote(
   if (result.kind === "plan" && invitedBy) {
     return {
       lead: `You're on ${plan.name}.`,
-      rest: `Your ${plan.hours ?? 0} hours are ready, and ${invitedBy} gets 2 verified hours for inviting you. A receipt is on its way to your email.`,
+      rest: `Thanks for joining with ${invitedBy}'s invite. Your ${plan.hours ?? 0} hours are ready, and a receipt is on its way to your email.`,
     };
   }
   return {

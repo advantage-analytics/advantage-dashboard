@@ -181,7 +181,7 @@ test.describe("checkout success (the friend)", () => {
       ),
     ).toEqual({
       lead: "You're on Player.",
-      rest: "Your 10 hours are ready, and Jordan L. gets 2 verified hours for inviting you. A receipt is on its way to your email.",
+      rest: "Thanks for joining with Jordan L.'s invite. Your 10 hours are ready, and a receipt is on its way to your email.",
     });
   });
 

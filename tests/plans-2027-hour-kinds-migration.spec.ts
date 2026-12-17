@@ -111,3 +111,23 @@ test("the reservation stays server-only", () => {
     "grant execute on function public.reserve_plan_personal_quota( uuid, uuid, timestamptz, timestamptz, integer, integer, boolean ) to service_role;",
   );
 });
+
+test("only the server writes processing_jobs.verify", () => {
+  const guard = flat(
+    readFileSync(
+      path.join(
+        process.cwd(),
+        "supabase/migrations/20261217195931_processing_jobs_guard_verify.sql",
+      ),
+      "utf8",
+    ),
+  );
+  expect(guard).toContain("if current_user in ('authenticated', 'anon') and (");
+  expect(guard).toContain("(tg_op = 'INSERT' and new.verify)");
+  expect(guard).toContain(
+    "(tg_op = 'UPDATE' and new.verify is distinct from old.verify)",
+  );
+  expect(guard).toContain(
+    "before insert or update of verify on public.processing_jobs",
+  );
+});

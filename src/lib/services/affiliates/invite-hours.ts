@@ -14,12 +14,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  INVITE_REWARD_HOURS,
+  INVITE_REWARDS_PER_YEAR,
+} from "@/lib/billing/plans";
 import { extraHoursExpiry } from "@/lib/services/billing/checkout";
 
-/** The inviter's reward per friend who subscribes: 2 verified hours. */
-export const INVITE_REWARD_SECONDS = 2 * 3600;
-/** Rewarded friends per inviter in any 12 months. */
-export const INVITE_REWARDS_PER_YEAR = 10;
+/** The inviter's reward per friend who subscribes, in seconds. */
+export const INVITE_REWARD_SECONDS = INVITE_REWARD_HOURS * 3600;
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 

@@ -220,7 +220,7 @@ test.describe("the card", () => {
     expect(text(markup)).not.toContain("earned");
   });
 
-  test("one friend paid: one hour, from the inviter-side grant", async () => {
+  test("one friend paid: 2 verified hours, from the inviter-side grant", async () => {
     const view = await load(
       fakeDb({
         affiliates: [mine],
@@ -252,10 +252,10 @@ test.describe("the card", () => {
     );
     expect(view!.paid).toBe(1);
     const page = text(render(view!));
-    expect(page).toMatch(/Invite a player 1 hour earned/);
+    expect(page).toMatch(/Invite a player 2 verified hours earned/);
     expect(page).toMatch(/Invites 3/);
     expect(page).toMatch(
-      /MK Maya K\. Subscribed Dec 1 · 1 hour added for you Subscribed/,
+      /MK Maya K\. Subscribed Dec 1 · 2 verified hours added for you Subscribed/,
     );
     expect(page).toMatch(/EP Ethan P\. Joined Nov 27 · on Free Pending/);
     expect(page).toMatch(/SR Sofia R\. Joined Dec 1 · on Free Pending/);
