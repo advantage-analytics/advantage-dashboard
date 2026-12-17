@@ -14,7 +14,11 @@
 import type { AffiliateType } from "@/lib/services/affiliates/types";
 import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
 
-import { FIRST_MONTH_DISCOUNT_PERCENT, type PlanPeriod } from "./plans";
+import {
+  FIRST_MONTH_DISCOUNT_PERCENT,
+  INVITE_REWARD_HOURS,
+  type PlanPeriod,
+} from "./plans";
 
 /**
  * What the account brings to checkout. Left out (or null): nothing is shown,
@@ -79,7 +83,7 @@ export type CodeStripView =
 const FIRST_MONTH = `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
 const YEARLY_INSTEAD =
   "for monthly plans. Yearly's 2 free months save you more.";
-const INVITE = "your friend gets 2 verified hours when you subscribe";
+const INVITE = `your friend gets ${INVITE_REWARD_HOURS} verified hours when you subscribe`;
 
 /** The code the account is checking out with, typed or saved. */
 function activeCode(

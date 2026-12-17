@@ -25,7 +25,11 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAST_DUE_SENTENCE } from "@/lib/billing/checkout-view";
-import { FREE_MATCH_HOURS } from "@/lib/billing/plans";
+import {
+  creditKindForPlan,
+  FREE_MATCH_HOURS,
+  type CreditKind,
+} from "@/lib/billing/plans";
 import {
   formatHoursLong,
   secondsLeft,
@@ -646,17 +650,13 @@ export function peekRefusalMessage(
   });
 }
 
-/** `video_credits.kind`: AI analysis, or checked by a person. */
-export type CreditKind = "ai" | "verified";
+export type { CreditKind };
 
 /**
  * The kind of extra hours an upload spends when nothing chooses otherwise:
- * what `reserve_plan_personal_quota` does with `p_verify` null. Player
- * Verified checks every match; every other plan sends it as AI.
+ * what `reserve_plan_personal_quota` does with `p_verify` null.
  */
-export function defaultCreditKind(plan: string | null | undefined): CreditKind {
-  return plan === "player-pro" ? "verified" : "ai";
-}
+export const defaultCreditKind = creditKindForPlan;
 
 /** A player's usable credit balance and when the next of it expires. */
 export interface CreditBalance {

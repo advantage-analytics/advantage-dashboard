@@ -1,6 +1,5 @@
 "use client";
 
-import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
@@ -67,6 +66,7 @@ import type {
 import type { PendingInvite } from "@/lib/data/pending-invites-server";
 // Type-only for the same reason: `support-server.ts` is the server loader.
 import { NO_SUPPORT, type SupportUnread } from "@/lib/data/support-view";
+import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
 import { PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
 import { cn } from "@/lib/utils";
 

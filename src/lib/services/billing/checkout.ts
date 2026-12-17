@@ -39,6 +39,8 @@ import {
   plansOnSale,
   type PlanPeriod,
   billedPeriod,
+  creditKindForPlan,
+  type CreditKind,
 } from "@/lib/billing/plans";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import { expandableId } from "@/lib/services/credits/checkout";
@@ -845,6 +847,11 @@ export type HoursFulfilResult =
         "not_hours" | "unpaid" | "bad_metadata" | "wrong_user" | "user_gone";
     };
 
+export type ExtraHourKind = CreditKind;
+
+/** The kind of extra hours a plan buys (a session made before kinds: AI). */
+export const extraHourKind = creditKindForPlan;
+
 /**
  * Turn a paid extra-hours session into a `video_credits` row, so the one
  * spend path (`reserve_personal_quota`, soonest-expiring first) covers old
@@ -860,17 +867,6 @@ export type HoursFulfilResult =
  * unique violation (23505) reads as "already recorded". `expectedUserId` is
  * confirm's: a player cannot confirm someone else's session onto themselves.
  */
-/** `video_credits.kind`: AI analysis, or checked by a person. */
-export type ExtraHourKind = "ai" | "verified";
-
-/**
- * The kind of extra hours a plan buys: Player Verified's are verified, every
- * other plan's (and a session made before plans had kinds) AI.
- */
-export function extraHourKind(plan: string | null | undefined): ExtraHourKind {
-  return plan === "player-pro" ? "verified" : "ai";
-}
-
 export async function fulfilHoursCheckout(params: {
   admin: SupabaseClient;
   session: Stripe.Checkout.Session;
