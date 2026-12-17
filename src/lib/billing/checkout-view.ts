@@ -412,6 +412,38 @@ function shortfall(mode: CheckoutMode, account: CheckoutAccount): number {
 }
 
 /** What is chosen when the dialog opens. */
+/**
+ * The selection after a row is picked. A monthly-only plan (Player Verified)
+ * moves the Billing pill to Monthly, so the pill always names what is charged.
+ */
+export function chooseRow(
+  current: CheckoutSelection,
+  choice: CheckoutChoice,
+): CheckoutSelection {
+  const period =
+    choice === "player" || choice === "player-pro"
+      ? billedPeriod(choice, current.period)
+      : current.period;
+  return { ...current, choice, period };
+}
+
+/**
+ * The selection after the Billing pill changes. Yearly while a monthly-only
+ * plan is chosen picks the plan that has a year (Player).
+ */
+export function choosePeriod(
+  current: CheckoutSelection,
+  period: PlanPeriod,
+): CheckoutSelection {
+  const choice =
+    current.choice === "player-pro" &&
+    !hasYearly("player-pro") &&
+    period === "yearly"
+      ? "player"
+      : current.choice;
+  return { ...current, choice, period };
+}
+
 export function initialSelection(
   mode: CheckoutMode,
   account: CheckoutAccount,
@@ -419,12 +451,11 @@ export function initialSelection(
   const scene = checkoutScene(mode, account);
   const hours = extraHoursToCover(shortfall(mode, account));
   switch (scene) {
-    case "choose":
-      return {
-        choice: (mode.kind === "choose" && mode.plan) || "player",
-        period: (mode.kind === "choose" && mode.period) || "monthly",
-        hours,
-      };
+    case "choose": {
+      const choice = (mode.kind === "choose" && mode.plan) || "player";
+      const asked = (mode.kind === "choose" && mode.period) || "monthly";
+      return { choice, period: billedPeriod(choice, asked), hours };
+    }
     case "paywall-free":
       return { choice: "player", period: "monthly", hours };
     case "upgrade":

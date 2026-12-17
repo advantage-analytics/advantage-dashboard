@@ -38,6 +38,7 @@ import {
   personalPlan,
   plansOnSale,
   type PlanPeriod,
+  billedPeriod,
 } from "@/lib/billing/plans";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import { expandableId } from "@/lib/services/credits/checkout";
@@ -147,7 +148,10 @@ export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
   if (typeof body !== "object" || body === null) return null;
   const b = body as Record<string, unknown>;
   if (b.kind === PLAN_CHECKOUT_KIND) {
-    return isPaidPlanId(b.plan) && isPlanPeriod(b.period)
+    // A period the plan is not sold on (yearly Player Verified) is no plan.
+    return isPaidPlanId(b.plan) &&
+      isPlanPeriod(b.period) &&
+      billedPeriod(b.plan, b.period) === b.period
       ? { kind: "plan", plan: b.plan, period: b.period }
       : null;
   }

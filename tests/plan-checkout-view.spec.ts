@@ -12,6 +12,8 @@ import {
   extraHoursToCover,
   fileStepHoursNote,
   hoursLeftLabel,
+  chooseRow,
+  choosePeriod,
   initialSelection,
   meterSuffix,
   needsUpgradePreview,
@@ -1811,5 +1813,47 @@ test.describe("Have a code? (board 2b)", () => {
       },
     );
     expect(v.rows[0]).toMatchObject({ was: "$49", price: "$34.30" });
+  });
+});
+
+test.describe("the Billing pill names what is charged", () => {
+  const base = {
+    choice: "player" as const,
+    period: "yearly" as const,
+    hours: 2,
+  };
+
+  test("picking Player Verified under Yearly moves the pill to Monthly", () => {
+    expect(chooseRow(base, "player-pro")).toEqual({
+      choice: "player-pro",
+      period: "monthly",
+      hours: 2,
+    });
+    // Player keeps its year.
+    expect(chooseRow(base, "player")).toEqual(base);
+  });
+
+  test("Yearly while Player Verified is chosen picks Player", () => {
+    expect(
+      choosePeriod(
+        { ...base, choice: "player-pro", period: "monthly" },
+        "yearly",
+      ),
+    ).toEqual({ choice: "player", period: "yearly", hours: 2 });
+    expect(
+      choosePeriod(
+        { ...base, choice: "player-pro", period: "monthly" },
+        "monthly",
+      ),
+    ).toEqual({ choice: "player-pro", period: "monthly", hours: 2 });
+  });
+
+  test("a ?plan=player-pro&period=yearly link opens on Monthly", () => {
+    const selection = initialSelection(
+      { kind: "choose", plan: "player-pro", period: "yearly" },
+      FREE,
+    );
+    expect(selection.choice).toBe("player-pro");
+    expect(selection.period).toBe("monthly");
   });
 });

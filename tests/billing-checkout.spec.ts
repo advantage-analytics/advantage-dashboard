@@ -108,7 +108,8 @@ async function checkout(
 const returning = (over = {}) =>
   fakeUser({ id: "u1", stripe_customer_id: "cus_1", ...over });
 const MONTHLY = { kind: "plan", plan: "player", period: "monthly" };
-const YEARLY = { kind: "plan", plan: "player-pro", period: "yearly" };
+// Player Verified is monthly only, so the yearly checkout is Player's.
+const YEARLY = { kind: "plan", plan: "player", period: "yearly" };
 
 test.describe("a plan checkout", () => {
   test("the session alone is made in the version Stripe.js expects", async () => {
@@ -205,7 +206,7 @@ test.describe("a plan checkout", () => {
       const { result, session } = await checkout(YEARLY, { user });
       expect(result.ok && result.value.firstMonthDiscount).toBe(false);
       expect(session?.line_items).toEqual([
-        { price: "price_pro_y", quantity: 1 },
+        { price: "price_player_y", quantity: 1 },
       ]);
       expect(session).not.toHaveProperty("discounts");
     }
@@ -734,6 +735,20 @@ test.describe("an hours checkout", () => {
       expect(api.calls).toEqual([]);
     }
     expect(parseCheckoutBody({ kind: "hours" })).toBeNull();
+    // Player Verified is sold monthly only: a yearly request is no plan.
+    expect(
+      parseCheckoutBody({ kind: "plan", plan: "player-pro", period: "yearly" }),
+    ).toBeNull();
+    expect(
+      parseCheckoutBody({
+        kind: "plan",
+        plan: "player-pro",
+        period: "monthly",
+      }),
+    ).toEqual({ kind: "plan", plan: "player-pro", period: "monthly" });
+    expect(
+      parseCheckoutBody({ kind: "plan", plan: "player", period: "yearly" }),
+    ).toEqual({ kind: "plan", plan: "player", period: "yearly" });
   });
 
   test("anyone can buy: Free, or already on a plan", async () => {
@@ -807,11 +822,10 @@ test.describe("refused before anything is created", () => {
         "price_player_y",
       ],
       [
-        { ...YEARLY, period: "monthly" },
+        { kind: "plan", plan: "player-pro", period: "monthly" },
         "advantage_player_pro_monthly",
         "price_pro_m",
       ],
-      [YEARLY, "advantage_player_pro_yearly", "price_pro_y"],
       [{ kind: "hours", hours: 1 }, "advantage_extra_hour", "price_hour"],
     ];
     for (const [body, key, id] of items) {
@@ -852,7 +866,7 @@ test.describe("refused before anything is created", () => {
   test("a lookup key moved onto another product's price is refused, never sold", async () => {
     const items: [unknown, string, string][] = [
       [MONTHLY, "advantage_player_monthly", "price_player_m"],
-      [YEARLY, "advantage_player_pro_yearly", "price_pro_y"],
+      [YEARLY, "advantage_player_yearly", "price_player_y"],
       [{ kind: "hours", hours: 1 }, "advantage_extra_hour", "price_hour"],
     ];
     for (const [body, key, id] of items) {

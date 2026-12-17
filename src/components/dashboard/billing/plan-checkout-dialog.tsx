@@ -27,6 +27,8 @@ import { StatePill } from "@/components/ui/state-pill";
 import {
   afterUpgradeRefusal,
   buildCheckoutView,
+  chooseRow,
+  choosePeriod,
   initialSelection,
   needsUpgradePreview,
   upgradeRequestFor,
@@ -909,7 +911,7 @@ function PlanCheckoutContent({
                   label="Billing"
                   value={selection.period}
                   onChange={(period) =>
-                    setSelection((current) => ({ ...current, period }))
+                    setSelection((current) => choosePeriod(current, period))
                   }
                   options={[
                     { value: "monthly", label: "Monthly" },
@@ -950,7 +952,7 @@ function PlanCheckoutContent({
                       if (row.id === "current") return;
                       const choice = row.id;
                       setProblem(null);
-                      setSelection((current) => ({ ...current, choice }));
+                      setSelection((current) => chooseRow(current, choice));
                     }}
                   />
                 ))}
