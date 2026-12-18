@@ -26,6 +26,11 @@ import type { AllowanceKind } from "@/lib/services/splitstep/allowance";
 
 export interface VerifyOfferInput {
   workspaceKind: "personal" | "team";
+  /**
+   * Scouting film: no card. Nothing has ever queued film for a labeller, so
+   * the card would promise a check that may not happen.
+   */
+  scouting?: boolean;
   /** The billed account's plan; ignored for a team. */
   plan: PersonalPlanId;
   /** The billed allowance's kind, and whether plans (windows) apply to it. */
@@ -65,7 +70,9 @@ export const VERIFY_LOCKED_TITLE = "A person verifies this match";
 export const VERIFY_SWITCH_LABEL = "Verify this match";
 
 export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
-  if (input.admin || !input.windowed) return { kind: "none" };
+  if (input.admin || !input.windowed || input.scouting) {
+    return { kind: "none" };
+  }
   const length = formatHoursLong(input.neededSeconds);
 
   if (input.workspaceKind === "team") {
@@ -97,9 +104,8 @@ export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
   const covered =
     input.neededSeconds > 0 &&
     input.verifiedCreditSeconds >= input.neededSeconds;
-  const price = formatUsdCents(
-    verifiedMatchPriceCents(input.neededSeconds, false),
-  );
+  const matchCents = verifiedMatchPriceCents(input.neededSeconds, false);
+  const price = formatUsdCents(matchCents);
   const line = covered
     ? on
       ? `Uses ${length} of your ${formatHoursLong(input.verifiedCreditSeconds)} verified hours · Nothing to pay`
@@ -112,10 +118,7 @@ export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
     on,
     title: VERIFY_SWITCH_TITLE,
     line,
-    payCents:
-      on && !covered
-        ? verifiedMatchPriceCents(input.neededSeconds, false)
-        : null,
+    payCents: on && !covered ? matchCents : null,
     send: on,
   };
 }

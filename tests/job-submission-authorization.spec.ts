@@ -1125,9 +1125,12 @@ test("accepted admin vendor POST with lost queued write retains quota for reconc
 
 // ── The verify switch (pricing 2027, PR 4) ─────────────────────────────────
 
+/** A personal match: the only kind whose job records the verify switch. */
+const OWN = { match: match({ program_id: null, player1_id: VIEWER }) };
+
 test("the verify switch is recorded at the claim and reserved with", async () => {
   for (const verify of [true, false]) {
-    const h = harness({});
+    const h = harness(OWN);
     const r = await call(h, { ...FIRST_SUBMIT, verify });
     expect(r.status).toBe(200);
     expect(h.claims[0].patch.verify).toBe(verify);
@@ -1136,25 +1139,32 @@ test("the verify switch is recorded at the claim and reserved with", async () =>
 });
 
 test("no answer leaves verify to the plan: nothing recorded, null reserved", async () => {
-  const h = harness({});
+  const h = harness(OWN);
   expect((await call(h)).status).toBe(200);
   expect("verify" in h.claims[0].patch).toBe(false);
   expect(h.verifies).toEqual([null]);
 });
 
 test("a retry keeps a recorded yes, and reads a row's false as no answer", async () => {
-  const yes = harness({ job: job({ verify: true }) });
+  const yes = harness({ ...OWN, job: job({ verify: true }) });
   expect((await call(yes, RETRY)).status).toBe(200);
   expect(yes.verifies).toEqual([true]);
 
   // `verify` defaults to false, so a false on the row may be nobody's answer.
-  const unset = harness({ job: job({ verify: false }) });
+  const unset = harness({ ...OWN, job: job({ verify: false }) });
   expect((await call(unset, RETRY)).status).toBe(200);
   expect(unset.verifies).toEqual([null]);
 });
 
 test("a non-boolean verify in the body is ignored", async () => {
-  const h = harness({});
+  const h = harness(OWN);
   expect((await call(h, { ...FIRST_SUBMIT, verify: "yes" })).status).toBe(200);
+  expect(h.verifies).toEqual([null]);
+});
+
+test("a team job never records a client's verify: its plan decides", async () => {
+  const h = harness({});
+  expect((await call(h, { ...FIRST_SUBMIT, verify: true })).status).toBe(200);
+  expect("verify" in h.claims[0].patch).toBe(false);
   expect(h.verifies).toEqual([null]);
 });

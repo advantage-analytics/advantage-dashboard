@@ -105,6 +105,18 @@ test.describe("verifyOffer", () => {
     ).toEqual({ kind: "none" });
   });
 
+  test("no card on scouting film, which nobody has queued for a check", () => {
+    expect(
+      verifyOffer(
+        input({
+          workspaceKind: "team",
+          allowanceKind: "season",
+          scouting: true,
+        }),
+      ),
+    ).toEqual({ kind: "none" });
+  });
+
   test("no card before plans, in the admin console, or on an admin's hours", () => {
     expect(verifyOffer(input({ windowed: false }))).toEqual({ kind: "none" });
     expect(verifyOffer(input({ admin: true }))).toEqual({ kind: "none" });

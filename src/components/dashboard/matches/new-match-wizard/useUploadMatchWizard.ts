@@ -1760,6 +1760,7 @@ export function useUploadMatchWizard({
   const verify: VerifyOffer = isProcessingProvider
     ? verifyOffer({
         workspaceKind: billedWorkspace.kind,
+        scouting: matchSubject?.kind === "scouting",
         plan: quotaPlanId,
         allowanceKind: quotaAllowance.kind,
         windowed: quotaWindowed,
@@ -1780,6 +1781,8 @@ export function useUploadMatchWizard({
         ? true
         : undefined;
   const verifySwitchOn = verify.kind === "switch" && verify.on;
+  /** On, with verified hours that cover the window: nothing to pay. */
+  const verifyCoveredOn = verifySwitchOn && verifyPayCents === null;
 
   /**
    * The paywall (B3b.5). Personal workspaces only: a team's hours are the
@@ -3257,10 +3260,14 @@ export function useUploadMatchWizard({
   const handleTrimContinue = useCallback(() => {
     // The window is the bill. Asked here, on the click, because this is the
     // last screen where shortening the selection is still the obvious fix.
-    const refusal = refusalForWindow(
-      formData.videoStartSeconds ?? 0,
-      formData.videoEndSeconds ?? 0,
-    );
+    // Not when the verify switch will be on and verified hours cover it (a
+    // paid match): the last step sends it verified, with nothing to buy.
+    const refusal = verifyCoveredOn
+      ? null
+      : refusalForWindow(
+          formData.videoStartSeconds ?? 0,
+          formData.videoEndSeconds ?? 0,
+        );
     if (refusal) {
       // Continue stays enabled and opens the paywall instead of a dead end:
       // the player can add hours here, or shorten the trim behind it.
@@ -3286,6 +3293,7 @@ export function useUploadMatchWizard({
     formData.videoEndSeconds,
     canBuyCredits,
     processingStrategy,
+    verifyCoveredOn,
   ]);
 
   const handleCreditsAdded = useCallback(
@@ -4327,9 +4335,13 @@ export function useUploadMatchWizard({
       // open on this step with its sentence rather than closing behind a row
       // the server would refuse a moment later.
       // The verify switch on, and this match not paid for: pay first, then
-      // send (`sendAfterPay`). On and covered, verified hours pay, so the
+      // send. On and covered, verified hours pay, so the
       // plan-hours question below is not this upload's.
-      if (verifySwitchOn && verifyPayCents !== null && !verifyPaidRef.current) {
+      // `verifyPaidRef` bridges the one send fired from the purchase, before
+      // the new verified hours have been counted; it is spent here.
+      const justPaid = verifyPaidRef.current;
+      verifyPaidRef.current = false;
+      if (verifySwitchOn && verifyPayCents !== null && !justPaid) {
         setError(null);
         paywallResumeRef.current = "send";
         setPaywall({ neededSeconds: verifyNeededSeconds, verifyMatch: true });

@@ -1281,9 +1281,10 @@ async function reserveForChild(params: {
     userId: parent.created_by,
     workspace: effectiveWorkspace,
     seconds,
-    // What the parent's reservation decided, so a retry keeps the match's
-    // kind of check. Absent on a row read before the column: the plan's.
-    verify: typeof parent.verify === "boolean" ? parent.verify : null,
+    // A parent sent to be verified is retried verified. A false is also the
+    // default every job that never chose carries, so it is no answer: the
+    // plan decides, as it did for the parent.
+    verify: parent.verify === true ? true : null,
   });
   return reservation.ok
     ? { ok: true }

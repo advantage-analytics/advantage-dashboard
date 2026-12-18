@@ -457,13 +457,6 @@ export async function handleSubmitJob(
       ? fixedCamera
       : (job.fixed_camera ?? match.fixed_camera);
 
-  // The verify switch: the body's answer, else what the row recorded. The row
-  // can only say "yes" — `verify` defaults to false, so a false there may be
-  // nobody's answer — and a missing answer leaves it to the plan (null). The
-  // one case that loses: a Player who switched a paid match OFF, whose first
-  // POST never reached the claim. The retry then spends the paid match.
-  const effectiveVerify = bodyVerify ?? (job.verify === true ? true : null);
-
   if (typeof effectiveTopPlayer !== "boolean") {
     // Refused rather than defaulted. A default here is a coin flip on which
     // player every statistic belongs to. Reaching this means neither the job
@@ -623,6 +616,19 @@ export async function handleSubmitJob(
   // orientation especially must survive the request: Phase 2 maps
   // top-of-frame strokes back onto player1/player2 and has no other
   // authoritative source for which was which.
+  // The verify switch: the body's answer, else what the row recorded. The row
+  // can only say "yes" — `verify` defaults to false, so a false there may be
+  // nobody's answer — and a missing answer leaves it to the plan (null). The
+  // one case that loses: a Player who switched a paid match OFF, whose first
+  // POST never reached the claim. The retry then spends the paid match.
+  // Personal only: a team's plan decides, and only the personal reservation
+  // ever rewrites the column, so a team job must never record a client's yes
+  // (label_review_eligibility would offer it to the labellers unpaid).
+  const effectiveVerify =
+    billingWorkspace.kind === "personal"
+      ? (bodyVerify ?? (job.verify === true ? true : null))
+      : null;
+
   const submitting: SubmitJobPatch = {
     status: "submitting",
     billable_seconds: billableSeconds,
