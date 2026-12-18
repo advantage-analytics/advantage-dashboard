@@ -42,10 +42,11 @@ import { exceptionEntries } from "@/lib/posthog-noise";
  * session read before the first effect; checked with stale auth cookies and
  * a non-US time zone), and the one occurrence in 90 days was one returning
  * user. That is the mark of something editing the form before React reaches
- * it: a password manager or other extension, which also tends to mount a
- * root on `<body>`. A hydration bug of ours would show the same exception
- * with none of that around it, so it is reported, never dropped, and the
- * next one says which it was.
+ * it: a password manager or other extension. The node it added is gone by
+ * the time the error reports (React has already rebuilt the tree), but such
+ * extensions usually mount a root on `<body>` too, and that stays. A
+ * hydration bug of ours throws the same exception, so it is reported, never
+ * dropped; the snapshot is a lead for whoever reads the next one.
  *
  * Nothing is dropped: every event passes through, with or without these.
  */
