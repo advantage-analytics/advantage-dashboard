@@ -20,7 +20,11 @@ import {
   planPrice,
   planPriceLabel,
   verifiedMatchCents,
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  CODE_DISCOUNT_MONTHS,
+  CODE_DISCOUNT_PERCENT,
+  codeDiscountedCents,
+  codeOffer,
+  verifiedMatchPriceCents,
   FREE_PLAN_HEADLINE,
   HOURS_PER_MATCH,
   PERSONAL_PLANS,
@@ -35,10 +39,6 @@ import {
   collegePlan,
   defaultSeasonDates,
   extraHourRate,
-  firstMonthOffer,
-  betaFirstMonthOpen,
-  betaOfferLastDay,
-  isBetaAccount,
   isCollegePlanId,
   isPersonalPlanId,
   isPlanTerm,
@@ -163,13 +163,31 @@ test.describe("personal plans", () => {
     expect(planHoursSeconds("player-pro")).toBe(36_000);
   });
 
-  test("the first-month offer is 30% off the monthly price", () => {
-    expect(FIRST_MONTH_DISCOUNT_PERCENT).toBe(30);
-    expect(firstMonthOffer()).toBe("30% off your first month");
-    const firstMonth = (monthly: number) =>
-      (monthly * (100 - FIRST_MONTH_DISCOUNT_PERCENT)) / 100;
-    expect(firstMonth(personalPlan("player").monthly)).toBe(34.3);
-    expect(firstMonth(personalPlan("player-pro").monthly)).toBe(209.3);
+  test("a code is 10% off for 12 months, monthly or yearly, rounded to the cent", () => {
+    expect(CODE_DISCOUNT_PERCENT).toBe(10);
+    expect(CODE_DISCOUNT_MONTHS).toBe(12);
+    expect(codeOffer()).toBe("10% off for 12 months");
+    // Dollars in cents: $49 → $44.10, $299 → $269.10, $490 → $441.
+    expect(codeDiscountedCents(personalPlan("player").monthly * 100)).toBe(
+      4410,
+    );
+    expect(codeDiscountedCents(personalPlan("player-pro").monthly * 100)).toBe(
+      26910,
+    );
+    expect(codeDiscountedCents(planPrice("player", "yearly") * 100)).toBe(
+      44100,
+    );
+    // A price that does not divide evenly is rounded, never truncated.
+    expect(codeDiscountedCents(8650)).toBe(7785);
+    expect(codeDiscountedCents(6905)).toBe(6215);
+  });
+
+  test("a verified match costs $69 up to two hours, then $35 an hour, less the code on a first one", () => {
+    expect(verifiedMatchPriceCents(7200, false)).toBe(6900);
+    expect(verifiedMatchPriceCents(9000, false)).toBe(8650);
+    expect(verifiedMatchPriceCents(9000, true)).toBe(7785);
+    expect(verifiedMatchPriceCents(7200, true)).toBe(6210);
+    expect(verifiedMatchPriceCents(9000, false)).toBe(verifiedMatchCents(9000));
   });
 
   test("plan ids are recognised, anything else is not", () => {
@@ -578,32 +596,5 @@ test.describe("programPlanFor", () => {
         },
       }),
     ).toBeNull();
-  });
-});
-
-test.describe("beta first-month offer", () => {
-  test("a beta account is one made before January 1, 2027 (US time)", () => {
-    expect(isBetaAccount("2026-02-02T00:00:00Z")).toBe(true);
-    expect(isBetaAccount("2027-01-01T07:30:00Z")).toBe(true);
-    expect(isBetaAccount("2027-01-02T00:00:00Z")).toBe(false);
-    expect(isBetaAccount(null)).toBe(false);
-    expect(isBetaAccount("not a date")).toBe(false);
-  });
-
-  test("open to a beta account through March 31", () => {
-    const beta = "2026-06-01T00:00:00Z";
-    expect(betaFirstMonthOpen(beta, new Date("2027-03-31T23:59:00Z"))).toBe(
-      true,
-    );
-    expect(betaFirstMonthOpen(beta, new Date("2027-04-02T00:00:00Z"))).toBe(
-      false,
-    );
-    expect(
-      betaFirstMonthOpen(
-        "2027-02-01T00:00:00Z",
-        new Date("2027-02-02T00:00:00Z"),
-      ),
-    ).toBe(false);
-    expect(betaOfferLastDay()).toBe("March 31");
   });
 });

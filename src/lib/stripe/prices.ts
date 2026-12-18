@@ -7,8 +7,10 @@
  *
  *   recurring Prices    lookup key `planLookupKey(plan, period)`
  *                       (`advantage_player_monthly`, …)
- *   extra-hour Price    lookup key `EXTRA_HOUR_LOOKUP_KEY`
- *   first-month coupon  fixed id `firstMonthCouponId()`
+ *   extra-hour Prices   lookup keys `EXTRA_HOUR_LOOKUP_KEY` (verified, $35,
+ *                       Player Verified) and `AI_HOUR_LOOKUP_KEY` (AI, $5,
+ *                       Player)
+ *   code coupon         fixed id `codeCouponId()`
  *   Customer Portal     the active configuration whose `metadata.key` is
  *                       `PORTAL_CONFIGURATION_KEY`
  *
@@ -47,7 +49,8 @@
 import type Stripe from "stripe";
 
 import {
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  CODE_DISCOUNT_MONTHS,
+  CODE_DISCOUNT_PERCENT,
   type PersonalPlanId,
   type PlanPeriod,
 } from "@/lib/billing/plans";
@@ -81,11 +84,28 @@ export function planLookupKey(plan: PaidPlanId, period: PlanPeriod): string {
   return `${planProductId(plan)}_${period}`;
 }
 
-/** The lookup key of the one-time Price an extra hour is sold at. */
+/**
+ * The lookup key of the one-time Price a VERIFIED extra hour is sold at
+ * (Player Verified, `VERIFIED_HOUR_PRICE`). The key predates hour kinds, when
+ * every extra hour was this one.
+ */
 export const EXTRA_HOUR_LOOKUP_KEY = "advantage_extra_hour";
 
-/** The Stripe Product id the extra hour is sold under. */
+/** The Stripe Product id the verified extra hour is sold under. */
 export const EXTRA_HOUR_PRODUCT_ID = "advantage_extra_hour";
+
+/**
+ * The Stripe Product one verified match is sold under. It has no Price: the
+ * amount depends on the video's length (`verifiedMatchCents()`), so checkout
+ * sends `price_data` against this product.
+ */
+export const VERIFIED_MATCH_PRODUCT_ID = "advantage_verified_match";
+
+/** The lookup key of the one-time Price an AI extra hour is sold at (Player). */
+export const AI_HOUR_LOOKUP_KEY = "advantage_extra_hour_ai";
+
+/** The Stripe Product id the AI extra hour is sold under. */
+export const AI_HOUR_PRODUCT_ID = "advantage_extra_hour_ai";
 
 /** Every lookup key the app resolves, in one `prices.list`. */
 export const APP_LOOKUP_KEYS: readonly string[] = [
@@ -93,17 +113,21 @@ export const APP_LOOKUP_KEYS: readonly string[] = [
     PLAN_PERIODS.map((period) => planLookupKey(plan, period)),
   ),
   EXTRA_HOUR_LOOKUP_KEY,
+  AI_HOUR_LOOKUP_KEY,
 ];
 
 /**
- * The first-month, `duration: once` coupon's fixed id. It carries the
- * percentage (`advantage-first-month-30-2027`), so a changed offer is a NEW
- * coupon rather than a refusal over the old one.
+ * The code coupon's fixed id: `duration: repeating` for
+ * `CODE_DISCOUNT_MONTHS`, so a monthly plan gets twelve discounted invoices
+ * and a yearly plan its first year. It carries the figures
+ * (`advantage-code-10-12mo-2027`), so a changed offer is a NEW coupon rather
+ * than a refusal over the old one.
  */
-export function firstMonthCouponId(
-  percent: number = FIRST_MONTH_DISCOUNT_PERCENT,
+export function codeCouponId(
+  percent: number = CODE_DISCOUNT_PERCENT,
+  months: number = CODE_DISCOUNT_MONTHS,
 ): string {
-  return `advantage-first-month-${percent}-2027`;
+  return `advantage-code-${percent}-${months}mo-2027`;
 }
 
 /** `metadata.key` of the Customer Portal configuration the app opens on. */
@@ -183,6 +207,9 @@ function priceFitsLookupKey(price: PlanPrice, lookupKey: string): boolean {
   }
   if (lookupKey === EXTRA_HOUR_LOOKUP_KEY) {
     return priceProductId(price.product) === EXTRA_HOUR_PRODUCT_ID;
+  }
+  if (lookupKey === AI_HOUR_LOOKUP_KEY) {
+    return priceProductId(price.product) === AI_HOUR_PRODUCT_ID;
   }
   return false;
 }
@@ -286,12 +313,21 @@ export function priceIdFor(
   return priceIdForLookupKey(stripe, planLookupKey(plan, period), now);
 }
 
-/** The one-time $35 Price an extra hour is sold at, or null. */
+/**
+ * The one-time Price an extra hour of `kind` is sold at, or null: verified
+ * ($35, Player Verified) or AI ($5, Player).
+ */
 export function extraHourPriceId(
   stripe: Stripe,
   now?: number,
+  kind: "ai" | "verified" = "verified",
 ): Promise<string | null> {
-  return priceIdForLookupKey(stripe, EXTRA_HOUR_LOOKUP_KEY, now);
+  return priceIdForLookupKey(stripe, extraHourLookupKey(kind), now);
+}
+
+/** The lookup key an extra hour of `kind` is sold under. */
+export function extraHourLookupKey(kind: "ai" | "verified"): string {
+  return kind === "ai" ? AI_HOUR_LOOKUP_KEY : EXTRA_HOUR_LOOKUP_KEY;
 }
 
 const portalIds = lookupCache(async (stripe): Promise<string | null> => {

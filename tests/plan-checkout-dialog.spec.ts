@@ -94,13 +94,25 @@ const noop = () => {};
 const H = 3600;
 const M = 60;
 
+/** A Free account with no code: every price is the list price. */
 const FREE: CheckoutAccount = {
   plan: "free",
   period: null,
   planLeftSeconds: 0,
   extraSeconds: 0,
   resetsOn: null,
+  firstMonthEligible: false,
+};
+/** The same account with a saved code: 10% off for 12 months. */
+const FREE_CODED: CheckoutAccount = {
+  ...FREE,
   firstMonthEligible: true,
+  code: {
+    kind: "saved",
+    code: "COACHRIVERA",
+    ownerName: "Coach Rivera",
+    affiliateType: "coach",
+  },
 };
 const PLAYER: CheckoutAccount = {
   plan: "player",
@@ -180,48 +192,80 @@ const primary = (html: string) =>
   );
 const NEEDED: CheckoutMode = { kind: "paywall", neededSeconds: 1 * H + 52 * M };
 
-test("Choose a plan: the band, the pills, both plans with the full price struck through", () => {
+test("Choose a plan: the band, the pills, both plans at the list price", () => {
   const html = draw({ kind: "choose" }, FREE);
   expect(texts(html, /<h2[^>]*>(.*?)<\/h2>/g)).toEqual(["Start Player."]);
   // The figure carries full white and never wraps; the words step back.
   expect(html).toContain(
     '<span class="whitespace-nowrap text-white tabular-nums">Player</span>',
   );
-  expect(html).toContain("Beta offer: 30% off, ends March 31");
-  expect(html).toContain("$34.30 today, then $49 a month");
+  // The beta offer is gone, and nothing is discounted without a code.
+  expect(html).not.toContain("Beta offer");
+  expect(html).not.toContain("% off");
+  expect(html).toContain("$49 a month");
   expect(radios(html)).toEqual([
     "Monthly",
     "Yearly · 2 months free",
-    "PlayerAbout 5 matches a month · 10 hours$49$34.30then $49 a month",
-    "Player VerifiedAbout 5 verified matches a month · 10 hours$299$209.30then $299 a month",
+    "PlayerAbout 5 matches a month · 10 hours$49a month",
+    "Player VerifiedAbout 5 verified matches a month · 10 hours$299a month",
   ]);
-  expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual(["$49", "$299"]);
+  expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual([]);
   expect(html).toContain("Not now");
-  expect(primary(html)).toEqual(["Continue to pay $34.30"]);
+  expect(primary(html)).toEqual(["Continue to pay $49"]);
   expect(html).toContain("See a sample report");
 });
 
-test("Upload paywall, Free: the two plans, then extra hours for just this match", () => {
+test("Choose a plan, with a code: the full price struck through, 10% off for 12 months", () => {
+  const html = draw({ kind: "choose" }, FREE_CODED);
+  expect(html).toContain("10% off for 12 months");
+  expect(html).toContain("$44.10 a month for 12 months, then $49");
+  expect(radios(html)).toEqual([
+    "Monthly",
+    "Yearly · 2 months free",
+    "PlayerAbout 5 matches a month · 10 hours$49$44.10a month for 12 months",
+    "Player VerifiedAbout 5 verified matches a month · 10 hours$299$269.10a month for 12 months",
+  ]);
+  expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual(["$49", "$299"]);
+  expect(primary(html)).toEqual(["Continue to pay $44.10"]);
+});
+
+test("Upload paywall, Free: the two plans, then one verified match for just this video", () => {
   const html = draw(NEEDED, FREE, { wizard: true });
   expect(texts(html, /<h2[^>]*>(.*?)<\/h2>/g)).toEqual([
     "This match needs 1h 52m.",
   ]);
   expect(radios(html)).toEqual([
-    "PlayerAbout 5 matches a month · 10 hours$49$34.30then $49 a month",
-    "Player VerifiedAbout 5 verified matches a month · 10 hours$299$209.30then $299 a month",
-    "2 extra hours$35 an hour · No plan · Last 12 months$70",
+    "PlayerAbout 5 matches a month · 10 hours$49a month",
+    "Player VerifiedAbout 5 verified matches a month · 10 hours$299a month",
+    "One verified match1h 52m of video · Checked by a person · No plan$69once",
   ]);
   expect(html.indexOf("Or pay for just this match")).toBeGreaterThan(
     html.indexOf("Player Verified"),
   );
   expect(html.indexOf("Or pay for just this match")).toBeLessThan(
-    html.indexOf("2 extra hours"),
+    html.indexOf("One verified match"),
   );
+  // Free buys no extra hours: the row is the match, never "N extra hours".
+  expect(html).not.toContain("extra hours");
   // No billing pills here: the paywall sells the month.
   expect(html).not.toContain("Yearly · 2 months free");
   expect(primary(html)).toEqual([
     "Shorten the trim instead",
-    "Pay $34.30 and send",
+    "Pay $49 and send",
+  ]);
+});
+
+test("Upload paywall, Free with a code: the plans discounted, the match at its full price", () => {
+  const html = draw(NEEDED, FREE_CODED, { wizard: true });
+  expect(radios(html)).toEqual([
+    "PlayerAbout 5 matches a month · 10 hours$49$44.10a month for 12 months",
+    "Player VerifiedAbout 5 verified matches a month · 10 hours$299$269.10a month for 12 months",
+    "One verified match1h 52m of video · Checked by a person · No plan$69once",
+  ]);
+  expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual(["$49", "$299"]);
+  expect(primary(html)).toEqual([
+    "Shorten the trim instead",
+    "Pay $44.10 and send",
   ]);
 });
 
@@ -596,7 +640,7 @@ test.describe("the code strip (board 2b)", () => {
       },
     );
     expect(html).toContain("COACHRIVERA");
-    expect(html).toContain("· 30% off your first month");
+    expect(html).toContain("· 10% off your plan for 12 months");
     expect(html).not.toContain("Remove");
     expect(html).not.toContain("Have a code?");
   });

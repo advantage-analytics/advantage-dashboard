@@ -1,10 +1,13 @@
-/** Which referral codes carry the first-month discount. */
+/** Which referral codes carry the code discount. */
 
 import type { AffiliateType } from "./types";
 
-/** Coach and creator codes carry the first-month 30%; a player's does not. */
+/**
+ * Every code carries the discount (`CODE_DISCOUNT_PERCENT` off for 12 months):
+ * a coach's, a creator's, and a friend's invite. The name predates that.
+ */
 export function referralGivesFirstMonth(
   type: AffiliateType | null | undefined,
 ): boolean {
-  return type === "coach" || type === "creator";
+  return type === "coach" || type === "creator" || type === "player";
 }

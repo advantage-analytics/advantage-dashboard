@@ -4,6 +4,7 @@ import { freeHoursReturnOn } from "@/lib/services/splitstep/config";
 import {
   buildPeek,
   defaultCreditKind,
+  hasPaidMatch,
   monthlyCapSecondsFor,
   readCreditBalance,
   peekRefusalMessage,
@@ -242,5 +243,42 @@ test.describe("January 2027: two kinds of hours and the free match", () => {
     filters.length = 0;
     await readCreditBalance(supabase, "u1", new Date());
     expect(filters.some(([column]) => column === "kind")).toBe(false);
+  });
+});
+
+test.describe("a paid match: one upload, then ordinary verified hours", () => {
+  const client = (
+    credits: { id: string }[],
+    spent: { credit_id: string }[],
+  ) => {
+    const query = (rows: unknown[]) => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        gt: () => q,
+        in: () => q,
+        then: (resolve: (v: unknown) => void) =>
+          resolve({ data: rows, error: null }),
+      };
+      return q;
+    };
+    return {
+      from: (table: string) =>
+        query(table === "video_credit_spends" ? spent : credits),
+    } as never;
+  };
+
+  test("an unused paid match makes the next upload verified", async () => {
+    expect(await hasPaidMatch(client([{ id: "m1" }], []), "u1")).toBe(true);
+  });
+
+  test("once an upload uses it, it no longer does", async () => {
+    expect(
+      await hasPaidMatch(client([{ id: "m1" }], [{ credit_id: "m1" }]), "u1"),
+    ).toBe(false);
+  });
+
+  test("no paid match, no change", async () => {
+    expect(await hasPaidMatch(client([], []), "u1")).toBe(false);
   });
 });

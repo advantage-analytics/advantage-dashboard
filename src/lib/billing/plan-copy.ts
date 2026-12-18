@@ -38,9 +38,7 @@ import type { Workspace } from "@/lib/workspace/types";
 import { PAST_DUE_SENTENCE, hoursLeftLabel } from "./checkout-view";
 import {
   ASK_QUESTIONS_PER_MONTH,
-  betaOfferLastDay,
   COLLEGE_PLANS,
-  FIRST_MONTH_DISCOUNT_PERCENT,
   HOURS_PER_MATCH,
   PILOT_LATEST_END,
   PLAN_TERM_LABELS,
@@ -447,11 +445,6 @@ function analyzedFact(analyzed: number): HomeCardFact {
   };
 }
 
-/** "You joined during the beta, so your first month is 30% off through March 31." */
-function firstMonthSentence(): string {
-  return `You joined during the beta, so your first month is ${FIRST_MONTH_DISCOUNT_PERCENT}% off through ${betaOfferLastDay()}.`;
-}
-
 export function homeCardView(input: {
   standing: PlanStanding;
   /** The player's or the team's name — the eyebrow's lead. */
@@ -579,9 +572,7 @@ export function homeCardView(input: {
       sentence:
         extra > 0
           ? null
-          : `Choose a plan or buy extra hours to analyze your next match.${
-              input.firstMonthEligible ? ` ${firstMonthSentence()}` : ""
-            }`,
+          : "Choose a plan, or have one match verified, to analyze your next match.",
       facts: [
         { text: `${ASK_QUESTIONS_PER_MONTH.free} Ask questions a month` },
         matches,

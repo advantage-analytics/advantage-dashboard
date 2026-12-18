@@ -282,3 +282,18 @@ test("no toast for the grant", () => {
   );
   expect(hits.trim()).toBe("");
 });
+
+test("a paid verified match is announced as the match, not as hours", () => {
+  expect(
+    purchaseNote({
+      kind: "hours",
+      hours: 2.5,
+      seconds: 9000,
+      expiresAt: "2027-12-17T00:00:00Z",
+      verifiedMatch: true,
+    }),
+  ).toEqual({
+    lead: "Verified match paid.",
+    rest: "A person checks every point once it's analyzed. A receipt is on its way to your email.",
+  });
+});

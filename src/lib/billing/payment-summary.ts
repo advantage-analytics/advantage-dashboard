@@ -15,7 +15,8 @@ import {
 } from "./checkout-view";
 import {
   EXTRA_HOUR_VALIDITY_MONTHS,
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  CODE_DISCOUNT_MONTHS,
+  codeOffer,
   formatUsdCents,
   billedPeriod,
   planPrice,
@@ -59,7 +60,9 @@ export interface PaymentSummary {
 export function paidActionName(action: PaidAction): string {
   return action.kind === "plan"
     ? `${personalPlan(action.plan).name}, ${action.period}`
-    : `${action.hours} extra ${action.hours === 1 ? "hour" : "hours"}`;
+    : action.matchSeconds !== undefined
+      ? "One verified match"
+      : `${action.hours} extra ${action.hours === 1 ? "hour" : "hours"}`;
 }
 
 export function buildPaymentSummary(input: {
@@ -95,7 +98,7 @@ export function buildPaymentSummary(input: {
     name: paidActionName(action),
     amount: formatUsdCents(dueCents),
     after: order
-      ? `Today, then ${order.then}${taxed ? " plus tax" : ""}`
+      ? `${order.discountedMonths ? `A month for ${CODE_DISCOUNT_MONTHS} months` : "Today"}, then ${order.then}${taxed ? " plus tax" : ""}`
       : `Once · Lasts ${EXTRA_HOUR_VALIDITY_MONTHS} months`,
     lines: [
       {
@@ -106,7 +109,7 @@ export function buildPaymentSummary(input: {
       ...(discountCents > 0
         ? [
             {
-              label: `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`,
+              label: codeOffer(),
               ...(action.kind === "plan" && action.codeLabel
                 ? { detail: action.codeLabel }
                 : {}),
@@ -146,6 +149,8 @@ function planOrder(
     unit,
     fullCents: price * 100,
     dueCents: planPricing(action.plan, action.period, firstMonth).dueCents,
+    // A monthly plan's code discount lasts its first months, not one charge.
+    discountedMonths: firstMonth && !yearly,
     then: `${usd(price)} a ${unit}`,
   };
 }

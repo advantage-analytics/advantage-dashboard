@@ -60,6 +60,19 @@ export function verifiedMatchCents(seconds: number): number {
   );
 }
 
+/**
+ * What one verified match of `seconds` costs, in cents, less the code
+ * discount when `discounted` (a code on the account, its first verified
+ * match). Checkout charges this; the dialog shows it.
+ */
+export function verifiedMatchPriceCents(
+  seconds: number,
+  discounted: boolean,
+): number {
+  const full = verifiedMatchCents(seconds);
+  return discounted ? codeDiscountedCents(full) : full;
+}
+
 /** Every account's first match is free: AI analysis, up to this many hours, once. */
 export const FREE_MATCH_HOURS = 2;
 
@@ -95,74 +108,24 @@ export const PRIORITY_ADDON_PERCENT = 15;
 export const RUSH_PRIORITY_COMING_SOON = "Rush and Priority: coming soon";
 
 /**
- * The beta thank-you: this much off the first month. Monthly billing only,
- * Player and Player Pro, first-time customers only, and only for a BETA
- * account (`isBetaAccount`) checking out by `BETA_OFFER_LAST_DAY`. Checkout
- * applies it; nobody types a code. Anyone else gets a first-month discount
- * only through an affiliate code (Cj, 2026-12-02). Yearly already has a month
- * free and gets no discount. Every sentence that names the offer is built
- * from this number.
+ * A code from a coach, a creator or a friend: this much off the plan for its
+ * first `CODE_DISCOUNT_MONTHS` months, monthly or yearly (a yearly plan's
+ * first year), Player Verified included, first-time customers only. The same
+ * code takes this much off the account's first verified match. Extra hours
+ * stay full price. There is no other discount: the beta offer is gone. Every
+ * sentence that names the offer is built from these numbers.
  */
-export const FIRST_MONTH_DISCOUNT_PERCENT = 30;
+export const CODE_DISCOUNT_PERCENT = 10;
+export const CODE_DISCOUNT_MONTHS = 12;
 
-/** `30% off your first month` — the offer, as the coupon and the receipt name it. */
-export function firstMonthOffer(): string {
-  return `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
+/** `10% off for 12 months` — the offer, as the coupon and the receipt name it. */
+export function codeOffer(): string {
+  return `${CODE_DISCOUNT_PERCENT}% off for ${CODE_DISCOUNT_MONTHS} months`;
 }
 
-/**
- * The beta: an account made before this instant. Noon UTC on January 1, so
- * an account made on the evening of December 31 anywhere in the US counts.
- */
-const BETA_ACCOUNTS_BEFORE = Date.parse("2027-01-01T12:00:00Z");
-
-/** The last day a beta account can take the offer, as copy names it. */
-const BETA_OFFER_LAST_DAY = "2027-03-31";
-
-/** Noon UTC the day after: the end of March 31 anywhere in the US. */
-const BETA_OFFER_ENDS = Date.parse("2027-04-01T12:00:00Z");
-
-/**
- * `Beta offer: 30% off, ends March 31` — the checkout band's offer row. It
- * sits beside "$105 today, then $150 a month", which already says the
- * discount is the first month's, so this side gives the reason and the last
- * day. `firstMonthOffer()` stays the Stripe coupon's name and the receipt's.
- */
-export function betaOfferLine(): string {
-  return `Beta offer: ${FIRST_MONTH_DISCOUNT_PERCENT}% off, ends ${betaOfferLastDay()}`;
-}
-
-/** `March 31` — the offer's last day, as a sentence says it. */
-export function betaOfferLastDay(): string {
-  return new Date(`${BETA_OFFER_LAST_DAY}T00:00:00Z`).toLocaleDateString(
-    "en-US",
-    { month: "long", day: "numeric", timeZone: "UTC" },
-  );
-}
-
-/**
- * Whether an account made at `createdAt` is a beta account. The instant must
- * be one the user cannot write: checkout passes `auth.users.created_at`.
- * `public.users.created_at` is writable by its own row, so it may only steer
- * what a page SAYS, never what checkout charges. Unknown reads as no.
- */
-export function isBetaAccount(createdAt: string | null | undefined): boolean {
-  if (!createdAt) return false;
-  const made = Date.parse(createdAt);
-  return Number.isFinite(made) && made < BETA_ACCOUNTS_BEFORE;
-}
-
-/**
- * Whether the first-month offer is open to an account made at `createdAt`:
- * a beta account, before the offer ends. Whether this customer has paid us
- * before is the caller's half (`everSubscribed`, or checkout's own read of
- * Stripe).
- */
-export function betaFirstMonthOpen(
-  createdAt: string | null | undefined,
-  now: Date = new Date(),
-): boolean {
-  return isBetaAccount(createdAt) && now.getTime() < BETA_OFFER_ENDS;
+/** A price after the code's discount, in cents, rounded to the cent. */
+export function codeDiscountedCents(cents: number): number {
+  return Math.round((cents * (100 - CODE_DISCOUNT_PERCENT)) / 100);
 }
 
 /** The first day plans are enforced, a UTC calendar day. */

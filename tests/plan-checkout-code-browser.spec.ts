@@ -69,7 +69,7 @@ const field = (page: Page) => page.getByLabel("Code", { exact: true });
 const cont = (page: Page) =>
   page.getByRole("button", { name: /Continue to pay/ });
 
-test("a coach's code takes 30% off and travels with checkout", async ({
+test("a coach's code takes 10% off for 12 months and travels with checkout", async ({
   page,
 }) => {
   const server = await open(page, RIVERA);
@@ -82,8 +82,10 @@ test("a coach's code takes 30% off and travels with checkout", async ({
   await field(page).press("Enter");
 
   await expect(page.getByText("Coach Rivera's code")).toBeVisible();
-  await expect(page.getByText("· 30% off your first month")).toBeVisible();
-  await expect(cont(page)).toHaveText(/Continue to pay \$34.30/);
+  await expect(
+    page.getByText("· 10% off your plan for 12 months"),
+  ).toBeVisible();
+  await expect(cont(page)).toHaveText(/Continue to pay \$44.10/);
   // Sent as typed; matching ignores case.
   expect(server.codes).toEqual([{ code: "coachrivera" }]);
 
@@ -104,7 +106,7 @@ test("Remove goes back to the link and list price", async ({ page }) => {
   await page.getByRole("button", { name: "Have a code?" }).click();
   await field(page).fill("coachrivera");
   await page.getByRole("button", { name: "Apply" }).click();
-  await expect(cont(page)).toHaveText(/\$34.30/);
+  await expect(cont(page)).toHaveText(/\$44.10/);
   await page.getByRole("button", { name: "Remove" }).click();
   await expect(
     page.getByRole("button", { name: "Have a code?" }),

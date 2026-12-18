@@ -131,3 +131,57 @@ test("only the server writes processing_jobs.verify", () => {
     "before insert or update of verify on public.processing_jobs",
   );
 });
+
+test.describe("one verified match, bought outright", () => {
+  const match = flat(
+    readFileSync(
+      path.join(
+        process.cwd(),
+        "supabase/migrations/20261217213905_verified_match_credit.sql",
+      ),
+      "utf8",
+    ),
+  );
+
+  test("a paid match is a credit marked match", () => {
+    expect(match).toContain("check (pack = any (array['1h', '5h', 'match']))");
+  });
+
+  test("an unspent paid match makes the next upload verified, unless the caller says otherwise", () => {
+    expect(match).toContain(
+      "v_verify := coalesce( p_verify, v_plan = 'player-pro' or exists ( select 1 from public.video_credits vc where vc.user_id = p_user_id and vc.pack = 'match' and vc.kind = 'verified' and vc.remaining_seconds > 0 and vc.expires_at > now() ) );",
+    );
+  });
+
+  test("the paid match is spent first, so it pays for the upload it was bought for", () => {
+    expect(match).toContain(
+      "order by (vc.pack = 'match') desc, vc.expires_at, vc.created_at, vc.id",
+    );
+  });
+
+  test("the reservation keeps its grants: create or replace, same signature", () => {
+    expect(match).toContain(
+      "create or replace function public.reserve_plan_personal_quota(",
+    );
+    expect(match).not.toMatch(/drop function/);
+  });
+});
+
+test("a paid match makes one upload verified, not every upload after it", () => {
+  const once = flat(
+    readFileSync(
+      path.join(
+        process.cwd(),
+        "supabase/migrations/20261218014310_match_credit_single_use.sql",
+      ),
+      "utf8",
+    ),
+  );
+  expect(once).toContain(
+    "and not exists ( select 1 from public.video_credit_spends sp where sp.credit_id = vc.id and sp.released = false )",
+  );
+  expect(once).toContain(
+    "create or replace function public.reserve_plan_personal_quota(",
+  );
+  expect(once).not.toMatch(/drop function/);
+});
