@@ -291,6 +291,11 @@ export interface FilmFullscreenProps {
     saves?: boolean;
     saving?: boolean;
     saveError?: string | null;
+    /** A save landed this visit and can be taken back: the bar says so. */
+    justSaved?: boolean;
+    undoing?: boolean;
+    /** Take back the last save; absent with none to take back. */
+    onUndoSave?: () => void;
   } | null;
 }
 
@@ -2282,7 +2287,12 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         width={drawerWidth}
         tools={tools}
         footer={
-          cleanSession && (cleaning || guide?.words) ? (
+          cleanSession &&
+          (cleaning ||
+            guide?.words ||
+            p.clean?.justSaved ||
+            p.clean?.undoing ||
+            p.clean?.saveError) ? (
             <CleanBar
               words={guide?.words ?? null}
               cleaning={cleaning}
@@ -2293,6 +2303,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               saves={p.clean?.saves}
               saving={p.clean?.saving}
               error={p.clean?.saveError}
+              saved={p.clean?.justSaved}
+              undoing={p.clean?.undoing}
+              onUndo={p.clean?.onUndoSave}
             />
           ) : undefined
         }
@@ -2692,6 +2705,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onToggleCourt={toggleCourt}
                 onExit={exit}
                 onCleanMatch={p.clean && !cleaning ? startClean : undefined}
+                onUndoSave={!cleaning ? p.clean?.onUndoSave : undefined}
                 // The phone's bar has no title line: at 402px tall it would sit
                 // under a bottom corner, and the board already names both.
                 hide={p.phone ? ["more", "title"] : undefined}
@@ -2714,6 +2728,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onSelectShot={selectCleanShot}
                 onToggleTarget={toggleCleanTarget}
                 onLetGo={held ? letGoOfCleanShot : null}
+                onUndoSave={p.clean?.onUndoSave}
               >
                 {drawer}
               </CleanRail>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Check } from "lucide-react";
 
 import { advButton } from "@/lib/ui/adv-button";
@@ -27,6 +28,9 @@ export function CleanBar({
   saves = false,
   saving = false,
   error = null,
+  saved = false,
+  undoing = false,
+  onUndo,
 }: {
   /** What is left to do (`guideWords`); null when all is checked. */
   words: string | null;
@@ -42,7 +46,14 @@ export function CleanBar({
   saving?: boolean;
   /** Why the last save did not happen. */
   error?: string | null;
+  /** A save just landed: the line says so, with Undo beside it. */
+  saved?: boolean;
+  undoing?: boolean;
+  onUndo?: () => void;
 }) {
+  // Undo asks once more in place: the room is fullscreen, where a browser
+  // dialog does not show. Looking away takes the question back.
+  const [sure, setSure] = useState(false);
   return (
     <div
       data-clean-bar={cleaning ? "cleaning" : "watching"}
@@ -56,6 +67,32 @@ export function CleanBar({
             className="line-clamp-2 text-[var(--rail-amber)]"
           >
             {error}
+          </span>
+        ) : undoing ? (
+          <span className="truncate">Undoing…</span>
+        ) : !cleaning && saved && onUndo ? (
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span className="inline-flex items-center gap-[7px]">
+              <Check
+                className="size-3.5 text-[var(--success)]"
+                strokeWidth={2.2}
+                aria-hidden="true"
+              />
+              Stats updated
+            </span>
+            <button
+              type="button"
+              data-clean-undo={sure ? "sure" : ""}
+              onClick={() => {
+                if (!sure) return setSure(true);
+                setSure(false);
+                onUndo();
+              }}
+              onBlur={() => setSure(false)}
+              className="cursor-pointer rounded-[var(--radius-button)] px-1.5 py-1 text-white/70 underline-offset-2 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            >
+              {sure ? "Yes, undo it" : "Undo"}
+            </button>
           </span>
         ) : cleaning && verified ? (
           <span className="truncate">Verified by Advantage</span>

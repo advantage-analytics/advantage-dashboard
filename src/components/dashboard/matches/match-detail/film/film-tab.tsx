@@ -1207,6 +1207,9 @@ function FilmRoom({
   const [cleanSave, setCleanSave] = useState<{
     busy: boolean;
     error: string | null;
+    /** A save landed this visit: the bar offers to take it back. */
+    saved?: boolean;
+    undoing?: boolean;
   }>({ busy: false, error: null });
   const finishCleaning = useCallback(async () => {
     if (!saveClean || !clean.unsaved) {
@@ -1235,12 +1238,38 @@ function FilmRoom({
     router.refresh();
     setCleanSave({
       busy: false,
+      saved: result.changed > 0 || clean.checked > 0,
       error: result.statsRebuilt
         ? null
         : "Saved, but the stats could not be rebuilt.",
     });
     stopCleaning();
   }, [saveClean, clean, match.id, router, stopCleaning]);
+  // Undo last save: the match goes back to its backup from before that save,
+  // and the list starts over from those points when they arrive. Offered on
+  // a match with a saved cleaning and no edit waiting, which an undo would
+  // drop.
+  const undoSaveAction = cleanRequest.undoSave;
+  const canUndoSave =
+    undoSaveAction !== null &&
+    !clean.unsaved &&
+    clean.compare === null &&
+    clean.source.some((point) => point.cleaned || point.cleanEdited);
+  const undoCleaning = useCallback(async () => {
+    if (!undoSaveAction) return;
+    setCleanSave({ busy: false, error: null, undoing: true });
+    const result = await undoSaveAction(match.id).catch(() => ({
+      ok: false as const,
+      error: "Could not undo. Check your connection and try again.",
+    }));
+    if (!result.ok) {
+      setCleanSave({ busy: false, error: result.error });
+      return;
+    }
+    clean.saved();
+    router.refresh();
+    setCleanSave({ busy: false, error: null });
+  }, [undoSaveAction, clean, match.id, router]);
   const cleanRoom = canClean
     ? {
         session: clean,
@@ -1250,6 +1279,9 @@ function FilmRoom({
         saves: cleanSaves,
         saving: cleanSave.busy,
         saveError: cleanSave.error,
+        justSaved: cleanSave.saved === true && canUndoSave,
+        undoing: cleanSave.undoing === true,
+        onUndoSave: canUndoSave ? () => void undoCleaning() : undefined,
       }
     : null;
   const originRect = useCallback(

@@ -237,8 +237,12 @@ test.describe("Clean match: in the room", () => {
   const room = readFileSync(`${FILM}/film-fullscreen.tsx`, "utf8");
   const rail = readFileSync(`${FILM}/clean/clean-rail.tsx`, "utf8");
 
-  test("the bar is drawn while there is something to check, or cleaning", () => {
-    expect(room).toContain("(cleaning || guide?.words)");
+  test("the bar is drawn while there is something to check, say or undo, or cleaning", () => {
+    expect(room).toContain("(cleaning ||");
+    expect(room).toContain("guide?.words ||");
+    // A save just landed, an undo is running, or one of them was refused.
+    expect(room).toContain("p.clean?.justSaved ||");
+    expect(room).toContain("p.clean?.saveError)");
     expect(room).toContain("onCleanMatch={p.clean && !cleaning");
   });
 

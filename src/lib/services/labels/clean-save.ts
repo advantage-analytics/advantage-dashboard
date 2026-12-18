@@ -605,10 +605,14 @@ export async function undoCleanSave(params: {
   matchId: string;
 }): Promise<CleanUndoResult> {
   const { db, matchId } = params;
-  const { data: jobs, error } = await db
-    .from("processing_jobs")
-    .select("label_backup_keys")
-    .eq("match_id", matchId);
+  // The backups' names and the match as it stands, together.
+  const [{ data: jobs, error }, now] = await Promise.all([
+    db
+      .from("processing_jobs")
+      .select("label_backup_keys")
+      .eq("match_id", matchId),
+    readPublished(db, matchId),
+  ]);
   if (error) return { ok: false, error: "Could not read the match's backups." };
   const keys = ((jobs ?? []) as { label_backup_keys: string[] | null }[])
     .flatMap((job) => job.label_backup_keys ?? [])
@@ -632,7 +636,6 @@ export async function undoCleanSave(params: {
   if (!backup || !used || backup.matchId !== matchId) {
     return { ok: false, error: "There is no saved cleaning to undo." };
   }
-  const now = await readPublished(db, matchId);
   // Only a match that still reads as cleaned: once the first save is undone
   // there is nothing left to take back, whatever older backups remain.
   if (
@@ -663,11 +666,13 @@ export async function undoCleanSave(params: {
       error: `Not undone. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
-  await db.storage.from(RESULTS_BUCKET).remove([used]);
-  try {
-    await recomputeStats(db, matchId);
-  } catch {
-    return { ok: true, summaryDue: false };
-  }
-  return { ok: true, summaryDue: true };
+  // The spent backup goes while the statistics are rebuilt.
+  const [, rebuilt] = await Promise.all([
+    db.storage.from(RESULTS_BUCKET).remove([used]),
+    recomputeStats(db, matchId).then(
+      () => true,
+      () => false,
+    ),
+  ]);
+  return { ok: true, summaryDue: rebuilt };
 }

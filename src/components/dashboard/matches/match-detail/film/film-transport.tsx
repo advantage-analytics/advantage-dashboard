@@ -149,6 +149,8 @@ export interface FilmTransportProps {
   onExit: () => void;
   /** Clean match (prototype): the More menu's item, where cleaning can start. */
   onCleanMatch?: () => void;
+  /** Take back the last saved cleaning; absent with none to take back. */
+  onUndoSave?: () => void;
   /**
    * Controls to leave off the bar. Default none — the room draws all of them.
    * The admin labelling console's player has no bookmarks, a court panel of
@@ -491,7 +493,7 @@ export function FilmTransport(p: FilmTransportProps) {
             Otherwise it is still drawn on the handoff and defined nowhere:
             inert, and says so. */}
         {shown("more") && p.onCleanMatch ? (
-          <MoreMenu onCleanMatch={p.onCleanMatch} />
+          <MoreMenu onCleanMatch={p.onCleanMatch} onUndoSave={p.onUndoSave} />
         ) : shown("more") ? (
           <ChromeTooltip label="More" detail="Not wired up yet" side="top">
             <button
@@ -514,14 +516,26 @@ export function FilmTransport(p: FilmTransportProps) {
 }
 
 /** The transport's More menu, where it has something to offer. */
-function MoreMenu({ onCleanMatch }: { onCleanMatch: () => void }) {
+function MoreMenu({
+  onCleanMatch,
+  onUndoSave,
+}: {
+  onCleanMatch: () => void;
+  onUndoSave?: () => void;
+}) {
   const [open, setOpen] = useState(false);
+  // Asked once more in the menu: the room is fullscreen, where a browser
+  // dialog does not show.
+  const [sure, setSure] = useState(false);
   return (
     <FilmDarkMenu
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSure(false);
+      }}
       label="More"
-      width={180}
+      width={220}
       trigger={
         <button
           type="button"
@@ -544,6 +558,23 @@ function MoreMenu({ onCleanMatch }: { onCleanMatch: () => void }) {
           onCleanMatch();
         }}
       />
+      {onUndoSave ? (
+        <FilmDarkMenuItem
+          label={sure ? "Yes, undo last save" : "Undo last save"}
+          description={
+            sure ? "This can't be taken back" : "The match as it was before it"
+          }
+          onSelect={
+            sure
+              ? () => {
+                  setOpen(false);
+                  setSure(false);
+                  onUndoSave();
+                }
+              : () => setSure(true)
+          }
+        />
+      ) : null}
     </FilmDarkMenu>
   );
 }
