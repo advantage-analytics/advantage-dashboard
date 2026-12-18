@@ -416,6 +416,8 @@ interface Fakes {
   spent: Set<string>;
   wantsAlerts: boolean;
   creditSeconds: number;
+  /** The `kind` each credit read asked for. */
+  creditKinds: (string | undefined)[];
   email: string | null;
   staff: { user_id: string; email: string }[];
 }
@@ -427,6 +429,7 @@ function harness(overrides: Partial<Fakes> = {}) {
     spent: new Set(),
     wantsAlerts: true,
     creditSeconds: 0,
+    creditKinds: [],
     email: "jordan@example.com",
     staff: [{ user_id: "owner-1", email: "alex@example.com" }],
     ...overrides,
@@ -492,8 +495,13 @@ function harness(overrides: Partial<Fakes> = {}) {
       },
       "@/lib/services/splitstep/quota": {
         NO_CREDITS: { seconds: 0, grantedSeconds: 0, nextExpiresAt: null },
-        readCreditBalance: async () => ({
-          seconds: fakes.creditSeconds,
+        readCreditBalance: async (
+          _db: unknown,
+          _user: string,
+          _now: Date,
+          kind?: string,
+        ) => ({
+          seconds: (fakes.creditKinds.push(kind), fakes.creditSeconds),
           grantedSeconds: 0,
           nextExpiresAt: null,
         }),
@@ -605,6 +613,8 @@ test.describe("the notifier, on fakes", () => {
     expect(fakes.sent[0].text).toContain(
       "new matches use your 2h of extra hours",
     );
+    // A Player's verified hours never carry an upload with the switch off.
+    expect(fakes.creditKinds).toEqual(["ai"]);
   });
 
   test("below 80% nothing is read and nothing is sent", async () => {

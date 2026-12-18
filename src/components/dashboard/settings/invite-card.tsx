@@ -1,93 +1,94 @@
-import { CopyLink } from "@/components/dashboard/shared/copy-link";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy } from "lucide-react";
+
 import {
-  SettingsCard,
-  SettingsCardTitle,
-} from "@/components/dashboard/settings/settings-card";
-import { StatePill } from "@/components/ui/state-pill";
-import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
+  GiftTile,
+  GivePresent,
+} from "@/components/dashboard/settings/gift-tile";
+import {
+  CODE_DISCOUNT_PERCENT,
+  INVITE_REWARD_HOURS,
+  INVITE_REWARDS_PER_YEAR,
+} from "@/lib/billing/plans";
+import { advButton } from "@/lib/ui/adv-button";
 import type { InviteCardView } from "@/lib/data/invite-view";
 
 /**
- * Settings › Plan's last card (board 3, personal workspace only): the
- * player's invite link with Copy, their code, and the friends who signed up
- * with it. The inviter earns verified hours once the friend's first payment clears.
+ * Settings › Plan's last card (personal workspace only), the gift tile
+ * "10% off, distilled" (picked 2026-12-16): a title, one sentence, and one
+ * row — Copy your link, the code, and how many of this year's
+ * `INVITE_REWARDS_PER_YEAR` friends have earned the inviter hours. A friend's
+ * code takes 10% off their plan for 12 months; the inviter gets
+ * `INVITE_REWARD_HOURS` verified hours when that friend's first subscription
+ * payment clears.
  */
 export function InviteCard({ view }: { view: InviteCardView }) {
-  return (
-    <SettingsCard className="gap-4 bg-[var(--surface-card)]">
-      <div className="flex flex-col gap-1">
-        <SettingsCardTitle
-          trailing={
-            view.earned ? (
-              <span className="text-[11px] text-[var(--ink-600)]">
-                {view.earned}
-              </span>
-            ) : undefined
-          }
-        >
-          Invite a player
-        </SettingsCardTitle>
-        <span className="text-[12px] leading-[1.5] text-[var(--ink-600)]">
-          You get {INVITE_REWARD_HOURS} verified hours when they subscribe.
-        </span>
-      </div>
+  const [copied, setCopied] = useState<"yes" | "refused" | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-      <div className="flex flex-col gap-2">
-        <CopyLink link={view.link} icon />
-        <span className="text-[11px] text-[var(--ink-600)]">
-          Or tell them your code at checkout:{" "}
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(`https://${view.link}`);
+      setCopied("yes");
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(null), 2000);
+    } catch {
+      // Shown instead, to select by hand.
+      setCopied("refused");
+    }
+  };
+
+  return (
+    <GiftTile
+      label={`Give ${CODE_DISCOUNT_PERCENT}% off, get a match on us`}
+      art={
+        <GivePresent
+          className="w-[88px] translate-x-1"
+          percent={CODE_DISCOUNT_PERCENT}
+        />
+      }
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="text-title text-[var(--ink-900)]">
+          Give {CODE_DISCOUNT_PERCENT}% off, get a match on us
+        </h2>
+        <p className="max-w-[52ch] text-[13px] leading-[1.55] text-[var(--ink-600)]">
+          Friends get {CODE_DISCOUNT_PERCENT}% off their plan for a year. You
+          get {INVITE_REWARD_HOURS} verified hours for each one who subscribes.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <button
+          type="button"
+          aria-live="polite"
+          onClick={() => void copy()}
+          className={advButton("outline", "sm")}
+        >
+          {copied === "yes" ? (
+            <Check className="size-3.5" strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <Copy className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+          )}
+          {copied === "yes" ? "Link copied" : "Copy your link"}
+        </button>
+        <span className="text-[12px] text-[var(--ink-600)]">
+          or code{" "}
           <span className="font-medium tracking-[0.4px] text-[var(--ink-900)]">
             {view.code}
           </span>
         </span>
+        <span className="ml-auto text-[12px] text-[var(--ink-600)] tabular-nums">
+          {view.paidThisYear} of {INVITE_REWARDS_PER_YEAR} friends this year
+        </span>
       </div>
-
-      {view.invites.length === 0 ? (
-        <p
-          data-empty="invites"
-          className="border-t border-[var(--border-hairline)] pt-3 text-[11px] text-[var(--ink-600)]"
-        >
-          People who sign up with your link show here.
-        </p>
-      ) : (
-        <div className="flex flex-col">
-          <div className="flex justify-between pb-2">
-            <span className="eyebrow-sm">Invites</span>
-            <span className="text-[11px] text-[var(--ink-600)] tabular-nums">
-              {view.invites.length}
-            </span>
-          </div>
-          {view.invites.map((invite) => (
-            <div
-              key={invite.id}
-              className="flex items-center gap-3 border-t border-[var(--border-hairline)] py-2.5 last:border-b"
-            >
-              <span
-                aria-hidden="true"
-                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[10px] font-medium text-[var(--ink-700)]"
-              >
-                {invite.initials}
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
-                  {invite.name}
-                </span>
-                <span className="truncate text-[11px] text-[var(--ink-600)]">
-                  {invite.line}
-                </span>
-              </div>
-              <StatePill className="shrink-0">{invite.status}</StatePill>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {view.invites.length > 0 && (
-        <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
-          An invite counts once they subscribe to Player or Player Verified.
-          Free sign-ups don&apos;t earn an hour.
+      {copied === "refused" && (
+        <span className="mono text-[12px] text-[var(--ink-700)] select-all">
+          https://{view.link}
         </span>
       )}
-    </SettingsCard>
+    </GiftTile>
   );
 }

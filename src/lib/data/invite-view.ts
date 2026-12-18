@@ -29,6 +29,11 @@ export interface InviteCardView {
   earned: string | null;
   /** Friends whose first payment cleared. */
   paid: number;
+  /**
+   * Of those, the ones in the last 12 months: what the yearly cap of
+   * `INVITE_REWARDS_PER_YEAR` counts ("3 of 10 friends this year").
+   */
+  paidThisYear: number;
   invites: InviteRow[];
 }
 
@@ -49,7 +54,11 @@ export function inviteCardView(input: {
     "user_id" | "display_name" | "referred_at" | "plan"
   >[];
   grants: readonly InviterGrant[];
+  /** For the 12-month count; the moment the card is read. */
+  now?: Date;
 }): InviteCardView {
+  const yearAgo = new Date(input.now ?? new Date());
+  yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
   const grantFor = new Map<string, string>();
   for (const grant of input.grants) {
     const friend = /^ref:(.+):inviter$/.exec(grant.referral_grant_key)?.[1];
@@ -91,6 +100,8 @@ export function inviteCardView(input: {
         ? null
         : `${hours * INVITE_REWARD_HOURS} verified hours earned`,
     paid: hours,
+    paidThisYear: [...grantFor.values()].filter((at) => new Date(at) > yearAgo)
+      .length,
     invites,
   };
 }
