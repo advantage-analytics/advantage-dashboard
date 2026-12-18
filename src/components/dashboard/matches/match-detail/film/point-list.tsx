@@ -319,6 +319,8 @@ export interface PointListTools {
    * reads as something missing.
    */
   title?: string;
+  /** Beside the title: the one or two keys worth knowing, as a quiet hint. */
+  hint?: React.ReactNode;
   /** Under the header, outside the scroller. */
   strip: React.ReactNode;
   /** What the checks ask about a point, in place of its grey line. */
@@ -703,15 +705,17 @@ export const PointList = memo(function PointList({
             {cleaning ? (
               tools.title ? (
                 <span
-                  data-list-title=""
                   className={cn(
-                    "inline-flex h-[26px] min-w-0 items-center truncate px-2 text-[12px]",
+                    "inline-flex h-[26px] min-w-0 items-center gap-2.5 px-2 text-[12px]",
                     tone === "dark"
                       ? "mb-[7px] text-[var(--on-dark)]"
                       : "text-[var(--ink-700)]",
                   )}
                 >
-                  {tools.title}
+                  <span data-list-title="" className="shrink-0">
+                    {tools.title}
+                  </span>
+                  {tools.hint}
                 </span>
               ) : null
             ) : (
