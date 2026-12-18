@@ -128,7 +128,9 @@ export interface AutoAddDependencies {
 
 /**
  * Put one job that just completed into To do, when the switch is on, its
- * workspace is not excluded and an admin's Add would offer it. Answers
+ * workspace is not excluded and an admin's Add would offer it. A job sent to
+ * be verified (`processing_jobs.verify`) is added with the switch off too: a
+ * person checking it is what the player chose, and often paid for. Answers
  * whether it was added. Never throws.
  *
  * It sends nothing: the caller emails the labellers (`notifyLabellersOfTodo`)
@@ -142,14 +144,14 @@ export async function autoAddToLabelTodo(
 ): Promise<boolean> {
   try {
     const settings = await (deps.readSettings ?? readAutoTodoSettings)(db);
-    if (!settings.enabled) return false;
 
     const { data: job, error: jobError } = await db
       .from("processing_jobs")
-      .select("match_id, matches(program_id, created_by)")
+      .select("match_id, verify, matches(program_id, created_by)")
       .eq("id", jobId)
       .maybeSingle<{
         match_id: string;
+        verify: boolean | null;
         matches:
           | { program_id: string | null; created_by: string | null }
           | { program_id: string | null; created_by: string | null }[]
@@ -162,6 +164,7 @@ export async function autoAddToLabelTodo(
       });
       return false;
     }
+    if (!settings.enabled && job.verify !== true) return false;
     const match = one(job.matches);
     const key = match ? workspaceKeyOf(match) : null;
     if (key && settings.excluded.has(key)) {

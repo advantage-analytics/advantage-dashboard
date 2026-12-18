@@ -55,6 +55,7 @@ import {
 } from "@/lib/services/splitstep/allowance";
 import {
   accountTypeFor,
+  hasPaidMatch,
   NO_CREDITS,
   readCreditBalance,
   readProgramUsedSeconds,
@@ -66,11 +67,13 @@ import type { CreditsAdded } from "@/components/dashboard/credits/add-hours-dial
 import type { CheckoutResult } from "@/lib/billing/checkout-view";
 import { planStandingFor, teamMeterSuffix } from "@/lib/billing/plan-copy";
 import {
+  creditKindForPlan,
   planHoursSeconds,
   plansHaveBegun,
   plansOnSale,
   type PersonalPlanId,
 } from "@/lib/billing/plans";
+import { verifyOffer, type VerifyOffer } from "./verify-offer";
 import { planFor } from "@/lib/user/plan";
 import { secondsLeft } from "@/lib/data/usage-format";
 import { SUBMISSION_RESPONSE_INTERRUPTED_MESSAGE } from "@/lib/admin/uploads/types";
@@ -704,7 +707,14 @@ export interface UseUploadMatchWizardReturn {
    * trimmed video's cost, absent when it was opened from the file step's
    * "Add hours" (B4) with no video priced yet.
    */
-  paywall: { neededSeconds?: number } | null;
+  paywall: { neededSeconds?: number; verifyMatch?: boolean } | null;
+  /**
+   * The last step's verify switch (`verify-offer.ts`): what the card shows
+   * and what Send sends. `paywall.verifyMatch` is its payment, at Send.
+   */
+  verifyOffer: VerifyOffer;
+  /** The player flipped the switch. */
+  setVerifyChosen: (on: boolean) => void;
   /**
    * Credits can pay for this upload: the BILLED workspace (`eligibilityWorkspace`,
    * pinned to an existing match's) is personal, and this is not the admin
@@ -1544,6 +1554,11 @@ export function useUploadMatchWizard({
   // Credits are personal: the admin console and a team workspace spend none.
   const [quotaCreditSeconds, setQuotaCreditSeconds] = useState(0);
   const [quotaGrantedSeconds, setQuotaGrantedSeconds] = useState(0);
+  // The verify switch's figures, apart from the plan's: verified extra hours,
+  // and a paid verified match no upload has used yet. Personal only.
+  const [quotaVerifiedSeconds, setQuotaVerifiedSeconds] = useState(0);
+  const [quotaPaidMatch, setQuotaPaidMatch] = useState(false);
+  const [verifyChosen, setVerifyChosen] = useState<boolean | null>(null);
   const remainingQuotaSeconds =
     quotaFreeSeconds === undefined
       ? undefined
@@ -1570,6 +1585,8 @@ export function useUploadMatchWizard({
       let used: number;
       let credits = 0;
       let granted = 0;
+      let verifiedCredits = 0;
+      let paidMatch = false;
       const scope = {
         windowed: quotaWindowed,
         billingMonth: quotaBillingMonth,
@@ -1602,14 +1619,37 @@ export function useUploadMatchWizard({
         used = sumUsedSeconds(data ?? []);
         // The personal workspace's id is the user's: their own credits, read
         // under RLS. A failed read counts none — the server still decides.
-        const balance = await readCreditBalance(
-          supabase,
-          eligibilityWorkspace.id,
-        ).catch(() => NO_CREDITS);
+        // Once plans apply, the plan's own kind of hours only (what the
+        // reservation spends with the switch off), and the verified hours and
+        // an unused paid match apart, for the switch.
+        const [balance, verified, paid] = await Promise.all([
+          readCreditBalance(
+            supabase,
+            eligibilityWorkspace.id,
+            undefined,
+            quotaWindowed ? creditKindForPlan(quotaPlanId) : undefined,
+          ).catch(() => NO_CREDITS),
+          quotaWindowed
+            ? readCreditBalance(
+                supabase,
+                eligibilityWorkspace.id,
+                undefined,
+                "verified",
+              ).catch(() => NO_CREDITS)
+            : Promise.resolve(NO_CREDITS),
+          quotaWindowed
+            ? hasPaidMatch(supabase, eligibilityWorkspace.id).catch(() => false)
+            : Promise.resolve(false),
+        ]);
         if (cancelled) return;
         credits = balance.seconds;
         granted = balance.grantedSeconds ?? 0;
+        verifiedCredits = verified.seconds;
+        paidMatch = paid;
       }
+
+      setQuotaVerifiedSeconds(verifiedCredits);
+      setQuotaPaidMatch(paidMatch);
 
       setQuotaGrantedSeconds(granted);
       setQuotaCreditSeconds((previous) => {
@@ -1635,6 +1675,7 @@ export function useUploadMatchWizard({
     quotaBillingMonth,
     quotaWindowStart,
     quotaWindowEnd,
+    quotaPlanId,
     isTrimStep,
     quotaReadNonce,
   ]);
@@ -1706,15 +1747,59 @@ export function useUploadMatchWizard({
   );
 
   /**
+   * The verify switch (`verify-offer.ts`), priced by the window Send will
+   * bill. Recomputed each render from figures the reads above keep.
+   */
+  const verifyNeededSeconds =
+    processingStrategy && formData.videoEndSeconds != null
+      ? processingStrategy.billableSeconds(
+          formData.videoStartSeconds ?? 0,
+          formData.videoEndSeconds,
+        )
+      : 0;
+  const verify: VerifyOffer = isProcessingProvider
+    ? verifyOffer({
+        workspaceKind: billedWorkspace.kind,
+        plan: quotaPlanId,
+        allowanceKind: quotaAllowance.kind,
+        windowed: quotaWindowed,
+        admin: Boolean(admin),
+        neededSeconds: verifyNeededSeconds,
+        verifiedCreditSeconds: quotaVerifiedSeconds,
+        paidMatch: quotaPaidMatch,
+        chosen: verifyChosen,
+      })
+    : { kind: "none" };
+  // Primitives for the submit's dependency list.
+  const verifyPayCents = verify.kind === "switch" ? verify.payCents : null;
+  /** What the upload sends: undefined leaves it to the plan. */
+  const verifySend: boolean | undefined =
+    verify.kind === "switch"
+      ? verify.send
+      : verify.kind === "locked" && verify.send
+        ? true
+        : undefined;
+  const verifySwitchOn = verify.kind === "switch" && verify.on;
+
+  /**
    * The paywall (B3b.5). Personal workspaces only: a team's hours are the
    * team's budget, and credits never spend there. `resumeRef` remembers what
    * a purchase should carry on into — the trim step's Continue goes on to the
    * match step; a refusal at Save leaves the player to press Save again.
    */
-  const [paywall, setPaywall] = useState<{ neededSeconds?: number } | null>(
-    null,
-  );
-  const paywallResumeRef = useRef<"match" | null>(null);
+  const [paywall, setPaywall] = useState<{
+    neededSeconds?: number;
+    verifyMatch?: boolean;
+  } | null>(null);
+  // "match": a purchase at the trim step goes on to the match step. "send":
+  // the verify switch's payment, at Send, sends once the match is paid.
+  const paywallResumeRef = useRef<"match" | "send" | null>(null);
+  // The verify switch's match is paid: Send goes on without asking again,
+  // before the re-read has counted the new verified hours.
+  const verifyPaidRef = useRef(false);
+  // The latest submit, for "Pay $X and send" to call once the payment lands
+  // (the submit is defined below the purchase handler).
+  const createMatchRef = useRef<(() => Promise<void>) | null>(null);
   const canBuyCredits = !admin && eligibilityWorkspace.kind === "personal";
   const plansActive =
     canBuyCredits && (plansOnSale() || quotaPlanId !== "free");
@@ -3238,6 +3323,25 @@ export function useUploadMatchWizard({
    */
   const handlePurchase = useCallback(
     (result: CheckoutResult) => {
+      if (result.kind === "hours" && result.verifiedMatch) {
+        // One verified match: verified hours, kept apart from the plan's.
+        // Counted at once so Send can go; the re-read confirms it.
+        setQuotaVerifiedSeconds((current) => current + result.seconds);
+        setQuotaPaidMatch(true);
+        setVerifyChosen(true);
+        setQuotaReadNonce((n) => n + 1);
+        setPaymentPending(false);
+        setPaywall(null);
+        setError(null);
+        verifyPaidRef.current = true;
+        const resume = paywallResumeRef.current;
+        paywallResumeRef.current = null;
+        // Bought at the trim step (the Free paywall's match row): on to the
+        // last step, the switch on. Bought at Send: send.
+        if (resume === "match") setStep("match");
+        else if (resume === "send") void createMatchRef.current?.();
+        return;
+      }
       if (result.kind === "hours") {
         handleCreditsAdded({ seconds: result.seconds });
         return;
@@ -3267,6 +3371,11 @@ export function useUploadMatchWizard({
       setPurchasedPlan,
       setQuotaFreeSeconds,
       setQuotaReadNonce,
+      setQuotaVerifiedSeconds,
+      setQuotaPaidMatch,
+      setVerifyChosen,
+      setPaywall,
+      setError,
     ],
   );
 
@@ -4217,10 +4326,21 @@ export function useUploadMatchWizard({
       // step read it. Before `setIsCreating`, so a refusal leaves the dialog
       // open on this step with its sentence rather than closing behind a row
       // the server would refuse a moment later.
-      const windowRefusal = refusalForWindow(
-        formData.videoStartSeconds ?? 0,
-        formData.videoEndSeconds ?? 0,
-      );
+      // The verify switch on, and this match not paid for: pay first, then
+      // send (`sendAfterPay`). On and covered, verified hours pay, so the
+      // plan-hours question below is not this upload's.
+      if (verifySwitchOn && verifyPayCents !== null && !verifyPaidRef.current) {
+        setError(null);
+        paywallResumeRef.current = "send";
+        setPaywall({ neededSeconds: verifyNeededSeconds, verifyMatch: true });
+        return;
+      }
+      const windowRefusal = verifySwitchOn
+        ? null
+        : refusalForWindow(
+            formData.videoStartSeconds ?? 0,
+            formData.videoEndSeconds ?? 0,
+          );
       if (windowRefusal) {
         if (canBuyCredits && processingStrategy) {
           setError(null);
@@ -4410,6 +4530,7 @@ export function useUploadMatchWizard({
               initialTopPlayerIsPlayer1: formData.initialTopPlayerIsPlayer1,
               adScoring: formData.adScoring,
               fixedCamera: formData.fixedCamera,
+              verify: verifySend,
             },
             onEvent: (event) => onVideoUpload?.(event),
             onTransferFailed: announceUploadFailure(result.matchId),
@@ -4964,6 +5085,7 @@ export function useUploadMatchWizard({
                 initialTopPlayerIsPlayer1: formData.initialTopPlayerIsPlayer1,
                 adScoring: formData.adScoring,
                 fixedCamera: formData.fixedCamera,
+                verify: verifySend,
               },
               onEvent: (event) => onVideoUpload?.(event),
               onTransferFailed: (message) => {
@@ -5086,7 +5208,15 @@ export function useUploadMatchWizard({
     importIdentityBlocked,
     parsedImport,
     identityMessage,
+    verifySwitchOn,
+    verifyPayCents,
+    verifyNeededSeconds,
+    verifySend,
   ]);
+
+  useEffect(() => {
+    createMatchRef.current = handleCreateMatch;
+  }, [handleCreateMatch]);
 
   return {
     // State
@@ -5168,6 +5298,8 @@ export function useUploadMatchWizard({
     quotaGrantedSeconds,
     freeHoursReturnOn: freeHoursReturn,
     paywall,
+    verifyOffer: verify,
+    setVerifyChosen,
     canBuyCredits,
     plansActive,
     quotaPlanId,

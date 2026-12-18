@@ -1,5 +1,6 @@
 "use client";
 
+import { VerifySwitchCard } from "./VerifySwitchCard";
 import { AdvSelect } from "@/components/ui/adv-select";
 import { useAdminWizardMode, AdminResultLock } from "./admin-mode";
 import { AdminBillingField, AdminWorkspaceRow } from "./AdminTargetField";
@@ -544,6 +545,8 @@ export function MatchStep() {
       detachLine,
       parsingState,
       error,
+      verifyOffer,
+      setVerifyChosen,
     },
     view: { scoreCheckVisible, oneSetSettled, trimSelected, flaggedMissing },
     actions: { dismissScoreCheck, chooseOneSet, undoOneSet },
@@ -742,31 +745,34 @@ export function MatchStep() {
       </div>
     );
   return (
-    <DetailsStepContent
-      formData={formData}
-      onInputChange={handleInputChange}
-      onFormatChange={handleFormatChange}
-      onScoreChange={handleScoreChange}
-      onTiebreakChange={handleTiebreakChange}
-      isProcessingProvider={isProcessingProvider}
-      workspaceKind={workspaceKind}
-      subject={subject}
-      teammates={teammates}
-      preset={preset}
-      attachedLine={attachedLine}
-      onAttach={attachLine}
-      onDetach={detachLine}
-      exportRead={parsingState.parseSuccess}
-      error={error}
-      scoreCheckVisible={scoreCheckVisible}
-      onScoreCheckDismiss={dismissScoreCheck}
-      oneSetSettled={oneSetSettled}
-      onOneSet={chooseOneSet}
-      onUndoOneSet={undoOneSet}
-      video={video}
-      flaggedMissing={flaggedMissing}
-      scouting={scoutingDetails}
-      teamProgram={teamProgram}
-    />
+    <>
+      <DetailsStepContent
+        formData={formData}
+        onInputChange={handleInputChange}
+        onFormatChange={handleFormatChange}
+        onScoreChange={handleScoreChange}
+        onTiebreakChange={handleTiebreakChange}
+        isProcessingProvider={isProcessingProvider}
+        workspaceKind={workspaceKind}
+        subject={subject}
+        teammates={teammates}
+        preset={preset}
+        attachedLine={attachedLine}
+        onAttach={attachLine}
+        onDetach={detachLine}
+        exportRead={parsingState.parseSuccess}
+        error={error}
+        scoreCheckVisible={scoreCheckVisible}
+        onScoreCheckDismiss={dismissScoreCheck}
+        oneSetSettled={oneSetSettled}
+        onOneSet={chooseOneSet}
+        onUndoOneSet={undoOneSet}
+        video={video}
+        flaggedMissing={flaggedMissing}
+        scouting={scoutingDetails}
+        teamProgram={teamProgram}
+      />
+      <VerifySwitchCard offer={verifyOffer} onChange={setVerifyChosen} />
+    </>
   );
 }

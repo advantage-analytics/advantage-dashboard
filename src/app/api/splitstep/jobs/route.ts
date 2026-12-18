@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
       const { data, error } = await adminClient()
         .from("processing_jobs")
         .select(
-          "id, match_id, created_by, status, external_job_id, video_object_key, start_time_seconds, end_time_seconds, attempt_count, initial_top_player_is_player1, ad_scoring, fixed_camera",
+          "id, match_id, created_by, status, external_job_id, video_object_key, start_time_seconds, end_time_seconds, attempt_count, initial_top_player_is_player1, ad_scoring, fixed_camera, verify",
         )
         .eq("id", jobId)
         .maybeSingle();

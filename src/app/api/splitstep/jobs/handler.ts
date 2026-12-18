@@ -91,6 +91,12 @@ export interface SubmitJobRow {
   initial_top_player_is_player1: boolean | null;
   ad_scoring: boolean | null;
   fixed_camera: boolean | null;
+  /**
+   * Whether a person checks this match. Written at the claim from the
+   * upload's switch, then by the reservation with what it decided. Absent
+   * from a fixture that predates it.
+   */
+  verify?: boolean | null;
 }
 
 /** The columns of `matches` this decision reads. */
@@ -133,6 +139,8 @@ export interface SubmitJobPatch {
   initial_top_player_is_player1?: boolean;
   ad_scoring?: boolean;
   fixed_camera?: boolean;
+  /** The upload's verify switch, recorded at the claim (service role). */
+  verify?: boolean;
   /** Null clears a body recorded at the claim that never reached the vendor. */
   vendor_request?: VendorRequestRecord | null;
   external_job_id?: string;
@@ -186,6 +194,8 @@ export interface SubmitJobDeps {
     userId: string;
     workspace: Workspace;
     seconds: number;
+    /** The upload's verify switch; null is "as the plan says". */
+    verify: boolean | null;
   }): Promise<QuotaReservation>;
   /** `releaseQuota()` — hands a reservation back on any failure past it. */
   releaseQuota(jobId: string): Promise<void>;
@@ -257,6 +267,12 @@ interface SubmitBody {
   initialTopPlayerIsPlayer1?: boolean;
   adScoring?: boolean;
   fixedCamera?: boolean;
+  /**
+   * The last step's verify switch: true has a person check the match, false
+   * sends it with AI analysis, absent leaves it to the plan. Like the three
+   * answers above, a resubmission sends none and the row supplies it.
+   */
+  verify?: boolean;
 }
 
 export async function handleSubmitJob(
@@ -277,6 +293,7 @@ export async function handleSubmitJob(
   }
 
   const { jobId, initialTopPlayerIsPlayer1, adScoring, fixedCamera } = body;
+  const bodyVerify = typeof body.verify === "boolean" ? body.verify : null;
 
   if (!jobId) {
     return NextResponse.json({ error: "jobId is required" }, { status: 400 });
@@ -439,6 +456,13 @@ export async function handleSubmitJob(
     typeof fixedCamera === "boolean"
       ? fixedCamera
       : (job.fixed_camera ?? match.fixed_camera);
+
+  // The verify switch: the body's answer, else what the row recorded. The row
+  // can only say "yes" — `verify` defaults to false, so a false there may be
+  // nobody's answer — and a missing answer leaves it to the plan (null). The
+  // one case that loses: a Player who switched a paid match OFF, whose first
+  // POST never reached the claim. The retry then spends the paid match.
+  const effectiveVerify = bodyVerify ?? (job.verify === true ? true : null);
 
   if (typeof effectiveTopPlayer !== "boolean") {
     // Refused rather than defaulted. A default here is a coin flip on which
@@ -612,6 +636,7 @@ export async function handleSubmitJob(
     // The body itself, written before the POST so a crash mid-submit still
     // leaves a record of what we were about to send.
     vendor_request: vendorRequestRecord(vendorRequest),
+    ...(effectiveVerify !== null ? { verify: effectiveVerify } : {}),
   };
 
   // A compare-and-set claim serializes concurrent submits BEFORE quota or
@@ -684,6 +709,7 @@ export async function handleSubmitJob(
       userId,
       workspace: billingWorkspace,
       seconds: billableSeconds,
+      verify: effectiveVerify,
     });
   } catch (err) {
     // `QuotaReserveError.code`, read by shape so a stub need not import it.

@@ -91,6 +91,11 @@ export type CheckoutMode =
   | { kind: "hours" }
   /** The upload wizard, at Send: the trimmed video costs `neededSeconds`. */
   | { kind: "paywall"; neededSeconds: number }
+  /**
+   * The upload wizard's verify switch, at Send: pay for this one match to be
+   * verified (checkout `kind: "match"`), priced by its `neededSeconds`.
+   */
+  | { kind: "verify-match"; neededSeconds: number }
   | { kind: "upgrade" }
   /** Settings › Plan "Switch to yearly": the same plan, paid yearly from today. */
   | { kind: "yearly" }
@@ -112,6 +117,7 @@ export type CheckoutScene =
   | "hours"
   | "paywall-free"
   | "paywall-subscriber"
+  | "verify-match"
   | "upgrade"
   | "pay-yearly"
   | "change";
@@ -370,6 +376,7 @@ export function checkoutScene(
   if (mode.kind === "paywall") {
     return isPaid(account.plan) ? "paywall-subscriber" : "paywall-free";
   }
+  if (mode.kind === "verify-match") return "verify-match";
   // Extra hours are for subscribers: Free chooses a plan instead.
   if (mode.kind === "hours") return isPaid(account.plan) ? "hours" : "choose";
   // A plan to change is a plan held: anyone else is choosing their first.
@@ -485,6 +492,7 @@ export function initialSelection(
         hours,
       };
     case "paywall-subscriber":
+    case "verify-match":
     case "hours":
       return { choice: "hours", period: account.period ?? "monthly", hours };
   }
@@ -795,6 +803,16 @@ function noHoursToCredit(preview: PreviewState): boolean {
   );
 }
 
+/** What one verified match of `needed` seconds costs, said under the rows. */
+function verifiedMatchAside(needed: number): string {
+  const over = Math.max(0, needed - VERIFIED_MATCH_HOURS * 3600);
+  return `${usd(VERIFIED_MATCH_PRICE)} covers up to ${VERIFIED_MATCH_HOURS} hours of video${
+    over > 0
+      ? `; the other ${unbroken(formatHoursLong(over))} is ${usd(VERIFIED_HOUR_PRICE)} an hour`
+      : ""
+  }. A person checks every point before it's marked Verified. ${SALES_FINAL}`;
+}
+
 function payLabel(amount: string, sendsAfterPay: boolean): string {
   return sendsAfterPay ? `Pay ${amount} and send` : `Continue to pay ${amount}`;
 }
@@ -1015,6 +1033,49 @@ export function buildCheckoutView(input: {
     };
   }
 
+  if (scene === "verify-match" && mode.kind === "verify-match") {
+    const needed = mode.neededSeconds;
+    // Full price, as the Free paywall shows it: a code's 10% is for the
+    // account's first match only, which checkout knows and this view does
+    // not, so the payment step shows Stripe's amount.
+    const matchCents = verifiedMatchPriceCents(needed, false);
+    return {
+      scene,
+      band: {
+        lead: "Verify",
+        figure: "this match",
+        trail: ".",
+        body: "A person checks every point and marks the match Verified by Advantage.",
+        offer: `${formatHoursLong(needed)} of video`,
+        offerDetail: "Paid once, no plan change",
+      },
+      periodPills: false,
+      radioLabel: "Verified match",
+      rows: [
+        {
+          id: "hours",
+          name: "One verified match",
+          line: `${formatHoursLong(needed)} of video · Checked by a person`,
+          price: formatUsdCents(matchCents),
+          then: "once",
+          selectable: true,
+          selected: true,
+        },
+      ],
+      aside: verifiedMatchAside(needed),
+      sampleLink: false,
+      problem: null,
+      secondary: "Not now",
+      primary: payLabel(formatUsdCents(matchCents), sendsAfterPay),
+      action: {
+        kind: "hours",
+        hours: needed / 3600,
+        amountCents: matchCents,
+        matchSeconds: needed,
+      },
+    };
+  }
+
   const needed = mode.kind === "paywall" ? mode.neededSeconds : 0;
   const neededBand = {
     lead: "This match needs",
@@ -1059,12 +1120,7 @@ export function buildCheckoutView(input: {
     let aside: string;
     let action: CheckoutAction;
     if (chosen === "hours") {
-      const over = Math.max(0, needed - VERIFIED_MATCH_HOURS * 3600);
-      aside = `${usd(VERIFIED_MATCH_PRICE)} covers up to ${VERIFIED_MATCH_HOURS} hours of video${
-        over > 0
-          ? `; the other ${unbroken(formatHoursLong(over))} is ${usd(VERIFIED_HOUR_PRICE)} an hour`
-          : ""
-      }. A person checks every point before it's marked Verified. ${SALES_FINAL}`;
+      aside = verifiedMatchAside(needed);
       action = {
         kind: "hours",
         hours: needed / 3600,

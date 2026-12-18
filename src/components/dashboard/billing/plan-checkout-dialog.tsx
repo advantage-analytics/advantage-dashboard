@@ -188,7 +188,10 @@ export function PlanCheckoutDialog({
   /** A refusal already on screen (the design preview's fixtures). */
   refusal?: string;
 }) {
-  const needed = mode.kind === "paywall" ? mode.neededSeconds : "none";
+  const needed =
+    mode.kind === "paywall" || mode.kind === "verify-match"
+      ? mode.neededSeconds
+      : "none";
   const picked = mode.kind === "choose" ? `${mode.plan}:${mode.period}` : "";
   // Here, not in the body: the body is remounted when the payment becomes
   // pending or stops being so, and when the dialog is closed and reopened.
@@ -815,7 +818,7 @@ function PlanCheckoutContent({
         firstMonth: discounted ?? account.firstMonthEligible,
         totals,
         sendsAfterPay,
-        keepsVideo: mode.kind === "paywall",
+        keepsVideo: mode.kind === "paywall" || mode.kind === "verify-match",
       })
     : null;
 
