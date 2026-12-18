@@ -17,7 +17,12 @@ import {
 } from "@/lib/services/labels/ending-derived";
 import { planGameBoundary } from "@/lib/services/labels/game-boundary";
 import {
+  autoGameFix,
+  autoGameFixKey,
+} from "@/lib/services/labels/game-auto-shift";
+import {
   applyGameShift,
+  planGamePullFrom,
   planGameShift,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
@@ -49,7 +54,11 @@ import {
   planPointSplit,
 } from "@/lib/services/labels/point-split";
 import { agreement, type Agreement } from "@/lib/services/labels/compare";
-import { labelScores, type LabelScores } from "@/lib/services/labels/score";
+import {
+  gameKey,
+  labelScores,
+  type LabelScores,
+} from "@/lib/services/labels/score";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
   isServeStroke,
@@ -73,6 +82,7 @@ import {
 } from "./clean-store";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
+import { GAME_RIGHT_KEY } from "./clean-games";
 import {
   readsAsAdScoring,
   serveSidesOf,
@@ -408,6 +418,57 @@ export function endPointRows(
   );
 }
 
+/**
+ * Games that put their own boundaries right, as the console's do
+ * (game-auto-shift.ts): once every point of the games involved is checked,
+ * where a game ends is arithmetic, so a game running past the point that
+ * decided it hands the rest on, and one stopping short takes the next
+ * game's first points. Never on an unchecked point, where a game that does
+ * not add up is more often a wrong winner, and never on a game the cleaner
+ * said is right as it stands. Each pass fixes the first such game; the next
+ * may then be ready.
+ */
+export function settleGameRows(
+  rows: readonly LabelPoint[],
+  adScoring: boolean,
+  start: LabelStartScore | null = null,
+): LabelPoint[] {
+  let now = rows as LabelPoint[];
+  const done = new Set<string>();
+  for (let pass = 0; pass < 24; pass += 1) {
+    const fix = autoGameFix(now, adScoring, null, start);
+    if (!fix) break;
+    const key = autoGameFixKey(fix);
+    if (done.has(key)) break;
+    done.add(key);
+    const from =
+      fix.kind === "shift"
+        ? now.find((p) => p.id === fix.fromPointId)
+        : now.find((p) => p.status !== "deleted" && gameKey(p) === fix.gameKey);
+    if (!from || from.setNumber === null || from.gameNumber === null) break;
+    // "It's right" on the game: its count is the cleaner's to keep.
+    const first = now.find(
+      (p) => p.status !== "deleted" && gameKey(p) === gameKey(from),
+    );
+    if (first?.dismissed.includes(GAME_RIGHT_KEY)) break;
+    if (fix.kind === "shift") {
+      const moved = shiftRows(now, adScoring, fix.fromPointId, start);
+      if ("error" in moved) break;
+      now = moved;
+    } else {
+      const plan = planGamePullFrom(
+        now,
+        { setNumber: from.setNumber, gameNumber: from.gameNumber },
+        adScoring,
+        start,
+      );
+      if (!("ok" in plan)) break;
+      now = applyShotSwaps(applyGameShift(now, plan.writes), plan.shots);
+    }
+  }
+  return now;
+}
+
 /** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
 export function shiftRows(
   rows: readonly LabelPoint[],
@@ -600,15 +661,20 @@ export function useCleanSession(
     startScore,
   ]);
 
-  const commit = useCallback((next: (rows: LabelPoint[]) => LabelPoint[]) => {
-    setNotice(null);
-    setHistory((h) => {
-      const after = next(h.now);
-      return after === h.now
-        ? h
-        : { past: [...h.past, h.now], now: after, future: [] };
-    });
-  }, []);
+  const commit = useCallback(
+    (next: (rows: LabelPoint[]) => LabelPoint[]) => {
+      setNotice(null);
+      setHistory((h) => {
+        const edited = next(h.now);
+        if (edited === h.now) return h;
+        // With the edit, in one step of Undo: the games it leaves fully
+        // checked put their own boundaries right (`settleGameRows`).
+        const after = settleGameRows(edited, adScoring, startScore);
+        return { past: [...h.past, h.now], now: after, future: [] };
+      });
+    },
+    [adScoring, startScore],
+  );
   /** A structural edit: planned on the rows as they stand, refused with a notice. */
   const operate = useCallback(
     (run: (rows: LabelPoint[]) => LabelPoint[] | { error: string }) => {

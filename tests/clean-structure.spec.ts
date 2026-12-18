@@ -13,9 +13,11 @@ import {
   deleteShotRows,
   endPointRows,
   restoreShotRows,
+  settleGameRows,
   shiftRows,
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import { GAME_RIGHT_KEY } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
@@ -449,4 +451,45 @@ test("deleting a shot the cleaner added takes it out whole, nothing left greyed"
   // One the analysis read stays, marked, to be put back.
   const cut = deleteShotRows(rows, "s2");
   expect(cut[0].shots.map((s) => s.status)).toEqual(["kept", "deleted"]);
+});
+
+test.describe("games put their own boundaries right, once checked", () => {
+  // Game 1 runs a point long (p1 wins four, then a fifth filed with them);
+  // game 2 is p2's serve.
+  const game = (checked: boolean) => {
+    const rows = toLabelPoints(
+      [1, 2, 3, 4, 5, 6, 7].map((n) =>
+        pt({
+          id: `q${n}`,
+          pointNumber: n,
+          videoTime: n * 10,
+          setNumber: 1,
+          gameNumber: n <= 5 ? 1 : 2,
+          serverIsPlayer1: n <= 5,
+          wonByPlayer1: true,
+          resultType: "Ace",
+          shots: [],
+        }),
+      ),
+    );
+    return rows.map((p) => (checked ? { ...p, checkedAt: "now" } : p));
+  };
+  const games = (rows: LabelPoint[]) => rows.map((p) => p.gameNumber);
+
+  test("unchecked, a game that runs long is left for the cleaner", () => {
+    const rows = game(false);
+    expect(settleGameRows(rows, true)).toBe(rows);
+  });
+
+  test("checked, its extra point moves on to the next game", () => {
+    const after = settleGameRows(game(true), true);
+    expect(games(after)).toEqual([1, 1, 1, 1, 2, 2, 2]);
+  });
+
+  test("a game the cleaner said is right keeps its count", () => {
+    const rows = game(true).map((p) =>
+      p.id === "q1" ? { ...p, dismissed: [GAME_RIGHT_KEY] } : p,
+    );
+    expect(games(settleGameRows(rows, true))).toEqual([1, 1, 1, 1, 1, 2, 2]);
+  });
 });
