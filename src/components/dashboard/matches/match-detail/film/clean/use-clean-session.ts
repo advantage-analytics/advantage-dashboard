@@ -208,6 +208,12 @@ export interface CleanSession {
    * for a deciding set played as a match tiebreak.
    */
   makeTiebreak(pointId: string, type: "tiebreak" | "match_tiebreak"): void;
+  /**
+   * The game of `pointId` given to the other player (`planGameServer`):
+   * every point of an ordinary game, or a tiebreak's whole order from its
+   * first point. A point whose strokes then disagree changes hands.
+   */
+  switchGameServer(pointId: string): void;
   /** A tiebreak made an ordinary game again (`planGameType`). */
   makeOrdinaryGame(pointId: string): void;
   /**
@@ -699,6 +705,33 @@ export function tiebreakRows(
   return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
 }
 
+/**
+ * The game of `pointId` served by the other player: who serves its first
+ * point now, switched. In a tiebreak the rest of the order follows.
+ */
+export function switchGameServerRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point || point.setNumber === null || point.gameNumber === null) {
+    return { error: "That point is not in a game." };
+  }
+  const game = { setNumber: point.setNumber, gameNumber: point.gameNumber };
+  const first = rows.find(
+    (p) =>
+      p.status !== "deleted" &&
+      gameKey(p) === gameKey(game) &&
+      p.server !== null,
+  );
+  if (!first?.server) return { error: "Nobody is serving this game yet." };
+  return (
+    gameServerRows(rows, game, first.server === "p1" ? "p2" : "p1") ?? {
+      error: "This game's server can't be changed.",
+    }
+  );
+}
+
 /** A tiebreak made an ordinary game: one server, the tiebreak's first. */
 export function ordinaryGameRows(
   rows: readonly LabelPoint[],
@@ -1165,6 +1198,12 @@ export function useCleanSession(
     makeTiebreak: useCallback(
       (pointId, type) => {
         operate((r) => tiebreakRows(r, pointId, type));
+      },
+      [operate],
+    ),
+    switchGameServer: useCallback(
+      (pointId) => {
+        operate((r) => switchGameServerRows(r, pointId));
       },
       [operate],
     ),

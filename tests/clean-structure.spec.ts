@@ -22,6 +22,7 @@ import {
   shiftRows,
   splitRows,
   startGameRows,
+  switchGameServerRows,
   tiebreakRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { GAME_RIGHT_KEY } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
@@ -845,5 +846,54 @@ test.describe("a point the analysis never saw", () => {
       insertPoint: () => {},
     }).map((m) => m.label);
     expect(labels).toEqual(["Add a point above", "Add a point below"]);
+  });
+});
+
+test.describe("a game given to the other player", () => {
+  const game = () =>
+    toLabelPoints(
+      [1, 2].map((n) =>
+        pt({
+          id: `y${n}`,
+          pointNumber: n,
+          videoTime: n * 10,
+          serverIsPlayer1: true,
+          wonByPlayer1: true,
+          resultType: "Forehand Winner",
+          shots: [
+            shot(`y${n}a`, 1, true, "First Serve", "In", n * 10),
+            shot(`y${n}b`, 2, false, "Backhand", "In", n * 10 + 1),
+            shot(`y${n}c`, 3, true, "Forehand", "In", n * 10 + 2),
+          ],
+        }),
+      ),
+    );
+
+  test("every point takes the new server, and changes hands with it", () => {
+    const after = switchGameServerRows(game(), "y2");
+    if ("error" in after) throw new Error(after.error);
+    expect(after.map((p) => p.server)).toEqual(["p2", "p2"]);
+    expect(after[0].shots.map((s) => s.hitter)).toEqual(["p2", "p1", "p2"]);
+    expect(after[0].winner).toBe("p2");
+    // Twice is where it began.
+    const back = switchGameServerRows(after, "y1");
+    if ("error" in back) throw new Error(back.error);
+    expect(back.map((p) => p.server)).toEqual(["p1", "p1"]);
+    expect(back[0].winner).toBe("p1");
+  });
+
+  test("the menu names who it goes to", () => {
+    const rows = game();
+    const moves = structureMoves(
+      rows[0],
+      { rows, switchGameServer: () => {} },
+      { p1: "Lee", p2: "Kim" },
+    );
+    expect(moves).toContainEqual(
+      expect.objectContaining({
+        label: "Switch the game’s server",
+        description: "Kim serves this game",
+      }),
+    );
   });
 });

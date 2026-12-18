@@ -1037,8 +1037,9 @@ function PointMenuItems({
       ...(may("gameBoundary") ? gameMoves(point, session) : []).map((m) =>
         item(m.label, CornerDownRight, m.run, m.description),
       ),
-      ...(may("gameBoundary") ? structureMoves(point, session) : []).map((m) =>
-        item(m.label, m.adds ? Plus : CornerDownRight, m.run, m.description),
+      ...(may("gameBoundary") ? structureMoves(point, session, names) : []).map(
+        (m) =>
+          item(m.label, m.adds ? Plus : CornerDownRight, m.run, m.description),
       ),
       may("combinePoints")
         ? item("Combine with point above", Merge, plan.combineAbove?.run)
@@ -1108,8 +1109,13 @@ export function structureMoves(
   row: LabelPoint,
   session: Pick<CleanSession, "rows"> &
     Partial<
-      Pick<CleanSession, "insertPoint" | "makeTiebreak" | "makeOrdinaryGame">
+      Pick<
+        CleanSession,
+        "insertPoint" | "makeTiebreak" | "makeOrdinaryGame" | "switchGameServer"
+      >
     >,
+  /** The players' names, for "Kim serves this game". */
+  names?: SideNames,
 ): { label: string; description?: string; adds?: boolean; run: () => void }[] {
   const out: {
     label: string;
@@ -1117,9 +1123,31 @@ export function structureMoves(
     adds?: boolean;
     run: () => void;
   }[] = [];
-  const { insertPoint, makeTiebreak, makeOrdinaryGame } = session;
+  const { insertPoint, makeTiebreak, makeOrdinaryGame, switchGameServer } =
+    session;
   if (row.setNumber !== null && row.gameNumber !== null) {
     const game = { setNumber: row.setNumber, gameNumber: row.gameNumber };
+    // Who serves the game: the other player, for a game filed under the
+    // wrong one. A tiebreak's whole order turns with its first server.
+    const first = session.rows.find(
+      (p) =>
+        p.status !== "deleted" &&
+        p.setNumber === row.setNumber &&
+        p.gameNumber === row.gameNumber &&
+        p.server !== null,
+    );
+    if (switchGameServer && first?.server) {
+      const other = first.server === "p1" ? "p2" : "p1";
+      const who = names ? names[other] : "The other player";
+      out.push({
+        label: "Switch the game’s server",
+        description:
+          row.gameType === "game"
+            ? `${who} serves this game`
+            : `${who} serves first`,
+        run: () => switchGameServer(row.id),
+      });
+    }
     if (row.gameType !== "game") {
       if (makeOrdinaryGame) {
         out.push({
