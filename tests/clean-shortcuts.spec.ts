@@ -14,6 +14,10 @@ const RAIL = readFileSync(
   "src/components/dashboard/matches/match-detail/film/clean/clean-rail.tsx",
   "utf8",
 );
+const COURT = readFileSync(
+  "src/components/dashboard/matches/match-detail/film/clean/clean-court-overlay.tsx",
+  "utf8",
+);
 const ROOM = readFileSync(
   "src/components/dashboard/matches/match-detail/film/film-fullscreen.tsx",
   "utf8",
@@ -37,7 +41,7 @@ test.describe("Clean match shortcuts", () => {
       "⌫",
       "Y",
       "D",
-      "T",
+      "⇧+Click",
       "R",
       "⇧+R",
       "↑",
@@ -80,13 +84,14 @@ test.describe("Clean match shortcuts", () => {
       'lower === "h"',
       "s.callShot",
       'lower === "d"',
-      'lower === "t"',
       'lower === "c"',
       'lower === "r"',
       "ops.onSetChecked",
     ]) {
       expect(RAIL, handled).toContain(handled);
     }
+    // ⇧ Click is the court's own: a click's end is read off the half clicked.
+    expect(COURT).toContain("courtClickEnd(p.y < 50, hitterTop, flip, target)");
     expect(RAIL).toContain("onShowShortcuts");
     expect(ROOM).toContain("onLetGo={held ? letGoOfCleanShot : null}");
   });

@@ -90,9 +90,9 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
         needs: "positions",
       },
       {
-        keys: ["T"],
-        action: "Contact or landing",
-        note: "On a picked shot: which end a click on the court moves",
+        keys: ["⇧", "Click"],
+        action: "Place the other end",
+        note: "The court places the hit on the hitter's half and the landing across; Shift swaps them",
         needs: "positions",
       },
       {

@@ -505,18 +505,6 @@ export function CleanRail({
         if (patch) s.patchShot(shot.id, patch);
         return;
       }
-      // T: which end a court click moves — only with a shot picked, when the
-      // court shows it alone.
-      if (
-        lower === "t" &&
-        !e.shiftKey &&
-        may("positions") &&
-        latest.current.onLetGo
-      ) {
-        take();
-        latest.current.onToggleTarget();
-        return;
-      }
       // A adds a shot after the selected one, ⇧A before it.
       if (lower === "a" && may("addShot")) {
         take();

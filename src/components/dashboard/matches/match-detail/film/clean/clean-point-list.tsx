@@ -35,7 +35,6 @@ import {
   BlackEndedSuggestion,
   settleWellOnArrival,
   settleWellOnReach,
-  ShotTray,
   shotResultMenu,
   shotResultPatch,
   shotTrayActions,
@@ -67,6 +66,8 @@ import {
 } from "@/components/admin/labels/label-start-score";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+
+import { CleanShotTray } from "./clean-shot-tray";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { LabelShotPatch } from "@/lib/services/labels/edit";
 import {
@@ -188,7 +189,6 @@ const TRAY_KEY: Partial<Record<ShotTrayAction["key"], string>> = {
 
 const TRAY_WORDS: Partial<Record<ShotTrayAction["key"], string>> = {
   before: "Add before",
-  add: "Add after",
   split: "Split here",
   delete: "Delete",
 };
@@ -1417,9 +1417,16 @@ function OpenPoint({
             )
             // Four fit the 420px list only in fewer words; the button's
             // name (`ariaLabel`) still says all of it.
-            .map((a) => ({
+            .map((a, _i, all) => ({
               ...a,
-              label: TRAY_WORDS[a.key] ?? a.label,
+              // One Add on most shots. A point's first shot has two, so
+              // each says which side of it.
+              label:
+                a.key === "add"
+                  ? all.some((other) => other.key === "before")
+                    ? "Add after"
+                    : "Add shot"
+                  : (TRAY_WORDS[a.key] ?? a.label),
               ...(TRAY_KEY[a.key] ? { shortcut: TRAY_KEY[a.key] } : {}),
             }));
           // The first shot has no split. Add before takes its place in the
@@ -1454,7 +1461,7 @@ function OpenPoint({
                   onSelect={onSelectShot}
                 />
                 <Fold open={picked && actions.length > 0}>
-                  <ShotTray number={number} actions={actions} />
+                  <CleanShotTray number={number} actions={actions} />
                 </Fold>
               </div>
               {hintRows(shot.id)}
