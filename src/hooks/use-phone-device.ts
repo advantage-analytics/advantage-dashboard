@@ -47,8 +47,23 @@ export function usePhoneDevice(): boolean {
  * Is the viewport under the `md` breakpoint (768px)? The JavaScript twin of
  * `MobileGate`'s `md:hidden`, for a gate that must decide whether to mount at
  * all. False on the server and on the first client render.
+ *
+ * A viewport 0 or 1 px wide is not a layout measurement: Chrome reports one
+ * for a moment while a window moves to another monitor or a video goes
+ * fullscreen (a 1728px Mac desktop on a match page, 2026-12-17). It keeps the
+ * last real answer, so a desktop neither flashes the gate nor reports
+ * `mobile_gate_shown`, and a phone keeps its gate.
  */
 const NARROW = "(max-width: 767.98px)";
+const DEGENERATE_WIDTH_MAX = 1;
+
+let lastNarrow = false;
+
+function narrowSnapshot(): boolean {
+  if (window.innerWidth <= DEGENERATE_WIDTH_MAX) return lastNarrow;
+  lastNarrow = window.matchMedia(NARROW).matches;
+  return lastNarrow;
+}
 
 function subscribeNarrow(onChange: () => void): () => void {
   const mql = window.matchMedia(NARROW);
@@ -57,9 +72,5 @@ function subscribeNarrow(onChange: () => void): () => void {
 }
 
 export function useNarrowViewport(): boolean {
-  return useSyncExternalStore(
-    subscribeNarrow,
-    () => window.matchMedia(NARROW).matches,
-    () => false,
-  );
+  return useSyncExternalStore(subscribeNarrow, narrowSnapshot, () => false);
 }

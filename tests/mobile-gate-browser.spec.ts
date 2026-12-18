@@ -1,4 +1,4 @@
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
 
@@ -276,5 +276,49 @@ test.describe("mobile_gate_shown", () => {
 
   test("Ask on a phone sends nothing", async ({ browser }) => {
     expect(await capturedAt(browser, phone, "/dashboard/ask")).toEqual([]);
+  });
+});
+
+// PostHog, 2026-12-17: a 1728px Mac desktop on a match page reported a 1×1
+// viewport for a moment (the window moving to a 3440px monitor, or film going
+// fullscreen) and sent `mobile_gate_shown`. A 0–1px viewport is not a layout
+// measurement, so it must not count as narrow; a real narrow window still does.
+test.describe("a momentary 1×1 viewport on a desktop", () => {
+  const shownEvents = (page: Page) =>
+    page.evaluate(() =>
+      (
+        (window as unknown as { capturedEvents?: { event: string }[] })
+          .capturedEvents ?? []
+      ).filter((e) => e.event === "mobile_gate_shown"),
+    );
+
+  async function openOnDesktop(page: Page, path: string) {
+    await page.setViewportSize({ width: 1728, height: 1000 });
+    await page.goto(`${origin}${path}`);
+    await expect(page.getByText("Match report behind the gate")).toBeAttached();
+    await page.waitForTimeout(200);
+  }
+
+  test("sends no mobile_gate_shown", async ({ page }) => {
+    await openOnDesktop(page, "/dashboard/matches/abc");
+    await page.setViewportSize({ width: 1, height: 1 });
+    await page.waitForTimeout(200);
+    await page.setViewportSize({ width: 3440, height: 1400 });
+    await page.waitForTimeout(200);
+    expect(await shownEvents(page)).toEqual([]);
+  });
+
+  test("mounts no gate where it mounts only when shown", async ({ page }) => {
+    await openOnDesktop(page, "/admin?only=1");
+    await page.setViewportSize({ width: 1, height: 1 });
+    await page.waitForTimeout(200);
+    await expect(page.locator("[role='alertdialog']")).toHaveCount(0);
+  });
+
+  test("a real narrow window still sends it", async ({ page }) => {
+    await openOnDesktop(page, "/dashboard/matches/abc");
+    await page.setViewportSize({ width: 500, height: 900 });
+    await page.waitForTimeout(200);
+    expect(await shownEvents(page)).toHaveLength(1);
   });
 });
