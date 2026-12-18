@@ -114,10 +114,35 @@ test("recognises Firefox's wording of the same crash", () => {
   expect(event?.properties?.dom_title_count).toBe(2);
 });
 
+test("adds the same snapshot to a hydration mismatch", () => {
+  // PostHog issue 01a285d4: the production message, verbatim up to its args.
+  for (const value of [
+    "Minified React error #418; visit https://react.dev/errors/418?args[]=HTML&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.",
+    "Hydration failed because the server rendered HTML didn't match the client. As a result this tree will be regenerated on the client.",
+  ]) {
+    const event = withDomDiagnostics(exception(value, "Error"), page());
+    expect(event?.properties).toMatchObject({
+      dom_foreign_body_roots: [
+        "grammarly-desktop-integration",
+        "div#extension-root",
+      ],
+      dom_translated: true,
+    });
+    expect(event?.properties?.$exception_list).toEqual([
+      { type: "Error", value },
+    ]);
+  }
+});
+
 test("leaves every other event untouched", () => {
   for (const event of [
     exception("Cannot read properties of null (reading 'appendChild')"),
     exception("Failed to execute 'removeChild' on 'Node'", "NotFoundError"),
+    // Another minified React error, whose number only starts with 418.
+    exception(
+      "Minified React error #4180; visit https://react.dev/errors/4180",
+      "Error",
+    ),
     {
       uuid: "1",
       event: "$pageview",
