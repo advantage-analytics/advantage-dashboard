@@ -62,7 +62,11 @@ import {
   CleanListContext,
   useCleanTools,
 } from "./clean-point-list";
-import { directionOptions, directionPatch } from "./clean-direction";
+import {
+  directionOptions,
+  directionPatch,
+  serveSideByOrder,
+} from "./clean-direction";
 import { serveHitterPatch } from "./clean-edits";
 import { cleaningExport, downloadCleaning } from "./clean-export";
 import type { CleanGuide } from "./clean-flags";
@@ -504,6 +508,7 @@ export function CleanRail({
         const guess = {
           pointShots: point.shots,
           ballEnds: ballEndsRef.current,
+          serveSide: serveSideByOrder(s.rows, point.id),
         };
         const ways = directionOptions(shot, hands, guess);
         const now = ways.indexOf(placementLabel(shot, hands) ?? "");

@@ -71,6 +71,8 @@ import {
   readCleaning,
   sourceKeyOf,
 } from "./clean-store";
+import { NO_HANDS } from "@/components/admin/labels/label-format";
+import { landingForCall } from "./clean-direction";
 import {
   readsAsAdScoring,
   serveSidesOf,
@@ -321,9 +323,13 @@ export function callShotRows(
   const point = pointOfShot(rows, shotId);
   const before = point?.shots.find((s) => s.id === shotId);
   if (!point || !before) return [...rows];
-  const called = withShotChange(rows, shotId, (s) =>
-    applyLabelShotPatch(s, patch),
-  );
+  const called = withShotChange(rows, shotId, (s) => {
+    const next = applyLabelShotPatch(s, patch);
+    // A landing nobody measured goes where the new call puts it: called
+    // out, past the line; in the net, short of it (`landingForCall`).
+    const landing = landingForCall(next, NO_HANDS);
+    return landing ? applyLabelShotPatch(next, landing) : next;
+  });
   const shots = called.find((p) => p.id === point.id)!.shots;
   // Without `result_called` the rule keeps its cap of two: a longer tail may
   // be a second point, which "Did the point end here?" asks about.

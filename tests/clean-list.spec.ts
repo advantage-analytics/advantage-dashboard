@@ -10,6 +10,8 @@ import {
   assumedHit,
   directionOptions,
   directionPatch,
+  landingForCall,
+  serveSideByOrder,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
 import { asQuestion } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { switchRest } from "@/components/dashboard/matches/match-detail/film/use-point-switch";
@@ -32,8 +34,11 @@ import { pt } from "./fixtures/film-point";
 const FILM = "src/components/dashboard/matches/match-detail/film";
 
 /** A rally of one serve and one backhand, hit from the far end. */
-function rally(backhand: Partial<MatchShot> = {}) {
-  const base: MatchShot = {
+function rally(
+  backhand: Partial<MatchShot> = {},
+  serve: Partial<MatchShot> = {},
+) {
+  const first: MatchShot = {
     id: "s1",
     shotNumber: 1,
     isPlayer1: true,
@@ -48,6 +53,7 @@ function rally(backhand: Partial<MatchShot> = {}) {
     landingX: -3.5,
     landingY: 16.6,
   };
+  const base: MatchShot = { ...first, ...serve };
   return pt({
     id: "a",
     videoTime: 1,
@@ -56,7 +62,7 @@ function rally(backhand: Partial<MatchShot> = {}) {
     shots: [
       base,
       {
-        ...base,
+        ...first,
         id: "s2",
         shotNumber: 2,
         isPlayer1: false,
@@ -197,6 +203,143 @@ test.describe("Clean match: a direction, picked", () => {
     expect(
       assumedHit(shotOf([point], "s2"), { pointShots: point.shots }),
     ).toEqual({ x: 0.7, y: 0, assumed: true });
+  });
+
+  test.describe("a landing nobody measured follows the call", () => {
+    // A serve the cleaner added: a server at the near end, no positions.
+    const serveRows = (
+      result: string | null,
+      more: Partial<MatchShot> = {},
+    ) => {
+      const [point] = toLabelPoints([
+        rally(
+          {},
+          {
+            contactX: null,
+            contactY: null,
+            landingX: null,
+            landingY: null,
+            result,
+            ...more,
+          },
+        ),
+      ]);
+      // As `addShotRows` leaves one: no seed, status added.
+      const shots = point.shots.map((s) =>
+        s.id === "s1" ? { ...s, status: "added" as const, seed: null } : s,
+      );
+      return [{ ...point, shots }];
+    };
+    const served = (
+      rows: LabelPoint[],
+      direction: string,
+      side: "deuce" | "ad",
+    ) => {
+      const shot = shotOf(rows, "s1");
+      const patch = directionPatch(shot, direction, NO_HANDS, {
+        pointShots: rows[0].shots,
+        serveSide: side,
+      })!;
+      return applyLabelShotPatch(shot, patch);
+    };
+
+    test("a serve is hit from the side the score says", () => {
+      // The returner hit from the far end, so the server is at the near one.
+      const deuce = served(serveRows("In"), "T", "deuce");
+      expect(deuce.contactY).toBe(0);
+      expect(deuce.contactX!).toBeGreaterThan(0);
+      const ad = served(serveRows("In"), "T", "ad");
+      expect(ad.contactX!).toBeLessThan(0);
+      // Into the box diagonal to it.
+      expect(Math.sign(deuce.landingX!)).toBe(-1);
+      expect(Math.sign(ad.landingX!)).toBe(1);
+    });
+
+    test("in lands in the box, where the direction says", () => {
+      for (const [direction, lo, hi] of [
+        ["T", 0, 1.37],
+        ["Body", 1.37, 2.74],
+        ["Wide", 2.74, 4.115],
+      ] as const) {
+        const shot = served(serveRows("In"), direction, "deuce");
+        expect(placementLabel(shot, NO_HANDS)).toBe(direction);
+        expect(Math.abs(shot.landingX!)).toBeGreaterThanOrEqual(lo);
+        expect(Math.abs(shot.landingX!)).toBeLessThanOrEqual(hi);
+        // Past the net, short of the service line.
+        expect(shot.landingY!).toBeGreaterThan(11.885);
+        expect(shot.landingY!).toBeLessThan(11.885 + 6.4);
+        expect(shot.result).toBe("in");
+      }
+    });
+
+    test("out lands long, or wide for a wide one; net lands short of the net", () => {
+      const long = served(serveRows("Out"), "T", "deuce");
+      expect(long.landingY!).toBeGreaterThan(11.885 + 6.4);
+      expect(long.result).toBe("out");
+      const wide = served(serveRows("Out"), "Wide", "deuce");
+      expect(Math.abs(wide.landingX!)).toBeGreaterThan(4.115);
+      expect(wide.landingY!).toBeLessThan(11.885 + 6.4);
+      expect(wide.result).toBe("out");
+      const net = served(serveRows("Net"), "Body", "deuce");
+      expect(net.landingY!).toBeLessThan(11.885);
+      expect(net.result).toBe("net");
+    });
+
+    test("calling it something else moves it there, in the same direction", () => {
+      const rows = serveRows("In");
+      const placed = served(rows, "T", "deuce");
+      const out = applyLabelShotPatch(placed, {
+        result: "out",
+        result_called: true,
+      });
+      const moved = applyLabelShotPatch(out, landingForCall(out, NO_HANDS)!);
+      expect(placementLabel(moved, NO_HANDS)).toBe("T");
+      expect(moved.landingY!).toBeGreaterThan(11.885 + 6.4);
+      // A landing the analysis measured stays where it was seen to land.
+      const measured = shotOf(toLabelPoints([rally()]), "s2");
+      expect(
+        landingForCall({ ...measured, result: "out" }, NO_HANDS),
+      ).toBeNull();
+    });
+
+    test("a rally ball called out goes past the baseline", () => {
+      const [point] = toLabelPoints([
+        rally({
+          contactX: null,
+          contactY: null,
+          landingX: null,
+          landingY: null,
+          result: "Out",
+        }),
+      ]);
+      const shots = point.shots.map((s) =>
+        s.id === "s2" ? { ...s, status: "added" as const, seed: null } : s,
+      );
+      const shot = shots.find((s) => s.id === "s2")!;
+      const moved = applyLabelShotPatch(
+        shot,
+        directionPatch(shot, "Crosscourt", NO_HANDS, { pointShots: shots })!,
+      );
+      // Hit from the far end, so out is past the near baseline.
+      expect(moved.landingY!).toBeLessThan(0);
+      expect(moved.result).toBe("out");
+    });
+
+    test("the side is counted in the game, skipping what was no point", () => {
+      const row = (id: string, ending: string | null = "winner") =>
+        ({
+          id,
+          setNumber: 1,
+          gameNumber: 3,
+          status: "unchanged",
+          ending,
+        }) as Parameters<typeof serveSideByOrder>[0][number];
+      const rows = [row("a"), row("b", "let_replayed"), row("c"), row("d")];
+      expect(serveSideByOrder(rows, "a")).toBe("deuce");
+      expect(serveSideByOrder(rows, "c")).toBe("ad");
+      expect(serveSideByOrder(rows, "d")).toBe("deuce");
+      expect(serveSideByOrder(rows, "zz")).toBeNull();
+    });
   });
 
   test("the film reads the new direction too", () => {

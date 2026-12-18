@@ -126,6 +126,7 @@ import {
 import {
   directionOptions,
   directionPatch,
+  serveSideByOrder,
   type HitGuess,
 } from "./clean-direction";
 import {
@@ -1593,6 +1594,7 @@ function CleanShotRow({
     pointShots:
       session.rows.find((point) => point.id === shot.labelPointId)?.shots ?? [],
     ballEnds,
+    serveSide: serveSideByOrder(session.rows, shot.labelPointId),
   });
   const may = (action: RailAction) => allows({ permissions }, action);
   const patch = (values: LabelShotPatch | null) => {
