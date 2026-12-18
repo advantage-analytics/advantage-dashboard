@@ -1723,6 +1723,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     return (
       <CleanCourtOverlay
         shots={[pickedShot]}
+        pointShots={cleanPoint.shots ?? undefined}
         originals={NO_ORIGINALS}
         selectedId={pickedShot.id}
         target={cleanTarget}
@@ -1749,13 +1750,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     ? "Pick a shot in the list"
     : !courtCleans
       ? (cleanCallOf(cleanShot.result) ?? "Pick it to move it")
-      : cleanTarget === "contact"
-        ? cleanShot.contactX == null
-          ? "Click where it was hit"
-          : "Click to move the hit"
-        : cleanShot.landingX == null
-          ? "Click where it landed"
-          : "Click to move it";
+      : "Click to place it";
 
   // The literal `<FilmCourtLayer court={{ … }}>` reads below would otherwise
   // rebuild every render; every field here is already stable (a primitive,

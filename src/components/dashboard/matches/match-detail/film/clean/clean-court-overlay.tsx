@@ -5,7 +5,12 @@ import { useRef, useState, type PointerEvent } from "react";
 import type { MatchShot } from "@/lib/data/match-points-server";
 
 import { fromCourtPercent, toCourtPercent } from "../film-court";
-import { cleanCallOf, type CourtPoint } from "./clean-edits";
+import {
+  cleanCallOf,
+  courtClickEnd,
+  hitterAtTop,
+  type CourtPoint,
+} from "./clean-edits";
 
 /**
  * Clean match (prototype): the court card's overlay in clean mode, drawn to
@@ -16,9 +21,10 @@ import { cleanCallOf, type CourtPoint } from "./clean-edits";
  * called out or in the net), the others at 40%, each landing numbered, and a
  * dashed ghost where a moved mark started.
  *
- * Click empty court = the selected shot's landing; the ring and the dot can
- * each be dragged. No mode switch. One change per release, so each is one
- * Undo step. The press never reaches the card, whose own handlers would drag
+ * Click empty court on the hitter's own half = where the shot was hit; on
+ * the other half = where it landed (`courtClickEnd`), and the pointer shows
+ * which before the click. Shift asks for the other one. The ring and the dot
+ * can each be dragged. One change per release, so each is one Undo step. The press never reaches the card, whose own handlers would drag
  * the whole card to a corner (`useCornerDrag`).
  */
 const GRAB_PX = 10;
@@ -31,6 +37,7 @@ type Pct = { x: number; y: number };
 
 export function CleanCourtOverlay({
   shots,
+  pointShots,
   originals,
   selectedId,
   target = "landing",
@@ -40,10 +47,12 @@ export function CleanCourtOverlay({
 }: {
   /** The point's shots as edited. */
   shots: readonly MatchShot[];
+  /** Every shot of the point: where the hitter stands is read off them. */
+  pointShots?: readonly MatchShot[];
   /** The same shots as the analysis read them, for the ghosts. */
   originals: ReadonlyMap<string, MatchShot>;
   selectedId: string | null;
-  /** What a click on empty court places: the landing, or the hit. */
+  /** What a click places when the point says nothing of where anyone stands. */
   target?: "contact" | "landing";
   youIsPlayer1: boolean;
   /** The court's orientation for this point, as `pointMarks` chose it. */
@@ -53,7 +62,17 @@ export function CleanCourtOverlay({
   const boxRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ end: End; at: Pct } | null>(null);
   const [near, setNear] = useState<End | null>(null);
+  const [hover, setHover] = useState<{ end: End; at: Pct } | null>(null);
   const selected = shots.find((s) => s.id === selectedId) ?? null;
+  const hitterTop = selected
+    ? hitterAtTop(
+        selected,
+        pointShots ?? shots,
+        (x, y) => toCourtPercent(x, y, youLow).y < 50,
+      )
+    : null;
+  const endAt = (p: Pct, flip: boolean): End =>
+    courtClickEnd(p.y < 50, hitterTop, flip, target);
 
   const pctOf = (s: MatchShot, end: End): Pct | null => {
     const x = end === "contact" ? s.contactX : s.landingX;
@@ -95,12 +114,21 @@ export function CleanCourtOverlay({
     e.preventDefault();
     const { at: p, rect } = pointer(e);
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ end: nearOf(p, rect) ?? target, at: p });
+    setHover(null);
+    setDrag({ end: nearOf(p, rect) ?? endAt(p, e.shiftKey), at: p });
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const { at: p, rect } = pointer(e);
-    if (drag) setDrag({ ...drag, at: p });
-    else setNear(nearOf(p, rect));
+    if (drag) {
+      setDrag({ ...drag, at: p });
+      return;
+    }
+    const grab = nearOf(p, rect);
+    setNear(grab);
+    // Over empty court: what a click here would place.
+    setHover(
+      grab === null && selected ? { end: endAt(p, e.shiftKey), at: p } : null,
+    );
   };
   const onUp = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag || !selected) return;
@@ -125,11 +153,14 @@ export function CleanCourtOverlay({
     <div
       ref={boxRef}
       data-clean-court=""
-      aria-label="Court: click to place the landing, drag a mark to move it"
+      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing; drag a mark to move it"
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
-      onPointerLeave={() => setNear(null)}
+      onPointerLeave={() => {
+        setNear(null);
+        setHover(null);
+      }}
       onPointerCancel={() => setDrag(null)}
       className="absolute inset-0 z-[2] touch-none select-none"
       style={{
@@ -155,6 +186,35 @@ export function CleanCourtOverlay({
           />
         </svg>
       )}
+      {hover && selected ? (
+        <span
+          aria-hidden="true"
+          data-clean-court-hover={hover.end}
+          className="pointer-events-none absolute"
+          style={{ left: `${hover.at.x}%`, top: `${hover.at.y}%` }}
+        >
+          <span
+            className="absolute box-border rounded-full"
+            style={{
+              width: hover.end === "contact" ? 12 : 10,
+              height: hover.end === "contact" ? 12 : 10,
+              marginLeft: hover.end === "contact" ? -6 : -5,
+              marginTop: hover.end === "contact" ? -6 : -5,
+              opacity: 0.55,
+              ...(hover.end === "contact"
+                ? {
+                    border: `2px solid ${selected.isPlayer1 === youIsPlayer1 ? YOU : OPP}`,
+                  }
+                : {
+                    background: selected.isPlayer1 === youIsPlayer1 ? YOU : OPP,
+                  }),
+            }}
+          />
+          <span className="absolute top-[-5px] left-[9px] rounded-[3px] bg-black/70 px-1 text-[9px] leading-[13px] whitespace-nowrap text-white">
+            {hover.end === "contact" ? "Hit" : "Lands"}
+          </span>
+        </span>
+      ) : null}
       {shots.map((s) => {
         const o = originals.get(s.id);
         const ghosts: Pct[] = [];

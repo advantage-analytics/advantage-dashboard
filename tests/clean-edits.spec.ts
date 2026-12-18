@@ -7,6 +7,8 @@ import { applyLabelPointPatch } from "@/lib/services/labels/edit";
 import {
   shotDepth,
   shotDirection,
+  courtClickEnd,
+  hitterAtTop,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-edits";
 import {
   readsAsAdScoring,
@@ -186,5 +188,40 @@ test.describe("fromCourtPercent", () => {
         expect(back.y).toBeCloseTo(y, 1);
       }
     }
+  });
+});
+
+test.describe("the court's click: the hit on the hitter's half, the landing across", () => {
+  // Drawn with y under the net at the top.
+  const topOf = (_x: number, y: number) => y < 11.885;
+  const at = (id: string, isPlayer1: boolean, y: number | null) => ({
+    id,
+    isPlayer1,
+    contactX: y === null ? null : 0,
+    contactY: y,
+  });
+
+  test("the hitter stands where the shot was hit", () => {
+    expect(hitterAtTop(at("a", true, 1), [], topOf)).toBe(true);
+    expect(hitterAtTop(at("a", true, 22), [], topOf)).toBe(false);
+  });
+
+  test("a shot with no hit yet reads the point's other shots", () => {
+    const added = at("new", true, null);
+    // Their own other hit, at the top.
+    expect(hitterAtTop(added, [at("a", true, 2)], topOf)).toBe(true);
+    // Only the other player's, at the top: this hitter is at the bottom.
+    expect(hitterAtTop(added, [at("b", false, 2)], topOf)).toBe(false);
+    expect(hitterAtTop(added, [added], topOf)).toBeNull();
+  });
+
+  test("the hitter's half places the hit, the other the landing", () => {
+    expect(courtClickEnd(true, true, false, "landing")).toBe("contact");
+    expect(courtClickEnd(false, true, false, "landing")).toBe("landing");
+    expect(courtClickEnd(false, false, false, "landing")).toBe("contact");
+    // Shift: a ball into the net lands on the hitter's own side.
+    expect(courtClickEnd(true, true, true, "landing")).toBe("landing");
+    // Nobody placed: what the room asked for.
+    expect(courtClickEnd(true, null, false, "contact")).toBe("contact");
   });
 });
