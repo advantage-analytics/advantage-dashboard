@@ -59,6 +59,7 @@ import {
   type LabelPoint,
   type LabelShot,
   type LabelStartScore,
+  isWithdrawnAdd,
 } from "@/lib/services/labels/session";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
@@ -279,13 +280,23 @@ export function addShotRows(
 /**
  * A stroke out of its rally, as the console's Delete shot keeps it: marked
  * deleted (so Undo and Reset shot bring it back), the point's ending read
- * again from the strokes left. Nothing to confirm: Undo is one key away.
+ * again from the strokes left. One the cleaner added is taken out whole. Nothing to confirm: Undo is one key away.
  */
 export function deleteShotRows(
   rows: readonly LabelPoint[],
   shotId: string,
 ): LabelPoint[] {
-  return withShotChange(rows, shotId, (s) => applyShotDelete(s, "other"));
+  const deleted = withShotChange(rows, shotId, (s) =>
+    applyShotDelete(s, "other"),
+  );
+  // A shot the cleaner added themself is simply gone, as in the console
+  // (`isWithdrawnAdd`): there is no reading of the analysis's to keep greyed
+  // or put back. Undo brings it back.
+  return deleted.map((point) =>
+    point.shots.some((shot) => shot.id === shotId && isWithdrawnAdd(shot))
+      ? { ...point, shots: point.shots.filter((shot) => shot.id !== shotId) }
+      : point,
+  );
 }
 
 export function restoreShotRows(

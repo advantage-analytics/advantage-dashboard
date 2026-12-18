@@ -430,3 +430,23 @@ test.describe("a call takes the dead balls after it", () => {
     expect(live(round)).toEqual(["m1", "m2", "m3"]);
   });
 });
+
+test("deleting a shot the cleaner added takes it out whole, nothing left greyed", () => {
+  const rows = toLabelPoints([
+    pt({
+      id: "p1",
+      shots: [
+        shot("s1", 1, true, "First Serve", "In", 10),
+        shot("s2", 2, false, "Backhand", "In", 12),
+      ],
+    }),
+  ]);
+  const added = addShotRows(rows, "p1", "s2", "new");
+  if ("error" in added) throw new Error(added.error);
+  expect(added[0].shots.map((s) => s.id)).toEqual(["s1", "s2", "new"]);
+  const after = deleteShotRows(added, "new");
+  expect(after[0].shots.map((s) => s.id)).toEqual(["s1", "s2"]);
+  // One the analysis read stays, marked, to be put back.
+  const cut = deleteShotRows(rows, "s2");
+  expect(cut[0].shots.map((s) => s.status)).toEqual(["kept", "deleted"]);
+});
