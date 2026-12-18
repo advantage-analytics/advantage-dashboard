@@ -21,7 +21,7 @@ import { expect, test } from "@playwright/test";
  * | 12-month cutoff                      | tests/affiliate-commissions.spec.ts    | the 12th month earns; the 13th, 12 months after the first payment, does not         |
  * | 15% tier                             | tests/affiliate-commissions.spec.ts    | the higher rate from the threshold of paying referrals, not one below               |
  * | Creator fee on the 2nd invoice       | tests/affiliate-commissions.spec.ts    | on the second paid invoice only, by plan                                            |
- * | Bonus hours once                     | tests/affiliate-invite-hours.spec.ts   | the first paid invoice grants one hour to each side, keyed by the friend            |
+ * | Bonus hours once                     | tests/affiliate-invite-hours.spec.ts   | the first paid invoice gives the inviter 2 verified hours, keyed by the friend; the friend gets none            |
  * |                                      | tests/affiliate-invite-hours.spec.ts   | a replay of the first invoice grants nothing more and still answers 200             |
  * |                                      | tests/affiliate-invite-hours.spec.ts   | the second paid invoice grants nothing                                              |
  * | One 30% max with beta + code         | T3 (`later`: waits on the pricing branch) | —                                                                                |
@@ -103,7 +103,7 @@ const MAP: Array<{ caseName: string; file: string; title: string[] }> = [
     caseName: "bonus hours once",
     file: "tests/affiliate-invite-hours.spec.ts",
     title: [
-      "the first paid invoice grants one hour to each side, keyed by the friend",
+      "the first paid invoice gives the inviter 2 verified hours, keyed by the friend; the friend gets none",
     ],
   },
   {

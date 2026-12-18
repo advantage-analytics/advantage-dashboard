@@ -492,7 +492,12 @@ export async function writeCleanSave(params: {
   db: AdminClient;
   matchId: string;
   plan: CleanSavePlan;
-  published: { points: Row[]; shots: Row[]; bookmarks: Row[] };
+  published: {
+    points: Row[];
+    shots: Row[];
+    bookmarks: Row[];
+    playlistItems?: Row[];
+  };
   /**
    * The match's job and stats as stored, when the caller read them beside
    * the points: each is a round trip the save then does not wait on.
@@ -533,6 +538,9 @@ export async function writeCleanSave(params: {
     points: published.points,
     shots: published.shots,
     bookmarks: published.bookmarks,
+    // Kept with the rest, as a label publish keeps them: a point the cleaning
+    // removes takes its playlist items with it.
+    playlistItems: published.playlistItems ?? [],
     matchStats,
   };
   const ms: Record<string, number> = {};

@@ -24,15 +24,78 @@ export const HOURS_PER_MATCH = 1.8;
 
 /* ---------- Add-ons and terms that apply across plans ---------- */
 
-/** One extra hour of video, US dollars. Anyone can buy, with or without a plan. */
-export const EXTRA_HOUR_PRICE = 35;
+/**
+ * One extra AI hour on Player, US dollars. Extra hours are sold to subscribers
+ * only, at their plan's rate (`PersonalPlan.extraHour`); Free buys none: it has
+ * its first match, then a plan or one verified match.
+ */
+export const AI_EXTRA_HOUR_PRICE = 5;
+/**
+ * One verified hour, US dollars: an extra hour on Player Verified, and each
+ * hour of a single verified match past its first `VERIFIED_MATCH_HOURS`.
+ */
+export const VERIFIED_HOUR_PRICE = 35;
 /** Extra hours last this long from the moment they are bought. */
 export const EXTRA_HOUR_VALIDITY_MONTHS = 12;
+
 /**
- * About what one more match costs in extra hours, US dollars. A stated
- * figure, agreed with the price: not `EXTRA_HOUR_PRICE × HOURS_PER_MATCH`.
+ * One verified match, for anyone with or without a plan: this price covers up
+ * to `VERIFIED_MATCH_HOURS` of video, then `VERIFIED_HOUR_PRICE` an hour by
+ * the video's actual length.
  */
-export const EXTRA_MATCH_PRICE = 60;
+export const VERIFIED_MATCH_PRICE = 69;
+export const VERIFIED_MATCH_HOURS = 2;
+
+/**
+ * What one verified match of `seconds` of video costs, in US cents: the
+ * base price, plus every second past the included hours at the hourly rate.
+ * `2h 30m` → 8650.
+ */
+export function verifiedMatchCents(seconds: number): number {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const over = Math.max(0, safe - VERIFIED_MATCH_HOURS * 3600);
+  return (
+    VERIFIED_MATCH_PRICE * 100 +
+    Math.round((over / 3600) * VERIFIED_HOUR_PRICE * 100)
+  );
+}
+
+/**
+ * What one verified match of `seconds` costs, in cents, less the code
+ * discount when `discounted` (a code on the account, its first verified
+ * match). Checkout charges this; the dialog shows it.
+ */
+export function verifiedMatchPriceCents(
+  seconds: number,
+  discounted: boolean,
+): number {
+  const full = verifiedMatchCents(seconds);
+  return discounted ? codeDiscountedCents(full) : full;
+}
+
+/** Every account's first match is free: AI analysis, up to this many hours, once. */
+export const FREE_MATCH_HOURS = 2;
+
+/**
+ * A player's invite: the inviter's reward when a friend's first subscription
+ * invoice is paid, in verified hours, and how many friends a year earn it.
+ */
+export const INVITE_REWARD_HOURS = 2;
+export const INVITE_REWARDS_PER_YEAR = 10;
+
+/** `video_credits.kind`: AI analysis, or checked by a person. */
+export type CreditKind = "ai" | "verified";
+
+/**
+ * The kind of hours a plan's extra hours are: Player Verified's are verified,
+ * every other plan's (and an account with none) AI.
+ */
+export function creditKindForPlan(plan: string | null | undefined): CreditKind {
+  return plan === "player-pro" ? "verified" : "ai";
+}
+
+/** Yearly billing is this many months free: ten months' price for twelve. */
+export const YEARLY_FREE_MONTHS = 2;
 
 /**
  * Rush and Priority. Not in any plan and not on sale: every job runs
@@ -45,74 +108,24 @@ export const PRIORITY_ADDON_PERCENT = 15;
 export const RUSH_PRIORITY_COMING_SOON = "Rush and Priority: coming soon";
 
 /**
- * The beta thank-you: this much off the first month. Monthly billing only,
- * Player and Player Pro, first-time customers only, and only for a BETA
- * account (`isBetaAccount`) checking out by `BETA_OFFER_LAST_DAY`. Checkout
- * applies it; nobody types a code. Anyone else gets a first-month discount
- * only through an affiliate code (Cj, 2026-12-02). Yearly already has a month
- * free and gets no discount. Every sentence that names the offer is built
- * from this number.
+ * A code from a coach, a creator or a friend: this much off the plan for its
+ * first `CODE_DISCOUNT_MONTHS` months, monthly or yearly (a yearly plan's
+ * first year), Player Verified included, first-time customers only. The same
+ * code takes this much off the account's first verified match. Extra hours
+ * stay full price. There is no other discount: the beta offer is gone. Every
+ * sentence that names the offer is built from these numbers.
  */
-export const FIRST_MONTH_DISCOUNT_PERCENT = 30;
+export const CODE_DISCOUNT_PERCENT = 10;
+export const CODE_DISCOUNT_MONTHS = 12;
 
-/** `30% off your first month` — the offer, as the coupon and the receipt name it. */
-export function firstMonthOffer(): string {
-  return `${FIRST_MONTH_DISCOUNT_PERCENT}% off your first month`;
+/** `10% off for 12 months` — the offer, as the coupon and the receipt name it. */
+export function codeOffer(): string {
+  return `${CODE_DISCOUNT_PERCENT}% off for ${CODE_DISCOUNT_MONTHS} months`;
 }
 
-/**
- * The beta: an account made before this instant. Noon UTC on January 1, so
- * an account made on the evening of December 31 anywhere in the US counts.
- */
-const BETA_ACCOUNTS_BEFORE = Date.parse("2027-01-01T12:00:00Z");
-
-/** The last day a beta account can take the offer, as copy names it. */
-const BETA_OFFER_LAST_DAY = "2027-03-31";
-
-/** Noon UTC the day after: the end of March 31 anywhere in the US. */
-const BETA_OFFER_ENDS = Date.parse("2027-04-01T12:00:00Z");
-
-/**
- * `Beta offer: 30% off, ends March 31` — the checkout band's offer row. It
- * sits beside "$105 today, then $150 a month", which already says the
- * discount is the first month's, so this side gives the reason and the last
- * day. `firstMonthOffer()` stays the Stripe coupon's name and the receipt's.
- */
-export function betaOfferLine(): string {
-  return `Beta offer: ${FIRST_MONTH_DISCOUNT_PERCENT}% off, ends ${betaOfferLastDay()}`;
-}
-
-/** `March 31` — the offer's last day, as a sentence says it. */
-export function betaOfferLastDay(): string {
-  return new Date(`${BETA_OFFER_LAST_DAY}T00:00:00Z`).toLocaleDateString(
-    "en-US",
-    { month: "long", day: "numeric", timeZone: "UTC" },
-  );
-}
-
-/**
- * Whether an account made at `createdAt` is a beta account. The instant must
- * be one the user cannot write: checkout passes `auth.users.created_at`.
- * `public.users.created_at` is writable by its own row, so it may only steer
- * what a page SAYS, never what checkout charges. Unknown reads as no.
- */
-export function isBetaAccount(createdAt: string | null | undefined): boolean {
-  if (!createdAt) return false;
-  const made = Date.parse(createdAt);
-  return Number.isFinite(made) && made < BETA_ACCOUNTS_BEFORE;
-}
-
-/**
- * Whether the first-month offer is open to an account made at `createdAt`:
- * a beta account, before the offer ends. Whether this customer has paid us
- * before is the caller's half (`everSubscribed`, or checkout's own read of
- * Stripe).
- */
-export function betaFirstMonthOpen(
-  createdAt: string | null | undefined,
-  now: Date = new Date(),
-): boolean {
-  return isBetaAccount(createdAt) && now.getTime() < BETA_OFFER_ENDS;
+/** A price after the code's discount, in cents, rounded to the cent. */
+export function codeDiscountedCents(cents: number): number {
+  return Math.round((cents * (100 - CODE_DISCOUNT_PERCENT)) / 100);
 }
 
 /** The first day plans are enforced, a UTC calendar day. */
@@ -189,7 +202,7 @@ export function aboutMatches(hours: number): number {
  * `fromWholeMatch` is for a row that SELLS hours: it answers null until the
  * hours round to a whole match, so one hour prints no count. "About half a
  * match" beside one hour's price would imply a dearer match than
- * `EXTRA_MATCH_PRICE`, which the same dialog prints. The usage email says
+ * the plan's stated per-match figure, which the same dialog prints. The usage email says
  * what a remaining hour covers, sells nothing, and keeps the half.
  */
 export function matchesPhrase(
@@ -207,11 +220,13 @@ export function matchesPhrase(
 }
 
 /**
- * `$35 an hour (about $60 per extra match)` — the extra-hours price as the
- * extra-hours row says it. The only place a price per hour is shown.
+ * `$5 an hour (about $9 per extra match)` — a plan's extra-hours price as the
+ * extra-hours row says it. Null for a plan that sells none (Free).
  */
-export function extraHourRate(): string {
-  return `${usd(EXTRA_HOUR_PRICE)} an hour (about ${usd(EXTRA_MATCH_PRICE)} per extra match)`;
+export function extraHourRate(id: PersonalPlanId): string | null {
+  const extra = personalPlan(id).extraHour;
+  if (!extra) return null;
+  return `${usd(extra.price)} an hour${extra.verified ? ", verified" : ""} (about ${usd(extra.perMatch)} per extra match)`;
 }
 
 /* ---------- Personal plans: billed monthly or yearly ---------- */
@@ -227,14 +242,23 @@ export type PersonalPlan = {
   name: string;
   /** US dollars a month, billed monthly. */
   monthly: number;
-  /** US dollars a year, billed yearly: eleven months' price. */
-  yearly: number;
+  /**
+   * US dollars a year, billed yearly: ten months' price
+   * (`YEARLY_FREE_MONTHS`). Null: the plan is billed monthly only.
+   */
+  yearly: number | null;
   /** Hours of video a month, which do not carry over. Null: the plan has none. */
   hours: number | null;
-  /** About this many verified singles matches a month. Stated, not computed. */
+  /** About this many singles matches a month. Stated, not computed. */
   matches: number;
   /** Whether every match on the plan is Verified by Advantage. */
   verified: boolean;
+  /**
+   * The plan's extra hours: the price of one, whether it is verified, and
+   * about what one more match costs (a stated figure, not price × hours).
+   * Null: the plan sells none.
+   */
+  extraHour: { price: number; verified: boolean; perMatch: number } | null;
 };
 
 export const PERSONAL_PLANS: readonly PersonalPlan[] = [
@@ -242,29 +266,33 @@ export const PERSONAL_PLANS: readonly PersonalPlan[] = [
     id: "free",
     name: "Free",
     monthly: 0,
-    yearly: 0,
-    // No free match. Free is SwingVision imports and Ask.
+    yearly: null,
+    // No plan hours: Free has its first match (`FREE_MATCH_HOURS`), once.
     hours: null,
     matches: 0,
     verified: false,
+    extraHour: null,
   },
   {
     id: "player",
     name: "Player",
-    monthly: 150,
-    yearly: 1650,
-    hours: 5,
-    matches: 3,
-    verified: true,
+    monthly: 49,
+    yearly: 490,
+    hours: 10,
+    matches: 5,
+    verified: false,
+    extraHour: { price: AI_EXTRA_HOUR_PRICE, verified: false, perMatch: 9 },
   },
   {
+    // The id predates the name: `users.plan` stores "player-pro".
     id: "player-pro",
-    name: "Player Pro",
-    monthly: 300,
-    yearly: 3300,
+    name: "Player Verified",
+    monthly: 299,
+    yearly: null,
     hours: 10,
-    matches: 6,
+    matches: 5,
     verified: true,
+    extraHour: { price: VERIFIED_HOUR_PRICE, verified: true, perMatch: 60 },
   },
 ];
 
@@ -300,6 +328,35 @@ export function personalPlan(id: PersonalPlanId): PersonalPlan {
   return plan;
 }
 
+/** Whether a plan can be billed yearly. Player Verified is monthly only. */
+export function hasYearly(id: PersonalPlanId): boolean {
+  return personalPlan(id).yearly !== null;
+}
+
+/**
+ * The period a plan is billed on when `period` is asked for: yearly only
+ * where the plan has a yearly price, monthly otherwise.
+ */
+export function billedPeriod(
+  id: PersonalPlanId,
+  period: PlanPeriod,
+): PlanPeriod {
+  return period === "yearly" && hasYearly(id) ? "yearly" : "monthly";
+}
+
+/** A plan's price in whole US dollars for `period` (see `billedPeriod`). */
+export function planPrice(id: PersonalPlanId, period: PlanPeriod): number {
+  const plan = personalPlan(id);
+  return billedPeriod(id, period) === "yearly"
+    ? (plan.yearly ?? plan.monthly)
+    : plan.monthly;
+}
+
+/** `$490 a year`, `$49 a month` — a plan's price for `period`, in words. */
+export function planPriceLabel(id: PersonalPlanId, period: PlanPeriod): string {
+  return `${usd(planPrice(id, period))} ${billedPeriod(id, period) === "yearly" ? "a year" : "a month"}`;
+}
+
 /** A personal plan's monthly video allowance in seconds; 0 for Free. */
 export function planHoursSeconds(id: PersonalPlanId): number {
   return (personalPlan(id).hours ?? 0) * 3600;
@@ -309,14 +366,15 @@ export function planHoursSeconds(id: PersonalPlanId): number {
 export const FREE_PLAN_HEADLINE = "Free for SwingVision users";
 
 /**
- * A personal plan in one line, matches first: `About 3 verified matches a
- * month`. Free has no video and says what it is instead.
+ * A personal plan in one line, matches first: `About 5 matches a month`, or
+ * `About 5 verified matches a month` on a verified plan. Free has no plan
+ * video and says what it is instead.
  */
 export function planHeadline(id: PersonalPlanId): string {
-  const { hours, matches } = personalPlan(id);
+  const { hours, matches, verified } = personalPlan(id);
   return hours === null
     ? FREE_PLAN_HEADLINE
-    : `About ${matches} verified ${matches === 1 ? "match" : "matches"} a month`;
+    : `About ${matches} ${verified ? "verified " : ""}${matches === 1 ? "match" : "matches"} a month`;
 }
 
 /** `5 hours of match video`; the hours a plan carries, as a phrase. */

@@ -74,6 +74,22 @@ test("extra hours that cover the video carry the trim step on", async () => {
   expect(h.current.quotaPlanId).toBe("free");
 });
 
+test("a verified match bought at the trim step carries on, kept apart from plan hours", async () => {
+  const h = await atPaywall({ onSale: true });
+  h.current.handlePurchase({
+    kind: "hours",
+    hours: 1200 / 3600,
+    seconds: 1200,
+    expiresAt: "2028-01-05T00:00:00.000Z",
+    verifiedMatch: true,
+  });
+  h.render();
+  expect(h.current.paywall).toBeNull();
+  expect(h.current.step).toBe("match");
+  // Verified hours never count as the plan's: the switch spends them.
+  expect(h.current.quotaCreditSeconds).toBe(0);
+});
+
 test("a new plan counts its full hours at once and carries on", async () => {
   const h = await atPaywall({ onSale: true });
   h.current.handlePurchase({ kind: "plan", plan: "player", period: "monthly" });

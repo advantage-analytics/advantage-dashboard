@@ -84,6 +84,12 @@ export interface UploadUrlDeps {
   loadMatch(
     matchId: string,
   ): Promise<{ match: UploadUrlMatch | null; error: string | null }>;
+  /**
+   * Can the caller read this match under RLS? A team player cannot read a
+   * match staff hold from players, even one they uploaded, so they get no
+   * upload URL for it. Skipped on the admin path: an admin is not a member.
+   */
+  callerReadsMatch(matchId: string): Promise<boolean>;
   /** Every workspace the caller holds — `getWorkspaceContext().available`. */
   availableWorkspaces(): Promise<Workspace[]>;
   /**
@@ -210,6 +216,9 @@ export async function handleUploadUrl(
       (adminVideo.matchId !== match.id ||
         adminVideo.programId !== match.program_id))
   ) {
+    return NextResponse.json({ error: "No such match" }, { status: 404 });
+  }
+  if (!adminVideo && !(await deps.callerReadsMatch(match.id))) {
     return NextResponse.json({ error: "No such match" }, { status: 404 });
   }
 

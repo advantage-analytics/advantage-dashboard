@@ -43,6 +43,42 @@ test("the key changes with every part: viewer, program, match and version", () =
   expect(seasonPointsCacheKey({ ...KEY })).toBe(base);
 });
 
+test("a personal season's key is never a program's, for the same viewer, match and version", () => {
+  const personal = seasonPointsCacheKey({
+    kind: "personal",
+    viewerId: KEY.viewerId,
+    matchId: KEY.matchId,
+    version: KEY.version,
+  });
+  expect(personal).not.toBe(seasonPointsCacheKey(KEY));
+  expect(personal).not.toBe(seasonPointsCacheKey({ ...KEY, kind: "program" }));
+  // No program id can spell the personal scope: not the word itself, not an
+  // empty one, not one written to look like the rest of the key.
+  for (const programId of [
+    "personal",
+    "",
+    "program:personal",
+    `personal|${KEY.matchId}`,
+  ]) {
+    expect(seasonPointsCacheKey({ ...KEY, programId }), programId).not.toBe(
+      personal,
+    );
+  }
+  // And it still changes with the viewer, the match and the version.
+  for (const part of ["viewerId", "matchId", "version"] as const) {
+    expect(
+      seasonPointsCacheKey({
+        kind: "personal",
+        viewerId: KEY.viewerId,
+        matchId: KEY.matchId,
+        version: KEY.version,
+        [part]: `${KEY[part]}x`,
+      }),
+      part,
+    ).not.toBe(personal);
+  }
+});
+
 function lru(maxWeight = 10, ttlMs = 1000) {
   let now = 0;
   const cache = new BoundedLru<{ w: number }>({

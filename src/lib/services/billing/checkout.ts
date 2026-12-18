@@ -10,10 +10,12 @@
  * Two kinds, one endpoint (`POST /api/billing/checkout`):
  *
  *   { kind: "plan", plan, period }   `mode: "subscription"` on that plan's
- *                                    Price. The first-month discount is added
- *                                    HERE and only here — see `firstMonth`.
+ *                                    Price. The code discount is added HERE
+ *                                    and only here — see `firstMonthDiscount`.
  *   { kind: "hours", hours }         `mode: "payment"`, 1–50 whole hours of
- *                                    the $35 Price. Anyone can buy, plan or not.
+ *                                    the plan's extra-hour Price: AI ($5) on
+ *                                    Player, verified ($35) on Player
+ *                                    Verified. Subscribers only.
  *
  * Nothing in the body names an account, a price, an amount or a discount:
  * the buyer is the signed-in user and every figure is the plan module's.
@@ -33,11 +35,14 @@ import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
-  betaFirstMonthOpen,
   EXTRA_HOUR_VALIDITY_MONTHS,
   personalPlan,
   plansOnSale,
   type PlanPeriod,
+  billedPeriod,
+  creditKindForPlan,
+  verifiedMatchPriceCents,
+  type CreditKind,
 } from "@/lib/billing/plans";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import { expandableId } from "@/lib/services/credits/checkout";
@@ -53,13 +58,14 @@ import type { AffiliateType } from "@/lib/services/affiliates/types";
 import { parseReferralCode } from "@/lib/billing/referral";
 import { codeEntryAllowed, codeRefusal } from "./checkout-code";
 import {
-  EXTRA_HOUR_LOOKUP_KEY,
+  codeCouponId,
+  extraHourLookupKey,
   extraHourPriceId,
-  firstMonthCouponId,
   isPaidPlanId,
   isPlanPeriod,
   planLookupKey,
   priceIdFor,
+  VERIFIED_MATCH_PRODUCT_ID,
   type PaidPlanId,
 } from "@/lib/stripe/prices";
 import {
@@ -83,6 +89,11 @@ import {
 /** `metadata.kind` on our sessions — the webhook and confirm branch on it. */
 export const PLAN_CHECKOUT_KIND = "plan";
 export const HOURS_CHECKOUT_KIND = "hours";
+/** `metadata.kind` of one verified match bought outright. */
+export const MATCH_CHECKOUT_KIND = "match";
+/** The shortest and longest video one verified match is sold for. */
+export const MIN_MATCH_SECONDS = 60;
+export const MAX_MATCH_SECONDS = 6 * 3600;
 
 /** Whole hours one purchase may hold. */
 export const MIN_EXTRA_HOURS = 1;
@@ -140,14 +151,19 @@ export type CheckoutUser = {
 
 export type CheckoutRequest =
   | { kind: "plan"; plan: PaidPlanId; period: PlanPeriod }
-  | { kind: "hours"; hours: number };
+  | { kind: "hours"; hours: number }
+  /** One verified match of `seconds` of video, priced by its length. */
+  | { kind: "match"; seconds: number };
 
 /** The body as a request, or null when it is not one. Never throws. */
 export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
   if (typeof body !== "object" || body === null) return null;
   const b = body as Record<string, unknown>;
   if (b.kind === PLAN_CHECKOUT_KIND) {
-    return isPaidPlanId(b.plan) && isPlanPeriod(b.period)
+    // A period the plan is not sold on (yearly Player Verified) is no plan.
+    return isPaidPlanId(b.plan) &&
+      isPlanPeriod(b.period) &&
+      billedPeriod(b.plan, b.period) === b.period
       ? { kind: "plan", plan: b.plan, period: b.period }
       : null;
   }
@@ -157,6 +173,14 @@ export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
       b.hours >= MIN_EXTRA_HOURS &&
       b.hours <= MAX_EXTRA_HOURS
       ? { kind: "hours", hours: b.hours }
+      : null;
+  }
+  if (b.kind === MATCH_CHECKOUT_KIND) {
+    return typeof b.seconds === "number" &&
+      Number.isInteger(b.seconds) &&
+      b.seconds >= MIN_MATCH_SECONDS &&
+      b.seconds <= MAX_MATCH_SECONDS
+      ? { kind: "match", seconds: b.seconds }
       : null;
   }
   return null;
@@ -475,34 +499,6 @@ export async function startCheckout(params: {
     if (refusal) return refusal;
   }
 
-  // Found by lookup key (one cached `prices.list`), before anything is
-  // created: a key the account lacks, or one sitting on another product's
-  // price, refuses rather than charge another price.
-  let priceId: string | null;
-  try {
-    priceId =
-      request.kind === "plan"
-        ? await priceIdFor(stripe, request.plan, request.period, now.getTime())
-        : await extraHourPriceId(stripe, now.getTime());
-  } catch (error) {
-    console.error("[billing] could not look up the price", {
-      userId: user.id,
-      kind: request.kind,
-      error: errorMessage(error),
-    });
-    return UNAVAILABLE("price_lookup");
-  }
-  if (!priceId) {
-    return refuse(
-      "price_not_configured",
-      503,
-      "Checkout isn't available yet. Try again later.",
-      request.kind === "plan"
-        ? planLookupKey(request.plan, request.period)
-        : EXTRA_HOUR_LOOKUP_KEY,
-    );
-  }
-
   let row: BillingUser | null;
   try {
     row = await readBillingUser(admin, "id", user.id);
@@ -519,6 +515,54 @@ export async function startCheckout(params: {
   }
   if (!row) return UNAVAILABLE("no_user_row");
 
+  // Extra hours are for subscribers, at their plan's kind and price: AI ($5)
+  // on Player, verified ($35) on Player Verified.
+  const hourKind = extraHourKind(row.plan);
+  if (
+    request.kind === "hours" &&
+    !(isPaidPlanId(row.plan) && row.plan_status !== "canceled")
+  ) {
+    return refuse(
+      "hours_need_plan",
+      409,
+      "Extra hours come with a plan. Choose a plan, or have one match verified.",
+      "no_paid_plan",
+    );
+  }
+
+  // One verified match has no Price to find: it is priced by its length.
+  if (request.kind === "match") {
+    return startMatchCheckout({ ...params, stripe, admin, user, row, request });
+  }
+
+  // Found by lookup key (one cached `prices.list`), before anything is
+  // created: a key the account lacks, or one sitting on another product's
+  // price, refuses rather than charge another price.
+  let priceId: string | null;
+  try {
+    priceId =
+      request.kind === "plan"
+        ? await priceIdFor(stripe, request.plan, request.period, now.getTime())
+        : await extraHourPriceId(stripe, now.getTime(), hourKind);
+  } catch (error) {
+    console.error("[billing] could not look up the price", {
+      userId: user.id,
+      kind: request.kind,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("price_lookup");
+  }
+  if (!priceId) {
+    return refuse(
+      "price_not_configured",
+      503,
+      "Checkout isn't available yet. Try again later.",
+      request.kind === "plan"
+        ? planLookupKey(request.plan, request.period)
+        : extraHourLookupKey(hourKind),
+    );
+  }
+
   try {
     const { customerId, created } = await ensureCustomer({
       admin,
@@ -533,6 +577,10 @@ export async function startCheckout(params: {
         kind: HOURS_CHECKOUT_KIND,
         hours: String(request.hours),
         user_id: user.id,
+        // Extra hours are the plan's kind: verified on Player Verified, AI
+        // otherwise. Fixed at checkout, so a later plan change can't turn
+        // bought hours into the other kind.
+        hour_kind: hourKind,
       };
       const sessionParams: ElementsParams = {
         ...base,
@@ -578,13 +626,11 @@ export async function startCheckout(params: {
     );
     if (!referral.ok) return referral;
 
-    const firstMonth = firstMonthDiscount({
-      period: request.period,
+    const discounted = firstMonthDiscount({
       firstTime: history.firstTime,
-      betaOpen: betaFirstMonthOpen(user.createdAt, now),
       referral: referral.value?.affiliateType ?? null,
     });
-    const coupon = firstMonth ? firstMonthCouponId() : null;
+    const coupon = discounted ? codeCouponId() : null;
 
     // The webhook saves a typed code, and credits the affiliate, from these.
     const affiliateMetadata = referral.value
@@ -651,26 +697,19 @@ export async function startCheckout(params: {
 }
 
 /**
- * Whether a plan checkout gets `FIRST_MONTH_DISCOUNT_PERCENT` off its first
- * month — the only place this is decided (docs/plans/affiliate-program.md):
- *
- *   (a beta account while the offer is open, OR a coach or creator code on
- *    the account) AND monthly AND a first-time customer.
- *
- * At most one discount: the two reasons are or-ed into one coupon, never
- * stacked. Yearly never gets it (it already has a month free).
+ * Whether a plan checkout gets the code discount (`CODE_DISCOUNT_PERCENT` off
+ * for `CODE_DISCOUNT_MONTHS` months, `codeCouponId()`) — the only place this
+ * is decided: a code on the account or typed at checkout (a coach's, a
+ * creator's or a friend's) AND a first-time customer. Monthly or yearly: the
+ * coupon repeats for 12 months, which on a yearly plan is its first year.
+ * There is no other discount (the beta offer is gone). The name predates the
+ * 12 months; the result field it fills is `firstMonthDiscount` too.
  */
 export function firstMonthDiscount(input: {
-  period: PlanPeriod;
   firstTime: boolean;
-  betaOpen: boolean;
   referral: AffiliateType | null;
 }): boolean {
-  return (
-    input.period === "monthly" &&
-    input.firstTime &&
-    (input.betaOpen || referralGivesFirstMonth(input.referral))
-  );
+  return input.firstTime && referralGivesFirstMonth(input.referral);
 }
 
 interface ReferralForCheckout {
@@ -815,6 +854,94 @@ function started(
   };
 }
 
+/* ---------- One verified match, priced by its length ---------- */
+
+/** Whether the account has bought a verified match before. */
+async function boughtMatchBefore(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("video_credits")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("pack", "match")
+    .limit(1);
+  if (error) throw new Error(`match history: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+/**
+ * Checkout for one verified match: `mode: "payment"`, one line priced with
+ * `price_data` against `VERIFIED_MATCH_PRODUCT_ID`. Anyone can buy, plan or
+ * not. A code on the account takes `CODE_DISCOUNT_PERCENT` off the account's
+ * first verified match. Paid, it becomes one verified credit of the video's
+ * length (`fulfilHoursCheckout`), which the next upload spends as verified.
+ */
+async function startMatchCheckout(params: {
+  stripe: Stripe;
+  admin: SupabaseClient;
+  user: CheckoutUser;
+  row: BillingUser;
+  request: { kind: "match"; seconds: number };
+  body: unknown;
+  limiter?: CodeAttemptLimiter;
+}): Promise<BillingResult<CheckoutStarted>> {
+  const { stripe, admin, user, row, request } = params;
+  try {
+    const { customerId } = await ensureCustomer({ admin, stripe, user, row });
+    const firstMatch = !(await boughtMatchBefore(admin, user.id));
+    // Only a code already on the account: a match is no place to type one.
+    const referral = await readReferral(
+      admin,
+      user,
+      null,
+      firstMatch,
+      params.limiter ?? databaseCodeAttemptLimiter(admin),
+    );
+    if (!referral.ok) return referral;
+    const discounted = firstMatch && referral.value !== null;
+    const cents = verifiedMatchPriceCents(request.seconds, discounted);
+    const metadata = {
+      kind: MATCH_CHECKOUT_KIND,
+      seconds: String(request.seconds),
+      user_id: user.id,
+    };
+    const sessionParams: ElementsParams = {
+      ...elementsBase(customerId, user.id),
+      mode: "payment",
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product: VERIFIED_MATCH_PRODUCT_ID,
+            unit_amount: cents,
+            tax_behavior: "exclusive",
+          },
+          quantity: 1,
+        },
+      ],
+      metadata,
+      payment_intent_data: {
+        metadata,
+        description: "One verified match",
+        ...(user.email ? { receipt_email: user.email } : {}),
+      },
+    };
+    return started(
+      await createSession(stripe, sessionParams),
+      discounted,
+      null,
+    );
+  } catch (error) {
+    console.error("[billing] could not create match checkout", {
+      userId: user.id,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("stripe_error");
+  }
+}
+
 /* ---------- Extra hours: one `video_credits` row per session ---------- */
 
 /** When hours bought at `from` expire. UTC calendar months. */
@@ -836,6 +963,11 @@ export type HoursFulfilResult =
       reason:
         "not_hours" | "unpaid" | "bad_metadata" | "wrong_user" | "user_gone";
     };
+
+export type ExtraHourKind = CreditKind;
+
+/** The kind of extra hours a plan buys (a session made before kinds: AI). */
+export const extraHourKind = creditKindForPlan;
 
 /**
  * Turn a paid extra-hours session into a `video_credits` row, so the one
@@ -861,18 +993,24 @@ export async function fulfilHoursCheckout(params: {
   const { admin, session, eventId, expectedUserId } = params;
   const metadata = session.metadata ?? {};
 
-  if (metadata.kind !== HOURS_CHECKOUT_KIND) {
+  // One verified match is recorded the same way: one verified credit of the
+  // video's length, marked `pack = 'match'` so the next upload spends it as
+  // verified (reserve_plan_personal_quota).
+  const match = metadata.kind === MATCH_CHECKOUT_KIND;
+  if (metadata.kind !== HOURS_CHECKOUT_KIND && !match) {
     return { ok: false, reason: "not_hours" };
   }
-  const hours = Number(metadata.hours);
+  const matchSeconds = Number(metadata.seconds);
+  const hours = match ? matchSeconds / 3600 : Number(metadata.hours);
   const userId = metadata.user_id;
-  if (
-    !userId ||
-    session.mode !== "payment" ||
-    !Number.isInteger(hours) ||
-    hours < MIN_EXTRA_HOURS ||
-    hours > MAX_EXTRA_HOURS
-  ) {
+  const valid = match
+    ? Number.isInteger(matchSeconds) &&
+      matchSeconds >= MIN_MATCH_SECONDS &&
+      matchSeconds <= MAX_MATCH_SECONDS
+    : Number.isInteger(hours) &&
+      hours >= MIN_EXTRA_HOURS &&
+      hours <= MAX_EXTRA_HOURS;
+  if (!userId || session.mode !== "payment" || !valid) {
     return { ok: false, reason: "bad_metadata" };
   }
   if (expectedUserId !== undefined && expectedUserId !== userId) {
@@ -882,7 +1020,9 @@ export async function fulfilHoursCheckout(params: {
     return { ok: false, reason: "unpaid" };
   }
 
-  const seconds = hours * 3600;
+  const seconds = match ? matchSeconds : hours * 3600;
+  const kind: ExtraHourKind =
+    match || metadata.hour_kind === "verified" ? "verified" : "ai";
   // From when Stripe created the session, not when this runs: a webhook
   // retried days later must not stretch the 12 months.
   const expiresAt = extraHoursExpiry(
@@ -912,7 +1052,8 @@ export async function fulfilHoursCheckout(params: {
     remaining_seconds: seconds,
     expires_at: expiresAt,
     source: "purchase",
-    pack: null,
+    kind,
+    pack: match ? "match" : null,
     stripe_checkout_session: session.id,
     stripe_payment_intent: expandableId(session.payment_intent),
     stripe_event_id: eventId ?? null,
@@ -1051,7 +1192,7 @@ export async function confirmCheckout(params: {
   };
 
   const kind = session.metadata?.kind;
-  if (kind === HOURS_CHECKOUT_KIND) {
+  if (kind === HOURS_CHECKOUT_KIND || kind === MATCH_CHECKOUT_KIND) {
     let result: HoursFulfilResult;
     try {
       result = await fulfilHoursCheckout({
@@ -1070,6 +1211,7 @@ export async function confirmCheckout(params: {
           hours: result.hours,
           seconds: result.seconds,
           expiresAt: result.expiresAt,
+          ...(kind === MATCH_CHECKOUT_KIND ? { verifiedMatch: true } : {}),
         },
       };
     }

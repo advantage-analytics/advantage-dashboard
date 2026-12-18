@@ -1,3 +1,4 @@
+import type { SeasonInsightSubject } from "@/lib/data/insight-voice";
 import type { SeasonEvidence } from "@/lib/data/player-insight";
 import {
   withoutSeasonShotKindRows,
@@ -34,7 +35,8 @@ import { SeasonRallyLengthCard } from "@/components/dashboard/team/player-profil
  * same fold (`buildSeasonEvidence`) as the fallback, so every figure on the
  * card is the server's. With none it is `ProfileInsightEmpty`, saying so —
  * the card is never asked for a player with nothing analyzed, because there
- * is nothing for a claim to be about.
+ * is nothing for a claim to be about. `insightSubject="self"` is the same
+ * slot on the reader's own page: both fills speak to them as "you".
  *
  * ── No analyzed matches ─────────────────────────────────────────────────────
  * Unlike the report, which withholds its row for a match with no points, this
@@ -91,10 +93,12 @@ export function ProfileStatisticsView({
    *  day-zero state, its sentence saying no match fits the scope. */
   scopeEmpty?: boolean;
   /**
-   * Who the insight card is asked about: a roster player by `playerId`, or
-   * the opponent a profile address names (`/api/player-insight`).
+   * Who the insight card is asked about: a roster player by `playerId`, the
+   * opponent a profile address names, or `"self"` — the reader's own season
+   * in their personal workspace, asked for with no id and answered to them
+   * as "you" (`/api/player-insight`).
    */
-  insightSubject?: "player" | "opponent";
+  insightSubject?: SeasonInsightSubject;
 }) {
   return (
     <>
@@ -111,7 +115,7 @@ export function ProfileStatisticsView({
           scopeNote={insightScopeNote(seasonAnalyzed, analyzed)}
         />
       ) : (
-        <ProfileInsightEmpty firstName={firstName} />
+        <ProfileInsightEmpty firstName={firstName} subject={insightSubject} />
       )}
 
       {/* `statistics-view.tsx`'s row, class for class. The row stretches;

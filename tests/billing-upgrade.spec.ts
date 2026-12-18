@@ -25,7 +25,7 @@ import {
 } from "./fixtures/fake-billing";
 
 /**
- * Player → Player Pro (decision 7 of docs/plans/2027-pricing.md).
+ * Player → Player Verified (decision 7 of docs/plans/2027-pricing.md).
  *
  * First the money, as a pure function: the credit is the old price times the
  * SMALLER of the share of time left (in whole days, a part day as one) and
@@ -61,70 +61,70 @@ const monthly = (now: string, usedSeconds: number) =>
   });
 
 test.describe("the credit", () => {
-  test("15 days left and 3h12m of 5h left: $75 credit, pays $225", () => {
-    const quote = monthly("2027-04-16T00:00:00Z", 5 * H - (3 * H + 12 * 60));
+  test("15 days left and 6h24m of 10h left: $24.50 credit, pays $274.50", () => {
+    const quote = monthly("2027-04-16T00:00:00Z", 10 * H - (6 * H + 24 * 60));
     expect(quote).toMatchObject({
-      creditCents: 7500,
-      payTodayCents: 22500,
+      creditCents: 2450,
+      payTodayCents: 27450,
       creditBasis: "days",
       daysLeft: 15,
-      hoursLeftSeconds: 3 * H + 12 * 60,
-      newPeriodPriceCents: 30000,
-      oldPeriodPriceCents: 15000,
+      hoursLeftSeconds: 6 * H + 24 * 60,
+      newPeriodPriceCents: 29900,
+      oldPeriodPriceCents: 4900,
       nextBillingDay: "2027-05-16",
     });
   });
 
-  test("half the month left and 23m of 5h left: $11.50 credit, pays $288.50", () => {
-    const quote = monthly("2027-04-16T00:00:00Z", 5 * H - 23 * 60);
+  test("half the month left and 23m of 10h left: $1.88 credit, pays $297.12", () => {
+    const quote = monthly("2027-04-16T00:00:00Z", 10 * H - 23 * 60);
     expect(quote).toMatchObject({
-      creditCents: 1150,
-      payTodayCents: 28850,
+      creditCents: 188,
+      payTodayCents: 29712,
       creditBasis: "hours",
       daysLeft: 15,
       hoursLeftSeconds: 23 * 60,
     });
   });
 
-  test("a discounted first month: paid $105, 15 days left → $52.50 credit, pays $247.50", () => {
-    // More than half the hours left (3h12m of 5h), so the days set it.
+  test("a discounted first month: paid $34.30, 15 days left → $17.15 credit, pays $281.85", () => {
+    // More than half the hours left (6h24m of 10h), so the days set it.
     const quote = quoteUpgrade({
       from: "player",
       to: "player-pro",
       period: "monthly",
       ...APRIL,
       now: new Date("2027-04-16T00:00:00Z"),
-      usedSeconds: 5 * H - (3 * H + 12 * 60),
-      paidForPeriodCents: 10500,
+      usedSeconds: 10 * H - (6 * H + 24 * 60),
+      paidForPeriodCents: 3430,
     });
     expect(quote).toMatchObject({
-      creditCents: 5250,
-      payTodayCents: 24750,
+      creditCents: 1715,
+      payTodayCents: 28185,
       creditBasis: "days",
       // Both shares are of what was paid, so the dialog's two figures agree
-      // with the credit: 15/30 and 3h12m/5h of $105.
-      daysCreditCents: 5250,
-      hoursCreditCents: 6720,
-      creditBaseCents: 10500,
+      // with the credit: 15/30 and 6h24m/10h of $34.30.
+      daysCreditCents: 1715,
+      hoursCreditCents: 2195,
+      creditBaseCents: 3430,
       // The list price is still the list price.
-      oldPeriodPriceCents: 15000,
-      newPeriodPriceCents: 30000,
+      oldPeriodPriceCents: 4900,
+      newPeriodPriceCents: 29900,
     });
   });
 
-  test("a discounted month with the hours nearly gone: the hours share of $105", () => {
+  test("a discounted month with the hours nearly gone: the hours share of $34.30", () => {
     const quote = quoteUpgrade({
       from: "player",
       to: "player-pro",
       period: "monthly",
       ...APRIL,
       now: new Date("2027-04-16T00:00:00Z"),
-      usedSeconds: 5 * H - 23 * 60,
-      paidForPeriodCents: 10500,
+      usedSeconds: 10 * H - 23 * 60,
+      paidForPeriodCents: 3430,
     });
     expect(quote).toMatchObject({
-      creditCents: 805,
-      payTodayCents: 29195,
+      creditCents: 131,
+      payTodayCents: 29769,
       creditBasis: "hours",
     });
   });
@@ -141,42 +141,42 @@ test.describe("the credit", () => {
         paidForPeriodCents,
       });
     // Paid full price: the plan's first worked example, unchanged.
-    expect(at(15000)).toMatchObject({
-      creditCents: 7500,
-      payTodayCents: 22500,
+    expect(at(4900)).toMatchObject({
+      creditCents: 2450,
+      payTodayCents: 27450,
     });
     // Never more than list, whatever an invoice says.
     expect(at(99999)).toMatchObject({
-      creditCents: 7500,
-      creditBaseCents: 15000,
+      creditCents: 2450,
+      creditBaseCents: 4900,
     });
     for (const unreadable of [undefined, null, Number.NaN]) {
       expect(at(unreadable)).toMatchObject({
-        creditCents: 7500,
-        creditBaseCents: 15000,
+        creditCents: 2450,
+        creditBaseCents: 4900,
       });
     }
     // Paid nothing (a free month): nothing to credit, never negative.
     for (const nothing of [0, -500]) {
       expect(at(nothing)).toMatchObject({
         creditCents: 0,
-        payTodayCents: 30000,
+        payTodayCents: 29900,
         creditBaseCents: 0,
       });
     }
   });
 
-  test("decision 7's own example: 24m of 5h left credits $12, not $75", () => {
-    expect(monthly("2027-04-16T00:00:00Z", 5 * H - 24 * 60).creditCents).toBe(
-      1200,
+  test("decision 7's own example: 24m of 10h left credits $1.96, not $24.50", () => {
+    expect(monthly("2027-04-16T00:00:00Z", 10 * H - 24 * 60).creditCents).toBe(
+      196,
     );
   });
 
   test("the first second of a period, nothing used: the whole old price", () => {
     const quote = monthly("2027-04-01T00:00:00Z", 0);
     expect(quote).toMatchObject({
-      creditCents: 15000,
-      payTodayCents: 15000,
+      creditCents: 4900,
+      payTodayCents: 25000,
       creditBasis: "days",
       daysLeft: 30,
       periodDays: 30,
@@ -184,18 +184,18 @@ test.describe("the credit", () => {
   });
 
   test("subscribed five minutes ago, nothing used: all 30 days, pays exactly the difference", () => {
-    // To the second this was 29.9965 of 30 days: a $74.99 credit and "pay
-    // $225.01" on a $75 month, under a line reading "your 30 days left".
+    // To the second this was 29.9965 of 30 days: a $48.99 credit and "pay
+    // $250.01" on a $49 month, under a line reading "your 30 days left".
     const quote = monthly("2027-04-01T00:05:00Z", 0);
     expect(quote).toMatchObject({
       daysLeft: 30,
       periodDays: 30,
       creditBasis: "days",
-      daysCreditCents: 15000,
-      creditCents: 15000,
-      payTodayCents: 30000 - 15000,
+      daysCreditCents: 4900,
+      creditCents: 4900,
+      payTodayCents: 29900 - 4900,
     });
-    // A discounted first month: the full $105 paid comes back, never a cent less.
+    // A discounted first month: the full $34.30 paid comes back, never a cent less.
     const discounted = quoteUpgrade({
       from: "player",
       to: "player-pro",
@@ -203,12 +203,12 @@ test.describe("the credit", () => {
       ...APRIL,
       now: new Date("2027-04-01T00:05:00Z"),
       usedSeconds: 0,
-      paidForPeriodCents: 10500,
+      paidForPeriodCents: 3430,
     });
     expect(discounted).toMatchObject({
       daysLeft: 30,
-      creditCents: 10500,
-      payTodayCents: 19500,
+      creditCents: 3430,
+      payTodayCents: 26470,
     });
   });
 
@@ -218,9 +218,9 @@ test.describe("the credit", () => {
       daysLeft: 1,
       periodDays: 30,
       creditBasis: "days",
-      // $150 × 1 / 30.
-      creditCents: 500,
-      payTodayCents: 29500,
+      // $49 × 1 / 30 = $1.6333… → $1.63.
+      creditCents: 163,
+      payTodayCents: 29737,
     });
   });
 
@@ -237,7 +237,7 @@ test.describe("the credit", () => {
       const quote = monthly(now, 0);
       expect(quote.periodDays).toBe(30);
       expect(quote.daysCreditCents).toBe(
-        Math.round((15000 * quote.daysLeft) / 30),
+        Math.round((4900 * quote.daysLeft) / 30),
       );
     }
     // A part day counts as one: 15 days and a second left is 16.
@@ -263,19 +263,19 @@ test.describe("the credit", () => {
     expect(over(...march, "2027-03-01T00:05:00Z")).toMatchObject({
       daysLeft: 31,
       periodDays: 31,
-      creditCents: 15000,
-      payTodayCents: 15000,
+      creditCents: 4900,
+      payTodayCents: 25000,
     });
-    // 15 of 31: $150 × 15 / 31 = $72.5806… → $72.58.
+    // 15 of 31: $49 × 15 / 31 = $23.7096… → $23.71.
     expect(over(...march, "2027-03-17T00:00:00Z")).toMatchObject({
       daysLeft: 15,
-      creditCents: 7258,
-      payTodayCents: 22742,
+      creditCents: 2371,
+      payTodayCents: 27529,
     });
     expect(over(...march, "2027-03-31T23:59:59Z")).toMatchObject({
       daysLeft: 1,
-      // $150 / 31 = $4.8387… → $4.84.
-      creditCents: 484,
+      // $49 / 31 = $1.5806… → $1.58.
+      creditCents: 158,
     });
 
     // February: 28 days.
@@ -283,19 +283,19 @@ test.describe("the credit", () => {
     expect(over(...feb, "2027-02-01T00:05:00Z")).toMatchObject({
       daysLeft: 28,
       periodDays: 28,
-      creditCents: 15000,
-      payTodayCents: 15000,
+      creditCents: 4900,
+      payTodayCents: 25000,
     });
-    // 14 of 28 is half: $75 flat.
+    // 14 of 28 is half: $24.50 flat.
     expect(over(...feb, "2027-02-15T00:00:00Z")).toMatchObject({
       daysLeft: 14,
-      creditCents: 7500,
-      payTodayCents: 22500,
+      creditCents: 2450,
+      payTodayCents: 27450,
     });
     expect(over(...feb, "2027-02-28T23:59:59Z")).toMatchObject({
       daysLeft: 1,
-      // $150 / 28 = $5.3571… → $5.36.
-      creditCents: 536,
+      // $49 / 28 = $1.75 flat.
+      creditCents: 175,
     });
   });
 
@@ -314,7 +314,7 @@ test.describe("the credit", () => {
     expect(quote).toMatchObject({
       daysLeft: 30,
       periodDays: 30,
-      creditCents: 15000,
+      creditCents: 4900,
     });
   });
 
@@ -322,7 +322,7 @@ test.describe("the credit", () => {
     for (const now of ["2027-05-01T00:00:00Z", "2027-06-15T00:00:00Z"]) {
       expect(monthly(now, 0)).toMatchObject({
         creditCents: 0,
-        payTodayCents: 30000,
+        payTodayCents: 29900,
         daysLeft: 0,
       });
     }
@@ -330,15 +330,15 @@ test.describe("the credit", () => {
 
   test("nothing used: the days set the credit", () => {
     const quote = monthly("2027-04-21T00:00:00Z", 0);
-    // 10 of 30 days left.
-    expect([quote.creditBasis, quote.creditCents]).toEqual(["days", 5000]);
+    // 10 of 30 days left: $49 × 10 / 30 = $16.3333… → $16.33.
+    expect([quote.creditBasis, quote.creditCents]).toEqual(["days", 1633]);
   });
 
   test("everything used: no credit, whatever the days say", () => {
-    for (const used of [5 * H, 5 * H + 1, 40 * H]) {
+    for (const used of [10 * H, 10 * H + 1, 40 * H]) {
       expect(monthly("2027-04-02T00:00:00Z", used)).toMatchObject({
         creditCents: 0,
-        payTodayCents: 30000,
+        payTodayCents: 29900,
         creditBasis: "hours",
         hoursLeftSeconds: 0,
       });
@@ -353,28 +353,31 @@ test.describe("the credit", () => {
       ["2027-04-01T00:00:00Z", Number.NaN],
     ] as const) {
       const quote = monthly(now, used);
-      expect(quote.creditCents).toBe(15000);
-      expect(quote.payTodayCents).toBe(15000);
-      expect(quote.hoursLeftSeconds).toBe(5 * H);
+      expect(quote.creditCents).toBe(4900);
+      expect(quote.payTodayCents).toBe(25000);
+      expect(quote.hoursLeftSeconds).toBe(10 * H);
     }
   });
 
   test("rounding is half-up to the cent, and exact", () => {
-    // 3 s of 5 h left is 2.5 cents of $150 → 3; 2 s is 1.67 → 2; 1 s is 0.83 → 1.
+    // 180 s of 10 h left is 24.5 cents of $49 → 25; 179 s is 24.36 → 24;
+    // 181 s is 24.64 → 25; 1 s is 0.14 → 0.
     const start = "2027-04-01T00:00:00Z";
-    expect(monthly(start, 5 * H - 3).creditCents).toBe(3);
-    expect(monthly(start, 5 * H - 2).creditCents).toBe(2);
-    expect(monthly(start, 5 * H - 1).creditCents).toBe(1);
-    // 9 s is 7.5 cents → 8.
-    expect(monthly(start, 5 * H - 9).creditCents).toBe(8);
-    // Time is whole days: 1 of 30 is exactly $5.00, and so is a second less.
-    expect(monthly("2027-04-30T00:00:00Z", 0).creditCents).toBe(500);
-    expect(monthly("2027-04-30T00:00:01Z", 0).creditCents).toBe(500);
-    // A float product would miss this one: 7 of 30 days of $150 is $35 flat.
-    expect(monthly("2027-04-24T00:00:00Z", 0).creditCents).toBe(3500);
+    expect(monthly(start, 10 * H - 180).creditCents).toBe(25);
+    expect(monthly(start, 10 * H - 179).creditCents).toBe(24);
+    expect(monthly(start, 10 * H - 181).creditCents).toBe(25);
+    expect(monthly(start, 10 * H - 1).creditCents).toBe(0);
+    // 540 s is 73.5 cents → 74.
+    expect(monthly(start, 10 * H - 540).creditCents).toBe(74);
+    // Time is whole days: 3 of 30 is exactly $4.90, and so is a second less.
+    expect(monthly("2027-04-28T00:00:00Z", 0).creditCents).toBe(490);
+    expect(monthly("2027-04-28T00:00:01Z", 0).creditCents).toBe(490);
+    // 6 of 30 days of $49 is $9.80 flat.
+    expect(monthly("2027-04-25T00:00:00Z", 0).creditCents).toBe(980);
   });
 
-  test.describe("a yearly plan: twelve monthly slices", () => {
+  // Player Verified is monthly only; the yearly upgrade path is rebuilt with the Stripe stage.
+  test.describe.skip("a yearly plan: twelve monthly slices", () => {
     const YEAR = {
       periodStart: new Date("2027-01-10T00:00:00Z"),
       periodEnd: new Date("2028-01-10T00:00:00Z"),
@@ -457,7 +460,7 @@ test.describe("the credit", () => {
     });
   });
 
-  test("only Player → Player Pro is an upgrade", () => {
+  test("only Player → Player Verified is an upgrade", () => {
     expect(isUpgrade("player", "player-pro")).toBe(true);
     for (const [from, to] of [
       ["player-pro", "player"],
@@ -580,10 +583,10 @@ test.describe("what a preview adds to the quote", () => {
     expect(preview.ok && preview.value).toMatchObject({
       taxCents: 2475,
       // The quote and its tax, with nothing else on the account.
-      totalCents: 24975,
+      totalCents: 29925,
       card: { brand: "visa", last4: "4242" },
       // The quote itself is untouched: it is what the charge is checked by.
-      payTodayCents: 22500,
+      payTodayCents: 27450,
     });
     expect(api.argsOf("invoices.createPreview")).toEqual([
       {
@@ -627,7 +630,7 @@ test.describe("what a preview adds to the quote", () => {
     });
     console.error = realError;
     expect(preview.ok && preview.value).toMatchObject({
-      payTodayCents: 22500,
+      payTodayCents: 27450,
       taxCents: null,
       totalCents: null,
       card: null,
@@ -657,12 +660,12 @@ test.describe("what a preview adds to the quote", () => {
       await read(setup(), (api) => {
         api.balance.push(balanceRow(-2000));
       }),
-    ).toMatchObject({ payTodayCents: 22500, totalCents: 20500 });
+    ).toMatchObject({ payTodayCents: 27450, totalCents: 25450 });
     expect(
       await read(setup(), (api) => {
         api.balance.push(balanceRow(2500));
       }),
-    ).toMatchObject({ payTodayCents: 22500, totalCents: 25000 });
+    ).toMatchObject({ payTodayCents: 27450, totalCents: 29950 });
     // More than the change costs: nothing is charged, and never less.
     expect(
       await read(setup(), (api) => {
@@ -678,9 +681,9 @@ test.describe("what a preview adds to the quote", () => {
         api.preview.tax = 120;
       }),
     ).toMatchObject({
-      payTodayCents: 22500,
+      payTodayCents: 27450,
       taxCents: 120,
-      totalCents: 18970,
+      totalCents: 23920,
     });
   });
 
@@ -698,31 +701,31 @@ test.describe("what a preview adds to the quote", () => {
       (await read(setup(sub), (api) => void api.balance.push(...rows)))
         .totalCents;
 
-    expect(await total([balanceRow(-7500, credit())])).toBe(22500);
+    expect(await total([balanceRow(-2450, credit())])).toBe(27450);
     // Already taken back: nothing is left to leave out.
     expect(
       await total([
-        balanceRow(-7500, credit()),
-        balanceRow(7500, {
+        balanceRow(-2450, credit()),
+        balanceRow(2450, {
           kind: UPGRADE_REVERSAL_KIND,
           attempt: "upg_old",
           subscription: "sub_1",
         }),
       ]),
-    ).toBe(22500);
+    ).toBe(27450);
     // Used by an upgrade, so what is left of it is the customer's.
-    expect(await total([balanceRow(-7500, credit({ applied: "1" }))])).toBe(
-      15000,
+    expect(await total([balanceRow(-2450, credit({ applied: "1" }))])).toBe(
+      25000,
     );
     expect(
-      await total([balanceRow(-7500, credit())], {
+      await total([balanceRow(-2450, credit())], {
         sub: { metadata: { upgrade_attempt: "upg_old" } },
       }),
-    ).toBe(15000);
+    ).toBe(25000);
     // Another subscription's is not the sweep's to take back.
     expect(
-      await total([balanceRow(-7500, credit({ subscription: "sub_9" }))]),
-    ).toBe(15000);
+      await total([balanceRow(-2450, credit({ subscription: "sub_9" }))]),
+    ).toBe(25000);
   });
 
   test("tax Stripe could not work out is no total", async () => {
@@ -731,7 +734,7 @@ test.describe("what a preview adds to the quote", () => {
       await read(taxed(), (api) => {
         api.preview.tax = 2475;
       }),
-    ).toMatchObject({ taxCents: 2475, totalCents: 24975 });
+    ).toMatchObject({ taxCents: 2475, totalCents: 29925 });
     for (const status of ["requires_location_inputs", "failed"]) {
       expect(
         await read(taxed(), (api) => {
@@ -741,7 +744,7 @@ test.describe("what a preview adds to the quote", () => {
       ).toMatchObject({
         taxCents: null,
         totalCents: null,
-        beforeTaxCents: 22500,
+        beforeTaxCents: 27450,
       });
     }
     // What is on the account still moves the charge before tax.
@@ -750,7 +753,7 @@ test.describe("what a preview adds to the quote", () => {
         api.preview.taxStatus = "failed";
         api.balance.push(balanceRow(2500));
       }),
-    ).toMatchObject({ totalCents: null, beforeTaxCents: 25000 });
+    ).toMatchObject({ totalCents: null, beforeTaxCents: 29950 });
     // Asked for on the subscription and missing from the preview.
     expect(
       await read(taxed(), (api) => {
@@ -828,7 +831,7 @@ test.describe("the total is checked before anything is written", () => {
     expect(world.api.names()).not.toContain("subscriptions.update");
     expect(world.db.writes).toEqual([]);
   };
-  const shown = { expectedPayTodayCents: 22500, expectedTotalCents: 24975 };
+  const shown = { expectedPayTodayCents: 27450, expectedTotalCents: 29925 };
 
   test("the same total: charged", async () => {
     const world = setup();
@@ -875,11 +878,11 @@ test.describe("the total is checked before anything is written", () => {
   test("shown as plus tax: tax may be added, anything more is asked again", async () => {
     const taxed = setup();
     taxed.api.preview.tax = 2475;
-    expect((await taxed.run({ expectedPayTodayCents: 22500 })).ok).toBe(true);
+    expect((await taxed.run({ expectedPayTodayCents: 27450 })).ok).toBe(true);
 
     const owed = setup();
     owed.api.balance.push(balanceRow(2500));
-    expect(refusal(await owed.run({ expectedPayTodayCents: 22500 }))).toEqual([
+    expect(refusal(await owed.run({ expectedPayTodayCents: 27450 }))).toEqual([
       "quote_changed",
       "more_than_quote",
     ]);
@@ -894,8 +897,8 @@ test.describe("the total is checked before anything is written", () => {
       const world = setup();
       world.api.fail[call] = () => connectionLost();
       for (const over of [
-        { expectedPayTodayCents: 22500 },
-        { expectedPayTodayCents: 22500, expectedBeforeTaxCents: 22500 },
+        { expectedPayTodayCents: 27450 },
+        { expectedPayTodayCents: 27450, expectedBeforeTaxCents: 27450 },
       ]) {
         expect(refusal(await world.run(over)), call).toEqual([
           "checkout_unavailable",
@@ -914,15 +917,15 @@ test.describe("the total is checked before anything is written", () => {
       return made;
     };
     const plusTax = {
-      expectedPayTodayCents: 22500,
-      expectedBeforeTaxCents: 22500,
+      expectedPayTodayCents: 27450,
+      expectedBeforeTaxCents: 27450,
     };
     expect((await world().run(plusTax)).ok).toBe(true);
     // The dialog could read nothing: the quote is what it showed.
-    expect((await world().run({ expectedPayTodayCents: 22500 })).ok).toBe(true);
+    expect((await world().run({ expectedPayTodayCents: 27450 })).ok).toBe(true);
 
     const owed = world([balanceRow(2500)]);
-    expect(refusal(await owed.run({ expectedPayTodayCents: 22500 }))).toEqual([
+    expect(refusal(await owed.run({ expectedPayTodayCents: 27450 }))).toEqual([
       "quote_changed",
       "more_than_quote",
     ]);
@@ -933,13 +936,13 @@ test.describe("the total is checked before anything is written", () => {
     untouched(owed, 1);
     // Shown with the balance in it, it is what is charged: no loop.
     expect(
-      (await owed.run({ ...plusTax, expectedBeforeTaxCents: 25000 })).ok,
+      (await owed.run({ ...plusTax, expectedBeforeTaxCents: 29950 })).ok,
     ).toBe(true);
 
     // An orphaned credit is not theirs to spend, and an exact total that was
     // shown cannot be checked without the tax.
     const orphan = world([
-      balanceRow(-7500, {
+      balanceRow(-2450, {
         kind: UPGRADE_CREDIT_KIND,
         attempt: "upg_old",
         subscription: "sub_1",
@@ -958,7 +961,7 @@ test.describe("the total is checked before anything is written", () => {
     const world = setup();
     world.api.preview.tax = 2475;
     world.api.balance.push(
-      balanceRow(-7500, {
+      balanceRow(-2450, {
         kind: UPGRADE_CREDIT_KIND,
         attempt: "upg_old",
         subscription: "sub_1",
@@ -967,7 +970,7 @@ test.describe("the total is checked before anything is written", () => {
     expect((await world.run(shown)).ok).toBe(true);
     // The orphan and its reversal, then this upgrade's own credit.
     expect(world.api.balance.map((t) => t.amount)).toEqual([
-      -7500, 7500, -7500,
+      -2450, 2450, -2450,
     ]);
   });
 
@@ -979,7 +982,7 @@ test.describe("the total is checked before anything is written", () => {
       world.run(shown),
     ]);
     expect([first.ok, second.ok]).toEqual([true, true]);
-    expect(world.api.netBalance()).toBe(-7500);
+    expect(world.api.netBalance()).toBe(-2450);
   });
 });
 
@@ -996,12 +999,12 @@ test.describe("making the upgrade", () => {
       from: "player",
       to: "player-pro",
       period: "monthly",
-      payTodayCents: 22500,
-      creditCents: 7500,
+      payTodayCents: 27450,
+      creditCents: 2450,
       creditBasis: "days",
       daysLeft: 15,
-      hoursLeftSeconds: 3 * H + 12 * 60,
-      newPeriodPriceCents: 30000,
+      hoursLeftSeconds: 8 * H + 12 * 60,
+      newPeriodPriceCents: 29900,
       nextBillingDay: "2027-05-16",
     });
     expect(preview.ok && preview.value).toMatchObject({
@@ -1026,7 +1029,7 @@ test.describe("making the upgrade", () => {
         lookupKey: null,
       },
     });
-    const result = await run({ expectedPayTodayCents: 22500 });
+    const result = await run({ expectedPayTodayCents: 27450 });
     expect(result.ok && result.value).toMatchObject({
       plan: "player-pro",
       period: "monthly",
@@ -1038,15 +1041,15 @@ test.describe("making the upgrade", () => {
 
   test("the order: read, sweep, credit, update, then record", async () => {
     const { db, api, run } = setup();
-    const result = await run({ expectedPayTodayCents: 22500 });
+    const result = await run({ expectedPayTodayCents: 27450 });
 
     expect(result).toEqual({
       ok: true,
       value: {
         plan: "player-pro",
         period: "monthly",
-        payTodayCents: 22500,
-        creditCents: 7500,
+        payTodayCents: 27450,
+        creditCents: 2450,
         nextBillingDay: "2027-05-16",
       },
     });
@@ -1066,7 +1069,7 @@ test.describe("making the upgrade", () => {
     expect(api.argsOf("customers.createBalanceTransaction")).toEqual([
       "cus_1",
       expect.objectContaining({
-        amount: -7500,
+        amount: -2450,
         currency: "usd",
         metadata: {
           kind: UPGRADE_CREDIT_KIND,
@@ -1085,7 +1088,7 @@ test.describe("making the upgrade", () => {
         billing_cycle_anchor: "now",
         payment_behavior: "error_if_incomplete",
         // What Stripe's portal prints beside the price: the plan it is now.
-        description: "Advantage Player Pro, monthly",
+        description: "Advantage Player Verified, monthly",
         metadata: { upgrade_attempt: attempt },
       },
       { idempotencyKey: `${attempt}:update` },
@@ -1144,8 +1147,8 @@ test.describe("making the upgrade", () => {
       "customers.createBalanceTransaction",
     ]);
     expect(api.balance.map((t) => [t.amount, t.metadata.kind])).toEqual([
-      [-7500, UPGRADE_CREDIT_KIND],
-      [7500, UPGRADE_REVERSAL_KIND],
+      [-2450, UPGRADE_CREDIT_KIND],
+      [2450, UPGRADE_REVERSAL_KIND],
     ]);
     expect(api.netBalance()).toBe(0);
     expect(db.user("u1")?.plan).toBe("player");
@@ -1168,7 +1171,7 @@ test.describe("making the upgrade", () => {
     // The next minute is a new attempt, with its own credit.
     at("2027-04-16T00:01:00Z");
     expect((await run()).ok).toBe(true);
-    expect(api.netBalance()).toBe(-7500);
+    expect(api.netBalance()).toBe(-2450);
   });
 
   test("a lost response: the subscription says it happened, so it did", async () => {
@@ -1181,7 +1184,7 @@ test.describe("making the upgrade", () => {
     const result = await run();
     expect(result.ok).toBe(true);
     // No reversal: the credit was consumed by the upgrade that did happen.
-    expect(api.balance.map((t) => t.amount)).toEqual([-7500]);
+    expect(api.balance.map((t) => t.amount)).toEqual([-2450]);
     expect(db.user("u1")?.plan).toBe("player-pro");
   });
 
@@ -1195,7 +1198,7 @@ test.describe("making the upgrade", () => {
     const result = await run();
     expect(result.ok ? null : result.error.detail).toBe("outcome_unknown");
     // Not reversed: nobody knows yet whether the upgrade went through.
-    expect(api.balance.map((t) => t.amount)).toEqual([-7500]);
+    expect(api.balance.map((t) => t.amount)).toEqual([-2450]);
 
     api.fail["subscriptions.update"] = undefined;
     api.fail["subscriptions.retrieve"] = undefined;
@@ -1214,12 +1217,12 @@ test.describe("making the upgrade", () => {
     at("2027-04-16T00:11:00Z");
     expect((await run()).ok).toBe(true);
     expect(api.balance.map((t) => [t.amount, t.metadata.kind])).toEqual([
-      [-7500, UPGRADE_CREDIT_KIND],
-      [7500, UPGRADE_REVERSAL_KIND],
-      // Eleven minutes on it is still 15 of 30 days: the same $75.
-      [-7500, UPGRADE_CREDIT_KIND],
+      [-2450, UPGRADE_CREDIT_KIND],
+      [2450, UPGRADE_REVERSAL_KIND],
+      // Eleven minutes on it is still 15 of 30 days: the same $24.50.
+      [-2450, UPGRADE_CREDIT_KIND],
     ]);
-    expect(api.netBalance()).toBe(-7500);
+    expect(api.netBalance()).toBe(-2450);
     expect(db.user("u1")?.plan).toBe("player-pro");
   });
 
@@ -1262,7 +1265,7 @@ test.describe("making the upgrade", () => {
       },
     });
     expect((await run()).ok).toBe(true);
-    expect(api.balance.map((t) => t.amount)).toEqual([-4000, -7500]);
+    expect(api.balance.map((t) => t.amount)).toEqual([-4000, -2450]);
   });
 
   test("the credit cannot be created: nothing else is attempted", async () => {
@@ -1282,7 +1285,7 @@ test.describe("making the upgrade", () => {
 
     const result = await run();
     expect(result.ok ? null : result.error.code).toBe("upgrade_in_progress");
-    expect(api.balance.map((t) => t.amount)).toEqual([-7500]);
+    expect(api.balance.map((t) => t.amount)).toEqual([-2450]);
     expect(api.names().at(-1)).toBe("subscriptions.update");
   });
 
@@ -1291,7 +1294,7 @@ test.describe("making the upgrade", () => {
     const [first, second] = await Promise.all([run(), run()]);
     // Both report the upgrade; Stripe saw one credit (the idempotency key).
     expect([first.ok, second.ok]).toEqual([true, true]);
-    expect(api.balance.map((t) => t.amount)).toEqual([-7500]);
+    expect(api.balance.map((t) => t.amount)).toEqual([-2450]);
     const keys = api.calls
       .filter((entry) => entry.name === "subscriptions.update")
       .map(
@@ -1303,7 +1306,7 @@ test.describe("making the upgrade", () => {
   test("everything used: no credit is created, the upgrade still happens", async () => {
     const { db, api } = setup();
     db.tables.processing_usage.push(
-      usage("u1", "2027-04-12T00:00:00Z", { actual_seconds: 5 * H }),
+      usage("u1", "2027-04-12T00:00:00Z", { actual_seconds: 10 * H }),
     );
     const result = await executeUpgrade({
       stripe: api.stripe,
@@ -1313,7 +1316,7 @@ test.describe("making the upgrade", () => {
     });
     expect(result.ok && result.value).toMatchObject({
       creditCents: 0,
-      payTodayCents: 30000,
+      payTodayCents: 29900,
     });
     expect(api.names()).not.toContain("customers.createBalanceTransaction");
     expect(api.names()).toContain("subscriptions.update");
@@ -1321,7 +1324,7 @@ test.describe("making the upgrade", () => {
 
   test("a quote that moved since the dialog showed it is not charged", async () => {
     const { db, api, run } = setup();
-    const result = await run({ expectedPayTodayCents: 28850 });
+    const result = await run({ expectedPayTodayCents: 27449 });
     expect(result.ok ? null : [result.error.code, result.error.status]).toEqual(
       ["quote_changed", 409],
     );
@@ -1329,7 +1332,8 @@ test.describe("making the upgrade", () => {
     expect(db.writes).toEqual([]);
   });
 
-  test("a yearly Player upgrades to yearly Player Pro", async () => {
+  // Player Verified is monthly only; the yearly upgrade path is rebuilt with the Stripe stage.
+  test.skip("a yearly Player upgrades to yearly Player Verified", async () => {
     const { db, api, run } = setup({
       now: new Date("2027-07-10T00:00:00Z"),
       sub: {
@@ -1342,12 +1346,12 @@ test.describe("making the upgrade", () => {
     expect(result.ok && result.value).toMatchObject({
       period: "yearly",
       creditCents: 82500,
-      payTodayCents: 247500,
+      payTodayCents: 242450,
       nextBillingDay: "2028-07-10",
     });
     expect(api.argsOf("subscriptions.update")?.[1]).toMatchObject({
       items: [{ id: "si_1", price: "price_pro_y" }],
-      description: "Advantage Player Pro, yearly",
+      description: "Advantage Player Verified, yearly",
     });
     expect(db.user("u1")).toMatchObject({
       plan: "player-pro",
@@ -1379,71 +1383,72 @@ test.describe("pay yearly: the quote", () => {
       ...over,
     });
 
-  test("monthly Player mid-month: $75 credit for 15 days, pays $1,575", () => {
-    const quote = toYearly("2027-04-16T00:00:00Z", 5 * H - (3 * H + 12 * 60));
+  test("monthly Player mid-month: $24.50 credit for 15 days, pays $465.50", () => {
+    const quote = toYearly("2027-04-16T00:00:00Z", 10 * H - (6 * H + 24 * 60));
     expect(quote).toMatchObject({
-      creditCents: 7500,
-      payTodayCents: 157500,
+      creditCents: 2450,
+      payTodayCents: 46550,
       creditBasis: "days",
       daysLeft: 15,
-      daysCreditCents: 7500,
-      hoursCreditCents: 9600,
-      hoursLeftSeconds: 3 * H + 12 * 60,
+      daysCreditCents: 2450,
+      hoursCreditCents: 3136,
+      hoursLeftSeconds: 6 * H + 24 * 60,
       // The month being left, and the year being bought.
-      oldPeriodPriceCents: 15000,
-      newPeriodPriceCents: 165000,
+      oldPeriodPriceCents: 4900,
+      newPeriodPriceCents: 49000,
       // The year's first renewal, not next month.
       nextBillingDay: "2028-04-16",
       // The hours share is of ONE month's hours: the plan is still monthly.
-      periodHoursSeconds: 5 * H,
-      periodHoursLeftSeconds: 3 * H + 12 * 60,
+      periodHoursSeconds: 10 * H,
+      periodHoursLeftSeconds: 6 * H + 24 * 60,
     });
   });
 
   test("the hours set it when they are the smaller share", () => {
-    expect(toYearly("2027-04-16T00:00:00Z", 5 * H - 23 * 60)).toMatchObject({
-      creditCents: 1150,
-      payTodayCents: 163850,
+    expect(toYearly("2027-04-16T00:00:00Z", 10 * H - 23 * 60)).toMatchObject({
+      creditCents: 188,
+      payTodayCents: 48812,
       creditBasis: "hours",
     });
   });
 
-  test("a discounted first month: the credit is a share of the $105 paid", () => {
+  test("a discounted first month: the credit is a share of the $34.30 paid", () => {
     expect(
-      toYearly("2027-04-16T00:00:00Z", 0, { paidForPeriodCents: 10500 }),
+      toYearly("2027-04-16T00:00:00Z", 0, { paidForPeriodCents: 3430 }),
     ).toMatchObject({
-      creditCents: 5250,
-      payTodayCents: 159750,
-      creditBaseCents: 10500,
-      oldPeriodPriceCents: 15000,
+      creditCents: 1715,
+      payTodayCents: 47285,
+      creditBaseCents: 3430,
+      oldPeriodPriceCents: 4900,
     });
   });
 
   test("nothing left: the full yearly price, and never a negative credit", () => {
     // The month's hours all used.
-    expect(toYearly("2027-04-16T00:00:00Z", 5 * H)).toMatchObject({
+    expect(toYearly("2027-04-16T00:00:00Z", 10 * H)).toMatchObject({
       creditCents: 0,
-      payTodayCents: 165000,
+      payTodayCents: 49000,
     });
     // The month's last instant, and after it.
     for (const now of ["2027-05-01T00:00:00Z", "2027-05-09T00:00:00Z"]) {
       expect(toYearly(now, 0)).toMatchObject({
         creditCents: 0,
-        payTodayCents: 165000,
+        payTodayCents: 49000,
       });
     }
   });
 
-  test("Player Pro pays its own year, less its own month", () => {
+  // Player Verified is monthly only; the yearly upgrade path is rebuilt with the Stripe stage.
+  test.skip("Player Verified pays its own year, less its own month", () => {
     expect(
       toYearly("2027-04-16T00:00:00Z", 0, {
         from: "player-pro",
         to: "player-pro",
       }),
     ).toMatchObject({
-      creditCents: 15000,
-      payTodayCents: 315000,
-      newPeriodPriceCents: 330000,
+      creditCents: 4900,
+      payTodayCents: 34900,
+      newPeriodPriceCents: 329900,
     });
   });
 
@@ -1459,16 +1464,17 @@ test.describe("pay yearly: the quote", () => {
     expect(
       upgradeKind(at("player", "monthly"), at("player-pro", "monthly")),
     ).toBe("plan");
+    // Player Verified is monthly only: no yearly target exists.
     expect(
       upgradeKind(at("player", "yearly"), at("player-pro", "yearly")),
-    ).toBe("plan");
+    ).toBeNull();
     // The same plan, monthly → yearly.
     expect(upgradeKind(at("player", "monthly"), at("player", "yearly"))).toBe(
       "period",
     );
     expect(
       upgradeKind(at("player-pro", "monthly"), at("player-pro", "yearly")),
-    ).toBe("period");
+    ).toBeNull();
     for (const [from, to] of [
       // Both at once.
       [at("player", "monthly"), at("player-pro", "yearly")],
@@ -1505,11 +1511,11 @@ test.describe("pay yearly: making the switch", () => {
       to: "player",
       fromPeriod: "monthly",
       period: "yearly",
-      payTodayCents: 157500,
-      creditCents: 7500,
+      payTodayCents: 46550,
+      creditCents: 2450,
       creditBasis: "days",
       daysLeft: 15,
-      newPeriodPriceCents: 165000,
+      newPeriodPriceCents: 49000,
       nextBillingDay: "2028-04-16",
     });
     expect(api.names()).toEqual(PREVIEW_READS);
@@ -1518,15 +1524,15 @@ test.describe("pay yearly: making the switch", () => {
 
   test("the same order as the upgrade: read, sweep, credit, update, record", async () => {
     const { db, api, run } = setup();
-    const result = await run({ expectedPayTodayCents: 157500, ...YEARLY });
+    const result = await run({ expectedPayTodayCents: 46550, ...YEARLY });
 
     expect(result).toEqual({
       ok: true,
       value: {
         plan: "player",
         period: "yearly",
-        payTodayCents: 157500,
-        creditCents: 7500,
+        payTodayCents: 46550,
+        creditCents: 2450,
         nextBillingDay: "2028-04-16",
       },
     });
@@ -1550,7 +1556,7 @@ test.describe("pay yearly: making the switch", () => {
     expect(api.argsOf("customers.createBalanceTransaction")).toEqual([
       "cus_1",
       expect.objectContaining({
-        amount: -7500,
+        amount: -2450,
         currency: "usd",
         description: "Unused Player month, credited on the switch to yearly",
         metadata: {
@@ -1589,7 +1595,8 @@ test.describe("pay yearly: making the switch", () => {
     expect(api.balance[0].metadata.applied).toBe("1");
   });
 
-  test("Player Pro switches to its own yearly price", async () => {
+  // Player Verified is monthly only; the yearly upgrade path is rebuilt with the Stripe stage.
+  test.skip("Player Verified switches to its own yearly price", async () => {
     const { db, api, run } = setup({ sub: { price: "price_pro_m" } });
     const result = await run(YEARLY);
     expect(result.ok && result.value).toMatchObject({
@@ -1598,7 +1605,7 @@ test.describe("pay yearly: making the switch", () => {
     });
     expect(api.argsOf("subscriptions.update")?.[1]).toMatchObject({
       items: [{ id: "si_1", price: "price_pro_y" }],
-      description: "Advantage Player Pro, yearly",
+      description: "Advantage Player Verified, yearly",
     });
     expect(db.user("u1")).toMatchObject({
       plan: "player-pro",
@@ -1615,8 +1622,8 @@ test.describe("pay yearly: making the switch", () => {
       ["payment_failed", 402],
     );
     expect(api.balance.map((t) => [t.amount, t.metadata.kind])).toEqual([
-      [-7500, UPGRADE_CREDIT_KIND],
-      [7500, UPGRADE_REVERSAL_KIND],
+      [-2450, UPGRADE_CREDIT_KIND],
+      [2450, UPGRADE_REVERSAL_KIND],
     ]);
     expect(api.netBalance()).toBe(0);
     expect(db.user("u1")).toMatchObject({
@@ -1640,7 +1647,7 @@ test.describe("pay yearly: making the switch", () => {
 
     at("2027-04-16T00:01:00Z");
     expect((await run(YEARLY)).ok).toBe(true);
-    expect(api.netBalance()).toBe(-7500);
+    expect(api.netBalance()).toBe(-2450);
   });
 
   test("a lost response: the subscription says it happened, so it did", async () => {
@@ -1650,7 +1657,7 @@ test.describe("pay yearly: making the switch", () => {
       return connectionLost();
     };
     expect((await run(YEARLY)).ok).toBe(true);
-    expect(api.balance.map((t) => t.amount)).toEqual([-7500]);
+    expect(api.balance.map((t) => t.amount)).toEqual([-2450]);
     expect(db.user("u1")?.plan_period).toBe("yearly");
   });
 
@@ -1669,15 +1676,15 @@ test.describe("pay yearly: making the switch", () => {
     const attempts = api.balance.map((t) => [t.amount, t.metadata.attempt]);
     const plan = upgradeAttemptId(fakeSubscription({}), NOW);
     expect(attempts).toEqual([
-      [-7500, plan],
-      [7500, plan],
-      [-7500, `${plan}_yearly`],
+      [-2450, plan],
+      [2450, plan],
+      [-2450, `${plan}_yearly`],
     ]);
   });
 
   test("a quote that moved since the dialog showed it is not charged", async () => {
     const { db, api, run } = setup();
-    const result = await run({ expectedPayTodayCents: 157499, ...YEARLY });
+    const result = await run({ expectedPayTodayCents: 46549, ...YEARLY });
     expect(result.ok ? null : result.error.code).toBe("quote_changed");
     expect(api.names()).toEqual(["subscriptions.retrieve"]);
     expect(db.writes).toEqual([]);
@@ -1687,7 +1694,7 @@ test.describe("pay yearly: making the switch", () => {
 test.describe("what the routes accept as a target", () => {
   test("nothing asked is today's Upgrade button", () => {
     expect(readUpgradeRequest({})).toBeUndefined();
-    expect(readUpgradeRequest({ payTodayCents: 22500 })).toBeUndefined();
+    expect(readUpgradeRequest({ payTodayCents: 27450 })).toBeUndefined();
   });
 
   test("a period, a plan, both, or the same inside `target`", () => {
@@ -1720,8 +1727,8 @@ test.describe("what the routes accept as a target", () => {
 /**
  * The credit is a share of what the customer PAID for the current period
  * (the period's invoice, after discounts, before tax), never of list price:
- * a discounted first month ($105 of a $150 list price) upgraded mid-month
- * must not be credited from the $150 it did not cost.
+ * a discounted first month ($34.30 of a $49 list price) upgraded mid-month
+ * must not be credited from the $49 it did not cost.
  */
 test.describe("the credit comes from what was paid", () => {
   const SUB = { latest_invoice: "in_1" };
@@ -1733,22 +1740,22 @@ test.describe("the credit comes from what was paid", () => {
       now: NOW,
     });
 
-  test("a discounted first month: the preview and the charge are both $52.50 / $247.50", async () => {
-    // $105 after the coupon, plus tax that is no part of the basis.
+  test("a discounted first month: the preview and the charge are both $17.15 / $281.85", async () => {
+    // $34.30 after the coupon, plus tax that is no part of the basis.
     const world = setup({
       sub: SUB,
-      invoices: [fakeInvoice({ paid: 10500, tax: 866 })],
+      invoices: [fakeInvoice({ paid: 3430, tax: 866 })],
     });
 
     const shown = await preview(world);
     expect(shown.ok && shown.value).toMatchObject({
-      creditCents: 5250,
-      payTodayCents: 24750,
+      creditCents: 1715,
+      payTodayCents: 28185,
       creditBasis: "days",
-      daysCreditCents: 5250,
-      hoursCreditCents: 6720,
-      creditBaseCents: 10500,
-      oldPeriodPriceCents: 15000,
+      daysCreditCents: 1715,
+      hoursCreditCents: 2813,
+      creditBaseCents: 3430,
+      oldPeriodPriceCents: 4900,
     });
     expect(world.api.names()).toEqual([
       "subscriptions.retrieve",
@@ -1758,19 +1765,19 @@ test.describe("the credit comes from what was paid", () => {
     expect(world.api.argsOf("invoices.retrieve")?.[0]).toBe("in_1");
 
     // The dialog sends back what it showed; the charge is that number.
-    const done = await world.run({ expectedPayTodayCents: 24750 });
+    const done = await world.run({ expectedPayTodayCents: 28185 });
     expect(done).toMatchObject({
       ok: true,
-      value: { payTodayCents: 24750, creditCents: 5250 },
+      value: { payTodayCents: 28185, creditCents: 1715 },
     });
-    expect(world.api.balance.map((t) => t.amount)).toEqual([-5250]);
+    expect(world.api.balance.map((t) => t.amount)).toEqual([-1715]);
 
     // What list price would have charged is refused as a moved quote.
     const other = setup({
       sub: SUB,
-      invoices: [fakeInvoice({ paid: 10500 })],
+      invoices: [fakeInvoice({ paid: 3430 })],
     });
-    const stale = await other.run({ expectedPayTodayCents: 22500 });
+    const stale = await other.run({ expectedPayTodayCents: 27450 });
     expect(stale.ok ? null : stale.error.code).toBe("quote_changed");
     expect(other.api.balance).toEqual([]);
   });
@@ -1778,13 +1785,13 @@ test.describe("the credit comes from what was paid", () => {
   test("a full-price month is the plan's worked example, read from its invoice", async () => {
     const world = setup({
       sub: SUB,
-      invoices: [fakeInvoice({ paid: 15000, tax: 1238 })],
+      invoices: [fakeInvoice({ paid: 4900, tax: 1238 })],
     });
     const shown = await preview(world);
     expect(shown.ok && shown.value).toMatchObject({
-      creditCents: 7500,
-      payTodayCents: 22500,
-      creditBaseCents: 15000,
+      creditCents: 2450,
+      payTodayCents: 27450,
+      creditBaseCents: 4900,
     });
   });
 
@@ -1795,8 +1802,8 @@ test.describe("the credit comes from what was paid", () => {
     });
     const shown = await preview(world);
     expect(shown.ok && shown.value).toMatchObject({
-      creditCents: 7500,
-      creditBaseCents: 15000,
+      creditCents: 2450,
+      creditBaseCents: 4900,
     });
   });
 
@@ -1804,22 +1811,22 @@ test.describe("the credit comes from what was paid", () => {
     const world = setup({
       sub: SUB,
       invoices: [
-        fakeInvoice({ paid: 10500, tax: 866, noTotalExcludingTax: true }),
+        fakeInvoice({ paid: 3430, tax: 866, noTotalExcludingTax: true }),
       ],
     });
     const shown = await preview(world);
-    expect(shown.ok && shown.value).toMatchObject({ creditCents: 5250 });
+    expect(shown.ok && shown.value).toMatchObject({ creditCents: 1715 });
   });
 
   test("this period's invoice still draft or open: refused, never credited at list price", async () => {
     for (const status of ["draft", "open"]) {
       const world = setup({
         sub: SUB,
-        invoices: [fakeInvoice({ paid: 15000, status })],
+        invoices: [fakeInvoice({ paid: 4900, status })],
       });
       for (const result of [
         await preview(world),
-        await world.run({ expectedPayTodayCents: 22500 }),
+        await world.run({ expectedPayTodayCents: 27450 }),
         await world.run({ target: { period: "yearly" } }),
       ]) {
         expect(
@@ -1838,19 +1845,19 @@ test.describe("the credit comes from what was paid", () => {
       ["no_latest_invoice", {}, false],
       [
         "invoice_read_failed",
-        { sub: SUB, invoices: [fakeInvoice({ paid: 10500 })] },
+        { sub: SUB, invoices: [fakeInvoice({ paid: 3430 })] },
         true,
       ],
       [
         "invoice_void",
-        { sub: SUB, invoices: [fakeInvoice({ paid: 10500, status: "void" })] },
+        { sub: SUB, invoices: [fakeInvoice({ paid: 3430, status: "void" })] },
         false,
       ],
       [
         "invoice_of_another_subscription",
         {
           sub: SUB,
-          invoices: [fakeInvoice({ paid: 10500, subscription: "sub_9" })],
+          invoices: [fakeInvoice({ paid: 3430, subscription: "sub_9" })],
         },
         false,
       ],
@@ -1860,7 +1867,7 @@ test.describe("the credit comes from what was paid", () => {
           sub: SUB,
           invoices: [
             fakeInvoice({
-              paid: 10500,
+              paid: 3430,
               start: "2027-03-01T00:00:00Z",
               end: "2027-04-01T00:00:00Z",
             }),
@@ -1879,9 +1886,9 @@ test.describe("the credit comes from what was paid", () => {
 
       const shown = await preview(world);
       expect(shown.ok && shown.value, reason).toMatchObject({
-        creditCents: 7500,
-        payTodayCents: 22500,
-        creditBaseCents: 15000,
+        creditCents: 2450,
+        payTodayCents: 27450,
+        creditBaseCents: 4900,
       });
       expect(lines, reason).toHaveLength(1);
       expect(String(lines[0][0]), reason).toContain("falls back to list price");
@@ -1957,7 +1964,7 @@ test.describe("who cannot upgrade", () => {
     ]);
   });
 
-  test("already on Player Pro, or on a price that is no plan", async () => {
+  test("already on Player Verified, or on a price that is no plan", async () => {
     expect(await attempt({ price: "price_pro_m" })).toEqual([
       "not_an_upgrade",
       "from_player-pro",
@@ -2058,7 +2065,7 @@ test.describe("who cannot upgrade", () => {
     ]);
   });
 
-  test("the Player Pro price is not on the account", async () => {
+  test("the Player Verified price is not on the account", async () => {
     const prices = TEST_PRICES.filter((price) => price.id !== "price_pro_m");
     expect(await attempt({}, subscriber(), undefined, prices)).toEqual([
       "price_not_configured",
@@ -2066,7 +2073,7 @@ test.describe("who cannot upgrade", () => {
     ]);
   });
 
-  test("the Player Pro key moved onto another product's price: refused, never charged", async () => {
+  test("the Player Verified key moved onto another product's price: refused, never charged", async () => {
     for (const product of [UNKNOWN_PRODUCT, "advantage_player"]) {
       const prices = TEST_PRICES.map((price) =>
         price.id === "price_pro_m" ? { ...price, product } : price,

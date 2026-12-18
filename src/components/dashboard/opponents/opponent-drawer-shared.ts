@@ -107,36 +107,35 @@ export interface OpponentDrawerFooter {
 }
 
 /**
- * The drawer's footer, for either workspace: nothing in it leads to a
- * coming-soon page. While Statistics is a stub the primary opens the Matches
- * list searched for this opponent, and while Ask is a stub its button is
- * absent — never present and refusing on arrival.
+ * The drawer's footer: nothing in it leads to a coming-soon page, and nothing
+ * promises a cut the page it opens does not make.
+ *
+ * The primary is always the Matches list searched for this opponent ("View
+ * matches vs. …"). It once became "Open statistics vs. …" → the Statistics
+ * route the day that route's nav flag was lifted, but the personal Statistics
+ * page is the viewer's whole season and has no per-opponent cut, so that
+ * label would be untrue; it returns only with such a cut. The Ask button is
+ * absent while Ask is a stub — never present and refusing on arrival.
  */
 export function opponentDrawerFooter({
   nav,
-  statisticsHref,
   askHref,
   name,
 }: {
   nav: readonly Pick<NavLink, "href" | "comingSoon">[];
-  /** The workspace's Statistics route, as its nav list spells it. */
-  statisticsHref: string;
   /** The workspace's Ask route, as its nav list spells it. */
   askHref: string;
   /** The opponent's name as the drawer prints it. */
   name: string;
 }): OpponentDrawerFooter {
   const firstName = opponentFirstName(name);
-  const statisticsLive = isLive(nav, statisticsHref);
   return {
     ghost: isLive(nav, askHref)
       ? { href: askHref, label: `Ask about ${firstName}` }
       : null,
-    primary: statisticsLive
-      ? { href: statisticsHref, label: `Open statistics vs. ${firstName}` }
-      : {
-          href: opponentMatchesHref(name),
-          label: `View matches vs. ${firstName}`,
-        },
+    primary: {
+      href: opponentMatchesHref(name),
+      label: `View matches vs. ${firstName}`,
+    },
   };
 }

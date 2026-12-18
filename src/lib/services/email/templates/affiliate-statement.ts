@@ -169,7 +169,7 @@ export function affiliateStatementEmail(
       owed && !input.payoutsReady
         ? { label: "Set up payouts", url: settings }
         : { label: "See your players", url: settings },
-    note: "Each payment waits 60 days before it pays out, in case of a refund.",
+    note: "Each payment waits 30 days before it pays out, in case of a refund.",
     footer:
       "Thanks for sending players our way. If anything looks off, reply to this email. When you share your link, say you're paid for it.",
   };

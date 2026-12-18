@@ -10,6 +10,9 @@ import { LINK_CARD_SIZE, linkCard } from "@/lib/og/link-card";
  *
  * A token that resolves to nothing is a 404, never a generic card — the page
  * itself answers "That link isn't valid".
+ *
+ * It prints no statistic and never the summary, so a link that leaves
+ * statistics out (`includesStatistics`) draws the same card.
  */
 export const alt = "Match report on Advantage";
 export const size = LINK_CARD_SIZE;

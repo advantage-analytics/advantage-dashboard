@@ -32,4 +32,28 @@ test.describe("shared phone report — why a bigger screen", () => {
       biggerScreenReason({ visualizations: false, videoPoints: null }),
     ).toBe("Every statistic needs a bigger screen.");
   });
+
+  test("a link without statistics names none", () => {
+    expect(
+      biggerScreenReason({
+        statistics: false,
+        visualizations: true,
+        videoPoints: 167,
+      }),
+    ).toBe("The court maps and all 167 points need a bigger screen.");
+    expect(
+      biggerScreenReason({
+        statistics: false,
+        visualizations: false,
+        videoPoints: 88,
+      }),
+    ).toBe("All 88 points need a bigger screen.");
+    expect(
+      biggerScreenReason({
+        statistics: false,
+        visualizations: true,
+        videoPoints: null,
+      }),
+    ).toBe("The court maps need a bigger screen.");
+  });
 });

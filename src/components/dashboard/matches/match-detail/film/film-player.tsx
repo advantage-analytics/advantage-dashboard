@@ -1048,6 +1048,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
 
               <Glyph
                 label="Open the film room fullscreen"
+                shortcut="F"
                 onClick={onEnterFullscreen}
               >
                 <Maximize {...ICON} aria-hidden="true" />

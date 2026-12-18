@@ -11,16 +11,19 @@
  *
  * What it makes (docs/plans/2027-pricing.md, stage C):
  *
- *   - Player and Player Pro, each with a monthly and a yearly recurring Price,
- *     under `planLookupKey(plan, period)` (`advantage_player_monthly`, …);
- *   - "Extra video hour", a one-time Price sold by quantity, under
- *     `EXTRA_HOUR_LOOKUP_KEY`;
- *   - a `duration: once` coupon for the first month, at the plan module's
- *     `FIRST_MONTH_DISCOUNT_PERCENT`, with the id `firstMonthCouponId()`. The
- *     id carries the percentage (`advantage-first-month-30-2027`), so a
- *     changed offer makes a NEW coupon, which the app then asks for by the
- *     new id. The 50% coupon an earlier run made (`advantage-first-month-2027`)
- *     is no longer used: delete it in the Dashboard;
+ *   - Player (monthly and yearly) and Player Verified (monthly only), each a
+ *     recurring Price under `planLookupKey(plan, period)`
+ *     (`advantage_player_monthly`, …);
+ *   - two one-time extra-hour Prices sold by quantity: verified ($35, Player
+ *     Verified) under `EXTRA_HOUR_LOOKUP_KEY` and AI ($5, Player) under
+ *     `AI_HOUR_LOOKUP_KEY`;
+ *   - the "One verified match" Product, `VERIFIED_MATCH_PRODUCT_ID`, with no
+ *     Price: checkout prices each match by its length (`price_data`);
+ *   - the code coupon, `CODE_DISCOUNT_PERCENT` off, `duration: repeating` for
+ *     `CODE_DISCOUNT_MONTHS` months, with the id `codeCouponId()`
+ *     (`advantage-code-10-12mo-2027`). The id carries the figures, so a
+ *     changed offer makes a NEW coupon. The first-month coupons earlier runs
+ *     made (`advantage-first-month-*`) are no longer used;
  *   - six college products (Starter / Program / Elite × Spring / Full year),
  *     each with a one-time Price, so invoices sent from the Dashboard read
  *     the same. The app never checks these;
@@ -32,12 +35,14 @@
  * `lookup_key`, the portal configuration by its metadata. A second run
  * creates nothing and prints what it found. A Price cannot be edited: if a
  * figure in the plan module changes, this refuses rather than silently keep
- * selling the old amount — archive the old Price in the Dashboard (or change
- * its lookup key) and run again.
+ * selling the old amount. Run it again with `--move-prices` to create the new
+ * Price and move the lookup key onto it; existing subscribers stay on the
+ * old Price.
  *
  * Run from the repo root, against a TEST key first:
  *   npx tsx scripts/stripe/setup-plans-2027.ts
  *   npx tsx scripts/stripe/setup-plans-2027.ts --live     # live mode, on purpose
+ *   npx tsx scripts/stripe/setup-plans-2027.ts --move-prices   # new figures
  *
  * Reads STRIPE_SECRET_KEY from the shell or `.env.local`. It REFUSES a live
  * key (`sk_live_…` / `rk_live_…`) unless `--live` is passed.
@@ -47,23 +52,31 @@ import Stripe from "stripe";
 import { loadEnvLocal } from "../lib/env";
 import {
   COLLEGE_PLANS,
-  EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  AI_EXTRA_HOUR_PRICE,
+  CODE_DISCOUNT_MONTHS,
+  CODE_DISCOUNT_PERCENT,
   PLAN_TERM_LABELS,
-  firstMonthOffer,
+  VERIFIED_HOUR_PRICE,
+  VERIFIED_MATCH_HOURS,
+  VERIFIED_MATCH_PRICE,
+  codeOffer,
+  planHeadline,
   personalPlan,
   seasonAllowance,
   type PlanPeriod,
   type PlanTerm,
 } from "../../src/lib/billing/plans";
 import {
+  AI_HOUR_LOOKUP_KEY,
+  AI_HOUR_PRODUCT_ID,
   EXTRA_HOUR_LOOKUP_KEY,
   EXTRA_HOUR_PRODUCT_ID,
+  VERIFIED_MATCH_PRODUCT_ID,
   PAID_PLAN_IDS,
   PLAN_PERIODS,
   PORTAL_CONFIGURATION_KEY,
-  firstMonthCouponId,
+  codeCouponId,
   planLookupKey,
   planProductId,
 } from "../../src/lib/stripe/prices";
@@ -72,7 +85,14 @@ loadEnvLocal();
 
 /** "General — electronically supplied services", as the pack checkout uses. */
 const TAX_CODE = "txcd_10000000";
-const COUPON_ID = firstMonthCouponId();
+const COUPON_ID = codeCouponId();
+/**
+ * `--move-prices`: where a lookup key sits on a Price whose amount the plan
+ * module no longer says, create the new Price and MOVE the key onto it
+ * (`transfer_lookup_key`). Existing subscribers stay on the old Price, which
+ * no longer carries the key. Without the flag the run refuses, as before.
+ */
+const MOVE_PRICES = process.argv.includes("--move-prices");
 const TERMS: readonly PlanTerm[] = ["spring", "full_year"];
 
 async function ensureProduct(
@@ -126,17 +146,21 @@ async function ensurePrice(
       existing.unit_amount === unitAmount &&
       existing.currency === "usd" &&
       (existing.recurring?.interval ?? null) === (interval ?? null);
-    if (!same) {
+    if (same) {
+      console.log(`  price    ${lookupKey}  (exists)  ${existing.id}`);
+      return existing.id;
+    }
+    if (!MOVE_PRICES) {
       throw new Error(
         `Price ${existing.id} (lookup key ${lookupKey}) is ${existing.unit_amount} ` +
           `${existing.currency} ${existing.recurring?.interval ?? "one-time"} on ${existingProduct}, but the plan ` +
-          `module says ${unitAmount} usd ${interval ?? "one-time"} on ${product}. Archive it and run again.`,
+          `module says ${unitAmount} usd ${interval ?? "one-time"} on ${product}. ` +
+          `Run again with --move-prices to create the new Price and move the key onto it.`,
       );
     }
-    console.log(`  price    ${lookupKey}  (exists)  ${existing.id}`);
-    return existing.id;
   }
   const created = await stripe.prices.create({
+    ...(existing ? { transfer_lookup_key: true } : {}),
     product,
     currency: "usd",
     unit_amount: unitAmount,
@@ -145,7 +169,9 @@ async function ensurePrice(
     nickname,
     ...(interval ? { recurring: { interval } } : {}),
   });
-  console.log(`  price    ${lookupKey}  created   ${created.id}`);
+  console.log(
+    `  price    ${lookupKey}  ${existing ? `moved from ${existing.id} to` : "created  "} ${created.id}`,
+  );
   return created.id;
 }
 
@@ -153,12 +179,13 @@ async function ensureCoupon(stripe: Stripe): Promise<string> {
   try {
     const existing = await stripe.coupons.retrieve(COUPON_ID);
     if (
-      existing.percent_off !== FIRST_MONTH_DISCOUNT_PERCENT ||
-      existing.duration !== "once"
+      existing.percent_off !== CODE_DISCOUNT_PERCENT ||
+      existing.duration !== "repeating" ||
+      existing.duration_in_months !== CODE_DISCOUNT_MONTHS
     ) {
       throw new Error(
         `Coupon ${COUPON_ID} is ${existing.percent_off}% ${existing.duration}, but the plan ` +
-          `module says ${FIRST_MONTH_DISCOUNT_PERCENT}% once. Delete it and run again.`,
+          `module says ${CODE_DISCOUNT_PERCENT}% for ${CODE_DISCOUNT_MONTHS} months. Delete it and run again.`,
       );
     }
     console.log(`  coupon   ${COUPON_ID}  (exists)`);
@@ -168,9 +195,10 @@ async function ensureCoupon(stripe: Stripe): Promise<string> {
   }
   const created = await stripe.coupons.create({
     id: COUPON_ID,
-    name: firstMonthOffer(),
-    percent_off: FIRST_MONTH_DISCOUNT_PERCENT,
-    duration: "once",
+    name: codeOffer(),
+    percent_off: CODE_DISCOUNT_PERCENT,
+    duration: "repeating",
+    duration_in_months: CODE_DISCOUNT_MONTHS,
   });
   console.log(`  coupon   ${COUPON_ID}  created`);
   return created.id;
@@ -252,16 +280,19 @@ async function main(): Promise<void> {
       stripe,
       planProductId(planId),
       `Advantage ${plan.name}`,
-      `${plan.hours} hours of match video analysed a month, about ${plan.matches} verified singles matches. Hours do not carry over.`,
+      `${planHeadline(planId)}: ${plan.hours} hours of match video a month${plan.verified ? ", every match checked by a person" : ", AI analysis"}. Hours do not carry over.`,
     );
     for (const period of PLAN_PERIODS) {
+      // Player Verified is monthly only: no yearly Price to sell.
+      const dollars = plan[period];
+      if (dollars === null) continue;
       const lookupKey = planLookupKey(planId, period);
       found.push([
         `price    ${lookupKey}`,
         await ensurePrice(stripe, {
           lookupKey,
           product,
-          dollars: plan[period],
+          dollars,
           interval: INTERVAL[period],
           nickname: `${plan.name}, ${period}`,
         }),
@@ -270,23 +301,52 @@ async function main(): Promise<void> {
   }
 
   console.log("\nExtra hours");
+  // The verified hour keeps the original product and key (Player Verified).
   const hourProduct = await ensureProduct(
     stripe,
     EXTRA_HOUR_PRODUCT_ID,
-    "Extra video hour",
-    `One hour of match video analysis. Expires ${EXTRA_HOUR_VALIDITY_MONTHS} months after purchase. All sales final, except where required by law.`,
+    "Verified extra hour",
+    `One hour of match video, checked by a person. Expires ${EXTRA_HOUR_VALIDITY_MONTHS} months after purchase. All sales final, except where required by law.`,
   );
   found.push([
     `price    ${EXTRA_HOUR_LOOKUP_KEY}`,
     await ensurePrice(stripe, {
       lookupKey: EXTRA_HOUR_LOOKUP_KEY,
       product: hourProduct,
-      dollars: EXTRA_HOUR_PRICE,
+      dollars: VERIFIED_HOUR_PRICE,
+      nickname: "Verified extra hour",
+    }),
+  ]);
+  const aiHourProduct = await ensureProduct(
+    stripe,
+    AI_HOUR_PRODUCT_ID,
+    "Extra video hour",
+    `One hour of match video, AI analysis. Expires ${EXTRA_HOUR_VALIDITY_MONTHS} months after purchase. All sales final, except where required by law.`,
+  );
+  found.push([
+    `price    ${AI_HOUR_LOOKUP_KEY}`,
+    await ensurePrice(stripe, {
+      lookupKey: AI_HOUR_LOOKUP_KEY,
+      product: aiHourProduct,
+      dollars: AI_EXTRA_HOUR_PRICE,
       nickname: "Extra video hour",
     }),
   ]);
 
-  console.log("\nFirst-month discount");
+  console.log(
+    "\nOne verified match (priced at checkout by the video's length)",
+  );
+  found.push([
+    `product  ${VERIFIED_MATCH_PRODUCT_ID}`,
+    await ensureProduct(
+      stripe,
+      VERIFIED_MATCH_PRODUCT_ID,
+      "One verified match",
+      `One match, checked by a person: up to ${VERIFIED_MATCH_HOURS} hours of video for $${VERIFIED_MATCH_PRICE}, then $${VERIFIED_HOUR_PRICE} an hour. All sales final, except where required by law.`,
+    ),
+  ]);
+
+  console.log("\nCode discount");
   found.push(["coupon   (fixed id)", await ensureCoupon(stripe)]);
 
   console.log("\nCollege invoice products (the app never reads these)");

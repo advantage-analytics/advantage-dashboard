@@ -2,9 +2,11 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type Stripe from "stripe";
 
-import { plansOnSale } from "@/lib/billing/plans";
+import { plansOnSale, verifiedMatchCents } from "@/lib/billing/plans";
 import {
   ELEMENTS_API_VERSION,
+  MAX_MATCH_SECONDS,
+  MIN_MATCH_SECONDS,
   fulfilHoursCheckout,
   parseCheckoutBody,
   startCheckout,
@@ -14,8 +16,11 @@ import {
   APP_LOOKUP_KEYS,
   LOOKUP_CACHE_MS,
   LOOKUP_MISS_CACHE_MS,
+  AI_HOUR_LOOKUP_KEY,
+  EXTRA_HOUR_LOOKUP_KEY,
+  VERIFIED_MATCH_PRODUCT_ID,
+  codeCouponId,
   extraHourPriceId,
-  firstMonthCouponId,
   planForLookupKey,
   planForPrice,
   planLookupKey,
@@ -42,12 +47,15 @@ import {
  * `POST /api/billing/checkout` behind its route: which session is opened for
  * whom, against in-memory Stripe and Supabase clients.
  *
- * The first-month discount is the server's alone — monthly, and a customer
- * who has never had a subscription or a paid invoice, decided from Stripe and
- * our own row and never from the request. Yearly never gets it. Someone
- * already subscribed is sent to upgrade. Hours are 1–50 whole hours and need
- * no plan. A price the account lacks (by lookup key), or one whose key sits
- * on another product's price, refuses that one checkout with its own code.
+ * The only discount is a code's (10% off for 12 months): the server's alone,
+ * for a customer who has never had a subscription or a paid invoice and has a
+ * code on the account, monthly or yearly, decided from Stripe and our own row
+ * and never from the request. Someone already subscribed is sent to upgrade.
+ * Hours are 1–50 whole hours, for subscribers only: an AI hour ($5) on
+ * Player, a verified hour ($35) on Player Verified. One verified match is
+ * priced by its length. A price the account lacks (by lookup key), or one
+ * whose key sits on another product's price, refuses that one checkout with
+ * its own code.
  */
 
 const realError = console.error;
@@ -58,8 +66,8 @@ test.afterEach(() => {
   console.error = realError;
 });
 
-// A beta account: made before January 1, 2027, so the first-month offer is
-// open to it until March 31.
+// Made before January 1, 2027. The beta offer that once favoured such an
+// account is gone: it is priced like any other.
 const USER = {
   id: "u1",
   email: "player@example.com",
@@ -69,6 +77,28 @@ const JANUARY = new Date("2027-01-15T12:00:00Z");
 
 type Seed = Parameters<typeof fakeStripe>[0];
 
+const COACH = {
+  id: "aff-coach",
+  code: "COACHRIVERA",
+  name: "Coach Rivera",
+  type: "coach",
+  active: true,
+  user_id: "coach",
+  email: "rivera@example.com",
+};
+
+/** A Player subscriber, who may buy AI hours. */
+const playerUser = (over = {}) =>
+  fakeUser({
+    id: "u1",
+    plan: "player",
+    plan_status: "active",
+    stripe_customer_id: "cus_1",
+    ...over,
+  });
+/** A Player Verified subscriber, who may buy verified hours. */
+const verifiedUser = () => playerUser({ plan: "player-pro" });
+
 async function checkout(
   body: unknown,
   over: {
@@ -77,9 +107,17 @@ async function checkout(
     now?: Date;
     signedOut?: boolean;
     createdAt?: string | null;
+    /** A coach's code saved on the account. */
+    code?: boolean;
+    credits?: Record<string, unknown>[];
   } = {},
 ) {
-  const db = fakeAdmin({ users: [over.user ?? fakeUser({ id: "u1" })] });
+  const base = over.user ?? fakeUser({ id: "u1" });
+  const db = fakeAdmin({
+    users: [over.code ? { ...base, referred_by_affiliate_id: COACH.id } : base],
+    affiliates: [{ ...COACH }],
+    credits: over.credits,
+  });
   const api = fakeStripe(over.stripe ?? {});
   const result = await startCheckout({
     stripe: api.stripe,
@@ -108,7 +146,8 @@ async function checkout(
 const returning = (over = {}) =>
   fakeUser({ id: "u1", stripe_customer_id: "cus_1", ...over });
 const MONTHLY = { kind: "plan", plan: "player", period: "monthly" };
-const YEARLY = { kind: "plan", plan: "player-pro", period: "yearly" };
+// Player Verified is monthly only, so the yearly checkout is Player's.
+const YEARLY = { kind: "plan", plan: "player", period: "yearly" };
 
 test.describe("a plan checkout", () => {
   test("the session alone is made in the version Stripe.js expects", async () => {
@@ -123,8 +162,10 @@ test.describe("a plan checkout", () => {
     expect(ELEMENTS_API_VERSION.endsWith(`.${train}`)).toBe(true);
   });
 
-  test("a first-time customer, monthly: our own page, taxed, and the first-month discount", async () => {
-    const { result, session, db, api } = await checkout(MONTHLY);
+  test("a first-time customer, monthly: our own page, taxed, and 10% off for 12 months with a saved code", async () => {
+    const { result, session, db, api } = await checkout(MONTHLY, {
+      code: true,
+    });
 
     expect(result).toEqual({
       ok: true,
@@ -132,7 +173,11 @@ test.describe("a plan checkout", () => {
         clientSecret: "cs_secret",
         sessionId: "cs_test_created00000",
         firstMonthDiscount: true,
-        referral: null,
+        referral: {
+          affiliateType: "coach",
+          ownerName: "Coach Rivera",
+          saved: true,
+        },
       },
     });
     expect(session).toEqual({
@@ -153,9 +198,10 @@ test.describe("a plan checkout", () => {
         plan: "player",
         period: "monthly",
         user_id: "u1",
+        affiliate_id: COACH.id,
       },
       subscription_data: {
-        metadata: { user_id: "u1" },
+        metadata: { user_id: "u1", affiliate_id: COACH.id },
         description: "Advantage Player, monthly",
       },
       discounts: [{ coupon: TEST_COUPON }],
@@ -169,9 +215,24 @@ test.describe("a plan checkout", () => {
     expect(db.user("u1")?.stripe_customer_id).toBe("cus_new");
   });
 
-  test("the discount is a beta thank-you: accounts made before 2027, until March 31", async () => {
-    // Made in January: affiliate codes only, never the automatic offer.
-    for (const createdAt of ["2027-01-02T00:00:00Z", null]) {
+  test("no code, no discount: monthly is the list price", async () => {
+    const { result, session } = await checkout(MONTHLY);
+    expect(result.ok && result.value.firstMonthDiscount).toBe(false);
+    expect(result.ok && result.value.referral).toBeNull();
+    expect(session?.line_items).toEqual([
+      { price: "price_player_m", quantity: 1 },
+    ]);
+    expect(session).not.toHaveProperty("discounts");
+  });
+
+  test("the discount is a code's alone: the account's age and the date change nothing", async () => {
+    // The beta offer is gone: no age of account earns a discount by itself.
+    for (const createdAt of [
+      "2026-06-01T12:00:00Z",
+      "2027-01-01T07:30:00Z",
+      "2027-01-02T00:00:00Z",
+      null,
+    ]) {
       const { result, session } = await checkout(MONTHLY, { createdAt });
       expect(
         result.ok && result.value.firstMonthDiscount,
@@ -179,41 +240,54 @@ test.describe("a plan checkout", () => {
       ).toBe(false);
       expect(session).not.toHaveProperty("discounts");
     }
-    // Made on the evening of December 31 in California: still beta.
-    const late = await checkout(MONTHLY, {
-      createdAt: "2027-01-01T07:30:00Z",
-    });
-    expect(late.result.ok && late.result.value.firstMonthDiscount).toBe(true);
-    // A beta account on March 31, then on April 2.
-    const lastDay = await checkout(MONTHLY, {
-      now: new Date("2027-03-31T23:00:00Z"),
-    });
-    expect(lastDay.result.ok && lastDay.result.value.firstMonthDiscount).toBe(
-      true,
-    );
-    const after = await checkout(MONTHLY, {
-      now: new Date("2027-04-02T00:00:00Z"),
-    });
-    expect(after.result.ok && after.result.value.firstMonthDiscount).toBe(
-      false,
-    );
-    expect(after.session).not.toHaveProperty("discounts");
+    // A code has no end date either, and never stacks a second coupon.
+    for (const now of [
+      JANUARY,
+      new Date("2027-03-31T23:00:00Z"),
+      new Date("2027-04-02T00:00:00Z"),
+    ]) {
+      const { result, session } = await checkout(MONTHLY, {
+        code: true,
+        now,
+        createdAt: "2026-06-01T12:00:00Z",
+      });
+      expect(result.ok && result.value.firstMonthDiscount).toBe(true);
+      expect(session?.discounts).toEqual([{ coupon: TEST_COUPON }]);
+    }
   });
 
-  test("yearly never gets the discount, first-time or not", async () => {
-    for (const user of [fakeUser({ id: "u1" }), returning()]) {
-      const { result, session } = await checkout(YEARLY, { user });
-      expect(result.ok && result.value.firstMonthDiscount).toBe(false);
-      expect(session?.line_items).toEqual([
-        { price: "price_pro_y", quantity: 1 },
-      ]);
-      expect(session).not.toHaveProperty("discounts");
-    }
+  test("yearly gets the code's discount too (its first year), and only with a code", async () => {
+    const plain = await checkout(YEARLY);
+    expect(plain.result.ok && plain.result.value.firstMonthDiscount).toBe(
+      false,
+    );
+    expect(plain.session?.line_items).toEqual([
+      { price: "price_player_y", quantity: 1 },
+    ]);
+    expect(plain.session).not.toHaveProperty("discounts");
+
+    const coded = await checkout(YEARLY, { code: true });
+    expect(coded.result.ok && coded.result.value.firstMonthDiscount).toBe(true);
+    expect(coded.session?.line_items).toEqual([
+      { price: "price_player_y", quantity: 1 },
+    ]);
+    expect(coded.session?.discounts).toEqual([{ coupon: TEST_COUPON }]);
+
+    // A returning customer's code has stopped working, either way.
+    const returned = await checkout(YEARLY, {
+      user: returning({ plan_status: "canceled" }),
+      code: true,
+    });
+    expect(returned.result.ok && returned.result.value.firstMonthDiscount).toBe(
+      false,
+    );
+    expect(returned.session).not.toHaveProperty("discounts");
   });
 
   test("an existing customer with no history is still first-time", async () => {
     const { result, session, api } = await checkout(MONTHLY, {
       user: returning(),
+      code: true,
     });
     expect(result.ok && result.value.firstMonthDiscount).toBe(true);
     expect(session?.customer).toBe("cus_1");
@@ -262,7 +336,11 @@ test.describe("a plan checkout", () => {
       ],
     ];
     for (const [name, user, stripe] of cases) {
-      const { result, session } = await checkout(MONTHLY, { user, stripe });
+      const { result, session } = await checkout(MONTHLY, {
+        user,
+        stripe,
+        code: true,
+      });
       expect(result.ok && result.value.firstMonthDiscount, name).toBe(false);
       expect(session, name).not.toHaveProperty("discounts");
       expect(session?.line_items, name).toEqual([
@@ -274,6 +352,7 @@ test.describe("a plan checkout", () => {
   test("a $0 invoice is not a payment", async () => {
     const { result } = await checkout(MONTHLY, {
       user: returning(),
+      code: true,
       stripe: { paidInvoices: [{ customer: "cus_1", amount_paid: 0 }] },
     });
     expect(result.ok && result.value.firstMonthDiscount).toBe(true);
@@ -367,9 +446,10 @@ test.describe("a plan checkout", () => {
     }
   });
 
-  test("a first payment that never went through: cancelled, and bought again at the first-month price", async () => {
+  test("a first payment that never went through: cancelled, and bought again at the code's price", async () => {
     const { result, session, api } = await checkout(MONTHLY, {
       user: returning(),
+      code: true,
       stripe: {
         subscriptions: [
           fakeSubscription({ id: "sub_declined", status: "incomplete" }),
@@ -483,9 +563,12 @@ test.describe("a plan checkout", () => {
       { missingCustomers: ["cus_1"] },
       { deletedCustomers: ["cus_1"] },
     ]) {
-      for (const body of [MONTHLY, { kind: "hours", hours: 1 }]) {
+      for (const [body, user] of [
+        [MONTHLY, returning()],
+        [{ kind: "hours", hours: 1 }, playerUser()],
+      ] as const) {
         const { result, session, db, api } = await checkout(body, {
-          user: returning(),
+          user,
           stripe,
         });
         expect(result.ok).toBe(true);
@@ -583,8 +666,12 @@ test.describe("a checkout that takes another's place", () => {
   const HOURS = { kind: "hours", hours: 1, replaces: OLD };
 
   test("open: closed first, then the new one is made", async () => {
-    for (const body of [HOURS, { ...MONTHLY, replaces: OLD }]) {
+    for (const [body, user] of [
+      [HOURS, playerUser()],
+      [{ ...MONTHLY, replaces: OLD }, undefined],
+    ] as const) {
       const { result, api } = await checkout(body, {
+        user,
         stripe: { sessions: [old()] },
       });
       expect(result.ok).toBe(true);
@@ -602,7 +689,10 @@ test.describe("a checkout that takes another's place", () => {
       [old({ metadata: { user_id: "u2" }, client_reference_id: "u2" })],
       [],
     ]) {
-      const { result, api } = await checkout(HOURS, { stripe: { sessions } });
+      const { result, api } = await checkout(HOURS, {
+        user: playerUser(),
+        stripe: { sessions },
+      });
       expect(result.ok).toBe(true);
       expect(api.names()).not.toContain("checkout.sessions.expire");
     }
@@ -704,9 +794,12 @@ test("the portal on a customer Stripe does not have: nothing to manage, nothing 
 });
 
 test.describe("an hours checkout", () => {
-  test("whole hours from 1 to 50, as a quantity of the one price", async () => {
+  test("whole hours from 1 to 50, as a quantity of the plan's one price", async () => {
     for (const hours of [1, 3, 50]) {
-      const { result, session } = await checkout({ kind: "hours", hours });
+      const { result, session } = await checkout(
+        { kind: "hours", hours },
+        { user: playerUser({ stripe_customer_id: null }) },
+      );
       expect(result.ok && result.value.firstMonthDiscount).toBe(false);
       expect(session).toMatchObject({
         mode: "payment",
@@ -715,8 +808,13 @@ test.describe("an hours checkout", () => {
         payment_method_types: ["card"],
         customer: "cus_new",
         client_reference_id: "u1",
-        line_items: [{ price: "price_hour", quantity: hours }],
-        metadata: { kind: "hours", hours: String(hours), user_id: "u1" },
+        line_items: [{ price: "price_hour_ai", quantity: hours }],
+        metadata: {
+          kind: "hours",
+          hours: String(hours),
+          user_id: "u1",
+          hour_kind: "ai",
+        },
         payment_intent_data: {
           metadata: { kind: "hours", hours: String(hours), user_id: "u1" },
           receipt_email: "player@example.com",
@@ -734,25 +832,67 @@ test.describe("an hours checkout", () => {
       expect(api.calls).toEqual([]);
     }
     expect(parseCheckoutBody({ kind: "hours" })).toBeNull();
+    // Player Verified is sold monthly only: a yearly request is no plan.
+    expect(
+      parseCheckoutBody({ kind: "plan", plan: "player-pro", period: "yearly" }),
+    ).toBeNull();
+    expect(
+      parseCheckoutBody({
+        kind: "plan",
+        plan: "player-pro",
+        period: "monthly",
+      }),
+    ).toEqual({ kind: "plan", plan: "player-pro", period: "monthly" });
+    expect(
+      parseCheckoutBody({ kind: "plan", plan: "player", period: "yearly" }),
+    ).toEqual({ kind: "plan", plan: "player", period: "yearly" });
   });
 
-  test("anyone can buy: Free, or already on a plan", async () => {
+  test("a Free account is refused: extra hours come with a plan", async () => {
     for (const user of [
       fakeUser({ id: "u1" }),
-      returning({
-        plan: "player",
-        plan_status: "active",
-        stripe_subscription_id: "sub_1",
-      }),
+      returning({ plan: "player", plan_status: "canceled" }),
     ]) {
-      const { result, api } = await checkout(
+      const { refusal, api, db } = await checkout(
+        { kind: "hours", hours: 2 },
+        { user },
+      );
+      expect(refusal).toEqual(["hours_need_plan", 409, "no_paid_plan"]);
+      // Nothing is opened, made or stored for a purchase that cannot happen.
+      expect(api.names()).not.toContain("checkout.sessions.create");
+      expect(api.names()).not.toContain("customers.create");
+      expect(db.writes).toEqual([]);
+    }
+  });
+
+  test("a Player buys the AI hour ($5), a Player Verified the verified hour ($35)", async () => {
+    for (const [user, price, kind, key] of [
+      [playerUser(), "price_hour_ai", "ai", "advantage_extra_hour_ai"],
+      [verifiedUser(), "price_hour", "verified", "advantage_extra_hour"],
+    ] as const) {
+      const { result, session, api } = await checkout(
         { kind: "hours", hours: 2 },
         { user, stripe: { subscriptions: [fakeSubscription({})] } },
       );
-      expect(result.ok).toBe(true);
+      expect(result.ok, kind).toBe(true);
+      expect(session?.line_items, kind).toEqual([{ price, quantity: 2 }]);
+      expect(session?.metadata, kind).toMatchObject({ hour_kind: kind });
+      // The price found is the one the plan's kind is sold at.
+      const listed = api.prices.find((candidate) => candidate.id === price);
+      expect(listed?.lookup_key).toBe(key);
+      expect(listed?.unit_amount).toBe(kind === "ai" ? 500 : 3500);
       // No history is read: hours have no discount and no "one at a time".
-      expect(api.names()).not.toContain("subscriptions.list");
+      expect(api.names(), kind).not.toContain("subscriptions.list");
     }
+  });
+
+  test("a saved code never touches the hours", async () => {
+    const { result, session } = await checkout(
+      { kind: "hours", hours: 2 },
+      { user: playerUser(), code: true },
+    );
+    expect(result.ok && result.value.firstMonthDiscount).toBe(false);
+    expect(session).not.toHaveProperty("discounts");
   });
 
   test("webhook and confirm at the same instant: the loser's conflict is the recorded purchase", async () => {
@@ -778,6 +918,196 @@ test.describe("an hours checkout", () => {
   });
 });
 
+test.describe("one verified match", () => {
+  const MATCH = { kind: "match", seconds: 9000 };
+
+  test("the body: whole seconds from a minute to six hours", () => {
+    expect(parseCheckoutBody(MATCH)).toEqual({
+      kind: "match",
+      seconds: 9000,
+    });
+    expect(
+      parseCheckoutBody({ kind: "match", seconds: MIN_MATCH_SECONDS }),
+    ).toEqual({ kind: "match", seconds: 60 });
+    expect(
+      parseCheckoutBody({ kind: "match", seconds: MAX_MATCH_SECONDS }),
+    ).toEqual({ kind: "match", seconds: 21600 });
+    for (const seconds of [
+      30,
+      59,
+      30000,
+      21601,
+      0,
+      -9000,
+      90.5,
+      "9000",
+      null,
+    ]) {
+      expect(
+        parseCheckoutBody({ kind: "match", seconds }),
+        String(seconds),
+      ).toBeNull();
+    }
+    expect(parseCheckoutBody({ kind: "match" })).toBeNull();
+  });
+
+  test("a body out of bounds opens nothing", async () => {
+    for (const seconds of [30, 30000]) {
+      const { refusal, api } = await checkout({ kind: "match", seconds });
+      expect(refusal).toEqual(["invalid_request", 400, "bad_body"]);
+      expect(api.calls).toEqual([]);
+    }
+  });
+
+  test("anyone can buy, plan or not: one line of price_data, by the video's length", async () => {
+    // 2h30m: $69 for the first two hours plus half an hour at $35.
+    expect(verifiedMatchCents(9000)).toBe(8650);
+    for (const user of [fakeUser({ id: "u1" }), playerUser(), verifiedUser()]) {
+      const { result, session } = await checkout(MATCH, { user });
+      expect(result.ok && result.value.firstMonthDiscount).toBe(false);
+      expect(session).toMatchObject({
+        mode: "payment",
+        ui_mode: "elements",
+        automatic_tax: { enabled: true },
+        client_reference_id: "u1",
+        line_items: [
+          {
+            price_data: {
+              currency: "usd",
+              product: "advantage_verified_match",
+              unit_amount: 8650,
+              tax_behavior: "exclusive",
+            },
+            quantity: 1,
+          },
+        ],
+        metadata: { kind: "match", seconds: "9000", user_id: "u1" },
+        payment_intent_data: {
+          metadata: { kind: "match", seconds: "9000", user_id: "u1" },
+          description: "One verified match",
+        },
+      });
+      expect(session?.line_items?.[0]).not.toHaveProperty("price");
+      expect(session).not.toHaveProperty("discounts");
+    }
+  });
+
+  test("up to two hours is the one price", async () => {
+    for (const [seconds, cents] of [
+      [60, 6900],
+      [7200, 6900],
+      [10800, 10400],
+    ] as const) {
+      const { session } = await checkout({ kind: "match", seconds });
+      expect(
+        (
+          session?.line_items as Array<{ price_data: { unit_amount: number } }>
+        )[0].price_data.unit_amount,
+        String(seconds),
+      ).toBe(cents);
+    }
+  });
+
+  test("a saved code takes 10% off the first match, not the next", async () => {
+    const first = await checkout(MATCH, { code: true });
+    expect(first.result.ok && first.result.value.firstMonthDiscount).toBe(true);
+    expect(
+      (
+        first.session?.line_items as Array<{
+          price_data: { unit_amount: number };
+        }>
+      )[0].price_data.unit_amount,
+    ).toBe(7785);
+    // A coupon is not how a match is discounted: the amount itself is.
+    expect(first.session).not.toHaveProperty("discounts");
+
+    const next = await checkout(MATCH, {
+      code: true,
+      credits: [
+        {
+          id: "c1",
+          user_id: "u1",
+          source: "purchase",
+          kind: "verified",
+          pack: "match",
+        },
+      ],
+    });
+    expect(next.result.ok && next.result.value.firstMonthDiscount).toBe(false);
+    expect(
+      (
+        next.session?.line_items as Array<{
+          price_data: { unit_amount: number };
+        }>
+      )[0].price_data.unit_amount,
+    ).toBe(8650);
+
+    // No code, no discount, however first the match.
+    const plain = await checkout(MATCH);
+    expect(plain.result.ok && plain.result.value.firstMonthDiscount).toBe(
+      false,
+    );
+  });
+
+  test("a paid match is one verified credit of the video's length, once", async () => {
+    const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
+    const session = {
+      id: "cs_test_match000000",
+      mode: "payment",
+      payment_status: "paid",
+      created: Date.UTC(2027, 1, 10) / 1000,
+      payment_intent: "pi_match",
+      amount_total: 8650,
+      currency: "usd",
+      metadata: { kind: "match", seconds: "9000", user_id: "u1" },
+    } as unknown as Stripe.Checkout.Session;
+
+    const first = await fulfilHoursCheckout({
+      admin: db.admin,
+      session,
+      eventId: "evt_1",
+    });
+    expect(first.ok && [first.created, first.seconds]).toEqual([true, 9000]);
+    // The webhook retried, or the confirm page beside it: still one credit.
+    const again = await fulfilHoursCheckout({
+      admin: db.admin,
+      session,
+      expectedUserId: "u1",
+    });
+    expect(again.ok && again.created).toBe(false);
+
+    expect(db.tables.video_credits).toHaveLength(1);
+    expect(db.tables.video_credits[0]).toMatchObject({
+      user_id: "u1",
+      seconds: 9000,
+      remaining_seconds: 9000,
+      kind: "verified",
+      pack: "match",
+      source: "purchase",
+      amount_cents: 8650,
+      stripe_checkout_session: "cs_test_match000000",
+    });
+  });
+
+  test("a match with no length, or one beyond six hours, is no purchase", async () => {
+    for (const seconds of ["0", "30", "30000", "x"]) {
+      const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
+      const result = await fulfilHoursCheckout({
+        admin: db.admin,
+        session: {
+          id: "cs_test_bad",
+          mode: "payment",
+          payment_status: "paid",
+          created: Date.UTC(2027, 1, 10) / 1000,
+          metadata: { kind: "match", seconds, user_id: "u1" },
+        } as unknown as Stripe.Checkout.Session,
+      });
+      expect(result.ok ? null : result.reason, seconds).toBe("bad_metadata");
+      expect(db.tables.video_credits).toHaveLength(0);
+    }
+  });
+});
+
 test.describe("refused before anything is created", () => {
   test("a signed-out caller", async () => {
     for (const body of [MONTHLY, { kind: "hours", hours: 1 }, null]) {
@@ -799,22 +1129,40 @@ test.describe("refused before anything is created", () => {
   });
 
   test("a price the account lacks refuses that item only, naming its lookup key", async () => {
-    const items: [unknown, string, string][] = [
-      [MONTHLY, "advantage_player_monthly", "price_player_m"],
+    const items: [
+      unknown,
+      string,
+      string,
+      ReturnType<typeof fakeUser> | undefined,
+    ][] = [
+      [MONTHLY, "advantage_player_monthly", "price_player_m", undefined],
       [
         { ...MONTHLY, period: "yearly" },
         "advantage_player_yearly",
         "price_player_y",
+        undefined,
       ],
       [
-        { ...YEARLY, period: "monthly" },
+        { kind: "plan", plan: "player-pro", period: "monthly" },
         "advantage_player_pro_monthly",
         "price_pro_m",
+        undefined,
       ],
-      [YEARLY, "advantage_player_pro_yearly", "price_pro_y"],
-      [{ kind: "hours", hours: 1 }, "advantage_extra_hour", "price_hour"],
+      // The hour a plan buys: Player's AI hour, Player Verified's verified one.
+      [
+        { kind: "hours", hours: 1 },
+        "advantage_extra_hour_ai",
+        "price_hour_ai",
+        playerUser(),
+      ],
+      [
+        { kind: "hours", hours: 1 },
+        "advantage_extra_hour",
+        "price_hour",
+        verifiedUser(),
+      ],
     ];
-    for (const [body, key, id] of items) {
+    for (const [body, key, id, user] of items) {
       // Missing, archived, or moved to another key: all "not found".
       const accounts = [
         TEST_PRICES.filter((price) => price.id !== id),
@@ -827,6 +1175,7 @@ test.describe("refused before anything is created", () => {
       ];
       for (const prices of accounts) {
         const { refusal, api, db } = await checkout(body, {
+          user,
           stripe: { prices },
         });
         expect(refusal, key).toEqual(["price_not_configured", 503, key]);
@@ -844,18 +1193,38 @@ test.describe("refused before anything is created", () => {
       true,
     );
     expect(
-      (await checkout({ kind: "hours", hours: 1 }, { stripe: { prices } }))
-        .result.ok,
+      (
+        await checkout(
+          { kind: "hours", hours: 1 },
+          { user: playerUser(), stripe: { prices } },
+        )
+      ).result.ok,
     ).toBe(true);
   });
 
   test("a lookup key moved onto another product's price is refused, never sold", async () => {
-    const items: [unknown, string, string][] = [
-      [MONTHLY, "advantage_player_monthly", "price_player_m"],
-      [YEARLY, "advantage_player_pro_yearly", "price_pro_y"],
-      [{ kind: "hours", hours: 1 }, "advantage_extra_hour", "price_hour"],
+    const items: [
+      unknown,
+      string,
+      string,
+      ReturnType<typeof fakeUser> | undefined,
+    ][] = [
+      [MONTHLY, "advantage_player_monthly", "price_player_m", undefined],
+      [YEARLY, "advantage_player_yearly", "price_player_y", undefined],
+      [
+        { kind: "hours", hours: 1 },
+        "advantage_extra_hour_ai",
+        "price_hour_ai",
+        playerUser(),
+      ],
+      [
+        { kind: "hours", hours: 1 },
+        "advantage_extra_hour",
+        "price_hour",
+        verifiedUser(),
+      ],
     ];
-    for (const [body, key, id] of items) {
+    for (const [body, key, id, user] of items) {
       // The key now sits on a cheap Price of some other product.
       const prices = [
         ...TEST_PRICES.filter((price) => price.id !== id),
@@ -868,6 +1237,7 @@ test.describe("refused before anything is created", () => {
         },
       ];
       const { refusal, api, db } = await checkout(body, {
+        user,
         stripe: { prices },
       });
       expect(refusal, key).toEqual(["price_not_configured", 503, key]);
@@ -907,18 +1277,32 @@ test.describe("refused before anything is created", () => {
   });
 
   test("a coupon the account lacks refuses the discounted checkout rather than charge full price", async () => {
-    const first = await checkout(MONTHLY, { stripe: { coupons: [] } });
+    const first = await checkout(MONTHLY, {
+      code: true,
+      stripe: { coupons: [] },
+    });
     expect(first.refusal).toEqual(["price_not_configured", 503, TEST_COUPON]);
     expect(first.result.ok).toBe(false);
     // Stripe was asked for exactly our fixed id, and refused it.
     expect(first.session?.discounts).toEqual([{ coupon: TEST_COUPON }]);
 
-    // Nobody else needs it: yearly, and a customer who has paid before.
+    // A yearly plan with a code uses the same coupon, so it is refused too.
+    const yearly = await checkout(YEARLY, {
+      code: true,
+      stripe: { coupons: [] },
+    });
+    expect(yearly.refusal).toEqual(["price_not_configured", 503, TEST_COUPON]);
+
+    // Nobody else needs it: no code, and a customer who has paid before.
+    expect(
+      (await checkout(MONTHLY, { stripe: { coupons: [] } })).result.ok,
+    ).toBe(true);
     expect(
       (await checkout(YEARLY, { stripe: { coupons: [] } })).result.ok,
     ).toBe(true);
     const again = await checkout(MONTHLY, {
       user: returning({ plan_status: "canceled" }),
+      code: true,
       stripe: { coupons: [] },
     });
     expect(again.result.ok).toBe(true);
@@ -927,7 +1311,12 @@ test.describe("refused before anything is created", () => {
   test("before January 1 nothing is sold, unless the owner opens the sale", async () => {
     const december = new Date("2026-12-20T12:00:00Z");
     await withEnv({ NEXT_PUBLIC_PLANS_ON_SALE: undefined }, async () => {
-      for (const body of [MONTHLY, YEARLY, { kind: "hours", hours: 1 }]) {
+      for (const body of [
+        MONTHLY,
+        YEARLY,
+        { kind: "hours", hours: 1 },
+        { kind: "match", seconds: 7200 },
+      ]) {
         const { refusal, api } = await checkout(body, { now: december });
         expect(refusal).toEqual([
           "plans_not_on_sale",
@@ -943,8 +1332,14 @@ test.describe("refused before anything is created", () => {
 
     await withEnv({ NEXT_PUBLIC_PLANS_ON_SALE: "1" }, async () => {
       expect(plansOnSale(december)).toBe(true);
-      for (const body of [MONTHLY, { kind: "hours", hours: 1 }]) {
-        expect((await checkout(body, { now: december })).result.ok).toBe(true);
+      for (const [body, user] of [
+        [MONTHLY, undefined],
+        [{ kind: "hours", hours: 1 }, playerUser()],
+        [{ kind: "match", seconds: 7200 }, undefined],
+      ] as const) {
+        expect((await checkout(body, { user, now: december })).result.ok).toBe(
+          true,
+        );
       }
     });
 
@@ -999,7 +1394,9 @@ test.describe("refused before anything is created", () => {
 
 test.describe("the customer", () => {
   test("two tabs at once end on one stored customer", async () => {
-    const db = fakeAdmin({ users: [fakeUser({ id: "u1" })] });
+    const db = fakeAdmin({
+      users: [playerUser({ stripe_customer_id: null })],
+    });
     const api = fakeStripe({});
     const open = () =>
       startCheckout({
@@ -1136,9 +1533,13 @@ test.describe("Stripe objects are found by name, both ways", () => {
     expect(APP_LOOKUP_KEYS).toEqual([
       ...PAIRS.map(([, , key]) => key),
       "advantage_extra_hour",
+      "advantage_extra_hour_ai",
     ]);
-    expect(firstMonthCouponId()).toBe("advantage-first-month-30-2027");
-    expect(firstMonthCouponId()).toBe(TEST_COUPON);
+    expect(EXTRA_HOUR_LOOKUP_KEY).toBe("advantage_extra_hour");
+    expect(AI_HOUR_LOOKUP_KEY).toBe("advantage_extra_hour_ai");
+    expect(VERIFIED_MATCH_PRODUCT_ID).toBe("advantage_verified_match");
+    expect(codeCouponId()).toBe("advantage-code-10-12mo-2027");
+    expect(codeCouponId()).toBe(TEST_COUPON);
   });
 
   test("every price in ONE list call, by lookup key, cached for the next checkout", async () => {
@@ -1147,6 +1548,10 @@ test.describe("Stripe objects are found by name, both ways", () => {
       expect(await priceIdFor(api.stripe, plan, period, NOW)).toBe(id);
     }
     expect(await extraHourPriceId(api.stripe, NOW)).toBe("price_hour");
+    expect(await extraHourPriceId(api.stripe, NOW, "verified")).toBe(
+      "price_hour",
+    );
+    expect(await extraHourPriceId(api.stripe, NOW, "ai")).toBe("price_hour_ai");
     expect(api.lookups()).toEqual([
       {
         name: "prices.list",
@@ -1285,6 +1690,7 @@ test.describe("Stripe objects are found by name, both ways", () => {
       null,
       "",
       "advantage_extra_hour",
+      "advantage_extra_hour_ai",
       "advantage_player_weekly",
       "ADVANTAGE_PLAYER_MONTHLY",
     ]) {
@@ -1332,6 +1738,11 @@ test.describe("Stripe objects are found by name, both ways", () => {
         moved("price_hour", { product: "advantage_player_pro" }),
         () => extraHourPriceId(api().stripe, NOW),
       ],
+      // The AI hour's key on the verified hour's product.
+      [
+        moved("price_hour_ai", { product: "advantage_extra_hour" }),
+        () => extraHourPriceId(api().stripe, NOW, "ai"),
+      ],
     ];
     let current = fakeStripe({});
     const api = () => current;
@@ -1363,17 +1774,16 @@ test.describe("Stripe objects are found by name, both ways", () => {
     for (const name of [
       "EXTRA_HOUR_LOOKUP_KEY",
       "PORTAL_CONFIGURATION_KEY",
-      "firstMonthCouponId",
+      "AI_HOUR_LOOKUP_KEY",
+      "codeCouponId",
       "planProductId",
     ]) {
       expect(script, name).toContain(name);
     }
     expect(script).toContain("lookupKey = planLookupKey(planId, period)");
-    expect(script).toContain("const COUPON_ID = firstMonthCouponId();");
+    expect(script).toContain("const COUPON_ID = codeCouponId();");
     // Nothing is typed there that the app would have to match by hand.
-    expect(script).not.toMatch(
-      /advantage_\$\{planId|advantage-first-month-\$\{/,
-    );
+    expect(script).not.toMatch(/advantage_\$\{planId|advantage-code-\$\{/);
     expect(script).not.toMatch(/STRIPE_(PRICE|COUPON|PORTAL)_/);
     expect(script).toContain("Nothing to paste: the app finds these by name.");
   });

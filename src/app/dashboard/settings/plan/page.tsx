@@ -110,7 +110,7 @@ export default async function PlanPage({
         nextExtraExpiresAt={usage.nextCreditExpiresAt}
         resetsOn={usage.resetsOn ?? null}
         freeEnds={formatPilotEnd()}
-        initialDialog={dialogForIntent(intent, plan)}
+        initialDialog={dialogForIntent(intent, plan, billing.period)}
         cleanUrl={query.plan !== undefined || query.period !== undefined}
       />
     );

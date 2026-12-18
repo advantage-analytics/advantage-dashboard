@@ -199,7 +199,7 @@ export function AffiliateDetail({
 
       <section className="mt-10">
         <h2 className="text-title">Commissions</h2>
-        <p className="text-body-sm mt-1.5">Newest first · each waits 60 days</p>
+        <p className="text-body-sm mt-1.5">Newest first · each waits 30 days</p>
         <div className={cn(CARD, "mt-4 overflow-x-auto")}>
           <div className="min-w-[860px] px-6 pt-0.5 pb-1.5">
             <HeaderRow />

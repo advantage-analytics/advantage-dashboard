@@ -296,15 +296,21 @@ async function awaitingRetryFor(
  * Offered on the newest job only when it is `completed` with its results still
  * stored and was created by this viewer, which is what
  * `/api/splitstep/jobs/[jobId]/rederive` accepts. A rebuild re-creates every
- * point and `point_bookmarks` cascades, so the count is every user's
- * bookmarks on this match, read through the service role: a coach's
- * bookmarks on a player's match go too, and RLS would hide them.
+ * point and `point_bookmarks` cascade, so the count is every user's
+ * bookmarks on this match, read through the service role: a coach's bookmarks
+ * on a player's match go too, and RLS would hide them. Playlist items are not
+ * counted: the rebuild moves each onto the nearest new point
+ * (`persistTranscript`), and a count would tell a player about playlists
+ * staff hold from them.
  */
 async function rebuildFor(
   supabase: Supabase,
   matchId: string,
   userId: string,
-): Promise<{ jobId: string; bookmarks: number } | null> {
+): Promise<{
+  jobId: string;
+  bookmarks: number;
+} | null> {
   const { data } = await supabase
     .from("processing_jobs")
     .select("id, status, created_by, results_object_key")
@@ -326,20 +332,27 @@ async function rebuildFor(
   ) {
     return null;
   }
-  const { count, error } = await createAdminClient()
+  const admin = createAdminClient();
+  const bookmarks = await admin
     .from("point_bookmarks")
-    .select("point_id, points!inner(match_id)", { count: "exact", head: true })
+    .select("point_id, points!inner(match_id)", {
+      count: "exact",
+      head: true,
+    })
     .eq("points.match_id", matchId);
-  if (error || count === null) {
+  if (bookmarks.error || bookmarks.count === null) {
     // No offer rather than "0 bookmarks": the note is the only warning a
     // rebuild gives before it removes them.
     console.error(
       "GET /api/matches/[matchId]: failed to count bookmarks",
-      error,
+      bookmarks.error,
     );
     return null;
   }
-  return { jobId: job.id, bookmarks: count };
+  return {
+    jobId: job.id,
+    bookmarks: bookmarks.count,
+  };
 }
 
 async function eventContextFor(

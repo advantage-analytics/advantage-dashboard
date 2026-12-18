@@ -160,15 +160,15 @@ test.describe("the header pill once plans apply", () => {
     [
       "Player",
       PLAYER,
-      { remainingSeconds: 3 * H + 12 * M, capSeconds: 5 * H },
+      { remainingSeconds: 3 * H + 12 * M, capSeconds: 10 * H },
       "Player",
       "3.2h left",
     ],
     [
-      "Player Pro",
+      "Player Verified",
       { ...PLAYER, plan: "player-pro" },
       { remainingSeconds: 7.5 * H, capSeconds: 10 * H },
-      "Player Pro",
+      "Player Verified",
       "7.5h left",
     ],
     [
@@ -322,7 +322,7 @@ test.describe("Home's plan card", () => {
       }),
     );
     expect(text(html)).toBe(
-      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan Choose a plan or buy extra hours to analyze your next match. You joined during the beta, so your first month is 30% off through March 31. 20 Ask questions a month 4 matches analyzed",
+      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan Choose a plan, or have one match verified, to analyze your next match. 20 Ask questions a month 4 matches analyzed",
     );
   });
 });

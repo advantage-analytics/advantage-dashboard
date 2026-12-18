@@ -124,6 +124,8 @@ function harness(input: {
   remainingSeconds?: number | "throws";
   /** A personal player's credits, on top of `remainingSeconds`. */
   creditSeconds?: number;
+  /** Whether RLS lets the caller read the match; defaults to true. */
+  readable?: boolean;
 }): Harness {
   const minted: string[] = [];
   const recorded: Array<{ matchId: string; blobName: string }> = [];
@@ -132,6 +134,7 @@ function harness(input: {
   const deps: UploadUrlDeps = {
     currentUserId: async () =>
       input.userId === undefined ? VIEWER : input.userId,
+    callerReadsMatch: async () => input.readable ?? true,
     loadMatch: async (matchId) => {
       matchLoads.push(matchId);
       return {
@@ -247,6 +250,13 @@ test("a match that does not exist → 404", async () => {
 
 test("an existing match somebody else created → the same 404", async () => {
   const h = harness({ match: match({ created_by: OTHER_USER }) });
+  const r = await call(h);
+  expectDenied(h, 404, r);
+  expect(r.json.error).toBe("No such match");
+});
+
+test("a team match held from players → the same 404, nothing minted", async () => {
+  const h = harness({ readable: false });
   const r = await call(h);
   expectDenied(h, 404, r);
   expect(r.json.error).toBe("No such match");
@@ -636,6 +646,9 @@ for (const member of [false, true]) {
     const h = harness({
       match: match({ created_by: OTHER_USER }),
       workspaces: member ? [team()] : [personal()],
+      // An admin is not a member, so RLS hides the match; the console path
+      // must not ask.
+      readable: false,
     });
     h.deps.authorizeAdminVideo = async () => ({
       jobId: "admin-job",

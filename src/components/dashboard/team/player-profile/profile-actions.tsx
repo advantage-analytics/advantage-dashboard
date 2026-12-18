@@ -43,9 +43,10 @@ export const ICON_BUTTON =
  * same way.
  *
  * **Ask** is the sidebar's `MessageSquare` linking into the team's Ask page
- * with this player tagged (`askHref`, from `askEntryHref`). Its tooltip names
- * who it asks about — "Ask about Maya", or "Ask about your matches" on the
- * viewer's own page.
+ * with this player tagged (`askHref`, from `askEntryHref`), or — on the
+ * personal Statistics page, which has no team to tag a player in — the
+ * personal Ask page bare. Its tooltip names who it asks about — "Ask about
+ * Maya", or "Ask about your matches" on the viewer's own page.
  *
  * **⋯** holds what changes the player, as every other ⋯ in the dashboard
  * does (match report, match rows, schedule events, the roster drawer). Two
@@ -61,6 +62,11 @@ export const ICON_BUTTON =
  *   on every page.
  * A teammate reading the page gets no menu: nothing here is theirs to edit.
  *
+ * On the team Statistics page (`mode="team"`) the page is about the program,
+ * not a person: Ask opens the team's Ask page with no player tagged, its
+ * tooltip reads "Ask about the team", and there is no ⋯ — nothing here
+ * edits a program.
+ *
  * **New match** is not here: since design Q it is the rail's full-width
  * primary, where the match report has Share (`profile-rail.tsx`).
  */
@@ -72,8 +78,8 @@ export function ProfileActions({
   askSubject,
   matchScope = null,
 }: {
-  /** `self`: the viewer's own page. `staff`: someone with roster rights. `viewer`: a teammate. */
-  mode: "self" | "staff" | "viewer";
+  /** `self`: the viewer's own page. `staff`: someone with roster rights. `viewer`: a teammate. `team`: the program's own page. */
+  mode: "self" | "staff" | "viewer" | "team";
   /**
    * The roster row behind this profile, for Edit player — and, with it, the
    * rest of the squad the dialog needs to say who else holds a lineup spot.
@@ -82,7 +88,7 @@ export function ProfileActions({
    */
   member: RosterSquadMember | null;
   roster: RosterSquadMember[];
-  /** The team's Ask page with this player tagged, or null to draw no link. */
+  /** The team's Ask page with this player tagged (or the personal Ask page on the viewer's own personal page), or null to draw no link. */
   askHref?: string | null;
   /** The player's first name, for the tooltip's words; "your matches" on the viewer's own page. */
   askSubject?: string;
@@ -113,7 +119,9 @@ export function ProfileActions({
   const askLabel =
     mode === "self"
       ? "Ask about your matches"
-      : `Ask about ${askSubject ?? "this player"}`;
+      : mode === "team"
+        ? "Ask about the team"
+        : `Ask about ${askSubject ?? "this player"}`;
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -124,7 +132,7 @@ export function ProfileActions({
           <Link
             href={askHref}
             aria-label={askLabel}
-            data-ask-about="player"
+            data-ask-about={mode === "team" ? "team" : "player"}
             className={ICON_BUTTON}
           >
             <MessageSquare

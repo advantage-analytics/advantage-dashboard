@@ -98,6 +98,23 @@ export function pointSetQuery(
 }
 
 /**
+ * An open playlist as the point set the Video tab narrows to: its point ids
+ * in a `Set`, built during render from ids already loaded with the match
+ * (`MatchPlaylist.pointIds`) — no fetch, no copied state. By id, not number:
+ * a playlist stores `points.id` and has no order of its own, so the list
+ * keeps the match's order by filtering the match's points through it.
+ *
+ * Unlike `?pn=`, an EMPTY playlist is still a set: it admits no point, and
+ * the list shows the playlist's own empty state rather than every point.
+ * Null — no playlist open — is no layer at all.
+ */
+export function playlistPointSet(
+  pointIds: readonly string[] | null | undefined,
+): ReadonlySet<string> | null {
+  return pointIds ? new Set(pointIds) : null;
+}
+
+/**
  * The match's Video tab, on these points: `?tab=film&pn=…`, with the shared
  * filters (`?f=`, already serialized) carried beside them when given — the
  * tab ANDs the two, so a figure's own cut narrows the set exactly as the

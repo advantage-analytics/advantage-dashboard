@@ -1,0 +1,340 @@
+import { expect, test, type Page } from "@playwright/test";
+import { resolve } from "node:path";
+
+import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
+
+/**
+ * T6: the playlist rows under the match report's Video row (boards 3, 3b),
+ * through the real `MatchReportViewSwitcher` over the real report and
+ * playlists providers (`fixtures/report-playlist-rows-harness.tsx`), with
+ * every playlist write held by the mock client until the spec settles it.
+ * Styled with the app's real CSS, so hover reveals and opacity are measured.
+ */
+
+let origin: string;
+let close: () => Promise<void>;
+
+test.beforeAll(async () => {
+  ({ origin, close } = await startStyledHarness(
+    "tests/fixtures/report-playlist-rows-harness.tsx",
+    {
+      alias: {
+        "@/lib/supabase/client$": resolve(
+          "tests/fixtures/match-playlists-client-browser-mock.ts",
+        ),
+      },
+    },
+  ));
+});
+
+test.afterAll(async () => {
+  await close?.();
+});
+
+const COUNT = 8; // `approach-points.ts`'s MATCH
+
+async function open(page: Page, query = "?tab=film"): Promise<string[]> {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${origin}/${query}`);
+  await expect(page.getByRole("tab", { name: "Video" })).toBeVisible();
+  return errors;
+}
+
+const rows = (page: Page) =>
+  page.getByRole("list", { name: "Video playlists" });
+const row = (page: Page, id: string) =>
+  page.locator(`[data-playlist-row="${id}"]`);
+const choose = (page: Page, id: string) =>
+  row(page, id).locator("[data-playlist-choose]");
+const eye = (page: Page, id: string) => row(page, id).getByRole("switch");
+const menuButton = (page: Page, id: string) =>
+  row(page, id).locator("[data-playlist-menu]");
+const search = (page: Page) => page.evaluate(() => window.location.search);
+
+async function settle(page: Page, outcome: "ok" | "refuse"): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.__playlistsQueued()))
+    .toBe(1);
+  await page.evaluate((o) => window.__playlistsSettle(o), outcome);
+  await expect
+    .poll(() => page.evaluate(() => window.__playlistsQueued()))
+    .toBe(0);
+}
+
+async function opacity(page: Page, id: string): Promise<string> {
+  return menuButton(page, id).evaluate((el) => getComputedStyle(el).opacity);
+}
+
+test("nests All points, each playlist and New playlist under the Video row", async ({
+  page,
+}) => {
+  const errors = await open(page);
+  const list = rows(page);
+  await expect(list).toBeVisible();
+  const items = list.locator(":scope > li");
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(0)).toHaveText(`All points${COUNT}`);
+  await expect(items.nth(1)).toContainText("Dictating with the backhand");
+  await expect(items.nth(2)).toContainText("Second-serve returns");
+  await expect(items.nth(3)).toHaveText("New playlist");
+
+  // Under Video, indented past its icon column, outside the tablist.
+  const video = await page.getByRole("tab", { name: "Video" }).boundingBox();
+  const block = await list.boundingBox();
+  expect(block!.y).toBeGreaterThanOrEqual(video!.y + video!.height);
+  expect(block!.x).toBeGreaterThan(video!.x + 15);
+  await expect(page.getByRole("tablist").locator("ul")).toHaveCount(0);
+  await expect(
+    list.evaluate((el) => getComputedStyle(el).borderLeftWidth),
+  ).resolves.toBe("1px");
+
+  // No playlist open: All points is the current row.
+  await expect(
+    list.getByRole("button", { name: /^All points/ }),
+  ).toHaveAttribute("aria-current", "true");
+  // Counts are points: 3 and 4.
+  await expect(row(page, "pl-hidden")).toContainText("4");
+  await expect(
+    page.getByText(
+      "Players always get the video and every point. A playlist stays hidden until you turn its eye on.",
+    ),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the rows are drawn only on the Video view of a match with a video", async ({
+  page,
+}) => {
+  await open(page, "?tab=statistics");
+  await expect(rows(page)).toHaveCount(0);
+  await page.getByRole("tab", { name: "Video" }).click();
+  await expect(rows(page)).toBeVisible();
+
+  await open(page, "?tab=film&video=0");
+  await expect(rows(page)).toHaveCount(0);
+});
+
+test("a row opens its playlist and All points goes back", async ({ page }) => {
+  await open(page);
+  await choose(page, "pl-hidden").click();
+  await expect.poll(() => search(page)).toContain("pl=pl-hidden");
+  await expect(choose(page, "pl-hidden")).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  // The open row shows its ⋯ without a pointer over it.
+  await page.mouse.move(900, 800);
+  await expect.poll(() => opacity(page, "pl-hidden")).toBe("1");
+  await expect.poll(() => opacity(page, "pl-shown")).toBe("0");
+
+  await rows(page)
+    .getByRole("button", { name: /^All points/ })
+    .click();
+  await expect.poll(() => search(page)).not.toContain("pl=");
+});
+
+test("the eye turns a playlist on and off for players", async ({ page }) => {
+  await open(page);
+  const hidden = eye(page, "pl-hidden");
+  await expect(hidden).toHaveAttribute("aria-checked", "false");
+  await expect(hidden).toHaveAccessibleName(
+    "Show Second-serve returns to players",
+  );
+  await hidden.click();
+  await expect(hidden).toHaveAttribute("aria-checked", "true");
+  await settle(page, "ok");
+  await expect(hidden).toHaveAttribute("aria-checked", "true");
+
+  // A refused change turns the eye back and says so.
+  await hidden.click();
+  await expect(hidden).toHaveAttribute("aria-checked", "false");
+  await settle(page, "refuse");
+  await expect(hidden).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("alert")).toContainText("could not be changed");
+});
+
+test("Rename turns the row into a field in place", async ({ page }) => {
+  await open(page);
+  await row(page, "pl-shown").hover();
+  await expect.poll(() => opacity(page, "pl-shown")).toBe("1");
+  await menuButton(page, "pl-shown").click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+
+  const field = page.getByRole("textbox", { name: "Rename playlist" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Dictating with the backhand");
+  // In the row's own place, inside the list.
+  await expect(row(page, "pl-shown").getByRole("textbox")).toHaveCount(1);
+  await field.fill("  Backhand   down the line ");
+  await field.press("Enter");
+  await expect(choose(page, "pl-shown")).toHaveText("Backhand down the line");
+  await expect(choose(page, "pl-shown")).toBeFocused();
+  await settle(page, "ok");
+  await expect(choose(page, "pl-shown")).toHaveText("Backhand down the line");
+
+  // Escape leaves the name as it was and writes nothing.
+  await row(page, "pl-shown").hover();
+  await menuButton(page, "pl-shown").click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Rename playlist" }).fill("Nope");
+  await page.keyboard.press("Escape");
+  await expect(choose(page, "pl-shown")).toHaveText("Backhand down the line");
+  expect(await page.evaluate(() => window.__playlistsQueued())).toBe(0);
+});
+
+test("Delete asks first, then removes the playlist", async ({ page }) => {
+  await open(page, "?tab=film&pl=pl-hidden");
+  await menuButton(page, "pl-hidden").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+
+  const dialog = page.getByRole("alertdialog", {
+    name: "Delete this playlist?",
+  });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Second-serve returns");
+  // Cancel changes nothing.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row(page, "pl-hidden")).toHaveCount(1);
+
+  await menuButton(page, "pl-hidden").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await dialog.getByRole("button", { name: "Delete playlist" }).click();
+  await settle(page, "ok");
+  await expect(dialog).toBeHidden();
+  await expect(row(page, "pl-hidden")).toHaveCount(0);
+  // The open playlist is gone, so the report is back on All points.
+  await expect.poll(() => search(page)).not.toContain("pl=");
+  await expect(
+    rows(page).getByRole("button", { name: /^All points/ }),
+  ).toHaveAttribute("aria-current", "true");
+});
+
+test("New playlist names an empty, hidden playlist in place", async ({
+  page,
+}) => {
+  await open(page);
+  await rows(page).getByRole("button", { name: "New playlist" }).click();
+  const field = page.getByRole("textbox", { name: "New playlist name" });
+  await expect(field).toBeFocused();
+  await expect(
+    page.getByText(
+      "Name it and press Enter. It starts empty and hidden from players; add points from the list or a filter.",
+    ),
+  ).toBeVisible();
+
+  // An empty name makes nothing.
+  await field.press("Enter");
+  await expect(field).toHaveCount(0);
+  expect(await page.evaluate(() => window.__playlistsQueued())).toBe(0);
+
+  await rows(page).getByRole("button", { name: "New playlist" }).click();
+  await page
+    .getByRole("textbox", { name: "New playlist name" })
+    .fill("Net approaches");
+  await page.keyboard.press("Enter");
+  // The caret goes back to New playlist, ready for the next one.
+  await expect(
+    rows(page).getByRole("button", { name: "New playlist" }),
+  ).toBeFocused();
+
+  // In flight: shown at once, hidden, empty, and not yet openable.
+  const pending = rows(page).locator(
+    '[data-playlist-row^="pending-playlist-"]',
+  );
+  await expect(pending).toContainText("Net approaches");
+  await expect(pending.getByRole("switch")).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  await expect(pending.getByRole("switch")).toBeDisabled();
+  const pendingRow = pending.locator("[data-playlist-choose]");
+  await expect(pendingRow).toHaveAttribute("aria-disabled", "true");
+  await pendingRow.click({ force: true });
+  expect(await search(page)).not.toContain("pl=");
+
+  await settle(page, "ok");
+  const made = row(page, "pl-new-1");
+  await expect(made).toContainText("Net approaches");
+  await expect(made).toContainText("0");
+  await expect(made.getByRole("switch")).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+});
+
+test("a player sees only playlists turned on, with no eye, menu or New playlist", async ({
+  page,
+}) => {
+  const errors = await open(page, "?tab=film&role=player");
+  const list = rows(page);
+  const items = list.locator(":scope > li");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toHaveText(`All points${COUNT}`);
+  await expect(items.nth(1)).toHaveText("Dictating with the backhand3");
+  await expect(list.getByRole("switch")).toHaveCount(0);
+  await expect(list.locator("[data-playlist-menu]")).toHaveCount(0);
+  await expect(list.getByRole("button", { name: "New playlist" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText(/Players always get the video/)).toHaveCount(0);
+
+  await choose(page, "pl-shown").click();
+  await expect.poll(() => search(page)).toContain("pl=pl-shown");
+  expect(errors).toEqual([]);
+});
+
+test("every control is reached by keyboard, and the menu opens from it", async ({
+  page,
+}) => {
+  await open(page);
+  await rows(page)
+    .getByRole("button", { name: /^All points/ })
+    .focus();
+
+  const order: string[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    await page.keyboard.press("Tab");
+    order.push(
+      await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        const row = el
+          .closest("[data-playlist-row]")
+          ?.getAttribute("data-playlist-row");
+        const what = el.hasAttribute("data-playlist-choose")
+          ? "row"
+          : el.hasAttribute("data-playlist-menu")
+            ? "menu"
+            : el.getAttribute("role") === "switch"
+              ? "eye"
+              : (el.textContent ?? "").trim();
+        return row ? `${row}:${what}` : what;
+      }),
+    );
+  }
+  expect(order).toEqual([
+    "pl-shown:row",
+    "pl-shown:menu",
+    "pl-shown:eye",
+    "pl-hidden:row",
+    "pl-hidden:menu",
+    "pl-hidden:eye",
+    "New playlist",
+  ]);
+
+  // Focus in a row shows its ⋯; Enter opens the menu, Escape closes it.
+  await menuButton(page, "pl-hidden").focus();
+  await expect.poll(() => opacity(page, "pl-hidden")).toBe("1");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
+
+  // Space on the eye toggles it.
+  await eye(page, "pl-hidden").focus();
+  await page.keyboard.press("Space");
+  await expect(eye(page, "pl-hidden")).toHaveAttribute("aria-checked", "true");
+  await settle(page, "ok");
+});

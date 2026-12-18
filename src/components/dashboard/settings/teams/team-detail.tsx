@@ -196,6 +196,7 @@ export function TeamDetail({
           canEditPolicies={isOwner}
           programId={programId}
           playersCanShareVideo={data.program.playersCanShareVideo}
+          playersSeeInsights={data.program.playersSeeInsights}
         />
       )}
 
