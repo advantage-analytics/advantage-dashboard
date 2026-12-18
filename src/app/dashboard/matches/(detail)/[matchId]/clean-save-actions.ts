@@ -7,6 +7,7 @@ import { after } from "next/server";
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
 import {
   countImported,
+  readMatchStats,
   readPublished,
 } from "@/lib/services/labels/apply-session";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelStartScore } from "@/lib/services/labels/session";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
+import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -71,31 +73,37 @@ export async function saveCleanMatch(
     return { ok: false, error: "Nothing to save." };
   }
   const db = createAdminClient();
-  const { data: match, error } = await db
-    .from("matches")
-    .select("verified, format")
-    .eq("id", matchId)
-    .maybeSingle<{
-      verified: boolean | null;
-      format: { best_of?: number } | null;
-    }>();
-  if (error || !match) return { ok: false, error: "Match not found." };
-  if (match.verified) {
-    return {
-      ok: false,
-      error: "Advantage verified this match, so it can't be changed here.",
-    };
-  }
+  const began = Date.now();
 
   try {
-    const [published, imported, loaded] = await Promise.all([
-      readPublished(db, matchId),
-      countImported(db, matchId),
-      getMatchPointsFromSupabase(matchId, db, {
-        includeBookmarks: false,
-        includeLetReplayed: true,
-      }),
-    ]);
+    // Everything the save reads, at once: each is its own round trip.
+    const [{ data: match, error }, published, imported, loaded, jobId, stats] =
+      await Promise.all([
+        db
+          .from("matches")
+          .select("verified, format")
+          .eq("id", matchId)
+          .maybeSingle<{
+            verified: boolean | null;
+            format: { best_of?: number } | null;
+          }>(),
+        readPublished(db, matchId),
+        countImported(db, matchId),
+        getMatchPointsFromSupabase(matchId, db, {
+          includeBookmarks: false,
+          includeLetReplayed: true,
+        }),
+        reportedJobId(db, matchId),
+        readMatchStats(db, matchId),
+      ]);
+    if (error || !match) return { ok: false, error: "Match not found." };
+    if (match.verified) {
+      return {
+        ok: false,
+        error: "Advantage verified this match, so it can't be changed here.",
+      };
+    }
+    const read = Date.now();
     if (imported > 0) {
       return { ok: false, error: "This match's points were imported." };
     }
@@ -132,7 +140,18 @@ export async function saveCleanMatch(
     });
     if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
     if (isEmptyPlan(plan)) return { ok: true, changed: 0, statsRebuilt: true };
-    const saved = await writeCleanSave({ db, matchId, plan, published });
+    const saved = await writeCleanSave({
+      db,
+      matchId,
+      plan,
+      published,
+      beside: { jobId, matchStats: stats },
+    });
+    console.info("[clean:save]", {
+      matchId,
+      readMs: read - began,
+      writeMs: Date.now() - read,
+    });
     // The summary quotes the statistics, so it is written again when they
     // moved, and after this has answered: it takes most of a minute.
     if (saved.ok && saved.summaryDue) {

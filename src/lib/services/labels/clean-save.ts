@@ -491,6 +491,11 @@ export async function writeCleanSave(params: {
   matchId: string;
   plan: CleanSavePlan;
   published: { points: Row[]; shots: Row[]; bookmarks: Row[] };
+  /**
+   * The match's job and stats as stored, when the caller read them beside
+   * the points: each is a round trip the save then does not wait on.
+   */
+  beside?: { jobId: string | null; matchStats: Row[] };
 }): Promise<CleanSaveResult> {
   const { db, matchId, plan, published } = params;
   if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
@@ -504,7 +509,12 @@ export async function writeCleanSave(params: {
       summaryDue: false,
     };
   }
-  const jobId = await reportedJobId(db, matchId);
+  const [jobId, matchStats] = params.beside
+    ? [params.beside.jobId, params.beside.matchStats]
+    : await Promise.all([
+        reportedJobId(db, matchId),
+        readMatchStats(db, matchId),
+      ]);
   if (!jobId) {
     return {
       ok: false,
@@ -521,10 +531,14 @@ export async function writeCleanSave(params: {
     points: published.points,
     shots: published.shots,
     bookmarks: published.bookmarks,
-    matchStats: await readMatchStats(db, matchId),
+    matchStats,
   };
-  await recordBackupKey(db, jobId, backupObjectKey(backup));
-  const backupKey = await storeBackup(db, backup);
+  // Both before anything is written. Together: a key whose upload fails
+  // names nothing, exactly as when it was noted first.
+  const [, backupKey] = await Promise.all([
+    recordBackupKey(db, jobId, backupObjectKey(backup)),
+    storeBackup(db, backup),
+  ]);
 
   try {
     await writeRows(db, matchId, {

@@ -212,23 +212,25 @@ export async function readPublished(db: AdminClient, matchId: string) {
   const ids = points.map((p) => p.id as string);
   const shots: Row[] = [];
   const bookmarks: Row[] = [];
+  // A chunk's shots and bookmarks together: two reads that wait on nothing
+  // of each other's.
   for (const part of chunks(ids)) {
-    shots.push(
-      ...(await readAllPages<Row>(
+    const [partShots, partBookmarks] = await Promise.all([
+      readAllPages<Row>(
         db.from("shots").select("*").in("point_id", part).order("id"),
         "Could not read the match's shots",
-      )),
-    );
-    bookmarks.push(
-      ...(await readAllPages<Row>(
+      ),
+      readAllPages<Row>(
         db
           .from("point_bookmarks")
           .select("*")
           .in("point_id", part)
           .order("point_id"),
         "Could not read the match's bookmarks",
-      )),
-    );
+      ),
+    ]);
+    shots.push(...partShots);
+    bookmarks.push(...partBookmarks);
   }
   return { points, shots, bookmarks };
 }
