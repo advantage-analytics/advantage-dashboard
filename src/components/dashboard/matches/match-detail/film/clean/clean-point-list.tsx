@@ -666,6 +666,9 @@ function SessionMenu({
   onUndoSave?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Undo last save asks once more, in the menu itself: the room is a
+  // fullscreen element, where a browser dialog does not show (Safari).
+  const [sure, setSure] = useState(false);
   const pick = (run: () => void) => () => {
     setOpen(false);
     run();
@@ -673,7 +676,10 @@ function SessionMenu({
   return (
     <FilmDarkMenu
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSure(false);
+      }}
       label="Cleaning"
       width={250}
       trigger={
@@ -729,9 +735,20 @@ function SessionMenu({
         <>
           <FilmDarkMenuDivider />
           <FilmDarkMenuItem
-            label="Undo last save"
-            description="The match as it was before it"
-            onSelect={pick(onUndoSave)}
+            label={sure ? "Yes, undo last save" : "Undo last save"}
+            description={
+              sure
+                ? "This can't be taken back"
+                : "The match as it was before it"
+            }
+            onSelect={
+              sure
+                ? pick(() => {
+                    setSure(false);
+                    onUndoSave();
+                  })
+                : () => setSure(true)
+            }
           />
         </>
       ) : null}

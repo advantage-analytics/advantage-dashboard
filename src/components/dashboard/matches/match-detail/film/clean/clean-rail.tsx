@@ -276,13 +276,6 @@ export function CleanRail({
   const wasSaved = session.source.some((p) => p.cleaned || p.cleanEdited);
   const onUndoSave = useCallback(() => {
     if (!undoSave) return;
-    if (
-      !window.confirm(
-        "Undo your last save? The match goes back to how it was before it.",
-      )
-    ) {
-      return;
-    }
     const { session: s } = latest.current;
     void undoSave(match.id)
       .catch(() => ({
