@@ -5,6 +5,7 @@ import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { cn } from "@/lib/utils";
 import {
   EmptyBand,
@@ -19,7 +20,6 @@ import {
   RowChevron,
   SectionHead,
 } from "./home-title";
-import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { RememberHomeRows } from "./home-shape-memory";
 import type { ListKind } from "./list-pending";
 import { MatchFrame } from "./match-frame";
