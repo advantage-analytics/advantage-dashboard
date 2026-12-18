@@ -33,6 +33,9 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import { cleaningComplete } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
+import { parseMatchScore } from "@/lib/data/labels-server";
+import { loadVendorCalls } from "./clean-compare-actions";
 
 export type SaveCleanMatchResult =
   | {
@@ -101,11 +104,12 @@ export async function saveCleanMatch(
     ] = await Promise.all([
       db
         .from("matches")
-        .select("verified, format")
+        .select("verified, format, score")
         .eq("id", matchId)
         .maybeSingle<{
           verified: boolean | null;
           format: { best_of?: number } | null;
+          score: unknown;
         }>(),
       readPublished(db, matchId),
       countImported(db, matchId),
@@ -158,11 +162,26 @@ export async function saveCleanMatch(
       return { ok: false, error: CHANGED };
     }
 
+    const before = toLabelPoints(source);
+    const cleaned = unpackRows(input.rows);
+    // "Cleaned" is the server's to say: the browser's word that nothing is
+    // left to check is only what makes it worth working out here.
+    const complete =
+      input.complete === true &&
+      cleaningComplete({
+        rows: cleaned,
+        seeded: before,
+        adScoring: input.adScoring === true,
+        startScore: input.startScore ?? null,
+        calls: await loadVendorCalls(matchId),
+        matchScore: parseMatchScore(match.score ?? null),
+      });
+
     const plan = planCleanSave({
       matchId,
       published,
-      before: toLabelPoints(source),
-      after: unpackRows(input.rows),
+      before,
+      after: cleaned,
       adScoring: input.adScoring === true,
       bestOf: match.format?.best_of ?? 3,
       start: input.startScore ?? null,
@@ -172,7 +191,7 @@ export async function saveCleanMatch(
     if (isEmptyPlan(plan)) {
       // Nothing to write to the points (a question answered "It's right",
       // say), but the cleaning may have just been finished by it.
-      if (input.complete === true) await recordCleaner(db, matchId, actor.id);
+      if (complete) await recordCleaner(db, matchId, actor.id);
       return { ok: true, changed: 0, statsRebuilt: true };
     }
     const saved = await writeCleanSave({
@@ -185,11 +204,7 @@ export async function saveCleanMatch(
     // Cleaned once nothing is left to check; a save that leaves some (or
     // unticks what an earlier one finished) takes the word back.
     if (saved.ok) {
-      await recordCleaner(
-        db,
-        matchId,
-        input.complete === true ? actor.id : null,
-      );
+      await recordCleaner(db, matchId, complete ? actor.id : null);
     }
     console.info("[clean:save]", {
       matchId,

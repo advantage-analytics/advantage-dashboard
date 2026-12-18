@@ -14,15 +14,18 @@ import {
   stepFlag,
   type FlagStop,
 } from "@/lib/services/labels/flag-nav";
-import { gameKey } from "@/lib/services/labels/score";
+import { gameKey, labelScores } from "@/lib/services/labels/score";
+import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
   isNonPointEnding,
   type LabelPoint,
   type LabelSide,
+  type LabelStartScore,
   type MatchScore,
 } from "@/lib/services/labels/session";
 
-import { checkQuestion, endingCheck } from "./clean-checks";
+import { checkQuestion, endingCheck, type VendorCalls } from "./clean-checks";
+import { serveSidesOf } from "./clean-label-points";
 import { gameGuide, guideWords, type GameGuide } from "./clean-games";
 import type { CleanSession } from "./use-clean-session";
 
@@ -160,4 +163,52 @@ export function nextAfterCheck(
   }
   const walk = guide.walk.filter((stop) => stop.pointId !== pointId);
   return stepFlag(walk, rows, pointId, 1)?.pointId ?? null;
+}
+
+/**
+ * Whether a cleaning leaves nothing to check: the bar's "All checked", worked
+ * out from the rows alone, as the room works it out. For the save, on the
+ * server: a match reads "Cleaned" only when this holds, and the browser's
+ * word for it is not enough (clean-save-actions.ts).
+ *
+ * `seeded` are the match's points as the cleaning began from them: the
+ * serve-side checks read where each opening serve was hit from off those.
+ */
+export function cleaningComplete(input: {
+  rows: readonly LabelPoint[];
+  seeded: readonly LabelPoint[];
+  adScoring: boolean;
+  startScore: LabelStartScore | null;
+  calls: VendorCalls;
+  matchScore: MatchScore | null;
+}): boolean {
+  const rows = input.rows as LabelPoint[];
+  const scores = labelScores(rows, input.adScoring, input.startScore);
+  const marks = withLiveScoreMarks(
+    {
+      points: {},
+      shots: {},
+      suggestions: [],
+      serveSides: serveSidesOf(input.seeded as LabelPoint[]),
+    },
+    rows,
+    input.adScoring,
+    scores,
+    input.startScore,
+  );
+  const guide = cleanGuide(
+    {
+      rows,
+      scores,
+      marks,
+      adScoring: input.adScoring,
+      startScore: input.startScore,
+      calls: input.calls,
+    },
+    input.matchScore,
+    // The names only word the line; whether there is one is what is read.
+    { p1: "Player 1", p2: "Player 2" },
+    null,
+  );
+  return guide.words === null;
 }

@@ -5,6 +5,7 @@ import {
   GAME_RIGHT_KEY,
   guideWords,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
+import { cleaningComplete } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { nextAfterCheck } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import type { LabelMarks } from "@/lib/services/labels/marks";
@@ -116,4 +117,22 @@ test("⌘↩ reads a game in question through, then goes on", () => {
   // Nothing left: it stays.
   const done = set(["1111", "2222", "1111", "1111"]);
   expect(next("g2p5", done)).toBeNull();
+});
+
+test("the server's own reading of whether anything is left to check", () => {
+  // Three games, the last one a point short of finished.
+  const open = set(["1111", "2222", "111"]);
+  const read = (rows: LabelPoint[], entered: ReturnType<typeof score> | null) =>
+    cleaningComplete({
+      rows,
+      seeded: rows,
+      adScoring: true,
+      startScore: null,
+      calls: {},
+      matchScore: entered,
+    });
+  expect(read(open, score(3, 0))).toBe(false);
+  // Every game adds up and matches the entered score: nothing to ask.
+  const done = set(["1111", "2222", "1111"], [1, 2, 3]);
+  expect(read(done, score(2, 1))).toBe(true);
 });
