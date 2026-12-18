@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { getAuthUser } from "@/lib/supabase/auth-user-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -826,10 +827,8 @@ export type MatchDetailData = NonNullable<
  */
 export const getMatchDetailData = cache(async (matchId: string) => {
   const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // The render's one verified user, shared with the layout and every loader.
+  const user = await getAuthUser();
 
   return loadMatchDetail(supabase, matchId, {
     myPlayerIds: () => (user?.id ? getMyPlayerIds() : Promise.resolve([])),

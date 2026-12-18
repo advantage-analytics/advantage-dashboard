@@ -19,6 +19,7 @@ import {
   RowChevron,
   SectionHead,
 } from "./home-title";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { RememberHomeRows } from "./home-shape-memory";
 import type { ListKind } from "./list-pending";
 import { MatchFrame } from "./match-frame";
@@ -90,7 +91,9 @@ export function LatestMatches({
             // bold. The verb and the mark still read from seat one.
             const scouting = isScoutingMatch(match);
             return (
-              <Link
+              // Prefetched on hover or focus, not on sight: six rows rendered
+              // six match pages on the server as Home appeared.
+              <IntentLink
                 key={match.id}
                 href={`/dashboard/matches/${match.id}`}
                 className={cn(LIST_ROW, LIST_ROW_HOVER)}
@@ -170,7 +173,7 @@ export function LatestMatches({
                   <MatchStatus match={match} />
                 </span>
                 <RowChevron />
-              </Link>
+              </IntentLink>
             );
           })
         )}
