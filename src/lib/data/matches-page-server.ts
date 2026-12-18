@@ -18,6 +18,7 @@ import {
 import { canonicalRosterIds, type RosterIdRow } from "@/lib/data/roster-ids";
 import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
 import type { ProgramRole } from "@/lib/workspace/types";
+import { one } from "@/lib/data/embed";
 
 /** A stored row as the Matches list reads it. */
 export type MatchesListRow = DbMatch & {
@@ -43,11 +44,6 @@ export interface MatchesListScope {
   /** The viewer's role in the active workspace (`Workspace.role`). */
   role: ProgramRole | null | undefined;
   viewerId: string;
-}
-
-/** An embed PostgREST may hand back as an object or a one-row array. */
-function one<T>(embed: T | T[] | null | undefined): T | null {
-  return (Array.isArray(embed) ? embed[0] : embed) ?? null;
 }
 
 type KeptFacts = {

@@ -39,6 +39,7 @@ import {
 } from "@/lib/workspace/players-see-insights";
 import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
 import type { ProgramRole } from "@/lib/workspace/types";
+import { one } from "@/lib/data/embed";
 
 /** The match's own program as the report embeds it: its crest and its policy. */
 type ProgramEmbed = {
@@ -717,11 +718,6 @@ export interface ViewerMatchDetailOptions extends LoadMatchDetailOptions {
   viewerRoleOn: (programId: string) => Promise<ProgramRole | null>;
   /** The viewer's login. Null when nobody is signed in. */
   viewerId?: string | null;
-}
-
-/** An embed PostgREST may hand back as an object or a one-row array. */
-function one<T>(embed: T | T[] | null | undefined): T | null {
-  return (Array.isArray(embed) ? embed[0] : embed) ?? null;
 }
 
 /**

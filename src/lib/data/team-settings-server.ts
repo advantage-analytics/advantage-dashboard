@@ -13,6 +13,7 @@ import type {
   ProgramOrgType,
   UploadPolicy,
 } from "@/lib/workspace/types";
+import { teamShows } from "@/lib/workspace/players-see-insights";
 
 /**
  * What Settings › Team reads.
@@ -342,7 +343,7 @@ export async function getTeamSettings(
       eventsPolicy: (row.events_policy as EventsPolicy | null) ?? "staff",
       playersCanShareVideo: row.players_can_share_video === true,
       // Not null in the column; anything else reads as the default, on.
-      playersSeeInsights: row.players_see_insights !== false,
+      playersSeeInsights: teamShows(row.players_see_insights),
       crestPath: row.crest_path ?? null,
       timeZone: row.time_zone,
     },

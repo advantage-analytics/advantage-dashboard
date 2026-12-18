@@ -56,6 +56,7 @@ import type {
   UploadPolicy,
   Workspace,
 } from "@/lib/workspace/types";
+import { teamShows } from "@/lib/workspace/players-see-insights";
 
 /**
  * What the Admin › Teams *detail* page reads — one program, whole.
@@ -1537,7 +1538,7 @@ export const getAdminTeam = cache(
       uploadPolicy: (row.upload_policy as UploadPolicy | null) ?? "everyone",
       eventsPolicy: (row.events_policy as EventsPolicy | null) ?? "staff",
       playersCanShareVideo: row.players_can_share_video === true,
-      playersSeeInsights: row.players_see_insights !== false,
+      playersSeeInsights: teamShows(row.players_see_insights),
       crestPath: row.crest_path ?? null,
       timeZone: row.time_zone,
       status: row.status,

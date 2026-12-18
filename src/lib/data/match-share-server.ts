@@ -71,6 +71,7 @@ import {
   verificationPendingFor,
 } from "@/lib/data/match-verification";
 import { jobVideoSeconds } from "@/lib/services/labels/video-seconds";
+import { one } from "@/lib/data/embed";
 
 /**
  * Whether the label queue holds this match — `match_label_states()`'s answer,
@@ -963,11 +964,6 @@ type SharedSettingsRow = {
   players_see_visualizations: boolean | null;
   held_from_players?: boolean | null;
 };
-
-/** An embed PostgREST may hand back as an object or a one-row array. */
-function one<T>(embed: T | T[] | null | undefined): T | null {
-  return (Array.isArray(embed) ? embed[0] : embed) ?? null;
-}
 
 function heldFromPlayers(
   embed: SharedSettingsRow | SharedSettingsRow[] | null | undefined,
