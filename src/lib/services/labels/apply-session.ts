@@ -296,7 +296,11 @@ export async function storeBackup(
  * statement (`append_label_backup_key`), so two publishes on the job at once
  * never drop each other's key.
  */
-async function recordBackupKey(db: AdminClient, jobId: string, key: string) {
+export async function recordBackupKey(
+  db: AdminClient,
+  jobId: string,
+  key: string,
+) {
   const { data, error } = await db.rpc("append_label_backup_key", {
     p_job_id: jobId,
     p_key: key,

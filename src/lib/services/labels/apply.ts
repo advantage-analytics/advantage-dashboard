@@ -168,6 +168,8 @@ export interface AppliedPointRow {
   /** Not a column: the label point's `point_index`. */
   pointIndex: number;
   shots: AppliedShotRow[];
+  /** Not a column: the label shot each of `shots` came from, in step. */
+  shotIds: string[];
 }
 
 export interface AppliedRows {
@@ -439,6 +441,7 @@ function buildShotRows(
   slips: Readonly<Record<string, true>> = {},
 ): {
   shots: AppliedShotRow[];
+  ids: string[];
   played: LabelShot[];
   from: number;
   lets: number;
@@ -542,12 +545,11 @@ function buildShotRows(
       zone: null,
     });
   }
-  const shots = live.flatMap((shot) => {
-    const row = byId.get(shot.id);
-    return row ? [row] : [];
-  });
+  const written = live.filter((shot) => byId.has(shot.id));
+  const shots = written.map((shot) => byId.get(shot.id)!);
   return {
     shots,
+    ids: written.map((shot) => shot.id),
     played,
     from,
     lets: lets.length,
@@ -764,6 +766,7 @@ export function buildAppliedRows(input: ApplyInput): AppliedRows {
       errorKind,
       pointIndex: point.pointIndex,
       shots,
+      shotIds: built.ids,
     });
   }
 
@@ -852,6 +855,7 @@ function buildLetPointRow(
       errorKind: null,
       pointIndex: point.pointIndex,
       shots: built.shots,
+      shotIds: built.ids,
     },
     lets: built.lets,
     dropped: built.dropped,

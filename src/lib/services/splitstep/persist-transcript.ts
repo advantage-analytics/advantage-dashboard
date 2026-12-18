@@ -28,7 +28,11 @@ import {
   type Transcript,
 } from "./derivation";
 import { RESULTS_BUCKET } from "./config";
-import { HAND_LABELLED_FLAG } from "./derivation/flags";
+import {
+  HAND_LABELLED_FLAG,
+  SELF_CLEANED_FLAG,
+  SELF_EDITED_FLAG,
+} from "./derivation/flags";
 import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
 
 const LOG = "[splitstep:persist]";
@@ -451,30 +455,39 @@ export async function persistTranscript(params: {
     // leaves the labelled rows exactly as they were, and before the dry-run
     // return, so a dry run says up front that --write would be refused.
     if (!allowOverwriteLabels) {
-      const { count: labelledCount, error: labelledError } = await supabase
-        .from("points")
-        .select("id", { count: "exact", head: true })
-        .eq("match_id", job.match_id)
-        // flags is jsonb: a bare JS array serialises as the Postgres array
-        // literal {hand_labelled}, which jsonb rejects (22P02).
-        .contains("flags", JSON.stringify([HAND_LABELLED_FLAG]));
-      if (labelledError) {
-        return {
-          ok: false,
-          reason: `could not check for hand-labelled points: ${labelledError.message}`,
-          transcript,
-          failure: "refused",
-        };
-      }
-      if ((labelledCount ?? 0) > 0) {
-        return {
-          ok: false,
-          reason:
-            "hand labels applied — pass allowOverwriteLabels to replace them",
-          transcript,
-          failure: "refused",
-          labelsProtected: true,
-        };
+      // An analyst's labels, or the match's own cleaning (clean-save.ts).
+      for (const flag of [
+        HAND_LABELLED_FLAG,
+        SELF_CLEANED_FLAG,
+        SELF_EDITED_FLAG,
+      ]) {
+        const { count: labelledCount, error: labelledError } = await supabase
+          .from("points")
+          .select("id", { count: "exact", head: true })
+          .eq("match_id", job.match_id)
+          // flags is jsonb: a bare JS array serialises as the Postgres array
+          // literal {hand_labelled}, which jsonb rejects (22P02).
+          .contains("flags", JSON.stringify([flag]));
+        if (labelledError) {
+          return {
+            ok: false,
+            reason: `could not check for hand-labelled points: ${labelledError.message}`,
+            transcript,
+            failure: "refused",
+          };
+        }
+        if ((labelledCount ?? 0) > 0) {
+          return {
+            ok: false,
+            reason:
+              flag === HAND_LABELLED_FLAG
+                ? "hand labels applied — pass allowOverwriteLabels to replace them"
+                : "the match was cleaned by hand — pass allowOverwriteLabels to replace it",
+            transcript,
+            failure: "refused",
+            labelsProtected: true,
+          };
+        }
       }
     }
 

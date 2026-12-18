@@ -3,7 +3,7 @@
 import { track } from "@/lib/analytics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import type { MatchVideo } from "@/lib/data/match-video-server";
@@ -80,6 +80,8 @@ import { useCleanRequest } from "./clean/clean-request-context";
 import type { VendorCalls } from "./clean/clean-checks";
 import { isNotAPoint } from "./clean/clean-label-points";
 import { useCleanSession } from "./clean/use-clean-session";
+import { sourceKeyOf } from "./clean/clean-store";
+import { packRows } from "@/lib/services/labels/clean-save-wire";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
 // and the track — and most visits to a match never open it. Loading it on the
@@ -1197,12 +1199,57 @@ function FilmRoom({
     () => setRoom((r) => (r ? { ...r, clean: false } : r)),
     [],
   );
+  // Done saves what the cleaning changed, then ends it. A refusal keeps the
+  // cleaning open with every edit still there, and says why on the bar.
+  const router = useRouter();
+  const saveClean = cleanRequest.save;
+  const cleanSaves = saveClean !== null && clean.unsaved;
+  const [cleanSave, setCleanSave] = useState<{
+    busy: boolean;
+    error: string | null;
+  }>({ busy: false, error: null });
+  const finishCleaning = useCallback(async () => {
+    if (!saveClean || !clean.unsaved) {
+      setCleanSave({ busy: false, error: null });
+      stopCleaning();
+      return;
+    }
+    setCleanSave({ busy: true, error: null });
+    const result = await saveClean({
+      matchId: match.id,
+      sourceIds: clean.source.map((point) => point.id),
+      sourceKey: sourceKeyOf(clean.source),
+      rows: packRows(clean.rows),
+      adScoring: clean.adScoring,
+      startScore: clean.startScore,
+    }).catch(() => ({
+      ok: false as const,
+      error: "Could not save. Check your connection and try again.",
+    }));
+    if (!result.ok) {
+      setCleanSave({ busy: false, error: result.error });
+      return;
+    }
+    clean.saved();
+    // The report, the list and the next cleaning read the saved points.
+    router.refresh();
+    setCleanSave({
+      busy: false,
+      error: result.statsRebuilt
+        ? null
+        : "Saved, but the stats could not be rebuilt.",
+    });
+    stopCleaning();
+  }, [saveClean, clean, match.id, router, stopCleaning]);
   const cleanRoom = canClean
     ? {
         session: clean,
         active: cleaning,
         onStart: startCleaning,
-        onDone: stopCleaning,
+        onDone: () => void finishCleaning(),
+        saves: cleanSaves,
+        saving: cleanSave.busy,
+        saveError: cleanSave.error,
       }
     : null;
   const originRect = useCallback(

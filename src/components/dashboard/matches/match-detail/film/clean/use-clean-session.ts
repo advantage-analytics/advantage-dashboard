@@ -111,6 +111,13 @@ export interface CleanSession {
   total: number;
   /** Points changed from Advantage's reading — "Update stats · N". */
   changed: number;
+  /** Something a save would write: an edit, or a point newly checked. */
+  unsaved: boolean;
+  /**
+   * The cleaning was saved: when the match's points arrive again, as saved,
+   * the session starts over from them.
+   */
+  saved(): void;
   canUndo: boolean;
   canRedo: boolean;
   undo(): void;
@@ -635,6 +642,17 @@ export function useCleanSession(
     setNotice(null);
     setHistory({ past: [], now: next.seeded, future: [] });
   }, []);
+  // Saved: the next points to arrive are the saved ones, and the cleaning
+  // starts over from them (set during render, so no frame shows the old
+  // edits over the new points).
+  const [savedFrom, setSavedFrom] = useState<readonly MatchPoint[] | null>(
+    null,
+  );
+  if (savedFrom !== null && savedFrom !== source) {
+    setSavedFrom(null);
+    restart(startOf(toLabelPoints(source)));
+  }
+  const saved = useCallback(() => setSavedFrom(source), [source]);
   const changed = rows.filter((p) => {
     const was = seededPoint(p.id);
     if (!was) return true;
@@ -660,6 +678,8 @@ export function useCleanSession(
     checked,
     total,
     changed,
+    unsaved: truth === null && rows !== seeded,
+    saved,
     compare: yours && baseline ? { yours, analysis: baseline } : null,
     startCompare: useCallback(
       (analysis, analystRows, vendorCalls) =>

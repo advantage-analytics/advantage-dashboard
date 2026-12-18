@@ -1,0 +1,139 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+
+import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
+import {
+  countImported,
+  readPublished,
+} from "@/lib/services/labels/apply-session";
+import {
+  isEmptyPlan,
+  planCleanSave,
+  writeCleanSave,
+} from "@/lib/services/labels/clean-save";
+import {
+  unpackRows,
+  type WirePoint,
+} from "@/lib/services/labels/clean-save-wire";
+import type { LabelStartScore } from "@/lib/services/labels/session";
+import { requireAdmin } from "@/lib/services/programs/admin-guard";
+import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
+import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+
+export type SaveCleanMatchResult =
+  | {
+      ok: true;
+      /** Points whose facts changed, were added, or were removed. */
+      changed: number;
+      /** False when the points are in but the statistics could not be rebuilt. */
+      statsRebuilt: boolean;
+    }
+  | { ok: false; error: string };
+
+export interface SaveCleanMatchInput {
+  matchId: string;
+  /** The points the cleaning began from, in order (`CleanSession.source`). */
+  sourceIds: string[];
+  /** `sourceKeyOf` those points: a match that changed since is refused. */
+  sourceKey: string;
+  rows: WirePoint[];
+  adScoring: boolean;
+  startScore: LabelStartScore | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CHANGED =
+  "This match's points changed since you started cleaning. Reload the page and clean it again.";
+
+/**
+ * Clean match (admins only): save a cleaning and rebuild the statistics.
+ * Only what the cleaning changed is written (`planCleanSave`); every other
+ * point keeps its row. Never writes the score or Verified by Advantage, and
+ * refuses a match Advantage verified or an analyst labelled.
+ */
+export async function saveCleanMatch(
+  input: SaveCleanMatchInput,
+): Promise<SaveCleanMatchResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Not allowed." };
+  const { matchId } = input;
+  if (
+    !UUID.test(matchId) ||
+    !Array.isArray(input.rows) ||
+    !Array.isArray(input.sourceIds)
+  ) {
+    return { ok: false, error: "Nothing to save." };
+  }
+  const db = createAdminClient();
+  const { data: match, error } = await db
+    .from("matches")
+    .select("verified, format")
+    .eq("id", matchId)
+    .maybeSingle<{
+      verified: boolean | null;
+      format: { best_of?: number } | null;
+    }>();
+  if (error || !match) return { ok: false, error: "Match not found." };
+  if (match.verified) {
+    return {
+      ok: false,
+      error: "Advantage verified this match, so it can't be changed here.",
+    };
+  }
+
+  try {
+    const [published, imported, loaded] = await Promise.all([
+      readPublished(db, matchId),
+      countImported(db, matchId),
+      getMatchPointsFromSupabase(matchId, db, {
+        includeBookmarks: false,
+        includeLetReplayed: true,
+      }),
+    ]);
+    if (imported > 0) {
+      return { ok: false, error: "This match's points were imported." };
+    }
+    if (
+      published.points.some(
+        (p) => Array.isArray(p.flags) && p.flags.includes(HAND_LABELLED_FLAG),
+      )
+    ) {
+      return {
+        ok: false,
+        error:
+          "An Advantage analyst labelled this match, so it can't be changed here.",
+      };
+    }
+    if (!loaded) return { ok: false, error: "Could not read the match." };
+    const byId = new Map(loaded.map((point) => [point.id, point]));
+    const source = input.sourceIds.flatMap((id) => byId.get(id) ?? []);
+    if (
+      source.length !== input.sourceIds.length ||
+      sourceKeyOf(source) !== input.sourceKey
+    ) {
+      return { ok: false, error: CHANGED };
+    }
+
+    const plan = planCleanSave({
+      matchId,
+      published,
+      before: toLabelPoints(source),
+      after: unpackRows(input.rows),
+      adScoring: input.adScoring === true,
+      bestOf: match.format?.best_of ?? 3,
+      start: input.startScore ?? null,
+      newId: randomUUID,
+    });
+    if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
+    if (isEmptyPlan(plan)) return { ok: true, changed: 0, statsRebuilt: true };
+    const saved = await writeCleanSave({ db, matchId, plan, published });
+    return saved.ok
+      ? { ok: true, changed: saved.changed, statsRebuilt: saved.statsRebuilt }
+      : saved;
+  } catch (err) {
+    console.error("[clean:save]", err);
+    return { ok: false, error: "Could not save. Nothing was changed." };
+  }
+}

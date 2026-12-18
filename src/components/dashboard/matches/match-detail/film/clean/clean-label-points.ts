@@ -137,6 +137,9 @@ function endingOf(
   return unreturned ? "ace" : ending;
 }
 
+/** A check an earlier cleaning saved: when is not kept, only that it was. */
+const SAVED_CHECK = "1970-01-01T00:00:00.000Z";
+
 /** The match's points as label rows, seeded: every status unchanged. */
 export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
   return points.map((point, index) => {
@@ -168,7 +171,7 @@ export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
       gameType: point.gameNumber === 13 ? "tiebreak" : "game",
       status: "unchanged",
       statusBeforeDelete: null,
-      checkedAt: null,
+      checkedAt: point.cleaned ? SAVED_CHECK : null,
       note: null,
       dismissed: [],
       gameStartLocked: false,

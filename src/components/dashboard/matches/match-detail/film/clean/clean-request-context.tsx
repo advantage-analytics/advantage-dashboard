@@ -4,6 +4,11 @@ import { createContext, use, type ReactNode } from "react";
 
 import type { CleanCompareResult } from "@/app/dashboard/matches/(detail)/[matchId]/clean-compare-actions";
 
+import type {
+  SaveCleanMatchInput,
+  SaveCleanMatchResult,
+} from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
+
 import type { VendorCalls } from "./clean-checks";
 
 /** `loadCleanCompare`, the server action, as the page hands it down. */
@@ -11,6 +16,11 @@ export type LoadCleanCompare = (matchId: string) => Promise<CleanCompareResult>;
 
 /** `loadVendorCalls`, the server action, as the page hands it down. */
 export type LoadVendorCalls = (matchId: string) => Promise<VendorCalls>;
+
+/** `saveCleanMatch`, the server action, as the page hands it down. */
+export type SaveCleanMatch = (
+  input: SaveCleanMatchInput,
+) => Promise<SaveCleanMatchResult>;
 
 /**
  * Clean match (prototype): whether this viewer may clean, and the one-off
@@ -25,6 +35,8 @@ interface CleanRequest {
   loadCompare: LoadCleanCompare | null;
   /** The vendor's own calls (admins); null: the checks on them stay quiet. */
   loadCalls: LoadVendorCalls | null;
+  /** Saves a cleaning and rebuilds the stats (admins); null: Done saves nothing. */
+  save: SaveCleanMatch | null;
   requested: boolean;
   clear: () => void;
 }
@@ -33,6 +45,7 @@ const CleanRequestContext = createContext<CleanRequest>({
   canClean: false,
   loadCompare: null,
   loadCalls: null,
+  save: null,
   requested: false,
   clear: () => {},
 });
@@ -41,6 +54,7 @@ export function CleanRequestProvider({
   canClean,
   loadCompare,
   loadCalls,
+  save,
   requested,
   onClear,
   children,
@@ -48,13 +62,21 @@ export function CleanRequestProvider({
   canClean: boolean;
   loadCompare: LoadCleanCompare | null;
   loadCalls: LoadVendorCalls | null;
+  save: SaveCleanMatch | null;
   requested: boolean;
   onClear: () => void;
   children: ReactNode;
 }) {
   return (
     <CleanRequestContext
-      value={{ canClean, loadCompare, loadCalls, requested, clear: onClear }}
+      value={{
+        canClean,
+        loadCompare,
+        loadCalls,
+        save,
+        requested,
+        clear: onClear,
+      }}
     >
       {children}
     </CleanRequestContext>

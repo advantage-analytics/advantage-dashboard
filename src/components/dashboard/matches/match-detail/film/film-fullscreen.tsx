@@ -287,6 +287,10 @@ export interface FilmFullscreenProps {
     active: boolean;
     onStart: () => void;
     onDone: () => void;
+    /** Done saves first (`CleanBar`). */
+    saves?: boolean;
+    saving?: boolean;
+    saveError?: string | null;
   } | null;
 }
 
@@ -2286,6 +2290,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               onNext={nextToCheck}
               onStart={startClean}
               onDone={endClean}
+              saves={p.clean?.saves}
+              saving={p.clean?.saving}
+              error={p.clean?.saveError}
             />
           ) : undefined
         }

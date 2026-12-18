@@ -13,8 +13,9 @@ import { ChangedWord } from "./clean-shot-motion";
  * what is left and Done. Watching a match with nothing to check, the room
  * draws no bar, and Clean match is the player's More menu's.
  *
- * Done ends the cleaning. Once edits are saved it is also what updates the
- * stats; in the prototype nothing is saved.
+ * Done ends the cleaning. With something to save (`saves`) it reads Update
+ * stats, and saves before it ends; a save that fails says why on the line
+ * and the cleaning stays open, with nothing lost.
  */
 export function CleanBar({
   words,
@@ -23,6 +24,9 @@ export function CleanBar({
   onNext,
   onStart,
   onDone,
+  saves = false,
+  saving = false,
+  error = null,
 }: {
   /** What is left to do (`guideWords`); null when all is checked. */
   words: string | null;
@@ -33,6 +37,11 @@ export function CleanBar({
   onNext: () => void;
   onStart: () => void;
   onDone: () => void;
+  /** Done will save: an edit or a new check is waiting. */
+  saves?: boolean;
+  saving?: boolean;
+  /** Why the last save did not happen. */
+  error?: string | null;
 }) {
   return (
     <div
@@ -40,7 +49,16 @@ export function CleanBar({
       className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] text-[12px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
     >
       <span className="flex min-w-0 flex-1" aria-live="polite">
-        {cleaning && verified ? (
+        {error ? (
+          <span
+            role="alert"
+            data-clean-error=""
+            title={error}
+            className="line-clamp-2 text-[var(--rail-amber)]"
+          >
+            {error}
+          </span>
+        ) : cleaning && verified ? (
           <span className="truncate">Verified by Advantage</span>
         ) : words === null ? (
           <span className="inline-flex items-center gap-[7px]">
@@ -71,9 +89,17 @@ export function CleanBar({
         type="button"
         data-clean-action={cleaning ? "done" : "start"}
         onClick={cleaning ? onDone : onStart}
+        disabled={saving}
+        aria-busy={saving || undefined}
         className={advButton("primary", "sm")}
       >
-        {cleaning ? "Done" : "Clean match"}
+        {saving
+          ? "Saving…"
+          : !cleaning
+            ? "Clean match"
+            : saves
+              ? "Update stats"
+              : "Done"}
       </button>
     </div>
   );
