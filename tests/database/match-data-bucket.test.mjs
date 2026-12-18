@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 // Applied in order: the lock-down, then the tighter write rule.
 const MIGRATIONS = [
   "20261217213824_match_data_bucket_private.sql",
-  "20261218030000_match_data_upload_rule.sql",
+  "20261218192101_match_data_upload_rule.sql",
 ];
 
 const uploader = "00000000-0000-4000-8000-000000000001";
