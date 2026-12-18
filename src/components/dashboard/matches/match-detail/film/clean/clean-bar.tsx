@@ -17,15 +17,15 @@ import { ChangedWord } from "./clean-shot-motion";
  * stats; in the prototype nothing is saved.
  */
 export function CleanBar({
-  count,
+  words,
   cleaning,
   verified,
   onNext,
   onStart,
   onDone,
 }: {
-  /** Points to check (`pointsToCheck`). */
-  count: number;
+  /** What is left to do (`guideWords`); null when all is checked. */
+  words: string | null;
   cleaning: boolean;
   /** Advantage checked it: nothing here may change. */
   verified: boolean;
@@ -34,7 +34,6 @@ export function CleanBar({
   onStart: () => void;
   onDone: () => void;
 }) {
-  const words = `${count} ${count === 1 ? "point" : "points"} to check`;
   return (
     <div
       data-clean-bar={cleaning ? "cleaning" : "watching"}
@@ -43,7 +42,7 @@ export function CleanBar({
       <span className="flex min-w-0 flex-1" aria-live="polite">
         {cleaning && verified ? (
           <span className="truncate">Verified by Advantage</span>
-        ) : count === 0 ? (
+        ) : words === null ? (
           <span className="inline-flex items-center gap-[7px]">
             <Check
               className="size-3.5 text-[var(--success)]"

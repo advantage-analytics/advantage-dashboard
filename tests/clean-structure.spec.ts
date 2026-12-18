@@ -328,6 +328,8 @@ test("compare mode: rows the film has no score for are scored from themselves", 
   expect(read.map((p) => p.pointScore)).toEqual(["0-0", "15-0", "0-0", "15-0"]);
   // The server's count first: player 2 serves the second set, a set down.
   expect(read.map((p) => p.setScore)).toEqual(["0-0", "0-0", "0-1", "0-1"]);
+  // Raw game 2 is the second set's first.
+  expect(read.map((p) => p.gameNumber)).toEqual([1, 1, 1, 1]);
 });
 
 test.describe("the point ended here", () => {

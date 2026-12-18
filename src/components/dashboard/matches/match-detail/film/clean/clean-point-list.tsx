@@ -68,7 +68,6 @@ import { useMatchFilters } from "@/components/dashboard/matches/match-detail/mat
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { LabelShotPatch } from "@/lib/services/labels/edit";
-import type { FlagStop } from "@/lib/services/labels/flag-nav";
 import {
   gameDropPoints,
   gameStartPoint,
@@ -129,6 +128,8 @@ import {
   type EndingCheck,
   type VendorCalls,
 } from "./clean-checks";
+import type { CleanGuide } from "./clean-flags";
+import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import type { CleanSession } from "./use-clean-session";
 
 /** The cleaning list's width: the console's rail less its time and positions. */
@@ -186,7 +187,7 @@ export function useCleanTools({
   verified,
   pickedShotId,
   playingShotId,
-  flagStops,
+  guide,
   onSelectPoint,
   onSelectShot,
   onFold,
@@ -203,8 +204,8 @@ export function useCleanTools({
   verified: boolean;
   pickedShotId: string | null;
   playingShotId: string | null;
-  /** The points to check (`cleanFlagStops`): the rows carry their questions. */
-  flagStops: readonly FlagStop[];
+  /** The points to check (`cleanGuide`): the rows carry their questions. */
+  guide: CleanGuide | null;
   onSelectPoint: (pointId: string) => void;
   onSelectShot: (shotId: string) => void;
   onFold: (pointId: string, folded: boolean) => void;
@@ -217,7 +218,7 @@ export function useCleanTools({
   strip: React.ReactNode;
 }): { tools: PointListTools; context: CleanContext } {
   const { rows, points, marks, scores, adScoring, startScore } = session;
-  const { moveGameBoundary } = session;
+  const { moveGameBoundary, dismissSuggestion } = session;
   const ghosts = drawsGhosts(marks);
   const canDrag = allows({ permissions }, "gameBoundary");
   // The hands the list's own words use, so a direction reads one way.
@@ -236,13 +237,13 @@ export function useCleanTools({
   // A point's flag: its first open question, or the score stop's words.
   const flags = useMemo(() => {
     const out = new Map<string, string>();
-    for (const stop of flagStops) {
+    for (const stop of guide?.stops ?? []) {
       if (out.has(stop.pointId)) continue;
       const words = "items" in stop ? stop.items[0]?.question : stop.label;
       if (words) out.set(stop.pointId, words);
     }
     return out;
-  }, [flagStops]);
+  }, [guide]);
 
   // A game won early: its leftovers' question, in the game's header.
   const { onShiftGameOverflow } = operations;
@@ -250,7 +251,8 @@ export function useCleanTools({
     () =>
       on && canDrag
         ? overflowBandQuestions(
-            gameOverflow(rows, adScoring, null, startScore),
+            // A dragged start says nothing about a game adding up.
+            gameOverflow(unlocked(rows), adScoring, null, startScore),
             scores.games,
             rows,
             marks.serveSides,
@@ -400,33 +402,76 @@ export function useCleanTools({
         ) : null,
       bandEnd: (pointId) => {
         const game = gameOf(pointId);
-        const q = game ? questions?.get(gameKey(game)) : undefined;
-        if (!q) return null;
-        return (
+        if (!game) return null;
+        const key = gameKey(game);
+        const issue = guide?.games.issues.find((g) => g.key === key);
+        const short = guide?.games.short;
+        const theirs = short?.games.find((g) => g.key === key);
+        // A game the cleaner called right asks nothing more about its points.
+        const asked = questions?.get(key);
+        const q =
+          issue || asked?.actions.some((a) => a.kind === "move")
+            ? asked
+            : undefined;
+        const ask = (
+          text: string,
+          title: string,
+          actions: { label: string; run: () => void }[],
+        ) => (
           <span
             data-game-question=""
             className="mono tabular flex items-center gap-2 text-[10px] text-[rgb(252,211,77)]"
           >
-            <ChromeTooltip label={q.title} side="bottom" wrap>
-              <span>{q.text}</span>
+            <ChromeTooltip label={title} side="bottom" wrap>
+              <span>{text}</span>
             </ChromeTooltip>
-            {q.actions.map((a) => (
+            {actions.map((a) => (
               <button
                 key={a.label}
                 type="button"
                 draggable={false}
                 onMouseDown={(event) => event.stopPropagation()}
-                onClick={
-                  a.kind === "recheck"
-                    ? () => onSelectPoint(a.pointId)
-                    : () => onShiftGameOverflow(a.fromPointId)
-                }
+                onClick={a.run}
                 className="cursor-pointer rounded-[4px] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
               >
                 {a.label}
               </button>
             ))}
           </span>
+        );
+        const right = (g: { firstPointId: string }) => ({
+          label: "It’s right",
+          run: () => dismissSuggestion(g.firstPointId, GAME_RIGHT_KEY),
+        });
+        if (issue) {
+          return ask(
+            issue.text,
+            q?.title ??
+              "These points don’t finish the game. Usually one of their winners is wrong, or a point is in the next game.",
+            [
+              { label: "Check", run: () => onSelectPoint(issue.pointId) },
+              right(issue),
+            ],
+          );
+        }
+        if (short && theirs) {
+          return ask(
+            `Could be ${names[short.side]}’s`,
+            `Every game adds up, but ${names[short.side]} has ${short.by} too few. One game went to the wrong player.`,
+            [{ label: "Check", run: () => onSelectPoint(theirs.pointId) }],
+          );
+        }
+        if (!q) return null;
+        return ask(
+          q.text,
+          q.title,
+          q.actions.map((a) => ({
+            label: a.label,
+            run:
+              a.kind === "recheck"
+                ? () => onSelectPoint(a.pointId)
+                : () => onShiftGameOverflow(a.fromPointId),
+          })),
         );
       },
       gap: (pointId) =>
@@ -489,6 +534,8 @@ export function useCleanTools({
     onSelectPoint,
     onShiftGameOverflow,
     moveGameBoundary,
+    dismissSuggestion,
+    guide,
   ]);
 
   const context = useMemo<CleanContext>(

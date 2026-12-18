@@ -212,8 +212,14 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
     case "winner":
       return stroke ? `${stroke} Winner` : "Winner";
     case "error": {
-      const kind = point.errorKind === "forced" ? "Forced" : "Unforced";
-      return stroke ? `${stroke} ${kind} Error` : `${kind} Error`;
+      // Forced or unforced is its own step: where nobody has said, nor do we.
+      const kind =
+        point.errorKind === "forced"
+          ? "Forced Error"
+          : point.errorKind === "unforced"
+            ? "Unforced Error"
+            : "Error";
+      return stroke ? `${stroke} ${kind}` : kind;
     }
     case "not_a_point":
       return NOT_A_POINT;
@@ -252,7 +258,13 @@ export function withMovedScores(
     const key = `${point.setNumber}-${point.gameNumber}`;
     const gameBefore = wasGames?.get(key)?.gamesBefore;
     const gameAfter = nowGames.get(key)?.gamesBefore;
-    let next = point;
+    // Counted from 1 in each set, as the match's own points are and as the
+    // checks name a game: the rows keep the numbers they were cut with.
+    const inSet = nowGames.get(key)?.gameInSet;
+    let next =
+      inSet !== undefined && inSet !== point.gameNumber
+        ? { ...point, gameNumber: inSet }
+        : point;
     if (after !== null && after !== before) {
       const raw = after.replace("–", "-").replace(/\bAd\b/, "AD");
       next = { ...next, pointScore: raw, pointScoreRaw: raw };

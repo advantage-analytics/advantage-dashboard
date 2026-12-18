@@ -123,7 +123,11 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
       { keys: ["⌫"], action: "Delete shot", needs: "deleteShot" },
       { keys: ["R"], action: "Reset shot", needs: "resetShot" },
       { keys: ["⇧", "R"], action: "Reset point", needs: "resetPoint" },
-      { keys: ["⌘", "enter"], action: "Mark the point checked" },
+      {
+        keys: ["⌘", "enter"],
+        action: "Mark the point checked",
+        note: "And go to the next one",
+      },
       { keys: ["⌘", "Z"], action: "Undo" },
       { keys: ["⌘", "⇧", "Z"], action: "Redo" },
       { keys: ["⌘", "/"], action: "Show this sheet", note: "Or ?" },

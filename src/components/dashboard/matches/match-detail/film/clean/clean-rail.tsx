@@ -64,6 +64,7 @@ import {
 } from "./clean-point-list";
 import { directionOptions, directionPatch } from "./clean-direction";
 import { cleaningExport, downloadCleaning } from "./clean-export";
+import type { CleanGuide } from "./clean-flags";
 import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
 
@@ -91,7 +92,8 @@ export function CleanRail({
   playingPointId,
   playingShotId,
   selectedShotId,
-  flagStops,
+  guide,
+  onCheckedOn,
   onSelectPoint,
   onSelectShot,
   onChecked,
@@ -108,8 +110,10 @@ export function CleanRail({
   playingPointId: string | null;
   playingShotId: string | null;
   selectedShotId: string | null;
-  /** The points to check (`cleanFlagStops`), counted on the room's bar too. */
-  flagStops: readonly FlagStop[];
+  /** What is left to check (`cleanGuide`); null where nothing may change. */
+  guide: CleanGuide | null;
+  /** ⌘↩ checked this point: go on to the next. */
+  onCheckedOn: (pointId: string) => void;
   onSelectPoint: (pointId: string) => void;
   onSelectShot: (
     shotId: string,
@@ -219,7 +223,8 @@ export function CleanRail({
     permissions,
     operations,
     names,
-    flagStops,
+    guide,
+    onCheckedOn,
     verified,
   });
   useEffect(() => {
@@ -235,7 +240,8 @@ export function CleanRail({
       permissions,
       operations,
       names,
-      flagStops,
+      guide,
+      onCheckedOn,
       verified,
     };
   });
@@ -270,7 +276,7 @@ export function CleanRail({
     verified,
     pickedShotId: onLetGo ? selectedShotId : null,
     playingShotId,
-    flagStops,
+    guide,
     onSelectPoint,
     onSelectShot,
     onFold: onChecked,
@@ -332,7 +338,11 @@ export function CleanRail({
         take();
         // A verified match's ticks are Advantage's.
         if (!e.repeat && !latest.current.verified) {
-          latest.current.operations.onSetChecked(point.id, !point.checkedAt);
+          const checks = !point.checkedAt;
+          // Worked out first: the rows below are still the ones before it.
+          const { operations: ops, onCheckedOn: goOn } = latest.current;
+          ops.onSetChecked(point.id, checks);
+          if (checks) goOn(point.id);
         }
         return;
       }
@@ -342,7 +352,7 @@ export function CleanRail({
         const direction = key === "]" || key === "'" ? 1 : -1;
         const flags: readonly FlagStop[] = data
           ? openFlags(s.rows, s.marks).filter((f) => f.data)
-          : latest.current.flagStops;
+          : (latest.current.guide?.walk ?? []);
         take();
         const next = stepFlag(flags, s.rows, openId, direction);
         if (next) latest.current.onSelectPoint(next.pointId);

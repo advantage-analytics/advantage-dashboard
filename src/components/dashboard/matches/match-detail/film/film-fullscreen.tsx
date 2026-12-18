@@ -53,7 +53,7 @@ import {
 import { CleanCourtOverlay } from "./clean/clean-court-overlay";
 import { cleanCallOf } from "./clean/clean-edits";
 import { CleanBar } from "./clean/clean-bar";
-import { cleanFlagStops, pointsToCheck } from "./clean/clean-flags";
+import { cleanGuide, nextAfterCheck } from "./clean/clean-flags";
 import { CLEAN_LIST_WIDTH } from "./clean/clean-point-list";
 import { sideNames } from "@/components/admin/labels/label-format";
 import { CleanRail, cleanPermissions } from "./clean/clean-rail";
@@ -1596,33 +1596,38 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const flagRows = flagInput?.rows;
   const flagStart = flagInput?.startScore;
   const flagCalls = flagInput?.calls;
-  const flagStops = useMemo(
-    () =>
-      flagInput
-        ? cleanFlagStops(
-            flagInput,
-            match.score.sets.length > 0
-              ? ({
-                  player1: match.score.sets.map((s) => s.player1),
-                  player2: match.score.sets.map((s) => s.player2),
-                } as MatchScore)
-              : null,
-            sideNames(match.player1.name, match.player2.name),
-          )
-        : [],
-    // The session is a new object each render; its scores and marks are
-    // worked out from its rows, start score and vendor calls alone.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      flagRows,
-      flagStart,
-      flagCalls,
-      match.score.sets,
-      match.player1.name,
-      match.player2.name,
-    ],
+  const cleanNames = useMemo(
+    () => sideNames(match.player1.name, match.player2.name),
+    [match.player1.name, match.player2.name],
   );
-  const toCheck = pointsToCheck(flagStops);
+  const cleanScore = useMemo(
+    () =>
+      match.score.sets.length > 0
+        ? ({
+            player1: match.score.sets.map((s) => s.player1),
+            player2: match.score.sets.map((s) => s.player2),
+          } as MatchScore)
+        : null,
+    [match.score.sets],
+  );
+  const openCleanId = cleanPoint?.id ?? null;
+  const guideAt = (openId: string | null) =>
+    flagInput ? cleanGuide(flagInput, cleanScore, cleanNames, openId) : null;
+  // The session is a new object each render; its scores and marks are worked
+  // out from its rows, start score and vendor calls alone.
+  const guideRead = useMemo(
+    () => guideAt(null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [flagRows, flagStart, flagCalls, cleanScore, cleanNames],
+  );
+  // Only a set a game short reads the open point, whose game stays listed
+  // while it is checked through: any other time, opening one changes nothing.
+  const shortOpenId = guideRead?.games.short ? openCleanId : null;
+  const guide = useMemo(
+    () => (shortOpenId === null ? guideRead : guideAt(shortOpenId)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [guideRead, shortOpenId],
+  );
   const { onStart: startCleanMode, onDone: endCleanMode } = p.clean ?? {};
   // Cleaning starts where the viewer is: the film pauses, the point it is on
   // stays open. Between points, the one it last left.
@@ -1664,15 +1669,23 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     if (holding || openClean !== pointNow) onHoldPoint(openClean);
     endCleanMode?.();
   }, [endCleanMode, openClean, pointNow, holding, onHoldPoint]);
-  const nextToCheck = () => {
-    const rows = cleanSession?.rows;
-    const next = rows && stepFlag(flagStops, rows, cleanPoint?.id ?? null, 1);
-    if (!next) return;
+  const goToCheck = (pointId: string) => {
     // A cut that hides it gives way: the bar counts every point.
-    if (!p.visiblePoints.some((q) => q.id === next.pointId)) {
+    if (!p.visiblePoints.some((q) => q.id === pointId)) {
       p.filmFilters.clearAll();
     }
-    selectCleanPoint(next.pointId);
+    selectCleanPoint(pointId);
+  };
+  const nextToCheck = () => {
+    if (!guide || !flagInput) return;
+    const next = stepFlag(guide.walk, flagInput.rows, openCleanId, 1);
+    if (next) goToCheck(next.pointId);
+  };
+  /** ⌘↩ on a point: checked, and on to the next one. */
+  const onCheckedOn = (pointId: string) => {
+    if (!flagInput) return;
+    const next = nextAfterCheck(flagInput, cleanScore, cleanNames, pointId);
+    if (next) goToCheck(next);
   };
   // Positions move on the court only where the room allows it
   // (`cleanPermissions`); otherwise the card shows its ordinary marks.
@@ -2265,9 +2278,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         width={drawerWidth}
         tools={tools}
         footer={
-          cleanSession && (cleaning || toCheck > 0) ? (
+          cleanSession && (cleaning || guide?.words) ? (
             <CleanBar
-              count={toCheck}
+              words={guide?.words ?? null}
               cleaning={cleaning}
               verified={cleanVerified}
               onNext={nextToCheck}
@@ -2688,7 +2701,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 playingShotId={activeShot?.stop.shot.id ?? null}
                 selectedShotId={isFolded ? null : (cleanShot?.id ?? null)}
                 onChecked={foldChecked}
-                flagStops={flagStops}
+                guide={guide}
+                onCheckedOn={onCheckedOn}
                 onSelectPoint={selectCleanPoint}
                 onSelectShot={selectCleanShot}
                 onToggleTarget={toggleCleanTarget}

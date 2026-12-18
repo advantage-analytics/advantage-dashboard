@@ -196,7 +196,10 @@ test.describe("Clean match: points to check", () => {
           .map((s) => ({ ...s, id: `${id}1` })),
       }),
     ),
-  );
+  ).map((p) => ({
+    ...p,
+    shots: p.shots.map((x) => ({ ...x, stroke: "forehand" as const })),
+  }));
   const stopsOf = (points: LabelPoint[]) =>
     cleanFlagStops(
       {
@@ -205,7 +208,10 @@ test.describe("Clean match: points to check", () => {
         marks: { points: {}, shots: {} } as unknown as LabelMarks,
         adScoring: false,
         startScore: null,
-        calls: {},
+        // A last ball the vendor called out: "Was the last ball out?"
+        calls: Object.fromEntries(
+          points.flatMap((p) => p.shots.map((x) => [x.id, "out" as const])),
+        ),
       },
       { player1: [6], player2: [4] },
       { p1: "Lee", p2: "Kim" },
@@ -232,7 +238,7 @@ test.describe("Clean match: in the room", () => {
   const rail = readFileSync(`${FILM}/clean/clean-rail.tsx`, "utf8");
 
   test("the bar is drawn while there is something to check, or cleaning", () => {
-    expect(room).toContain("(cleaning || toCheck > 0)");
+    expect(room).toContain("(cleaning || guide?.words)");
     expect(room).toContain("onCleanMatch={p.clean && !cleaning");
   });
 

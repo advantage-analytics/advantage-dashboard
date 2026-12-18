@@ -82,7 +82,7 @@ test.describe("Clean match shortcuts", () => {
       'lower === "t"',
       'lower === "c"',
       'lower === "r"',
-      "operations.onSetChecked",
+      "ops.onSetChecked",
     ]) {
       expect(RAIL, handled).toContain(handled);
     }
