@@ -53,7 +53,6 @@ export function CleanBar({
           <span
             role="alert"
             data-clean-error=""
-            title={error}
             className="line-clamp-2 text-[var(--rail-amber)]"
           >
             {error}

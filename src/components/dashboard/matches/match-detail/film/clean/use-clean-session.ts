@@ -172,6 +172,8 @@ export interface CleanSession {
   /** The last refusal ("This is the point's first shot…"), until the next edit. */
   notice: string | null;
   clearNotice(): void;
+  /** Say something on the notice line: a refusal from outside the rows. */
+  say(text: string): void;
 }
 
 interface History {
@@ -694,6 +696,7 @@ export function useCleanSession(
     setStartScore,
     notice,
     clearNotice: useCallback(() => setNotice(null), []),
+    say: setNotice,
     splitPoint: useCallback(
       (pointId, shotId) => {
         operate((r) => splitRows(r, pointId, shotId, crypto.randomUUID()));

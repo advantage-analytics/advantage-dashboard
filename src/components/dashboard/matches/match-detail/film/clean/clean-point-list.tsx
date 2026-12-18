@@ -194,6 +194,7 @@ export function useCleanTools({
   onShowShortcuts,
   onCompare,
   onExport,
+  onUndoSave,
   strip,
 }: {
   on: boolean;
@@ -214,6 +215,8 @@ export function useCleanTools({
   onCompare?: () => void;
   /** The cleaning as a file. */
   onExport: () => void;
+  /** Take back the last save; absent with none to take back. */
+  onUndoSave?: () => void;
   /** Compare mode's strip, or the last refusal, under the header. */
   strip: React.ReactNode;
 }): { tools: PointListTools; context: CleanContext } {
@@ -326,6 +329,10 @@ export function useCleanTools({
           onCompare={session.compare ? undefined : onCompare}
           onExport={
             session.changed > 0 || session.checked > 0 ? onExport : undefined
+          }
+          // Not over edits still unsaved: an undo starts the list over.
+          onUndoSave={
+            session.unsaved || session.compare ? undefined : onUndoSave
           }
         />
       ),
@@ -531,6 +538,7 @@ export function useCleanTools({
     onShowShortcuts,
     onCompare,
     onExport,
+    onUndoSave,
     onSelectPoint,
     onShiftGameOverflow,
     moveGameBoundary,
@@ -645,6 +653,7 @@ function SessionMenu({
   onResetAll,
   onCompare,
   onExport,
+  onUndoSave,
 }: {
   canEdit: boolean;
   changed: number;
@@ -654,6 +663,7 @@ function SessionMenu({
   onResetAll: () => void;
   onCompare?: () => void;
   onExport?: () => void;
+  onUndoSave?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const pick = (run: () => void) => () => {
@@ -715,8 +725,18 @@ function SessionMenu({
           />
         </>
       ) : null}
+      {onUndoSave ? (
+        <>
+          <FilmDarkMenuDivider />
+          <FilmDarkMenuItem
+            label="Undo last save"
+            description="The match as it was before it"
+            onSelect={pick(onUndoSave)}
+          />
+        </>
+      ) : null}
       <FilmDarkMenuNote>
-        Prototype: changes are kept in this browser only.
+        Prototype: Update stats saves your changes to the match.
       </FilmDarkMenuNote>
     </FilmDarkMenu>
   );

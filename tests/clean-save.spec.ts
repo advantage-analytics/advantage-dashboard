@@ -12,6 +12,7 @@ import { buildAppliedRows, pointInsertRow } from "@/lib/services/labels/apply";
 import {
   isEmptyPlan,
   planCleanSave,
+  undoCleanSave,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
 import type { AdminClient } from "@/lib/supabase/admin";
@@ -134,31 +135,6 @@ test("a checked point is flagged and loses its guess, and nothing else moves", (
   expect(p.changed).toBe(0);
   expect(p.cleaned).toBe(1);
   expect(p.moved).toBe(false);
-});
-
-test("a save of checks alone rebuilds nothing and asks for no summary", async () => {
-  const before = toLabelPoints(match());
-  const published = stored(before);
-  const made = planCleanSave({
-    matchId: MATCH,
-    published,
-    before,
-    after: before.map((x) => ({ ...x, checkedAt: "now" })),
-    adScoring: true,
-    bestOf: 3,
-    start: null,
-    newId: () => "n",
-  });
-  const { db, writes, calls } = fakeDb();
-  const result = await writeCleanSave({
-    db,
-    matchId: MATCH,
-    plan: made,
-    published: { ...published, bookmarks: [] },
-  });
-  expect(result).toMatchObject({ ok: true, summaryDue: false });
-  expect(writes).toEqual([{ table: "points", op: "upsert", rows: 4 }]);
-  expect(calls).not.toContain("calculate_match_stats");
 });
 
 test("a ball called out changes its own point, and the score after it", () => {
@@ -344,49 +320,58 @@ test("rows survive the trip to the server", () => {
   expect(unpackRows(JSON.parse(JSON.stringify(packed)))).toEqual(edited);
 });
 
-/** A database that answers everything and notes each write statement. */
-function fakeDb() {
-  const writes: { table: string; op: string; rows: number }[] = [];
-  const calls: string[] = [];
+/** A database that answers everything and notes what it was asked to do. */
+function fakeDb(
+  tables: Record<string, unknown[]> = {},
+  backup: unknown = null,
+) {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  const removed: string[] = [];
   const builder = (table: string) => {
     const answer = {
-      data: table === "processing_jobs" ? [{ id: "job" }] : [],
+      data:
+        tables[table] ?? (table === "processing_jobs" ? [{ id: "job" }] : []),
       error: null,
     };
     const chain: Record<string, unknown> = {
       then: (ok: (value: typeof answer) => unknown) => ok(answer),
     };
-    for (const op of ["insert", "upsert", "update", "delete"]) {
-      chain[op] = (rows?: unknown) => {
-        writes.push({
-          table,
-          op,
-          rows: Array.isArray(rows) ? rows.length : 1,
-        });
-        return chain;
-      };
-    }
-    for (const op of ["select", "eq", "in", "order", "limit"]) {
+    for (const op of ["select", "eq", "in", "order", "limit", "range"]) {
       chain[op] = () => chain;
     }
     return chain;
   };
   const db = {
     from: builder,
-    rpc: async (name: string) => {
-      calls.push(name);
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
       return { data: true, error: null };
     },
-    storage: { from: () => ({ upload: async () => ({ error: null }) }) },
-    functions: { invoke: async () => ({ data: null, error: null }) },
+    storage: {
+      from: () => ({
+        upload: async () => ({ error: null }),
+        download: async () =>
+          backup
+            ? {
+                data: { text: async () => JSON.stringify(backup) },
+                error: null,
+              }
+            : { data: null, error: { message: "gone" } },
+        remove: async (keys: string[]) => {
+          removed.push(...keys);
+          return { error: null };
+        },
+      }),
+    },
   };
-  return { db: db as unknown as AdminClient, writes, calls };
+  return { db: db as unknown as AdminClient, calls, removed };
 }
+const named = (calls: { name: string }[]) => calls.map((c) => c.name);
 
-test("a save is one statement per table, however many rows changed", async () => {
+test("a save is one transaction, however many rows changed", async () => {
   const before = toLabelPoints(match());
   const published = stored(before);
-  // The first point lost: every later point's score and number moves.
+  // The first point lost: every later point's score moves.
   const made = planCleanSave({
     matchId: MATCH,
     published,
@@ -398,7 +383,7 @@ test("a save is one statement per table, however many rows changed", async () =>
     newId: () => "n",
   });
   expect(made.updatePoints.length).toBeGreaterThan(1);
-  const { db, writes, calls } = fakeDb();
+  const { db, calls } = fakeDb();
   const result = await writeCleanSave({
     db,
     matchId: MATCH,
@@ -410,9 +395,101 @@ test("a save is one statement per table, however many rows changed", async () =>
     statsRebuilt: true,
     summaryDue: true,
   });
-  expect(calls).toContain("calculate_match_stats");
-  expect(writes).toEqual([
-    { table: "shots", op: "upsert", rows: made.updateShots.length },
-    { table: "points", op: "upsert", rows: made.updatePoints.length },
-  ]);
+  const writes = calls.filter((c) => c.name === "write_match_rows");
+  expect(writes).toHaveLength(1);
+  const args = writes[0].args;
+  expect(args.p_match_id).toBe(MATCH);
+  // Whole rows, so the one statement can set every column it names.
+  const points = args.p_points as Record<string, unknown>[];
+  expect(points).toHaveLength(made.updatePoints.length);
+  expect(points[0]).toHaveProperty("match_id", MATCH);
+  expect(points[0]).toHaveProperty("video_time");
+  expect((args.p_shots as Record<string, unknown>[])[0]).toMatchObject({
+    id: "p1s3",
+    result: "Out",
+    speed_mph: 88,
+  });
+  expect(named(calls)).toContain("calculate_match_stats");
+});
+
+test("a save of checks alone rebuilds nothing and asks for no summary", async () => {
+  const before = toLabelPoints(match());
+  const published = stored(before);
+  const made = planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: before.map((x) => ({ ...x, checkedAt: "now" })),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  const { db, calls } = fakeDb();
+  const result = await writeCleanSave({
+    db,
+    matchId: MATCH,
+    plan: made,
+    published: { ...published, bookmarks: [] },
+  });
+  expect(result).toMatchObject({ ok: true, summaryDue: false });
+  expect(named(calls)).toContain("write_match_rows");
+  expect(named(calls)).not.toContain("calculate_match_stats");
+});
+
+test("undo puts the last backup back and removes what the save made", async () => {
+  const before = toLabelPoints(match());
+  const original = stored(before);
+  const key = `label-backups/${MATCH}/none/2026-12-18T00-00-00-000Z.json`;
+  // As saved: point 1 edited, and a point and a shot the save made.
+  const points = [
+    ...original.points.map((p, i) =>
+      i === 0 ? { ...p, flags: ["self_edited"], won_by_player1: false } : p,
+    ),
+    { id: "made", match_id: MATCH, point_number: 5, flags: ["self_edited"] },
+  ];
+  const shots = [...original.shots, { id: "made-shot", point_id: "made" }];
+  const { db, calls, removed } = fakeDb(
+    {
+      processing_jobs: [{ id: "job", label_backup_keys: [key] }],
+      points,
+      shots,
+    },
+    {
+      kind: "label-apply-backup",
+      version: 1,
+      matchId: MATCH,
+      sessionId: null,
+      points: original.points,
+      shots: original.shots,
+      bookmarks: [],
+      matchStats: [],
+    },
+  );
+  const result = await undoCleanSave({ db, matchId: MATCH });
+  expect(result).toEqual({ ok: true, summaryDue: true });
+  const args = calls.find((c) => c.name === "write_match_rows")!.args;
+  expect(args.p_points).toEqual(original.points);
+  expect(args.p_shots).toEqual(original.shots);
+  expect(args.p_delete_points).toEqual(["made"]);
+  expect(args.p_delete_shots).toEqual(["made-shot"]);
+  // The backup is spent: the next undo reaches the save before it.
+  expect(removed).toEqual([key]);
+});
+
+test("undo refuses a match that no longer reads as cleaned", async () => {
+  const before = toLabelPoints(match());
+  const original = stored(before);
+  const key = `label-backups/${MATCH}/none/2026-12-18T00-00-00-000Z.json`;
+  const { db, calls } = fakeDb(
+    {
+      processing_jobs: [{ id: "job", label_backup_keys: [key] }],
+      points: original.points,
+      shots: original.shots,
+    },
+    { kind: "label-apply-backup", matchId: MATCH, points: [], shots: [] },
+  );
+  const result = await undoCleanSave({ db, matchId: MATCH });
+  expect(result.ok).toBe(false);
+  expect(named(calls)).not.toContain("write_match_rows");
 });

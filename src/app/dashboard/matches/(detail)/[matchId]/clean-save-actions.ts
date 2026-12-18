@@ -12,6 +12,7 @@ import {
 import {
   isEmptyPlan,
   planCleanSave,
+  undoCleanSave,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
 import {
@@ -143,5 +144,43 @@ export async function saveCleanMatch(
   } catch (err) {
     console.error("[clean:save]", err);
     return { ok: false, error: "Could not save. Nothing was changed." };
+  }
+}
+
+export type UndoCleanMatchResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Clean match (admins only): take back the last saved cleaning. The match
+ * goes back to its backup from just before that save, in one transaction,
+ * and the statistics are rebuilt. Refuses a match Advantage verified.
+ */
+export async function undoCleanMatch(
+  matchId: string,
+): Promise<UndoCleanMatchResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Not allowed." };
+  if (!UUID.test(matchId)) return { ok: false, error: "Nothing to undo." };
+  const db = createAdminClient();
+  const { data: match, error } = await db
+    .from("matches")
+    .select("verified")
+    .eq("id", matchId)
+    .maybeSingle<{ verified: boolean | null }>();
+  if (error || !match) return { ok: false, error: "Match not found." };
+  if (match.verified) {
+    return {
+      ok: false,
+      error: "Advantage verified this match, so it can't be changed here.",
+    };
+  }
+  try {
+    const undone = await undoCleanSave({ db, matchId });
+    if (!undone.ok) return undone;
+    if (undone.summaryDue) {
+      after(() => requestMatchInsights({ supabase: db, matchId }));
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error("[clean:undo]", err);
+    return { ok: false, error: "Could not undo. Nothing was changed." };
   }
 }

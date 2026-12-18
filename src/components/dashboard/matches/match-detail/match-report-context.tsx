@@ -18,6 +18,7 @@ import {
   type LoadCleanCompare,
   type LoadVendorCalls,
   type SaveCleanMatch,
+  type UndoCleanMatch,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-request-context";
 import { useClearMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
@@ -273,6 +274,8 @@ export interface MatchReportProviderProps extends Omit<
   loadVendorCalls?: LoadVendorCalls;
   /** Saves a cleaning and rebuilds the statistics (admins). */
   saveCleanMatch?: SaveCleanMatch;
+  /** Takes back the last saved cleaning (admins). */
+  undoCleanMatch?: UndoCleanMatch;
   /** See `MatchReportMeta.views`. Defaults to every view. */
   views?: readonly ReportView[];
   /** See `MatchReportMeta.statsUnavailable`. Defaults to `false`. */
@@ -332,6 +335,7 @@ export function MatchReportProvider({
   loadCleanCompare,
   loadVendorCalls,
   saveCleanMatch,
+  undoCleanMatch,
   unit,
   readOnly = false,
   sample = false,
@@ -532,6 +536,7 @@ export function MatchReportProvider({
             loadCompare={loadCleanCompare ?? null}
             loadCalls={loadVendorCalls ?? null}
             save={saveCleanMatch ?? null}
+            undoSave={undoCleanMatch ?? null}
             requested={pendingClean}
             onClear={clearPendingClean}
           >

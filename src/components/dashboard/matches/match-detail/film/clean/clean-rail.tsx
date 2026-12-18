@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import {
   acceptedHint,
@@ -64,6 +65,7 @@ import {
 } from "./clean-point-list";
 import { directionOptions, directionPatch } from "./clean-direction";
 import { cleaningExport, downloadCleaning } from "./clean-export";
+import { useCleanRequest } from "./clean-request-context";
 import type { CleanGuide } from "./clean-flags";
 import { cleanShortcutGroups } from "./clean-shortcuts";
 import type { CleanSession } from "./use-clean-session";
@@ -267,6 +269,35 @@ export function CleanRail({
       ),
     [match.id, match.player1.name, match.player2.name],
   );
+  // Undo last save: the match goes back to its backup from before it, and
+  // the list starts over from those points when they arrive.
+  const undoSave = useCleanRequest().undoSave;
+  const router = useRouter();
+  const wasSaved = session.source.some((p) => p.cleaned || p.cleanEdited);
+  const onUndoSave = useCallback(() => {
+    if (!undoSave) return;
+    if (
+      !window.confirm(
+        "Undo your last save? The match goes back to how it was before it.",
+      )
+    ) {
+      return;
+    }
+    const { session: s } = latest.current;
+    void undoSave(match.id)
+      .catch(() => ({
+        ok: false as const,
+        error: "Could not undo. Check your connection and try again.",
+      }))
+      .then((result) => {
+        if (!result.ok) {
+          s.say(result.error);
+          return;
+        }
+        s.saved();
+        router.refresh();
+      });
+  }, [undoSave, match.id, router]);
   const { tools, context } = useCleanTools({
     on,
     session,
@@ -283,6 +314,7 @@ export function CleanRail({
     onShowShortcuts,
     onCompare: compare.start,
     onExport,
+    onUndoSave: undoSave && wasSaved ? onUndoSave : undefined,
     strip,
   });
   const handsRef = useRef(context.hands);

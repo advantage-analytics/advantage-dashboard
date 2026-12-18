@@ -7,6 +7,7 @@ import type { CleanCompareResult } from "@/app/dashboard/matches/(detail)/[match
 import type {
   SaveCleanMatchInput,
   SaveCleanMatchResult,
+  UndoCleanMatchResult,
 } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
 
 import type { VendorCalls } from "./clean-checks";
@@ -21,6 +22,9 @@ export type LoadVendorCalls = (matchId: string) => Promise<VendorCalls>;
 export type SaveCleanMatch = (
   input: SaveCleanMatchInput,
 ) => Promise<SaveCleanMatchResult>;
+
+/** `undoCleanMatch`, the server action, as the page hands it down. */
+export type UndoCleanMatch = (matchId: string) => Promise<UndoCleanMatchResult>;
 
 /**
  * Clean match (prototype): whether this viewer may clean, and the one-off
@@ -37,6 +41,8 @@ interface CleanRequest {
   loadCalls: LoadVendorCalls | null;
   /** Saves a cleaning and rebuilds the stats (admins); null: Done saves nothing. */
   save: SaveCleanMatch | null;
+  /** Takes back the last saved cleaning (admins). */
+  undoSave: UndoCleanMatch | null;
   requested: boolean;
   clear: () => void;
 }
@@ -46,6 +52,7 @@ const CleanRequestContext = createContext<CleanRequest>({
   loadCompare: null,
   loadCalls: null,
   save: null,
+  undoSave: null,
   requested: false,
   clear: () => {},
 });
@@ -55,6 +62,7 @@ export function CleanRequestProvider({
   loadCompare,
   loadCalls,
   save,
+  undoSave,
   requested,
   onClear,
   children,
@@ -63,6 +71,7 @@ export function CleanRequestProvider({
   loadCompare: LoadCleanCompare | null;
   loadCalls: LoadVendorCalls | null;
   save: SaveCleanMatch | null;
+  undoSave: UndoCleanMatch | null;
   requested: boolean;
   onClear: () => void;
   children: ReactNode;
@@ -74,6 +83,7 @@ export function CleanRequestProvider({
         loadCompare,
         loadCalls,
         save,
+        undoSave,
         requested,
         clear: onClear,
       }}

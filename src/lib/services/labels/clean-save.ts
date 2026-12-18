@@ -12,7 +12,8 @@
  * written at all, and keeps its id with the notes, tags and bookmarks on it.
  *
  * `planCleanSave` is pure. `writeCleanSave` backs the match up first, as a
- * label publish does, and puts the backup back if a write fails.
+ * label publish does, then writes the whole plan in one transaction.
+ * `undoCleanSave` puts that backup back the same way.
  */
 
 import type { AdminClient } from "@/lib/supabase/admin";
@@ -21,6 +22,7 @@ import {
   SELF_CLEANED_FLAG,
   SELF_EDITED_FLAG,
 } from "@/lib/services/splitstep/derivation/flags";
+import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 
 import {
@@ -32,13 +34,13 @@ import {
 import {
   backupObjectKey,
   readMatchStats,
+  readPublished,
+  readStoredBackup,
   recomputeStats,
   recordBackupKey,
-  restoreRows,
   storeBackup,
   type LabelApplyBackup,
 } from "./apply-session";
-import { chunksOf } from "./chunks";
 import type { LabelPoint, LabelStartScore } from "./session";
 
 type Row = Record<string, unknown>;
@@ -435,40 +437,53 @@ async function must(
   if (error) throw new Error(`${what}: ${error.message}`);
 }
 
-/**
- * Every changed row of a table in one statement: the stored row with its
- * patch laid over it, upserted on its id. One statement, because each one
- * re-reads the match for the triggers behind it (the Ask facts, the points
- * version), and the database cancels any that runs past eight seconds: a
- * row at a time, a long cleaning timed out part-way and left the match
- * half-written (Gimena v Vicente, 2026-12-18).
- */
-async function upsertPatched(
-  db: AdminClient,
+/** The stored rows with their patches laid over them, whole. */
+function patched(
   table: "points" | "shots",
   stored: readonly Row[],
   changes: readonly { id: string; patch: Row }[],
-) {
-  if (changes.length === 0) return;
+): Row[] {
   const byId = new Map(stored.map((row) => [row.id as string, row]));
-  const rows = changes.map(({ id, patch }) => {
+  return changes.map(({ id, patch }) => {
     const row = byId.get(id);
     if (!row) throw new Error(`${table} ${id} is not in the match`);
     return { ...row, ...patch };
   });
-  for (const part of chunksOf(rows, 500)) {
-    await must(
-      db.from(table).upsert(part, { onConflict: "id" }),
-      `${table} update failed`,
-    );
-  }
 }
 
 /**
- * Run a plan: back up, write, rebuild the statistics if any moved. Six statements at
- * most, in an order that keeps every shot on a point that exists: new
- * points, then shots (moved and changed, added, removed), then the points
- * that went, then the points that changed.
+ * Every row a save writes and every id it removes, in one transaction
+ * (`write_match_rows`, 20261218072419): all of it lands or none of it does.
+ * A statement at a time, one was cancelled at the database's eight seconds
+ * and left a match half-written (Gimena v Vicente, 2026-12-18).
+ */
+async function writeRows(
+  db: AdminClient,
+  matchId: string,
+  rows: {
+    newPoints?: Row[];
+    points?: Row[];
+    newShots?: Row[];
+    shots?: Row[];
+    deletePoints?: string[];
+    deleteShots?: string[];
+  },
+) {
+  const { error } = await db.rpc("write_match_rows", {
+    p_match_id: matchId,
+    p_new_points: rows.newPoints ?? [],
+    p_points: rows.points ?? [],
+    p_new_shots: rows.newShots ?? [],
+    p_shots: rows.shots ?? [],
+    p_delete_points: rows.deletePoints ?? [],
+    p_delete_shots: rows.deleteShots ?? [],
+  });
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Run a plan: back up, write in one transaction, rebuild the statistics if
+ * any moved.
  * Never touches `matches.score` or Verified by Advantage.
  */
 export async function writeCleanSave(params: {
@@ -512,39 +527,21 @@ export async function writeCleanSave(params: {
   const backupKey = await storeBackup(db, backup);
 
   try {
-    for (const part of chunksOf(plan.insertPoints, 200)) {
-      await must(db.from("points").insert(part), "points insert failed");
-    }
-    await upsertPatched(db, "shots", published.shots, plan.updateShots);
-    for (const part of chunksOf(plan.insertShots, 200)) {
-      await must(db.from("shots").insert(part), "shots insert failed");
-    }
-    for (const part of chunksOf(plan.deleteShots, 200)) {
-      await must(
-        db.from("shots").delete().in("id", part),
-        "shot delete failed",
-      );
-    }
-    for (const part of chunksOf(plan.deletePoints, 200)) {
-      await must(
-        db.from("points").delete().eq("match_id", matchId).in("id", part),
-        "point delete failed",
-      );
-    }
-    await upsertPatched(db, "points", published.points, plan.updatePoints);
+    await writeRows(db, matchId, {
+      newPoints: plan.insertPoints,
+      points: patched("points", published.points, plan.updatePoints),
+      newShots: plan.insertShots,
+      shots: patched("shots", published.shots, plan.updateShots),
+      deletePoints: plan.deletePoints,
+      deleteShots: plan.deleteShots,
+    });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    try {
-      await restoreRows(db, backup);
-    } catch (again) {
-      return {
-        ok: false,
-        error: `Not saved, and the match could not be put back as it was (${again instanceof Error ? again.message : String(again)}). Its backup is ${backupKey}. First failure: ${reason}`,
-      };
-    }
+    // Nothing was written, so this backup is of no save: an undo must not
+    // find it.
+    await db.storage.from(RESULTS_BUCKET).remove([backupKey]);
     return {
       ok: false,
-      error: `Not saved. The match was put back as it was: ${reason}`,
+      error: `Not saved. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 
@@ -562,4 +559,88 @@ export async function writeCleanSave(params: {
   } catch {
     return { ...saved, statsRebuilt: false, summaryDue: false };
   }
+}
+
+export type CleanUndoResult =
+  { ok: true; summaryDue: boolean } | { ok: false; error: string };
+
+/** A cleaning's backups are the ones no label session made. */
+const isCleanBackup = (key: string) => key.includes("/none/");
+
+/**
+ * Undo the last save: the match as its newest cleaning backup holds it, put
+ * back in one transaction. Points and shots the save made go, the ones it
+ * removed come back, and every row it changed reads as it did. The backup is
+ * then removed, so the next undo reaches the save before it.
+ */
+export async function undoCleanSave(params: {
+  db: AdminClient;
+  matchId: string;
+}): Promise<CleanUndoResult> {
+  const { db, matchId } = params;
+  const { data: jobs, error } = await db
+    .from("processing_jobs")
+    .select("label_backup_keys")
+    .eq("match_id", matchId);
+  if (error) return { ok: false, error: "Could not read the match's backups." };
+  const keys = ((jobs ?? []) as { label_backup_keys: string[] | null }[])
+    .flatMap((job) => job.label_backup_keys ?? [])
+    .filter(
+      (key) =>
+        isCleanBackup(key) && key.startsWith(`label-backups/${matchId}/`),
+    )
+    // The stamp is the key's last segment, so the newest sorts last.
+    .sort();
+  let backup: LabelApplyBackup | null = null;
+  let used: string | null = null;
+  for (const key of keys.reverse()) {
+    try {
+      backup = await readStoredBackup(db, key);
+      used = key;
+      break;
+    } catch {
+      // Already undone: its file is gone. The one before it is next.
+    }
+  }
+  if (!backup || !used || backup.matchId !== matchId) {
+    return { ok: false, error: "There is no saved cleaning to undo." };
+  }
+  const now = await readPublished(db, matchId);
+  // Only a match that still reads as cleaned: once the first save is undone
+  // there is nothing left to take back, whatever older backups remain.
+  if (
+    !now.points.some((p) =>
+      flagsOf(p).some(
+        (flag) => flag === SELF_CLEANED_FLAG || flag === SELF_EDITED_FLAG,
+      ),
+    )
+  ) {
+    return { ok: false, error: "There is no saved cleaning to undo." };
+  }
+  const keptPoints = new Set(backup.points.map((p) => p.id as string));
+  const keptShots = new Set(backup.shots.map((s) => s.id as string));
+  try {
+    await writeRows(db, matchId, {
+      points: backup.points,
+      shots: backup.shots,
+      deletePoints: now.points
+        .map((p) => p.id as string)
+        .filter((id) => !keptPoints.has(id)),
+      deleteShots: now.shots
+        .map((s) => s.id as string)
+        .filter((id) => !keptShots.has(id)),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Not undone. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  await db.storage.from(RESULTS_BUCKET).remove([used]);
+  try {
+    await recomputeStats(db, matchId);
+  } catch {
+    return { ok: true, summaryDue: false };
+  }
+  return { ok: true, summaryDue: true };
 }

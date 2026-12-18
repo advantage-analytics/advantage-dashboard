@@ -1,5 +1,5 @@
 import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
-import { saveCleanMatch } from "./clean-save-actions";
+import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -495,6 +495,9 @@ export default async function MatchDetailPage({
           // Done saves the cleaning: admins only (the action checks).
           saveCleanMatch={
             workspace?.viewer.isInternal === true ? saveCleanMatch : undefined
+          }
+          undoCleanMatch={
+            workspace?.viewer.isInternal === true ? undoCleanMatch : undefined
           }
           unit={unit}
         >
