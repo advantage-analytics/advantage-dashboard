@@ -426,6 +426,8 @@ export type CleanSaveResult =
        * that call takes most of a minute and nobody should wait on it.
        */
       summaryDue: boolean;
+      /** How long each step took, in milliseconds, for the log. */
+      ms?: Record<string, number>;
     }
   | { ok: false; error: string };
 
@@ -533,6 +535,13 @@ export async function writeCleanSave(params: {
     bookmarks: published.bookmarks,
     matchStats,
   };
+  const ms: Record<string, number> = {};
+  let mark = Date.now();
+  const lap = (step: string) => {
+    const now = Date.now();
+    ms[step] = now - mark;
+    mark = now;
+  };
   // Both before anything is written. Together: a key whose upload fails
   // names nothing, exactly as when it was noted first.
   const [, backupKey] = await Promise.all([
@@ -540,6 +549,7 @@ export async function writeCleanSave(params: {
     storeBackup(db, backup),
   ]);
 
+  lap("backup");
   try {
     await writeRows(db, matchId, {
       newPoints: plan.insertPoints,
@@ -559,16 +569,19 @@ export async function writeCleanSave(params: {
     };
   }
 
+  lap("write");
   const saved = {
     ok: true as const,
     changed: plan.changed,
     cleaned: plan.cleaned,
     backupKey,
+    ms,
   };
   // Checks alone move no statistic: nothing to rebuild, no new summary.
   if (!plan.moved) return { ...saved, statsRebuilt: true, summaryDue: false };
   try {
     await recomputeStats(db, matchId);
+    lap("stats");
     return { ...saved, statsRebuilt: true, summaryDue: true };
   } catch {
     return { ...saved, statsRebuilt: false, summaryDue: false };

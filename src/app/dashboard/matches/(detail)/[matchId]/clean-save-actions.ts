@@ -63,6 +63,7 @@ const CHANGED =
 export async function saveCleanMatch(
   input: SaveCleanMatchInput,
 ): Promise<SaveCleanMatchResult> {
+  const arrived = Date.now();
   if (!(await requireAdmin())) return { ok: false, error: "Not allowed." };
   const { matchId } = input;
   if (
@@ -149,8 +150,10 @@ export async function saveCleanMatch(
     });
     console.info("[clean:save]", {
       matchId,
+      authMs: began - arrived,
       readMs: read - began,
-      writeMs: Date.now() - read,
+      planAndWriteMs: Date.now() - read,
+      ...(saved.ok ? saved.ms : {}),
     });
     // The summary quotes the statistics, so it is written again when they
     // moved, and after this has answered: it takes most of a minute.
