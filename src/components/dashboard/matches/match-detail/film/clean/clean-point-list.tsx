@@ -20,6 +20,7 @@ import {
   GripVertical,
   Merge,
   MoreHorizontal,
+  Plus,
   RotateCcw,
   Undo2,
   type LucideIcon,
@@ -1036,6 +1037,9 @@ function PointMenuItems({
       ...(may("gameBoundary") ? gameMoves(point, session) : []).map((m) =>
         item(m.label, CornerDownRight, m.run, m.description),
       ),
+      ...(may("gameBoundary") ? structureMoves(point, session) : []).map((m) =>
+        item(m.label, m.adds ? Plus : CornerDownRight, m.run, m.description),
+      ),
       may("combinePoints")
         ? item("Combine with point above", Merge, plan.combineAbove?.run)
         : null,
@@ -1095,6 +1099,70 @@ function PointMenuItems({
 }
 
 /**
+ * What the analysis got wrong about the match's shape, beyond where a game
+ * starts: a point it never saw (added above or below this one), and a
+ * tiebreak it read as ordinary games (this game and the rest of its set
+ * made one tiebreak; a set's first game, a match tiebreak), or the reverse.
+ */
+export function structureMoves(
+  row: LabelPoint,
+  session: Pick<CleanSession, "rows"> &
+    Partial<
+      Pick<CleanSession, "insertPoint" | "makeTiebreak" | "makeOrdinaryGame">
+    >,
+): { label: string; description?: string; adds?: boolean; run: () => void }[] {
+  const out: {
+    label: string;
+    description?: string;
+    adds?: boolean;
+    run: () => void;
+  }[] = [];
+  const { insertPoint, makeTiebreak, makeOrdinaryGame } = session;
+  if (row.setNumber !== null && row.gameNumber !== null) {
+    const game = { setNumber: row.setNumber, gameNumber: row.gameNumber };
+    if (row.gameType !== "game") {
+      if (makeOrdinaryGame) {
+        out.push({
+          label: "Make it an ordinary game",
+          description: "One player serves it",
+          run: () => makeOrdinaryGame(row.id),
+        });
+      }
+    } else if (makeTiebreak) {
+      const first = gameInSetOf(session.rows, game) === 1;
+      out.push(
+        first
+          ? {
+              label: "Make it a match tiebreak",
+              description: "The whole set, first to 10",
+              run: () => makeTiebreak(row.id, "match_tiebreak"),
+            }
+          : {
+              label: "Make it a tiebreak",
+              description: "With the rest of the set",
+              run: () => makeTiebreak(row.id, "tiebreak"),
+            },
+      );
+    }
+  }
+  if (insertPoint) {
+    out.push(
+      {
+        label: "Add a point above",
+        adds: true,
+        run: () => insertPoint(row.id, "before"),
+      },
+      {
+        label: "Add a point below",
+        adds: true,
+        run: () => insertPoint(row.id, "after"),
+      },
+    );
+  }
+  return out;
+}
+
+/**
  * "Move to game N": a game's first point back into the game before it, or
  * its last point on into the next — by moving that game's start
  * (`moveGameBoundary`), as dragging the band does. Only within a set, and
@@ -1151,7 +1219,7 @@ export function gameMoves(
   if (startGame && !("error" in planGameSplit(session.rows, row.id))) {
     out.push({
       label: "Start a game here",
-      description: "This point and those after it in its game",
+      description: "From this point on",
       run: () => startGame(row.id),
     });
   }

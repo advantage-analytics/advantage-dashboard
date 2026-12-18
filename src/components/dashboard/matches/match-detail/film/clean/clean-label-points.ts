@@ -137,11 +137,38 @@ function endingOf(
   return unreturned ? "ace" : ending;
 }
 
+/**
+ * The match's tiebreak games, by "set-game". A set's thirteenth game is one;
+ * so is any game with a point played at a score no ordinary game has (3–2,
+ * 5–5: a tiebreak counts points), which is how a tiebreak a cleaning made
+ * reads once it is saved. That game is a match tiebreak when it is its set's
+ * first: a deciding set played as one.
+ */
+function tiebreakGamesOf(
+  points: readonly MatchPoint[],
+): Map<string, "tiebreak" | "match_tiebreak"> {
+  const ordinary = new Set(["0", "15", "30", "40", "AD"]);
+  const games = new Map<string, "tiebreak" | "match_tiebreak">();
+  for (const point of points) {
+    const key = `${point.setNumber}-${point.gameNumber}`;
+    if (games.has(key)) continue;
+    const score = (point.pointScoreRaw ?? point.pointScore ?? "").toUpperCase();
+    const counted = score
+      .split("-")
+      .some((part) => /^\d+$/.test(part) && !ordinary.has(part));
+    if (point.gameNumber === 13 || counted) {
+      games.set(key, point.gameNumber === 1 ? "match_tiebreak" : "tiebreak");
+    }
+  }
+  return games;
+}
+
 /** A check an earlier cleaning saved: when is not kept, only that it was. */
 const SAVED_CHECK = "1970-01-01T00:00:00.000Z";
 
 /** The match's points as label rows, seeded: every status unchanged. */
 export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
+  const tiebreaks = tiebreakGamesOf(points);
   return points.map((point, index) => {
     const shots = [...(point.shots ?? [])]
       .sort((a, b) => a.shotNumber - b.shotNumber)
@@ -168,7 +195,8 @@ export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
         : /forced/i.test(result)
           ? "forced"
           : null,
-      gameType: point.gameNumber === 13 ? "tiebreak" : "game",
+      gameType:
+        tiebreaks.get(`${point.setNumber}-${point.gameNumber}`) ?? "game",
       status: "unchanged",
       statusBeforeDelete: null,
       checkedAt: point.cleaned ? SAVED_CHECK : null,

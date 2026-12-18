@@ -6,6 +6,7 @@ import {
   addShotRows,
   callShotRows,
   deleteShotRows,
+  insertPointRows,
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { buildAppliedRows, pointInsertRow } from "@/lib/services/labels/apply";
@@ -283,6 +284,33 @@ test("a point left without a winner refuses the save, it is never deleted", () =
   );
   expect(p.deletePoints).toEqual([]);
   expect(p.problems[0]).toContain("Point 3");
+});
+
+test("an added point is saved once it has a winner, and refuses the save before", () => {
+  const unfinished = plan((r) =>
+    rows(insertPointRows(r, "p2", "after", "made", "made-serve")),
+  );
+  expect(unfinished.problems[0]).toContain("needs a winner");
+  // Its serve called in and unreturned: an ace, the server's point.
+  const done = plan((r) => {
+    const added = rows(insertPointRows(r, "p2", "after", "made", "made-serve"));
+    return callShotRows(added, "made-serve", {
+      result: "in",
+      result_called: true,
+    }).map((p) => (p.id === "made" ? { ...p, checkedAt: "now" } : p));
+  });
+  expect(done.problems).toEqual([]);
+  expect(done.insertPoints).toHaveLength(1);
+  expect(done.insertPoints[0]).toMatchObject({
+    point_number: 3,
+    won_by_player1: true,
+    flags: ["self_edited", "self_cleaned"],
+  });
+  expect(done.insertShots).toHaveLength(1);
+  expect(done.insertShots[0]).toMatchObject({
+    point_id: done.insertPoints[0].id,
+    shot_type: "First Serve",
+  });
 });
 
 test("a stored point the cleaning never held keeps its place", () => {

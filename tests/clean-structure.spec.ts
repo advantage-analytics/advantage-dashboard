@@ -13,6 +13,8 @@ import {
   deleteShotRows,
   endPointRows,
   hitterRows,
+  insertPointRows,
+  ordinaryGameRows,
   restoreShotRows,
   settleGameRows,
   settleServeOrderRows,
@@ -20,8 +22,10 @@ import {
   shiftRows,
   splitRows,
   startGameRows,
+  tiebreakRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { GAME_RIGHT_KEY } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
+import { structureMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
@@ -693,5 +697,153 @@ test.describe("a game started at a point", () => {
       ).map((m) => m.label);
     expect(labels("w3")).toContain("Start a game here");
     expect(labels("w1")).not.toContain("Start a game here");
+  });
+});
+
+test.describe("a tiebreak the analysis read as games", () => {
+  // Set 1 at 6–6 is not needed for the fold itself: three "games" of two
+  // points each, the serve changing hands, as the analysis cuts a tiebreak.
+  const cut = () =>
+    toLabelPoints(
+      [1, 2, 3, 4, 5, 6].map((n) =>
+        pt({
+          id: `x${n}`,
+          pointNumber: n,
+          videoTime: n * 10,
+          setNumber: 1,
+          gameNumber: 6 + Math.ceil(n / 2),
+          pointScore: "0-0",
+          serverIsPlayer1: Math.ceil(n / 2) % 2 === 1,
+          wonByPlayer1: n % 2 === 1,
+          resultType: "Ace",
+          shots: [],
+        }),
+      ),
+    );
+
+  test("the game and the rest of its set become one tiebreak, served 1-2-2", () => {
+    const after = tiebreakRows(cut(), "x1", "tiebreak");
+    if ("error" in after) throw new Error(after.error);
+    expect(new Set(after.map((p) => p.gameNumber)).size).toBe(1);
+    expect(after.every((p) => p.gameType === "tiebreak")).toBe(true);
+    expect(after.map((p) => p.server)).toEqual([
+      "p1",
+      "p2",
+      "p2",
+      "p1",
+      "p1",
+      "p2",
+    ]);
+    // And back: one player serves an ordinary game.
+    const back = ordinaryGameRows(after, "x1");
+    if ("error" in back) throw new Error(back.error);
+    expect(back.every((p) => p.gameType === "game")).toBe(true);
+    expect(new Set(back.map((p) => p.server)).size).toBe(1);
+  });
+
+  test("the menu says which: a tiebreak, a match tiebreak, or back", () => {
+    const rows = cut();
+    const session = {
+      rows,
+      makeTiebreak: () => {},
+      makeOrdinaryGame: () => {},
+    };
+    const labels = (r: LabelPoint[], id: string) =>
+      structureMoves(
+        r.find((p) => p.id === id)!,
+        { ...session, rows: r },
+      ).map((m) => m.label);
+    // Game 7 is the set's first on these rows: a deciding set's tiebreak.
+    expect(labels(rows, "x1")).toContain("Make it a match tiebreak");
+    expect(labels(rows, "x3")).toContain("Make it a tiebreak");
+    const folded = tiebreakRows(rows, "x1", "tiebreak");
+    if ("error" in folded) throw new Error(folded.error);
+    expect(labels(folded, "x1")).toContain("Make it an ordinary game");
+  });
+
+  test("a saved tiebreak reads as one again: its points are counted, not 15s", () => {
+    const [a, b] = toLabelPoints([
+      pt({
+        id: "s1",
+        setNumber: 2,
+        gameNumber: 5,
+        pointScore: "3-2",
+        shots: [],
+      }),
+      pt({
+        id: "s2",
+        setNumber: 3,
+        gameNumber: 1,
+        pointScore: "7-5",
+        shots: [],
+      }),
+    ]);
+    expect(a.gameType).toBe("tiebreak");
+    expect(b.gameType).toBe("match_tiebreak");
+    const [c] = toLabelPoints([
+      pt({
+        id: "s3",
+        setNumber: 1,
+        gameNumber: 2,
+        pointScore: "40-AD",
+        shots: [],
+      }),
+    ]);
+    expect(c.gameType).toBe("game");
+  });
+});
+
+test.describe("a point the analysis never saw", () => {
+  const two = () =>
+    toLabelPoints([
+      pt({
+        id: "m1",
+        pointNumber: 1,
+        shots: [
+          shot("m1a", 1, true, "First Serve", "In", 10),
+          shot("m1b", 2, false, "Backhand", "In", 12),
+        ],
+      }),
+      pt({
+        id: "m2",
+        pointNumber: 2,
+        shots: [shot("m2a", 1, true, "First Serve", "In", 30)],
+      }),
+    ]);
+
+  test("is added between its neighbours, with its serve, halfway across the gap", () => {
+    const after = insertPointRows(two(), "m1", "after", "new", "new-serve");
+    if ("error" in after) throw new Error(after.error);
+    expect(after.map((p) => p.id)).toEqual(["m1", "new", "m2"]);
+    expect(after.map((p) => p.pointIndex)).toEqual([0, 1, 2]);
+    const made = after[1];
+    expect(made).toMatchObject({
+      status: "added",
+      setNumber: 1,
+      gameNumber: 1,
+      server: "p1",
+      winner: null,
+    });
+    expect(made.shots).toHaveLength(1);
+    expect(made.shots[0]).toMatchObject({
+      hitter: "p1",
+      stroke: "first_serve",
+      // The first point ends at 12 and the next starts at 30.
+      videoTime: 21,
+    });
+    // Above the first point: a few seconds before it.
+    const above = insertPointRows(two(), "m1", "before", "n2", "n2s");
+    if ("error" in above) throw new Error(above.error);
+    expect(above[0].id).toBe("n2");
+    expect(above[0].shots[0].videoTime).toBe(7);
+  });
+
+  test("the menu offers it on any point", () => {
+    const rows = two();
+    const labels = structureMoves(rows[0], {
+      rows,
+      insertPoint: () => {},
+    }).map((m) => m.label);
+    expect(labels).toEqual(["Add a point above", "Add a point below"]);
   });
 });

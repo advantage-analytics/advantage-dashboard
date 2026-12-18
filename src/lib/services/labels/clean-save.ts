@@ -272,6 +272,19 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       );
     }
   }
+  // A point the cleaning made (added, or split off) that cannot be written
+  // is said, never dropped without a word.
+  for (const row of input.after) {
+    if (
+      !storedPoint.has(row.id) &&
+      !now.points.has(row.id) &&
+      !removable(row)
+    ) {
+      problems.push(
+        `Point ${row.pointIndex + 1} can't be saved yet: it needs a winner. Call its last shot.`,
+      );
+    }
+  }
   const deleting = new Set(deletePoints);
 
   const insertShots: Row[] = [];

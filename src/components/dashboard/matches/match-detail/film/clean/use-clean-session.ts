@@ -20,7 +20,17 @@ import {
   autoGameFix,
   autoGameFixKey,
 } from "@/lib/services/labels/game-auto-shift";
-import { planGameServer } from "@/lib/services/labels/game-operations";
+import {
+  applyGameWrites,
+  planGameServer,
+  planGameType,
+} from "@/lib/services/labels/game-operations";
+import {
+  applyInsertedPoint,
+  draftInsertedPoint,
+  planInsertedPoint,
+} from "@/lib/services/labels/point-insert";
+import { planTiebreakFold } from "@/lib/services/labels/tiebreak-fold";
 import { gameServeRepeats } from "@/lib/services/labels/game-serve-order";
 import { planServeHitterFollow } from "@/lib/services/labels/serve-hitter";
 import {
@@ -191,6 +201,21 @@ export interface CleanSession {
    * the analysis filed as one.
    */
   startGame(atPointId: string): void;
+  /**
+   * The game of `pointId` made a tiebreak (`planTiebreakFold`): it and every
+   * point after it in the set are one game, served one then two each. For a
+   * tiebreak the analysis cut into "games" as the serve changed hands, and
+   * for a deciding set played as a match tiebreak.
+   */
+  makeTiebreak(pointId: string, type: "tiebreak" | "match_tiebreak"): void;
+  /** A tiebreak made an ordinary game again (`planGameType`). */
+  makeOrdinaryGame(pointId: string): void;
+  /**
+   * A point the analysis never saw, added beside `anchorPointId` with its
+   * serve (`planInsertedPoint`). It is timed halfway to the point next to
+   * it, since that gap is where it was played.
+   */
+  insertPoint(anchorPointId: string, position: "before" | "after"): void;
   /** Compare mode: how the rows agree with the analyst's final labels. */
   compare: { yours: Agreement; analysis: Agreement } | null;
   /** Start again from the analysis an analyst labelled, scored against their labels. */
@@ -648,6 +673,119 @@ export function settleGameRows(
   return now;
 }
 
+/**
+ * The game of `pointId` and the rest of its set, folded into one tiebreak
+ * (`planTiebreakFold`): the order starts from the first point's server, and
+ * a point whose strokes contradict its new server changes hands.
+ */
+export function tiebreakRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  type: "tiebreak" | "match_tiebreak",
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point || point.setNumber === null || point.gameNumber === null) {
+    return { error: "That point is not in a game." };
+  }
+  const game = { setNumber: point.setNumber, gameNumber: point.gameNumber };
+  const live = rows.filter((p) => p.status !== "deleted");
+  const from = live.findIndex((p) => gameKey(p) === gameKey(game));
+  const pointIds = live
+    .slice(from)
+    .filter((p) => p.setNumber === point.setNumber)
+    .map((p) => p.id);
+  const plan = planTiebreakFold(rows, { game, pointIds, type });
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/** A tiebreak made an ordinary game: one server, the tiebreak's first. */
+export function ordinaryGameRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point || point.setNumber === null || point.gameNumber === null) {
+    return { error: "That point is not in a game." };
+  }
+  const plan = planGameType(
+    rows,
+    { setNumber: point.setNumber, gameNumber: point.gameNumber },
+    "game",
+  );
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameWrites(rows, plan.writes), plan.shots);
+}
+
+/** Seconds given to a point added where no neighbour says how wide the gap is. */
+const INSERT_GAP_S = 3;
+
+/**
+ * A point added beside `anchorId`, with its first serve: the game's server,
+ * at a time halfway across the gap to the point on that side (where the
+ * missed rally was played), or a few seconds off the anchor at the film's
+ * edge. The rest is the cleaner's: add its shots, call the last one.
+ */
+export function insertPointRows(
+  rows: readonly LabelPoint[],
+  anchorId: string,
+  position: "before" | "after",
+  pointId: string,
+  shotId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planInsertedPoint(rows, anchorId, position);
+  if ("error" in plan) return plan;
+  const times = (p: LabelPoint | undefined) =>
+    (p?.shots ?? [])
+      .filter((s) => s.status !== "deleted" && s.videoTime !== null)
+      .map((s) => s.videoTime as number);
+  const live = rows.filter((p) => p.status !== "deleted");
+  const at = live.findIndex((p) => p.id === anchorId);
+  const anchor = times(live[at]);
+  const other = times(live[position === "after" ? at + 1 : at - 1]);
+  let time: number | null = null;
+  if (anchor.length > 0) {
+    if (position === "after") {
+      const end = Math.max(...anchor);
+      time =
+        other.length > 0 ? (end + Math.min(...other)) / 2 : end + INSERT_GAP_S;
+    } else {
+      const start = Math.min(...anchor);
+      time =
+        other.length > 0
+          ? (start + Math.max(...other)) / 2
+          : Math.max(0, start - INSERT_GAP_S);
+    }
+    time = Math.round(time * 100) / 100;
+  }
+  const draft = draftInsertedPoint(plan.write.insert, pointId);
+  const serve: LabelShot = {
+    id: shotId,
+    labelPointId: pointId,
+    eventId: null,
+    afterEventId: null,
+    status: "added",
+    statusBeforeDelete: null,
+    deleteReason: null,
+    hitter: draft.server,
+    stroke: "first_serve",
+    result: null,
+    resultCalled: false,
+    spin: null,
+    contactX: null,
+    contactY: null,
+    landingX: null,
+    landingY: null,
+    videoTime: time,
+    unclear: [],
+    tags: [],
+    siteRemoval: null,
+    siteRemovalRestoredAt: null,
+    seed: null,
+  };
+  return applyInsertedPoint(rows, { ...draft, shots: [serve] });
+}
+
 /** "Start a game here" (`planGameSplit`), players switched where the strokes say so. */
 export function startGameRows(
   rows: readonly LabelPoint[],
@@ -1023,6 +1161,32 @@ export function useCleanSession(
         operate((r) => shiftRows(r, adScoring, fromPointId, startScore));
       },
       [operate, adScoring, startScore],
+    ),
+    makeTiebreak: useCallback(
+      (pointId, type) => {
+        operate((r) => tiebreakRows(r, pointId, type));
+      },
+      [operate],
+    ),
+    makeOrdinaryGame: useCallback(
+      (pointId) => {
+        operate((r) => ordinaryGameRows(r, pointId));
+      },
+      [operate],
+    ),
+    insertPoint: useCallback(
+      (anchorPointId, position) => {
+        operate((r) =>
+          insertPointRows(
+            r,
+            anchorPointId,
+            position,
+            crypto.randomUUID(),
+            crypto.randomUUID(),
+          ),
+        );
+      },
+      [operate],
     ),
     startGame: useCallback(
       (atPointId) => {
