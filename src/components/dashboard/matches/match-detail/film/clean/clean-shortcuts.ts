@@ -5,8 +5,13 @@
  * to the `RailAction` it needs: a key the reviewer may not use is left off
  * their sheet (a verified match lists no edits).
  *
- * The handlers: clean-rail.tsx (shot keys, ↑ ↓, enter, esc, the flag walks,
- * A, Y, L, ⌘Z, ⌘⇧Z, ⌘ enter, ⌘ /) and film-fullscreen.tsx (playback).
+ * Ten essentials first, the rest behind "All shortcuts": a cleaner answers
+ * questions and fixes calls, and the console's forty keys buried the ten
+ * that does (2026-12-18).
+ *
+ * The handlers: clean-rail.tsx (shot keys, ↑ ↓, esc, the walk through what
+ * is left to check, A, Y, L, ⌘Z, ⌘⇧Z, ⌘ enter, ⌘ /) and film-fullscreen.tsx
+ * (playback).
  */
 
 import {
@@ -20,41 +25,43 @@ import type {
 
 type CleanShortcut = LabelShortcut & { needs?: RailAction };
 
-const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
+const GROUPS: readonly (Omit<LabelShortcutGroup, "items"> & {
+  items: readonly CleanShortcut[];
+})[] = [
   {
-    label: "Playback",
+    // What a cleaning is done with: answer, check, move, fix a call, add or
+    // take out a shot. The sheet opens on these alone.
+    label: "The essentials",
+    wide: true,
     items: [
-      { keys: ["space"], action: "Play or pause" },
-      { keys: ["←"], action: "Previous point" },
-      { keys: ["→"], action: "Next point" },
-      { keys: ["⇧", "←"], action: "Back 5 seconds" },
-      { keys: ["⇧", "→"], action: "Forward 5 seconds" },
-      { keys: ["⇧", "D"], action: "Skip dead time" },
-      { keys: ["⇧", "L"], action: "Loop the point" },
-      { keys: ["M"], action: "Mute" },
-      { keys: ["<", ">"], action: "Slower or faster" },
-    ],
-  },
-  {
-    label: "Move around",
-    items: [
-      { keys: ["↑"], action: "Previous shot" },
-      { keys: ["↓"], action: "Next shot" },
-      { keys: ["enter"], action: "Go to the playing point's start" },
       {
-        keys: ["esc"],
-        action: "Let go of the shot",
-        note: "Plays the whole point. Again to hide the list",
+        keys: ["Y"],
+        action: "Yes to the question",
+        note: "The one on the open point",
       },
-      { keys: ["]"], action: "Next score flag" },
-      { keys: ["["], action: "Previous score flag" },
-      { keys: ["'"], action: "Next data flag" },
-      { keys: [";"], action: "Previous data flag" },
-      { keys: ["P"], action: "Show or hide the list" },
+      { keys: ["N"], action: "No to the question" },
+      {
+        keys: ["⌘", "enter"],
+        action: "Check the point",
+        note: "And go to the next one",
+      },
+      { keys: ["↑", "↓"], action: "Previous or next shot" },
+      { keys: ["←", "→"], action: "Previous or next point" },
+      { keys: ["space"], action: "Play or pause" },
+      {
+        keys: ["C"],
+        action: "Change the call",
+        note: "In, out, net",
+        needs: "result",
+      },
+      { keys: ["A"], action: "Add a shot", needs: "addShot" },
+      { keys: ["⌫"], action: "Delete the shot", needs: "deleteShot" },
+      { keys: ["⌘", "Z"], action: "Undo" },
     ],
   },
   {
-    label: "Selected shot",
+    label: "The shot",
+    more: true,
     items: [
       { keys: ["F"], action: "Forehand", needs: "stroke" },
       { keys: ["B"], action: "Backhand", needs: "stroke" },
@@ -78,27 +85,13 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
         needs: "spin",
       },
       {
-        keys: ["C"],
-        action: "Change the call",
-        note: "In, out, net. A miss takes the shot or two after it",
-        needs: "result",
-      },
-      {
         keys: ["D"],
         action: "Change the direction",
-        note: "The next one for that shot",
-        needs: "positions",
-      },
-      {
-        keys: ["⇧", "Click"],
-        action: "Place the other end",
-        note: "The court places the hit on the hitter's half and the landing across; Shift swaps them",
         needs: "positions",
       },
       {
         keys: ["H"],
         action: "Switch hitter",
-        note: "To the other player",
         needs: "hitter",
       },
       {
@@ -108,27 +101,36 @@ const GROUPS: readonly { label: string; items: readonly CleanShortcut[] }[] = [
         needs: "result",
       },
       {
-        keys: ["Y"],
-        action: "Yes to the question",
-        note: "The answer on the open point's question",
+        keys: ["⇧", "A"],
+        action: "Add a shot before",
+        needs: "addShot",
       },
-      { keys: ["N"], action: "No to the question" },
+      {
+        keys: ["⇧", "Click"],
+        action: "Place the other end",
+        note: "The court places the hit on the hitter's half, the landing across",
+        needs: "positions",
+      },
+      { keys: ["R"], action: "Reset the shot", needs: "resetShot" },
     ],
   },
   {
-    label: "Edit",
+    label: "Getting around",
+    more: true,
     items: [
-      { keys: ["A"], action: "Add shot after", needs: "addShot" },
-      { keys: ["⇧", "A"], action: "Add shot before", needs: "addShot" },
-      { keys: ["⌫"], action: "Delete shot", needs: "deleteShot" },
-      { keys: ["R"], action: "Reset shot", needs: "resetShot" },
-      { keys: ["⇧", "R"], action: "Reset point", needs: "resetPoint" },
+      { keys: ["]"], action: "Next thing to check" },
+      { keys: ["["], action: "Previous thing to check" },
       {
-        keys: ["⌘", "enter"],
-        action: "Mark the point checked",
-        note: "And go to the next one",
+        keys: ["esc"],
+        action: "Let go of the shot",
+        note: "Plays the whole point",
       },
-      { keys: ["⌘", "Z"], action: "Undo" },
+      { keys: ["⇧", "←"], action: "Back 5 seconds" },
+      { keys: ["⇧", "→"], action: "Forward 5 seconds" },
+      { keys: ["<", ">"], action: "Slower or faster" },
+      { keys: ["⇧", "L"], action: "Loop the point" },
+      { keys: ["⇧", "D"], action: "Skip dead time" },
+      { keys: ["M"], action: "Mute" },
       { keys: ["⌘", "⇧", "Z"], action: "Redo" },
       { keys: ["⌘", "/"], action: "Show this sheet", note: "Or ?" },
     ],
@@ -140,7 +142,7 @@ export function cleanShortcutGroups(
   permissions: ReadonlySet<RailAction>,
 ): LabelShortcutGroup[] {
   return GROUPS.map((group) => ({
-    label: group.label,
+    ...group,
     items: group.items
       .filter((item) => !item.needs || allows({ permissions }, item.needs))
       .map(({ needs: _needs, ...item }) => item),

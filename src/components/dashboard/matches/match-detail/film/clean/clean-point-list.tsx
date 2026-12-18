@@ -338,12 +338,16 @@ export function useCleanTools({
           onUndo={session.undo}
           changed={session.changed}
           startSet={startScore !== null}
+          startsLate={startsAfterLoveAll(session.source[0])}
           onSetStart={() => setStartEditing(true)}
           onShowShortcuts={onShowShortcuts}
           onResetAll={session.resetAll}
           onCompare={session.compare ? undefined : onCompare}
+          // Ours, for measuring a cleaning: offered where compare is.
           onExport={
-            session.changed > 0 || session.checked > 0 ? onExport : undefined
+            onCompare && (session.changed > 0 || session.checked > 0)
+              ? onExport
+              : undefined
           }
           // Not over edits still unsaved: an undo starts the list over.
           onUndoSave={
@@ -634,6 +638,20 @@ function HeaderIcon({
   );
 }
 
+/**
+ * The match's first point is played at something other than 0–0 in games or
+ * sets: a film that starts after the match did, whose count needs to be told
+ * where it starts.
+ */
+function startsAfterLoveAll(
+  first: Pick<MatchPoint, "setScore" | "gameScore"> | undefined,
+): boolean {
+  const zero = (score: string | null | undefined) => !score || score === "0-0";
+  return (
+    first !== undefined && !(zero(first.setScore) && zero(first.gameScore))
+  );
+}
+
 /** Undo and the ⋯, beside the list's own count and collapse. */
 function CleanHeader({
   canUndo,
@@ -663,6 +681,7 @@ function SessionMenu({
   canEdit,
   changed,
   startSet,
+  startsLate,
   onSetStart,
   onShowShortcuts,
   onResetAll,
@@ -673,6 +692,8 @@ function SessionMenu({
   canEdit: boolean;
   changed: number;
   startSet: boolean;
+  /** The film's first point is not at 0–0: only then is a start worth asking. */
+  startsLate: boolean;
   onSetStart: () => void;
   onShowShortcuts: () => void;
   onResetAll: () => void;
@@ -716,7 +737,7 @@ function SessionMenu({
         label="Keyboard shortcuts"
         onSelect={pick(onShowShortcuts)}
       />
-      {canEdit && !startSet ? (
+      {canEdit && !startSet && startsLate ? (
         <FilmDarkMenuItem
           label="Where the video starts…"
           description="For a film that starts after 0–0"

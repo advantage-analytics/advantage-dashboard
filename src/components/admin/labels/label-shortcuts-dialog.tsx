@@ -1,6 +1,7 @@
 "use client";
 
-import { X } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, X } from "lucide-react";
 import {
   Dialog,
   DialogClose,
@@ -9,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
+import { cn } from "@/lib/utils";
 import { shortcutGroupsFor, type LabelShortcutGroup } from "./label-shortcuts";
 
 /**
@@ -28,6 +30,7 @@ export function LabelShortcutsDialog({
   open,
   audience = "admin",
   groups,
+  description,
   onOpenChange,
 }: {
   open: boolean;
@@ -35,10 +38,24 @@ export function LabelShortcutsDialog({
   audience?: "admin" | "labeller";
   /** Another surface's own keys (the film room's review); absent, the console's. */
   groups?: readonly LabelShortcutGroup[];
+  /** The sentence under the title; absent, the console's. */
+  description?: string;
   onOpenChange: (open: boolean) => void;
 }) {
+  const all = groups ?? shortcutGroupsFor(audience);
+  const hasMore = all.some((group) => group.more);
+  // The groups marked `more` wait behind "All shortcuts"; each opening of
+  // the sheet starts on the essentials again.
+  const [showMore, setShowMore] = useState(false);
+  const shown = all.filter((group) => !group.more || showMore);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setShowMore(false);
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         hideCloseButton
         data-label-shortcuts=""
@@ -60,8 +77,8 @@ export function LabelShortcutsDialog({
                 Keyboard shortcuts
               </DialogTitle>
               <DialogDescription className="mt-1 text-left text-[12px] leading-[1.55] text-pretty text-[var(--ink-600)]">
-                Shot keys act on the selected shot. A text field or an open menu
-                keeps its own keys.
+                {description ??
+                  "Shot keys act on the selected shot. A text field or an open menu keeps its own keys."}
               </DialogDescription>
             </div>
             <DialogClose
@@ -72,14 +89,31 @@ export function LabelShortcutsDialog({
             </DialogClose>
           </div>
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-x-7 gap-y-5 overflow-y-auto sm:grid-cols-2">
-            {(groups ?? shortcutGroupsFor(audience)).map((group) => (
+            {shown.map((group) => (
               <div
                 key={group.label}
                 data-shortcut-group={group.label}
-                className="flex min-w-0 flex-col gap-1.5"
+                className={cn(
+                  "flex min-w-0 flex-col gap-1.5",
+                  group.wide && "sm:col-span-2",
+                )}
               >
                 <span className="eyebrow">{group.label}</span>
-                <dl className="flex flex-col">
+                <dl
+                  className={cn(
+                    "flex flex-col",
+                    // Two columns that fill down, so the pairs read in order.
+                    group.wide &&
+                      "sm:grid sm:grid-flow-col sm:grid-cols-2 sm:[grid-template-rows:repeat(var(--rows),auto)] sm:gap-x-7",
+                  )}
+                  style={
+                    group.wide
+                      ? ({
+                          "--rows": Math.ceil(group.items.length / 2),
+                        } as React.CSSProperties)
+                      : undefined
+                  }
+                >
                   {group.items.map((shortcut) => (
                     <div
                       key={shortcut.action}
@@ -105,6 +139,25 @@ export function LabelShortcutsDialog({
                 </dl>
               </div>
             ))}
+            {hasMore ? (
+              <button
+                type="button"
+                data-shortcuts-more=""
+                aria-expanded={showMore}
+                onClick={() => setShowMore((was) => !was)}
+                className="-ml-1.5 inline-flex h-7 cursor-pointer items-center gap-1 justify-self-start rounded-[var(--radius-button)] px-1.5 text-[12px] font-medium text-[var(--ink-700)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none sm:col-span-2"
+              >
+                {showMore ? "Fewer shortcuts" : "All shortcuts"}
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 transition-transform",
+                    showMore && "rotate-180",
+                  )}
+                  strokeWidth={1.6}
+                  aria-hidden
+                />
+              </button>
+            ) : null}
           </div>
           <p className="shrink-0 text-[11px] text-[var(--ink-600)]">
             Use Ctrl instead of ⌘ on Windows and Linux.

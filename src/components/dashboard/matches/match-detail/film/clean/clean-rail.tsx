@@ -350,13 +350,11 @@ export function CleanRail({
         }
         return;
       }
-      if (key === "]" || key === "[" || key === "'" || key === ";") {
+      // ] and [ walk what is left to check, the bar's own list.
+      if (key === "]" || key === "[") {
         if (e.metaKey || e.ctrlKey) return;
-        const data = key === "'" || key === ";";
-        const direction = key === "]" || key === "'" ? 1 : -1;
-        const flags: readonly FlagStop[] = data
-          ? openFlags(s.rows, s.marks).filter((f) => f.data)
-          : (latest.current.guide?.walk ?? []);
+        const direction = key === "]" ? 1 : -1;
+        const flags: readonly FlagStop[] = latest.current.guide?.walk ?? [];
         take();
         const next = stepFlag(flags, s.rows, openId, direction);
         if (next) latest.current.onSelectPoint(next.pointId);
@@ -371,13 +369,6 @@ export function CleanRail({
           take();
           letGo();
         }
-        return;
-      }
-      // Enter: back to the start of the point the film is on.
-      if (key === "Enter" && !e.shiftKey) {
-        if (!playingId) return;
-        take();
-        latest.current.onSelectPoint(playingId);
         return;
       }
       const ghosts = drawsGhosts(s.marks);
@@ -534,10 +525,11 @@ export function CleanRail({
         if (next) latest.current.onSelectShot(next.id);
         return;
       }
-      if (lower === "r" && may(e.shiftKey ? "resetPoint" : "resetShot")) {
+      // R puts the shot back as the analysis read it. A whole point is the
+      // point menu's Reset point.
+      if (lower === "r" && !e.shiftKey && may("resetShot")) {
         take();
-        if (e.shiftKey) s.resetPoint(point.id);
-        else s.resetShot(shot.id);
+        s.resetShot(shot.id);
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -549,6 +541,7 @@ export function CleanRail({
       <LabelShortcutsDialog
         open={sheetOpen}
         groups={shortcutGroups}
+        description="These ten do most of a cleaning. Shot keys act on the shot you picked."
         onOpenChange={setSheetOpen}
       />
       {children(tools)}

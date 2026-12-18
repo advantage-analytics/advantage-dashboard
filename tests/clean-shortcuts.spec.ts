@@ -43,9 +43,7 @@ test.describe("Clean match shortcuts", () => {
       "D",
       "⇧+Click",
       "R",
-      "⇧+R",
-      "↑",
-      "↓",
+      "↑+↓",
       "esc",
       "]",
       "⌘+Z",
@@ -56,11 +54,37 @@ test.describe("Clean match shortcuts", () => {
     // A shot the analysis missed can be added, after or before the one picked.
     expect(keys).toContain("A");
     expect(keys).toContain("⇧+A");
+    // One walk through what is left, not two; a point's reset is its menu's.
+    for (const gone of ["'", ";", "enter", "P", "⇧+R"]) {
+      expect(keys, gone).not.toContain(gone);
+    }
     // Never offered in the room: no retiming.
     expect(keys).not.toContain("X");
     // Nor forced / unforced: a later step, once the match is clean.
     expect(keys).not.toContain("E");
     expect(keys).not.toContain("U");
+  });
+
+  test("the sheet opens on ten essentials, the rest behind All shortcuts", () => {
+    const groups = cleanShortcutGroups(USER_REVIEW_ACTIONS);
+    const first = groups.filter((g) => !g.more);
+    expect(first.map((g) => g.label)).toEqual(["The essentials"]);
+    expect(first[0].items.map((i) => i.keys.join("+"))).toEqual([
+      "Y",
+      "N",
+      "⌘+enter",
+      "↑+↓",
+      "←+→",
+      "space",
+      "C",
+      "A",
+      "⌫",
+      "⌘+Z",
+    ]);
+    expect(groups.filter((g) => g.more).map((g) => g.label)).toEqual([
+      "The shot",
+      "Getting around",
+    ]);
   });
 
   test("a verified match's sheet lists no edits", () => {
