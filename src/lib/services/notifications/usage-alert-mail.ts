@@ -4,9 +4,8 @@ import {
   sendEmail,
   usageAlertEmail,
 } from "@/lib/services/email";
-import { programPlanFor } from "@/lib/billing/plans";
+import { creditKindForPlan, programPlanFor } from "@/lib/billing/plans";
 import { NO_CREDITS, readCreditBalance } from "@/lib/services/splitstep/quota";
-import { creditKindForPlan } from "@/lib/billing/plans";
 import { planFor } from "@/lib/user/plan";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { hoursSeverity, usageFraction } from "@/lib/data/usage-format";

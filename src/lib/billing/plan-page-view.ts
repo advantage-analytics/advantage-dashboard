@@ -172,6 +172,13 @@ export function hoursResetDay(input: PlanPageInput): string | null {
   return ends ? null : input.resetsOn;
 }
 
+/** "Resets May 14" / "Ends May 14" for the plan's month, or null. */
+export function resetNote(input: PlanPageInput): string | null {
+  return input.resetsOn
+    ? `${hoursResetDay(input) ? "Resets" : "Ends"} ${input.resetsOn}`
+    : null;
+}
+
 /** "**Player ends May 14.** You won't be charged again." Null when it renews. */
 export function endingNote(
   input: PlanPageInput,
@@ -220,9 +227,8 @@ function hoursCard(input: PlanPageInput): PlanPageView["hours"] {
   }
   const figure = totalLeftLabel(left, extra);
   const plusExtra = extra > 0 ? ` + ${formatHoursLong(extra)} extra` : "";
-  const resets = resetsOn
-    ? ` · ${hoursResetDay(input) ? "Resets" : "Ends"} ${resetsOn}`
-    : "";
+  const note = resetNote(input);
+  const resets = note ? ` · ${note}` : "";
 
   // A failed renewal: the line is that, where the reset day would be.
   if (isPastDue(input)) {
@@ -268,7 +274,9 @@ function hoursCard(input: PlanPageInput): PlanPageView["hours"] {
 }
 
 /** A paid plan whose last payment failed, by the subscription's own status. */
-function isPastDue(input: Pick<PlanPageInput, "plan" | "billing">): boolean {
+export function isPastDue(
+  input: Pick<PlanPageInput, "plan" | "billing">,
+): boolean {
   return input.plan !== "free" && input.billing.status === "past_due";
 }
 

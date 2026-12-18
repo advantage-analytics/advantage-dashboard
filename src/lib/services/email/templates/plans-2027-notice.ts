@@ -124,7 +124,7 @@ export function plans2027PilotNoticeEmail(
       ],
       [
         {
-          text: "Your own workspace is separate. From January 1, your next match there is on us; after that, analyzing a match needs a plan or a verified match. ",
+          text: "Your own workspace is separate. From January 1, analyzing a match there needs a plan or a verified match. ",
         },
         { text: "Everything you've already uploaded stays", strong: true },
         { text: "." },

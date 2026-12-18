@@ -28,6 +28,8 @@ import {
   buildPlanPage,
   endingNote,
   hoursResetDay,
+  isPastDue,
+  resetNote,
   type PlanPageAction,
   type PlanPageInput,
   type PlanRenewal,
@@ -148,6 +150,7 @@ export function PlanSettings({
   }, [cleanUrl]);
 
   const view = buildPlanPage(input);
+  const freeMatchTile = input.plan === "free" && input.freeMatchOpen === true;
   // Layout D, for a subscriber with its lots read; else the one-figure card.
   const split = input.lots
     ? buildVideoHours({
@@ -155,10 +158,8 @@ export function PlanSettings({
         allowanceKind: input.allowanceKind,
         capSeconds: input.capSeconds,
         planLeftSeconds: input.planLeftSeconds,
-        resetNote: input.resetsOn
-          ? `${hoursResetDay(input) ? "Resets" : "Ends"} ${input.resetsOn}`
-          : null,
-        pastDue: input.plan !== "free" && input.billing.status === "past_due",
+        resetNote: resetNote(input),
+        pastDue: isPastDue(input),
         lots: input.lots,
       })
     : null;
@@ -170,7 +171,7 @@ export function PlanSettings({
     resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
     firstMonthEligible: firstMonthEligible(input.billing),
     code: checkoutCode,
-    pastDue: input.plan !== "free" && input.billing.status === "past_due",
+    pastDue: isPastDue(input),
   };
 
   // One call for Manage billing and for Update card after a failed payment.
@@ -298,9 +299,11 @@ export function PlanSettings({
         </div>
       )}
 
-      {input.plan === "free" && input.freeMatchOpen ? (
-        <FirstMatchTile />
-      ) : split ? (
+      {freeMatchTile && <FirstMatchTile />}
+      {/* Under the free match's tile only when the account holds hours of
+          its own (a paid verified match, an invite's, an admin's): the tile
+          must never hide them. */}
+      {freeMatchTile && !input.lots?.length ? null : split ? (
         <VideoHoursCard hours={split} usageHref={USAGE_HREF} />
       ) : (
         <SettingsCard className="gap-2 bg-[var(--surface-card)]">

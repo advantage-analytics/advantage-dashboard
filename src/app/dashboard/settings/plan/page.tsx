@@ -60,12 +60,13 @@ function usableLots(
 
 /**
  * Whether the viewer's free first match is unused: no live `free_match` row
- * on their own ledger. A failed read says used, so nothing is promised.
+ * on their own ledger. Service role, keyed to the session's own id: the
+ * table's policy shows a user only rows they created, and a match uploaded
+ * for them from the admin console was not. A failed read says used, so
+ * nothing is promised.
  */
 async function readFreeMatchOpen(userId: string): Promise<boolean> {
-  const { count, error } = await (
-    await createClient()
-  )
+  const { count, error } = await createAdminClient()
     .from("processing_usage")
     .select("id", { count: "exact", head: true })
     .eq("account_id", userId)
@@ -154,8 +155,12 @@ export default async function PlanPage({
       // keeps the one-figure card.
       readOwnCreditRows(context.viewer.id).catch(() => null),
       // A Free account's first match, once plans apply: open until a live
-      // `free_match` row uses it (the viewer's own ledger rows, under RLS).
-      plan === "free" && allowance.windowed && allowance.kind === "none"
+      // `free_match` row uses it. Offered only in the personal workspace,
+      // the one it is spent in: the tile's Upload opens the active one.
+      context.active.kind === "personal" &&
+      plan === "free" &&
+      allowance.windowed &&
+      allowance.kind === "none"
         ? readFreeMatchOpen(context.viewer.id)
         : false,
     ]);

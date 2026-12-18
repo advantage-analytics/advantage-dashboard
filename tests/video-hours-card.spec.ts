@@ -2,6 +2,9 @@
  * Settings › Plan's Video hours card, layout D (`buildVideoHours()`), and the
  * free first match tile's hold on the page's one primary button.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { expect, test } from "@playwright/test";
 
 import {
@@ -182,4 +185,36 @@ test("the free match's Upload is the page's one primary: Choose a plan steps dow
     }).rows.find((row) => row.id === "plan")!.action;
   expect(page(true)).toMatchObject({ label: "Choose a plan", tone: "outline" });
   expect(page(false)).toMatchObject({ tone: "primary" });
+});
+
+test.describe("the free match tile's guards", () => {
+  const read = (path: string) => readFileSync(resolve(path), "utf8");
+
+  test("offered in the personal workspace only, read past the creator policy", () => {
+    const page = read("src/app/dashboard/settings/plan/page.tsx");
+    expect(page).toMatch(
+      /context\.active\.kind === "personal" &&\s*plan === "free"[\s\S]{0,120}readFreeMatchOpen\(/,
+    );
+    expect(page).toMatch(
+      /async function readFreeMatchOpen[\s\S]{0,200}createAdminClient\(\)/,
+    );
+  });
+
+  test("never hides hours the account holds: the hours card stays under it", () => {
+    const settings = read(
+      "src/components/dashboard/settings/plan-settings.tsx",
+    );
+    expect(settings).toContain("{freeMatchTile && <FirstMatchTile />}");
+    expect(settings).toContain("freeMatchTile && !input.lots?.length ? null");
+  });
+
+  test("Home's strip promises nothing only some accounts get", () => {
+    const strip = read(
+      "src/components/dashboard/home-feed/plans-notice-strip.tsx",
+    );
+    expect(strip).toContain(
+      "From January 1, analyzing a match needs a plan or a verified match.",
+    );
+    expect(strip).not.toMatch(/on us/);
+  });
 });
