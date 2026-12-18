@@ -1,6 +1,6 @@
 # Stage 06 — Review: saved-point-folders (match playlists)
 
-Sign-off: pending
+Sign-off: approved (Cj, 2026-12-18)
 
 Written 2026-12-18. The feature merged into `splitstep-integration` as PR #1007 (merge commit `84962b69f`) before this stage ran, so this report records gates that already happened; it reruns none.
 
