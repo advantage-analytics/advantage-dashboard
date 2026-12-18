@@ -133,6 +133,32 @@ test("a checked point is flagged and loses its guess, and nothing else moves", (
   expect(p.updateShots).toEqual([]);
   expect(p.changed).toBe(0);
   expect(p.cleaned).toBe(1);
+  expect(p.moved).toBe(false);
+});
+
+test("a save of checks alone rebuilds nothing and asks for no summary", async () => {
+  const before = toLabelPoints(match());
+  const published = stored(before);
+  const made = planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: before.map((x) => ({ ...x, checkedAt: "now" })),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  const { db, writes, calls } = fakeDb();
+  const result = await writeCleanSave({
+    db,
+    matchId: MATCH,
+    plan: made,
+    published: { ...published, bookmarks: [] },
+  });
+  expect(result).toMatchObject({ ok: true, summaryDue: false });
+  expect(writes).toEqual([{ table: "points", op: "upsert", rows: 4 }]);
+  expect(calls).not.toContain("calculate_match_stats");
 });
 
 test("a ball called out changes its own point, and the score after it", () => {
@@ -158,6 +184,7 @@ test("a ball called out changes its own point, and the score after it", () => {
   // Its score moved; it was not edited, so it is not flagged.
   expect(p3).not.toHaveProperty("flags");
   expect(p.changed).toBe(1);
+  expect(p.moved).toBe(true);
   // No shot write carries speed or bounce time.
   for (const u of p.updateShots) {
     expect(u.patch).not.toHaveProperty("speed_mph");
@@ -320,6 +347,7 @@ test("rows survive the trip to the server", () => {
 /** A database that answers everything and notes each write statement. */
 function fakeDb() {
   const writes: { table: string; op: string; rows: number }[] = [];
+  const calls: string[] = [];
   const builder = (table: string) => {
     const answer = {
       data: table === "processing_jobs" ? [{ id: "job" }] : [],
@@ -345,11 +373,14 @@ function fakeDb() {
   };
   const db = {
     from: builder,
-    rpc: async () => ({ data: true, error: null }),
+    rpc: async (name: string) => {
+      calls.push(name);
+      return { data: true, error: null };
+    },
     storage: { from: () => ({ upload: async () => ({ error: null }) }) },
     functions: { invoke: async () => ({ data: null, error: null }) },
   };
-  return { db: db as unknown as AdminClient, writes };
+  return { db: db as unknown as AdminClient, writes, calls };
 }
 
 test("a save is one statement per table, however many rows changed", async () => {
@@ -367,14 +398,19 @@ test("a save is one statement per table, however many rows changed", async () =>
     newId: () => "n",
   });
   expect(made.updatePoints.length).toBeGreaterThan(1);
-  const { db, writes } = fakeDb();
+  const { db, writes, calls } = fakeDb();
   const result = await writeCleanSave({
     db,
     matchId: MATCH,
     plan: made,
     published: { ...published, bookmarks: [] },
   });
-  expect(result).toMatchObject({ ok: true, statsRebuilt: true });
+  expect(result).toMatchObject({
+    ok: true,
+    statsRebuilt: true,
+    summaryDue: true,
+  });
+  expect(calls).toContain("calculate_match_stats");
   expect(writes).toEqual([
     { table: "shots", op: "upsert", rows: made.updateShots.length },
     { table: "points", op: "upsert", rows: made.updatePoints.length },

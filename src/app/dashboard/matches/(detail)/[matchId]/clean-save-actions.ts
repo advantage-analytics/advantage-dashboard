@@ -2,6 +2,8 @@
 
 import { randomUUID } from "node:crypto";
 
+import { after } from "next/server";
+
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
 import {
   countImported,
@@ -18,6 +20,7 @@ import {
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelStartScore } from "@/lib/services/labels/session";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
+import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
@@ -129,6 +132,11 @@ export async function saveCleanMatch(
     if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
     if (isEmptyPlan(plan)) return { ok: true, changed: 0, statsRebuilt: true };
     const saved = await writeCleanSave({ db, matchId, plan, published });
+    // The summary quotes the statistics, so it is written again when they
+    // moved, and after this has answered: it takes most of a minute.
+    if (saved.ok && saved.summaryDue) {
+      after(() => requestMatchInsights({ supabase: db, matchId }));
+    }
     return saved.ok
       ? { ok: true, changed: saved.changed, statsRebuilt: saved.statsRebuilt }
       : saved;

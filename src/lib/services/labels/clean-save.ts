@@ -32,7 +32,7 @@ import {
 import {
   backupObjectKey,
   readMatchStats,
-  recompute,
+  recomputeStats,
   recordBackupKey,
   restoreRows,
   storeBackup,
@@ -133,6 +133,12 @@ export interface CleanSavePlan {
   cleaned: number;
   /** Points whose facts changed, were added, or were removed. */
   changed: number;
+  /**
+   * Something a statistic reads was written: any column but a flag, or a
+   * shot. False for a save that only ticks points as checked, which rebuilds
+   * nothing and asks for no new summary.
+   */
+  moved: boolean;
 }
 
 const same = (a: unknown, b: unknown) =>
@@ -380,6 +386,15 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     deleteShots,
     cleaned,
     changed: facts,
+    moved:
+      insertRows.length > 0 ||
+      deletePoints.length > 0 ||
+      insertShots.length > 0 ||
+      updateShots.length > 0 ||
+      deleteShots.length > 0 ||
+      [...patches.values()].some((row) =>
+        Object.keys(row).some((column) => column !== "flags"),
+      ),
   };
 }
 
@@ -403,7 +418,12 @@ export type CleanSaveResult =
       backupKey: string | null;
       /** False when the statistics could not be rebuilt after the write. */
       statsRebuilt: boolean;
-      insightsRequested: boolean;
+      /**
+       * The statistics moved, so the AI summary is out of date. The caller
+       * asks for a new one once it has answered (`requestMatchInsights`):
+       * that call takes most of a minute and nobody should wait on it.
+       */
+      summaryDue: boolean;
     }
   | { ok: false; error: string };
 
@@ -445,7 +465,7 @@ async function upsertPatched(
 }
 
 /**
- * Run a plan: back up, write, rebuild the statistics. Six statements at
+ * Run a plan: back up, write, rebuild the statistics if any moved. Six statements at
  * most, in an order that keeps every shot on a point that exists: new
  * points, then shots (moved and changed, added, removed), then the points
  * that went, then the points that changed.
@@ -466,7 +486,7 @@ export async function writeCleanSave(params: {
       cleaned: 0,
       backupKey: null,
       statsRebuilt: true,
-      insightsRequested: false,
+      summaryDue: false,
     };
   }
   const jobId = await reportedJobId(db, matchId);
@@ -528,24 +548,18 @@ export async function writeCleanSave(params: {
     };
   }
 
+  const saved = {
+    ok: true as const,
+    changed: plan.changed,
+    cleaned: plan.cleaned,
+    backupKey,
+  };
+  // Checks alone move no statistic: nothing to rebuild, no new summary.
+  if (!plan.moved) return { ...saved, statsRebuilt: true, summaryDue: false };
   try {
-    const { insightsRequested } = await recompute(db, matchId);
-    return {
-      ok: true,
-      changed: plan.changed,
-      cleaned: plan.cleaned,
-      backupKey,
-      statsRebuilt: true,
-      insightsRequested,
-    };
+    await recomputeStats(db, matchId);
+    return { ...saved, statsRebuilt: true, summaryDue: true };
   } catch {
-    return {
-      ok: true,
-      changed: plan.changed,
-      cleaned: plan.cleaned,
-      backupKey,
-      statsRebuilt: false,
-      insightsRequested: false,
-    };
+    return { ...saved, statsRebuilt: false, summaryDue: false };
   }
 }

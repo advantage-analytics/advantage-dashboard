@@ -404,7 +404,7 @@ export async function restoreErrorsJudged(
  * match_stats and the returns backfill, in the order deriveAndPublish runs
  * them. Throws on a failed RPC.
  */
-async function recomputeStats(db: AdminClient, matchId: string) {
+export async function recomputeStats(db: AdminClient, matchId: string) {
   for (const fn of [
     "calculate_match_stats",
     "backfill_returns_in_and_net_points",
