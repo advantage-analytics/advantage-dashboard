@@ -3,12 +3,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
-const MIGRATION = "20261217213824_match_data_bucket_private.sql";
+// Applied in order: the lock-down, then the tighter write rule.
+const MIGRATIONS = [
+  "20261217213824_match_data_bucket_private.sql",
+  "20261218030000_match_data_upload_rule.sql",
+];
 
 const uploader = "00000000-0000-4000-8000-000000000001";
 const stranger = "00000000-0000-4000-8000-000000000002";
 const ownMatch = "00000000-0000-4000-8000-0000000000a1";
 const othersMatch = "00000000-0000-4000-8000-0000000000a2";
+// Two more of the uploader's own matches: one whose file row already exists,
+// one that already has points.
+const filedMatch = "00000000-0000-4000-8000-0000000000a3";
+const scoredMatch = "00000000-0000-4000-8000-0000000000a4";
 
 const path = (uid, match, file = "export.xlsx") =>
   `${uid}/swingvision/${match}/${file}`;
@@ -64,17 +72,38 @@ async function fixture({ migrate = true } = {}) {
       using (created_by = (select auth.uid()));
     grant select on public.matches to anon, authenticated, service_role;
 
-    insert into public.matches values ('${ownMatch}', '${uploader}'), ('${othersMatch}', '${stranger}');
+    -- The route's step-7 view: a user sees their own file rows and the points
+    -- of matches they can read.
+    create table public.match_files(id uuid primary key default gen_random_uuid(), match_id uuid, uploaded_by uuid);
+    alter table public.match_files enable row level security;
+    create policy "own files" on public.match_files for select to authenticated
+      using (uploaded_by = (select auth.uid()));
+    grant select on public.match_files to authenticated, service_role;
+    create table public.points(id uuid primary key default gen_random_uuid(), match_id uuid);
+    alter table public.points enable row level security;
+    create policy "points of readable matches" on public.points for select to authenticated
+      using (exists (select 1 from public.matches m where m.id = match_id));
+    grant select on public.points to authenticated, service_role;
+
+    insert into public.matches values
+      ('${ownMatch}', '${uploader}'), ('${othersMatch}', '${stranger}'),
+      ('${filedMatch}', '${uploader}'), ('${scoredMatch}', '${uploader}');
+    insert into public.match_files(match_id, uploaded_by) values ('${filedMatch}', '${uploader}');
+    insert into public.points(match_id) values ('${scoredMatch}');
     insert into storage.objects(bucket_id, name, owner_id) values
       ('match-data', '${path(uploader, ownMatch)}', '${uploader}'),
       ('match-data', '${path(stranger, othersMatch)}', '${stranger}');
   `);
-  if (migrate) {
-    const sql = await readFile(
-      new URL(`../../supabase/migrations/${MIGRATION}`, import.meta.url),
-      "utf8",
+  for (const file of MIGRATIONS.slice(
+    0,
+    migrate === true ? undefined : migrate || 0,
+  )) {
+    await db.exec(
+      await readFile(
+        new URL(`../../supabase/migrations/${file}`, import.meta.url),
+        "utf8",
+      ),
     );
-    await db.exec(sql);
   }
   return db;
 }
@@ -225,5 +254,66 @@ test("the service role (process-match, deletion, the console) keeps full access"
       "delete from storage.objects where bucket_id = 'match-data' returning name",
     );
     assert.equal(del.rows.length, 3);
+  });
+});
+
+test("a match that already has its file, or its points, takes no new file and no overwrite", async () => {
+  const db = await fixture();
+  await as(db, "authenticated", uploader, async () => {
+    await rejects(insert(db, path(uploader, filedMatch)));
+    await rejects(insert(db, path(uploader, scoredMatch)));
+  });
+  // An object already there for a filed match cannot have its bytes swapped.
+  await db.query(
+    "insert into storage.objects(bucket_id, name, owner_id) values ('match-data', $1, $2)",
+    [path(uploader, filedMatch), uploader],
+  );
+  await as(db, "authenticated", uploader, async () => {
+    await rejects(
+      db.query("update storage.objects set owner_id = $1 where name = $2", [
+        uploader,
+        path(uploader, filedMatch),
+      ]),
+    );
+    // Still readable and removable by its uploader.
+    assert.ok((await names(db)).includes(path(uploader, filedMatch)));
+    const del = await db.query(
+      "delete from storage.objects where name = $1 returning name",
+      [path(uploader, filedMatch)],
+    );
+    assert.equal(del.rows.length, 1);
+  });
+});
+
+test("only the {uid}/{provider}/{match}/{file} shape is writable", async () => {
+  const db = await fixture();
+  await as(db, "authenticated", uploader, async () => {
+    await rejects(
+      insert(db, `${uploader}/swingvision/${ownMatch}/deeper/x.xlsx`),
+    );
+    await rejects(insert(db, `${uploader}/${ownMatch}/x.xlsx`));
+    // Any provider folder name, so a new import provider needs no migration.
+    await insert(db, `${uploader}/some-new-provider/${ownMatch}/x.xlsx`);
+  });
+});
+
+test("the same file uploaded to two different matches gets two folders, both allowed", async () => {
+  const db = await fixture();
+  const second = "00000000-0000-4000-8000-0000000000a5";
+  await db.query("insert into public.matches values ($1, $2)", [
+    second,
+    uploader,
+  ]);
+  await as(db, "authenticated", uploader, async () => {
+    await insert(db, path(uploader, ownMatch, "shared.xlsx"));
+    await insert(db, path(uploader, second, "shared.xlsx"));
+  });
+});
+
+test("the first migration alone still allowed writes the second now refuses", async () => {
+  const db = await fixture({ migrate: 1 });
+  await as(db, "authenticated", uploader, async () => {
+    await insert(db, path(uploader, filedMatch));
+    await insert(db, `${uploader}/swingvision/${ownMatch}/deeper/x.xlsx`);
   });
 });
