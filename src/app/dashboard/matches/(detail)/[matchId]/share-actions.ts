@@ -291,7 +291,7 @@ export async function setMatchShareStatistics(
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
-    url: matchShareUrl(data.token as string),
+    url: matchShareUrl(data.token as string, await requestOrigin()),
     includesVisualizations: data.include_visualizations === true,
     includesVideo: data.include_video === true,
     includesStatistics: data.include_statistics !== false,

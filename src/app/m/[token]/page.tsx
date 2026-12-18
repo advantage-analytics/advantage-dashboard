@@ -31,7 +31,10 @@ import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/re
 import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { StatisticsView } from "@/components/dashboard/matches/match-detail/statistics-view";
 import { SharedByFooter } from "@/components/public/shared-by-footer";
-import { SharedPhoneReport } from "@/components/public/shared-phone-report";
+import {
+  NotOnPhonePage,
+  SharedPhoneReport,
+} from "@/components/public/shared-phone-report";
 import { lazyAdminClient } from "@/lib/supabase/admin";
 import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 import {
@@ -289,12 +292,14 @@ export default async function SharedMatchPage({
                   )}
                   {video && (
                     <MatchReportWhen view="film">
-                      <FilmTab
-                        video={video}
-                        unit="ft"
-                        readOnly
-                        sharedNotes={staffNotes}
-                      />
+                      <NotOnPhonePage>
+                        <FilmTab
+                          video={video}
+                          unit="ft"
+                          readOnly
+                          sharedNotes={staffNotes}
+                        />
+                      </NotOnPhonePage>
                     </MatchReportWhen>
                   )}
                 </MatchReportPane>
@@ -306,6 +311,7 @@ export default async function SharedMatchPage({
                 statsPublished={statsPublished}
                 bandSettings={bandSettings}
                 sharedBy={sharedBy}
+                includesStatistics={includesStatistics}
                 includesVisualizations={includesVisualizations}
                 winner={winner}
                 video={video ? { video, poster } : null}

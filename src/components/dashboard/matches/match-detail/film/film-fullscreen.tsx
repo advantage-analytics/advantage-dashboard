@@ -2286,9 +2286,6 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               style={{ background: BOTTOM_SCRIM }}
             />
 
-            {/* R11: one condition, so the board and the court arrive together
-                the moment the first point resolves — never one without the
-                other, and never a board for a point nobody is on. */}
             {/* The playlist's opening (O1a), until a point starts. The board
                 and the court wait for it to go, as the board shows them. */}
             {showOpening && opening ? (
@@ -2307,6 +2304,37 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               )
             )}
 
+            {/* The playing point's note (D4), first so its fade lies under the
+                board and the court. Outside the corner layer below: that layer
+                hands each child the pointer, and the note's wide fade must
+                never take a click meant for the film. It waits for the board's
+                measurement, so it lands in the stack rather than gliding in
+                from the fallback (T13). */}
+            {firstPointReached &&
+              !showOpening &&
+              (pointNote || opening) &&
+              notesOn &&
+              boardColumn && (
+                <FilmRoomNote
+                  note={pointNote}
+                  stack={noteStack}
+                  onTogglePlay={togglePlay}
+                  // The playlist's note as one line under the point's (A),
+                  // hidden with it by "Show notes".
+                  playlistLine={
+                    opening
+                      ? {
+                          opening,
+                          onRead: () => {
+                            videoRef.current?.pause();
+                            setReadingFor(opening.id);
+                          },
+                        }
+                      : null
+                  }
+                />
+              )}
+
             {/* On a phone the board and the court keep clear of the camera
                 cutout and the rounded corners: their corners are figured
                 inside the safe area, not the bare screen. Only the two cards
@@ -2319,32 +2347,12 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                   "right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)]",
               )}
             >
+              {/* R11: one condition, so the board and the court arrive
+                  together the moment the first point resolves — never one
+                  without the other, and never a board for a point nobody is
+                  on. */}
               {firstPointReached && !showOpening && (
                 <>
-                  {/* The playing point's note (D4), first so its fade lies
-                      under the board and the court. It waits for the board's
-                      measurement, so it lands in the stack rather than gliding
-                      in from the fallback (T13). */}
-                  {(pointNote || opening) && notesOn && boardColumn && (
-                    <FilmRoomNote
-                      note={pointNote}
-                      stack={noteStack}
-                      onTogglePlay={togglePlay}
-                      // The playlist's note as one line under the point's (A),
-                      // hidden with it by "Show notes".
-                      playlistLine={
-                        opening
-                          ? {
-                              opening,
-                              onRead: () => {
-                                videoRef.current?.pause();
-                                setReadingFor(opening.id);
-                              },
-                            }
-                          : null
-                      }
-                    />
-                  )}
                   <FilmScoreboard
                     board={board}
                     // Between points the board says nothing about a point; T4's
