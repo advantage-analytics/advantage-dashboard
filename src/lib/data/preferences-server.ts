@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/auth-user-server";
 import type { DistanceUnit } from "@/lib/format/distance";
 import {
   parseReportView,
@@ -58,9 +59,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
 export async function getPreferences(): Promise<Preferences> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // The render's one verified user (`cache()`d), not another round trip.
+  const user = await getAuthUser();
   if (!user) return DEFAULT_PREFERENCES;
 
   const { data, error } = await supabase

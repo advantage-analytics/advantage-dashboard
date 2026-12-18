@@ -5,6 +5,7 @@ import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { cn } from "@/lib/utils";
 import {
   EmptyBand,
@@ -90,7 +91,9 @@ export function LatestMatches({
             // bold. The verb and the mark still read from seat one.
             const scouting = isScoutingMatch(match);
             return (
-              <Link
+              // Prefetched on hover or focus, not on sight: six rows rendered
+              // six match pages on the server as Home appeared.
+              <IntentLink
                 key={match.id}
                 href={`/dashboard/matches/${match.id}`}
                 className={cn(LIST_ROW, LIST_ROW_HOVER)}
@@ -170,7 +173,7 @@ export function LatestMatches({
                   <MatchStatus match={match} />
                 </span>
                 <RowChevron />
-              </Link>
+              </IntentLink>
             );
           })
         )}
