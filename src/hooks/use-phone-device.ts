@@ -65,10 +65,16 @@ function narrowSnapshot(): boolean {
   return lastNarrow;
 }
 
+// `resize` too: from 0px to a real narrow width the query matches both
+// times, so it fires no `change` and the remembered answer would stick.
 function subscribeNarrow(onChange: () => void): () => void {
   const mql = window.matchMedia(NARROW);
   mql.addEventListener("change", onChange);
-  return () => mql.removeEventListener("change", onChange);
+  window.addEventListener("resize", onChange);
+  return () => {
+    mql.removeEventListener("change", onChange);
+    window.removeEventListener("resize", onChange);
+  };
 }
 
 export function useNarrowViewport(): boolean {

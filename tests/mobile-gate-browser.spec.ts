@@ -315,6 +315,21 @@ test.describe("a momentary 1×1 viewport on a desktop", () => {
     await expect(page.locator("[role='alertdialog']")).toHaveCount(0);
   });
 
+  // 1px and 500px both match the narrow query, so the query fires no change
+  // between them: the hook must still re-read once the width is real.
+  test("a window that opens at 1×1 and then lays out narrow sees the gate", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1, height: 1 });
+    await page.goto(`${origin}/label?only=1`);
+    await expect(page.getByText("Match report behind the gate")).toBeAttached();
+    await page.waitForTimeout(200);
+    await page.setViewportSize({ width: 500, height: 900 });
+    await expect(
+      page.getByRole("alertdialog", { name: "Built for the bigger screen" }),
+    ).toBeVisible();
+  });
+
   test("a real narrow window still sends it", async ({ page }) => {
     await openOnDesktop(page, "/dashboard/matches/abc");
     await page.setViewportSize({ width: 500, height: 900 });
