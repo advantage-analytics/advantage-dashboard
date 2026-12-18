@@ -6,6 +6,7 @@ import {
 } from "@/lib/services/email";
 import { programPlanFor } from "@/lib/billing/plans";
 import { NO_CREDITS, readCreditBalance } from "@/lib/services/splitstep/quota";
+import { creditKindForPlan } from "@/lib/billing/plans";
 import { planFor } from "@/lib/user/plan";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { hoursSeverity, usageFraction } from "@/lib/data/usage-format";
@@ -220,11 +221,16 @@ async function notifyPlanThreshold(params: {
     const to = (user as { email: string | null } | null)?.email?.trim();
     if (!to) return;
 
-    // Extra hours change what "used up" means, so the mail has to know. A
+    // Extra hours change what "used up" means, so the mail has to know. Only
+    // the plan's own kind: a Player's verified hours spend only with the
+    // upload's verify switch on, so they do not carry the next upload. A
     // failed read says none: the plan's own figures are still true.
-    const credits = await readCreditBalance(db, userId, now).catch(
-      () => NO_CREDITS,
-    );
+    const credits = await readCreditBalance(
+      db,
+      userId,
+      now,
+      creditKindForPlan(plan.id),
+    ).catch(() => NO_CREDITS);
 
     // Claimed only once there is somebody to tell — as for a team.
     if (!(await claimSend(dedupeKey))) return;
