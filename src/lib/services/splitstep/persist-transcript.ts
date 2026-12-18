@@ -28,8 +28,10 @@ import {
   type Transcript,
 } from "./derivation";
 import { RESULTS_BUCKET } from "./config";
-import { HAND_LABELLED_FLAG } from "./derivation/flags";
+import { HAND_LABELLED_FLAG, LET_REPLAYED_FLAG } from "./derivation/flags";
 import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
+import { readAllPages } from "@/lib/data/admin-range-read";
+import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
 
 const LOG = "[splitstep:persist]";
 
@@ -547,6 +549,21 @@ export async function persistTranscript(params: {
       }
     }
 
+    // Staff playlists hang off these points and `match_playlist_items`
+    // cascades with them, so read them first and put each back on the nearest
+    // new point once the rebuild is written (as label publish does).
+    let kept: KeptPlaylistItems;
+    try {
+      kept = await readPlaylistItems(supabase, job.match_id);
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+        transcript,
+        failure: "error",
+      };
+    }
+
     // Rebuild rather than upsert. `shots.point_id` is ON DELETE CASCADE, so
     // removing the derived points takes their shots with them and there is no
     // window where a point exists without its strokes.
@@ -661,6 +678,36 @@ export async function persistTranscript(params: {
       };
     }
 
+    const relinked = relinkToNearest(
+      kept.items,
+      kept.oldTimes,
+      transcript.points.flatMap((p) => {
+        const id = idByNumber.get(p.point_number);
+        // A replayed let is no point to keep a playlist item on.
+        return id && !p.flags.includes(LET_REPLAYED_FLAG)
+          ? [{ id, video_time: p.video_time }]
+          : [];
+      }),
+    );
+    if (relinked.length > 0) {
+      const { error: relinkError } = await supabase
+        .from("match_playlist_items")
+        .upsert(relinked, {
+          onConflict: "playlist_id,point_id",
+          ignoreDuplicates: true,
+        });
+      // The match's rows are written and right; only playlists lost points.
+      // Logged rather than failed, so the job still publishes.
+      if (relinkError) {
+        console.error(`${LOG} playlist re-link failed`, {
+          jobId,
+          matchId: job.match_id,
+          items: relinked.length,
+          error: relinkError.message,
+        });
+      }
+    }
+
     // Stamped only now. `resolveAnalysisStatus()` reads a non-null version on a
     // completed job as "Analyzed", so it must not be set until the rows it
     // refers to actually exist.
@@ -688,6 +735,46 @@ export async function persistTranscript(params: {
     console.error(`${LOG} threw`, { jobId, reason });
     return { ok: false, reason, transcript: null, failure: "error" };
   }
+}
+
+type PlaylistItemRow = Record<string, unknown> & { point_id: string };
+
+interface KeptPlaylistItems {
+  items: PlaylistItemRow[];
+  oldTimes: Map<string, number | null>;
+}
+
+/** The match's derived points' playlist items, with each point's video time. */
+async function readPlaylistItems(
+  supabase: ReturnType<typeof createAdminClient>,
+  matchId: string,
+): Promise<KeptPlaylistItems> {
+  const points = await readAllPages<{ id: string; video_time: number | null }>(
+    supabase
+      .from("points")
+      .select("id, video_time")
+      .eq("match_id", matchId)
+      .eq("derived", true)
+      .order("point_number"),
+    "could not read the match's points before the rebuild",
+  );
+  const items = await readAllPages<PlaylistItemRow>(
+    supabase
+      .from("match_playlist_items")
+      .select(
+        "playlist_id, point_id, added_by, added_at, points!inner(match_id, derived)",
+      )
+      .eq("points.match_id", matchId)
+      .eq("points.derived", true)
+      .order("playlist_id")
+      .order("point_id"),
+    "could not read the match's playlist items before the rebuild",
+  );
+  return {
+    // Drop the embed: it is no column to write back.
+    items: items.map(({ points: _points, ...row }) => row as PlaylistItemRow),
+    oldTimes: new Map(points.map((p) => [p.id, p.video_time])),
+  };
 }
 
 /**

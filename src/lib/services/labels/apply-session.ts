@@ -50,6 +50,7 @@ import {
   vendorShotFacts,
   type AppliedPointRow,
 } from "./apply";
+import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
 import { chunksOf } from "./chunks";
 import { PRACTICE_NEVER_PUBLISHED } from "./edit-session";
 import { labelScores } from "./score";
@@ -219,32 +220,31 @@ export async function readPublished(db: AdminClient, matchId: string) {
   const bookmarks: Row[] = [];
   const playlistItems: Row[] = [];
   for (const part of chunks(ids)) {
-    shots.push(
-      ...(await readAllPages<Row>(
+    const [s, b, i] = await Promise.all([
+      readAllPages<Row>(
         db.from("shots").select("*").in("point_id", part).order("id"),
         "Could not read the match's shots",
-      )),
-    );
-    bookmarks.push(
-      ...(await readAllPages<Row>(
+      ),
+      readAllPages<Row>(
         db
           .from("point_bookmarks")
           .select("*")
           .in("point_id", part)
           .order("point_id"),
         "Could not read the match's bookmarks",
-      )),
-    );
-    playlistItems.push(
-      ...(await readAllPages<Row>(
+      ),
+      readAllPages<Row>(
         db
           .from("match_playlist_items")
           .select("*")
           .in("point_id", part)
           .order("point_id"),
         "Could not read the match's playlist items",
-      )),
-    );
+      ),
+    ]);
+    shots.push(...s);
+    bookmarks.push(...b);
+    playlistItems.push(...i);
   }
   return { points, shots, bookmarks, playlistItems };
 }
@@ -561,9 +561,9 @@ async function insertApplied(
 }
 
 /**
- * Each backed-up row (a bookmark, a playlist item) onto the new point whose
- * video_time is nearest its old point's. A row whose old point had no time,
- * or with no timed point to go to, is dropped.
+ * Each backed-up row (a bookmark, a playlist item) onto the new point nearest
+ * its old point's video_time (`relinkToNearest`). A replayed let is no point
+ * to keep a row on.
  */
 function nearestRelinked(
   backup: LabelApplyBackup,
@@ -571,26 +571,14 @@ function nearestRelinked(
   points: readonly AppliedPointRow[],
   idByNumber: ReadonlyMap<number, string>,
 ): Row[] {
-  const timeOf = new Map(
+  const oldTimes = new Map(
     backup.points.map((p) => [p.id as string, p.video_time as number | null]),
   );
-  // A replayed let is no point to keep a bookmark on.
-  const timed = points.filter(
-    (p) => p.video_time !== null && !isLetPointRow(p),
-  );
-  const relinked: Row[] = [];
-  for (const row of rows) {
-    const t = timeOf.get(row.point_id as string);
-    if (t === null || t === undefined || timed.length === 0) continue;
-    const nearest = timed.reduce((best, p) =>
-      Math.abs((p.video_time as number) - t) <
-      Math.abs((best.video_time as number) - t)
-        ? p
-        : best,
-    );
-    relinked.push({ ...row, point_id: idByNumber.get(nearest.point_number) });
-  }
-  return relinked;
+  const targets = points.flatMap((p) => {
+    const id = idByNumber.get(p.point_number);
+    return id && !isLetPointRow(p) ? [{ id, video_time: p.video_time }] : [];
+  });
+  return relinkToNearest(rows, oldTimes, targets);
 }
 
 /** Each old bookmark onto the new point whose video_time is nearest. */

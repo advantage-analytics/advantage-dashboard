@@ -211,11 +211,11 @@ interface Loaded {
    */
   canEditRound: boolean;
   /**
-   * The analysis a new score can be rebuilt against, and the bookmarks and
-   * playlist points that rebuild would remove — null when there is nothing to
-   * rebuild.
+   * The analysis a new score can be rebuilt against, and the bookmarks that
+   * rebuild would remove — null when there is nothing to rebuild. Playlist
+   * points are not counted: the rebuild moves them onto the new points.
    */
-  rebuild: { jobId: string; bookmarks: number; playlistPoints: number } | null;
+  rebuild: { jobId: string; bookmarks: number } | null;
 }
 
 /**
@@ -511,8 +511,8 @@ export function EditMatchDialog({
    * analysis can be rebuilt: the note shows, and Save splits in two. The
    * analysis is checked against the entered score (and settles the final
    * point from it), so a changed score is a reason to rebuild — on
-   * request, since a rebuild re-creates every point and bookmarks and
-   * playlist points go with them.
+   * request, since a rebuild re-creates every point and bookmarks go with
+   * them.
    */
   const draftScore = match
     ? scoreForSave(score, (match.score?.player1?.length ?? 0) > 0)
@@ -526,19 +526,11 @@ export function EditMatchDialog({
     !!draftScore.score &&
     !sameScore(draftScore.score as MatchScore, match?.score ?? null);
   const bookmarksLost = rebuildOffer ? (loaded?.rebuild?.bookmarks ?? 0) : 0;
-  const playlistPointsLost = rebuildOffer
-    ? (loaded?.rebuild?.playlistPoints ?? 0)
-    : 0;
   const rebuildLosses = [
     bookmarksLost === 1
       ? "the 1 bookmarked point"
       : bookmarksLost > 1
         ? `the ${bookmarksLost} bookmarked points`
-        : null,
-    playlistPointsLost === 1
-      ? "the 1 playlist point"
-      : playlistPointsLost > 1
-        ? `the ${playlistPointsLost} playlist points`
         : null,
   ].filter((loss): loss is string => loss !== null);
   const roundKind = roundKindFor(matchType || null);
@@ -1122,7 +1114,7 @@ export function EditMatchDialog({
                   type="submit"
                   form={FORM_ID}
                   onClick={() => (wantsRebuild.current = rebuildOffer)}
-                  // Blue even when bookmarks or playlist points go: rebuilding is the recommended
+                  // Blue even when bookmarks go: rebuilding is the recommended
                   // path, and the note under the score already states the cost.
                   className={advButton("primary")}
                   disabled={saving || !!invalidSet || lineupBlocks}

@@ -164,6 +164,8 @@ function harness(input: {
   jobError?: string;
   match?: SubmitJobMatch | null;
   matchError?: string;
+  /** Whether RLS lets the caller read the match; defaults to true. */
+  readable?: boolean;
   workspaces?: Workspace[];
   roster?: readonly RosterIdentity[] | null;
   reservation?: QuotaReservation;
@@ -201,6 +203,7 @@ function harness(input: {
           error: input.jobError ?? null,
         };
       },
+      callerReadsMatch: async () => input.readable ?? true,
       loadMatch: async () => ({
         match: input.matchError
           ? null
@@ -337,6 +340,13 @@ test("an unconfigured deployment → 503, before the job is even loaded", async 
 test("a job that does not exist and somebody else's job → the same 404", async () => {
   expectDenied(harness({ job: null }), 404, await call(harness({ job: null })));
   const h = harness({ job: job({ created_by: OTHER_USER }) });
+  const r = await call(h);
+  expectDenied(h, 404, r);
+  expect(r.json.error).toBe("Job not found");
+});
+
+test("a team match held from players → the same 404, nothing spent", async () => {
+  const h = harness({ readable: false });
   const r = await call(h);
   expectDenied(h, 404, r);
   expect(r.json.error).toBe("Job not found");
@@ -946,6 +956,7 @@ test("a minter that throws past the reservation still releases and marks failed"
 function adminHarness(workspaces: Workspace[] = []) {
   const h = harness({
     workspaces,
+    readable: false,
     job: job({
       initial_top_player_is_player1: true,
       ad_scoring: false,
