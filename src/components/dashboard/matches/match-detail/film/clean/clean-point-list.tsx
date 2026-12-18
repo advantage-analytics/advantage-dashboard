@@ -76,7 +76,7 @@ import {
   gameStartPoint,
   nearestGameDrop,
 } from "@/lib/services/labels/game-boundary";
-import { gameOverflow } from "@/lib/services/labels/game-shift";
+import { gameOverflow, planGameSplit } from "@/lib/services/labels/game-shift";
 import {
   drawsGhosts,
   isStrokeDataCode,
@@ -191,6 +191,7 @@ function useCleanList(): CleanContext {
 /** The key that does what a tray action does, drawn on it. */
 const TRAY_KEY: Partial<Record<ShotTrayAction["key"], string>> = {
   before: "⇧A",
+  split: "X",
   add: "A",
   delete: "⌫",
 };
@@ -1101,7 +1102,8 @@ function PointMenuItems({
  */
 export function gameMoves(
   row: LabelPoint,
-  session: Pick<CleanSession, "rows" | "moveGameBoundary">,
+  session: Pick<CleanSession, "rows" | "moveGameBoundary"> &
+    Partial<Pick<CleanSession, "startGame">>,
 ): { label: string; description: string; run: () => void }[] {
   if (row.setNumber === null || row.gameNumber === null) return [];
   const live = session.rows.filter((p) => p.status !== "deleted");
@@ -1141,6 +1143,16 @@ export function gameMoves(
       label: `Move to ${nameOf(after)}`,
       description: `This point then starts ${nameOf(after)}`,
       run: () => session.moveGameBoundary(gameOf(after), row.id),
+    });
+  }
+  // Two games the analysis filed as one: a game started in the middle. Not
+  // on a game's first point (it starts one already) or inside a tiebreak.
+  const startGame = session.startGame;
+  if (startGame && !("error" in planGameSplit(session.rows, row.id))) {
+    out.push({
+      label: "Start a game here",
+      description: "This point and those after it in its game",
+      run: () => startGame(row.id),
     });
   }
   return out;

@@ -15,9 +15,11 @@ import {
   hitterRows,
   restoreShotRows,
   settleGameRows,
+  settleServeOrderRows,
   settleServerRows,
   shiftRows,
   splitRows,
+  startGameRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { GAME_RIGHT_KEY } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
@@ -568,5 +570,128 @@ test.describe("one player serves a game", () => {
       served(4, false, false),
     ]);
     expect(settleServerRows(rows)).toBe(rows);
+  });
+});
+
+test.describe("who serves, game to game and through a tiebreak", () => {
+  // One point: a serve and a return, hit by whoever is given.
+  const point = (
+    id: string,
+    game: number,
+    serverIsPlayer1: boolean,
+    serveByP1: boolean,
+  ) =>
+    pt({
+      id,
+      pointNumber: 1,
+      videoTime: 10,
+      setNumber: 1,
+      gameNumber: game,
+      serverIsPlayer1,
+      wonByPlayer1: true,
+      resultType: "Ace",
+      shots: [shot(`${id}s`, 1, serveByP1, "First Serve", "In", 10)],
+    });
+
+  test("two games in a row under one server: the serves say which is wrong", () => {
+    // Game 2 is filed under p1 like game 1, but every serve in it is p2's.
+    const rows = toLabelPoints([
+      point("a1", 1, true, true),
+      point("a2", 1, true, true),
+      point("b1", 2, true, false),
+      point("b2", 2, true, false),
+    ]);
+    const after = settleServeOrderRows(rows);
+    expect(after.map((p) => p.server)).toEqual(["p1", "p1", "p2", "p2"]);
+    // Nobody's strokes changed hands.
+    expect(after[2].shots[0].hitter).toBe("p2");
+  });
+
+  test("a tiebreak is served one, then two each", () => {
+    // Game 13, the servers stored as if it were an ordinary game.
+    const tiebreak = (checked: boolean) =>
+      toLabelPoints(
+        [true, false, false, true, true].map((byP1, i) =>
+          point(`t${i + 1}`, 13, true, byP1),
+        ),
+      ).map((p) => (checked ? { ...p, checkedAt: "now" } : p));
+    expect(tiebreak(false)[0].gameType).toBe("tiebreak");
+    const after = settleServeOrderRows(tiebreak(false));
+    // The serves already follow the order, so only `server` is written.
+    expect(after.map((p) => p.server)).toEqual(["p1", "p2", "p2", "p1", "p1"]);
+    expect(after.map((p) => p.shots[0].hitter)).toEqual([
+      "p1",
+      "p2",
+      "p2",
+      "p1",
+      "p1",
+    ]);
+  });
+
+  test("a tiebreak whose strokes would change hands waits until it is checked", () => {
+    // Point 2's serve is filed as p1's: the order wants p2 there.
+    const rows = (checked: boolean) =>
+      toLabelPoints(
+        [true, true, false, true, true].map((byP1, i) =>
+          point(`u${i + 1}`, 13, true, byP1),
+        ),
+      ).map((p) => (checked ? { ...p, checkedAt: "now" } : p));
+    const unchecked = rows(false);
+    expect(settleServeOrderRows(unchecked)).toBe(unchecked);
+    const after = settleServeOrderRows(rows(true));
+    expect(after.map((p) => p.server)).toEqual(["p1", "p2", "p2", "p1", "p1"]);
+    // Point 2 changed hands; the others were hit as the order says.
+    expect(after.map((p) => p.shots[0].hitter)).toEqual([
+      "p1",
+      "p2",
+      "p2",
+      "p1",
+      "p1",
+    ]);
+  });
+});
+
+test.describe("a game started at a point", () => {
+  // Six points the analysis filed as one game, all under p1.
+  const rows = () =>
+    toLabelPoints(
+      [1, 2, 3, 4, 5, 6].map((n) =>
+        pt({
+          id: `w${n}`,
+          pointNumber: n,
+          videoTime: n * 10,
+          setNumber: 1,
+          gameNumber: 1,
+          serverIsPlayer1: true,
+          wonByPlayer1: true,
+          resultType: "Ace",
+          shots: [],
+        }),
+      ),
+    );
+
+  test("it and the points after it become a new game, the other player's", () => {
+    const after = startGameRows(rows(), "w5");
+    if ("error" in after) throw new Error(after.error);
+    const games = after.map((p) => p.gameNumber);
+    expect(new Set(games.slice(0, 4)).size).toBe(1);
+    expect(games[4]).toBe(games[5]);
+    expect(games[4]).not.toBe(games[0]);
+    expect(after.slice(4).map((p) => p.server)).toEqual(["p2", "p2"]);
+  });
+
+  test("the menu offers it mid-game, not on a game's first point", () => {
+    const session = {
+      rows: rows(),
+      moveGameBoundary: () => {},
+      startGame: () => {},
+    };
+    const labels = (id: string) =>
+      gameMoves(
+        session.rows.find((p) => p.id === id)!,
+        session,
+      ).map((m) => m.label);
+    expect(labels("w3")).toContain("Start a game here");
+    expect(labels("w1")).not.toContain("Start a game here");
   });
 });

@@ -104,8 +104,14 @@ const OWN_COLUMNS: readonly string[] = [
  */
 const GROUP_COLUMNS = ["set_number", "game_number"] as const;
 
-/** A guess a person has now looked at is no longer a guess. */
-const FLAGS_A_CHECK_CLEARS = ["winner_guessed"];
+/**
+ * A guess a person has now looked at is no longer a guess, and a score the
+ * analysis could not read is counted once its point is cleaned.
+ */
+const FLAGS_A_CHECK_CLEARS = ["winner_guessed", "score_frozen"];
+
+/** The score a point was played at: filled in on a cleaned point that had none. */
+const SCORE_COLUMNS = ["set_score", "game_score", "point_score"] as const;
 
 export interface CleanSaveInput {
   matchId: string;
@@ -350,6 +356,14 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     if (add.length === 0) continue;
     if (checked.has(id)) cleaned += 1;
     if (touched.has(id)) edited += 1;
+    // The analysis read no score for it (a point before its score stream
+    // began): the cleaned count is all there is, so it is written.
+    const built = now.points.get(id);
+    for (const column of SCORE_COLUMNS) {
+      if (stored[column] == null && built?.[column] != null) {
+        patch(id)[column] = built[column];
+      }
+    }
     reflag(stored, add);
   }
 

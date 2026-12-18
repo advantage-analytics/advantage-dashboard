@@ -268,11 +268,16 @@ export function withMovedScores(
       inSet !== undefined && inSet !== point.gameNumber
         ? { ...point, gameNumber: inSet }
         : point;
-    if (after !== null && after !== before) {
+    // Where the count moved, and where the analysis read no score at all (a
+    // point played before its score stream began): the count is all there is.
+    if (after !== null && (after !== before || point.pointScoreRaw === null)) {
       const raw = after.replace("–", "-").replace(/\bAd\b/, "AD");
       next = { ...next, pointScore: raw, pointScoreRaw: raw };
     }
-    if (gameAfter && gameAfter !== gameBefore) {
+    if (
+      gameAfter &&
+      (gameAfter !== gameBefore || point.gameScoreRaw === null)
+    ) {
       // The rows count player 1 first; the film's points, the server.
       const pair = gameAfter.split("–");
       const raw = (point.serverIsPlayer1 ? pair : pair.reverse()).join("-");

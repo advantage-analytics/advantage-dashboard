@@ -137,6 +137,36 @@ test("a checked point is flagged and loses its guess, and nothing else moves", (
   expect(p.moved).toBe(false);
 });
 
+test("a cleaned point the analysis read no score for takes the counted one", () => {
+  const before = toLabelPoints(match());
+  const published = stored(before);
+  // Points 1 and 2 were played before the score stream began.
+  for (const p of published.points.slice(0, 2)) {
+    p.point_score = null;
+    p.game_score = null;
+    p.flags = ["score_frozen"];
+  }
+  const p = planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    // Point 1 is checked; point 2 is left alone.
+    after: before.map((x) => (x.id === "p1" ? { ...x, checkedAt: "now" } : x)),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  expect(p.updatePoints).toEqual([
+    {
+      id: "p1",
+      patch: { point_score: "0-0", game_score: "0-0", flags: ["self_cleaned"] },
+    },
+  ]);
+  // A score is something a statistic reads, so the stats are rebuilt.
+  expect(p.moved).toBe(true);
+});
+
 test("a ball called out changes its own point, and the score after it", () => {
   // p2's last ball, p1's forehand, is out: p2 wins the point.
   const p = plan((r) => callShotRows(r, "p2s3", { result: "out" }));

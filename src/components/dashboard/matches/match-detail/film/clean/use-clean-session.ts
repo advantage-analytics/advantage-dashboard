@@ -21,7 +21,12 @@ import {
   autoGameFixKey,
 } from "@/lib/services/labels/game-auto-shift";
 import { planGameServer } from "@/lib/services/labels/game-operations";
+import { gameServeRepeats } from "@/lib/services/labels/game-serve-order";
 import { planServeHitterFollow } from "@/lib/services/labels/serve-hitter";
+import {
+  servedRightHitWrong,
+  tiebreakServeOrders,
+} from "@/lib/services/labels/tiebreak-serve";
 import {
   gameServeFix,
   gameServeFixKey,
@@ -30,6 +35,7 @@ import {
   applyGameShift,
   planGamePullFrom,
   planGameShift,
+  planGameSplit,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import {
@@ -179,6 +185,12 @@ export interface CleanSession {
   shiftGameOverflow(fromPointId: string): void;
   /** Drag a game's band: the points between its old and new start change game. */
   moveGameBoundary(game: LabelGame, beforePointId: string): void;
+  /**
+   * A game started at a point (`planGameSplit`): it and the points after it
+   * in its game become a new one, served by the other player. For two games
+   * the analysis filed as one.
+   */
+  startGame(atPointId: string): void;
   /** Compare mode: how the rows agree with the analyst's final labels. */
   compare: { yours: Agreement; analysis: Agreement } | null;
   /** Start again from the analysis an analyst labelled, scored against their labels. */
@@ -531,6 +543,61 @@ export function settleServerRows(rows: readonly LabelPoint[]): LabelPoint[] {
 }
 
 /**
+ * Who serves, game to game and through a tiebreak, as the console reads it:
+ *
+ * - Servers alternate. Two ordinary games in a row served by one player has
+ *   one of them filed under the wrong server; where the serves themselves
+ *   settle which (game-serve-order.ts `autofix`: nobody's strokes change
+ *   hands), that game takes the other player.
+ * - A tiebreak is served one, then two each (tiebreak-serve.ts). Points off
+ *   that order take the server it gives, and a point whose serve is the
+ *   other player's changes hands. Only where nobody changes hands, or every
+ *   point of the tiebreak is checked: a point missing from a tiebreak
+ *   shifts every turn after it, and unchecked that would flip good points.
+ */
+export function settleServeOrderRows(
+  rows: readonly LabelPoint[],
+): LabelPoint[] {
+  let now = rows as LabelPoint[];
+  const done = new Set<string>();
+  for (let pass = 0; pass < 24; pass += 1) {
+    const repeat = gameServeRepeats(now).find((r) => r.autofix);
+    const order = repeat
+      ? undefined
+      : tiebreakServeOrders(now).find(
+          (o) =>
+            o.switched === 0 ||
+            now.every(
+              (p) =>
+                p.status === "deleted" ||
+                p.checkedAt !== null ||
+                gameKey(p) !== gameKey(o.game),
+            ),
+        );
+    if (!repeat && !order) break;
+    const game = repeat ? repeat.game : order!.game;
+    const server = repeat ? repeat.expected : order!.first;
+    const key = `${gameKey(game)}:${server}:${repeat ? "repeat" : "tiebreak"}`;
+    if (done.has(key)) break;
+    done.add(key);
+    let next = gameServerRows(now, game, server);
+    if (!next) break;
+    if (order) {
+      // Served by the right player, hit by the wrong one: the game's server
+      // operation leaves these alone, so they switch by hand.
+      const ids = new Set(
+        order.off.filter(servedRightHitWrong).map((off) => off.pointId),
+      );
+      next = next.map((point) =>
+        ids.has(point.id) ? switchPointRow(point) : point,
+      );
+    }
+    now = next;
+  }
+  return now;
+}
+
+/**
  * Games that put their own boundaries right, as the console's do
  * (game-auto-shift.ts): once every point of the games involved is checked,
  * where a game ends is arithmetic, so a game running past the point that
@@ -579,6 +646,16 @@ export function settleGameRows(
     }
   }
   return now;
+}
+
+/** "Start a game here" (`planGameSplit`), players switched where the strokes say so. */
+export function startGameRows(
+  rows: readonly LabelPoint[],
+  atPointId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planGameSplit(rows, atPointId);
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
 }
 
 /** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
@@ -782,8 +859,9 @@ export function useCleanSession(
         // With the edit, in one step of Undo: the games it leaves fully
         // checked put their own boundaries right (`settleGameRows`).
         // And each game is one player's to serve (`settleServerRows`).
-        const after = settleServerRows(
-          settleGameRows(edited, adScoring, startScore),
+        // Then who serves, game to game and through a tiebreak.
+        const after = settleServeOrderRows(
+          settleServerRows(settleGameRows(edited, adScoring, startScore)),
         );
         return { past: [...h.past, h.now], now: after, future: [] };
       });
@@ -945,6 +1023,12 @@ export function useCleanSession(
         operate((r) => shiftRows(r, adScoring, fromPointId, startScore));
       },
       [operate, adScoring, startScore],
+    ),
+    startGame: useCallback(
+      (atPointId) => {
+        operate((r) => startGameRows(r, atPointId));
+      },
+      [operate],
     ),
     moveGameBoundary: useCallback(
       (game, beforePointId) => {

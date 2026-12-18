@@ -692,15 +692,19 @@ export const PointList = memo(function PointList({
             `light` is the in-shell set of tokens, `dark` is the room's own
             menu. Its Advanced row opens the filters drawer where the host
             gives one, else swaps the panel into this column. */}
-            <FilmQuickFilters
-              filmFilters={filmFilters}
-              sides={sides}
-              tone={tone}
-              triggerRef={filtersTriggerRef}
-              onOpenAdvanced={
-                onOpenFilters ?? (() => onAdvancedOpenChange(true))
-              }
-            />
+            {/* Cleaning is of the whole match: no cut to choose, and none
+            applied (the room clears them as cleaning starts). */}
+            {cleaning ? null : (
+              <FilmQuickFilters
+                filmFilters={filmFilters}
+                sides={sides}
+                tone={tone}
+                triggerRef={filtersTriggerRef}
+                onOpenAdvanced={
+                  onOpenFilters ?? (() => onAdvancedOpenChange(true))
+                }
+              />
+            )}
 
             {/* The room's drawer only: one control clears every axis at once,
             Advanced included, drawn only while something is applied. A text
@@ -708,7 +712,7 @@ export const PointList = memo(function PointList({
             the menu". White, where blue is progress. The report column has
             no clear here — the filter strip above it carries "Clear filter",
             and a second one a few inches away would be two answers. */}
-            {filtered && tone === "dark" && (
+            {filtered && tone === "dark" && !cleaning && (
               <button type="button" onClick={clearAll} className={t.clear}>
                 Clear all
               </button>

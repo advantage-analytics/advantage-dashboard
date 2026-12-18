@@ -1830,6 +1830,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // stays open. Between points, the one it last left.
   const startClean = useCallback(() => {
     if (!startCleanMode) return;
+    // Cleaning is of every point: whatever cut the list was under goes.
+    p.filmFilters.clearAll();
     setCleanShotId(null);
     // The open point stays open: the film goes to it where it is elsewhere
     // (a point held while the film played on), or to the one it last left.
@@ -1853,6 +1855,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     filmNow,
     p.stops,
     p.allPoints,
+    p.filmFilters,
     selectPoint,
     openPanel,
   ]);

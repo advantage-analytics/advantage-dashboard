@@ -10,7 +10,7 @@
  * that does (2026-12-18).
  *
  * The handlers: clean-rail.tsx (shot keys, ↑ ↓, esc, the walk through what
- * is left to check, A, Y, L, ⌘Z, ⌘⇧Z, ⌘ enter, ⌘ /) and film-fullscreen.tsx
+ * is left to check, A, X, Y, L, ⌘Z, ⌘⇧Z, ⌘ enter, ⌘ /) and film-fullscreen.tsx
  * (playback).
  */
 
@@ -110,6 +110,12 @@ const GROUPS: readonly (Omit<LabelShortcutGroup, "items"> & {
         action: "Place the other end",
         note: "The court places the hit on the hitter's half, the landing across",
         needs: "positions",
+      },
+      {
+        keys: ["X"],
+        action: "Split the point here",
+        note: "This shot and those after it become the next point",
+        needs: "splitPoint",
       },
       { keys: ["R"], action: "Reset the shot", needs: "resetShot" },
     ],

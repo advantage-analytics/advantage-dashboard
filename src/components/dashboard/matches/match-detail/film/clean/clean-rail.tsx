@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { canSplitAtShot } from "@/lib/services/labels/point-split";
+
 import {
   acceptedHint,
   firstHintAction,
@@ -516,6 +518,14 @@ export function CleanRail({
         const patch = way ? directionPatch(shot, way, hands, guess) : null;
         take();
         if (patch) s.patchShot(shot.id, patch);
+        return;
+      }
+      // X cuts the point at the picked shot: it and those after it become
+      // the next point, as the tray's Split here does.
+      if (lower === "x" && !e.shiftKey && may("splitPoint")) {
+        if (!canSplitAtShot(point, shot.id)) return;
+        take();
+        s.splitPoint(point.id, shot.id);
         return;
       }
       // A adds a shot after the selected one, ⇧A before it.

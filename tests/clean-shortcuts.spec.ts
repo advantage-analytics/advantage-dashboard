@@ -58,8 +58,9 @@ test.describe("Clean match shortcuts", () => {
     for (const gone of ["'", ";", "enter", "P", "⇧+R"]) {
       expect(keys, gone).not.toContain(gone);
     }
-    // Never offered in the room: no retiming.
-    expect(keys).not.toContain("X");
+    // X cuts the point at the picked shot (the console's X retimes; the
+    // room never does).
+    expect(keys).toContain("X");
     // Nor forced / unforced: a later step, once the match is clean.
     expect(keys).not.toContain("E");
     expect(keys).not.toContain("U");
@@ -109,6 +110,7 @@ test.describe("Clean match shortcuts", () => {
       "s.callShot",
       'lower === "d"',
       'lower === "c"',
+      'lower === "x"',
       'lower === "r"',
       "ops.onSetChecked",
     ]) {
