@@ -20,6 +20,12 @@ import {
   autoGameFix,
   autoGameFixKey,
 } from "@/lib/services/labels/game-auto-shift";
+import { planGameServer } from "@/lib/services/labels/game-operations";
+import { planServeHitterFollow } from "@/lib/services/labels/serve-hitter";
+import {
+  gameServeFix,
+  gameServeFixKey,
+} from "@/lib/services/labels/game-serve-fix";
 import {
   applyGameShift,
   planGamePullFrom,
@@ -67,6 +73,7 @@ import {
   orderLabelShots,
   type LabelPoint,
   type LabelShot,
+  type LabelSide,
   type LabelStartScore,
   isWithdrawnAdd,
 } from "@/lib/services/labels/session";
@@ -418,6 +425,111 @@ export function endPointRows(
   );
 }
 
+/** A point's players switched (`planPlayerSwitch`): every hitter, the winner, ended by. */
+function switchPointRow(point: LabelPoint): LabelPoint {
+  const plan = planPlayerSwitch(point);
+  if (!("ok" in plan)) return point;
+  const switched = applyPlayerSwitch(point, plan.write);
+  return applyShotSwaps([switched], plan.shots)[0];
+}
+
+/** A game given its server (`planGameServer`); null when it cannot be. */
+function gameServerRows(
+  rows: readonly LabelPoint[],
+  game: LabelGame,
+  server: LabelSide,
+): LabelPoint[] | null {
+  const plan = planGameServer(rows, game, server);
+  if (!("ok" in plan)) return null;
+  const writes = new Map(plan.writes.map((w) => [w.id, w]));
+  return applyShotSwaps(
+    rows.map((point) => {
+      const write = writes.get(point.id);
+      if (!write) return point;
+      return {
+        ...point,
+        server: write.server,
+        status: write.status,
+        ...(write.winner !== undefined ? { winner: write.winner } : {}),
+        ...(write.ended_by !== undefined ? { endedBy: write.ended_by } : {}),
+      };
+    }),
+    plan.shots,
+  );
+}
+
+/**
+ * A shot given to the other player. On a serve that says more than one row
+ * (serve-hitter.ts): the rally behind it was hit the other way round, so the
+ * whole point changes hands, and where the point's server was the old
+ * hitter, so does its game's server (a tiebreak's whole order). The console
+ * asks before it writes this; cleaning writes it, in one step of Undo. Any
+ * other shot is only itself.
+ */
+export function hitterRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  hitter: LabelSide,
+): LabelPoint[] {
+  const alone = () =>
+    withShotChange(rows, shotId, (s) => applyLabelShotPatch(s, { hitter }));
+  const follow = planServeHitterFollow(rows, shotId, hitter);
+  if (!follow) return alone();
+  if (follow.run === "switch-point") {
+    return replace(rows, follow.pointId, switchPointRow);
+  }
+  if (!follow.game) return alone();
+  const from = follow.run === "patch-then-game-server" ? alone() : [...rows];
+  return gameServerRows(from, follow.game.game, follow.game.first) ?? alone();
+}
+
+/**
+ * One player serves every point of an ordinary game, as the console holds
+ * its games to (game-serve-fix.ts). A point whose `server` is not the
+ * game's takes it (and its players switch when its strokes then disagree);
+ * a point whose rows read as the other player serving changes hands whole;
+ * a serve alone given to the wrong player is given to the server. With the
+ * console's own limits: never a game where more than a third of the points
+ * disagree (two games filed as one), never a serve whose hitter the cleaner
+ * set, never a tiebreak. Each pass puts right the first such game.
+ */
+export function settleServerRows(rows: readonly LabelPoint[]): LabelPoint[] {
+  let now = rows as LabelPoint[];
+  const done = new Set<string>();
+  for (let pass = 0; pass < 24; pass += 1) {
+    const fix = gameServeFix(now);
+    if (!fix) break;
+    const key = gameServeFixKey(fix);
+    if (done.has(key)) break;
+    done.add(key);
+    if (fix.kind === "server") {
+      const served = gameServerRows(now, fix.game, fix.server);
+      if (!served) break;
+      now = served;
+    } else if (fix.kind === "switch") {
+      const ids = new Set(fix.pointIds);
+      now = now.map((point) =>
+        ids.has(point.id) ? switchPointRow(point) : point,
+      );
+    } else {
+      const ids = new Set(fix.shotIds);
+      now = now.map((point) =>
+        point.shots.some((shot) => ids.has(shot.id))
+          ? {
+              ...point,
+              shots: point.shots.map((shot) =>
+                ids.has(shot.id)
+                  ? applyLabelShotPatch(shot, { hitter: fix.server })
+                  : shot,
+              ),
+            }
+          : point,
+      );
+    }
+  }
+  return now;
+}
+
 /**
  * Games that put their own boundaries right, as the console's do
  * (game-auto-shift.ts): once every point of the games involved is checked,
@@ -669,7 +781,10 @@ export function useCleanSession(
         if (edited === h.now) return h;
         // With the edit, in one step of Undo: the games it leaves fully
         // checked put their own boundaries right (`settleGameRows`).
-        const after = settleGameRows(edited, adScoring, startScore);
+        // And each game is one player's to serve (`settleServerRows`).
+        const after = settleServerRows(
+          settleGameRows(edited, adScoring, startScore),
+        );
         return { past: [...h.past, h.now], now: after, future: [] };
       });
     },
@@ -867,9 +982,16 @@ export function useCleanSession(
     ),
     patchShot: useCallback(
       (shotId, patch) =>
-        commit((r) =>
-          withShotChange(r, shotId, (s) => applyLabelShotPatch(s, patch)),
-        ),
+        commit((r) => {
+          // A hitter alone, changed: a serve carries its rally and its game.
+          const keys = Object.keys(patch);
+          if (keys.length === 1 && patch.hitter) {
+            return hitterRows(r, shotId, patch.hitter);
+          }
+          return withShotChange(r, shotId, (s) =>
+            applyLabelShotPatch(s, patch),
+          );
+        }),
       [commit],
     ),
     callShot: useCallback(
@@ -907,29 +1029,7 @@ export function useCleanSession(
       [commit],
     ),
     switchPlayers: useCallback(
-      (pointId) =>
-        commit((r) =>
-          replace(r, pointId, (p) => {
-            const plan = planPlayerSwitch(p);
-            if (!("ok" in plan)) return p;
-            const byId = new Map(plan.shots.map((w) => [w.id, w]));
-            const switched = applyPlayerSwitch(p, plan.write);
-            return {
-              ...switched,
-              shots: switched.shots.map((s) => {
-                const w = byId.get(s.id);
-                return w
-                  ? {
-                      ...s,
-                      hitter: w.hitter,
-                      status: w.status,
-                      statusBeforeDelete: w.status_before_delete,
-                    }
-                  : s;
-              }),
-            };
-          }),
-        ),
+      (pointId) => commit((r) => replace(r, pointId, switchPointRow)),
       [commit],
     ),
     resetShot: useCallback(

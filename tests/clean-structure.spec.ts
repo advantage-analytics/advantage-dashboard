@@ -12,8 +12,10 @@ import {
   callShotRows,
   deleteShotRows,
   endPointRows,
+  hitterRows,
   restoreShotRows,
   settleGameRows,
+  settleServerRows,
   shiftRows,
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
@@ -491,5 +493,80 @@ test.describe("games put their own boundaries right, once checked", () => {
       p.id === "q1" ? { ...p, dismissed: [GAME_RIGHT_KEY] } : p,
     );
     expect(games(settleGameRows(rows, true))).toEqual([1, 1, 1, 1, 1, 2, 2]);
+  });
+});
+
+test.describe("one player serves a game", () => {
+  const served = (n: number, serverIsPlayer1: boolean, serveByP1 = true) =>
+    pt({
+      id: `v${n}`,
+      pointNumber: n,
+      videoTime: n * 10,
+      setNumber: 1,
+      gameNumber: 1,
+      serverIsPlayer1,
+      wonByPlayer1: true,
+      resultType: "Forehand Winner",
+      shots: [
+        shot(`v${n}a`, 1, serveByP1, "First Serve", "In", n * 10),
+        shot(`v${n}b`, 2, !serveByP1, "Backhand", "In", n * 10 + 1),
+        shot(`v${n}c`, 3, serveByP1, "Forehand", "In", n * 10 + 2),
+      ],
+    });
+
+  test("a point filed under the other server takes the game's", () => {
+    const rows = toLabelPoints([
+      served(1, true),
+      served(2, true),
+      served(3, false),
+      served(4, true),
+    ]);
+    const after = settleServerRows(rows);
+    expect(after.map((p) => p.server)).toEqual(["p1", "p1", "p1", "p1"]);
+    // Its strokes already had p1 serving, so nobody changes hands.
+    expect(after[2].winner).toBe("p1");
+    expect(after[2].shots.map((s) => s.hitter)).toEqual(["p1", "p2", "p1"]);
+  });
+
+  test("a point hit the other way round changes hands whole", () => {
+    const rows = toLabelPoints([
+      served(1, true),
+      served(2, true),
+      served(3, true, false),
+      served(4, true),
+    ]);
+    const after = settleServerRows(rows);
+    expect(after[2].shots.map((s) => s.hitter)).toEqual(["p1", "p2", "p1"]);
+    expect(after[2].winner).toBe("p2");
+    // The rest of the game is as it was.
+    expect(after[0]).toBe(rows[0]);
+  });
+
+  test("a serve given to the other player carries its point and its game", () => {
+    // Two points of p1's game. The cleaner says point 1's serve was p2's.
+    const rows = toLabelPoints([served(1, true), served(2, true)]);
+    const after = hitterRows(rows, "v1a", "p2");
+    // The whole game is p2's to serve, and both points changed hands.
+    expect(after.map((p) => p.server)).toEqual(["p2", "p2"]);
+    expect(after[0].shots.map((s) => s.hitter)).toEqual(["p2", "p1", "p2"]);
+    expect(after[0].winner).toBe("p2");
+    expect(after[1].shots.map((s) => s.hitter)).toEqual(["p2", "p1", "p2"]);
+  });
+
+  test("any other shot given to the other player is only itself", () => {
+    const rows = toLabelPoints([served(1, true)]);
+    const after = hitterRows(rows, "v1c", "p2");
+    expect(after[0].shots.map((s) => s.hitter)).toEqual(["p1", "p2", "p2"]);
+    expect(after[0].server).toBe("p1");
+  });
+
+  test("half a game each is two games in one: left for the cleaner", () => {
+    const rows = toLabelPoints([
+      served(1, true),
+      served(2, true),
+      served(3, false, false),
+      served(4, false, false),
+    ]);
+    expect(settleServerRows(rows)).toBe(rows);
   });
 });
