@@ -105,3 +105,21 @@ export function courtClickEnd(
   const own = clickedTop === hitterTop;
   return own !== flip ? "contact" : "landing";
 }
+
+/**
+ * What making a shot a serve also writes, in cleaning: the serve is the
+ * server's. A shot added after a first serve is given to the other player
+ * (a rally alternates), so making it the second serve would leave it the
+ * receiver's and the console would ask about a "Serve by the receiver".
+ * Empty for any other stroke, and for a serve already the server's.
+ */
+export function serveHitterPatch(
+  stroke: string | null | undefined,
+  hitter: "p1" | "p2" | null,
+  server: "p1" | "p2" | null,
+): { hitter?: "p1" | "p2" } {
+  const serve = stroke === "first_serve" || stroke === "second_serve";
+  return serve && server !== null && hitter !== server
+    ? { hitter: server }
+    : {};
+}

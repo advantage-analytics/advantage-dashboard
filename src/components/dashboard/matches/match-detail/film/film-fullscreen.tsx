@@ -430,6 +430,9 @@ function letBarsFold(): () => void {
 
 /** The court card's marks in clean mode: the overlay draws them instead. */
 const NO_MARKS: readonly FilmCourtMark[] = [];
+/** The cleaning court's legend: the words under its pointer. */
+const CLEAN_LEGEND = { contact: "Hit", bounce: "Lands" };
+
 const NO_ORIGINALS: ReadonlyMap<string, MatchShot> = new Map();
 
 const NO_HOLD = () => {};
@@ -1935,7 +1938,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     ? "Pick a shot in the list"
     : !courtCleans
       ? (cleanCallOf(cleanShot.result) ?? "Pick it to move it")
-      : "Click to place it";
+      : // The pointer says which end a click places, and the legend names
+        // both; a third line only crowded them out (2026-12-18).
+        "";
 
   // The literal `<FilmCourtLayer court={{ … }}>` reads below would otherwise
   // rebuild every render; every field here is already stable (a primitive,
@@ -1961,7 +1966,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       youName: lastNameOf(sides.you.name),
       opponentName: lastNameOf(sides.opp.name),
       controls: chrome,
-      onSwapMode: swapCourtMode,
+      // Cleaning reads one shot at a time: there is no other mode to swap to.
+      onSwapMode: cleaning ? undefined : swapCourtMode,
+      legend: cleaning ? CLEAN_LEGEND : undefined,
       // The header x and the transport's control are one toggle.
       onHide: toggleCourt,
       onSelectMark: selectMark,

@@ -9,6 +9,7 @@ import {
   shotDirection,
   courtClickEnd,
   hitterAtTop,
+  serveHitterPatch,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-edits";
 import {
   readsAsAdScoring,
@@ -224,4 +225,15 @@ test.describe("the court's click: the hit on the hitter's half, the landing acro
     // Nobody placed: what the room asked for.
     expect(courtClickEnd(true, null, false, "contact")).toBe("contact");
   });
+});
+
+test("a shot made a serve is the server's", () => {
+  // Added after the first serve, so given to the receiver; now a second serve.
+  expect(serveHitterPatch("second_serve", "p2", "p1")).toEqual({
+    hitter: "p1",
+  });
+  // Already the server's, or not a serve: nothing more to write.
+  expect(serveHitterPatch("second_serve", "p1", "p1")).toEqual({});
+  expect(serveHitterPatch("forehand", "p2", "p1")).toEqual({});
+  expect(serveHitterPatch("first_serve", "p2", null)).toEqual({});
 });

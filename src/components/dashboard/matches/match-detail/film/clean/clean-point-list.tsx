@@ -68,6 +68,7 @@ import { useMatchFilters } from "@/components/dashboard/matches/match-detail/mat
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
 import { CleanShotTray } from "./clean-shot-tray";
+import { serveHitterPatch } from "./clean-edits";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { LabelShotPatch } from "@/lib/services/labels/edit";
 import {
@@ -1665,7 +1666,15 @@ function CleanShotRow({
         value={shot.stroke}
         options={may("stroke") ? STROKE_OPTIONS : null}
         onPick={(value) =>
-          patch(strokeChangePatch(shot, value as LabelShotPatch["stroke"]))
+          patch({
+            ...strokeChangePatch(shot, value as LabelShotPatch["stroke"]),
+            ...serveHitterPatch(
+              value,
+              shot.hitter,
+              session.rows.find((point) => point.id === shot.labelPointId)
+                ?.server ?? null,
+            ),
+          })
         }
       />
       <ValueMenu

@@ -63,6 +63,7 @@ import {
   useCleanTools,
 } from "./clean-point-list";
 import { directionOptions, directionPatch } from "./clean-direction";
+import { serveHitterPatch } from "./clean-edits";
 import { cleaningExport, downloadCleaning } from "./clean-export";
 import type { CleanGuide } from "./clean-flags";
 import { cleanShortcutGroups } from "./clean-shortcuts";
@@ -459,7 +460,10 @@ export function CleanRail({
           s.patchShot(
             shot.id,
             "stroke" in change
-              ? strokeChangePatch(shot, change.stroke)
+              ? {
+                  ...strokeChangePatch(shot, change.stroke),
+                  ...serveHitterPatch(change.stroke, shot.hitter, point.server),
+                }
               : change,
           );
         }
