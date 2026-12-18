@@ -97,5 +97,9 @@ Keyed by the friend's account as today, so a replay grants nothing.
 - `p_verify` defaults to null, meaning "as the plan says" (Player Verified true,
   everyone else false), so today's callers need no change until the upload
   switch arrives in PR 4.
+- PR 4 sends it: the last step's switch posts `verify` to `/api/splitstep/jobs`,
+  which records it on the job at the claim and passes it to the reservation; a
+  retry reads a recorded yes back from the row, and a resubmission carries the
+  parent's. A verified job joins the labellers' To do even with Auto To-do off.
 - Extra hours bought at checkout carry the buyer's plan's kind in the session
   metadata (`hour_kind`); the friend reward is written `verified`.

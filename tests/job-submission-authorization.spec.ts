@@ -142,6 +142,8 @@ interface Harness {
   deps: SubmitJobDeps;
   /** Every `reserveQuota` call — a non-empty list means a second was spent. */
   reserved: Array<{ jobId: string; workspaceId: string; seconds: number }>;
+  /** The `verify` each reservation was asked with, in order. */
+  verifies: Array<boolean | null>;
   released: string[];
   /** Every body handed to the vendor stub. */
   sent: SplitStepJobRequest[];
@@ -176,6 +178,7 @@ function harness(input: {
 }): Harness {
   const h: Harness = {
     reserved: [],
+    verifies: [],
     released: [],
     sent: [],
     patches: [],
@@ -217,8 +220,9 @@ function harness(input: {
         h.rosterReads.push(programId);
         return input.roster === undefined ? ROSTER : input.roster;
       },
-      reserveQuota: async ({ jobId, workspace, seconds }) => {
+      reserveQuota: async ({ jobId, workspace, seconds, verify }) => {
         h.reserved.push({ jobId, workspaceId: workspace.id, seconds });
+        h.verifies.push(verify);
         return (
           input.reservation ?? {
             ok: true,
@@ -1128,4 +1132,50 @@ test("accepted admin vendor POST with lost queued write retains quota for reconc
   expect((await call(h)).status).toBe(503);
   expect(h.sent).toHaveLength(1);
   expect(h.released).toEqual([]);
+});
+
+// ── The verify switch (pricing 2027, PR 4) ─────────────────────────────────
+
+/** A personal match: the only kind whose job records the verify switch. */
+const OWN = { match: match({ program_id: null, player1_id: VIEWER }) };
+
+test("the verify switch is recorded at the claim and reserved with", async () => {
+  for (const verify of [true, false]) {
+    const h = harness(OWN);
+    const r = await call(h, { ...FIRST_SUBMIT, verify });
+    expect(r.status).toBe(200);
+    expect(h.claims[0].patch.verify).toBe(verify);
+    expect(h.verifies).toEqual([verify]);
+  }
+});
+
+test("no answer leaves verify to the plan: nothing recorded, null reserved", async () => {
+  const h = harness(OWN);
+  expect((await call(h)).status).toBe(200);
+  expect("verify" in h.claims[0].patch).toBe(false);
+  expect(h.verifies).toEqual([null]);
+});
+
+test("a retry keeps a recorded yes, and reads a row's false as no answer", async () => {
+  const yes = harness({ ...OWN, job: job({ verify: true }) });
+  expect((await call(yes, RETRY)).status).toBe(200);
+  expect(yes.verifies).toEqual([true]);
+
+  // `verify` defaults to false, so a false on the row may be nobody's answer.
+  const unset = harness({ ...OWN, job: job({ verify: false }) });
+  expect((await call(unset, RETRY)).status).toBe(200);
+  expect(unset.verifies).toEqual([null]);
+});
+
+test("a non-boolean verify in the body is ignored", async () => {
+  const h = harness(OWN);
+  expect((await call(h, { ...FIRST_SUBMIT, verify: "yes" })).status).toBe(200);
+  expect(h.verifies).toEqual([null]);
+});
+
+test("a team job never records a client's verify: its plan decides", async () => {
+  const h = harness({});
+  expect((await call(h, { ...FIRST_SUBMIT, verify: true })).status).toBe(200);
+  expect("verify" in h.claims[0].patch).toBe(false);
+  expect(h.verifies).toEqual([null]);
 });

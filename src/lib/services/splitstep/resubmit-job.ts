@@ -268,6 +268,8 @@ export interface ResubmitIo {
     userId: string;
     workspace: Workspace;
     seconds: number;
+    /** The parent's `verify`: a verified match is retried verified. */
+    verify: boolean | null;
   }): Promise<QuotaReservation>;
   /** `releaseQuota()`. */
   releaseQuota(jobId: string): Promise<void>;
@@ -340,6 +342,8 @@ interface ParentJob {
   initial_top_player_is_player1: boolean | null;
   ad_scoring: boolean | null;
   fixed_camera: boolean | null;
+  /** What the parent's reservation decided (`processing_jobs.verify`). */
+  verify?: boolean | null;
   resubmitted_from_job_id: string | null;
   playback_object_key: string | null;
   playback_status: string | null;
@@ -431,7 +435,7 @@ export async function resubmitJob(params: {
   const { data: parentRow, error: parentError } = await supabase
     .from("processing_jobs")
     .select(
-      "id, match_id, created_by, status, error_category, error_code, error_step, video_object_key, start_time_seconds, end_time_seconds, initial_top_player_is_player1, ad_scoring, fixed_camera, resubmitted_from_job_id, playback_object_key, playback_status, playback_store",
+      "id, match_id, created_by, status, error_category, error_code, error_step, video_object_key, start_time_seconds, end_time_seconds, initial_top_player_is_player1, ad_scoring, fixed_camera, verify, resubmitted_from_job_id, playback_object_key, playback_status, playback_store",
     )
     .eq("id", jobId)
     .maybeSingle();
@@ -1277,6 +1281,10 @@ async function reserveForChild(params: {
     userId: parent.created_by,
     workspace: effectiveWorkspace,
     seconds,
+    // A parent sent to be verified is retried verified. A false is also the
+    // default every job that never chose carries, so it is no answer: the
+    // plan decides, as it did for the parent.
+    verify: parent.verify === true ? true : null,
   });
   return reservation.ok
     ? { ok: true }

@@ -239,6 +239,12 @@ export async function reserveQuota(params: {
   /** The workspace being billed. Decides both the ledger and the cap. */
   workspace: Workspace;
   seconds: number;
+  /**
+   * Whether a person checks this match (the upload's verify switch). Null or
+   * absent: as the plan says (`reserve_plan_personal_quota`'s `p_verify`
+   * null). Personal workspaces only; a team's plan decides for it.
+   */
+  verify?: boolean | null;
   now?: Date;
 }): Promise<QuotaReservation> {
   const { supabase, jobId, userId, workspace, seconds, now } = params;
@@ -312,6 +318,7 @@ export async function reserveQuota(params: {
       workspace,
       allowance,
       seconds,
+      verify: params.verify ?? null,
       now,
     });
   }
@@ -381,10 +388,19 @@ async function reservePersonal(params: {
   workspace: Workspace;
   allowance: VideoAllowance;
   seconds: number;
+  verify: boolean | null;
   now?: Date;
 }): Promise<QuotaReservation> {
-  const { supabase, jobId, userId, workspace, allowance, seconds, now } =
-    params;
+  const {
+    supabase,
+    jobId,
+    userId,
+    workspace,
+    allowance,
+    seconds,
+    verify,
+    now,
+  } = params;
 
   // The personal workspace's id IS the user's id; the SQL keys both the free
   // ledger and the credits on it. A mismatch would spend one person's credits
@@ -406,6 +422,7 @@ async function reservePersonal(params: {
           ...windowArgs(allowance),
           p_seconds: Math.ceil(seconds),
           p_cap_seconds: allowance.capSeconds,
+          p_verify: verify,
         })
       : supabase.rpc("reserve_personal_quota", {
           p_job_id: jobId,
@@ -434,6 +451,19 @@ async function reservePersonal(params: {
     };
   }
 
+  if (
+    verify === true &&
+    allowance.windowed &&
+    defaultCreditKind(workspace.plan) !== "verified"
+  ) {
+    return {
+      ok: false,
+      usedSeconds: row.used_seconds,
+      capSeconds: row.cap_seconds,
+      message: verifiedRefusalMessage(seconds),
+    };
+  }
+
   return {
     ok: false,
     usedSeconds: row.used_seconds,
@@ -446,6 +476,20 @@ async function reservePersonal(params: {
       pastDue: allowance.pastDue === true,
     }),
   };
+}
+
+/**
+ * The refusal for a match sent to be verified without the verified hours to
+ * cover it: a Player or Free account switched verification on and has not
+ * paid for this match. The wizard asks for the payment before Send, so this
+ * is the server's answer to a stale page or a lost payment.
+ */
+export function verifiedRefusalMessage(neededSeconds: number): string {
+  return (
+    `Verifying this match needs ${formatHoursLong(neededSeconds)} of ` +
+    `verified hours. Pay for this match, or turn verification off to send ` +
+    `it with AI analysis.`
+  );
 }
 
 /**
@@ -662,8 +706,9 @@ export const defaultCreditKind = creditKindForPlan;
  * Whether the account holds a verified match it paid for that no upload has
  * used yet (`video_credits.pack = 'match'` with no live spend). While it does,
  * the next upload is a verified match: `reserve_plan_personal_quota` spends
- * verified hours. Reads `video_credit_spends`, so pass the service-role client
- * `peekQuota()` is given.
+ * verified hours. Reads `video_credit_spends`: the service-role client
+ * `peekQuota()` is given, or the player's own (both tables let an owner read
+ * their rows), which is how the upload wizard's verify switch asks.
  */
 export async function hasPaidMatch(
   supabase: SupabaseClient,

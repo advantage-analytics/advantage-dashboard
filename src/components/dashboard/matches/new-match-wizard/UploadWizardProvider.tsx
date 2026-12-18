@@ -33,6 +33,7 @@ import {
   stepHeading,
   subjectFirstNameOf,
 } from "./wizard-view";
+import { verifySendLabel } from "./verify-offer";
 
 /**
  * The wizard page's one context: state, actions and meta.
@@ -254,7 +255,11 @@ export function UploadWizardProvider({
         line: preset,
         subjectFirstName,
       }),
-      continueLabel: continueLabelFor(step, wizard.isCreating),
+      // The verify switch on and not yet paid: Send pays first.
+      continueLabel:
+        (step === "match" && !wizard.isCreating
+          ? verifySendLabel(wizard.verifyOffer)
+          : null) ?? continueLabelFor(step, wizard.isCreating),
       subjectFirstName,
       scoreCheckVisible: scoreCheck.visible,
       oneSetSettled: scoreCheck.oneSetSettled,
