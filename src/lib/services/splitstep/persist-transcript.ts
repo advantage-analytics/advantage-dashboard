@@ -31,6 +31,7 @@ import { RESULTS_BUCKET } from "./config";
 import { HAND_LABELLED_FLAG, LET_REPLAYED_FLAG } from "./derivation/flags";
 import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
 import { readAllPages } from "@/lib/data/admin-range-read";
+import { one } from "@/lib/data/embed";
 import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
 
 const LOG = "[splitstep:persist]";
@@ -560,7 +561,10 @@ export async function persistTranscript(params: {
         ok: false,
         reason: err instanceof Error ? err.message : String(err),
         transcript,
-        failure: "error",
+        // Nothing is written yet. On a rebuild that is a refusal, as for the
+        // previous-points read above: the published rows and the job's
+        // completed status stay. A first derivation stays retryable.
+        failure: keepPlayerMapping ? "refused" : "error",
       };
     }
 
@@ -744,25 +748,20 @@ interface KeptPlaylistItems {
   oldTimes: Map<string, number | null>;
 }
 
+type PointEmbed = { video_time: number | null };
+
 /** The match's derived points' playlist items, with each point's video time. */
 async function readPlaylistItems(
   supabase: ReturnType<typeof createAdminClient>,
   matchId: string,
 ): Promise<KeptPlaylistItems> {
-  const points = await readAllPages<{ id: string; video_time: number | null }>(
-    supabase
-      .from("points")
-      .select("id, video_time")
-      .eq("match_id", matchId)
-      .eq("derived", true)
-      .order("point_number"),
-    "could not read the match's points before the rebuild",
-  );
-  const items = await readAllPages<PlaylistItemRow>(
+  const rows = await readAllPages<
+    PlaylistItemRow & { points: PointEmbed | PointEmbed[] | null }
+  >(
     supabase
       .from("match_playlist_items")
       .select(
-        "playlist_id, point_id, added_by, added_at, points!inner(match_id, derived)",
+        "playlist_id, point_id, added_by, added_at, points!inner(match_id, derived, video_time)",
       )
       .eq("points.match_id", matchId)
       .eq("points.derived", true)
@@ -770,11 +769,14 @@ async function readPlaylistItems(
       .order("point_id"),
     "could not read the match's playlist items before the rebuild",
   );
-  return {
-    // Drop the embed: it is no column to write back.
-    items: items.map(({ points: _points, ...row }) => row as PlaylistItemRow),
-    oldTimes: new Map(points.map((p) => [p.id, p.video_time])),
-  };
+  const items: PlaylistItemRow[] = [];
+  const oldTimes = new Map<string, number | null>();
+  for (const { points, ...row } of rows) {
+    // The embed is no column to write back; it carries the old point's time.
+    oldTimes.set(row.point_id, one(points)?.video_time ?? null);
+    items.push(row as PlaylistItemRow);
+  }
+  return { items, oldTimes };
 }
 
 /**

@@ -13,6 +13,7 @@ import type { NextRequest } from "next/server";
 import { deriveAndPublish } from "@/lib/services/splitstep/derive-and-publish";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { callerReadsMatch } from "@/lib/services/matches/caller-reads-match";
 
 import {
   handleRederive,
@@ -62,14 +63,7 @@ export async function POST(
       };
     },
 
-    async callerReadsMatch(matchId) {
-      const { data, error } = await supabase
-        .from("matches")
-        .select("id")
-        .eq("id", matchId)
-        .maybeSingle();
-      return !error && data !== null;
-    },
+    callerReadsMatch: (matchId) => callerReadsMatch(supabase, matchId),
 
     async claimJob(id, from) {
       const { data, error } = await adminClient()

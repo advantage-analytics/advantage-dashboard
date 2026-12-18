@@ -20,6 +20,7 @@ import { authorizeAdminVideo } from "@/lib/services/programs/admin-video-access"
 import { type NextRequest } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+import { callerReadsMatch } from "@/lib/services/matches/caller-reads-match";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadEligibleRoster } from "@/lib/services/splitstep/eligible-roster";
 import { peekQuota } from "@/lib/services/splitstep/quota";
@@ -63,14 +64,7 @@ export async function POST(request: NextRequest) {
       return userId;
     },
 
-    async callerReadsMatch(matchId) {
-      const { data, error } = await supabase
-        .from("matches")
-        .select("id")
-        .eq("id", matchId)
-        .maybeSingle();
-      return !error && data !== null;
-    },
+    callerReadsMatch: (matchId) => callerReadsMatch(supabase, matchId),
 
     async loadMatch(matchId) {
       const { data, error } = await adminClient()
