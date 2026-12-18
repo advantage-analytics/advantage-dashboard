@@ -7,7 +7,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { readInviteCard } from "@/lib/data/invite-server";
-import type { InviteCardView } from "@/lib/data/invite-view";
+import { inviteCardView, type InviteCardView } from "@/lib/data/invite-view";
 import {
   ensureInviteAffiliate,
   inviteCode,
@@ -193,16 +193,15 @@ const friend = (id: string, name: string, at: string, plan = "free") => ({
 });
 
 test.describe("the card", () => {
-  test("the link carries their code as ?ref=", async () => {
+  test("the link carries their code as ?ref=, and the row names the code", async () => {
     const view = await load(fakeDb({ affiliates: [mine] }));
-    const markup = render(view!);
-    expect(markup).toContain("app.example.com/sign-up?ref=JORDAN-K4R2");
-    expect(text(markup)).toContain(
-      "Or tell them your code at checkout: JORDAN-K4R2",
-    );
+    expect(view!.link).toBe("app.example.com/sign-up?ref=JORDAN-K4R2");
+    const page = text(render(view!));
+    expect(page).toContain("Copy your link");
+    expect(page).toContain("or code JORDAN-K4R2");
   });
 
-  test("no invites: nothing earned, and where they will show", async () => {
+  test("no invites: nothing earned, none of this year's ten used", async () => {
     const view = await load(
       fakeDb({
         affiliates: [mine],
@@ -211,23 +210,18 @@ test.describe("the card", () => {
       }),
     );
     expect(view!.paid).toBe(0);
+    expect(view!.paidThisYear).toBe(0);
     expect(view!.earned).toBeNull();
-    const markup = render(view!);
-    expect(markup).toContain('data-empty="invites"');
-    expect(text(markup)).toContain(
-      "People who sign up with your link show here.",
-    );
-    expect(text(markup)).not.toContain("earned");
+    expect(text(render(view!))).toContain("0 of 10 friends this year");
   });
 
-  test("one friend paid: 2 verified hours, from the inviter-side grant", async () => {
+  test("one friend paid: counted from the inviter-side grant", async () => {
     const view = await load(
       fakeDb({
         affiliates: [mine],
         affiliate_referrals: [
           friend("u-maya", "Maya K.", "2026-11-20T10:00:00Z", "player"),
           friend("u-ethan", "Ethan P.", "2026-11-27T10:00:00Z"),
-          friend("u-sofia", "Sofia R.", "2026-12-01T10:00:00Z"),
         ],
         video_credits: [
           // Theirs: the one that counts.
@@ -251,32 +245,41 @@ test.describe("the card", () => {
       }),
     );
     expect(view!.paid).toBe(1);
-    const page = text(render(view!));
-    expect(page).toMatch(/Invite a player 2 verified hours earned/);
-    expect(page).toMatch(/Invites 3/);
-    expect(page).toMatch(
-      /MK Maya K\. Subscribed Dec 1 · 2 verified hours added for you Subscribed/,
-    );
-    expect(page).toMatch(/EP Ethan P\. Joined Nov 27 · on Free Pending/);
-    expect(page).toMatch(/SR Sofia R\. Joined Dec 1 · on Free Pending/);
+    expect(view!.invites.map((row) => row.status)).toEqual([
+      "Subscribed",
+      "Pending",
+    ]);
   });
 
-  test("the copy: 2 verified hours for the inviter once they subscribe, and no discount", async () => {
-    const view = await load(
-      fakeDb({
-        affiliates: [mine],
-        affiliate_referrals: [
-          friend("u-ethan", "Ethan P.", "2026-11-27T10:00:00Z"),
-        ],
-        video_credits: [],
-      }),
-    );
+  test("this year's count leaves out a friend rewarded over 12 months ago", () => {
+    const view = inviteCardView({
+      link: "app.example.com/sign-up?ref=JORDAN-K4R2",
+      code: "JORDAN-K4R2",
+      referrals: [],
+      grants: [
+        {
+          referral_grant_key: "ref:u-old:inviter",
+          created_at: "2025-12-01T00:00:00Z",
+        },
+        {
+          referral_grant_key: "ref:u-new:inviter",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      ],
+      now: new Date("2026-12-18T00:00:00Z"),
+    });
+    expect(view.paid).toBe(2);
+    expect(view.paidThisYear).toBe(1);
+    expect(text(render(view))).toContain("1 of 10 friends this year");
+  });
+
+  test("the copy: 10% off for friends, 2 verified hours for the inviter", async () => {
+    const view = await load(fakeDb({ affiliates: [mine] }));
     const page = text(render(view!));
-    expect(page).toContain("You get 2 verified hours when they subscribe.");
+    expect(page).toContain("Give 10% off, get a match on us");
     expect(page).toContain(
-      "An invite counts once they subscribe to Player or Player Verified. Free sign-ups don't earn an hour.",
+      "Friends get 10% off their plan for a year. You get 2 verified hours for each one who subscribes.",
     );
-    expect(page).not.toMatch(/%|discount|\boff\b/i);
   });
 
   test("Settings › Plan shows it in the personal workspace only, last", () => {

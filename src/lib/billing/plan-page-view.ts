@@ -24,6 +24,7 @@ import {
   type ScheduledChange,
 } from "./checkout-view";
 import type { PlanBilling } from "./plan-fields";
+import type { HoursLot } from "./video-hours-view";
 import type { PlanIntent } from "./plan-intent";
 import {
   ASK_QUESTIONS_PER_MONTH,
@@ -68,6 +69,16 @@ export interface PlanPageInput {
   resetsOn: string | null;
   /** The beta's last day — "Dec 31, 2026" — for an account still on it. */
   freeEnds: string;
+  /**
+   * Usable extra hours, lot by lot with their kind (`buildVideoHours()`).
+   * Absent (the design preview): the single-figure Video hours card.
+   */
+  lots?: readonly HoursLot[];
+  /**
+   * A Free account's first match is still unused: the free-match tile takes
+   * the Video hours card's place and holds the page's one primary button.
+   */
+  freeMatchOpen?: boolean;
   /**
    * MOCK ONLY — set by `/design/plans-2027` and by nothing else. How the plan
    * row would carry a change at renewal, before that is built.
@@ -281,7 +292,8 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
       action: {
         kind: "dialog",
         label: "Choose a plan",
-        tone: "primary",
+        // The free match's Upload is the page's one primary while it is open.
+        tone: input.freeMatchOpen ? "outline" : "primary",
         mode: { kind: "choose" },
       },
     });

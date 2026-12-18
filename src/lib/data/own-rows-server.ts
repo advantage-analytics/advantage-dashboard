@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase/server";
  * database requests when each loader read these rows for itself.
  */
 
-/** Referral and purchase rows of the viewer's `video_credits`. */
+/** The viewer's `video_credits` rows. */
 export interface OwnCreditRow {
   id: string;
   source: string | null;
@@ -24,12 +24,17 @@ export interface OwnCreditRow {
   created_at: string;
   expires_at: string;
   remaining_seconds: number;
+  /** `ai` or `verified`. */
+  kind: "ai" | "verified";
+  /** `match` for one paid verified match. */
+  pack: string | null;
 }
 
 /**
  * One read for the referral-hour lines (`ref:` keys, viewer's session; the
- * Activity tray and the invite card) and the code strip's "ever bought
- * hours" check (`source = purchase`).
+ * Activity tray and the invite card), the code strip's "ever bought hours"
+ * check (`source = purchase`) and the Video hours card's lots. Every row: a
+ * player holds a handful.
  */
 export const readOwnCreditRows = cache(
   async (userId: string): Promise<OwnCreditRow[]> => {
@@ -37,10 +42,9 @@ export const readOwnCreditRows = cache(
     const { data, error } = await client
       .from("video_credits")
       .select(
-        "id, source, referral_grant_key, created_at, expires_at, remaining_seconds",
+        "id, source, referral_grant_key, created_at, expires_at, remaining_seconds, kind, pack",
       )
       .eq("user_id", userId)
-      .or("referral_grant_key.like.ref:*,source.eq.purchase")
       .returns<OwnCreditRow[]>();
     if (error) throw new Error(`own credits read: ${error.message}`);
     return data ?? [];
