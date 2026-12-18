@@ -27,6 +27,7 @@ import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import { formatMatchDuration } from "@/lib/format/duration";
 import { matchPageUrl, matchShareUrl } from "@/lib/data/match-share-url";
+import { requestOrigin } from "@/lib/request-origin";
 import { displayName } from "@/lib/services/programs/invite-acceptance";
 import { getInitials } from "@/lib/data/match-utils";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
@@ -345,6 +346,7 @@ async function loadTeamAudience(
   matchId: string,
   programId: string,
   staffOnly: boolean,
+  origin: string,
 ): Promise<ShareAudience> {
   const [programResult, roleResult, rosterResult, avatars] = await Promise.all([
     supabase
@@ -385,7 +387,7 @@ async function loadTeamAudience(
     kind: "team",
     staffOnly,
     programName,
-    teamUrl: matchPageUrl(matchId),
+    teamUrl: matchPageUrl(matchId, origin),
     memberCount: rosterResult.error ? null : roster.length,
     faces: roster.slice(0, 3).map((member) => {
       const name = member.display_name ?? member.email?.split("@")[0] ?? "";
@@ -418,6 +420,10 @@ export async function getMatchShareState(
   detailRead?: Promise<ViewerMatchDetailData | null>,
 ): Promise<MatchShareState> {
   const supabase = await createClient();
+  // Both links are read on screen, so they carry the address the reader is
+  // on (`requestOrigin()`), not the configured one: a dev server opened from
+  // a phone on the network hands out a link that phone can open.
+  const origin = await requestOrigin();
   const [
     linkResult,
     canShareResult,
@@ -460,7 +466,7 @@ export async function getMatchShareState(
 
   const [audience, madeBy, linkExists, staffFacts, kept] = await Promise.all([
     programId
-      ? loadTeamAudience(supabase, matchId, programId, scouting)
+      ? loadTeamAudience(supabase, matchId, programId, scouting, origin)
       : Promise.resolve<ShareAudience>({ kind: "personal" }),
     resolveLinkMaker(createdBy, viewer),
     // Only a viewer who could not read the row needs asking, and only once
@@ -520,7 +526,7 @@ export async function getMatchShareState(
   return {
     link: token
       ? {
-          url: matchShareUrl(token),
+          url: matchShareUrl(token, origin),
           includesVisualizations:
             linkResult.data?.include_visualizations === true &&
             !kept.visualizations,

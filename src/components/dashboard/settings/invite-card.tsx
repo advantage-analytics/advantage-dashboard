@@ -4,12 +4,13 @@ import {
   SettingsCardTitle,
 } from "@/components/dashboard/settings/settings-card";
 import { StatePill } from "@/components/ui/state-pill";
+import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
 import type { InviteCardView } from "@/lib/data/invite-view";
 
 /**
  * Settings › Plan's last card (board 3, personal workspace only): the
  * player's invite link with Copy, their code, and the friends who signed up
- * with it. One hour each, once the friend's first payment clears.
+ * with it. The inviter earns verified hours once the friend's first payment clears.
  */
 export function InviteCard({ view }: { view: InviteCardView }) {
   return (
@@ -27,7 +28,7 @@ export function InviteCard({ view }: { view: InviteCardView }) {
           Invite a player
         </SettingsCardTitle>
         <span className="text-[12px] leading-[1.5] text-[var(--ink-600)]">
-          You both get an hour when they subscribe.
+          You get {INVITE_REWARD_HOURS} verified hours when they subscribe.
         </span>
       </div>
 
@@ -83,8 +84,8 @@ export function InviteCard({ view }: { view: InviteCardView }) {
 
       {view.invites.length > 0 && (
         <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
-          An invite counts once they pay for Player or Player Pro. Free sign-ups
-          don&apos;t earn an hour.
+          An invite counts once they subscribe to Player or Player Verified.
+          Free sign-ups don&apos;t earn an hour.
         </span>
       )}
     </SettingsCard>

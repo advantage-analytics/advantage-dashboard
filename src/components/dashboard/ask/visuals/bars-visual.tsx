@@ -5,6 +5,7 @@ import { barRowVideoHref } from "@/lib/services/ask/figure-video";
 import { cn } from "@/lib/utils";
 import { barWidth } from "./visual-geometry";
 import {
+  MeasureLabel,
   ROW_LABEL,
   VisualFrame,
   VisualKey,
@@ -36,56 +37,65 @@ export function BarsVisual({
 }) {
   return (
     <VisualFrame kind="bars" caption={visual.caption}>
-      <VisualKey
-        items={[
-          { label: visual.subjectLabel, color: SUBJECT },
-          { label: visual.baselineLabel, color: BASELINE },
-        ]}
-      />
-      <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {visual.rows.map((row, index) => {
-          const watch = barRowVideoHref(row.label, sources);
-          return (
-            <li
-              key={index}
-              data-ask-bar-row=""
-              style={{ "--ask-row": index } as CSSProperties}
-              className={cn(
-                "grid grid-cols-[minmax(0,168px)_minmax(0,1fr)] items-center gap-x-4 py-1.5",
-                WATCH_ROW,
-              )}
-            >
-              {watch ? (
-                <Link
-                  href={watch}
-                  data-ask-bar-watch=""
-                  className={cn(WATCH_LINK, ROW_LABEL)}
-                >
-                  {row.label}
-                  <WatchMark />
-                </Link>
-              ) : (
-                <span className={ROW_LABEL}>{row.label}</span>
-              )}
-              <span className="flex flex-col gap-1">
-                <Bar
-                  series={visual.subjectLabel}
-                  value={row.subject.value}
-                  text={row.subject.text}
-                  color={SUBJECT}
-                  strong
-                />
-                <Bar
-                  series={visual.baselineLabel}
-                  value={row.baseline.value}
-                  text={row.baseline.text}
-                  color={BASELINE}
-                />
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="@container/bars flex flex-col gap-3">
+        <VisualKey
+          items={[
+            { label: visual.subjectLabel, color: SUBJECT },
+            { label: visual.baselineLabel, color: BASELINE },
+          ]}
+        />
+        {/* One grid, each row a subgrid of it: the label column is as wide as
+          the longest label (wrapping only past 240px), so labels sit on one
+          line and every bar starts at the same x. Under 26rem (a phone)
+          there is no room for both side by side: each label sits over its
+          bars, which then run the full width. */}
+        <ul className="m-0 grid list-none grid-cols-[fit-content(240px)_minmax(0,1fr)] gap-x-4 gap-y-1 p-0 @max-[26rem]/bars:grid-cols-1 @max-[26rem]/bars:gap-y-2">
+          {visual.rows.map((row, index) => {
+            const watch = barRowVideoHref(row.label, sources);
+            return (
+              <li
+                key={index}
+                data-ask-bar-row=""
+                style={{ "--ask-row": index } as CSSProperties}
+                className={cn(
+                  "col-span-full grid grid-cols-subgrid items-center gap-y-1.5 py-1.5",
+                  WATCH_ROW,
+                )}
+              >
+                {watch ? (
+                  <Link
+                    href={watch}
+                    data-ask-bar-watch=""
+                    className={cn(WATCH_LINK, ROW_LABEL)}
+                  >
+                    <MeasureLabel label={row.label} />
+                    <WatchMark />
+                  </Link>
+                ) : (
+                  <span className={ROW_LABEL}>
+                    <MeasureLabel label={row.label} />
+                  </span>
+                )}
+                <span className="flex flex-col gap-1">
+                  <Bar
+                    series={visual.subjectLabel}
+                    value={row.subject.value}
+                    text={row.subject.text}
+                    color={SUBJECT}
+                    strong
+                  />
+                  <Bar
+                    series={visual.baselineLabel}
+                    value={row.baseline.value}
+                    text={row.baseline.text}
+                    color={BASELINE}
+                  />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </VisualFrame>
   );
 }

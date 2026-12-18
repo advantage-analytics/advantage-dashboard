@@ -24,7 +24,6 @@ import {
   markSummary,
   pointChanged,
   pointRowMarkList,
-  markTone,
   reviewChip,
   reviewFlag,
   stateHoverParts,
@@ -681,31 +680,9 @@ test.describe("the row roll-up", () => {
     });
   });
 
-  test("grey for the data, amber for the score: a missing shot is the score's only at the rally's end", () => {
+  test("grey for the data, amber for the score: a missing shot is always the data's", () => {
     const missing = sample("same_player_consecutive");
-    const shots = ["s1", "s2", "s3", "s4", "s5", "s6"].map((id) => ({
-      id,
-      status: "kept",
-    }));
-    const slot = (afterShotId: string) => [
-      {
-        kind: "missing_shot" as const,
-        key: "missing_shot:1" as const,
-        pointId: "p",
-        afterShotId,
-        hitter: "p1" as const,
-        videoTime: null,
-      },
-    ];
-    const p = { id: "p", shots };
-    // Mid-rally: three strokes or more after the gap.
-    expect(markTone(missing, p, slot("s2"))).toBe("data");
-    // Among the last three: who hit the last ball is in question.
-    expect(markTone(missing, p, slot("s4"))).toBe("score");
-    expect(markTone(missing, p, slot("s5"))).toBe("score");
-    // Its place unknown: data. Every other counted mark: the score.
-    expect(markTone(missing, p)).toBe("data");
-    expect(markTone(sample("winner_disputed"), p)).toBe("score");
+    // Data wherever the gap sits (2026-12-07).
     // One open data item is a grey chip; beside an open score item, amber.
     expect(chipOf([missing])).toMatchObject({ tone: "data" });
     expect(chipOf([missing, sample("winner_disputed")])).toMatchObject({
@@ -838,9 +815,9 @@ test.describe("the tiers on a point", () => {
       listPoint([listShot("s1")]),
       marksOf(
         [
-          sample("reserve_after_in"),
+          { ...sample("reserve_after_in"), tier: "hint" } as LabelMark,
           sample("ending_suspect_line"),
-          sample("reserve_after_in"),
+          { ...sample("reserve_after_in"), tier: "hint" } as LabelMark,
         ],
         {
           s1: [

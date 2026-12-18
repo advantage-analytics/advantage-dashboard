@@ -25,6 +25,7 @@ import {
   evaluateVideoProbe,
   formatProbeFps,
   UNREADABLE_VIDEO_MESSAGE,
+  undecodableContainerWarning,
   validateSplitStepVideo,
 } from "@/lib/services/upload/validators/splitstep-validator";
 import { videoExtensionFor } from "@/lib/services/splitstep/object-keys";
@@ -570,7 +571,7 @@ test.describe("a file not every browser can play is converted, never refused", (
     expect(evaluateVideoProbe(probe()).warnings).toBeUndefined();
   });
 
-  test("a phone's 4K HEVC is accepted and the uploader is told it will be converted", () => {
+  test("a phone's 4K HEVC is accepted, and the conversion is a grey notice", () => {
     const result = evaluateVideoProbe(
       probe({
         width: 3840,
@@ -580,27 +581,79 @@ test.describe("a file not every browser can play is converted, never refused", (
       }),
     );
     expect(result.success).toBe(true);
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings?.[0]).toContain("above 1080p and isn't H.264");
-    expect(result.warnings?.[0]).toContain("converted to 1080p H.264");
-    expect(result.warnings?.[0]).toContain("Keep the tab open");
+    // Not a warning: a warning turns the requirement row yellow, and a good
+    // HEVC file was removed over it (replay 01a25709, 2026-12-08).
+    expect(result.warnings).toBeUndefined();
+    expect(result.notices).toHaveLength(1);
+    expect(result.notices?.[0]).toMatch(
+      /^This video will be converted to 1080p H\.264/,
+    );
+    expect(result.notices?.[0]).toContain("Keep the tab open");
+    expect(result.notices?.[0]).not.toContain("isn't H.264");
   });
 
-  test("each reason is named on its own", () => {
+  test("her file: 1080p at a constant 30 fps in HEVC passes with no warning", () => {
+    const result = evaluateVideoProbe(
+      probe({
+        fps: 30,
+        averageFps: 30,
+        videoCodec: "hvc1",
+        canConvert: true,
+      }),
+    );
+    expect(result.success).toBe(true);
+    expect(result.warnings).toBeUndefined();
+    expect(result.notices).toHaveLength(1);
+  });
+
+  test("a browser that can't convert names each reason on its own", () => {
     expect(
-      evaluateVideoProbe(probe({ videoCodec: "hevc", canConvert: true }))
+      evaluateVideoProbe(probe({ videoCodec: "hevc", canConvert: false }))
         .warnings?.[0],
-    ).toMatch(/^This video isn't H\.264, so/);
+    ).toMatch(/^This video isn't H\.264, and/);
     expect(
       evaluateVideoProbe(
         probe({
           width: 3840,
           height: 2160,
           videoCodec: "avc",
-          canConvert: true,
+          canConvert: false,
         }),
       ).warnings?.[0],
-    ).toMatch(/^This video is above 1080p, so/);
+    ).toMatch(/^This video is above 1080p, and/);
+  });
+
+  test("a container this browser can't preview leads with 'You can continue'", async () => {
+    const warning = undecodableContainerWarning(".mov");
+    expect(warning).toMatch(
+      /^You can continue\. This browser can't preview \.mov files/,
+    );
+    // Unchecked, so it must still say what the probe would have refused.
+    expect(warning).toContain("recorded sideways at 1080p and 30 fps or more");
+    expect(warning).not.toContain("reject");
+    // The validator returns exactly this sentence as its one warning.
+    const g = globalThis as { document?: unknown };
+    const before = g.document;
+    g.document = { createElement: () => ({ canPlayType: () => "" }) };
+    try {
+      const file = new File([new Uint8Array(16)], "match.mov", {
+        type: "video/quicktime",
+      });
+      const result = await validateSplitStepVideo(file);
+      expect(result.success).toBe(true);
+      expect(result.warnings).toEqual([warning]);
+    } finally {
+      g.document = before;
+    }
+  });
+
+  test("the conversion notice promises no save step", () => {
+    // The admin resume-upload screen shows it for a match saved long ago.
+    const notice = evaluateVideoProbe(
+      probe({ videoCodec: "hevc", canConvert: true }),
+    ).notices?.[0];
+    expect(notice).toContain("before it uploads");
+    expect(notice).not.toContain("when the match is saved");
   });
 
   test("a container we could not read is promised nothing", () => {

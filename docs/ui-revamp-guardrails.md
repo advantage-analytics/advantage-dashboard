@@ -1384,7 +1384,9 @@ plausible, and every statistic belongs to the wrong player.
 2. **Set scores are reordered top-player-first** before sending. That ordering
    depends on #1 being right.
 3. **Tiebreak sets send the GAME count.** A 7-6 set is `[7, 6]` — never the
-   tiebreak points.
+   tiebreak points. The one exception is a match tiebreak played instead of a
+   final set, stored as a 1-0 set: it sends its points (`[10, 8]`), never
+   `[1, 0]` (`matchTiebreakPoints()` in `job-request.ts`).
 
 If a redesign changes how these are asked, keep the _meaning_ identical and
 re-read `job-request.ts`'s header comment first.

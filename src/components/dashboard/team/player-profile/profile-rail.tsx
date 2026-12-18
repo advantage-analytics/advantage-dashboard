@@ -11,11 +11,23 @@ import {
   type PlayerIdentitySchool,
 } from "@/components/dashboard/team/player-identity";
 import { opponentPlaysLabel } from "@/components/dashboard/opponents/opponent-style";
+import { PlayerSchoolLine } from "@/components/dashboard/team/player-school-line";
+import { PersonAvatar } from "@/components/ui/person-avatar";
+import { EmptyMark } from "@/components/ui/empty-mark";
+import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
+import { getInitials } from "@/lib/data/match-utils";
+import { recordLabel } from "@/lib/data/player-profile";
 import { YouPill } from "@/components/ui/you-pill";
 import type { PlayerProfile } from "@/lib/data/player-profile-server";
 import type { OpponentProfile } from "@/lib/data/opponent-profile-server";
 import type { ScoutedPlayer } from "@/lib/data/scouted-player-server";
 import { ROSTER_PLAYER_PARAM } from "@/lib/data/roster-player-cut";
+import type { TeamSeasonSummary } from "@/lib/data/team-season-server";
+import {
+  canUploadForProgram,
+  teamLabel,
+  type Workspace,
+} from "@/lib/workspace/types";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
@@ -216,6 +228,260 @@ export function ProfilePlayerBlock({
         lineupSpot={profile.lineupSpot}
         plays={opponentPlaysLabel(profile.hand, profile.backhand)}
       />
+    </PlayerBlock>
+  );
+}
+
+/**
+ * The personal Statistics page's rail (`/dashboard/statistics`): the roster
+ * profile's, about the viewer in their own personal workspace (board
+ * FullPersonal). The parts are the same — the block, `ProfileViewSwitcher`,
+ * the two rows out to the lists, New match at the foot — and what changes is
+ * what a personal workspace has:
+ *
+ *   - the block is the viewer's avatar and name, and their school under it
+ *     only when one is passed. No crest (no program), no Record / Lineup /
+ *     Plays list (a lineup is a roster's, and the season below is the
+ *     record), no Coach-managed glyph (nobody manages a personal account but
+ *     its owner), no `You` pill and no "Personal" subtitle: the whole
+ *     workspace is theirs, so a mark saying so marks nothing;
+ *   - Matches and Opponents open the workspace's own lists unfiltered — a
+ *     personal list holds only the viewer's matches already — and a count of
+ *     0 is plain text, as on the roster profile;
+ *   - New match always opens the wizard: the viewer may always upload into
+ *     their own workspace.
+ */
+export function PersonalProfileRail({
+  name,
+  photoUrl,
+  school,
+  matchesCount,
+  opponentsCount,
+}: {
+  /** The viewer's display name (`Viewer.name`). */
+  name: string;
+  /** Their profile photo, or null to draw initials. */
+  photoUrl: string | null;
+  /** Their school, or null to draw no school line. */
+  school: string | null;
+  /** Their personal matches, practice and scouting left out (`PersonalSeasonSummary`). */
+  matchesCount: number;
+  /** Distinct opponents across those matches. */
+  opponentsCount: number;
+}) {
+  return (
+    <MatchReportRail label="Player summary">
+      <PersonalPlayerBlock name={name} photoUrl={photoUrl} school={school} />
+      <ProfileViewSwitcher />
+
+      <div className="mx-6 mt-2.5 h-px bg-[var(--border-hairline)]" />
+      <nav
+        aria-label="More about you"
+        className="flex flex-col gap-0.5 px-3 pt-2.5"
+      >
+        <RailRow
+          label="Matches"
+          count={matchesCount}
+          href="/dashboard/matches"
+        />
+        <RailRow
+          label="Opponents"
+          count={opponentsCount}
+          href="/dashboard/opponents"
+        />
+      </nav>
+
+      <MatchReportSpacer />
+      <MatchReportRailFooter>
+        <Link
+          href="/dashboard/matches/new"
+          className={cn(advButton("primary", "md"), "w-full")}
+        >
+          New match
+        </Link>
+      </MatchReportRailFooter>
+    </MatchReportRail>
+  );
+}
+
+/**
+ * The personal rail's block: `PlayerIdentity`'s header row (header D) alone —
+ * the 44px avatar beside the name, which wraps and is never truncated — with
+ * no crest badge and no facts list under it.
+ */
+function PersonalPlayerBlock({
+  name,
+  photoUrl,
+  school,
+}: {
+  name: string;
+  photoUrl: string | null;
+  school: string | null;
+}) {
+  return (
+    <PlayerBlock>
+      <div className="flex items-start gap-3">
+        <PersonAvatar
+          initials={getInitials(name)}
+          photoUrl={photoUrl}
+          className="size-11 shrink-0 text-[13px] font-light"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
+          <p className="text-[16px] leading-[22px] font-normal [text-wrap:balance] [overflow-wrap:anywhere] text-[var(--ink-900)]">
+            {name}
+          </p>
+          {school && (
+            <PlayerSchoolLine name={school} abbrev={null} conference={null} />
+          )}
+        </div>
+      </div>
+    </PlayerBlock>
+  );
+}
+
+/**
+ * The team Statistics page's rail (`/dashboard/team/statistics`, board
+ * FullTeam): the roster profile's, about the PROGRAM. The parts are the
+ * same — the block in the scoreboard's slot, `ProfileViewSwitcher`, the rows
+ * out to the lists, New match at the foot — and what changes is the subject:
+ *
+ *   - the block is the program's crest (`WorkspaceMark`, the 44px square in
+ *     the avatar's slot: a square says "workspace", a circle "person"), its
+ *     name and the squad under it ("Men's team", from `teamLabel()`), then a
+ *     two-row list: Record and Roster. Record is the INDIVIDUAL matches the
+ *     season below is folded over (`TeamSeasonSummary`, won and lost from
+ *     the team's seat), not the dual record Team Home prints — so it says
+ *     "Individual matches" beside the figure, and the two cannot be read as
+ *     one number. Roster counts players, staff left out;
+ *   - Matches, Players and Opponents open the workspace's own lists
+ *     unfiltered: each already holds only this program's rows. A count of 0
+ *     is plain text, as on the roster profile;
+ *   - New match is drawn only when the viewer may upload for the program
+ *     (`canUploadForProgram`, the rule the wizard enforces) — absent, never
+ *     disabled, so the rail never opens a door the next page closes.
+ */
+export function TeamProfileRail({
+  workspace,
+  summary,
+}: {
+  /** The active team workspace: its name, squad, crest and upload rule. */
+  workspace: Pick<
+    Workspace,
+    | "kind"
+    | "name"
+    | "team"
+    | "mark"
+    | "iconUrl"
+    | "role"
+    | "uploadPolicy"
+    | "memberUploadEnabled"
+  >;
+  /** The team's counts (`getTeamSeasonSummary`). */
+  summary: Pick<
+    TeamSeasonSummary,
+    "wins" | "losses" | "matchesPlayed" | "rosterPlayers" | "opponentsCount"
+  >;
+}) {
+  return (
+    <MatchReportRail label="Team summary">
+      <TeamBlock workspace={workspace} summary={summary} />
+      <ProfileViewSwitcher />
+
+      <div className="mx-6 mt-2.5 h-px bg-[var(--border-hairline)]" />
+      <nav
+        aria-label="More about this team"
+        className="flex flex-col gap-0.5 px-3 pt-2.5"
+      >
+        <RailRow
+          label="Matches"
+          count={summary.matchesPlayed}
+          href="/dashboard/matches"
+        />
+        <RailRow
+          label="Players"
+          count={summary.rosterPlayers}
+          href="/dashboard/team/roster"
+        />
+        <RailRow
+          label="Opponents"
+          count={summary.opponentsCount}
+          href="/dashboard/opponents"
+        />
+      </nav>
+
+      <MatchReportSpacer />
+      {canUploadForProgram(workspace) && (
+        <MatchReportRailFooter>
+          <Link
+            href="/dashboard/matches/new"
+            className={cn(advButton("primary", "md"), "w-full")}
+          >
+            New match
+          </Link>
+        </MatchReportRailFooter>
+      )}
+    </MatchReportRail>
+  );
+}
+
+/**
+ * The team rail's block: `PlayerIdentity`'s geometry (header D) with the
+ * program in the person's place — the crest square where the avatar sits,
+ * the name (wrapping, never truncated) and the squad line beside it, then
+ * the labelled list at full width, values on the name's edge.
+ */
+function TeamBlock({
+  workspace,
+  summary,
+}: {
+  workspace: Pick<Workspace, "kind" | "name" | "team" | "mark" | "iconUrl">;
+  summary: Pick<TeamSeasonSummary, "wins" | "losses" | "rosterPlayers">;
+}) {
+  const squad = teamLabel(workspace.team);
+  const decided = summary.wins + summary.losses;
+  const players = summary.rosterPlayers;
+  return (
+    <PlayerBlock>
+      <div className="flex flex-col gap-4">
+        <div className="flex items-start gap-3">
+          <WorkspaceMark
+            workspace={workspace}
+            className="size-11 rounded-[var(--radius-element)] text-[16px]"
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
+            <p className="text-[16px] leading-[22px] font-normal [text-wrap:balance] [overflow-wrap:anywhere] text-[var(--ink-900)]">
+              {workspace.name}
+            </p>
+            {squad && (
+              <span className="min-w-0 text-[12px] leading-[18px] [overflow-wrap:anywhere] text-[var(--ink-600)]">
+                {`${squad} team`}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-y-1.5 text-[12px] leading-[18px]">
+          <dt className="text-[var(--ink-600)]">Record</dt>
+          <dd className="flex h-7 items-center gap-1">
+            {decided > 0 ? (
+              <>
+                <span className="tabular text-[var(--ink-900)]">
+                  {recordLabel(summary.wins, summary.losses)}
+                </span>
+                <span className="text-[var(--ink-600)]">
+                  · Individual matches
+                </span>
+              </>
+            ) : (
+              <EmptyMark label="No record yet" />
+            )}
+          </dd>
+          <dt className="text-[var(--ink-600)]">Roster</dt>
+          <dd className="tabular text-[var(--ink-900)]">
+            {`${players} ${players === 1 ? "player" : "players"}`}
+          </dd>
+        </dl>
+      </div>
     </PlayerBlock>
   );
 }

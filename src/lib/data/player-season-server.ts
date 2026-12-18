@@ -725,6 +725,22 @@ export async function requestCaching(
 }
 
 /**
+ * `requestCaching` for the viewer's PERSONAL season
+ * (`personal-season-server.ts`): the same caches under a scope of its own
+ * kind, which carries no program id and which no program id can equal
+ * (`seasonPointsCacheKey`). Nobody signed in caches nothing.
+ */
+export async function requestPersonalCaching(): Promise<SeasonPointsCaching | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  return {
+    cache: seasonPointsCache,
+    lobs: seasonLobsCache,
+    scope: { kind: "personal", viewerId: user.id },
+  };
+}
+
+/**
  * The profile's season, for the request. `null` for an id that names nobody
  * on this roster, as `getPlayerProfile` answers it.
  *

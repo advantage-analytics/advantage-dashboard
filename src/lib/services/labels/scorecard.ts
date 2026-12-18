@@ -50,7 +50,6 @@ import {
   foldReviewItems,
   placementMissing,
   approachPlacementMissing,
-  returnInLandingOut,
   groundstrokeAtNet,
   serveAfterServeIn,
   type MarkTone,
@@ -464,7 +463,6 @@ function seededStrokeQuestions(
   const asked: (LabelMark | null)[] = [
     placementMissing(seeded, ghosts),
     approachPlacementMissing(seeded, ghosts),
-    returnInLandingOut(seeded, ghosts),
     groundstrokeAtNet(seeded, ghosts),
   ];
   return asked.filter((mark): mark is LabelMark => mark !== null);

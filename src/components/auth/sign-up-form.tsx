@@ -74,6 +74,9 @@ export function SignUpForm({
       track("sign_up_refused", {
         field: refusal.field,
         reason: refusal.reason,
+        ...(refusal.password_missing && {
+          password_missing: refusal.password_missing,
+        }),
       });
       setError({ field: refusal.field, message: refusal.message });
       return;

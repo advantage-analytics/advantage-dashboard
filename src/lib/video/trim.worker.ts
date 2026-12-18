@@ -215,6 +215,9 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       source: new BlobSource(msg.file),
     });
 
+    // Each step is named before its first await: the page stops a worker
+    // that goes quiet, and reports the last step it heard (trim-watchdog.ts).
+    post({ type: "stage", stage: "reading" });
     let sourceDurationSeconds: number;
     try {
       sourceDurationSeconds = await input.computeDuration();
@@ -230,6 +233,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       return;
     }
 
+    post({ type: "stage", stage: "storage" });
     let opfsAvailable = false;
     try {
       root = await navigator.storage.getDirectory();
@@ -250,6 +254,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       quotaFreeBytes = null;
     }
 
+    post({ type: "stage", stage: "planning" });
     const sourceVideo = await readSourceVideo(
       input,
       exceedsUploadLimit(msg.file.size),
@@ -276,6 +281,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       return;
     }
 
+    post({ type: "stage", stage: "writing" });
     const fileHandle = await root.getFileHandle(msg.outputName, {
       create: true,
     });
@@ -393,6 +399,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       post({ type: "cancelled" });
       return;
     }
+    post({ type: "stage", stage: "finishing" });
     await closed;
 
     access.flush();

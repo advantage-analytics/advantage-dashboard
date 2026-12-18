@@ -15,6 +15,7 @@ import {
   type Step,
 } from "./types";
 import type { UseUploadMatchWizardReturn } from "./useUploadMatchWizard";
+import type { ContinueBlockedReason } from "@/lib/analytics";
 
 type WhoPlayed = UseUploadMatchWizardReturn["whoPlayed"];
 type Eligibility = UseUploadMatchWizardReturn["eligibility"];
@@ -96,29 +97,30 @@ export function resumesPastSource(facts: {
   );
 }
 
+type BusyFacts = Pick<
+  UseUploadMatchWizardReturn,
+  | "step"
+  | "selectedProvider"
+  | "discipline"
+  | "whoPlayed"
+  | "uploadedFile"
+  | "isProbing"
+  | "isUploading"
+  | "isCreating"
+  | "parsingState"
+  | "formData"
+  | "minTrimSeconds"
+>;
+
 /**
- * Work in progress, per step: `null` when the step is free to continue, `""`
- * when it is waiting silently, a sentence when the footer should say why.
- * Separate from the missing-fields list because these are states to wait out
- * rather than fields to fill, and they read differently.
+ * What the step is waiting on, or `null` when it is free to continue. The one
+ * list of those conditions: the footer's `stepBusyLabel` and the analytics
+ * slug (`continueBlockedReason`) both read it.
  */
-export function stepBusyLabel(
-  wizard: Pick<
-    UseUploadMatchWizardReturn,
-    | "step"
-    | "selectedProvider"
-    | "discipline"
-    | "whoPlayed"
-    | "uploadedFile"
-    | "isProbing"
-    | "isUploading"
-    | "isCreating"
-    | "parsingState"
-    | "formData"
-    | "minTrimSeconds"
-  >,
+function stepBusyReason(
+  wizard: BusyFacts,
   trimSelected: number,
-): string | null {
+): ContinueBlockedReason | null {
   const {
     uploadedFile,
     isProbing,
@@ -128,41 +130,92 @@ export function stepBusyLabel(
     formData,
   } = wizard;
   switch (wizard.step) {
-    // Step 1 says nothing in the footer: Continue sleeps at 40% until a source
-    // and — in a team workspace — a player are chosen, and while Format says
-    // Doubles. The fields themselves are the sentence (Doubles brings its own
-    // refusal strip). The hook refuses Continue on the same three conditions.
+    // The hook refuses Continue on the same three conditions.
     case "provider":
-      return !wizard.selectedProvider ||
-        (wizard.whoPlayed.required && !wizard.whoPlayed.subject) ||
-        wizard.discipline === "doubles"
-        ? ""
-        : null;
-    // Steps 2 and 3 say nothing either: the zone, the row and the two
-    // questions carry their own state, and Continue sleeps at 40% until a file
-    // passes the check — and, on the trim step, until the window is wide
-    // enough and both camera answers are given.
+      if (!wizard.selectedProvider) return "no_source";
+      if (wizard.whoPlayed.required && !wizard.whoPlayed.subject)
+        return "no_player";
+      return wizard.discipline === "doubles" ? "doubles" : null;
     case "file":
-      return !uploadedFile || isProbing || isUploading || parsingState.isParsing
-        ? ""
+      if (!uploadedFile) return "no_file";
+      return isProbing || isUploading || parsingState.isParsing
+        ? "checking_file"
         : null;
     case "trim":
-      return !uploadedFile?.file ||
-        isProbing ||
-        trimSelected < wizard.minTrimSeconds ||
-        formData.fixedCamera === undefined ||
-        formData.initialTopPlayerIsPlayer1 === undefined
-        ? ""
+      if (!uploadedFile?.file) return "no_file";
+      if (isProbing) return "checking_file";
+      if (trimSelected < wizard.minTrimSeconds) return "window_too_short";
+      if (formData.fixedCamera === undefined) return "camera_unanswered";
+      return formData.initialTopPlayerIsPlayer1 === undefined
+        ? "camera_position_unanswered"
         : null;
     case "match":
-      return !uploadedFile
-        ? "Pick the file again on step 2"
-        : isUploading
-          ? "Validating file…"
-          : isCreating
-            ? "Saving…"
-            : null;
+      if (!uploadedFile) return "no_file";
+      if (isUploading) return "checking_file";
+      return isCreating ? "saving" : null;
   }
+}
+
+/**
+ * Work in progress, per step: `null` when the step is free to continue, `""`
+ * when it is waiting silently, a sentence when the footer should say why.
+ * Separate from the missing-fields list because these are states to wait out
+ * rather than fields to fill, and they read differently.
+ */
+export function stepBusyLabel(
+  wizard: BusyFacts,
+  trimSelected: number,
+): string | null {
+  const reason = stepBusyReason(wizard, trimSelected);
+  if (reason === null) return null;
+  // Steps 1 to 3 say nothing in the footer: the fields, the zone, the row and
+  // the two camera questions carry their own state (Doubles brings its own
+  // refusal strip), and Continue sleeps at 40% until they are answered.
+  if (wizard.step !== "match") return "";
+  if (reason === "no_file") return "Pick the file again on step 2";
+  return reason === "checking_file" ? "Validating file…" : "Saving…";
+}
+
+/**
+ * Did a press land on this box? The sleeping Continue has no pointer events
+ * of its own (`advButton()`), so the footer row hears the press and asks.
+ */
+export function pressIsInside(
+  box: { left: number; right: number; top: number; bottom: number },
+  x: number,
+  y: number,
+): boolean {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
+/**
+ * Why Continue is asleep, as the slug `upload_continue_blocked` sends — or
+ * null when it is awake. Read in the same order `wizardContinueBlocked`
+ * decides in (the step's busy state, the early-end question, eligibility,
+ * the import identity), so the slug names the gate that is actually holding.
+ * Analytics only: nothing on screen reads it.
+ */
+export function continueBlockedReason(
+  wizard: BusyFacts,
+  trimSelected: number,
+  gates: {
+    continueDisabled: boolean;
+    missingMatchAnswers: boolean;
+    rosterLoading: boolean;
+    eligibilityBlocked: boolean;
+    importIdentityBlocked: boolean;
+  },
+): ContinueBlockedReason | null {
+  if (!gates.continueDisabled) return null;
+  const busy = stepBusyReason(wizard, trimSelected);
+  if (busy !== null) return busy;
+  if (wizard.step === "match" && gates.missingMatchAnswers)
+    return "score_check";
+  if (gates.rosterLoading) return "roster_loading";
+  if (gates.eligibilityBlocked) return "eligibility";
+  if (wizard.step === "file" && gates.importIdentityBlocked)
+    return "import_identity";
+  return "unknown";
 }
 
 /**

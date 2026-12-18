@@ -1389,6 +1389,14 @@ function DetailsStepContentImpl({
   const [namingOpponent, setNamingOpponent] = useState(
     !formData.opponentName.trim(),
   );
+  // The Opponent field takes focus when it appears — on arriving at the step
+  // with no opponent named, and after "Change". `autoFocus` would also scroll
+  // the pane to it, which opened the step halfway down the page with the
+  // title and the first fields above the fold. Stable, so it runs on mount
+  // only.
+  const focusOpponentField = useCallback((el: HTMLInputElement | null) => {
+    el?.focus({ preventScroll: true });
+  }, []);
   const playersRef = useRef<HTMLDivElement>(null);
   const opponentMenuRef = useRef<HTMLDivElement>(null);
 
@@ -2035,7 +2043,7 @@ function DetailsStepContentImpl({
                 <Popover open={nameOpen} onOpenChange={setNameOpen}>
                   <PopoverAnchor asChild>
                     <input
-                      autoFocus
+                      ref={focusOpponentField}
                       value={nameTerm}
                       placeholder="Opponent"
                       aria-label="Opponent"

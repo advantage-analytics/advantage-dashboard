@@ -50,8 +50,13 @@ function setup({
         }),
       },
       "@/lib/data/match-share-server": {
-        matchShareUrl: (token: string) => `https://app.example.com/m/${token}`,
+        matchShareUrl: (token: string, origin: string) =>
+          `${origin}/m/${token}`,
         linkKeptFor: async () => kept,
+      },
+      // The address the sharer is on, which the link is built on.
+      "@/lib/request-origin": {
+        requestOrigin: async () => "https://app.example.com",
       },
       "@/lib/services/programs/tokens": { generateToken: () => "tok" },
     },

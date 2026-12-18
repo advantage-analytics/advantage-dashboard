@@ -7,6 +7,7 @@ import {
   opponentMatchesHref,
   rowDate,
 } from "@/components/dashboard/opponents/opponent-drawer-shared";
+import { PERSONAL_NAV } from "@/lib/dashboard/nav";
 import { UNKNOWN_OPPONENT_NAME } from "@/lib/data/personal-opponents";
 
 /**
@@ -27,11 +28,10 @@ test.describe("what both drawers share", () => {
     expect(isLive(nav, "/nowhere")).toBe(true);
   });
 
-  test("with Statistics and Ask both stubs the footer is one primary to Matches", () => {
+  test("with Ask a stub the footer is one primary to Matches", () => {
     expect(
       opponentDrawerFooter({
         nav,
-        statisticsHref: "/stats",
         askHref: "/ask",
         name: "Marit Solberg",
       }),
@@ -44,18 +44,38 @@ test.describe("what both drawers share", () => {
     });
   });
 
-  test("each link returns the day its nav flag is lifted", () => {
+  test("Ask returns the day its nav flag is lifted; the primary stays on Matches", () => {
     expect(
       opponentDrawerFooter({
         nav: [{ href: "/stats" }, { href: "/ask" }],
-        statisticsHref: "/stats",
         askHref: "/ask",
         name: "Marit Solberg",
       }),
     ).toEqual({
       ghost: { href: "/ask", label: "Ask about Marit" },
-      primary: { href: "/stats", label: "Open statistics vs. Marit" },
+      primary: {
+        href: "/dashboard/matches?q=Marit%20Solberg",
+        label: "View matches vs. Marit",
+      },
     });
+  });
+
+  test("with personal Statistics live, the drawer's primary still views matches", () => {
+    // Statistics is a real page in the personal workspace now, but it is the
+    // viewer's whole season with no per-opponent cut: "Open statistics vs.
+    // Marit" would promise a cut it does not make.
+    expect(isLive(PERSONAL_NAV, "/dashboard/statistics")).toBe(true);
+    const footer = opponentDrawerFooter({
+      nav: PERSONAL_NAV,
+      askHref: "/dashboard/ask",
+      name: "Marit Solberg",
+    });
+    expect(footer.primary).toEqual({
+      href: opponentMatchesHref("Marit Solberg"),
+      label: "View matches vs. Marit",
+    });
+    expect(footer.primary.href).toBe("/dashboard/matches?q=Marit%20Solberg");
+    expect(JSON.stringify(footer)).not.toContain("/dashboard/statistics");
   });
 
   test("a nameless group is addressed as this opponent and searches nothing", () => {

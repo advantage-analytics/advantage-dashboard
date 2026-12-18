@@ -8,7 +8,8 @@ import { dropUnfixableNoise } from "../src/lib/posthog-noise";
  * Microsoft link-scanner rejection (PostHog issue 01a10378) and the browser's
  * ResizeObserver loop notices (PostHog issue 01a1768a), a link scanner's
  * failed chunk loads (PostHog issue 01a1cc8b), the stackless cross-origin
- * "Script error." (PostHog issue 01a23f28), and nothing else.
+ * "Script error." (PostHog issue 01a23f28), an error thrown from injected
+ * `<anonymous>` code alone (PostHog issue 01a25c94), and nothing else.
  */
 
 function exception(value: string, type = "UnhandledRejection"): CaptureResult {
@@ -199,5 +200,63 @@ test("keeps a stackless Script error from a signed-in person", () => {
 test("keeps a Script error chained to a cause that is not an object", () => {
   const event = exception("Script error.", "Error");
   event.properties.$exception_list.push("a string cause");
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+/** PostHog issue 01a25c94: a fetch made by code injected into the page. */
+function injectedFetchFailure(): CaptureResult {
+  const event = exception("Failed to fetch", "TypeError");
+  event.properties.$is_identified = true;
+  event.properties.$exception_list[0].stacktrace = {
+    type: "raw",
+    frames: [
+      { filename: "<anonymous>", function: "init", lineno: 43, colno: 43 },
+      {
+        filename: "<anonymous>",
+        function: "Object.postUserData",
+        lineno: 37,
+        colno: 13,
+      },
+    ],
+  };
+  return event;
+}
+
+test("drops an error thrown from injected code alone", () => {
+  expect(dropUnfixableNoise(injectedFetchFailure())).toBeNull();
+});
+
+test("keeps an injected-code error with any frame of ours", () => {
+  const event = injectedFetchFailure();
+  event.properties.$exception_list[0].stacktrace.frames.push({
+    filename: "https://app.example/_next/static/chunks/film.js",
+    function: "refresh",
+    lineno: 1,
+    colno: 900,
+  });
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("keeps a stack of native builtin frames, which carry no line", () => {
+  const event = exception("Failed to fetch", "TypeError");
+  event.properties.$exception_list[0].stacktrace = {
+    type: "raw",
+    frames: [{ filename: "<anonymous>", function: "Promise.all" }],
+  };
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("keeps a stackless Failed to fetch", () => {
+  const event = exception("Failed to fetch", "TypeError");
+  event.properties.$is_identified = true;
+  expect(dropUnfixableNoise(event)).toBe(event);
+});
+
+test("keeps an injected-code error chained to an error of ours", () => {
+  const event = injectedFetchFailure();
+  event.properties.$exception_list.push({
+    type: "TypeError",
+    value: "Cannot read properties of undefined",
+  });
   expect(dropUnfixableNoise(event)).toBe(event);
 });

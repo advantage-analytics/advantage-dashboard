@@ -1,11 +1,9 @@
 import {
-  betaOfferLastDay,
-  EXTRA_HOUR_PRICE,
-  EXTRA_HOUR_VALIDITY_MONTHS,
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  FREE_MATCH_HOURS,
+  VERIFIED_MATCH_HOURS,
+  VERIFIED_MATCH_PRICE,
   personalPlan,
   usd,
-  type PersonalPlanId,
 } from "@/lib/billing/plans";
 import { emailOrigin } from "@/lib/site-url";
 import {
@@ -32,15 +30,10 @@ import type { EmailMessage } from "../send";
  *    ends. DRAFTED in the same voice, NOT yet approved — the send script
  *    refuses to send it until `PILOT_NOTICE_APPROVED` is true.
  *
- * Every plan name, price, hour count and the first-month discount come from
- * `src/lib/billing/plans.ts`; nothing here is typed. (Approved as "Coach /
- * Coach Pro, half off"; the plans were renamed Player / Player Pro and the
- * offer set to 30% before the send, which only swaps those words. On
- * 2026-12-02 Cj made the 30% a beta thank-you, open to accounts made before
- * January 1 until March 31, and the sentence says so. On 2026-12-04 he
- * approved the thank-you rewrite: three paragraphs, the discount framed as
- * thanks for the beta, and a preheader that leads with it. An account that
- * paid us before is still refused the discount at checkout.)
+ * Every plan name, price and hour count comes from `src/lib/billing/plans.ts`;
+ * nothing here is typed. On 2026-12-16 Cj approved this wording for the
+ * January 2027 lineup (Player, Player Verified, one verified match): the beta
+ * discount is gone, and the thank-you is every account's free first match.
  */
 
 /** Flip to true only once Cj has approved the pilot wording below. */
@@ -57,14 +50,20 @@ export function plans2027NoticeEmail(
   input: Plans2027NoticeInput,
 ): EmailMessage {
   const content: EmailContent = {
-    preheader: `Everything you've uploaded stays, and your first month of a plan is ${FIRST_MONTH_DISCOUNT_PERCENT}% off as our thanks.`,
+    preheader:
+      "Everything you've uploaded stays, and your next match is on us.",
     eyebrow: EYEBROW,
     heading: SUBJECT,
     body: [
       [
         {
-          text: "From January 1, analyzing a new match needs a plan or extra hours.",
+          text: "From January 1, analyzing a new match needs a plan. Your next one is on us: ",
         },
+        {
+          text: `one match free, up to ${FREE_MATCH_HOURS} hours of video`,
+          strong: true,
+        },
+        { text: "." },
       ],
       [
         { text: "Everything you've already uploaded stays", strong: true },
@@ -74,10 +73,8 @@ export function plans2027NoticeEmail(
       ],
       [
         {
-          text: "Thank you for being part of the beta. You helped shape Advantage, so your first month of a monthly plan is ",
+          text: "Thank you for being part of the beta. Want a person to check every point? Player Verified checks every match, or you can have a single match verified without a plan.",
         },
-        { text: `${FIRST_MONTH_DISCOUNT_PERCENT}% off`, strong: true },
-        { text: ` when you choose one by ${betaOfferLastDay()}.` },
       ],
     ],
     facts: planFacts(),
@@ -155,19 +152,20 @@ export function plans2027PilotNoticeEmail(
 }
 
 function planFacts(): EmailFact[] {
-  const plan = (id: PersonalPlanId): EmailFact => {
-    const { name, monthly, hours } = personalPlan(id);
-    return {
-      label: name,
-      value: `${usd(monthly)} a month · ${hours}h of match video`,
-    };
-  };
+  const player = personalPlan("player");
+  const verified = personalPlan("player-pro");
   return [
-    plan("player"),
-    plan("player-pro"),
     {
-      label: "Extra hours",
-      value: `${usd(EXTRA_HOUR_PRICE)} each · last ${EXTRA_HOUR_VALIDITY_MONTHS} months`,
+      label: player.name,
+      value: `${usd(player.monthly)} a month · ${player.hours}h of match video`,
+    },
+    {
+      label: verified.name,
+      value: `${usd(verified.monthly)} a month · ${verified.hours} verified hours`,
+    },
+    {
+      label: "One verified match",
+      value: `${usd(VERIFIED_MATCH_PRICE)} · up to ${VERIFIED_MATCH_HOURS} hours, no plan`,
     },
   ];
 }

@@ -33,6 +33,7 @@ import {
 import { linkKeptFor, matchShareUrl } from "@/lib/data/match-share-server";
 import type { SharedInsightViews } from "@/lib/data/match-share-format";
 import { generateToken } from "@/lib/services/programs/tokens";
+import { requestOrigin } from "@/lib/request-origin";
 
 export type ShareActionResult =
   | {
@@ -125,7 +126,7 @@ export async function enableMatchShare(
       if (data?.token) {
         return {
           ok: true,
-          url: matchShareUrl(data.token as string),
+          url: matchShareUrl(data.token as string, await requestOrigin()),
           includesVisualizations: data.include_visualizations === true,
           includesVideo: data.include_video === true,
           ...(data.include_statistics === false
@@ -161,7 +162,7 @@ export async function enableMatchShare(
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
-    url: matchShareUrl(token),
+    url: matchShareUrl(token, await requestOrigin()),
     includesVisualizations: !kept.visualizations,
     includesVideo,
     ...(kept.statistics ? { includesStatistics: false } : {}),
@@ -197,7 +198,7 @@ export async function setMatchShareVisualizations(
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
-    url: matchShareUrl(data.token as string),
+    url: matchShareUrl(data.token as string, await requestOrigin()),
     includesVisualizations: data.include_visualizations === true,
     includesVideo: data.include_video === true,
     includesStatistics: data.include_statistics !== false,
@@ -242,7 +243,7 @@ export async function setMatchShareVideo(
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
   return {
     ok: true,
-    url: matchShareUrl(data.token as string),
+    url: matchShareUrl(data.token as string, await requestOrigin()),
     includesVisualizations: data.include_visualizations === true,
     includesVideo: data.include_video === true,
     includesStatistics: data.include_statistics !== false,

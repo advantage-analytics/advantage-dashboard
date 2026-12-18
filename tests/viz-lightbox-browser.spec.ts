@@ -1426,6 +1426,11 @@ test("R4·4 · Esc reaches a nested non-popper layer before the lightbox", async
   );
   const nested = page.getByRole("dialog", { name: "Nested layer" });
   await expect(nested).toBeVisible();
+  // Radix's dismissable-layer 1.2 hands Esc to the new top layer a few
+  // renders after it paints (it registers in an effect, then every layer
+  // re-renders). A key pressed inside that gap, which no hand can hit, still
+  // goes to the layer below, so let the hand-over land first.
+  await page.waitForTimeout(250);
   await page.keyboard.press("Escape");
   await expect(nested).toHaveCount(0);
   await expect(lightbox).toBeVisible();

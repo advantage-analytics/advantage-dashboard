@@ -103,6 +103,7 @@ import {
   type RoomNotes,
 } from "./film-room-note";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
+import { PhoneFilmPlayer } from "./phone-film-player";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
 // and the track — and most visits to a match never open it. Loading it on the
@@ -135,6 +136,9 @@ export function FilmTab({
   readOnly: readOnlyProp = false,
   playbackEndpoint: playbackEndpointProp,
   sharedNotes,
+  layout = "report",
+  poster = null,
+  onPlayed,
 }: {
   video: MatchVideo | null;
   /**
@@ -170,6 +174,17 @@ export function FilmTab({
    * and shot speeds are the one film value the preference changes.
    */
   unit: DistanceUnit;
+  /**
+   * `phone`: the shared link's phone page. Only the film, as the phone's own
+   * player (`PhoneFilmPlayer`), and the room it opens, at its phone sizes —
+   * no list, card or filter rail beside it. The state underneath is this
+   * tab's, unchanged.
+   */
+  layout?: "report" | "phone";
+  /** The phone film's still before it plays. */
+  poster?: string | null;
+  /** Every play of the phone film, with its position, for the page's count. */
+  onPlayed?: (positionSec: number) => void;
 }) {
   // The two report facts the room needs, read ONCE here through the
   // non-throwing variant and handed down as props, the same way `unit` is:
@@ -205,6 +220,9 @@ export function FilmTab({
             sharedNotes={sharedNotes}
             openPlaylist={openPlaylist}
             leavePlaylist={leavePlaylist}
+            layout={layout}
+            poster={poster}
+            onPlayed={onPlayed}
           />
         </FilterRailProvider>
       </FilmReadOnlyContext>
@@ -223,6 +241,9 @@ function FilmRoom({
   sharedNotes,
   openPlaylist,
   leavePlaylist,
+  layout,
+  poster,
+  onPlayed,
 }: {
   video: MatchVideo;
   /** `FilmTab`'s `sharedNotes`: a share link's staff notes. */
@@ -235,6 +256,9 @@ function FilmRoom({
   openPlaylist: MatchPlaylist | null;
   /** `clearPlaylist`: back to All points. Absent with no report. */
   leavePlaylist?: () => void;
+  layout: "report" | "phone";
+  poster: string | null;
+  onPlayed?: (positionSec: number) => void;
   unit: DistanceUnit;
   /**
    * The public share page (`FilmTab`'s own `readOnly` prop), as opposed to
@@ -1382,6 +1406,63 @@ function FilmRoom({
     () => playerRef.current?.frameRect() ?? null,
     [],
   );
+
+  if (layout === "phone") {
+    return (
+      <>
+        <PhoneFilmPlayer
+          ref={playerRef}
+          url={playback.url}
+          poster={poster}
+          duration={clock.duration}
+          generation={generation}
+          resume={resume}
+          problem={problem}
+          stops={walkStops}
+          onLoadFailure={reportLoadFailure}
+          onEnterFullscreen={enterRoom}
+          onPlayed={onPlayed}
+        />
+        {room && (
+          <FilmFullscreen
+            url={playback.url}
+            generation={generation}
+            resume={resume}
+            problem={problem}
+            passthrough={playback.passthrough}
+            onPlaybackTime={reportTime}
+            onPlaybackPlaying={handlePlaybackPlaying}
+            onLoadFailure={reportLoadFailure}
+            onPlayRejected={handlePlayRejected}
+            onFirstPlay={recordFirstPlay}
+            onRetry={retry}
+            clock={clock}
+            initial={room}
+            stops={stops}
+            walkStops={walkStops}
+            columns={columns}
+            allPoints={points}
+            // One cut, one array: the room's drawer is the same list this
+            // column draws (`PointList tone="dark"`), so it is handed the same
+            // filter-applied points rather than a tab-scoped slice of its own.
+            visiblePoints={filteredPoints}
+            filmFilters={filmFilters}
+            onToggleSaved={toggleSaved}
+            // The room derives its own displayed point from its own playhead
+            // — `displayedPointId` here is the shell's, and the shell's clock
+            // does not move while the room is open.
+            pointFocus={pointFocus}
+            onHoldPoint={holdPoint}
+            onFollow={followPlayback}
+            onExit={exitRoom}
+            onHandoff={handoff}
+            originRect={originRect}
+            phone
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     // Design canvas "Video B4": the player on the left with "Current point"

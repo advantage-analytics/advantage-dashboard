@@ -17,7 +17,7 @@ import { plansNoticeShowing } from "@/lib/services/plans-2027/notice-window";
  * template and the recipient selection are pure, and nothing here sends.
  *
  * The general notice's copy is the wording Cj approved on 2026-11-26, as
- * rewritten with his approval on 2026-12-04. A
+ * rewritten with his approval on 2026-12-04 and again on 2026-12-16 for the January 2027 lineup. A
  * failure here means the email changed; get his yes before updating the pin.
  */
 
@@ -37,7 +37,7 @@ test.describe("general notice", () => {
     expect(m.tags).toEqual({ type: "plans_2027_notice" });
     // The preheader is set (the inbox would otherwise preview the eyebrow).
     expect(m.html).toContain(
-      "Everything you&#39;ve uploaded stays, and your first month of a plan is 30% off as our thanks.",
+      "Everything you&#39;ve uploaded stays, and your next match is on us.",
     );
   });
 
@@ -48,24 +48,26 @@ test.describe("general notice", () => {
     expect(html).toMatch(
       /<b [^>]*>Everything you&#39;ve already uploaded stays<\/b>/,
     );
-    expect(html).toMatch(/<b [^>]*>30% off<\/b>/);
+    expect(html).toMatch(
+      /<b [^>]*>one match free, up to 2 hours of video<\/b>/,
+    );
   });
 
   test("the text part carries the whole approved copy", () => {
     const text = msg().text;
     expect(text.split("\n")[0]).toBe("Free beta hours end December 31");
     expect(text).toContain(
-      "From January 1, analyzing a new match needs a plan or extra hours.",
+      "From January 1, analyzing a new match needs a plan. Your next one is on us: one match free, up to 2 hours of video.",
     );
     expect(text).toContain(
       "Everything you've already uploaded stays: your matches, reports and film. SwingVision imports stay free.",
     );
     expect(text).toContain(
-      "Thank you for being part of the beta. You helped shape Advantage, so your first month of a monthly plan is 30% off when you choose one by March 31.",
+      "Thank you for being part of the beta. Want a person to check every point? Player Verified checks every match, or you can have a single match verified without a plan.",
     );
-    expect(text).toContain("Player: $150 a month · 5h of match video");
-    expect(text).toContain("Player Pro: $300 a month · 10h of match video");
-    expect(text).toContain("Extra hours: $35 each · last 12 months");
+    expect(text).toContain("Player: $49 a month · 10h of match video");
+    expect(text).toContain("Player Verified: $299 a month · 10 verified hours");
+    expect(text).toContain("One verified match: $69 · up to 2 hours, no plan");
     expect(text).toContain(`Choose a plan:\n${SITE}/dashboard/settings/plan`);
     expect(text).toContain(
       "You're getting this because you're part of the Advantage beta. Nothing is charged until you choose a plan.",

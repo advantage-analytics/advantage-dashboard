@@ -1,4 +1,11 @@
 import type { MatchPoint } from "@/lib/data/match-points-server";
+import {
+  positionCourtOf,
+  positionsTrusted,
+  type ServiceCourt,
+  type ServiceCourtShot,
+  type ServiceCourtSource,
+} from "@/lib/data/service-court";
 
 /**
  * Point-score reading for the match filters — pure, no React.
@@ -46,8 +53,22 @@ const RUNG: Record<string, number> = {
   AD: 4,
 };
 
+/** The rungs of a point's score, or null when it does not read as a game
+ *  score (a tiebreak count, a score never recorded, a match with none). */
+function rungsOf(
+  point: Pick<MatchPoint, "pointScore"> & { pointScoreRaw?: string | null },
+  hasPointScore: boolean,
+): [number, number] | null {
+  if (!hasPointScore || point.pointScoreRaw === null) return null;
+  const parts = point.pointScore.split("-").map((p) => p.trim().toUpperCase());
+  const a = RUNG[parts[0] ?? ""];
+  const b = RUNG[parts[1] ?? ""];
+  return a !== undefined && b !== undefined ? [a, b] : null;
+}
+
 /**
- * Which service court a point was played from.
+ * Which service court the SCORE says a point was played from — the fallback
+ * for a point whose serve positions say nothing ({@link courtFactsOf}).
  *
  * Tennis alternates courts every point of a game, starting in the deuce
  * court, so with a real point score the answer is the parity of the rungs
@@ -57,31 +78,37 @@ const RUNG: Record<string, number> = {
  *
  * A point whose score was never recorded (`pointScoreRaw` null) takes the
  * index too: the loader fills it in as "0-0", which would read as deuce
- * every time. Ask's `ask.points.court` is the same rule
- * (20261014214810_ask_points_court.sql).
+ * every time.
  */
-export function courtSideOf(
-  point: Pick<MatchPoint, "pointScore"> & { pointScoreRaw?: string | null },
+function courtByScore(
+  rungs: readonly [number, number] | null,
   indexInGame: number,
-  hasPointScore: boolean,
-): "deuce" | "ad" {
-  if (hasPointScore && point.pointScoreRaw !== null) {
-    const parts = point.pointScore
-      .split("-")
-      .map((p) => p.trim().toUpperCase());
-    const a = RUNG[parts[0] ?? ""];
-    const b = RUNG[parts[1] ?? ""];
-    if (a !== undefined && b !== undefined) {
-      return (a + b) % 2 === 0 ? "deuce" : "ad";
-    }
-  }
-  return indexInGame % 2 === 0 ? "deuce" : "ad";
+): ServiceCourt {
+  const n = rungs ? rungs[0] + rungs[1] : indexInGame;
+  return n % 2 === 0 ? "deuce" : "ad";
 }
 
 type CourtSidePoints = readonly (Pick<
   MatchPoint,
   "pointScore" | "setNumber" | "gameNumber"
-> & { pointScoreRaw?: string | null })[];
+> & {
+  pointScoreRaw?: string | null;
+  shots?: readonly ServiceCourtShot[];
+})[];
+
+/** One point's service court and how it was decided. */
+export interface CourtFact {
+  court: ServiceCourt;
+  /** `contact` or `landing` when the serve's position decided it, else `score`. */
+  source: ServiceCourtSource;
+  /**
+   * The position decided the court, the score is readable and is NOT 40-40,
+   * and the score says the other court. No returner chose that (only the
+   * no-ad deciding point is theirs to place), so the record is missing a
+   * point, repeats one, or has the score wrong.
+   */
+  mismatch: boolean;
+}
 
 // Keyed by array identity, never by content: every caller passes the same
 // whole-match array (`applyMatchFilters`, `optionAvailability`, and every
@@ -89,22 +116,30 @@ type CourtSidePoints = readonly (Pick<
 // one match — `head-to-head-card.tsx`'s `counts`, up to three per row — walks
 // this O(n) derivation once instead of once per cut. The match array is never
 // mutated in place, only replaced, so a stale entry is never observable.
-const courtSidesCache = new WeakMap<CourtSidePoints, ("deuce" | "ad")[]>();
+const courtFactsCache = new WeakMap<CourtSidePoints, CourtFact[]>();
+const courtSidesCache = new WeakMap<CourtSidePoints, ServiceCourt[]>();
 
 /**
- * The service court of every point, index-aligned with `points` (which must be
- * in match order — the running index within a game depends on it). The same
- * walk `applyMatchFilters` makes for the court axis: the score's rung parity
- * when the match has real point scores at all, else the point's index in its
- * game.
+ * The service court of every point with what decided it, index-aligned with
+ * `points` (which must be ONE match in match order — the running index within
+ * a game and the frame check below both depend on it).
+ *
+ * Where the server stood decides (`positionCourtOf`: the bounce of a serve
+ * that landed in, then the serve's contact); the score ({@link courtByScore})
+ * only when the serve says nothing. A match whose positions contradict its own score on most points
+ * (`positionsTrusted`) keeps the score throughout. Ask's `ask.points.court`
+ * and `ask.point_plays.court` are the same rule
+ * (`ask_private.point_courts()`, 20261208034833_point_service_courts.sql).
  */
-export function courtSidesOf(points: CourtSidePoints): ("deuce" | "ad")[] {
-  const cached = courtSidesCache.get(points);
+export function courtFactsOf(points: CourtSidePoints): CourtFact[] {
+  const cached = courtFactsCache.get(points);
   if (cached) return cached;
   const hasPointScore = points.some((p) => p.pointScore !== "0-0");
   let gameKey = "";
   let indexInGame = 0;
-  const courts = points.map((point) => {
+  let comparable = 0;
+  let agreeing = 0;
+  const read = points.map((point) => {
     const key = `${point.setNumber}-${point.gameNumber}`;
     if (key !== gameKey) {
       gameKey = key;
@@ -112,8 +147,46 @@ export function courtSidesOf(points: CourtSidePoints): ("deuce" | "ad")[] {
     } else {
       indexInGame += 1;
     }
-    return courtSideOf(point, indexInGame, hasPointScore);
+    const rungs = rungsOf(point, hasPointScore);
+    const byScore = courtByScore(rungs, indexInGame);
+    const position = positionCourtOf(point.shots);
+    // 40-40 (and the parser's rarer AD-AD) is the returner's to place under
+    // no-ad scoring; any other readable score fixes the court.
+    const scoreFixesCourt =
+      rungs !== null &&
+      !(rungs[0] === rungs[1] && (rungs[0] === 3 || rungs[0] === 4));
+    if (position && scoreFixesCourt) {
+      comparable += 1;
+      if (position.court === byScore) agreeing += 1;
+    }
+    return { byScore, position, scoreFixesCourt };
   });
+  const trusted = positionsTrusted(comparable, agreeing);
+  const facts = read.map(
+    ({ byScore, position, scoreFixesCourt }): CourtFact => {
+      if (!trusted || !position) {
+        return { court: byScore, source: "score", mismatch: false };
+      }
+      return {
+        court: position.court,
+        source: position.source,
+        mismatch: scoreFixesCourt && position.court !== byScore,
+      };
+    },
+  );
+  courtFactsCache.set(points, facts);
+  return facts;
+}
+
+/**
+ * The service court of every point, index-aligned with `points` — the court
+ * axis `applyMatchFilters` walks. {@link courtFactsOf} without the audit
+ * fields.
+ */
+export function courtSidesOf(points: CourtSidePoints): ServiceCourt[] {
+  const cached = courtSidesCache.get(points);
+  if (cached) return cached;
+  const courts = courtFactsOf(points).map((fact) => fact.court);
   courtSidesCache.set(points, courts);
   return courts;
 }

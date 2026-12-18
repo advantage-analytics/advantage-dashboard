@@ -142,7 +142,6 @@ const mark = (code: string, tier: "count" | "hint", params: object = {}) =>
 /** The marks dealt out along the match, by the point's place in it. */
 const DEALT: [number, LabelMark][] = [
   [3, mark("winner_disputed", "count")],
-  [9, mark("reserve_after_in", "hint")],
   [14, mark("winner_disputed", "count")],
   [14, mark("ending_suspect_line", "hint")],
   [21, mark("second_serve_called_out", "count")],

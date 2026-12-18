@@ -91,10 +91,19 @@ export function LoginForm({
 
     const emailProblem = validateEmail(fields.email);
     if (emailProblem) {
+      // The form's own refusal never reaches Supabase, so it is captured here
+      // or not at all. The slug only, never the address.
+      track("login_failed", {
+        method: "password",
+        reason: "invalid_email",
+        ...loginDestination(destination),
+      });
       setError({ field: "email", message: emailProblem });
       return;
     }
 
+    // Before any await: a submit whose answer never comes still leaves a record.
+    track("login_started", { method: "password" });
     const supabase = createClient();
     setIsLoading(true);
 
@@ -220,7 +229,11 @@ export function LoginForm({
 
         {/* Below the field it belongs to, not competing with its label. */}
         <div className="flex">
-          <Link href="/forgot-password" className={`text-[11px] ${AUTH_LINK}`}>
+          {/* Padded to a 40px hit area, pulled back so the rhythm is unchanged. */}
+          <Link
+            href="/forgot-password"
+            className={`-my-[12px] py-[12px] text-[11px] ${AUTH_LINK}`}
+          >
             Forgot your password?
           </Link>
         </div>

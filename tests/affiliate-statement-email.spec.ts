@@ -75,7 +75,7 @@ test.describe("the email", () => {
     expect(page).toContain("MARCH PAYMENTS");
     expect(page).toMatch(/Leo T\. · Player Pro They paid \$300\.00 \$45\.00/);
     expect(page).toContain(
-      "Each payment waits 60 days before it pays out, in case of a refund.",
+      "Each payment waits 30 days before it pays out, in case of a refund.",
     );
     expect(page).toContain("See your players");
     expect(m.html).toContain(`${SITE}/dashboard/settings/affiliate`);

@@ -66,6 +66,7 @@ import type {
 import type { PendingInvite } from "@/lib/data/pending-invites-server";
 // Type-only for the same reason: `support-server.ts` is the server loader.
 import { NO_SUPPORT, type SupportUnread } from "@/lib/data/support-view";
+import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
 import { PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
 import { cn } from "@/lib/utils";
 
@@ -588,7 +589,7 @@ function JoinRow({ join, onOpen }: { join: MemberJoin; onOpen: () => void }) {
 }
 
 /**
- * A friend subscribed with the viewer's invite link, and an hour was added
+ * A friend subscribed with the viewer's invite link, and verified hours were added
  * (board 4 of the affiliate plan). Built like `JoinRow`: a grey glyph, no
  * trailing word, and it never lights the dot. Opens Settings › Usage.
  */
@@ -624,7 +625,7 @@ function ReferralRow({
           with your link
         </span>
         <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
-          1 hour added · Lasts until {until}
+          {INVITE_REWARD_HOURS} verified hours added · Lasts until {until}
         </span>
       </span>
     </Link>

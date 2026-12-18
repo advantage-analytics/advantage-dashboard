@@ -27,6 +27,7 @@ import { useScoreCheck } from "./useScoreCheck";
 import { useWizardGates, type WizardGates } from "./useWizardGates";
 import { useWizardKeys } from "./useWizardKeys";
 import { jumpToMissingField } from "./MissingFieldsPill";
+import { trackContinueBlocked } from "./upload-analytics";
 import {
   continueLabelFor,
   stepHeading,
@@ -69,6 +70,11 @@ export interface UploadWizardContextValue {
   actions: {
     /** The primary button and plain Enter — the step's own continue. */
     continue: () => void;
+    /**
+     * The primary button was pressed while asleep. Records why
+     * (`upload_continue_blocked`); changes nothing on screen.
+     */
+    continueBlocked: () => void;
     /** Marks the details step's blanks red and goes to the first. */
     showMissing: () => void;
     /** Writes the draft row, then leaves — only if the write worked. */
@@ -221,6 +227,15 @@ export function UploadWizardProvider({
     onContinue: continueHandler,
   });
 
+  // A disabled button fires no click, so a press on the sleeping Continue was
+  // invisible to analytics. The console's staff are not the funnel.
+  const blockedReason = gates.blockedReason;
+  const provider = wizard.selectedProvider;
+  const continueBlocked = useCallback(() => {
+    if (admin || !blockedReason) return;
+    trackContinueBlocked(step, blockedReason, provider);
+  }, [admin, blockedReason, step, provider]);
+
   const subjectFirstName = subjectFirstNameOf({
     whoPlayed: wizard.whoPlayed,
     preset,
@@ -248,6 +263,7 @@ export function UploadWizardProvider({
     },
     actions: {
       continue: continueHandler,
+      continueBlocked,
       showMissing,
       saveDraft,
       dismissScoreCheck: scoreCheck.dismiss,

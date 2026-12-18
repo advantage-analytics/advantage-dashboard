@@ -66,11 +66,11 @@ function commission(id: string, created: string, status = "pending"): Row {
   return { id, status, created_at: created, approved_at: null };
 }
 
-test("pending commissions 60 days old are approved; day 59, void and approved ones are not", async () => {
+test("pending commissions 30 days old are approved; day 29, void and approved ones are not", async () => {
   const commissions = [
-    commission("day-60", daysAgo(60)),
+    commission("day-30", daysAgo(30)),
     commission("day-90", daysAgo(90)),
-    commission("day-59", daysAgo(59)),
+    commission("day-29", daysAgo(29)),
     commission("void", daysAgo(90), "void"),
     {
       ...commission("done", daysAgo(120), "approved"),
@@ -83,9 +83,9 @@ test("pending commissions 60 days old are approved; day 59, void and approved on
   expect(
     commissions.map((row) => [row.id, row.status, row.approved_at]),
   ).toEqual([
-    ["day-60", "approved", NOW.toISOString()],
+    ["day-30", "approved", NOW.toISOString()],
     ["day-90", "approved", NOW.toISOString()],
-    ["day-59", "pending", null],
+    ["day-29", "pending", null],
     ["void", "void", null],
     ["done", "approved", "2027-03-01T00:00:00.000Z"],
   ]);

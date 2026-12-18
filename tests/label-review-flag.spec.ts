@@ -415,7 +415,6 @@ test.describe("the item table", () => {
         "serve_in_landing_out",
         "serve_after_serve_in",
         "serves_from_both_sides",
-        "reserve_after_in",
       ],
       [
         "last_call_overruled",
@@ -436,7 +435,7 @@ test.describe("the item table", () => {
         "tiebreak_score_off_six_all",
         "segment_proposal_differs",
       ],
-      ["placement_missing", "return_in_landing_out"],
+      ["placement_missing"],
       ["groundstroke_at_net"],
     ]);
   });
@@ -553,7 +552,7 @@ test.describe("tone", () => {
   const tone = (flag: ReviewFlag | null, id: number) =>
     flag?.items.find((item) => item.id === id)?.tone;
 
-  test("item 1 is markTone's call: grey mid-rally, amber near the end", () => {
+  test("item 1 is never amber, wherever the gap sits (2026-12-07)", () => {
     const shots = ["a", "b", "c", "d", "e"].map((id, i) =>
       labelShot(id, POINT, { videoTime: i }),
     );
@@ -570,8 +569,9 @@ test.describe("tone", () => {
     expect(tone(reviewFlag(p, marksOf(own, {}, [slot("a")]), [p]), 1)).toBe(
       "data",
     );
+    // Among the rally's last three strokes: amber until 2026-12-07.
     expect(tone(reviewFlag(p, marksOf(own, {}, [slot("c")]), [p]), 1)).toBe(
-      "score",
+      "data",
     );
   });
 
@@ -628,14 +628,9 @@ test.describe("tone", () => {
     ).toBe("score");
   });
 
-  test("Serve replayed, a hint, settles once its point is edited", () => {
-    const untouched = flagOf([sample("reserve_after_in")]);
-    expect(untouched?.items.find((i) => i.id === 3)?.state).toBe("open");
-    const edited = flagOf(
-      [sample("reserve_after_in")],
-      point({ status: "edited" }),
-    );
-    expect(edited?.items.find((i) => i.id === 3)?.state).toBe("settled");
+  test("Serve replayed is hidden: no item asks it (2026-12-07)", () => {
+    expect(LABEL_MARK_META.reserve_after_in.tier).toBe("hidden");
+    expect(flagOf([sample("reserve_after_in")])).toBeNull();
   });
 
   test("item 6 is amber for the serve-side marks alone (2026-11-19)", () => {
@@ -1545,7 +1540,6 @@ test.describe("a point moved to another game", () => {
     "result_type_unknown",
     "second_serve_called_out",
     "pick_winner",
-    "reserve_after_in",
   ] as const;
   const ABOUT_GAME = [
     "score_side_mismatch",

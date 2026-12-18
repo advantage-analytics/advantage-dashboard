@@ -38,6 +38,9 @@ import {
   personalPlan,
   plansOnSale,
   type PlanPeriod,
+  billedPeriod,
+  creditKindForPlan,
+  type CreditKind,
 } from "@/lib/billing/plans";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import { expandableId } from "@/lib/services/credits/checkout";
@@ -147,7 +150,10 @@ export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
   if (typeof body !== "object" || body === null) return null;
   const b = body as Record<string, unknown>;
   if (b.kind === PLAN_CHECKOUT_KIND) {
-    return isPaidPlanId(b.plan) && isPlanPeriod(b.period)
+    // A period the plan is not sold on (yearly Player Verified) is no plan.
+    return isPaidPlanId(b.plan) &&
+      isPlanPeriod(b.period) &&
+      billedPeriod(b.plan, b.period) === b.period
       ? { kind: "plan", plan: b.plan, period: b.period }
       : null;
   }
@@ -533,6 +539,10 @@ export async function startCheckout(params: {
         kind: HOURS_CHECKOUT_KIND,
         hours: String(request.hours),
         user_id: user.id,
+        // Extra hours are the plan's kind: verified on Player Verified, AI
+        // otherwise. Fixed at checkout, so a later plan change can't turn
+        // bought hours into the other kind.
+        hour_kind: extraHourKind(row.plan),
       };
       const sessionParams: ElementsParams = {
         ...base,
@@ -837,6 +847,11 @@ export type HoursFulfilResult =
         "not_hours" | "unpaid" | "bad_metadata" | "wrong_user" | "user_gone";
     };
 
+export type ExtraHourKind = CreditKind;
+
+/** The kind of extra hours a plan buys (a session made before kinds: AI). */
+export const extraHourKind = creditKindForPlan;
+
 /**
  * Turn a paid extra-hours session into a `video_credits` row, so the one
  * spend path (`reserve_personal_quota`, soonest-expiring first) covers old
@@ -883,6 +898,8 @@ export async function fulfilHoursCheckout(params: {
   }
 
   const seconds = hours * 3600;
+  const kind: ExtraHourKind =
+    metadata.hour_kind === "verified" ? "verified" : "ai";
   // From when Stripe created the session, not when this runs: a webhook
   // retried days later must not stretch the 12 months.
   const expiresAt = extraHoursExpiry(
@@ -912,6 +929,7 @@ export async function fulfilHoursCheckout(params: {
     remaining_seconds: seconds,
     expires_at: expiresAt,
     source: "purchase",
+    kind,
     pack: null,
     stripe_checkout_session: session.id,
     stripe_payment_intent: expandableId(session.payment_intent),

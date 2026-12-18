@@ -24,8 +24,10 @@ import {
   packPerHour,
 } from "@/lib/services/credits/packs";
 import {
-  EXTRA_HOUR_PRICE,
+  AI_EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
+  FREE_MATCH_HOURS,
+  VERIFIED_HOUR_PRICE,
   personalPlan,
   plansHaveBegun,
   usd,
@@ -658,11 +660,14 @@ export default function HelpCenterPage() {
                   // plan module — nothing here is typed.
                   <p className={proseClass}>
                     {personalPlan("player").name} includes{" "}
-                    {personalPlan("player").hours} hours of match video a month
-                    and {personalPlan("player-pro").name}{" "}
-                    {personalPlan("player-pro").hours}; the{" "}
-                    {personalPlan("free").name} plan has none. Extra hours are{" "}
-                    {usd(EXTRA_HOUR_PRICE)} each on{" "}
+                    {personalPlan("player").hours} hours of AI-analyzed match
+                    video a month and {personalPlan("player-pro").name}{" "}
+                    {personalPlan("player-pro").hours} verified hours; on{" "}
+                    {personalPlan("free").name}, your first match is free, up to{" "}
+                    {FREE_MATCH_HOURS} hours. Extra hours are{" "}
+                    {usd(AI_EXTRA_HOUR_PRICE)} each on{" "}
+                    {personalPlan("player").name} and {usd(VERIFIED_HOUR_PRICE)}{" "}
+                    on {personalPlan("player-pro").name}, on{" "}
                     <Link href={PLAN_HREF} className={linkClass}>
                       Settings › Plan
                     </Link>

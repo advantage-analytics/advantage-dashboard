@@ -6,7 +6,11 @@ import type {
   FormData,
   VideoProbeSummary,
 } from "@/components/dashboard/matches/new-match-wizard/types";
-import { evaluateVideoProbe } from "@/lib/services/upload/validators/splitstep-validator";
+import {
+  evaluateVideoProbe,
+  undecodableContainerWarning,
+} from "@/lib/services/upload/validators/splitstep-validator";
+import type { ValidationResult } from "@/lib/services/upload/types";
 import type { VideoProbe } from "@/lib/video/probe";
 
 const noop = () => {};
@@ -34,6 +38,36 @@ const OVERSIZE: VideoProbe = {
 };
 
 /**
+ * The 2026-12-08 sign-up who removed two good videos (replay 01a25709…).
+ * Pick 2: a 4.1 GB .mov Edge on Windows can't open, so nothing was probed.
+ * Pick 3: 7.4 GB, 1 h 12 min, 1080p at a constant 30 fps. Its codec was not
+ * logged; HEVC is the only way that file turns the step yellow.
+ */
+const HER_MP4: VideoProbe = {
+  ...BASE,
+  durationSeconds: 4300,
+  fps: 30,
+  averageFps: 30,
+  sizeBytes: 7_407_810_000,
+  videoCodec: "hvc1",
+  canConvert: true,
+};
+const HER_MOV_RESULT: ValidationResult = {
+  success: true,
+  warnings: [
+    "This browser can't read .mov files, so nothing here could be checked. The requirements still apply — 1920×1080 and at least 30 fps — and Advantage Intelligence can still reject the video after it uploads.",
+  ],
+};
+/** What pick 3 drew before the conversion became a notice. */
+const HER_MP4_BEFORE: ValidationResult = {
+  success: true,
+  warnings: [
+    "This video isn't H.264, so it will be converted to 1080p H.264 in this tab before it uploads. Keep the tab open: a full match can take a while.",
+  ],
+  notes: ["Recorded at 30 fps. 60 fps gives more accurate stats."],
+};
+
+/**
  * Every state the file step shows on the video path. The strips carry the
  * validator's own words — the probes are fixed, the verdicts are real.
  */
@@ -41,7 +75,38 @@ const STATES: readonly {
   id: string;
   label: string;
   probe: VideoProbe | null;
+  result?: ValidationResult;
+  fileName?: string;
 }[] = [
+  {
+    id: "her-mov",
+    label: "Before (pick 2) — 4.1 GB .mov Edge can't open",
+    probe: null,
+    result: HER_MOV_RESULT,
+    fileName: "match.mov",
+  },
+  {
+    id: "her-mov-fix",
+    label: "Now (pick 2) — leads with 'You can continue'",
+    probe: null,
+    result: {
+      success: true,
+      warnings: [undecodableContainerWarning(".mov")],
+    },
+    fileName: "match.mov",
+  },
+  {
+    id: "her-mp4",
+    label: "Before (pick 3) — 7.4 GB, 1080p 30 fps, HEVC",
+    probe: HER_MP4,
+    result: HER_MP4_BEFORE,
+  },
+  {
+    id: "her-mp4-fix",
+    label:
+      "Now (pick 3) — the validator's own verdict: grey notice, row passes",
+    probe: HER_MP4,
+  },
   { id: "empty", label: "Before a video is added", probe: null },
   { id: "pass", label: "Passes — 30 fps", probe: BASE },
   {
@@ -76,11 +141,23 @@ const STATES: readonly {
   },
 ];
 
-function State({ label, probe }: { label: string; probe: VideoProbe | null }) {
-  const result = probe ? evaluateVideoProbe(probe) : null;
+function State({
+  id,
+  label,
+  probe,
+  result: fixed,
+  fileName = "court-3-saturday.mp4",
+}: {
+  id: string;
+  label: string;
+  probe: VideoProbe | null;
+  result?: ValidationResult;
+  fileName?: string;
+}) {
+  const result = fixed ?? (probe ? evaluateVideoProbe(probe) : null);
   const accepted = Boolean(result?.success);
   return (
-    <section className="flex flex-col gap-4">
+    <section id={id} className="flex flex-col gap-4">
       <h2 className="text-[12px] font-medium text-[var(--ink-600)]">{label}</h2>
       <div className="rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-14 py-10">
         <FileStepContent
@@ -90,8 +167,10 @@ function State({ label, probe }: { label: string; probe: VideoProbe | null }) {
           uploadedFile={
             accepted
               ? {
-                  name: "court-3-saturday.mp4",
-                  size: `${((probe?.sizeBytes ?? 0) / 1e9).toFixed(1)} GB`,
+                  name: fileName,
+                  size: probe
+                    ? `${(probe.sizeBytes / 1e9).toFixed(1)} GB`
+                    : "4.1 GB",
                   status: "ready",
                 }
               : null
@@ -139,7 +218,14 @@ export function FileStepPreview({ dialogOpen }: { dialogOpen: boolean }) {
       ) : (
         <div className="mt-8 flex max-w-[832px] flex-col gap-10">
           {STATES.map((s) => (
-            <State key={s.id} label={s.label} probe={s.probe} />
+            <State
+              key={s.id}
+              id={s.id}
+              label={s.label}
+              probe={s.probe}
+              result={s.result}
+              fileName={s.fileName}
+            />
           ))}
         </div>
       )}

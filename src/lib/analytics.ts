@@ -6,10 +6,14 @@ import type {
 } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
-import type { StepViewedProps } from "@/app/onboarding/steps";
+import type { AskErrorCode } from "@/lib/services/ask/events";
+import type {
+  OnboardingRefusalReason,
+  StepViewedProps,
+} from "@/app/onboarding/steps";
 import type { LoginDestination } from "@/lib/auth/next-area";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
-import type { AuthErrorField } from "@/lib/auth/error-messages";
+import type { AuthErrorField, PasswordPart } from "@/lib/auth/error-messages";
 import type { AuthErrorPageReason } from "@/lib/auth/auth-error-reason";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
@@ -73,6 +77,28 @@ export type UploadChoice =
   | { field: "source"; value: ProviderId | "none" }
   | { field: "format"; value: "singles" | "doubles" };
 
+/**
+ * Why the upload wizard's Continue could not advance when it was pressed, on
+ * `upload_continue_blocked`. A closed set of slugs: never a field's value, a
+ * player or a file name. `continueBlockedReason()` (`wizard-view.ts`) is the
+ * one place that picks it.
+ */
+export type ContinueBlockedReason =
+  | "no_source"
+  | "no_player"
+  | "doubles"
+  | "no_file"
+  | "checking_file"
+  | "window_too_short"
+  | "camera_unanswered"
+  | "camera_position_unanswered"
+  | "saving"
+  | "score_check"
+  | "roster_loading"
+  | "eligibility"
+  | "import_identity"
+  | "unknown";
+
 export interface AnalyticsEvents {
   // Match engagement
   match_viewed: {
@@ -127,6 +153,14 @@ export interface AnalyticsEvents {
     /** A video or export is attached. A boolean only: never its name. */
     file_attached: boolean;
     time_since_upload_started_sec: number | null;
+  };
+  // Continue was pressed while it was asleep. A disabled button fires no
+  // click, so autocapture never saw these presses: a visitor who pressed it
+  // ten times and left looked like one who never tried.
+  upload_continue_blocked: {
+    step: string;
+    reason: ContinueBlockedReason;
+    provider: string | null;
   };
   video_selected: {
     file_size_mb: number;
@@ -221,6 +255,13 @@ export interface AnalyticsEvents {
   // redirecting. Never the error text or any answer; the age gate's refusal
   // is not sent at all (`isAgeRefusal`), since it would mark a minor.
   onboarding_submit_failed: Pick<StepViewedProps, "step" | "persona">;
+  // A Continue that refused a press before any action ran: a sleeping button
+  // (which fires no click, so autocapture never saw it) or step 1's date
+  // check. The step, the persona and the check's slug (`stepRefusalReason`,
+  // `steps.ts`); never a value typed or picked, and never the age gate.
+  onboarding_step_refused: Pick<StepViewedProps, "step" | "persona"> & {
+    reason: OnboardingRefusalReason;
+  };
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
   // request reaches them), `unclaimed` one with nobody yet (it waits for the
@@ -283,18 +324,31 @@ export interface AnalyticsEvents {
     /** The route's refusal slug; `other` for any slug not listed; null when not refused. */
     refusal_code: AskRefusalCode | null;
     http_status: number | null;
+    /**
+     * The stream's `error` event code (`cannot_answer`, `llm_unavailable`, …);
+     * `other` for any code not listed; null for every other status, and for an
+     * `error` whose flight threw before any event said why.
+     */
+    error_code: AskStreamErrorCode | null;
   };
 
   // Sign-in and sign-up attempts that go nowhere. `login_started` is sent
-  // when the Google button is tapped, before any await, so a tap that never
-  // reaches Google (its `login_failed`, or nothing at all) is told from one
-  // never made. `sign_up_refused` is one per refused /sign-up submit: the
-  // field that owns the message and the rule's slug (`sign-up-refusal.ts`),
-  // never anything typed.
-  login_started: { method: "google" };
+  // when the Google button is tapped, or a password submit passes the form's
+  // email check, before any await, so an attempt that never gets an answer
+  // (its `login_failed`, or nothing at all) is told from one never made. A
+  // password submit the form refuses is a `login_failed` with reason
+  // `invalid_email` and no `login_started`. `sign_up_refused` is one per
+  // refused /sign-up submit: the field that owns the message and the rule's
+  // slug (`sign-up-refusal.ts`), never anything typed.
+  login_started: { method: LoginMethod };
   sign_up_refused: {
     field: AuthErrorField;
     reason: SignUpRefusalReason;
+    /**
+     * `password_rule` only: the parts of the rule missed (`passwordMissing`),
+     * never the password, its length or a character of it.
+     */
+    password_missing?: PasswordPart[];
   };
 
   // The "Built for the bigger screen" gate (`MobileGate`), once per mount
@@ -387,6 +441,25 @@ export const ASK_REFUSAL_CODES = [
 ] as const;
 
 export type AskRefusalCode = (typeof ASK_REFUSAL_CODES)[number] | "other";
+
+/**
+ * The codes an Ask stream's `error` event carries. Keyed by `AskErrorCode`,
+ * so a code added there fails the build here instead of reading as `other`.
+ */
+const ASK_STREAM_ERROR_CODE_KEYS = {
+  cannot_answer: true,
+  no_data: true,
+  llm_unavailable: true,
+  answer_failed: true,
+  needs_clarification: true,
+  app_help: true,
+} as const satisfies Record<AskErrorCode, true>;
+
+export const ASK_STREAM_ERROR_CODES = Object.keys(
+  ASK_STREAM_ERROR_CODE_KEYS,
+) as AskErrorCode[];
+
+export type AskStreamErrorCode = AskErrorCode | "other";
 
 export type AnalyticsEvent = keyof AnalyticsEvents;
 

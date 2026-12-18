@@ -80,8 +80,14 @@ test.beforeAll(async () => {
       return;
     }
     response.setHeader("content-type", "text/html; charset=utf-8");
+    // The page has no stylesheet, except the one rule that keeps an open
+    // picker list out of the flow, as its `absolute` class does in the app.
+    // In the flow, opening a list grows its row. The row then slides
+    // (`layout="position"`) when focus lands on it, which a mousedown inside
+    // the list does since framer-motion 15 made Reorder items focusable. A
+    // click's mouseup then misses the option it pressed.
     response.end(
-      '<!doctype html><html><body><div id="root"></div><script src="/bundle.js"></script></body></html>',
+      '<!doctype html><html><head><style>[role="listbox"]{position:absolute}</style></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>',
     );
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -216,28 +222,34 @@ test("No player for the opponent records their forfeit, and a name takes it back
   await expect(option).toContainText("Counts as their forfeit");
   await option.click();
 
-  let lines = JSON.parse(
-    (await page.getByLabel("Lineup state").textContent())!,
-  );
-  expect(lines[1]).toMatchObject({
-    key: "S2",
-    theirNoPlayer: true,
-    theirLabels: [],
-    noPlayer: false,
-    ourIds: ["riley-chen"],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({
+      key: "S2",
+      theirNoPlayer: true,
+      theirLabels: [],
+      noPlayer: false,
+      ourIds: ["riley-chen"],
+    });
   await expect(page.getByText("No player · We win by forfeit")).toBeVisible();
 
   // Typing a name and pressing Enter names them — it never picks No player.
   await page.getByText("No player · We win by forfeit").click();
   await page.getByPlaceholder("Name", { exact: true }).last().fill("Sam Hill");
   await page.keyboard.press("Enter");
-  lines = JSON.parse((await page.getByLabel("Lineup state").textContent())!);
-  expect(lines[1]).toMatchObject({
-    key: "S2",
-    theirNoPlayer: false,
-    theirLabels: ["Sam Hill"],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({
+      key: "S2",
+      theirNoPlayer: false,
+      theirLabels: ["Sam Hill"],
+    });
 });
 
 test("same-name identities are disambiguated and settled doubles stay locked", async ({
@@ -309,16 +321,18 @@ test("No player on a singles line empties it and says what it means", async ({
   await expect(option).toContainText("Counts as a forfeit");
   await option.click();
 
-  const lines = JSON.parse(
-    (await page.getByLabel("Lineup state").textContent())!,
-  );
-  expect(lines[0]).toMatchObject({
-    key: "S1",
-    noPlayer: true,
-    ourIds: [],
-    ourLabels: [],
-    theirLabels: [],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[0],
+    )
+    .toMatchObject({
+      key: "S1",
+      noPlayer: true,
+      ourIds: [],
+      ourLabels: [],
+      theirLabels: [],
+    });
   await expect(page.getByLabel("Our player at S1")).toHaveAttribute(
     "placeholder",
     "No player",
@@ -339,18 +353,24 @@ test("No pair on a doubles line is undone by picking a player", async ({
   await page.getByRole("menuitemradio", { name: /^No pair/ }).click();
   await expect(trigger).toContainText("No pair");
   await expect(page.getByText("They win by forfeit")).toBeVisible();
-  let lines = JSON.parse(
-    (await page.getByLabel("Lineup state").textContent())!,
-  );
-  expect(lines[1]).toMatchObject({ key: "D1", noPlayer: true, ourIds: [] });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({ key: "D1", noPlayer: true, ourIds: [] });
 
   await pick(page, "D1", RILEY);
-  lines = JSON.parse((await page.getByLabel("Lineup state").textContent())!);
-  expect(lines[1]).toMatchObject({
-    key: "D1",
-    noPlayer: false,
-    ourIds: ["riley-chen"],
-  });
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await page.getByLabel("Lineup state").textContent())!)[1],
+    )
+    .toMatchObject({
+      key: "D1",
+      noPlayer: false,
+      ourIds: ["riley-chen"],
+    });
   await expect(page.getByText("They win by forfeit")).toHaveCount(0);
 });
 
@@ -457,8 +477,7 @@ test("the progress pill puts the cursor in an empty singles line", async ({
   await page.getByRole("menuitemradio", { name: /^No pair/ }).click();
   await page.keyboard.press("Escape");
   await page.getByLabel("Our player at S1").fill("");
-  // Close S1's list first: the test page has no stylesheet, so an open list
-  // sits in the flow and would move the pill between press and release.
+  // Close S1's list first, so nothing open lies over the pill.
   await page.keyboard.press("Escape");
   await page.getByLabel("Lineup state").click();
   await page.getByRole("button", { name: /lines set/ }).click();
@@ -515,9 +534,11 @@ test("their pair is picked like ours: singles names first, two picks, one line e
   await expect(trigger).toHaveAttribute("data-line-unset", "D1");
   await pickTheirs(page, "D1", /^Sam Ortiz/);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  expect(await lineState(page, "D1")).toMatchObject({
-    theirLabels: ["Morgan Reed / Sam Ortiz"],
-  });
+  await expect
+    .poll(() => lineState(page, "D1"))
+    .toMatchObject({
+      theirLabels: ["Morgan Reed / Sam Ortiz"],
+    });
 });
 
 test("a doubles-only opponent is added in place, and No pair is their forfeit", async ({
@@ -535,17 +556,21 @@ test("a doubles-only opponent is added in place, and No pair is their forfeit", 
   await field.fill("Riley Park");
   await page.keyboard.press("Enter");
   await expect(trigger).toContainText("Reed / Park");
-  expect(await lineState(page, "D1")).toMatchObject({
-    theirLabels: ["Morgan Reed / Riley Park"],
-  });
+  await expect
+    .poll(() => lineState(page, "D1"))
+    .toMatchObject({
+      theirLabels: ["Morgan Reed / Riley Park"],
+    });
 
   await trigger.click();
   await page.getByRole("menuitemradio", { name: /^No pair/ }).click();
   await expect(trigger).toContainText("No pair · We win by forfeit");
-  expect(await lineState(page, "D1")).toMatchObject({
-    theirLabels: [],
-    theirNoPlayer: true,
-  });
+  await expect
+    .poll(() => lineState(page, "D1"))
+    .toMatchObject({
+      theirLabels: [],
+      theirNoPlayer: true,
+    });
 });
 
 /* ── Adding our own player from a pair picker (T18) ─────────────────────── */

@@ -544,6 +544,7 @@ function UploadWizardPage() {
       secondary={admin ? undefined : <SaveDraftButton />}
       continueLabel={continueLabel}
       onContinue={actions.continue}
+      onContinueBlocked={actions.continueBlocked}
       continueDisabled={continueDisabled}
     >
       <DraftNotices />
