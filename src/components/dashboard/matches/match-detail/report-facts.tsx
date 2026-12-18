@@ -7,6 +7,7 @@ import { useMatchData } from "@/components/dashboard/matches/match-data-provider
 import { shortMonthDate } from "@/components/dashboard/matches/match-detail/format-clock";
 import { totalGames } from "@/components/dashboard/matches/match-detail/set-scope";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import { CleanedFact } from "@/components/dashboard/matches/match-detail/cleaned-fact";
 import { PendingFact } from "@/components/dashboard/matches/match-detail/pending-fact";
 import { VerifiedFact } from "@/components/dashboard/matches/match-detail/verified-fact";
 import { savedViewsCountFact } from "@/lib/data/saved-views-logic";
@@ -129,6 +130,10 @@ export function MatchReportFacts() {
       ) : match.verificationPending ? (
         /* Verification pending: the same slot, until the check is made. */
         <PendingFact />
+      ) : match.cleanedBy ? (
+        /* Cleaned by its own people, with nothing left to check, and not
+           verified: said as that. A cleaning part-way says nothing. */
+        <CleanedFact by={match.cleanedBy} />
       ) : null}
     </div>
   );

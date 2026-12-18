@@ -50,6 +50,14 @@ export interface Match {
    * no-ad, null when the match does not say. Set by the match-detail loader.
    */
   adScoring?: boolean | null;
+  /**
+   * Set once a cleaning that left nothing to check was saved
+   * (`matches.cleaned_at`); null on a match never cleaned or only part-way.
+   * Who finished it, as this reader may know: `you` for the cleaner
+   * themself, else their name. A share link, with nobody signed in, is told
+   * no name and the report says "Cleaned" alone.
+   */
+  cleanedBy?: { you: boolean; name: string | null } | null;
   round?: string;
   matchContext?: string;
   duration?: string;

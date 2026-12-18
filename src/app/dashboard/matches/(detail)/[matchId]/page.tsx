@@ -1,5 +1,6 @@
 import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
 import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
+import { cleaningOffered } from "@/lib/data/match-verification";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -515,9 +516,13 @@ export default async function MatchDetailPage({
           bandSettings={bandSettings}
           canEditBands={canEditBands}
           // Clean match prototype: admins and internal accounts only, on an
-          // analysed match with a video.
+          // analysed match with a video, and never while the match waits on
+          // Advantage's review (`cleaningOffered`).
           canClean={
-            workspace?.viewer.isInternal === true && isDerived && Boolean(video)
+            workspace?.viewer.isInternal === true &&
+            isDerived &&
+            Boolean(video) &&
+            cleaningOffered(match)
           }
           // Compare mode reads analyst labels: admins only (the action checks).
           loadCleanCompare={

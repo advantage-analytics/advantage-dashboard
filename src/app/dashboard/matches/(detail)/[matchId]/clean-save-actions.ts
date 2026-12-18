@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
+import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import {
   countImported,
   readMatchStats,
@@ -24,7 +25,11 @@ import type { LabelStartScore } from "@/lib/services/labels/session";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
-import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
+import {
+  HAND_LABELLED_FLAG,
+  SELF_CLEANED_FLAG,
+  SELF_EDITED_FLAG,
+} from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
@@ -48,6 +53,12 @@ export interface SaveCleanMatchInput {
   rows: WirePoint[];
   adScoring: boolean;
   startScore: LabelStartScore | null;
+  /**
+   * Nothing was left to check when this was saved (the room's own count).
+   * Only then does the match read as "Cleaned"; a save with points still to
+   * check is a cleaning in progress, and says nothing on the report.
+   */
+  complete?: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,7 +75,8 @@ export async function saveCleanMatch(
   input: SaveCleanMatchInput,
 ): Promise<SaveCleanMatchResult> {
   const arrived = Date.now();
-  if (!(await requireAdmin())) return { ok: false, error: "Not allowed." };
+  const actor = await requireAdmin();
+  if (!actor) return { ok: false, error: "Not allowed." };
   const { matchId } = input;
   if (
     !UUID.test(matchId) ||
@@ -78,30 +90,47 @@ export async function saveCleanMatch(
 
   try {
     // Everything the save reads, at once: each is its own round trip.
-    const [{ data: match, error }, published, imported, loaded, jobId, stats] =
-      await Promise.all([
-        db
-          .from("matches")
-          .select("verified, format")
-          .eq("id", matchId)
-          .maybeSingle<{
-            verified: boolean | null;
-            format: { best_of?: number } | null;
-          }>(),
-        readPublished(db, matchId),
-        countImported(db, matchId),
-        getMatchPointsFromSupabase(matchId, db, {
-          includeBookmarks: false,
-          includeLetReplayed: true,
-        }),
-        reportedJobId(db, matchId),
-        readMatchStats(db, matchId),
-      ]);
+    const [
+      { data: match, error },
+      published,
+      imported,
+      loaded,
+      jobId,
+      stats,
+      pending,
+    ] = await Promise.all([
+      db
+        .from("matches")
+        .select("verified, format")
+        .eq("id", matchId)
+        .maybeSingle<{
+          verified: boolean | null;
+          format: { best_of?: number } | null;
+        }>(),
+      readPublished(db, matchId),
+      countImported(db, matchId),
+      getMatchPointsFromSupabase(matchId, db, {
+        includeBookmarks: false,
+        includeLetReplayed: true,
+      }),
+      reportedJobId(db, matchId),
+      readMatchStats(db, matchId),
+      loadVerificationPending(db, [matchId]),
+    ]);
     if (error || !match) return { ok: false, error: "Match not found." };
     if (match.verified) {
       return {
         ok: false,
         error: "Advantage verified this match, so it can't be changed here.",
+      };
+    }
+    // An analyst's publish replaces every point: a cleaning made while the
+    // match waits on one would be thrown away (`cleaningOffered`).
+    if (pending.has(matchId)) {
+      return {
+        ok: false,
+        error:
+          "Advantage is reviewing this match, so it can't be changed here until that's done.",
       };
     }
     const read = Date.now();
@@ -140,7 +169,12 @@ export async function saveCleanMatch(
       newId: randomUUID,
     });
     if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
-    if (isEmptyPlan(plan)) return { ok: true, changed: 0, statsRebuilt: true };
+    if (isEmptyPlan(plan)) {
+      // Nothing to write to the points (a question answered "It's right",
+      // say), but the cleaning may have just been finished by it.
+      if (input.complete === true) await recordCleaner(db, matchId, actor.id);
+      return { ok: true, changed: 0, statsRebuilt: true };
+    }
     const saved = await writeCleanSave({
       db,
       matchId,
@@ -148,6 +182,15 @@ export async function saveCleanMatch(
       published,
       beside: { jobId, matchStats: stats },
     });
+    // Cleaned once nothing is left to check; a save that leaves some (or
+    // unticks what an earlier one finished) takes the word back.
+    if (saved.ok) {
+      await recordCleaner(
+        db,
+        matchId,
+        input.complete === true ? actor.id : null,
+      );
+    }
     console.info("[clean:save]", {
       matchId,
       authMs: began - arrived,
@@ -166,6 +209,71 @@ export async function saveCleanMatch(
   } catch (err) {
     console.error("[clean:save]", err);
     return { ok: false, error: "Could not save. Nothing was changed." };
+  }
+}
+
+/**
+ * Who finished cleaning the match, for "Cleaned by…" on its report: the
+ * saver, and the name they have now. Best effort: the points are saved either way, and a
+ * match with no name still reads "Cleaned".
+ */
+async function recordCleaner(
+  db: ReturnType<typeof createAdminClient>,
+  matchId: string,
+  /** Null: the cleaning is not finished, so the match is not "Cleaned". */
+  userId: string | null,
+) {
+  try {
+    if (userId === null) {
+      await db
+        .from("matches")
+        .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
+        .eq("id", matchId);
+      return;
+    }
+    const { data: user } = await db
+      .from("users")
+      .select("first_name, last_name")
+      .eq("id", userId)
+      .maybeSingle<{ first_name: string | null; last_name: string | null }>();
+    const name =
+      [user?.first_name, user?.last_name]
+        .map((part) => part?.trim())
+        .filter(Boolean)
+        .join(" ") || null;
+    await db
+      .from("matches")
+      .update({
+        cleaned_by: userId,
+        cleaned_by_name: name,
+        cleaned_at: new Date().toISOString(),
+      })
+      .eq("id", matchId);
+  } catch (err) {
+    console.error("[clean:save] cleaner not recorded", err);
+  }
+}
+
+/** An undo that left no cleaned point: the match is nobody's cleaning now. */
+async function forgetCleanerIfUncleaned(
+  db: ReturnType<typeof createAdminClient>,
+  matchId: string,
+) {
+  try {
+    for (const flag of [SELF_CLEANED_FLAG, SELF_EDITED_FLAG]) {
+      const { count } = await db
+        .from("points")
+        .select("id", { count: "exact", head: true })
+        .eq("match_id", matchId)
+        .contains("flags", JSON.stringify([flag]));
+      if ((count ?? 0) > 0) return;
+    }
+    await db
+      .from("matches")
+      .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
+      .eq("id", matchId);
+  } catch (err) {
+    console.error("[clean:undo] cleaner not cleared", err);
   }
 }
 
@@ -197,6 +305,7 @@ export async function undoCleanMatch(
   try {
     const undone = await undoCleanSave({ db, matchId });
     if (!undone.ok) return undone;
+    await forgetCleanerIfUncleaned(db, matchId);
     if (undone.summaryDue) {
       after(() => requestMatchInsights({ supabase: db, matchId }));
     }

@@ -318,7 +318,8 @@ export interface FilmFullscreenProps {
     session: CleanSession;
     active: boolean;
     onStart: () => void;
-    onDone: () => void;
+    /** `left`: whether anything is still to check (the bar's own words). */
+    onDone: (left: boolean) => void;
     /** Done saves first (`CleanBar`). */
     saves?: boolean;
     saving?: boolean;
@@ -1862,13 +1863,17 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const { onHoldPoint } = p;
   const holding = p.pointFocus.mode === "held";
   const openClean = cleanPoint?.id ?? null;
+  // Whether anything is still to check: the bar's line, as a yes or no.
+  const guideLeft = (guide?.words ?? null) !== null;
   const endClean = useCallback(() => {
     setCleanShotId(null);
     // And stays open: a hold moves to it, and so does a film that stands
     // between points, where following would show none.
     if (holding || openClean !== pointNow) onHoldPoint(openClean);
-    endCleanMode?.();
-  }, [endCleanMode, openClean, pointNow, holding, onHoldPoint]);
+    // Done with nothing left to check is a finished cleaning: the match
+    // then says so on its report. With something left it is only saved.
+    endCleanMode?.(guideLeft);
+  }, [endCleanMode, openClean, pointNow, holding, onHoldPoint, guideLeft]);
   const goToCheck = (pointId: string) => {
     // A cut that hides it gives way: the bar counts every point.
     if (!p.visiblePoints.some((q) => q.id === pointId)) {

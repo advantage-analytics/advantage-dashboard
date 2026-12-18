@@ -90,6 +90,63 @@ export const VERIFICATION_PENDING_UNTIL =
   "Until then, your statistics come from the automatic analysis and may change.";
 
 /**
+ * The report's status on a match its own people cleaned in the film room
+ * (Clean match) that Advantage has not verified, and the two sentences its
+ * popover says. Kept apart from "Verified": a cleaning is the owner's word,
+ * so it never borrows the verified mark or its wording.
+ */
+export const CLEANED = "Cleaned";
+
+export const CLEANED_SCOPE =
+  "Points on this match were checked against the video and corrected in the film room.";
+
+/** Who cleaned the match, as the reader may know it (`Match.cleanedBy`). */
+export type CleanedBy =
+  { you: boolean; name: string | null } | null | undefined;
+
+/** "Cleaned by you", "Cleaned by Kim Lee", or "Cleaned" where no name is told. */
+export function cleanedLabel(by: CleanedBy): string {
+  if (by?.you) return `${CLEANED} by you`;
+  return by?.name ? `${CLEANED} by ${by.name}` : CLEANED;
+}
+
+/** The popover's first sentence, in the same voice as the label. */
+export function cleanedScope(by: CleanedBy): string {
+  const what = "points against the video and corrected them in the film room.";
+  if (by?.you) return `You checked this match’s ${what}`;
+  return by?.name ? `${by.name} checked this match’s ${what}` : CLEANED_SCOPE;
+}
+
+export const CLEANED_NOT_VERIFIED = "It has not been verified by Advantage.";
+
+/**
+ * Whether a match reads as cleaned: any of its points carries a cleaning's
+ * mark (`self_cleaned` checked, `self_edited` changed; clean-save.ts), which
+ * the points loader reads as `cleaned` / `cleanEdited`.
+ */
+export function isCleanedMatch(
+  points: readonly { cleaned?: boolean; cleanEdited?: boolean }[],
+): boolean {
+  return points.some((point) => point.cleaned || point.cleanEdited);
+}
+
+/**
+ * Whether cleaning is offered on a match, beyond who may clean: never while
+ * it waits on Advantage's review. The analyst's publish replaces every
+ * point, so a cleaning made meanwhile would be thrown away. A verified match
+ * is not pending: it opens read-only, for comparing.
+ */
+export function cleaningOffered({
+  verification,
+  verificationPending,
+}: {
+  verification?: MatchVerification | null;
+  verificationPending?: boolean;
+}): boolean {
+  return Boolean(verification) || verificationPending !== true;
+}
+
+/**
  * The note above an unverified video match's statistics (`StatisticsView`,
  * the dashboard report and the share link alike). The pending popover's
  * "may change", lifted onto the page beside the numbers a coach would show —

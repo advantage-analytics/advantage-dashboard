@@ -1506,40 +1506,45 @@ function FilmRoom({
     saved?: boolean;
     undoing?: boolean;
   }>({ busy: false, error: null });
-  const finishCleaning = useCallback(async () => {
-    if (!saveClean || !clean.unsaved) {
-      setCleanSave({ busy: false, error: null });
+  const finishCleaning = useCallback(
+    async (left: boolean) => {
+      if (!saveClean || !clean.unsaved) {
+        setCleanSave({ busy: false, error: null });
+        stopCleaning();
+        return;
+      }
+      setCleanSave({ busy: true, error: null });
+      const result = await saveClean({
+        matchId: match.id,
+        sourceIds: clean.source.map((point) => point.id),
+        sourceKey: sourceKeyOf(clean.source),
+        rows: packRows(clean.rows),
+        adScoring: clean.adScoring,
+        // Nothing left to check: the match is cleaned, and says so.
+        complete: !left,
+        startScore: clean.startScore,
+      }).catch(() => ({
+        ok: false as const,
+        error: "Could not save. Check your connection and try again.",
+      }));
+      if (!result.ok) {
+        setCleanSave({ busy: false, error: result.error });
+        return;
+      }
+      clean.saved();
+      // The report, the list and the next cleaning read the saved points.
+      router.refresh();
+      setCleanSave({
+        busy: false,
+        saved: result.changed > 0 || clean.checked > 0,
+        error: result.statsRebuilt
+          ? null
+          : "Saved, but the stats could not be rebuilt.",
+      });
       stopCleaning();
-      return;
-    }
-    setCleanSave({ busy: true, error: null });
-    const result = await saveClean({
-      matchId: match.id,
-      sourceIds: clean.source.map((point) => point.id),
-      sourceKey: sourceKeyOf(clean.source),
-      rows: packRows(clean.rows),
-      adScoring: clean.adScoring,
-      startScore: clean.startScore,
-    }).catch(() => ({
-      ok: false as const,
-      error: "Could not save. Check your connection and try again.",
-    }));
-    if (!result.ok) {
-      setCleanSave({ busy: false, error: result.error });
-      return;
-    }
-    clean.saved();
-    // The report, the list and the next cleaning read the saved points.
-    router.refresh();
-    setCleanSave({
-      busy: false,
-      saved: result.changed > 0 || clean.checked > 0,
-      error: result.statsRebuilt
-        ? null
-        : "Saved, but the stats could not be rebuilt.",
-    });
-    stopCleaning();
-  }, [saveClean, clean, match.id, router, stopCleaning]);
+    },
+    [saveClean, clean, match.id, router, stopCleaning],
+  );
   // Undo last save: the match goes back to its backup from before that save,
   // and the list starts over from those points when they arrive. Offered on
   // a match with a saved cleaning and no edit waiting, which an undo would
@@ -1570,7 +1575,7 @@ function FilmRoom({
         session: clean,
         active: cleaning,
         onStart: startCleaning,
-        onDone: () => void finishCleaning(),
+        onDone: (left: boolean) => void finishCleaning(left),
         saves: cleanSaves,
         saving: cleanSave.busy,
         saveError: cleanSave.error,
