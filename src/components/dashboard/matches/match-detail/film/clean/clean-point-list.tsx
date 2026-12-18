@@ -343,6 +343,11 @@ export function useCleanTools({
       RowEnd,
       RowLead,
       Shots,
+      title: verified
+        ? "Read only"
+        : session.compare
+          ? "Comparing"
+          : "Cleaning",
       header: (
         <CleanHeader
           canEdit={canDrag}
@@ -556,6 +561,7 @@ export function useCleanTools({
     rows,
     scores.games,
     canDrag,
+    verified,
     dragged,
     dropPoints,
     drag,

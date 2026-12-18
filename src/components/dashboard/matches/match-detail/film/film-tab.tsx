@@ -1484,10 +1484,12 @@ function FilmRoom({
     setRoom(null);
     writeRoomParam(false);
   }, [handlePlaybackPlaying, writeRoomParam]);
-  const startCleaning = useCallback(
-    () => setRoom((r) => (r ? { ...r, clean: true } : r)),
-    [],
-  );
+  const startCleaning = useCallback(() => {
+    // Cleaning is of the whole match: an open playlist is left too (the
+    // list's own filters are the room's to clear).
+    leavePlaylist?.();
+    setRoom((r) => (r ? { ...r, clean: true } : r));
+  }, [leavePlaylist]);
   const stopCleaning = useCallback(
     () => setRoom((r) => (r ? { ...r, clean: false } : r)),
     [],

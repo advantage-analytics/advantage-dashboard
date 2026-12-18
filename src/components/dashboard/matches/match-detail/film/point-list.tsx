@@ -313,6 +313,12 @@ export interface PointListTools {
   on: boolean;
   /** The header's own, before the count. */
   header: React.ReactNode;
+  /**
+   * What the list is, said where the Filters control stands when watching:
+   * cleaning has no cut to choose, and a header with nothing on its left
+   * reads as something missing.
+   */
+  title?: string;
   /** Under the header, outside the scroller. */
   strip: React.ReactNode;
   /** What the checks ask about a point, in place of its grey line. */
@@ -694,7 +700,21 @@ export const PointList = memo(function PointList({
             gives one, else swaps the panel into this column. */}
             {/* Cleaning is of the whole match: no cut to choose, and none
             applied (the room clears them as cleaning starts). */}
-            {cleaning ? null : (
+            {cleaning ? (
+              tools.title ? (
+                <span
+                  data-list-title=""
+                  className={cn(
+                    "inline-flex h-[26px] min-w-0 items-center truncate px-2 text-[12px]",
+                    tone === "dark"
+                      ? "mb-[7px] text-[var(--on-dark)]"
+                      : "text-[var(--ink-700)]",
+                  )}
+                >
+                  {tools.title}
+                </span>
+              ) : null
+            ) : (
               <FilmQuickFilters
                 filmFilters={filmFilters}
                 sides={sides}
