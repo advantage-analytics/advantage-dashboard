@@ -9,7 +9,12 @@ import {
   splitRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { buildAppliedRows, pointInsertRow } from "@/lib/services/labels/apply";
-import { isEmptyPlan, planCleanSave } from "@/lib/services/labels/clean-save";
+import {
+  isEmptyPlan,
+  planCleanSave,
+  writeCleanSave,
+} from "@/lib/services/labels/clean-save";
+import type { AdminClient } from "@/lib/supabase/admin";
 import { packRows, unpackRows } from "@/lib/services/labels/clean-save-wire";
 import { applyLabelPointPatch } from "@/lib/services/labels/edit";
 import type { LabelPoint } from "@/lib/services/labels/session";
@@ -310,4 +315,68 @@ test("rows survive the trip to the server", () => {
   expect(packed[0].shots[0]).not.toHaveProperty("seed");
   expect(packed[1].shots[2]).toHaveProperty("seed");
   expect(unpackRows(JSON.parse(JSON.stringify(packed)))).toEqual(edited);
+});
+
+/** A database that answers everything and notes each write statement. */
+function fakeDb() {
+  const writes: { table: string; op: string; rows: number }[] = [];
+  const builder = (table: string) => {
+    const answer = {
+      data: table === "processing_jobs" ? [{ id: "job" }] : [],
+      error: null,
+    };
+    const chain: Record<string, unknown> = {
+      then: (ok: (value: typeof answer) => unknown) => ok(answer),
+    };
+    for (const op of ["insert", "upsert", "update", "delete"]) {
+      chain[op] = (rows?: unknown) => {
+        writes.push({
+          table,
+          op,
+          rows: Array.isArray(rows) ? rows.length : 1,
+        });
+        return chain;
+      };
+    }
+    for (const op of ["select", "eq", "in", "order", "limit"]) {
+      chain[op] = () => chain;
+    }
+    return chain;
+  };
+  const db = {
+    from: builder,
+    rpc: async () => ({ data: true, error: null }),
+    storage: { from: () => ({ upload: async () => ({ error: null }) }) },
+    functions: { invoke: async () => ({ data: null, error: null }) },
+  };
+  return { db: db as unknown as AdminClient, writes };
+}
+
+test("a save is one statement per table, however many rows changed", async () => {
+  const before = toLabelPoints(match());
+  const published = stored(before);
+  // The first point lost: every later point's score and number moves.
+  const made = planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: callShotRows(before, "p1s3", { result: "out" }),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  expect(made.updatePoints.length).toBeGreaterThan(1);
+  const { db, writes } = fakeDb();
+  const result = await writeCleanSave({
+    db,
+    matchId: MATCH,
+    plan: made,
+    published: { ...published, bookmarks: [] },
+  });
+  expect(result).toMatchObject({ ok: true, statsRebuilt: true });
+  expect(writes).toEqual([
+    { table: "shots", op: "upsert", rows: made.updateShots.length },
+    { table: "points", op: "upsert", rows: made.updatePoints.length },
+  ]);
 });

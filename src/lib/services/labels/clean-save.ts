@@ -416,9 +416,39 @@ async function must(
 }
 
 /**
- * Run a plan: back up, write, rebuild the statistics. The order keeps every
- * shot on a point that exists: new points, then shots (moved, changed,
- * added, removed), then the points that went, then the points that changed.
+ * Every changed row of a table in one statement: the stored row with its
+ * patch laid over it, upserted on its id. One statement, because each one
+ * re-reads the match for the triggers behind it (the Ask facts, the points
+ * version), and the database cancels any that runs past eight seconds: a
+ * row at a time, a long cleaning timed out part-way and left the match
+ * half-written (Gimena v Vicente, 2026-12-18).
+ */
+async function upsertPatched(
+  db: AdminClient,
+  table: "points" | "shots",
+  stored: readonly Row[],
+  changes: readonly { id: string; patch: Row }[],
+) {
+  if (changes.length === 0) return;
+  const byId = new Map(stored.map((row) => [row.id as string, row]));
+  const rows = changes.map(({ id, patch }) => {
+    const row = byId.get(id);
+    if (!row) throw new Error(`${table} ${id} is not in the match`);
+    return { ...row, ...patch };
+  });
+  for (const part of chunksOf(rows, 500)) {
+    await must(
+      db.from(table).upsert(part, { onConflict: "id" }),
+      `${table} update failed`,
+    );
+  }
+}
+
+/**
+ * Run a plan: back up, write, rebuild the statistics. Six statements at
+ * most, in an order that keeps every shot on a point that exists: new
+ * points, then shots (moved and changed, added, removed), then the points
+ * that went, then the points that changed.
  * Never touches `matches.score` or Verified by Advantage.
  */
 export async function writeCleanSave(params: {
@@ -465,12 +495,7 @@ export async function writeCleanSave(params: {
     for (const part of chunksOf(plan.insertPoints, 200)) {
       await must(db.from("points").insert(part), "points insert failed");
     }
-    for (const shot of plan.updateShots) {
-      await must(
-        db.from("shots").update(shot.patch).eq("id", shot.id),
-        "shot update failed",
-      );
-    }
+    await upsertPatched(db, "shots", published.shots, plan.updateShots);
     for (const part of chunksOf(plan.insertShots, 200)) {
       await must(db.from("shots").insert(part), "shots insert failed");
     }
@@ -486,16 +511,7 @@ export async function writeCleanSave(params: {
         "point delete failed",
       );
     }
-    for (const point of plan.updatePoints) {
-      await must(
-        db
-          .from("points")
-          .update(point.patch)
-          .eq("id", point.id)
-          .eq("match_id", matchId),
-        "point update failed",
-      );
-    }
+    await upsertPatched(db, "points", published.points, plan.updatePoints);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     try {
