@@ -370,7 +370,8 @@ export function checkoutScene(
   if (mode.kind === "paywall") {
     return isPaid(account.plan) ? "paywall-subscriber" : "paywall-free";
   }
-  if (mode.kind === "hours") return "hours";
+  // Extra hours are for subscribers: Free chooses a plan instead.
+  if (mode.kind === "hours") return isPaid(account.plan) ? "hours" : "choose";
   // A plan to change is a plan held: anyone else is choosing their first.
   if (account.plan === "free") return "choose";
   if (mode.kind === "change") return "change";
@@ -1039,18 +1040,16 @@ export function buildCheckoutView(input: {
       account.firstMonthEligible,
     );
     // Free buys no extra hours: the other way to pay is one verified match,
-    // priced by this video's length (`verifiedMatchCents`).
-    const matchCents = verifiedMatchPriceCents(
-      needed,
-      account.firstMonthEligible,
-    );
-    const matchFull = verifiedMatchPriceCents(needed, false);
+    // priced by this video's length (`verifiedMatchCents`). Shown at full
+    // price: a code takes 10% off only the account's FIRST match, which this
+    // view cannot see, so checkout applies it and the payment step shows
+    // Stripe's amount.
+    const matchCents = verifiedMatchPriceCents(needed, false);
     const hoursRow: CheckoutRowView = {
       id: "hours",
       name: "One verified match",
       line: `${formatHoursLong(needed)} of video · Checked by a person · No plan`,
       price: formatUsdCents(matchCents),
-      ...(matchCents < matchFull ? { was: formatUsdCents(matchFull) } : {}),
       then: "once",
       selectable: true,
       selected: chosen === "hours",
@@ -1537,6 +1536,12 @@ export function purchaseNote(
   lead: string;
   rest: string;
 } {
+  if (result.kind === "hours" && result.verifiedMatch) {
+    return {
+      lead: "Verified match paid.",
+      rest: "A person checks every point once it's analyzed. A receipt is on its way to your email.",
+    };
+  }
   if (result.kind === "hours") {
     const until = new Date(result.expiresAt);
     // One hour is "it": "1 extra hour added. They last…" did not agree.

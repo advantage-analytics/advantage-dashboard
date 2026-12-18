@@ -322,11 +322,7 @@ export function extraHourPriceId(
   now?: number,
   kind: "ai" | "verified" = "verified",
 ): Promise<string | null> {
-  return priceIdForLookupKey(
-    stripe,
-    kind === "ai" ? AI_HOUR_LOOKUP_KEY : EXTRA_HOUR_LOOKUP_KEY,
-    now,
-  );
+  return priceIdForLookupKey(stripe, extraHourLookupKey(kind), now);
 }
 
 /** The lookup key an extra hour of `kind` is sold under. */

@@ -166,3 +166,22 @@ test.describe("one verified match, bought outright", () => {
     expect(match).not.toMatch(/drop function/);
   });
 });
+
+test("a paid match makes one upload verified, not every upload after it", () => {
+  const once = flat(
+    readFileSync(
+      path.join(
+        process.cwd(),
+        "supabase/migrations/20261218014310_match_credit_single_use.sql",
+      ),
+      "utf8",
+    ),
+  );
+  expect(once).toContain(
+    "and not exists ( select 1 from public.video_credit_spends sp where sp.credit_id = vc.id and sp.released = false )",
+  );
+  expect(once).toContain(
+    "create or replace function public.reserve_plan_personal_quota(",
+  );
+  expect(once).not.toMatch(/drop function/);
+});

@@ -255,14 +255,14 @@ test("Upload paywall, Free: the two plans, then one verified match for just this
   ]);
 });
 
-test("Upload paywall, Free with a code: the plans discounted, the match 10% off, struck through", () => {
+test("Upload paywall, Free with a code: the plans discounted, the match at its full price", () => {
   const html = draw(NEEDED, FREE_CODED, { wizard: true });
   expect(radios(html)).toEqual([
     "PlayerAbout 5 matches a month · 10 hours$49$44.10a month for 12 months",
     "Player VerifiedAbout 5 verified matches a month · 10 hours$299$269.10a month for 12 months",
-    "One verified match1h 52m of video · Checked by a person · No plan$69$62.10once",
+    "One verified match1h 52m of video · Checked by a person · No plan$69once",
   ]);
-  expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual(["$49", "$299", "$69"]);
+  expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual(["$49", "$299"]);
   expect(primary(html)).toEqual([
     "Shorten the trim instead",
     "Pay $44.10 and send",

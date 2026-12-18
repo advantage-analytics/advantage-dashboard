@@ -364,7 +364,8 @@ test.describe("Upload paywall, a Free player", () => {
       offerDetail: "Player $44.10 a month for 12 months",
     });
     expect(v.periodPills).toBe(false);
-    // 1h 52m is inside the two hours $69 covers; a code takes 10% off it.
+    // 1h 52m is inside the two hours $69 covers. The match shows its full
+    // price: a code takes 10% off only a FIRST match, which checkout decides.
     expect(
       v.rows.map((r) => [r.id, r.name, r.price, r.was, r.caption]),
     ).toEqual([
@@ -373,8 +374,8 @@ test.describe("Upload paywall, a Free player", () => {
       [
         "hours",
         "One verified match",
-        "$62.10",
         "$69",
+        undefined,
         "Or pay for just this match",
       ],
     ]);
@@ -425,9 +426,11 @@ test.describe("Upload paywall, a Free player", () => {
       price: "$86.50",
     });
     expect(row).not.toHaveProperty("was");
-    // With a code: 10% off, the full price struck through.
+    // With a code: still the full price here; checkout takes 10% off a first
+    // match and the payment step shows Stripe's amount.
     const coded = view(long, FREE).rows.find((r) => r.id === "hours");
-    expect(coded).toMatchObject({ price: "$77.85", was: "$86.50" });
+    expect(coded).toMatchObject({ price: "$86.50" });
+    expect(coded).not.toHaveProperty("was");
   });
 
   test("paying for just this match buys one verified match of this video's length", () => {
@@ -454,7 +457,7 @@ test.describe("Upload paywall, a Free player", () => {
     expect(atSave.secondary).toBe("Not now");
   });
 
-  test("a longer video adds $35 an hour past the two included, and the code takes 10% off the whole", () => {
+  test("a longer video adds $35 an hour past the two included; the view shows the full price", () => {
     const long: CheckoutMode = {
       kind: "paywall",
       neededSeconds: 2 * H + 30 * M,
@@ -466,11 +469,11 @@ test.describe("Upload paywall, a Free player", () => {
     const v = view(long, FREE, { selection, sendsAfterPay: true });
     expect(v.aside).toContain("$69 covers up to 2 hours of video");
     expect(v.aside).toContain("the other 30m is $35 an hour");
-    expect(v.primary).toBe("Pay $77.85 and send");
+    expect(v.primary).toBe("Pay $86.50 and send");
     expect(v.action).toEqual({
       kind: "hours",
       hours: 2.5,
-      amountCents: 7785,
+      amountCents: 8650,
       matchSeconds: 9000,
     });
     const plain = view(long, FREE_PLAIN, {
@@ -1027,14 +1030,23 @@ test.describe("Extra hours", () => {
     expect(v.aside).toBe("All sales final, except where required by law.");
   });
 
+  test("a Free account asked for extra hours chooses a plan instead", () => {
+    expect(checkoutScene({ kind: "hours" }, FREE)).toBe("choose");
+    expect(checkoutScene({ kind: "hours" }, PLAYER)).toBe("hours");
+  });
+
   test("the count is what is charged, inside what one purchase holds", () => {
     const pick = (hours: number) =>
-      view({ kind: "hours" }, FREE, {
-        selection: { choice: "hours", period: "monthly", hours },
-      });
+      view(
+        { kind: "hours" },
+        { ...PLAYER, planLeftSeconds: 0 },
+        {
+          selection: { choice: "hours", period: "monthly", hours },
+        },
+      );
     expect(pick(5).rows[0].name).toBe("5 extra hours");
     // A match is about 1.8 hours. A count is printed from one whole match
-    // up: "half a match" at $35 would say $70 a match beside "about $60".
+    // up. Player's hours are AI, $5 each.
     expect([1, 2, 5, 10].map((hours) => pick(hours).rows[0].line)).toEqual([
       "Last 12 months",
       "About 1 match · Last 12 months",
@@ -1044,12 +1056,11 @@ test.describe("Extra hours", () => {
     expect(pick(5).action).toEqual({
       kind: "hours",
       hours: 5,
-      amountCents: 17500,
+      amountCents: 2500,
     });
     expect(pick(0).action).toMatchObject({ hours: EXTRA_HOURS_MIN });
     expect(pick(400).action).toMatchObject({ hours: EXTRA_HOURS_MAX });
     expect(pick(Number.NaN).action).toMatchObject({ hours: EXTRA_HOURS_MIN });
-    expect(pick(1).band.offer).toBe("Free · 0h left");
   });
 
   test("the bounds are the server's", () => {

@@ -659,9 +659,11 @@ export type { CreditKind };
 export const defaultCreditKind = creditKindForPlan;
 
 /**
- * Whether the account holds an unspent verified match it paid for
- * (`video_credits.pack = 'match'`). While it does, the next upload is a
- * verified match: `reserve_plan_personal_quota` spends verified hours.
+ * Whether the account holds a verified match it paid for that no upload has
+ * used yet (`video_credits.pack = 'match'` with no live spend). While it does,
+ * the next upload is a verified match: `reserve_plan_personal_quota` spends
+ * verified hours. Reads `video_credit_spends`, so pass the service-role client
+ * `peekQuota()` is given.
  */
 export async function hasPaidMatch(
   supabase: SupabaseClient,
@@ -674,10 +676,22 @@ export async function hasPaidMatch(
     .eq("user_id", userId)
     .eq("pack", "match")
     .gt("remaining_seconds", 0)
-    .gt("expires_at", now.toISOString())
-    .limit(1);
+    .gt("expires_at", now.toISOString());
   if (error) throw new Error(`Could not read a paid match: ${error.message}`);
-  return (data ?? []).length > 0;
+  const ids = ((data ?? []) as { id: string }[]).map((row) => row.id);
+  if (ids.length === 0) return false;
+  const spent = await supabase
+    .from("video_credit_spends")
+    .select("credit_id")
+    .in("credit_id", ids)
+    .eq("released", false);
+  if (spent.error) {
+    throw new Error(`Could not read a paid match: ${spent.error.message}`);
+  }
+  const used = new Set(
+    ((spent.data ?? []) as { credit_id: string }[]).map((row) => row.credit_id),
+  );
+  return ids.some((id) => !used.has(id));
 }
 
 /** A player's usable credit balance and when the next of it expires. */
@@ -787,7 +801,9 @@ export async function peekQuota(
           supabase,
           workspace.id,
           now,
-          (await hasPaidMatch(supabase, workspace.id, now))
+          // Before plans begin the reservation has no kinds to follow.
+          allowance.windowed &&
+            (await hasPaidMatch(supabase, workspace.id, now))
             ? "verified"
             : defaultCreditKind(workspace.plan),
         )
