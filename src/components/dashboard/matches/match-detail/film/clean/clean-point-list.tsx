@@ -39,6 +39,7 @@ import {
   shotResultMenu,
   shotResultPatch,
   shotTrayActions,
+  type ShotTrayAction,
   strokeChangePatch,
   TRAY_ACTION_PERMISSION,
 } from "@/components/admin/labels/label-black-shot-row";
@@ -178,6 +179,20 @@ function useCleanList(): CleanContext {
  * Everything writes through the in-browser session (`useCleanSession`); the
  * console's keys are `CleanRail`'s.
  */
+/** The key that does what a tray action does, drawn on it. */
+const TRAY_KEY: Partial<Record<ShotTrayAction["key"], string>> = {
+  before: "⇧A",
+  add: "A",
+  delete: "⌫",
+};
+
+const TRAY_WORDS: Partial<Record<ShotTrayAction["key"], string>> = {
+  before: "Add before",
+  add: "Add after",
+  split: "Split here",
+  delete: "Delete",
+};
+
 export function useCleanTools({
   on,
   session,
@@ -1400,12 +1415,22 @@ function OpenPoint({
             .filter(
               (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
             )
-            .map((a) => (a.key === "delete" ? { ...a, shortcut: "⌫" } : a));
-          // The first shot has no split, but keeps its place in the tray.
-          if (may("splitPoint") && !actions.some((a) => a.key === "split")) {
+            // Four fit the 420px list only in fewer words; the button's
+            // name (`ariaLabel`) still says all of it.
+            .map((a) => ({
+              ...a,
+              label: TRAY_WORDS[a.key] ?? a.label,
+              ...(TRAY_KEY[a.key] ? { shortcut: TRAY_KEY[a.key] } : {}),
+            }));
+          // The first shot has no split. Add before takes its place in the
+          // tray; where that is not offered either, a greyed Split keeps it.
+          if (
+            may("splitPoint") &&
+            !actions.some((a) => a.key === "split" || a.key === "before")
+          ) {
             actions.unshift({
               key: "split",
-              label: "Split point here",
+              label: "Split here",
               ariaLabel: `Split point at shot ${number}`,
               blocked: "The point already starts here",
               run: () => {},

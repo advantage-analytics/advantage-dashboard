@@ -1609,6 +1609,7 @@ test.describe("the black shots well", () => {
     });
     expect(trayButtons(reviewerRow).map((b) => b.key)).toEqual([
       "split",
+      "add",
       "delete",
     ]);
 

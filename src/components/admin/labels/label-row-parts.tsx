@@ -58,9 +58,10 @@ export type RailAction =
  * "Final screens"; widened 2026-12-14): the shot's hitter, stroke, spin,
  * call and court positions, a point's players, splitting a point, combining two, deleting a shot the analysis found that was never
  * hit, calling a point a let or not a point (how a reviewer takes out an
- * extra one), moving a game's end, and resets. No adding shots (a new stroke
- * needs a time and positions a reviewer never sets; 2026-12-16), deleting or
- * inserting points, or retiming. No forced / unforced either: it is to be its
+ * extra one), moving a game's end, and resets. Adding a shot the analysis missed too
+ * (2026-12-18, asked for beside Delete and Split: it takes its time from its
+ * neighbours and is placed on the court). No deleting or inserting points,
+ * or retiming. No forced / unforced either: it is to be its
  * own step, offered once the match is clean (2026-12-17).
  */
 export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
@@ -73,6 +74,7 @@ export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
   "letOrNotAPoint",
   "result",
   "splitPoint",
+  "addShot",
   "deleteShot",
   "resetShot",
   "resetPoint",

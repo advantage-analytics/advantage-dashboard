@@ -49,9 +49,10 @@ test.describe("Clean match shortcuts", () => {
     ]) {
       expect(keys, key).toContain(key);
     }
-    // Never offered in the room: no adding shots, no retiming.
-    expect(keys).not.toContain("A");
-    expect(keys).not.toContain("⇧+A");
+    // A shot the analysis missed can be added, after or before the one picked.
+    expect(keys).toContain("A");
+    expect(keys).toContain("⇧+A");
+    // Never offered in the room: no retiming.
     expect(keys).not.toContain("X");
     // Nor forced / unforced: a later step, once the match is clean.
     expect(keys).not.toContain("E");
