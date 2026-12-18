@@ -716,6 +716,53 @@ test("an unreachable store offers a retry, and the retry recovers", async ({
  * The fullscreen room
  * ---------------------------------------------------------------------- */
 
+test("F opens the film room, and not while typing or on a control", async ({
+  page,
+}) => {
+  await open(page, "ok-room-f-key");
+  // On a control the key is the control's.
+  await page
+    .getByRole("button", { name: "Open the film room fullscreen" })
+    .focus();
+  await page.keyboard.press("f");
+  await expect(page.locator(ROOM)).toHaveCount(0);
+  // Hands off the page: F opens the room.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  // Its tooltip goes with the focus; while one is open the keys stand down.
+  await expect(page.locator("[data-radix-popper-content-wrapper]")).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("f");
+  await page.waitForSelector(ROOM);
+  await leaveRoom(page);
+});
+
+test("in the room, N switches the notes and the speed shows its keys", async ({
+  page,
+}) => {
+  await open(page, "ok-room-n-key");
+  await page
+    .getByRole("button", { name: "Open the film room fullscreen" })
+    .click();
+  await page.waitForSelector(ROOM);
+  const notes = page.getByRole("button", { name: /^Show notes — / });
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — on");
+  // Hands off the controls: N is the switch's key.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.keyboard.press("n");
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — off");
+  await page.keyboard.press("n");
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — on");
+  // Speed's keys are named on its tooltip.
+  await page
+    .getByRole("button", { name: /^Playback speed/ })
+    .last()
+    .hover();
+  await expect(page.getByRole("tooltip")).toContainText("<");
+  await expect(page.getByRole("tooltip")).toContainText(">");
+  await leaveRoom(page);
+});
+
 test("the room swaps with the report player and hands the playhead back", async ({
   page,
 }) => {

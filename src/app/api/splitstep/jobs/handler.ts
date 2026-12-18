@@ -172,6 +172,12 @@ export interface SubmitJobDeps {
   loadMatch(
     matchId: string,
   ): Promise<{ match: SubmitJobMatch | null; error: string | null }>;
+  /**
+   * Can the caller read this match under RLS? A team player cannot read a
+   * match staff hold from players, even one they uploaded, so they may not
+   * send its video either. Skipped on the admin path: an admin is not a member.
+   */
+  callerReadsMatch(matchId: string): Promise<boolean>;
   /** Every workspace the caller holds — `getWorkspaceContext().available`. */
   availableWorkspaces(): Promise<Workspace[]>;
   /**
@@ -388,6 +394,8 @@ export async function handleSubmitJob(
       { error: "Video operation mismatch" },
       { status: 403 },
     );
+  if (!adminVideo && !(await deps.callerReadsMatch(match.id)))
+    return NextResponse.json({ error: "Job not found" }, { status: 404 });
   if (
     adminVideo &&
     ((initialTopPlayerIsPlayer1 !== undefined &&

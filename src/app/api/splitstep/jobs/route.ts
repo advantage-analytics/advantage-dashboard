@@ -27,6 +27,7 @@ import {
 import { pipelineLog } from "@/lib/services/splitstep/pipeline-log";
 import { after, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { callerReadsMatch } from "@/lib/services/matches/caller-reads-match";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adoptOrphanedDeliveries } from "@/lib/services/splitstep/adopt-deliveries";
 import { loadEligibleRoster } from "@/lib/services/splitstep/eligible-roster";
@@ -120,6 +121,8 @@ export async function POST(request: NextRequest) {
         error: error?.message ?? null,
       };
     },
+
+    callerReadsMatch: (matchId) => callerReadsMatch(supabase, matchId),
 
     async loadMatch(matchId) {
       const { data, error } = await adminClient()

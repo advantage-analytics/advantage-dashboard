@@ -32,6 +32,7 @@ export const LIVE_DB_SPECS = [
   "join-link-rls.spec.ts",
   "join-requests-staff-read.spec.ts",
   "leave-program.spec.ts",
+  "match-playlists-rls.spec.ts",
   "match-share-browser.spec.ts",
   "match-share-links-rls.spec.ts",
   "matches-player2-roster-check.spec.ts",

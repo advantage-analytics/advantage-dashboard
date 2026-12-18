@@ -69,8 +69,11 @@ import {
   filmListSentence,
   INERT_FILM_LIST_FILTERS,
   lastNameOf,
+  PLAYLIST_EMPTY,
+  playlistCount,
   type FilmListFilters,
 } from "./film-list-filters";
+import { FilmPlaylistEmptyState } from "./film-playlist-empty";
 import { useFollowScroll } from "./use-follow-scroll";
 import {
   LIST_TONE,
@@ -434,6 +437,14 @@ export const PointList = memo(function PointList({
   const { context: labelContext } = useMatchFilters();
 
   const filtered = filmListActive(filmFilters);
+  // The open playlist (layer 5): the header names it and counts within it,
+  // and an empty one gets its own zero state (board 3c).
+  const playlist = filmFilters.playlist ?? null;
+  const playlistHasPoints = useMemo(() => {
+    if (!playlist) return false;
+    const ids = new Set(playlist.pointIds);
+    return allPoints.some((point) => ids.has(point.id));
+  }, [playlist, allPoints]);
 
   // `useMatchSides()` returns a fresh object each render, so the memo keys off
   // the three primitives it actually reads rather than the object identity.
@@ -451,13 +462,14 @@ export const PointList = memo(function PointList({
 
   // The rows drawn: the cut, with the replayed lets back among them while
   // nothing is filtered and there are points to sit between — lets alone
-  // leave the list to its empty state. The count still reads `visiblePoints`.
+  // leave the list to its empty state. A playlist holds points, never a let.
+  // The count still reads `visiblePoints`.
   const rowPoints = useMemo(
     () =>
-      filtered || visiblePoints.length === 0
+      filtered || playlist || visiblePoints.length === 0
         ? visiblePoints
         : withLetRows(visiblePoints, letPoints),
-    [filtered, visiblePoints, letPoints],
+    [filtered, playlist, visiblePoints, letPoints],
   );
 
   const groups = useMemo(
@@ -624,12 +636,28 @@ export const PointList = memo(function PointList({
             Table rule 6) already says "N of M points" while anything is
             applied, so this count steps aside until the list is unfiltered.
             The room's drawer has no strip and keeps it. */}
-            {!(filtered && tone === "light") && (
-              <span className={t.count}>
-                {visiblePoints.length}{" "}
-                <span style={{ color: t.countSlash }}>/</span>{" "}
-                {allPoints.length}
-              </span>
+            {playlist ? (
+              // Inside a playlist the strip above already says "N of M
+              // points" against the match; the header counts within the
+              // playlist: the playing point's place, "2 / 9", or how many it
+              // lists when none of them is playing (board 3c's "0"). The
+              // room's drawer reads it the same way.
+              <PlaylistCount
+                className={t.count}
+                slashColor={t.countSlash}
+                {...playlistCount(
+                  visiblePoints.length,
+                  nowPlaying?.index ?? null,
+                )}
+              />
+            ) : (
+              !(filtered && tone === "light") && (
+                <span className={t.count}>
+                  {visiblePoints.length}{" "}
+                  <span style={{ color: t.countSlash }}>/</span>{" "}
+                  {allPoints.length}
+                </span>
+              )
             )}
 
             {/* The drawer's own control (frame R3): a 26px collapse glyph on
@@ -661,6 +689,7 @@ export const PointList = memo(function PointList({
               bandLabels={bandLabelsOf(labelContext)}
               hasAnyPoints={allPoints.length > 0}
               hasAnySaved={allPoints.some((p) => p.saved)}
+              playlistHasPoints={playlistHasPoints}
               onClear={clearAll}
               tone={tone}
             />
@@ -1502,6 +1531,7 @@ function EmptyList({
   bandLabels,
   hasAnyPoints,
   hasAnySaved,
+  playlistHasPoints,
   onClear,
   tone,
 }: {
@@ -1510,6 +1540,8 @@ function EmptyList({
   bandLabels: FilterBandLabels;
   hasAnyPoints: boolean;
   hasAnySaved: boolean;
+  /** An open playlist holds at least one of this match's points. */
+  playlistHasPoints: boolean;
   onClear: () => void;
   tone: FilmListTone;
 }) {
@@ -1521,6 +1553,24 @@ function EmptyList({
       <EmptyBody
         title="No points were detected in this film"
         body="The recording plays, but nothing in it could be broken into points. Camera placement is the usual reason."
+        tone={tone}
+      />
+    );
+  }
+
+  // An open playlist with no points yet (board 3c): not a cut that hid
+  // anything, so it teaches how points get in and offers the way back to
+  // All points, where that is done. The report column draws the board's
+  // centred block; the room's drawer the same words in its own paint.
+  if (filmFilters.playlist && !playlistHasPoints) {
+    const leave = filmFilters.leavePlaylist;
+    if (tone === "light") return <FilmPlaylistEmptyState onLeave={leave} />;
+    return (
+      <EmptyBody
+        title={PLAYLIST_EMPTY.title}
+        body={PLAYLIST_EMPTY.body}
+        action={leave ? PLAYLIST_EMPTY.action : undefined}
+        onAction={leave}
         tone={tone}
       />
     );
@@ -1544,19 +1594,50 @@ function EmptyList({
   // own sentence — rather than a generic line, so it can never say "too
   // narrow" about a cut the viewer can read differently from what is
   // actually applied. The report column draws no action: the strip above
-  // carries "Clear filter". The room's drawer has no strip, so it keeps one.
+  // carries "Clear filter". The room's drawer has no strip, so it keeps one,
+  // and so does a playlist's list: its strip names the playlist and clears
+  // nothing, so a filter that emptied it is cleared here.
   return (
     <EmptyBody
       title="No points match these filters"
-      body={`Nothing in this match matched: ${filmListSentence(
+      body={`Nothing in this ${
+        filmFilters.playlist ? "playlist" : "match"
+      } matched: ${filmListSentence(
         filmFilters,
         { you: sides.you.shortName, opponent: sides.opp.shortName },
         bandLabels,
       )}.`}
-      action={tone === "dark" ? "Clear the cut" : undefined}
+      action={
+        tone === "dark" || filmFilters.playlist ? "Clear the cut" : undefined
+      }
       onAction={onClear}
       tone={tone}
     />
+  );
+}
+
+/** The header's count inside a playlist: "2 / 9", or "9" with none playing. */
+function PlaylistCount({
+  index,
+  listed,
+  className,
+  slashColor,
+}: {
+  index: number | null;
+  listed: number;
+  className: string;
+  slashColor: string;
+}) {
+  return (
+    <span className={className}>
+      {index === null ? (
+        listed
+      ) : (
+        <>
+          {index} <span style={{ color: slashColor }}>/</span> {listed}
+        </>
+      )}
+    </span>
   );
 }
 

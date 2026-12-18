@@ -143,3 +143,20 @@ export async function claimLabelMatchAction(_jobId: string) {
   if (refusal) return refusal;
   return { sessionId: "33333333-3333-4333-8333-333333333333" };
 }
+
+// Settings › Teams' Policies card, for `tests/team-policies-insights.spec.ts`.
+export const setPlayersCanShareVideo = answer;
+// Records each call in `window.__insightsCalls`; `window.__insightsRefusal`
+// makes it answer the way the action refuses.
+export async function setPlayersSeeInsights(programId: string, next: boolean) {
+  const state = window as unknown as {
+    __insightsCalls?: Array<[string, boolean]>;
+    __insightsRefusal?: string;
+  };
+  (state.__insightsCalls ??= []).push([programId, next]);
+  await answer();
+  if (state.__insightsRefusal) {
+    return { ok: false as const, error: state.__insightsRefusal };
+  }
+  return { ok: true as const };
+}

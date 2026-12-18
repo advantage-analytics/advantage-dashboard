@@ -298,8 +298,8 @@ test.describe("playerMappingFlipped: a rebuild may not swap the players", () => 
 
 /**
  * A stand-in for the whole persist path: the job and match reads, the stored
- * results, the two `points` counts (imported rows, then hand-labelled rows)
- * and the delete. The delete answers with an error, so a run that gets past
+ * results, the two `points` counts (imported rows, then hand-labelled rows),
+ * the paged reads of the playlist items a rebuild keeps, and the delete. The delete answers with an error, so a run that gets past
  * the guards stops there without needing the inserts stubbed.
  */
 function persistClient(counts: { imported: number; labelled: number }) {
@@ -315,6 +315,8 @@ function persistClient(counts: { imported: number; labelled: number }) {
         if (call.op === "delete") {
           return { error: { message: "stop after the guards" } };
         }
+        // The playlist-item read before the rebuild: none to keep.
+        if (call.op === "range") return { data: [], error: null };
         if (table === "points") {
           return {
             count: call.contains ? counts.labelled : counts.imported,
@@ -333,6 +335,10 @@ function persistClient(counts: { imported: number; labelled: number }) {
         not: () => builder,
         order: () => builder,
         limit: () => builder,
+        range: () => {
+          call.op = "range";
+          return builder;
+        },
         maybeSingle: async () => ({ data: null, error: null }),
         contains: (_column: string, value: unknown) => {
           call.contains = value;

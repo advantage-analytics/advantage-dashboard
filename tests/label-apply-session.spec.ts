@@ -207,6 +207,11 @@ function fakeDatabase(
     verified?: boolean;
     /** The first insert of points fails (the write is rolled back). */
     failFirstInsert?: boolean;
+    /** The match's derived points and playlist items before the publish. */
+    published?: {
+      points: Record<string, unknown>[];
+      playlistItems: Record<string, unknown>[];
+    };
   } = {},
 ) {
   const calls: Recorded[] = [];
@@ -342,6 +347,14 @@ function fakeDatabase(
         if (call.op === "update") return { data: [{ id: "s" }], error: null };
         if (table === "match_stats") {
           return { data: state.stats ? [state.stats] : [], error: null };
+        }
+        if (call.op === "select" && options.published) {
+          if (table === "points") {
+            return { data: options.published.points, error: null, count: 0 };
+          }
+          if (table === "match_playlist_items") {
+            return { data: options.published.playlistItems, error: null };
+          }
         }
         return { data: [], error: null, count: 0 };
       };
@@ -889,4 +902,68 @@ test("a publish's backup records the marker it is about to replace", async () =>
     },
   });
   expect(kept?.errorsJudgedAt).toBe(judgedAt);
+});
+
+test("a playlist item survives a publish: backed up, then re-linked to the nearest new point", async () => {
+  const PLAYLIST = "66666666-6666-4666-8666-666666666666";
+  const COACH = "77777777-7777-4777-8777-777777777777";
+  const item = {
+    playlist_id: PLAYLIST,
+    point_id: "old-pt-2",
+    added_by: COACH,
+    added_at: "2026-12-01T10:00:00+00:00",
+  };
+  const fake = fakeDatabase({
+    published: {
+      // Old point 2 sits 0.6 s from new point 2 (video_time 2490.2), far
+      // from new point 1 (2472).
+      points: [
+        { id: "old-pt-1", point_number: 1, video_time: 2471.5 },
+        { id: "old-pt-2", point_number: 2, video_time: 2489.6 },
+      ],
+      playlistItems: [item],
+    },
+  });
+  const context = sessionContext("forced");
+  let kept: LabelApplyBackup | undefined;
+  const result = await publishPlanned({
+    db: fake.db,
+    context,
+    plan: planApply(context),
+    acceptScore: true,
+    deferInsights: true,
+    onBackup: (backup) => {
+      kept = backup;
+    },
+  });
+  expect(result).toMatchObject({ ok: true, playlistItemsRelinked: 1 });
+  expect(kept?.playlistItems).toEqual([item]);
+  const relink = fake.calls.find(
+    (c) => c.table === "match_playlist_items" && c.op === "upsert",
+  );
+  // Who added it, and when, ride along; only the point changes.
+  expect(relink?.values).toEqual([{ ...item, point_id: "pt-2" }]);
+  // After the new points are in: the old ones (and their items) are gone first.
+  const firstDelete = fake.calls.findIndex((c) => c.op === "delete");
+  expect(fake.calls.indexOf(relink!)).toBeGreaterThan(firstDelete);
+});
+
+test("restoreRows puts a backup's playlist items back; an older backup without them still restores", async () => {
+  const item = { playlist_id: "pl-1", point_id: "old-pt-1" };
+  const withItems = fakeDatabase();
+  await restoreRows(
+    withItems.db,
+    backupOf([UNFORCED_POINT], { playlistItems: [item] }),
+  );
+  expect(
+    withItems.calls.find(
+      (c) => c.table === "match_playlist_items" && c.op === "upsert",
+    )?.values,
+  ).toEqual([item]);
+
+  const older = fakeDatabase();
+  await restoreRows(older.db, backupOf([UNFORCED_POINT]));
+  expect(older.calls.some((c) => c.table === "match_playlist_items")).toBe(
+    false,
+  );
 });

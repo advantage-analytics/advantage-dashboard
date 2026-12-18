@@ -23,8 +23,9 @@
  * `select` answers the peek drawers' snapshot read with no row.
  *
  * `rpc` answers only the notes thread's reads (`point_note_authors`,
- * `point_in_my_workspace`, `point_workspace_id`). The
- * `set_point_saved` RPC is dropped, and a regression to it must throw here.
+ * `point_note_author_roles`, `point_in_my_workspace`, `point_workspace_id`).
+ * The `set_point_saved` RPC is dropped, and a regression to it must throw
+ * here.
  */
 export function createClient() {
   const outcome =
@@ -92,7 +93,7 @@ export function createClient() {
     // Only the notes thread's author-names read; anything else — say a
     // regression to the dropped `set_point_saved` — still throws.
     rpc: (name: string) => {
-      if (name === "point_note_authors")
+      if (name === "point_note_authors" || name === "point_note_author_roles")
         return Promise.resolve({ data: [], error: null });
       // The viewer is in the match's workspace, and it is their own.
       if (name === "point_in_my_workspace")

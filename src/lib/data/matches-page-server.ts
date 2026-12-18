@@ -16,6 +16,87 @@ import {
   getMyPlayerIdsOrThrow,
 } from "@/lib/data/player-identity-server";
 import { canonicalRosterIds, type RosterIdRow } from "@/lib/data/roster-ids";
+import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
+import type { ProgramRole } from "@/lib/workspace/types";
+import { one } from "@/lib/data/embed";
+
+/** A stored row as the Matches list reads it. */
+export type MatchesListRow = DbMatch & {
+  player2_id: string | null;
+  created_by: string | null;
+};
+
+/** The `matches` columns the list reads. */
+export const MATCHES_LIST_COLUMNS =
+  "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id";
+
+/**
+ * What a team PLAYER's read adds: each match's hold
+ * (`match_player_settings.held_from_players`), embedded so the rule costs the
+ * list no second request. Staff and the personal list never ask for it.
+ */
+export const PLAYER_MATCHES_LIST_COLUMNS = `${MATCHES_LIST_COLUMNS}, player_settings:match_player_settings(held_from_players)`;
+
+/** Whose list is being read: the active workspace and the viewer in it. */
+export interface MatchesListScope {
+  /** The active team's id, or null for the personal workspace. */
+  programId: string | null;
+  /** The viewer's role in the active workspace (`Workspace.role`). */
+  role: ProgramRole | null | undefined;
+  viewerId: string;
+}
+
+type KeptFacts = {
+  player_settings?:
+    | { held_from_players: boolean | null }
+    | { held_from_players: boolean | null }[]
+    | null;
+};
+
+/**
+ * The Matches list's rows for one workspace, newest first.
+ *
+ * Personal: the viewer's own uploads with no program. Team: the program's
+ * matches, which row security already limits to its members. See the page
+ * (`matches/(list)/page.tsx`) for why those are the two scopes.
+ *
+ * For a player of the team, a match the team holds from its players is left
+ * out (`matchKeptFromViewer`, the rule the match page applies too). Row
+ * security already hides it (20261217120000); the read still asks for the
+ * hold beside each row and drops it here, so the rule is stated once in
+ * TypeScript too and a list built on a laxer client agrees. One request
+ * either way: the fact rides on the same select.
+ */
+export async function loadMatchesListRows(
+  supabase: SupabaseClient,
+  scope: MatchesListScope,
+): Promise<MatchesListRow[]> {
+  const { programId, role, viewerId } = scope;
+  const asPlayer = programId != null && role === "player";
+  const query = supabase
+    .from("matches")
+    .select(asPlayer ? PLAYER_MATCHES_LIST_COLUMNS : MATCHES_LIST_COLUMNS)
+    .order("date", { ascending: false });
+  const { data, error } = await (programId != null
+    ? query.eq("program_id", programId)
+    : query.eq("created_by", viewerId).is("program_id", null));
+  if (error) throw new Error("Could not load matches", { cause: error });
+  // Through `unknown`: the select string is chosen at run time, so the
+  // client cannot type the rows from it.
+  const rows = (data ?? []) as unknown as (MatchesListRow & KeptFacts)[];
+  if (!asPlayer) return rows;
+
+  return rows
+    .filter(
+      (row) =>
+        !matchKeptFromViewer({
+          matchProgramId: programId,
+          role,
+          held: one(row.player_settings)?.held_from_players,
+        }),
+    )
+    .map(({ player_settings: _settings, ...row }) => row);
+}
 
 export async function enrichMatches(
   supabase: SupabaseClient,

@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Filter } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { Filter, ListVideo } from "lucide-react";
 
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
@@ -47,9 +53,31 @@ export interface AppliedFilterStripProps {
   /** "N of M points", "4 of 12" — or null for a host with nothing to count
    *  (the Visualizations lightbox on a draft chart): no middot, no count. */
   count: string | null;
-  /** The one quiet action's label — "Clear filter", "Back to all points". */
-  action: string;
+  /** The one quiet action's label — "Clear filter", "Back to all points" —
+   *  or null for none. */
+  action: string | null;
+  /** The action's handler. A clear unless `actionClears` is false. */
   onClear: () => void;
+  /**
+   * Whether the action clears what the strip states, folding it (the
+   * default). False for an action that goes somewhere instead — the Video
+   * tab's "Playlist note" — so focus is left where the handler puts it.
+   */
+  actionClears?: boolean;
+  /**
+   * A NAMED cut — the Video tab's open playlist: a muted kind and the name in
+   * medium weight lead the sentence ("Playlist · Dictating with the
+   * backhand"), and the sentence, when not empty, follows them. Its glyph is
+   * the playlist's list, not the filter funnel.
+   */
+  lead?: { kind: string; name: string } | null;
+  /**
+   * A second quiet action drawn before the one above, a middot between them
+   * — the Video tab's "Add N to playlist…" (playlists board 2). The host
+   * renders it (it carries its own menu) and passes null when it has none.
+   * Drawn only while the strip is open: it does not fold away with the words.
+   */
+  extra?: ReactNode;
   /**
    * Moves focus to the control that set the filter, after a clear made from
    * the strip with focus on it. Returns whether it did; when it did not (or
@@ -68,7 +96,9 @@ export interface AppliedFilterStripProps {
 interface StripWords {
   sentence: string;
   count: string | null;
-  action: string;
+  action: string | null;
+  kindLabel: string | null;
+  name: string | null;
 }
 
 /** The fold's own length — the faster exit (globals.css `.filter-strip-reveal`). */
@@ -109,6 +139,9 @@ export function AppliedFilterStrip({
   count,
   action,
   onClear,
+  actionClears = true,
+  lead = null,
+  extra = null,
   focusAfterClear,
   gap,
   kind,
@@ -116,8 +149,11 @@ export function AppliedFilterStrip({
   const open = sentence !== null;
   const reduced = usePrefersReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
+  // Plain strings only, so the comparison below is by value.
+  const kindLabel = lead?.kind ?? null;
+  const name = lead?.name ?? null;
   const [kept, setKept] = useState<StripWords | null>(
-    open ? { sentence, count, action } : null,
+    open ? { sentence, count, action, kindLabel, name } : null,
   );
   // Derived during render (React's "storing information from previous
   // renders"): the newest open strip is the one to fold away. Compared by
@@ -127,12 +163,16 @@ export function AppliedFilterStrip({
     (kept === null ||
       kept.sentence !== sentence ||
       kept.count !== count ||
-      kept.action !== action)
+      kept.action !== action ||
+      kept.kindLabel !== kindLabel ||
+      kept.name !== name)
   ) {
-    setKept({ sentence, count, action });
+    setKept({ sentence, count, action, kindLabel, name });
   }
   if (!open && kept !== null && reduced) setKept(null);
-  const words = open ? { sentence, count, action } : kept;
+  const words: StripWords | null = open
+    ? { sentence, count, action, kindLabel, name }
+    : kept;
   // Let the words go once the fold is over. A timer rather than
   // `transitionend`, which never fires for a fold that is interrupted or
   // turned round (a filter cleared and set again mid-way).
@@ -158,6 +198,10 @@ export function AppliedFilterStrip({
   }, [gap, kind]);
 
   const clear = () => {
+    if (!actionClears) {
+      onClear();
+      return;
+    }
     const strip = ref.current;
     const hadFocus = strip?.contains(document.activeElement) ?? false;
     onClear();
@@ -188,14 +232,39 @@ export function AppliedFilterStrip({
             className="flex flex-wrap items-center gap-2 rounded-[var(--radius-element)] px-3.5 py-2.5"
             style={{ background: "var(--surface-subtle)" }}
           >
-            <Filter
-              className="size-[13px] shrink-0"
-              strokeWidth={1.5}
-              style={{ color: "var(--ink-600)" }}
-              aria-hidden="true"
-            />
+            {words.name !== null ? (
+              <ListVideo
+                className="size-[13px] shrink-0"
+                strokeWidth={1.5}
+                style={{ color: "var(--ink-600)" }}
+                aria-hidden="true"
+              />
+            ) : (
+              <Filter
+                className="size-[13px] shrink-0"
+                strokeWidth={1.5}
+                style={{ color: "var(--ink-600)" }}
+                aria-hidden="true"
+              />
+            )}
             <span className="text-[11px]" style={{ color: "var(--ink-700)" }}>
-              {words.sentence}
+              {words.name !== null ? (
+                <>
+                  <span style={{ color: "var(--ink-500)" }}>
+                    {words.kindLabel}
+                  </span>
+                  {" · "}
+                  <span
+                    className="font-medium"
+                    style={{ color: "var(--ink-900)" }}
+                  >
+                    {words.name}
+                  </span>
+                  {words.sentence ? ` · ${words.sentence}` : null}
+                </>
+              ) : (
+                words.sentence
+              )}
             </span>
             {words.count !== null && (
               <>
@@ -208,13 +277,27 @@ export function AppliedFilterStrip({
               </>
             )}
             <div className="flex-1" />
-            <button
-              type="button"
-              onClick={clear}
-              className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
-            >
-              {words.action}
-            </button>
+            {open && extra !== null && (
+              <>
+                {extra}
+                {words.action !== null && (
+                  <span
+                    className="size-[3px] rounded-full"
+                    style={{ background: "var(--ink-300)" }}
+                    aria-hidden="true"
+                  />
+                )}
+              </>
+            )}
+            {words.action !== null && (
+              <button
+                type="button"
+                onClick={clear}
+                className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
+              >
+                {words.action}
+              </button>
+            )}
           </div>
         )}
       </div>
