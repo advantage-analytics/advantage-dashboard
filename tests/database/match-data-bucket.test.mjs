@@ -27,7 +27,8 @@ const path = (uid, match, file = "export.xlsx") =>
 // public bucket, the four dashboard-made "u2qs36" policies for role `public`,
 // and the RESTRICTIVE console namespace fence that stays. `matches` carries the
 // creator's read policy the INSERT check depends on.
-async function fixture({ migrate = true } = {}) {
+// `migrations` is how many of MIGRATIONS to apply, in order (0 = none).
+async function fixture({ migrations = MIGRATIONS.length } = {}) {
   const db = new PGlite();
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;
@@ -94,10 +95,7 @@ async function fixture({ migrate = true } = {}) {
       ('match-data', '${path(uploader, ownMatch)}', '${uploader}'),
       ('match-data', '${path(stranger, othersMatch)}', '${stranger}');
   `);
-  for (const file of MIGRATIONS.slice(
-    0,
-    migrate === true ? undefined : migrate || 0,
-  )) {
+  for (const file of MIGRATIONS.slice(0, migrations)) {
     await db.exec(
       await readFile(
         new URL(`../../supabase/migrations/${file}`, import.meta.url),
@@ -138,7 +136,7 @@ const rejects = (promise) =>
   assert.rejects(promise, /row-level security|violates/);
 
 test("before: anyone, signed out included, reads, writes and deletes every object", async () => {
-  const db = await fixture({ migrate: false });
+  const db = await fixture({ migrations: 0 });
   await as(db, "anon", null, async () => {
     assert.equal((await names(db)).length, 2);
     await insert(db, "anything/at/all.xlsx");
@@ -311,7 +309,7 @@ test("the same file uploaded to two different matches gets two folders, both all
 });
 
 test("the first migration alone still allowed writes the second now refuses", async () => {
-  const db = await fixture({ migrate: 1 });
+  const db = await fixture({ migrations: 1 });
   await as(db, "authenticated", uploader, async () => {
     await insert(db, path(uploader, filedMatch));
     await insert(db, `${uploader}/swingvision/${ownMatch}/deeper/x.xlsx`);
