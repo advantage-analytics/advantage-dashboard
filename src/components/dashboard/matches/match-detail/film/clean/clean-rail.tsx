@@ -100,6 +100,7 @@ export function CleanRail({
   onToggleTarget,
   onLetGo,
   onUndoSave,
+  ballEnds,
   children,
 }: {
   /** Cleaning. Off, the list is the one watched, and no key is taken. */
@@ -132,6 +133,8 @@ export function CleanRail({
   onLetGo: (() => void) | null;
   /** Take back the last save; absent with none to take back. */
   onUndoSave?: () => void;
+  /** Where each shot's ball was last tracked (`ballEndsByShot`). */
+  ballEnds?: ReadonlyMap<string, { x: number; y: number }>;
   /** The room's drawer, in both states: its list takes the tools. */
   children: (tools: PointListTools) => React.ReactNode;
 }) {
@@ -287,8 +290,13 @@ export function CleanRail({
     onCompare: compare.start,
     onExport,
     onUndoSave,
+    ballEnds,
     strip,
   });
+  const ballEndsRef = useRef(ballEnds);
+  useEffect(() => {
+    ballEndsRef.current = ballEnds;
+  }, [ballEnds]);
   const handsRef = useRef(context.hands);
   useEffect(() => {
     handsRef.current = context.hands;
@@ -488,10 +496,15 @@ export function CleanRail({
       // time, and so does D with no shot in hand.
       if (lower === "d" && !e.shiftKey && may("positions")) {
         const hands = handsRef.current;
-        const ways = directionOptions(shot, hands);
+        // A shot with nowhere it was hit still takes one (`assumedHit`).
+        const guess = {
+          pointShots: point.shots,
+          ballEnds: ballEndsRef.current,
+        };
+        const ways = directionOptions(shot, hands, guess);
         const now = ways.indexOf(placementLabel(shot, hands) ?? "");
         const way = ways[(now + 1) % ways.length];
-        const patch = way ? directionPatch(shot, way, hands) : null;
+        const patch = way ? directionPatch(shot, way, hands, guess) : null;
         take();
         if (patch) s.patchShot(shot.id, patch);
         return;

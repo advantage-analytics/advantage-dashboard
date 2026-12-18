@@ -7,6 +7,7 @@ import {
   placementLabel,
 } from "@/components/admin/labels/label-format";
 import {
+  assumedHit,
   directionOptions,
   directionPatch,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
@@ -130,6 +131,72 @@ test.describe("Clean match: a direction, picked", () => {
 
   test("the one it already is writes nothing", () => {
     expect(directionPatch(shot, "Down the Line", NO_HANDS)).toBeNull();
+  });
+
+  test("a shot with nowhere it was hit still takes a direction", () => {
+    // s2 as the cleaner added it: a hitter and a stroke, no positions.
+    const rows = toLabelPoints([
+      rally({ contactX: null, contactY: null, landingX: null, landingY: null }),
+    ]);
+    const added = shotOf(rows, "s2");
+    // Nothing to read the hit off: no directions, as before.
+    expect(directionOptions(added, NO_HANDS)).toEqual([]);
+    const guess = { pointShots: rows[0].shots };
+    // The serve landed at (-3.5, 16.6): the return was met a little behind it.
+    expect(assumedHit(added, guess)).toEqual({
+      x: -3.5,
+      y: 18.6,
+      assumed: true,
+    });
+    expect([...directionOptions(added, NO_HANDS, guess)].sort()).toEqual([
+      "Crosscourt",
+      "Down the Line",
+      "Middle",
+    ]);
+    const patch = directionPatch(added, "Crosscourt", NO_HANDS, guess)!;
+    // The pick writes the hit it worked out along with the landing.
+    expect(patch).toMatchObject({ contact_x: -3.5, contact_y: 18.6 });
+    const moved = applyLabelShotPatch(added, patch);
+    expect(placementLabel(moved, NO_HANDS)).toBe("Crosscourt");
+    // Across the net from where it was hit.
+    expect(moved.landingY!).toBeLessThan(11.885);
+  });
+
+  test("the ball's own track says where it was met, before its bounce does", () => {
+    const rows = toLabelPoints([
+      rally({ contactX: null, contactY: null, landingX: null, landingY: null }),
+    ]);
+    const hit = assumedHit(shotOf(rows, "s2"), {
+      pointShots: rows[0].shots,
+      ballEnds: new Map([["s1", { x: -4.1, y: 21.3 }]]),
+    });
+    expect(hit).toEqual({ x: -4.1, y: 21.3, assumed: true });
+  });
+
+  test("a hit outside the fence is worked out again; one inside is kept", () => {
+    const wild = toLabelPoints([rally({ contactX: 40, contactY: 90 })]);
+    expect(
+      assumedHit(shotOf(wild, "s2"), { pointShots: wild[0].shots }),
+    ).toMatchObject({ assumed: true, x: -3.5 });
+    // Two metres behind the baseline is simply where people stand.
+    const deep = toLabelPoints([rally({ contactX: 2.5, contactY: 26 })]);
+    expect(
+      assumedHit(shotOf(deep, "s2"), { pointShots: deep[0].shots }),
+    ).toEqual({ x: 2.5, y: 26, assumed: false });
+  });
+
+  test("a second serve with no hit is served from where the first was", () => {
+    const [point] = toLabelPoints([
+      rally({
+        shotType: "Second Serve",
+        isPlayer1: true,
+        contactX: null,
+        contactY: null,
+      }),
+    ]);
+    expect(
+      assumedHit(shotOf([point], "s2"), { pointShots: point.shots }),
+    ).toEqual({ x: 0.7, y: 0, assumed: true });
   });
 
   test("the film reads the new direction too", () => {

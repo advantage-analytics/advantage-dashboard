@@ -122,7 +122,11 @@ import {
   useDrawnShots,
   type WashPlace,
 } from "./clean-shot-motion";
-import { directionOptions, directionPatch } from "./clean-direction";
+import {
+  directionOptions,
+  directionPatch,
+  type HitGuess,
+} from "./clean-direction";
 import {
   CHECK_CODE,
   checkQuestion,
@@ -142,6 +146,8 @@ interface CleanContext {
   session: CleanSession;
   names: SideNames;
   hands: SideHands;
+  /** Where each shot's ball was last tracked, for a hit nobody placed. */
+  ballEnds?: ReadonlyMap<string, { x: number; y: number }>;
   permissions: ReadonlySet<RailAction>;
   operations: LabelRowOperations;
   ghosts: boolean;
@@ -210,6 +216,7 @@ export function useCleanTools({
   onCompare,
   onExport,
   onUndoSave,
+  ballEnds,
   strip,
 }: {
   on: boolean;
@@ -232,6 +239,7 @@ export function useCleanTools({
   onExport: () => void;
   /** Take back the last save; absent with none to take back. */
   onUndoSave?: () => void;
+  ballEnds?: ReadonlyMap<string, { x: number; y: number }>;
   /** Compare mode's strip, or the last refusal, under the header. */
   strip: React.ReactNode;
 }): { tools: PointListTools; context: CleanContext } {
@@ -570,6 +578,7 @@ export function useCleanTools({
       session,
       names,
       hands,
+      ballEnds,
       permissions,
       operations,
       ghosts,
@@ -586,6 +595,7 @@ export function useCleanTools({
       session,
       names,
       hands,
+      ballEnds,
       permissions,
       operations,
       ghosts,
@@ -1576,7 +1586,13 @@ function CleanShotRow({
   lit: boolean;
   onSelect: (shotId: string) => void;
 }) {
-  const { session, names, hands, permissions } = useCleanList();
+  const { session, names, hands, ballEnds, permissions } = useCleanList();
+  // What a direction reads when the shot has nowhere it was hit.
+  const guess = (): HitGuess => ({
+    pointShots:
+      session.rows.find((point) => point.id === shot.labelPointId)?.shots ?? [],
+    ballEnds,
+  });
   const may = (action: RailAction) => allows({ permissions }, action);
   const patch = (values: LabelShotPatch | null) => {
     if (values) session.patchShot(shot.id, values);
@@ -1668,13 +1684,13 @@ function CleanShotRow({
         options={
           may("positions")
             ? () =>
-                directionOptions(shot, hands).map((d) => ({
+                directionOptions(shot, hands, guess()).map((d) => ({
                   value: d,
                   label: d,
                 }))
             : null
         }
-        onPick={(value) => patch(directionPatch(shot, value, hands))}
+        onPick={(value) => patch(directionPatch(shot, value, hands, guess()))}
       />
       <ValueMenu
         {...cell}

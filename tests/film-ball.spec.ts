@@ -6,6 +6,7 @@ import {
   filmBallPaths,
   parseBallPathsFile,
   type FilmBallPath,
+  ballEndsByShot,
 } from "@/components/dashboard/matches/match-detail/film/film-ball";
 import type { FilmClock } from "@/components/dashboard/matches/match-detail/film/film-timeline";
 import type { BallPathsFile } from "@/lib/services/splitstep/derivation/ball-paths";
@@ -172,4 +173,30 @@ test("the whole pipeline: file times match shots on the film clock", () => {
   );
   expect(map.get("s1")).toBeCloseTo(100.7, 6);
   expect(map.has("s2")).toBe(false);
+});
+
+test("where a shot's ball was last tracked is its path's end, bounce or none", () => {
+  const paths = [
+    {
+      contactTime: 10,
+      bounceTime: null,
+      path: [
+        [10, 0, 1, 1],
+        [10.6, 1.5, 20, 0.4],
+      ],
+    },
+    { contactTime: 12, bounceTime: 12.5, path: [[12, 1, 20, 1]] },
+  ] as Parameters<typeof ballEndsByShot>[1];
+  const ends = ballEndsByShot(
+    [
+      { id: "a", start: 10.02 },
+      { id: "b", start: 12 },
+      { id: "c", start: 30 },
+    ],
+    paths,
+  );
+  expect(ends.get("a")).toEqual({ x: 1.5, y: 20 });
+  // One sample is a point, not a track; a shot with no path has none.
+  expect(ends.has("b")).toBe(false);
+  expect(ends.has("c")).toBe(false);
 });

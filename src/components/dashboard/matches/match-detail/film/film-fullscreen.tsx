@@ -43,7 +43,7 @@ import {
   type BoardPosition,
   type BoardSize,
 } from "./board-position";
-import { bounceTimesByShot } from "./film-ball";
+import { ballEndsByShot, bounceTimesByShot } from "./film-ball";
 import {
   matchMarks,
   pointMarks,
@@ -1100,6 +1100,20 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         ballPaths,
       ),
     [pointShotStops, ballPaths],
+  );
+
+  // Cleaning: where each shot's ball was last tracked, which is where the
+  // next shot was hit. A shot with no hit of its own (one the cleaner added)
+  // takes its direction from there (`assumedHit`).
+  const ballEnds = useMemo(
+    () =>
+      cleaning
+        ? ballEndsByShot(
+            shotStops.map((s) => ({ id: s.shot.id, start: s.start })),
+            ballPaths,
+          )
+        : undefined,
+    [cleaning, shotStops, ballPaths],
   );
 
   // With no point playing, point mode has nothing to draw and says so in
@@ -2965,6 +2979,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 onToggleTarget={toggleCleanTarget}
                 onLetGo={held ? letGoOfCleanShot : null}
                 onUndoSave={p.clean?.onUndoSave}
+                ballEnds={ballEnds}
               >
                 {drawer}
               </CleanRail>
