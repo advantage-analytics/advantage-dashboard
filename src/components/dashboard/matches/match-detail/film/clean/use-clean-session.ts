@@ -43,6 +43,8 @@ import {
 } from "@/lib/services/labels/game-serve-fix";
 import {
   applyGameShift,
+  type GameCombineDirection,
+  planGameCombine,
   planGamePullFrom,
   planGameShift,
   planGameSplit,
@@ -201,6 +203,17 @@ export interface CleanSession {
    * the analysis filed as one.
    */
   startGame(atPointId: string): void;
+  /**
+   * A game's start taken away (`planGameCombine`): the lower game's points
+   * join the upper, and the games after it move up one. For one game the
+   * analysis cut in two.
+   */
+  combineGames(game: LabelGame, direction: GameCombineDirection): void;
+  /**
+   * A game's only point moved into the game above or below it. Its own game
+   * is left with nothing, so it is gone and the games after it move up one.
+   */
+  movePointToGame(pointId: string, to: LabelGame): void;
   /**
    * The game of `pointId` made a tiebreak (`planTiebreakFold`): it and every
    * point after it in the set are one game, served one then two each. For a
@@ -829,6 +842,71 @@ export function startGameRows(
   return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
 }
 
+/**
+ * "Combine with game above / below" (`planGameCombine`): the lower game's
+ * points join the upper, players switched where the strokes say so. The
+ * lower game holds no row afterwards, so the games after it count one less.
+ */
+export function combineGameRows(
+  rows: readonly LabelPoint[],
+  game: LabelGame,
+  direction: GameCombineDirection,
+  adScoring: boolean,
+  start: LabelStartScore | null = null,
+): LabelPoint[] | { error: string } {
+  const plan = planGameCombine(
+    rows,
+    gameKey(game),
+    direction,
+    adScoring,
+    start,
+  );
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/**
+ * One point into another game, taking that game's server (the players switch
+ * where its strokes say the old server served it): the console's point move,
+ * with the switch always confirmed. Moved above the game's first point, it
+ * is the game's start now, and holds the lock the old first point held.
+ */
+export function movePointRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  to: LabelGame,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point) return { error: "That point is not in this match." };
+  const move = planPointMove(
+    point,
+    to,
+    destinationServerIn(rows, pointId, to),
+    true,
+  );
+  if ("error" in move) return move;
+  const moved = applyShotSwaps(
+    replace([...rows], pointId, (p) => applyPointMove(p, move.write)),
+    move.shots,
+  );
+  const live = moved.filter((p) => p.status !== "deleted");
+  const at = live.findIndex((p) => p.id === pointId);
+  const next = live[at + 1];
+  const startsIt =
+    next !== undefined &&
+    next.setNumber === to.setNumber &&
+    next.gameNumber === to.gameNumber &&
+    next.gameStartLocked === true;
+  if (!startsIt) return moved;
+  return moved.map((p) =>
+    p.id === pointId
+      ? { ...p, gameStartLocked: true }
+      : p.id === next.id
+        ? { ...p, gameStartLocked: false }
+        : p,
+  );
+}
+
 /** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
 export function shiftRows(
   rows: readonly LabelPoint[],
@@ -1236,6 +1314,20 @@ export function useCleanSession(
     moveGameBoundary: useCallback(
       (game, beforePointId) => {
         operate((r) => boundaryRows(r, game, beforePointId));
+      },
+      [operate],
+    ),
+    combineGames: useCallback(
+      (game, direction) => {
+        operate((r) =>
+          combineGameRows(r, game, direction, adScoring, startScore),
+        );
+      },
+      [operate, adScoring, startScore],
+    ),
+    movePointToGame: useCallback(
+      (pointId, to) => {
+        operate((r) => movePointRows(r, pointId, to));
       },
       [operate],
     ),

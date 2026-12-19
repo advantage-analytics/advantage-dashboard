@@ -1239,7 +1239,9 @@ export function structureMoves(
 export function gameMoves(
   row: LabelPoint,
   session: Pick<CleanSession, "rows" | "moveGameBoundary"> &
-    Partial<Pick<CleanSession, "startGame">>,
+    Partial<
+      Pick<CleanSession, "startGame" | "combineGames" | "movePointToGame">
+    >,
 ): { label: string; description: string; run: () => void }[] {
   if (row.setNumber === null || row.gameNumber === null) return [];
   const live = session.rows.filter((p) => p.status !== "deleted");
@@ -1256,7 +1258,31 @@ export function gameMoves(
   });
   const nameOf = (p: LabelPoint) =>
     `game ${gameInSetOf(session.rows, gameOf(p))}`;
+  const cap = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
   const out: { label: string; description: string; run: () => void }[] = [];
+  // Ordinary games of one set trade points and starts; a tiebreak's are the
+  // tiebreak moves' own, and a set's edge is the score's to say.
+  const pairs = (p: LabelPoint | undefined): p is LabelPoint =>
+    p !== undefined &&
+    !same(p) &&
+    p.setNumber === row.setNumber &&
+    p.gameNumber !== null &&
+    p.gameType === "game" &&
+    row.gameType === "game";
+  const alone = !same(before) && !same(after);
+  const { combineGames, movePointToGame } = session;
+  if (alone && movePointToGame) {
+    // The game's only point: moved, its game holds nothing and is gone.
+    const gone = `${cap(nameOf(row))} has no other point, so it is removed and the games after it move up`;
+    for (const to of [before, after]) {
+      if (!pairs(to)) continue;
+      out.push({
+        label: `Move to ${nameOf(to)}`,
+        description: gone,
+        run: () => movePointToGame(row.id, gameOf(to)),
+      });
+    }
+  }
   if (
     before &&
     !same(before) &&
@@ -1280,6 +1306,23 @@ export function gameMoves(
       description: `This point then starts ${nameOf(after)}`,
       run: () => session.moveGameBoundary(gameOf(after), row.id),
     });
+  }
+  if (!alone && combineGames) {
+    // A game start that is not one: the two games are one again.
+    if (pairs(before)) {
+      out.push({
+        label: "Combine with game above",
+        description: `This game’s points join ${nameOf(before)}`,
+        run: () => combineGames(gameOf(row), "above"),
+      });
+    }
+    if (pairs(after)) {
+      out.push({
+        label: "Combine with game below",
+        description: `${nameOf(after).charAt(0).toUpperCase()}${nameOf(after).slice(1)}’s points join this game`,
+        run: () => combineGames(gameOf(row), "below"),
+      });
+    }
   }
   // Two games the analysis filed as one: a game started in the middle. Not
   // on a game's first point (it starts one already) or inside a tiebreak.

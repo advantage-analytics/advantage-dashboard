@@ -10,10 +10,12 @@ import {
   addShotRows,
   boundaryRows,
   callShotRows,
+  combineGameRows,
   deleteShotRows,
   endPointRows,
   hitterRows,
   insertPointRows,
+  movePointRows,
   ordinaryGameRows,
   restoreShotRows,
   settleGameRows,
@@ -237,6 +239,122 @@ test.describe("Clean match: games", () => {
     expect(at("g2a")).toEqual([]);
     // The match's first point has no game before it.
     expect(at("g1a")).toEqual([]);
+  });
+});
+
+test.describe("Clean match: a game start taken away, and a game's only point moved", () => {
+  /** Lee's game 1, one stray point filed as game 2, then Kai's game 3. */
+  const source = [
+    ace("a1", 1, 1),
+    ace("a2", 1, 2),
+    ace("lone", 2, 3, false),
+    ace("c1", 3, 4, false),
+    ace("c2", 3, 5, false),
+  ];
+  const settled = (rows: LabelPoint[]) =>
+    settleServeOrderRows(settleServerRows(settleGameRows(rows, false)));
+  const gamesOf = (rows: LabelPoint[]) =>
+    labelScores(live(rows), false).games.map((g) => [
+      g.gameInSet,
+      live(rows)
+        .filter((p) => gameKey(p) === gameKey(g))
+        .map((p) => p.id),
+    ]);
+
+  test("a game's only point moves up: its game is gone and the next is game 2", () => {
+    const rows = movePointRows(toLabelPoints(source), "lone", {
+      setNumber: 1,
+      gameNumber: 1,
+    });
+    if ("error" in rows) throw new Error(rows.error);
+    const moved = rows.find((p) => p.id === "lone");
+    // It is Lee's game now, so Lee served it.
+    expect(moved?.server).toBe("p1");
+    expect(gamesOf(rows)).toEqual([
+      [1, ["a1", "a2", "lone"]],
+      [2, ["c1", "c2"]],
+    ]);
+    // The rules every edit runs do not put the game back.
+    expect(gamesOf(settled(rows))).toEqual(gamesOf(rows));
+  });
+
+  test("it moves down: it starts the game below, and holds that game's lock", () => {
+    const seeded = toLabelPoints(source).map((p) =>
+      p.id === "c1" ? { ...p, gameStartLocked: true } : p,
+    );
+    const rows = movePointRows(seeded, "lone", { setNumber: 1, gameNumber: 3 });
+    if ("error" in rows) throw new Error(rows.error);
+    expect(gamesOf(rows)).toEqual([
+      [1, ["a1", "a2"]],
+      [2, ["lone", "c1", "c2"]],
+    ]);
+    expect(rows.find((p) => p.id === "lone")?.gameStartLocked).toBe(true);
+    expect(rows.find((p) => p.id === "c1")?.gameStartLocked).toBe(false);
+    expect(gamesOf(settled(rows))).toEqual(gamesOf(rows));
+  });
+
+  test("combine with the game above: the two are one, and the count closes up", () => {
+    const rows = combineGameRows(
+      toLabelPoints(source),
+      { setNumber: 1, gameNumber: 3 },
+      "above",
+      false,
+    );
+    if ("error" in rows) throw new Error(rows.error);
+    expect(gamesOf(rows)).toEqual([
+      [1, ["a1", "a2"]],
+      [2, ["lone", "c1", "c2"]],
+    ]);
+  });
+
+  test("the saved match carries the moved point in its new game", () => {
+    const seeded = toLabelPoints(source);
+    const rows = movePointRows(seeded, "lone", { setNumber: 1, gameNumber: 1 });
+    if ("error" in rows) throw new Error(rows.error);
+    const back = toMatchPoints(rows, seeded, source);
+    expect(back.find((p) => p.id === "lone")?.gameNumber).toBe(
+      back.find((p) => p.id === "a1")?.gameNumber,
+    );
+  });
+
+  test("the menu: a lone point moves either way; a game's edge combines", () => {
+    const rows = toLabelPoints(source);
+    const calls: unknown[][] = [];
+    const session = {
+      rows,
+      moveGameBoundary: () => {},
+      combineGames: (...args: unknown[]) => calls.push(["combine", ...args]),
+      movePointToGame: (...args: unknown[]) => calls.push(["move", ...args]),
+    };
+    const at = (id: string) =>
+      gameMoves(
+        rows.find((p) => p.id === id)!,
+        session,
+      );
+    const lone = at("lone");
+    expect(lone.map((m) => m.label)).toEqual([
+      "Move to game 1",
+      "Move to game 3",
+    ]);
+    expect(lone[0].description).toBe(
+      "Game 2 has no other point, so it is removed and the games after it move up",
+    );
+    lone[1].run();
+    // A game's first point takes its start away; its last joins the next.
+    const first = at("c1").map((m) => m.label);
+    expect(first).toContain("Combine with game above");
+    expect(first).not.toContain("Combine with game below");
+    const last = at("a2");
+    expect(last.map((m) => m.label)).toContain("Combine with game below");
+    last.find((m) => m.label === "Combine with game below")!.run();
+    expect(calls).toEqual([
+      ["move", "lone", { setNumber: 1, gameNumber: 3 }],
+      ["combine", { setNumber: 1, gameNumber: 1 }, "below"],
+    ]);
+    // Mid-game there is no start to take away.
+    expect(at("c2").map((m) => m.label)).not.toContain(
+      "Combine with game above",
+    );
   });
 });
 
