@@ -478,31 +478,67 @@ export function useCleanTools({
           issue || asked?.actions.some((a) => a.kind === "move")
             ? asked
             : undefined;
+        // At rest the header keeps its score and server, which every game
+        // is read by, and a game with a question adds only a flag beside
+        // them: a game's question is often wrong, and must not cost the
+        // fact that is always right. With the pointer on the header (or the
+        // keyboard in it) the question takes their place, flag first, with
+        // its answers (point-list.tsx hides the score for as long).
         const ask = (
           text: string,
           title: string,
           actions: { label: string; run: () => void }[],
         ) => (
-          <span
-            data-game-question=""
-            className="mono tabular flex items-center gap-2 text-[10px] text-[rgb(252,211,77)]"
-          >
-            <ChromeTooltip label={title} side="bottom" wrap>
-              <span>{text}</span>
-            </ChromeTooltip>
-            {actions.map((a) => (
-              <button
-                key={a.label}
-                type="button"
-                draggable={false}
-                onMouseDown={(event) => event.stopPropagation()}
-                onClick={a.run}
-                className="cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
-              >
-                {a.label}
-              </button>
-            ))}
-          </span>
+          <>
+            <button
+              type="button"
+              data-game-flag=""
+              aria-label={`${text}. ${actions[0].label}`}
+              draggable={false}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={actions[0].run}
+              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] group-focus-within/band:opacity-0 group-hover/band:opacity-0 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            >
+              <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
+            </button>
+            <span
+              data-game-question=""
+              className="mono tabular absolute right-[14px] bottom-[5px] hidden h-[22px] items-center gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] group-focus-within/band:flex group-hover/band:flex"
+            >
+              <Flag
+                className="size-3 shrink-0"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              {/* The words are the first answer: pressing them goes to the
+                  point to look at, so "Check" need not be spelled beside
+                  them in a header this narrow. */}
+              <ChromeTooltip label={title} side="bottom" wrap>
+                <button
+                  type="button"
+                  data-game-check=""
+                  draggable={false}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={actions[0].run}
+                  className="cursor-pointer rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                >
+                  {text}
+                </button>
+              </ChromeTooltip>
+              {actions.slice(1).map((a) => (
+                <button
+                  key={a.label}
+                  type="button"
+                  draggable={false}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={a.run}
+                  className="cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                >
+                  {a.label}
+                </button>
+              ))}
+            </span>
+          </>
         );
         const right = (g: { firstPointId: string }) => ({
           label: "It’s right",
@@ -534,13 +570,18 @@ export function useCleanTools({
         return ask(
           q.text,
           q.title,
-          q.actions.map((a) => ({
-            label: a.label,
-            run:
-              a.kind === "recheck"
-                ? () => onSelectPoint(a.pointId)
-                : () => onShiftGameOverflow(a.fromPointId),
-          })),
+          [...q.actions]
+            .sort(
+              (a, b) =>
+                Number(b.kind === "recheck") - Number(a.kind === "recheck"),
+            )
+            .map((a) => ({
+              label: a.label,
+              run:
+                a.kind === "recheck"
+                  ? () => onSelectPoint(a.pointId)
+                  : () => onShiftGameOverflow(a.fromPointId),
+            })),
         );
       },
       gap: (pointId) =>
@@ -847,7 +888,7 @@ function SessionMenu({
         </>
       ) : null}
       <FilmDarkMenuNote>
-        Prototype: Update stats saves your changes to the match.
+        Save progress keeps your fixes and updates the stats.
       </FilmDarkMenuNote>
     </FilmDarkMenu>
   );

@@ -50,6 +50,7 @@ import {
   planGameSplit,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
+import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 import { volleyLinkWrites } from "@/lib/services/labels/volley-link";
 import {
   applyPointMove,
@@ -148,7 +149,7 @@ export interface CleanSession {
   marks: LabelMarks;
   checked: number;
   total: number;
-  /** Points changed from Advantage's reading — "Update stats · N". */
+  /** Points changed from Advantage's reading — once counted on the save button. */
   changed: number;
   /** Something a save would write: an edit, or a point newly checked. */
   unsaved: boolean;
@@ -172,6 +173,11 @@ export interface CleanSession {
   /** Who won and how, as the shots say it. */
   settlePoint(pointId: string): void;
   placeShot(shotId: string, end: "contact" | "landing", at: CourtPoint): void;
+  /**
+   * The court's net clicked: the shot went into it at `x` across the court.
+   * It is called Net, lands on the net line, and the point ends there.
+   */
+  netShot(shotId: string, x: number): void;
   setChecked(pointId: string, checked: boolean): void;
   switchPlayers(pointId: string): void;
   resetShot(shotId: string): void;
@@ -509,6 +515,36 @@ export function placeShotRows(
     shot,
     patch,
   );
+}
+
+/**
+ * A shot put into the net on the court: it lands on the net line at `x`, is
+ * called Net, and the point ends there (`endPointRows`). A serve is a fault
+ * and no more: what follows it is the call's own rule (`callShotRows`), so a
+ * first serve keeps its second.
+ */
+export function netShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  x: number,
+  newId: string,
+): LabelPoint[] | { error: string } {
+  const point = pointOfShot(rows, shotId);
+  const shot = point?.shots.find((s) => s.id === shotId);
+  if (!point || !shot) return { error: "That shot is not in this point." };
+  const landing = { landing_x: x, landing_y: BASELINE_M };
+  if (isServeStroke(shot.stroke)) {
+    return callShotRows(
+      rows,
+      shotId,
+      { ...landing, result: "net", result_called: true },
+      false,
+    );
+  }
+  const placed = withShotChange(rows, shotId, (s) =>
+    applyLabelShotPatch(s, landing),
+  );
+  return endPointRows(placed, point.id, shotId, newId, "net");
 }
 
 /** "Did the point end here?" answered yes, in one step back. */
@@ -1318,6 +1354,12 @@ export function useCleanSession(
     restoreShot: useCallback(
       (shotId) => commit((r) => restoreShotRows(r, shotId)),
       [commit],
+    ),
+    netShot: useCallback(
+      (shotId, x) => {
+        operate((r) => netShotRows(r, shotId, x, crypto.randomUUID()));
+      },
+      [operate],
     ),
     endPointAt: useCallback(
       (pointId, shotId, call) => {

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { advButton } from "@/lib/ui/adv-button";
 
 import { ChangedWord } from "./clean-shot-motion";
@@ -14,10 +15,22 @@ import { ChangedWord } from "./clean-shot-motion";
  * what is left and Done. Watching a match with nothing to check, the room
  * draws no bar, and Clean match is the player's More menu's.
  *
- * Done ends the cleaning. With something to save (`saves`) it reads Update
- * stats, and saves before it ends; a save that fails says why on the line
- * and the cleaning stays open, with nothing lost.
+ * Done ends the cleaning. With something to save (`saves`) it reads Save
+ * progress, or Finish cleaning once nothing is left to check, and saves
+ * before it ends; a save that fails says why on the line and the cleaning
+ * stays open, with nothing lost. Every save updates the stats, and the line
+ * after one says so, with what is still left: a cleaning is rarely one
+ * sitting, and the button must not read as its last step.
  */
+export function savedWords(words: string | null): string {
+  if (words === null) return "Cleaned, stats updated";
+  return `Saved, stats updated. ${words.replace(/ to check$/, " left")}`;
+}
+
+/** What the button says it will do, on hover: a save is not the end. */
+const SAVE_HINT =
+  "Keeps your fixes and updates the stats. You can carry on later.";
+
 export function CleanBar({
   words,
   cleaning,
@@ -72,13 +85,16 @@ export function CleanBar({
           <span className="truncate">Undoing…</span>
         ) : !cleaning && saved && onUndo ? (
           <span className="inline-flex min-w-0 items-center gap-2">
-            <span className="inline-flex items-center gap-[7px]">
+            <span
+              data-clean-saved=""
+              className="inline-flex min-w-0 items-center gap-[7px]"
+            >
               <Check
-                className="size-3.5 text-[var(--success)]"
+                className="size-3.5 shrink-0 text-[var(--success)]"
                 strokeWidth={2.2}
                 aria-hidden="true"
               />
-              Stats updated
+              <span className="truncate">{savedWords(words)}</span>
             </span>
             <button
               type="button"
@@ -89,7 +105,7 @@ export function CleanBar({
                 onUndo();
               }}
               onBlur={() => setSure(false)}
-              className="cursor-pointer rounded-[var(--radius-button)] px-1.5 py-1 text-white/70 underline-offset-2 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+              className="shrink-0 cursor-pointer rounded-[var(--radius-button)] px-1.5 py-1 text-white/70 underline-offset-2 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
             >
               {sure ? "Yes, undo it" : "Undo"}
             </button>
@@ -121,22 +137,33 @@ export function CleanBar({
           </span>
         )}
       </span>
-      <button
-        type="button"
-        data-clean-action={cleaning ? "done" : "start"}
-        onClick={cleaning ? onDone : onStart}
-        disabled={saving}
-        aria-busy={saving || undefined}
-        className={advButton("primary", "sm")}
+      <ChromeTooltip
+        label={SAVE_HINT}
+        side="top"
+        wrap
+        hidden={!(cleaning && saves && !saving)}
       >
-        {saving
-          ? "Saving…"
-          : !cleaning
-            ? "Clean match"
-            : saves
-              ? "Update stats"
-              : "Done"}
-      </button>
+        <button
+          type="button"
+          data-clean-action={cleaning ? "done" : "start"}
+          onClick={cleaning ? onDone : onStart}
+          disabled={saving}
+          aria-busy={saving || undefined}
+          className={advButton("primary", "sm")}
+        >
+          {saving
+            ? "Saving…"
+            : !cleaning
+              ? saved && words !== null
+                ? "Keep cleaning"
+                : "Clean match"
+              : saves
+                ? words === null
+                  ? "Finish cleaning"
+                  : "Save progress"
+                : "Done"}
+        </button>
+      </ChromeTooltip>
     </div>
   );
 }

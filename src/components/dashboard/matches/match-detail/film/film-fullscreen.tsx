@@ -1902,6 +1902,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       "positions",
     );
   const placeCleanShot = canPlace ? p.clean?.session.placeShot : undefined;
+  const netCleanShot = canPlace ? p.clean?.session.netShot : undefined;
   // The court follows the film like the room's own, until a shot is picked
   // in the list: then it shows that shot alone, its hit and its landing, to
   // read or move.
@@ -1925,10 +1926,12 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         youIsPlayer1={sides.you.isPlayer1}
         youLow={youLow}
         onPlace={placeCleanShot}
+        onNet={netCleanShot}
       />
     );
   }, [
     placeCleanShot,
+    netCleanShot,
     pickedShot,
     cleanTarget,
     courtView,

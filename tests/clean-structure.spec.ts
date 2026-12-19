@@ -16,6 +16,7 @@ import {
   hitterRows,
   insertPointRows,
   movePointRows,
+  netShotRows,
   ordinaryGameRows,
   patchShotRows,
   placeShotRows,
@@ -361,6 +362,61 @@ test.describe("Clean match: a game start taken away, and a game's only point mov
     expect(at("c2").map((m) => m.label)).not.toContain(
       "Combine with game above",
     );
+  });
+});
+
+test.describe("Clean match: the net clicked on the court", () => {
+  /** Lee serves, a five-ball rally, then Lee's next serve filed in the same point. */
+  const long = pt({
+    id: "n",
+    gameNumber: 1,
+    serverIsPlayer1: true,
+    wonByPlayer1: true,
+    resultType: "Forehand Winner",
+    videoTime: 10,
+    shots: [
+      shot("n1", 1, true, "First Serve", "In", 10),
+      shot("n2", 2, false, "Backhand", "In", 11),
+      shot("n3", 3, true, "Forehand", "In", 12),
+      shot("n4", 4, false, "Backhand", "In", 13),
+      shot("n5", 5, true, "Forehand", "In", 14),
+      shot("n6", 6, false, "Backhand", "In", 15),
+    ],
+  });
+  const liveIds = (p: LabelPoint) =>
+    p.shots.filter((s) => s.status !== "deleted").map((s) => s.id);
+
+  test("the shot is called Net on the net line, and the point ends there", () => {
+    const rows = netShotRows(toLabelPoints([long]), "n3", 1.5, "new");
+    if ("error" in rows) throw new Error(rows.error);
+    const hit = rows[0].shots.find((s) => s.id === "n3");
+    expect(hit?.result).toBe("net");
+    expect([hit?.landingX, hit?.landingY]).toEqual([1.5, 11.885]);
+    // Every ball after it goes, however many: the click says where it ended.
+    expect(liveIds(rows[0])).toEqual(["n1", "n2", "n3"]);
+    // Lee netted it, so the point is Kai's.
+    expect(rows[0].winner).toBe("p2");
+  });
+
+  test("a first serve into the net is a fault, and its second serve stays", () => {
+    const fault = pt({
+      id: "f",
+      gameNumber: 1,
+      serverIsPlayer1: true,
+      wonByPlayer1: true,
+      resultType: "Service Winner",
+      videoTime: 20,
+      shots: [
+        shot("f1", 1, true, "First Serve", "In", 20),
+        shot("f2", 2, true, "Second Serve", "In", 24),
+        shot("f3", 3, false, "Backhand", "Out", 25),
+      ],
+    });
+    const rows = netShotRows(toLabelPoints([fault]), "f1", 0, "new");
+    if ("error" in rows) throw new Error(rows.error);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].shots.find((s) => s.id === "f1")?.result).toBe("net");
+    expect(liveIds(rows[0])).toEqual(["f1", "f2", "f3"]);
   });
 });
 
