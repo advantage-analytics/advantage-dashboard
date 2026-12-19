@@ -178,7 +178,7 @@ function MoreMenu({
             {canClean && (
               <FloatMenuItem
                 label="Clean match"
-                description="Prototype · nothing is saved"
+                description="Fix what the analysis got wrong"
                 icon={
                   <Flag
                     className={MENU_ROW_ICON}

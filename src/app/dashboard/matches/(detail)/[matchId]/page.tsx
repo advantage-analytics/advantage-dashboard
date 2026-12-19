@@ -87,6 +87,7 @@ import {
   hasSeenAReport,
 } from "@/lib/onboarding/tours";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
+import { checkAdmin } from "@/lib/services/programs/admin-guard";
 
 // Statistics is the default view and loads eagerly with the page; Shots and
 // Film are each a substantial subtree (filters, an SVG court, a video
@@ -233,6 +234,11 @@ export default async function MatchDetailPage({
   // missing/unrecognised `kind` as "cannot edit" — restrictive, the same
   // direction `workspaceRole`'s own `?? "player"` fallback already takes.
   const canEditBands = canEditBandsFor(activeWorkspace?.kind, workspaceRole);
+
+  // Clean match is an admin's. An internal account that is not one is not
+  // offered it: every action behind it refuses anyone else.
+  const mayClean =
+    workspace?.viewer.isInternal === true && (await checkAdmin()).ok;
 
   const { match, statsResult, insights, kpiHistory } = data;
 
@@ -515,29 +521,18 @@ export default async function MatchDetailPage({
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
-          // Clean match prototype: admins and internal accounts only, on an
+          // Clean match: admins only (`mayClean`), on an
           // analysed match with a video, and never while the match waits on
           // Advantage's review (`cleaningOffered`).
           canClean={
-            workspace?.viewer.isInternal === true &&
-            isDerived &&
-            Boolean(video) &&
-            cleaningOffered(match)
+            mayClean && isDerived && Boolean(video) && cleaningOffered(match)
           }
           // Compare mode reads analyst labels: admins only (the action checks).
-          loadCleanCompare={
-            workspace?.viewer.isInternal === true ? loadCleanCompare : undefined
-          }
-          loadVendorCalls={
-            workspace?.viewer.isInternal === true ? loadVendorCalls : undefined
-          }
+          loadCleanCompare={mayClean ? loadCleanCompare : undefined}
+          loadVendorCalls={mayClean ? loadVendorCalls : undefined}
           // Done saves the cleaning: admins only (the action checks).
-          saveCleanMatch={
-            workspace?.viewer.isInternal === true ? saveCleanMatch : undefined
-          }
-          undoCleanMatch={
-            workspace?.viewer.isInternal === true ? undoCleanMatch : undefined
-          }
+          saveCleanMatch={mayClean ? saveCleanMatch : undefined}
+          undoCleanMatch={mayClean ? undoCleanMatch : undefined}
           unit={unit}
         >
           <MatchReportFrame>

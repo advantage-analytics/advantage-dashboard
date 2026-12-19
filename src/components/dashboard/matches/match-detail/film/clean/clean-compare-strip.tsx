@@ -111,9 +111,9 @@ export function CleanCompareStrip({
                 <span
                   className={
                     mine.agree > was.agree
-                      ? "text-[#86EFAC]"
+                      ? "text-[color-mix(in_oklab,var(--success)_65%,white)]"
                       : mine.agree < was.agree
-                        ? "text-[#FCA5A5]"
+                        ? "text-[color-mix(in_oklab,var(--danger)_60%,white)]"
                         : "text-white/80"
                   }
                 >

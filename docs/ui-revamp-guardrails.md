@@ -269,6 +269,24 @@ be. Doubles teams and existing users depend on it.
 > the RPCs and do not mention this follow-up write.
 > `src/lib/admin/uploads/opponent-team.ts`.
 
+> **A user-approved exception, added 2026-12-18: Clean match
+> (`saveCleanMatch` / `undoCleanMatch`, `clean-save-actions.ts`).** An admin
+> corrects an analysed match in the film room and Done writes the changed
+> columns of its `points` and `shots`, then re-runs `calculate_match_stats`
+> when a counted fact moved. It is a mutation of published match data, allowed
+> because it is one explicit action by an admin on one match, and fenced:
+> the action refuses a verified match, one waiting on Advantage's review, an
+> imported match and one an analyst labelled; it backs the match up first
+> (`label-backups/{matchId}/none/…`); it writes through `write_match_rows`
+> (20261218072419), service role only, which checks every row belongs to the
+> match and lands all of it or none; and "Undo last save" restores the backup.
+> It never writes `matches.score` and never marks a match verified. The only
+> `matches` columns it writes are `cleaned_by`, `cleaned_by_name` and
+> `cleaned_at` (20261218234747, client writes blocked by trigger). Checked or
+> edited points carry `self_cleaned` / `self_edited`, which make
+> `persistTranscript` refuse to replace them. The three migrations must be
+> live before the code deploys: the match detail loader selects `cleaned_at`.
+
 > **A reviewed exception, added 2026-11-10: the `shots.match_id` backfill.**
 > Approved by the owner on 2026-11-10 and applied live as
 > `supabase/migrations/20261110191701_shots_match_id_rls.sql`. It added a new

@@ -148,7 +148,7 @@ export function MatchReportCleanFlag() {
         {count > 0 && (
           <span
             aria-hidden="true"
-            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[#b45309] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
+            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[var(--warning-text)] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
           >
             {count}
           </span>

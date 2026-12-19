@@ -363,7 +363,7 @@ export function useCleanTools({
             type="button"
             onClick={onShowShortcuts}
             aria-label="Keyboard shortcuts"
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[4px] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-cell)] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           >
             <HintKey>?</HintKey>
             Keys
@@ -497,7 +497,7 @@ export function useCleanTools({
                 draggable={false}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={a.run}
-                className="cursor-pointer rounded-[4px] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                className="cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
               >
                 {a.label}
               </button>
@@ -699,7 +699,7 @@ function HintKey({ children }: { children: React.ReactNode }) {
   return (
     <kbd
       aria-hidden="true"
-      className="inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-white/[0.1] px-[3px] font-sans text-[10px] leading-none font-medium text-white/65"
+      className="inline-flex h-4 min-w-4 items-center justify-center rounded-[var(--radius-cell)] bg-white/[0.1] px-[3px] font-sans text-[10px] leading-none font-medium text-white/65"
     >
       {children}
     </kbd>
@@ -1913,7 +1913,7 @@ function ValueMenu({
 }) {
   const [open, setOpen] = useState(false);
   const ink = missed
-    ? "text-[#F87171]"
+    ? "text-[color-mix(in_oklab,var(--danger)_70%,white)]"
     : picked || (lit && strong)
       ? "text-white"
       : strong

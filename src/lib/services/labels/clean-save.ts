@@ -108,7 +108,8 @@ const GROUP_COLUMNS = ["set_number", "game_number"] as const;
  * A guess a person has now looked at is no longer a guess, and a score the
  * analysis could not read is counted once its point is cleaned.
  */
-const FLAGS_A_CHECK_CLEARS = ["winner_guessed", "score_frozen"];
+const SCORE_FROZEN_FLAG = "score_frozen";
+const FLAGS_A_CHECK_CLEARS = ["winner_guessed", SCORE_FROZEN_FLAG];
 
 /** The score a point was played at: filled in on a cleaned point that had none. */
 const SCORE_COLUMNS = ["set_score", "game_score", "point_score"] as const;
@@ -348,10 +349,17 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const checked = new Set(
     input.after.filter((p) => p.checkedAt !== null).map((p) => p.id),
   );
-  const reflag = (stored: Row, add: readonly string[]) => {
+  const reflag = (stored: Row, add: readonly string[], scored = true) => {
     const flags = flagsOf(stored);
     const next = [
-      ...flags.filter((flag) => !FLAGS_A_CHECK_CLEARS.includes(flag)),
+      ...flags.filter(
+        (flag) =>
+          // Unticked since an earlier save: it is no longer checked.
+          !(flag === SELF_CLEANED_FLAG && !add.includes(flag)) &&
+          (!FLAGS_A_CHECK_CLEARS.includes(flag) ||
+            // Still no score to show for it: it stays marked as unread.
+            (flag === SCORE_FROZEN_FLAG && !scored)),
+      ),
       ...add.filter((flag) => !flags.includes(flag)),
     ];
     if (next.length !== flags.length || next.some((f, i) => f !== flags[i])) {
@@ -366,7 +374,14 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       ...(checked.has(id) ? [SELF_CLEANED_FLAG] : []),
       ...(touched.has(id) ? [SELF_EDITED_FLAG] : []),
     ];
-    if (add.length === 0) continue;
+    if (add.length === 0) {
+      // Unticked since an earlier save: it is no longer checked.
+      const flags = flagsOf(stored);
+      if (flags.includes(SELF_CLEANED_FLAG)) {
+        patch(id).flags = flags.filter((flag) => flag !== SELF_CLEANED_FLAG);
+      }
+      continue;
+    }
     if (checked.has(id)) cleaned += 1;
     if (touched.has(id)) edited += 1;
     // The analysis read no score for it (a point before its score stream
@@ -377,7 +392,10 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
         patch(id)[column] = built[column];
       }
     }
-    reflag(stored, add);
+    const scored = SCORE_COLUMNS.every(
+      (column) => (stored[column] ?? built?.[column]) != null,
+    );
+    reflag(stored, add, scored);
   }
 
   const insertRows = [...insertPoints].map(([id, point]) => ({

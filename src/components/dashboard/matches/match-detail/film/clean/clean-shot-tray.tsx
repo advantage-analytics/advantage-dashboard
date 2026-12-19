@@ -24,7 +24,7 @@ const ICON = {
 } as const;
 
 const BUTTON =
-  "inline-flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-[6px] pr-1.5 pl-2 text-[11px] leading-none font-medium whitespace-nowrap text-white/75 hover:bg-white/[0.08] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none aria-disabled:cursor-default aria-disabled:text-white/25 aria-disabled:hover:bg-transparent aria-disabled:hover:text-white/25 aria-disabled:active:scale-100";
+  "inline-flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] pr-1.5 pl-2 text-[11px] leading-none font-medium whitespace-nowrap text-white/75 hover:bg-white/[0.08] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none aria-disabled:cursor-default aria-disabled:text-white/25 aria-disabled:hover:bg-transparent aria-disabled:hover:text-white/25 aria-disabled:active:scale-100";
 
 /** A shortcut as keycaps, one per key: "⇧A" is Shift, then A. */
 function Keys({ keys }: { keys: string }) {
@@ -33,7 +33,7 @@ function Keys({ keys }: { keys: string }) {
       {[...keys].map((key, i) => (
         <kbd
           key={i}
-          className="inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-white/[0.1] px-[3px] font-sans text-[10px] leading-none font-medium text-white/65 shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)]"
+          className="inline-flex h-4 min-w-4 items-center justify-center rounded-[var(--radius-cell)] bg-white/[0.1] px-[3px] font-sans text-[10px] leading-none font-medium text-white/65 shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)]"
         >
           {key}
         </kbd>

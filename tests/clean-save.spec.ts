@@ -138,6 +138,55 @@ test("a checked point is flagged and loses its guess, and nothing else moves", (
   expect(p.moved).toBe(false);
 });
 
+test("a point unticked after an earlier save is no longer checked", () => {
+  const before = toLabelPoints(match()).map((x) =>
+    x.id === "p2" || x.id === "p3" ? { ...x, checkedAt: "earlier" } : x,
+  );
+  const published = stored(before);
+  published.points[1].flags = ["self_cleaned"];
+  published.points[2].flags = ["self_cleaned", "self_edited"];
+  const p = planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: before.map((x) =>
+      x.id === "p2" || x.id === "p3" ? { ...x, checkedAt: null } : x,
+    ),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  expect(p.problems).toEqual([]);
+  // The edit an earlier save made is still an edit: only the check goes.
+  expect(p.updatePoints).toEqual([
+    { id: "p2", patch: { flags: [] } },
+    { id: "p3", patch: { flags: ["self_edited"] } },
+  ]);
+  expect(p.cleaned).toBe(0);
+  expect(p.moved).toBe(false);
+});
+
+test("a checked point that has a score loses its unread-score mark with its guess", () => {
+  const before = toLabelPoints(match());
+  const published = stored(before);
+  published.points[0].flags = ["score_frozen", "winner_guessed"];
+  const p = planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: before.map((x) => (x.id === "p1" ? { ...x, checkedAt: "now" } : x)),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  // It has a score, so the mark goes with the guess.
+  expect(p.updatePoints).toEqual([
+    { id: "p1", patch: { flags: ["self_cleaned"] } },
+  ]);
+});
+
 test("a cleaned point the analysis read no score for takes the counted one", () => {
   const before = toLabelPoints(match());
   const published = stored(before);

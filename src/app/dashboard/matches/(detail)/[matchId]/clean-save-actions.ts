@@ -25,11 +25,7 @@ import type { LabelStartScore } from "@/lib/services/labels/session";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
-import {
-  HAND_LABELLED_FLAG,
-  SELF_CLEANED_FLAG,
-  SELF_EDITED_FLAG,
-} from "@/lib/services/splitstep/derivation/flags";
+import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
@@ -191,7 +187,9 @@ export async function saveCleanMatch(
     if (isEmptyPlan(plan)) {
       // Nothing to write to the points (a question answered "It's right",
       // say), but the cleaning may have just been finished by it.
-      if (complete) await recordCleaner(db, matchId, actor.id);
+      // One that leaves something to check takes the word back, like any
+      // other save.
+      await recordCleaner(db, matchId, complete ? actor.id : null);
       return { ok: true, changed: 0, statsRebuilt: true };
     }
     const saved = await writeCleanSave({
@@ -240,10 +238,7 @@ async function recordCleaner(
 ) {
   try {
     if (userId === null) {
-      await db
-        .from("matches")
-        .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
-        .eq("id", matchId);
+      await clearCleaner(db, matchId);
       return;
     }
     const { data: user } = await db
@@ -269,27 +264,14 @@ async function recordCleaner(
   }
 }
 
-/** An undo that left no cleaned point: the match is nobody's cleaning now. */
-async function forgetCleanerIfUncleaned(
+async function clearCleaner(
   db: ReturnType<typeof createAdminClient>,
   matchId: string,
 ) {
-  try {
-    for (const flag of [SELF_CLEANED_FLAG, SELF_EDITED_FLAG]) {
-      const { count } = await db
-        .from("points")
-        .select("id", { count: "exact", head: true })
-        .eq("match_id", matchId)
-        .contains("flags", JSON.stringify([flag]));
-      if ((count ?? 0) > 0) return;
-    }
-    await db
-      .from("matches")
-      .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
-      .eq("id", matchId);
-  } catch (err) {
-    console.error("[clean:undo] cleaner not cleared", err);
-  }
+  await db
+    .from("matches")
+    .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
+    .eq("id", matchId);
 }
 
 export type UndoCleanMatchResult = { ok: true } | { ok: false; error: string };
@@ -320,7 +302,9 @@ export async function undoCleanMatch(
   try {
     const undone = await undoCleanSave({ db, matchId });
     if (!undone.ok) return undone;
-    await forgetCleanerIfUncleaned(db, matchId);
+    // The save taken back may be the one that finished the cleaning, so the
+    // match is nobody's until a save finishes it again.
+    await recordCleaner(db, matchId, null);
     if (undone.summaryDue) {
       after(() => requestMatchInsights({ supabase: db, matchId }));
     }
