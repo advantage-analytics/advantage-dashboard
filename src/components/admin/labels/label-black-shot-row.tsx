@@ -65,6 +65,7 @@ import {
 import { courtPair } from "./label-black-format";
 import {
   AcceptKeyChip,
+  REFUSE_KEY,
   AMBER_SUGGESTION_INK,
   RAIL_PRESS,
   BlackTextAction,
@@ -100,9 +101,11 @@ import {
 } from "./label-format";
 import { railInk, type RailTone } from "./label-rail-tone";
 import {
+  allows,
   sideLabel,
   type EditContext,
   type LabelRowOperations,
+  type RailAction,
 } from "./label-row-parts";
 import { errorKindShotId, serveOffersLet } from "./stroke-keys";
 
@@ -232,7 +235,9 @@ function settleWell(well: HTMLElement) {
 }
 
 /** Settled when the LAST row's arrival ends — or, reduced, the well's fade. */
-function settleWellOnArrival(event: React.AnimationEvent<HTMLDivElement>) {
+export function settleWellOnArrival(
+  event: React.AnimationEvent<HTMLDivElement>,
+) {
   const well = event.currentTarget;
   if (event.animationName === "film-shot-well-fade") {
     if (event.target === well) settleWell(well);
@@ -245,7 +250,7 @@ function settleWellOnArrival(event: React.AnimationEvent<HTMLDivElement>) {
 }
 
 /** Reaching into the well ends the arrival: nothing holds a row from a click. */
-function settleWellOnReach(event: React.SyntheticEvent<HTMLDivElement>) {
+export function settleWellOnReach(event: React.SyntheticEvent<HTMLDivElement>) {
   settleWell(event.currentTarget);
 }
 
@@ -466,7 +471,7 @@ export function BlackShotsWell({
     >
       <div className="@container/shots flex min-h-0 flex-col overflow-hidden bg-white/[0.035] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent),inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]">
         {rows}
-        {edit.editable && operations ? (
+        {edit.editable && operations && allows(edit, "addShot") ? (
           <button
             type="button"
             data-add-shot=""
@@ -628,7 +633,15 @@ export function BlackShotRow({
   };
   const patch = (value: LabelShotPatch) => onPatchShot?.(shot.id, value);
   const cell = { editable, rowSelected: selected };
-  const selectCell = { ...cell, menu: tone };
+  /** A value cell, editable only where the rail allows that field. */
+  const field = (action: RailAction) => ({
+    ...cell,
+    editable: editable && allows(edit, action),
+  });
+  const selectField = (action: RailAction) => ({
+    ...field(action),
+    menu: tone,
+  });
   const time =
     shot.videoTime !== null
       ? formatFileTime(shot.videoTime, edit.fileOffset)
@@ -656,7 +669,13 @@ export function BlackShotRow({
   // The tray: only under the selected row, and only where the console writes.
   const trayActions =
     selected && operations
-      ? shotTrayActions({ shot, number, point, pointNumber, operations })
+      ? shotTrayActions({
+          shot,
+          number,
+          point,
+          pointNumber,
+          operations,
+        }).filter((action) => allows(edit, TRAY_ACTION_PERMISSION[action.key]))
       : null;
   // Forced | Unforced: on the stroke that ended the point in an error alone.
   const onPatchPoint = edit.onPatchPoint;
@@ -664,6 +683,7 @@ export function BlackShotRow({
     trayActions &&
     point &&
     onPatchPoint &&
+    allows(edit, "errorKind") &&
     errorKindShotId(point) === shot.id &&
     edit.errorAskedShotId !== shot.id
       ? {
@@ -722,7 +742,7 @@ export function BlackShotRow({
         </span>
         <span data-select-quiet="" className="contents" onClick={clickTime}>
           <EditableCell
-            {...cell}
+            {...field("time")}
             label={`Shot ${number} time`}
             valueText={time ?? "Not set"}
             textClassName={TEXT_AFFORDANCE}
@@ -753,7 +773,7 @@ export function BlackShotRow({
           />
         </span>
         <BlackSelectCell
-          {...selectCell}
+          {...selectField("hitter")}
           label={`Shot ${number} player`}
           value={shot.hitter}
           text={sideLabel(shot.hitter, names)}
@@ -762,7 +782,7 @@ export function BlackShotRow({
           onChange={(value) => patch({ hitter: value as LabelSide | null })}
         />
         <BlackSelectCell
-          {...selectCell}
+          {...selectField("stroke")}
           label={`Shot ${number} stroke`}
           value={shot.stroke}
           text={shot.stroke ? STROKE_LABEL[shot.stroke] : null}
@@ -774,7 +794,7 @@ export function BlackShotRow({
           }
         />
         <BlackSelectCell
-          {...selectCell}
+          {...selectField("spin")}
           label={`Shot ${number} spin`}
           value={shot.spin}
           text={spinLabel(shot.stroke, shot.spin)}
@@ -783,7 +803,7 @@ export function BlackShotRow({
           onChange={(value) => patch({ spin: value as LabelShotPatch["spin"] })}
         />
         <BlackPositionCell
-          {...cell}
+          {...field("positions")}
           end="hit"
           label={`Shot ${number} hit at`}
           x={shot.contactX}
@@ -792,7 +812,7 @@ export function BlackShotRow({
           onPick={() => pick("contact")}
         />
         <BlackPositionCell
-          {...cell}
+          {...field("positions")}
           end="landed"
           label={`Shot ${number} landed at`}
           x={landed.landingX}
@@ -858,7 +878,7 @@ export function BlackShotRow({
         >
           {resultMenu ? (
             <ResultCell
-              {...selectCell}
+              {...selectField("result")}
               label={`Shot ${number} result`}
               value={result}
               options={resultMenu.options}
@@ -898,7 +918,7 @@ export function BlackShotRow({
           ) : null}
         </span>
       </div>
-      {trayActions ? (
+      {trayActions && (trayActions.length > 0 || errorKind) ? (
         <>
           <ShotTray
             number={number}
@@ -1306,19 +1326,22 @@ function BlackSuggestedShot({
  * Dismiss held at the right edge as Delete is. Dismiss stores the hint's key
  * on the point (`pointEndedKey`), so it stays gone.
  */
-function BlackEndedSuggestion({
+export function BlackEndedSuggestion({
   hint,
   point,
   edit,
   arrive,
   accepted = false,
+  asks = false,
 }: {
   hint: PointHint;
   point: LabelPoint;
-  edit: EditContext;
+  edit: Pick<EditContext, "editable" | "operations">;
   arrive?: number;
   /** The row the accept key answers: its first answer wears the key. */
   accepted?: boolean;
+  /** A yes-or-no question: waving it away is its "No". */
+  asks?: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const operations = edit.editable ? edit.operations : undefined;
@@ -1332,7 +1355,9 @@ function BlackEndedSuggestion({
       style={arrival.style}
       className={cn(
         arrival.className,
-        "flex h-[32px] min-w-0 cursor-default items-center gap-3 rounded-lg pr-[14px] pl-[44px] text-[10px] leading-[13px] font-medium outline-1 -outline-offset-4 outline-dashed",
+        "flex h-[32px] min-w-0 cursor-default items-center gap-3 rounded-lg pr-[14px] text-[10px] leading-[13px] font-medium outline-1 -outline-offset-4 outline-dashed",
+        // A question gives its answers the room: they are never cut short.
+        asks ? "pl-[12px]" : "pl-[44px]",
         grey
           ? "bg-white/[0.04] text-white/70 outline-white/20"
           : "bg-[var(--rail-amber-wash-faint)] outline-[color:var(--rail-amber-line)]",
@@ -1361,7 +1386,7 @@ function BlackEndedSuggestion({
           icon={
             isSplit(action.label) ? Split : isRemoval(action.label) ? X : Check
           }
-          shrinks
+          shrinks={!asks}
           small
           data-point-hint-action={hint.code}
           aria-label={`${action.label}: ${hint.detail}`}
@@ -1379,16 +1404,17 @@ function BlackEndedSuggestion({
           <span aria-hidden="true" className="min-w-0 flex-1" />
           <BlackTextAction
             ink="muted"
-            icon={EyeOff}
+            icon={asks ? X : EyeOff}
             small
             data-suggestion-dismiss=""
-            aria-label={`Dismiss: ${hint.label}`}
+            aria-label={`${asks ? "No" : "Dismiss"}: ${hint.label}`}
             onClick={(event) => {
               event.stopPropagation();
               operations.onDismissSuggestion(point.id, hint.dismissKey!);
             }}
           >
-            Dismiss
+            {asks ? "No" : "Dismiss"}
+            {asks && accepted ? <AcceptKeyChip letter={REFUSE_KEY} /> : null}
           </BlackTextAction>
         </>
       ) : null}
@@ -1488,6 +1514,10 @@ export type ShotTrayAction = {
   /** The button's name, naming the stroke ("Delete shot 2"). */
   ariaLabel: string;
   description?: string;
+  /** Why it can't be done on this shot: drawn greyed, saying so on hover. */
+  blocked?: string;
+  /** Its key, drawn after its words. */
+  shortcut?: string;
   run: () => void;
 };
 
@@ -1557,6 +1587,16 @@ export function shotTrayActions({
   return actions;
 }
 
+/** The permission each tray action needs (`RailAction`). */
+export const TRAY_ACTION_PERMISSION: Record<ShotTrayAction["key"], RailAction> =
+  {
+    before: "addShot",
+    add: "addShot",
+    split: "splitPoint",
+    reset: "resetShot",
+    delete: "deleteShot",
+  };
+
 const SHOT_TRAY_ICON = {
   before: ArrowUpToLine,
   split: Split,
@@ -1612,7 +1652,7 @@ export const SHOT_CALLS = ["in", "out", "net"] as const;
  *
  * No hooks: a spec calls it and reads its buttons off the tree.
  */
-function ShotTray({
+export function ShotTray({
   number,
   actions,
   errorKind = null,
@@ -1643,24 +1683,55 @@ function ShotTray({
               className="min-w-0 flex-1"
             />
           ) : null}
-          <BlackTextAction
-            ink={action.key === "delete" ? "muted" : "plain"}
-            icon={SHOT_TRAY_ICON[action.key]}
-            // Delete holds its place; the others give way first.
-            shrinks={action.key !== "delete"}
-            small
-            data-shot-action={action.key}
-            aria-keyshortcuts={action.key === "reset" ? "R" : undefined}
-            aria-label={action.ariaLabel}
-            onClick={(event) => {
-              event.stopPropagation();
-              action.run();
-            }}
-          >
-            {action.label}
-          </BlackTextAction>
+          {action.blocked ? (
+            <ChromeTooltip label={action.blocked} side="top">
+              <BlackTextAction
+                ink="plain"
+                icon={SHOT_TRAY_ICON[action.key]}
+                shrinks
+                small
+                data-shot-action={action.key}
+                aria-disabled="true"
+                aria-label={`${action.ariaLabel}. ${action.blocked}`}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {action.label}
+              </BlackTextAction>
+            </ChromeTooltip>
+          ) : (
+            <BlackTextAction
+              ink={action.key === "delete" ? "muted" : "plain"}
+              icon={SHOT_TRAY_ICON[action.key]}
+              // Delete holds its place; the others give way first.
+              shrinks={action.key !== "delete"}
+              small
+              data-shot-action={action.key}
+              aria-keyshortcuts={action.key === "reset" ? "R" : undefined}
+              aria-label={action.ariaLabel}
+              onClick={(event) => {
+                event.stopPropagation();
+                action.run();
+              }}
+            >
+              {action.shortcut ? (
+                <>
+                  {action.label}
+                  <AcceptKeyChip letter={action.shortcut} />
+                </>
+              ) : (
+                action.label
+              )}
+            </BlackTextAction>
+          )}
         </Fragment>
       ))}
+      {/* With no Delete to sit before (a reviewer's tray), the pair goes last. */}
+      {errorKind && !actions.some((action) => action.key === "delete") ? (
+        <>
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+          <ErrorKindPair number={number} errorKind={errorKind} />
+        </>
+      ) : null}
     </div>
   );
 }

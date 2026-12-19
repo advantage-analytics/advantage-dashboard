@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import type { InviteCardView } from "@/lib/data/invite-view";
+import type { HoursLot } from "@/lib/billing/video-hours-view";
 import { PlanCheckoutDialog } from "@/components/dashboard/billing/plan-checkout-dialog";
 import { FileStepContent } from "@/components/dashboard/matches/new-match-wizard/FileStepContent";
 import {
@@ -328,7 +330,13 @@ type DialogState = {
   pending?: boolean;
 };
 type State =
-  | { kind: "page"; label: string; page: PlanPageInput }
+  | {
+      kind: "page";
+      label: string;
+      page: PlanPageInput;
+      /** The invite tile, last on the page. */
+      invite?: InviteCardView;
+    }
   | DialogState
   | { kind: "file"; label: string; plan: "free" | "player"; pastDue?: boolean }
   | { kind: "pill"; label: string }
@@ -423,7 +431,61 @@ const USAGE_MATCHES = [
   },
 ];
 
+/** The invite tile's fixture: one friend rewarded this year. */
+const INVITE: InviteCardView = {
+  link: "app.advantageanalytics.com/sign-up?ref=JORDAN-K4R2",
+  code: "JORDAN-K4R2",
+  earned: "2 verified hours earned",
+  paid: 1,
+  paidThisYear: 1,
+  invites: [],
+};
+
+/** Usable lots for layout D. */
+const AI_EXTRA: HoursLot = {
+  kind: "ai",
+  seconds: 1 * H,
+  expiresAt: "2028-03-02T00:00:00Z",
+  source: "purchase",
+  pack: null,
+  referralKey: null,
+};
+const FRIEND_VERIFIED: HoursLot = {
+  kind: "verified",
+  seconds: 2 * H,
+  expiresAt: "2028-01-09T00:00:00Z",
+  source: "grant",
+  pack: null,
+  referralKey: "ref:u-sam:inviter",
+  friendName: "Sam Okafor",
+};
+
 const STATES: Record<string, State> = {
+  "plan-free-match": {
+    kind: "page",
+    label: "Settings › Plan — Free, first match unused (gift tiles)",
+    page: { ...PAGE_FREE, freeMatchOpen: true },
+    invite: INVITE,
+  },
+  "plan-player-hours": {
+    kind: "page",
+    label: "Settings › Plan — Player, AI and verified hours (layout D)",
+    page: { ...PAGE_PLAYER, lots: [AI_EXTRA, FRIEND_VERIFIED] },
+    invite: INVITE,
+  },
+  "plan-player-no-verified": {
+    kind: "page",
+    label: "Settings › Plan — Player, no verified hours (layout D)",
+    page: { ...PAGE_PLAYER, lots: [AI_EXTRA] },
+  },
+  "plan-pv-hours": {
+    kind: "page",
+    label: "Settings › Plan — Player Verified, AI hours kept (layout D)",
+    page: {
+      ...PAGE_PLAYER_PRO,
+      lots: [{ ...FRIEND_VERIFIED, seconds: 1 * H }, AI_EXTRA],
+    },
+  },
   "plan-free": {
     kind: "page",
     label: "Settings › Plan — Free",
@@ -724,6 +786,7 @@ export function Plans2027Preview({
       <div className="mt-6">
         <PlanSettings
           {...chosen.page}
+          invite={chosen.kind === "page" ? (chosen.invite ?? null) : null}
           preview={chosen.page.plan === "player" ? PREVIEW_DAYS : undefined}
           yearlyPreview={PREVIEW_YEARLY}
         />

@@ -1,8 +1,10 @@
 import {
   ASK_REFUSAL_CODES,
+  ASK_STREAM_ERROR_CODES,
   track,
   type AnalyticsEvents,
   type AskRefusalCode,
+  type AskStreamErrorCode,
 } from "@/lib/analytics";
 import type { AskOutcome, AskRequest } from "./use-ask-stream";
 
@@ -15,9 +17,9 @@ import type { AskOutcome, AskRequest } from "./use-ask-stream";
  * with no matches, a sign-in that lapsed — and a question abandoned in flight
  * leave nothing behind, and the replay cannot say which. `ask_submitted` says
  * a question left the page; `ask_ended` says how the page saw it end, with
- * the route's refusal slug where there was one.
+ * the route's refusal slug or the stream's error code where there was one.
  *
- * Scope, outcome and the refusal code only — never the question, its tags or
+ * Scope, outcome and those codes only — never the question, its tags or
  * anything else typed.
  */
 
@@ -36,6 +38,18 @@ function askRefusalCode(code: string | null): AskRefusalCode {
     : "other";
 }
 
+const KNOWN_STREAM_ERROR_CODES: ReadonlySet<string> = new Set(
+  ASK_STREAM_ERROR_CODES,
+);
+
+/** A stream `error` event's code, narrowed to the route's; anything else is `other`. */
+function askStreamErrorCode(code: string | null): AskStreamErrorCode | null {
+  if (code === null) return null;
+  return KNOWN_STREAM_ERROR_CODES.has(code)
+    ? (code as AskStreamErrorCode)
+    : "other";
+}
+
 function askEndedProperties(
   request: AskRequest,
   outcome: AskOutcome,
@@ -46,6 +60,7 @@ function askEndedProperties(
       status: "refused",
       refusal_code: askRefusalCode(outcome.code),
       http_status: outcome.httpStatus,
+      error_code: null,
     };
   }
   return {
@@ -53,6 +68,8 @@ function askEndedProperties(
     status: outcome.status,
     refusal_code: null,
     http_status: null,
+    error_code:
+      outcome.status === "error" ? askStreamErrorCode(outcome.code) : null,
   };
 }
 
@@ -87,7 +104,10 @@ export async function trackAskFlight(
     outcome = await flight;
   } catch (error) {
     safely(() =>
-      capture("ask_ended", askEndedProperties(request, { status: "error" })),
+      capture(
+        "ask_ended",
+        askEndedProperties(request, { status: "error", code: null }),
+      ),
     );
     throw error;
   }

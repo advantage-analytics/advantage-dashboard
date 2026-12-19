@@ -78,7 +78,10 @@ function source(
 }
 
 /** A client answering the one job read and recording the `label_todo` upsert. */
-function fakeDb(match: { program_id: string | null; created_by: string }) {
+function fakeDb(
+  match: { program_id: string | null; created_by: string },
+  verify = false,
+) {
   const upserts: unknown[] = [];
   const db = {
     from(table: string) {
@@ -87,7 +90,7 @@ function fakeDb(match: { program_id: string | null; created_by: string }) {
           select: () => ({
             eq: () => ({
               maybeSingle: async () => ({
-                data: { match_id: "match-1", matches: match },
+                data: { match_id: "match-1", verify, matches: match },
                 error: null,
               }),
             }),
@@ -152,7 +155,32 @@ test.describe("workspace keys", () => {
 });
 
 test.describe("autoAddToLabelTodo", () => {
-  test("off: nothing is read or written", async () => {
+  test("off: a verified job is still added, an excluded one still not", async () => {
+    const { db, upserts } = fakeDb(
+      { program_id: PROGRAM, created_by: OWNER },
+      true,
+    );
+    expect(
+      await autoAddToLabelTodo(db, JOB, {
+        readSettings: settings(false),
+        readSource: async () => source(),
+      }),
+    ).toBe(true);
+    expect(upserts).toEqual([
+      { job_id: JOB, match_id: "match-1", added_by: null },
+    ]);
+
+    const excluded = fakeDb({ program_id: PROGRAM, created_by: OWNER }, true);
+    expect(
+      await autoAddToLabelTodo(excluded.db, JOB, {
+        readSettings: settings(false, [`program:${PROGRAM}`]),
+        readSource: async () => source(),
+      }),
+    ).toBe(false);
+    expect(excluded.upserts).toEqual([]);
+  });
+
+  test("off: nothing is written", async () => {
     const { db, upserts } = fakeDb({ program_id: PROGRAM, created_by: OWNER });
     expect(
       await autoAddToLabelTodo(db, JOB, {

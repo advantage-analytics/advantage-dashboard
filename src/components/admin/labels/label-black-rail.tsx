@@ -13,6 +13,7 @@ import {
 import {
   Keyboard,
   Maximize2,
+  PanelRightClose,
   Minimize2,
   MoreHorizontal,
   Scale,
@@ -104,6 +105,7 @@ import {
   gameServeRepeatBeforePoints,
   gameServeRepeats,
 } from "@/lib/services/labels/game-serve-order";
+import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { LabelGameBand } from "./label-game-band";
 import {
   BlackGameLocked,
@@ -130,10 +132,12 @@ import {
 import { BlackShotsWell } from "./label-black-shot-row";
 import { labelHands, type SideHands, type SideNames } from "./label-format";
 import { RAIL_TONE_CLASS, type RailTone } from "./label-rail-tone";
-import type {
-  EditContext,
-  LabelRowOperations,
-  PlayingWindow,
+import {
+  allows,
+  type EditContext,
+  type LabelRowOperations,
+  type PlayingWindow,
+  type RailAction,
 } from "./label-row-parts";
 import { LabelSaveStatus } from "./label-save-status";
 import {
@@ -178,6 +182,7 @@ export function LabelBlackRail({
   onUndo,
   onRedo,
   onShowShortcuts,
+  onCollapse,
   acceptRowRef,
   missingShots = 0,
   onAddMissingShots,
@@ -186,6 +191,8 @@ export function LabelBlackRail({
   tone = "dark",
   showSession = true,
   shotKinds = false,
+  permissions,
+  overflowOnBands = false,
   onExit,
   onFullScreen,
   scrollerRef,
@@ -261,6 +268,11 @@ export function LabelBlackRail({
    */
   onShowShortcuts?: () => void;
   /**
+   * Hide the rail (the film room's drawer, which it fills in clean mode).
+   * Absent: no button — the console's rail does not hide.
+   */
+  onCollapse?: () => void;
+  /**
    * Where the rail leaves the accept key's answer for the row between points
    * at the open point (`acceptRow`), or null with none: the console's Y calls
    * it once the point's own suggestions have none to take.
@@ -276,6 +288,14 @@ export function LabelBlackRail({
   showSession?: boolean;
   /** Shot kinds in the well (`EditContext.shotKinds`): admins only. */
   shotKinds?: boolean;
+  /** `EditContext.permissions`: what this rail may change. Absent: everything. */
+  permissions?: ReadonlySet<RailAction>;
+  /**
+   * Ask "game won, a point still after it" on the game bands (variant D,
+   * `overflow-questions.ts`) instead of the console's own row. The film
+   * room's review.
+   */
+  overflowOnBands?: boolean;
   /** Leave the full-screen view. Absent, there is no exit button. */
   onExit?: () => void;
   onFullScreen?: () => void;
@@ -524,6 +544,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      permissions,
     }),
     [
       editable,
@@ -550,6 +571,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      permissions,
     ],
   );
   // The drawn rows' context (`PointRowBody`): the same object through every
@@ -579,6 +601,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      permissions,
       get selectedShotId() {
         return latestEdit.current.selectedShotId;
       },
@@ -619,6 +642,7 @@ export function LabelBlackRail({
       tone,
       fileOffset,
       shotKinds,
+      permissions,
     ],
   );
   const bandBefore = useMemo(
@@ -673,7 +697,7 @@ export function LabelBlackRail({
   const draggedGame = bandDrag?.game ?? null;
   const bandDragHandlers = useMemo(
     () =>
-      editable && onMoveGameBoundary
+      editable && onMoveGameBoundary && allows({ permissions }, "gameBoundary")
         ? {
             onStart: (game: LabelGame, event: React.DragEvent) => {
               event.dataTransfer.effectAllowed = "move";
@@ -683,7 +707,7 @@ export function LabelBlackRail({
             onEnd: () => setBandDrag(null),
           }
         : null,
-    [editable, onMoveGameBoundary],
+    [editable, onMoveGameBoundary, permissions],
   );
   // Where the band in the air can land, planned once per drag.
   const dropPoints = useMemo(
@@ -779,6 +803,49 @@ export function LabelBlackRail({
         : NO_UNDERFLOW,
     [editable, points, adScoring, matchTiebreakSet, startScore],
   );
+  // Variant D: the overflow's question on the bands, its answers bound here.
+  const bandQuestions = useMemo(() => {
+    if (!overflowOnBands || !allows({ permissions }, "gameBoundary")) {
+      return null;
+    }
+    const asked = overflowBandQuestions(
+      [...overflowBefore.values()].map((slot) => slot.overflow),
+      scores.games,
+      points,
+      marks?.serveSides,
+    );
+    const bound = new Map<
+      string,
+      {
+        text: string;
+        title: string;
+        actions: { label: string; run: () => void }[];
+      }
+    >();
+    for (const [key, q] of asked) {
+      bound.set(key, {
+        text: q.text,
+        title: q.title,
+        actions: q.actions.map((a) => ({
+          label: a.label,
+          run:
+            a.kind === "recheck"
+              ? () => onGoToPoint?.(a.pointId)
+              : () => operations?.onShiftGameOverflow(a.fromPointId),
+        })),
+      });
+    }
+    return bound;
+  }, [
+    overflowOnBands,
+    permissions,
+    overflowBefore,
+    scores.games,
+    points,
+    marks?.serveSides,
+    onGoToPoint,
+    operations,
+  ]);
   // The locked games that do not add up, by their first live point: the
   // "doesn't add up" slot under the band, in place of the two above, which
   // skip a locked game (label-game-locked.tsx).
@@ -833,7 +900,7 @@ export function LabelBlackRail({
             : operations.onInsertPoint(id),
       };
     }
-    if (overflowBefore.get(id) && operations) {
+    if (overflowBefore.get(id) && operations && !overflowOnBands) {
       return {
         kind: "overflow",
         run: () => operations.onShiftGameOverflow(id),
@@ -879,6 +946,7 @@ export function LabelBlackRail({
     foldBefore,
     slotBefore,
     overflowBefore,
+    overflowOnBands,
     serveOrderBefore,
     courtEndBefore,
     serveRepeatBefore,
@@ -1166,6 +1234,28 @@ export function LabelBlackRail({
               </button>
             </ChromeTooltip>
           ) : null}
+          {onCollapse ? (
+            <ChromeTooltip
+              label="Hide the list"
+              shortcut="P"
+              side="bottom"
+              align="end"
+            >
+              <button
+                type="button"
+                data-label-rail-collapse=""
+                aria-label="Collapse point list"
+                onClick={onCollapse}
+                className={HEADER_BUTTON}
+              >
+                <PanelRightClose
+                  className="size-3.5"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
+          ) : null}
           {onFullScreen ? (
             <ChromeTooltip
               label="Full screen"
@@ -1331,6 +1421,7 @@ export function LabelBlackRail({
                           draggedGame.gameNumber === band.gameNumber
                         }
                         menu={tone}
+                        question={bandQuestions?.get(gameKey(band))}
                       />
                     ) : null}
                     {locked ? (
@@ -1341,7 +1432,7 @@ export function LabelBlackRail({
                         onAddPoint={onAddPoint}
                       />
                     ) : null}
-                    {fold ? (
+                    {fold && allows(edit, "tiebreakFold") ? (
                       <BlackTiebreakFold
                         fold={fold}
                         points={points}
@@ -1357,7 +1448,9 @@ export function LabelBlackRail({
                         acceptKey={accepts === "point"}
                       />
                     ) : null}
-                    {overflow ? (
+                    {overflow &&
+                    !overflowOnBands &&
+                    allows(edit, "gameBoundary") ? (
                       <BlackGameOverflow
                         overflow={overflow.overflow}
                         summary={overflow.summary}

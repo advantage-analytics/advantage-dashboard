@@ -651,8 +651,11 @@ export function LabelConsole({
   // Client state, so "Publish" and "Reopen" flip the console read-only
   // or editable without a reload.
   const [status, setStatus] = useState(session.status);
-  // A status write in flight: both buttons wait for it.
-  const [statusSaving, setStatusSaving] = useState(false);
+  // The status write in flight, if any: both buttons wait for it, and the one
+  // pressed says so. A publish rebuilds the match, so it can take a minute.
+  const [statusSaving, setStatusSaving] = useState<"publish" | "reopen" | null>(
+    null,
+  );
   const editable =
     status === "labelling" &&
     onSaveShot !== undefined &&
@@ -2309,10 +2312,10 @@ export function LabelConsole({
           ? operations?.submitSession
           : operations?.completeSession;
     if (!write || statusSaving) return;
-    setStatusSaving(true);
+    setStatusSaving(action);
     dispatchSave({ type: "start" });
     const result = await settle(write(session.id));
-    setStatusSaving(false);
+    setStatusSaving(null);
     // The labeller's submit only: an admin's Publish and Reopen send nothing.
     if (labeller && action === "publish") {
       track(
@@ -4880,10 +4883,16 @@ export function LabelConsole({
                   className={advButton("outline", "sm")}
                   // Every edit must have landed first: one still in flight
                   // would be refused once the session is published.
-                  disabled={saveStatus.pending > 0 || statusSaving}
+                  disabled={saveStatus.pending > 0 || statusSaving !== null}
                   onClick={askComplete}
                 >
-                  {practice ? "Submit" : "Publish"}
+                  {statusSaving === "publish"
+                    ? practice
+                      ? "Submitting…"
+                      : "Publishing…"
+                    : practice
+                      ? "Submit"
+                      : "Publish"}
                 </button>
               ) : null
             ) : null}
@@ -4897,10 +4906,10 @@ export function LabelConsole({
                 // Every edit must have landed first: one still in flight
                 // would be refused once the session is complete, and its
                 // value put back.
-                disabled={saveStatus.pending > 0 || statusSaving}
+                disabled={saveStatus.pending > 0 || statusSaving !== null}
                 onClick={askComplete}
               >
-                Publish
+                {statusSaving === "publish" ? "Publishing…" : "Publish"}
               </button>
             ) : null}
             {!labeller &&
@@ -4910,7 +4919,7 @@ export function LabelConsole({
                 type="button"
                 data-reopen-session=""
                 className={advButton("outline", "sm")}
-                disabled={statusSaving}
+                disabled={statusSaving !== null}
                 onClick={() =>
                   setConfirm(
                     status === "submitted"
@@ -4919,7 +4928,7 @@ export function LabelConsole({
                   )
                 }
               >
-                Reopen
+                {statusSaving === "reopen" ? "Reopening…" : "Reopen"}
               </button>
             ) : null}
             <button

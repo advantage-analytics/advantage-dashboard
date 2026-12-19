@@ -13,6 +13,7 @@ import * as scoutingSeats from "@/components/dashboard/matches/new-match-wizard/
 import * as scoutingRefill from "@/components/dashboard/matches/new-match-wizard/scouting-refill";
 import * as styleSaveOffer from "@/components/dashboard/matches/new-match-wizard/style-save-offer";
 import * as courtOptions from "@/components/dashboard/matches/new-match-wizard/court-options";
+import * as verifyOffer from "@/components/dashboard/matches/new-match-wizard/verify-offer";
 import { buildMatchData } from "@/components/dashboard/matches/new-match-wizard/utils";
 import { createLoader } from "./vm-modules";
 import * as scoreFormat from "@/lib/ui/score-format";
@@ -487,6 +488,9 @@ export function uploadWizardHarness(
         seconds: options.creditSeconds ?? 0,
         nextExpiresAt: null,
       }),
+      // No paid verified match: the verify switch starts off.
+      hasPaidMatch: async () => false,
+      NO_CREDITS: quota.NO_CREDITS,
     },
     // `formatResetDate` is stubbed for a fixed date; `secondsLeft` is pure,
     // so the real clamp — the meter's remaining figure is what several of
@@ -544,6 +548,8 @@ export function uploadWizardHarness(
     "./wizard-view": wizardView,
     "./score-state": scoreState,
     "./court-options": courtOptions,
+    // Pure: what the last step's verify switch offers.
+    "./verify-offer": verifyOffer,
     // The real thing: pure, and it is the seam under test. It pulls in the
     // real `roster-shared` and `upload-eligibility` modules with it.
     "./subject-eligibility": subjectEligibility,

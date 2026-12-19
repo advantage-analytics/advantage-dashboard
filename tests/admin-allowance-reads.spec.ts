@@ -66,7 +66,7 @@ const PERIOD = {
 
 test("a pilot on a plan: the cap is the plan's and so are the rows it counts", async () => {
   const allowance = personalVideoAllowance(ON_PLAYER, PERIOD, FEB_10);
-  expect([allowance.kind, allowance.capSeconds]).toEqual(["plan", 5 * 3600]);
+  expect([allowance.kind, allowance.capSeconds]).toEqual(["plan", 10 * 3600]);
 
   const { db, filters } = fakeDb([
     { reserved_seconds: 600, actual_seconds: null, created_at: "a" },

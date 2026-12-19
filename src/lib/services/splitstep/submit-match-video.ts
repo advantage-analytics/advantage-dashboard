@@ -146,6 +146,11 @@ export interface VideoAnswers {
   adScoring?: boolean;
   /** Did the camera stay in one position for the whole recording? */
   fixedCamera?: boolean;
+  /**
+   * The last step's verify switch: true has a person check the match, false
+   * sends it with AI analysis. Absent leaves it to the plan.
+   */
+  verify?: boolean;
 }
 
 export interface CreateProcessingJobInput {
@@ -595,6 +600,9 @@ export async function uploadAndSubmitVideo({
           initialTopPlayerIsPlayer1: answers.initialTopPlayerIsPlayer1,
           adScoring: answers.adScoring,
           fixedCamera: answers.fixedCamera,
+          ...(typeof answers.verify === "boolean"
+            ? { verify: answers.verify }
+            : {}),
         }),
       });
       submitStatus = submitRes.status;

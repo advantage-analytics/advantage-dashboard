@@ -1,3 +1,6 @@
+import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
+import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
+import { cleaningOffered } from "@/lib/data/match-verification";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -40,11 +43,17 @@ import {
   MatchReportSpacer,
   MatchReportWhen,
 } from "@/components/dashboard/matches/match-detail/match-report";
-import { resolveDefaultView } from "@/components/dashboard/matches/match-detail/report-view";
+import {
+  memberReportViews,
+  resolveDefaultView,
+} from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/report-player-views";
+import { setMatchPlayerView } from "./player-view-actions";
 import {
   MatchReportAskLink,
+  MatchReportCleanFlag,
   MatchReportTitle,
   MatchReportTitleActions,
   MatchReportTitleRow,
@@ -78,6 +87,7 @@ import {
   hasSeenAReport,
 } from "@/lib/onboarding/tours";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
+import { checkAdmin } from "@/lib/services/programs/admin-guard";
 
 // Statistics is the default view and loads eagerly with the page; Shots and
 // Film are each a substantial subtree (filters, an SVG court, a video
@@ -149,9 +159,12 @@ export default async function MatchDetailPage({
   // check, and nothing else here depends on them. No link for every match
   // with sharing off; `canShare` false for a viewer who may see the match
   // but not publish it.
+  // Started once and shared: the Share popover's locked views read what
+  // players may open off this same report (`getMatchShareState`).
+  const detailRead = getMatchDetailData(matchId);
   const [data, jobs, video, workspace, preferences, shareState] =
     await Promise.all([
-      getMatchDetailData(matchId),
+      detailRead,
       createClient().then(async (supabase) => {
         // Ask the vendor about jobs that look stuck BEFORE reading, so what the
         // poll learns is what this page renders. Never fatal — and not inside
@@ -189,7 +202,7 @@ export default async function MatchDetailPage({
       getMatchVideo(matchId),
       getWorkspaceContext(),
       getPreferences(),
-      getMatchShareState(matchId),
+      getMatchShareState(matchId, detailRead),
     ]);
   const unit = preferences.unit;
 
@@ -222,6 +235,11 @@ export default async function MatchDetailPage({
   // direction `workspaceRole`'s own `?? "player"` fallback already takes.
   const canEditBands = canEditBandsFor(activeWorkspace?.kind, workspaceRole);
 
+  // Clean match is an admin's. An internal account that is not one is not
+  // offered it: every action behind it refuses anyone else.
+  const mayClean =
+    workspace?.viewer.isInternal === true && (await checkAdmin()).ok;
+
   const { match, statsResult, insights, kpiHistory } = data;
 
   // The single attribution point (guardrails §4): every you/opp decision on
@@ -244,8 +262,25 @@ export default async function MatchDetailPage({
     { you: sides.you.name, opp: sides.opp.name },
   );
 
-  const p1 = statsResult?.statistics?.player1Stats;
-  const p2 = statsResult?.statistics?.player2Stats;
+  // What this reader gets of Statistics and Visualizations
+  // (`insightAccessForViewer`, decided in the loader against the MATCH's
+  // team, its per-match overrides and the viewer's role on that team). The
+  // loader has already left Statistics' data out of `data` when it is not
+  // open; here the report offers only the open views, and the rail draws a
+  // lock on a view hidden on this match alone. Staff, and every personal
+  // match, get both open.
+  const { insightAccess, playerViewSettings } = data;
+  const views = memberReportViews(insightAccess);
+  const statisticsOpen = insightAccess.statistics === "open";
+  const visualizationsOpen = insightAccess.visualizations === "open";
+  // Staff of the match's team get the quiet per-match eye (board 4); a
+  // player a locked row (board 7). Nobody else is told anything.
+  const playerViews = railPlayerViewsFor({
+    matchId,
+    access: insightAccess,
+    settings: playerViewSettings,
+    onChange: setMatchPlayerView,
+  });
 
   // A match whose video hasn't finished analysing has no stats to show. Every
   // section below would render zeroes, and an empty serve chart reads as "you
@@ -265,7 +300,10 @@ export default async function MatchDetailPage({
   // serve as rallies, and aces cannot be told from service winners at all. When
   // the derivation ran but no statistics were published, this resolves to
   // `timeline` and the sections below split accordingly.
-  const statsPublished = Boolean(p1 && p2);
+  // The loader's own reading of `match_stats`, not `statsResult`: that is
+  // null for a reader kept from Statistics, and a published match must not
+  // read as "timeline" (or fall back to the steps) because of who opened it.
+  const { statsPublished } = data;
   // A video-derived match publishes what it can measure and withholds what it
   // cannot, per statistic rather than per card. Winners and errors are marked
   // approximate because identifying the stroke that ended a point is a model
@@ -316,10 +354,14 @@ export default async function MatchDetailPage({
   // awaiting-analysis branch below never renders `ShotsTab`, so a match still
   // analysing skips both queries entirely. Run together: neither depends on
   // the other's result.
+  //
+  // Saved views are the Visualizations view's alone, so a reader who is not
+  // offered it is not sent them. The bands stay: the Video view's filters
+  // bucket by them.
   const [savedViews, bandSettings] =
     !isAwaitingAnalysis && activeWorkspace
       ? await Promise.all([
-          getSavedViews(activeWorkspace.id),
+          visualizationsOpen ? getSavedViews(activeWorkspace.id) : [],
           getBandSettings(activeWorkspace.id),
         ])
       : [[], DEFAULT_BANDS];
@@ -466,23 +508,37 @@ export default async function MatchDetailPage({
           foldUnreconciled={data.foldUnreconciled}
           hasPlayableVideo={Boolean(video)}
           // "Match report opens at" (Settings › Preferences), clamped to an
-          // available view.
+          // available view: Video, for a reader offered nothing else.
           defaultView={resolveDefaultView(
             preferences.matchReportOpensAt,
             Boolean(video),
+            views,
           )}
+          views={views}
           savedViews={savedViews}
           workspaceRole={workspaceRole}
           workspaceKind={workspaceKind}
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
+          // Clean match: admins only (`mayClean`), on an
+          // analysed match with a video, and never while the match waits on
+          // Advantage's review (`cleaningOffered`).
+          canClean={
+            mayClean && isDerived && Boolean(video) && cleaningOffered(match)
+          }
+          // Compare mode reads analyst labels: admins only (the action checks).
+          loadCleanCompare={mayClean ? loadCleanCompare : undefined}
+          loadVendorCalls={mayClean ? loadVendorCalls : undefined}
+          // Done saves the cleaning: admins only (the action checks).
+          saveCleanMatch={mayClean ? saveCleanMatch : undefined}
+          undoCleanMatch={mayClean ? undoCleanMatch : undefined}
           unit={unit}
         >
           <MatchReportFrame>
             <MatchReportRail>
               <MatchReportScoreboard />
-              <MatchReportViewSwitcher />
+              <MatchReportViewSwitcher playerViews={playerViews} />
               <MatchReportSpacer />
               {share}
             </MatchReportRail>
@@ -499,17 +555,26 @@ export default async function MatchDetailPage({
                   <VerificationWatch />
                 </div>
                 <MatchReportTitleActions>
+                  <MatchReportCleanFlag />
                   <MatchReportAskLink />
                   <MatchReportMoreMenu />
                 </MatchReportTitleActions>
               </MatchReportTitleRow>
 
-              <MatchReportWhen view="statistics">
-                <StatisticsView />
-              </MatchReportWhen>
-              <MatchReportWhen view="shots">
-                <ShotsTab />
-              </MatchReportWhen>
+              {/* Not mounted at all for a reader they are kept from (locked
+                  or absent): Statistics' data is not on this page, nor are
+                  Visualizations' saved views, and `?tab=` cannot open a view
+                  outside `views` either. */}
+              {statisticsOpen && (
+                <MatchReportWhen view="statistics">
+                  <StatisticsView />
+                </MatchReportWhen>
+              )}
+              {visualizationsOpen && (
+                <MatchReportWhen view="shots">
+                  <ShotsTab />
+                </MatchReportWhen>
+              )}
               <MatchReportWhen view="film">
                 {/* `video` is the short-lived playback SAS, or null when there
                   is no file to serve. Points come from `MatchDataProvider`. */}

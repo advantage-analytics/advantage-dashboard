@@ -91,7 +91,16 @@ export interface FilmCourtProps {
   opponentName: string;
   /** False while the chrome is collapsed: the header glyphs go, the card stays. */
   controls: boolean;
-  onSwapMode: () => void;
+  /**
+   * Point mode and match mode, swapped. Absent where there is one mode only
+   * (cleaning reads a shot at a time), and the header draws no switch.
+   */
+  onSwapMode?: () => void;
+  /**
+   * The point-mode legend's two words. Cleaning says "Hit" and "Lands", the
+   * words under its pointer; absent, "Contact" and "Bounce".
+   */
+  legend?: { contact: string; bounce: string };
   onHide: () => void;
   onSelectMark: (mark: FilmCourtMark) => void;
   /**
@@ -256,6 +265,7 @@ export function FilmCourt({
   opponentName,
   controls,
   onSwapMode,
+  legend,
   onHide,
   onSelectMark,
   overlay,
@@ -364,17 +374,19 @@ export function FilmCourt({
             {heading}
           </span>
           <div className="flex-1" />
-          <HeaderButton
-            label={isMatch ? "Show this point only" : "Show the whole match"}
-            hidden={hidden}
-            onClick={onSwapMode}
-          >
-            <Layers
-              aria-hidden="true"
-              strokeWidth={1.6}
-              style={{ width: 11, height: 11, color: "var(--on-dark)" }}
-            />
-          </HeaderButton>
+          {onSwapMode ? (
+            <HeaderButton
+              label={isMatch ? "Show this point only" : "Show the whole match"}
+              hidden={hidden}
+              onClick={onSwapMode}
+            >
+              <Layers
+                aria-hidden="true"
+                strokeWidth={1.6}
+                style={{ width: 11, height: 11, color: "var(--on-dark)" }}
+              />
+            </HeaderButton>
+          ) : null}
           <HeaderButton label="Hide the court" hidden={hidden} onClick={onHide}>
             <X
               aria-hidden="true"
@@ -581,20 +593,30 @@ export function FilmCourt({
           ) : (
             <>
               <LegendKey
-                label="Contact"
+                label={legend?.contact ?? "Contact"}
                 background="transparent"
                 border="1px solid rgba(255,255,255,0.65)"
               />
-              <LegendKey label="Bounce" background="rgba(255,255,255,0.75)" />
+              <LegendKey
+                label={legend?.bounce ?? "Bounce"}
+                background="rgba(255,255,255,0.75)"
+              />
             </>
           )}
           <div className="flex-1" />
-          <span
-            className="mono tabular shrink-0"
-            style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
-          >
-            {footNote}
-          </span>
+          {footNote ? (
+            <span
+              // The room's own note holds its width, as it always has; a
+              // caller's legend (cleaning) is kept whole and the note gives.
+              className={cn(
+                "mono tabular",
+                legend ? "min-w-0 truncate" : "shrink-0",
+              )}
+              style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
+            >
+              {footNote}
+            </span>
+          ) : null}
         </div>
       </section>
     </Scaled>

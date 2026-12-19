@@ -5,6 +5,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,14 +14,32 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import { pointSetQuery } from "@/lib/match-video/point-set";
 import { filmHandOffQuery } from "@/components/dashboard/matches/match-detail/film-hand-off";
-import { useClearMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
+import {
+  CleanRequestProvider,
+  type LoadCleanCompare,
+  type LoadVendorCalls,
+  type SaveCleanMatch,
+  type UndoCleanMatch,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-request-context";
+import {
+  useClearMatchFilters,
+  usePlaylistFilterSwap,
+} from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { matchViewSource, track, type MatchViewSource } from "@/lib/analytics";
 import {
   ALL_REPORT_VIEWS,
+  deletedOpenPlaylist,
+  PLAYLIST_PARAM,
+  openPlaylistQuery,
+  playlistFilterStep,
+  parseOpenPlaylist,
   parseReportView,
   reportViewQuery,
   type ReportView,
 } from "@/components/dashboard/matches/match-detail/report-view";
+import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
+import { useOptionalToast } from "@/components/dashboard/toast/toast-provider";
+import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { SavedViewRow } from "@/lib/data/saved-views-server";
 import type { BandSettings } from "@/lib/data/viz-bands";
 import type { ProgramRole, WorkspaceKind } from "@/lib/workspace/types";
@@ -41,7 +60,8 @@ import {
  * — React 19 `createContext` read with `use()`, rendered as `<Context value>`.
  *
  * This provider is the only thing that knows where the report's state lives:
- * the active view in the URL (`?tab=`, through `report-view.ts`) and the
+ * the active view in the URL (`?tab=`, through `report-view.ts`), the open
+ * playlist beside it (`?pl=`, same file) and the
  * insight's collapse in component state. The insight has no dismiss: it is the
  * report's own summary, so it can be folded away but not thrown out. Every `MatchReport` part reads the interface,
  * so none of them can drift from another about which view is showing.
@@ -56,6 +76,15 @@ export type InsightStatus = "expanded" | "collapsed";
 export interface MatchReportState {
   view: ReportView;
   insight: InsightStatus;
+  /**
+   * The open playlist's id (`?pl=`), or `null` for All points. Only ever an
+   * id in the loaded playlists (`useMatchPlaylists().playlists`): an unknown
+   * one reads as `null` and is dropped from the URL. Read the playlist itself
+   * through `openPlaylist`.
+   */
+  openPlaylistId: string | null;
+  /** The playlist `openPlaylistId` names, or `null`. */
+  openPlaylist: MatchPlaylist | null;
 }
 
 export interface MatchReportActions {
@@ -81,6 +110,21 @@ export interface MatchReportActions {
    * points". A no-op without a playable video, as `watchCut` is.
    */
   watchPointSet(pointNumbers: readonly number[], label: string): void;
+  /**
+   * Clean match (prototype): open the Video view with the film room in clean
+   * mode. A no-op without a playable video or when the viewer may not clean.
+   */
+  openCleaning(): void;
+  /**
+   * Open a playlist: `?pl=` is written with `replaceState`, so choosing one
+   * adds no history entry and asks nothing of the server. Off the Video view
+   * it also switches there, exactly as `selectView("film")` does (one pushed
+   * entry, carrying `pl`). An id not in the loaded playlists, or a report with
+   * no playable video, is a no-op.
+   */
+  choosePlaylist(playlistId: string): void;
+  /** Back to All points: drops `?pl=` with `replaceState`. Stays on Video. */
+  clearPlaylist(): void;
   collapseInsight(): void;
   expandInsight(): void;
 }
@@ -153,6 +197,11 @@ export interface MatchReportMeta {
    */
   canEditBands: boolean;
   /**
+   * Clean match gate: an admin on an analysed match with a playable video.
+   * Done saves the edits (`saveCleanMatch`).
+   */
+  canClean: boolean;
+  /**
    * The viewer's Units preference (Settings › Preferences, Stage 2C) —
    * loaded once in `page.tsx` via `getPreferences()` beside `getSavedViews`/
    * `getBandSettings`, and threaded down here for the same reason: every
@@ -209,6 +258,9 @@ export interface MatchReportContextValue {
   meta: MatchReportMeta;
 }
 
+/** One stable empty list for a mount with no playlists provider. */
+const NO_PLAYLISTS: MatchPlaylist[] = [];
+
 const MatchReportContext = createContext<MatchReportContextValue | null>(null);
 
 export function useMatchReport(): MatchReportContextValue {
@@ -243,7 +295,22 @@ export interface MatchReportProviderProps extends Omit<
   | "statsUnavailable"
   | "foldUnreconciled"
   | "views"
+  | "canClean"
 > {
+  /** See `MatchReportMeta.canClean`. Defaults to `false`. */
+  canClean?: boolean;
+  /**
+   * Clean match's compare mode (admins): the server action that reads the
+   * match's analyst labels. Handed down from the page, so no client module
+   * imports a server one. Absent: no compare.
+   */
+  loadCleanCompare?: LoadCleanCompare;
+  /** The vendor's own ball calls, for cleaning's checks (admins). */
+  loadVendorCalls?: LoadVendorCalls;
+  /** Saves a cleaning and rebuilds the statistics (admins). */
+  saveCleanMatch?: SaveCleanMatch;
+  /** Takes back the last saved cleaning (admins). */
+  undoCleanMatch?: UndoCleanMatch;
   /** See `MatchReportMeta.views`. Defaults to every view. */
   views?: readonly ReportView[];
   /** See `MatchReportMeta.statsUnavailable`. Defaults to `false`. */
@@ -299,6 +366,11 @@ export function MatchReportProvider({
   workspaceName,
   bandSettings,
   canEditBands,
+  canClean = false,
+  loadCleanCompare,
+  loadVendorCalls,
+  saveCleanMatch,
+  undoCleanMatch,
   unit,
   readOnly = false,
   sample = false,
@@ -314,6 +386,72 @@ export function MatchReportProvider({
   const searchParams = useSearchParams();
   // Anything that is not a known view reads as the default, never an error.
   const view = parseReportView(searchParams.get("tab"), defaultView, views);
+
+  // The open playlist, derived during render from `?pl=` and the loaded list,
+  // so an unknown id is never in state — not even for one frame. Outside a
+  // playlists provider (admin, sample, `/m/[token]`) the list is empty.
+  const playlists = useOptionalMatchPlaylists()?.playlists ?? NO_PLAYLISTS;
+  const rawPlaylistId = searchParams.get(PLAYLIST_PARAM);
+  const openPlaylistId = parseOpenPlaylist(rawPlaylistId, playlists);
+  const openPlaylist = useMemo(
+    () => playlists.find((p) => p.id === openPlaylistId) ?? null,
+    [playlists, openPlaylistId],
+  );
+  // …and dropped from the URL too: a gone, hidden or mistyped id must not be
+  // carried into a copied link or a later view switch. Native
+  // `replaceState`, like the Video tab's filters, so nothing refetches. Reads
+  // `window.location` so that once stripped this is a no-op.
+  const stalePlaylistParam = rawPlaylistId !== null && openPlaylistId === null;
+  useEffect(() => {
+    if (!stalePlaylistParam) return;
+    const current = window.location.search.replace(/^\?/, "");
+    const next = openPlaylistQuery(current, null);
+    if (next === current) return;
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`,
+    );
+  }, [stalePlaylistParam]);
+  // A playlist deleted while it was open — from the rail, or by another
+  // staff member and picked up on a refresh of the list — leaves the Video
+  // view on All points (above: the id reads as stale and is dropped), and the
+  // viewer is told why the list just widened. Only a deletion: closing it any
+  // other way leaves it in the list (`deletedOpenPlaylist`). Outside the
+  // dashboard there is no toast to raise, and no playlist to delete.
+  const toast = useOptionalToast();
+  const lastOpenPlaylist = useRef<MatchPlaylist | null>(null);
+  useEffect(() => {
+    const gone = deletedOpenPlaylist(
+      lastOpenPlaylist.current,
+      openPlaylist,
+      playlists,
+    );
+    lastOpenPlaylist.current = openPlaylist;
+    if (!gone) return;
+    toast?.push({
+      tone: "info",
+      title: "Playlist deleted",
+      body: `“${gone.name}” is gone, so the video shows all points.`,
+    });
+  }, [openPlaylist, playlists, toast]);
+
+  // A playlist starts clean, and All points gets its filters back on the way
+  // out (`usePlaylistFilterSwap`). Read from the open playlist's id however
+  // it changed — a rail row, "Go to All points", Back, or a deletion that
+  // dropped a stale `?pl=` — so every path agrees. A layout effect, so the
+  // list never paints the playlist cut by the old filters (an empty list) in
+  // between. A report that loads with `?pl=` already open keeps the filters
+  // its URL carries.
+  const filterSwap = usePlaylistFilterSwap();
+  const shownPlaylistId = useRef(openPlaylistId);
+  useLayoutEffect(() => {
+    const step = playlistFilterStep(shownPlaylistId.current, openPlaylistId);
+    shownPlaylistId.current = openPlaylistId;
+    if (step === "set-aside") filterSwap.setAside();
+    else if (step === "restore") filterSwap.restore();
+    else if (step === "clear") filterSwap.clearInPlaylist();
+  }, [openPlaylistId, filterSwap]);
 
   // One `match_viewed` per match and tab shown. The sample match is a demo,
   // not a report anyone chose to open, so it is left out; so is a mount that
@@ -348,6 +486,10 @@ export function MatchReportProvider({
   // lens, never part of the shared `?f=` filters.
   const [pendingCut, setPendingCut] = useState<FilmCutIntent | null>(null);
   const clearPendingCut = useCallback(() => setPendingCut(null), []);
+  // Clean match (prototype): the one-off "open the room in clean mode" ask,
+  // read by the film tab through `CleanRequestProvider`.
+  const [pendingClean, setPendingClean] = useState(false);
+  const clearPendingClean = useCallback(() => setPendingClean(false), []);
 
   // Every hand-off to Video starts from nothing applied: the list shows what
   // was clicked, never that AND whatever an earlier visit left behind. The
@@ -402,6 +544,51 @@ export function MatchReportProvider({
         const query = filmHandOffQuery(window.location.search);
         window.history.pushState(null, "", `${pathname}?${query.toString()}`);
       },
+      openCleaning() {
+        if (!hasPlayableVideo || !canClean) return;
+        clearFilters();
+        setPendingClean(true);
+        const query = filmHandOffQuery(window.location.search);
+        window.history.pushState(null, "", `${pathname}?${query.toString()}`);
+      },
+      choosePlaylist(playlistId) {
+        if (!hasPlayableVideo || !views.includes("film")) return;
+        if (!playlists.some((p) => p.id === playlistId)) return;
+        const current = window.location.search.replace(/^\?/, "");
+        const withPlaylist = openPlaylistQuery(current, playlistId);
+        if (view !== "film") {
+          // The view switch, exactly as `selectView("film")` makes it — one
+          // pushed entry, Back returns to the previous view — with `pl`
+          // riding in it. The playlist adds no entry of its own.
+          const query = reportViewQuery(
+            new URLSearchParams(withPlaylist),
+            "film",
+            defaultView,
+          );
+          window.history.pushState(
+            null,
+            "",
+            query ? `${pathname}?${query}` : pathname,
+          );
+          return;
+        }
+        if (withPlaylist === current) return;
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}?${withPlaylist}${window.location.hash}`,
+        );
+      },
+      clearPlaylist() {
+        const current = window.location.search.replace(/^\?/, "");
+        const next = openPlaylistQuery(current, null);
+        if (next === current) return;
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`,
+        );
+      },
       collapseInsight() {
         setInsight("collapsed");
       },
@@ -417,6 +604,9 @@ export function MatchReportProvider({
       hasPlayableVideo,
       matchId,
       clearFilters,
+      canClean,
+      views,
+      playlists,
     ],
   );
 
@@ -435,6 +625,7 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canClean,
       unit,
       readOnly,
       sample,
@@ -456,6 +647,7 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canClean,
       unit,
       readOnly,
       sample,
@@ -466,8 +658,12 @@ export function MatchReportProvider({
   );
 
   const value = useMemo<MatchReportContextValue>(
-    () => ({ state: { view, insight }, actions, meta }),
-    [view, insight, actions, meta],
+    () => ({
+      state: { view, insight, openPlaylistId, openPlaylist },
+      actions,
+      meta,
+    }),
+    [view, insight, openPlaylistId, openPlaylist, actions, meta],
   );
 
   // The film head rides alongside, in its own context: it moves several times
@@ -480,11 +676,21 @@ export function MatchReportProvider({
           without importing this file (`ball-paths-endpoint.ts`). */}
       <BallPathsEndpointContext value={ballPathsEndpoint}>
         <FilmCutProvider cut={pendingCut} onClear={clearPendingCut}>
-          <FilmHeadProvider>
-            {/* The Visualizations wall's player and collection, kept across
-                the tab unmounting (Watch → Video → Back). */}
-            <WallMemoryProvider>{children}</WallMemoryProvider>
-          </FilmHeadProvider>
+          <CleanRequestProvider
+            canClean={canClean}
+            loadCompare={loadCleanCompare ?? null}
+            loadCalls={loadVendorCalls ?? null}
+            save={saveCleanMatch ?? null}
+            undoSave={undoCleanMatch ?? null}
+            requested={pendingClean}
+            onClear={clearPendingClean}
+          >
+            <FilmHeadProvider>
+              {/* The Visualizations wall's player and collection, kept across
+                  the tab unmounting (Watch → Video → Back). */}
+              <WallMemoryProvider>{children}</WallMemoryProvider>
+            </FilmHeadProvider>
+          </CleanRequestProvider>
         </FilmCutProvider>
       </BallPathsEndpointContext>
     </MatchReportContext>

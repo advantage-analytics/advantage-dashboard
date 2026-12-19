@@ -210,7 +210,7 @@ test.describe("buildPairedAnswer — me against the opponent", () => {
       "The shares compared, widest gap first, from 3 matches.",
     );
     expect(visual.subjectLabel).toBe("You");
-    expect(visual.baselineLabel).toBe("Marek Dvorsky");
+    expect(visual.baselineLabel).toBe("Dvorsky");
     expect(visual.rows.map((row) => row.label)).toEqual([
       "First serves in",
       "Second-serve points won",
@@ -252,7 +252,7 @@ test.describe("buildPairedAnswer — me against the opponent", () => {
     expect(visual.caption).toBe(
       "The measures compared, widest gap first, from 3 matches.",
     );
-    expect(visual.columns).toEqual(["You", "Marek Dvorsky"]);
+    expect(visual.columns).toEqual(["You", "Dvorsky"]);
     expect(visual.rows).toHaveLength(7);
     expect(visual.rows[0]).toEqual({
       label: "Break points converted",
@@ -368,7 +368,7 @@ test.describe("buildPairedAnswer — a team scope", () => {
     expect(result.headline).toBe(
       "Aidan Kim had more break points converted (13 to 6); Rudy Quan had more unforced errors (134 to 112) and had more winners (86 to 73).",
     );
-    expect(headings(result.visual)).toEqual(["Rudy Quan", "Aidan Kim"]);
+    expect(headings(result.visual)).toEqual(["Quan", "Kim"]);
     expect(`${result.headline} ${result.text}`).not.toMatch(/\byou(r)?\b/i);
   });
 
@@ -437,7 +437,7 @@ test.describe("buildPairedAnswer — a measure against its baseline", () => {
     expect(result.headline).toBe(
       "For Rudy Quan, there were fewer double faults than for the team (1 to 6); first serves in was lower (64.1% to 65.5%).",
     );
-    expect(table(result.visual).columns).toEqual(["Rudy Quan", "Team"]);
+    expect(table(result.visual).columns).toEqual(["Quan", "Team"]);
   });
 
   test("the previous five, as a suffix: named from what it says", async () => {

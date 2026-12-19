@@ -672,6 +672,89 @@
   }
 }
 
+/* The design system's inline row reveal (foundations.md, Animation &
+   Motion), for any row that appears inside a column and pushes what is
+   below it: the rail's playlist rows under Video, the playlist note's strip
+   in the This point card. Height (grid rows 0fr to 1fr over a min-h-0
+   overflow-hidden child) and opacity together on --ease-out-expo, 220ms in
+   and 160ms out. Reduced motion: as .filter-strip-reveal. ASCII only. */
+.inline-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 160ms var(--ease-out-expo),
+    opacity 160ms var(--ease-out-expo);
+}
+.inline-reveal[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms var(--ease-out-expo),
+    opacity 220ms var(--ease-out-expo);
+}
+@media (prefers-reduced-motion: reduce) {
+  .inline-reveal {
+    transition: none;
+  }
+  .inline-reveal[data-open] {
+    transition: opacity var(--duration-fast) var(--ease-out-expo);
+  }
+}
+
+/* The This point card turning to another body (film-point-card.tsx): the
+   playlist's cover, the point, or the empty state. A 200ms fade with a 4px
+   rise on --ease-out-expo, from an already-laid-out box, so the card reads
+   as turning rather than flashing. Reduced motion keeps the fade only. */
+@keyframes card-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.card-swap {
+  animation: card-swap-in 200ms var(--ease-out-expo);
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-swap {
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
+  }
+}
+
+/* The film room's playlist opening (film-room-note.tsx, FilmRoomOpening):
+   the biggest change the room makes, so its most deliberate motion. In: the
+   dark wash fades over 300ms and the text fades and rises 8px (the design
+   system's page enter), on --ease-out-expo. Out ([data-leaving], while the
+   room keeps it for 200ms): a faster fade, no travel. Reduced motion keeps
+   the fades and drops the rise; the room skips the linger, so leaving is
+   instant. ASCII only. */
+@keyframes room-opening-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes room-opening-out {
+  to {
+    opacity: 0;
+  }
+}
+.room-opening-wash {
+  animation: fadeIn 300ms var(--ease-out-expo);
+}
+.room-opening-text {
+  animation: room-opening-rise 300ms var(--ease-out-expo);
+}
+.room-opening-wash[data-leaving],
+.room-opening-text[data-leaving] {
+  animation: room-opening-out 200ms var(--ease-out-expo) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-opening-text {
+    animation: fadeIn 300ms var(--ease-out-expo);
+  }
+}
+
 /* Visualizations lightbox: a mark grows a little under the pointer or
    focus (lightbox-court.tsx, data-active on [data-viz-mark]) so the point
    you are on answers where you are looking, not only in the readout. Scaled
@@ -728,6 +811,48 @@
 @keyframes film-mark-in {
   from {
     opacity: 0;
+  }
+}
+
+/* Clean match: a row's ⋯ comes in between its score and its tick as the row is
+   reached for, and the score (and a flag before it) slides 26px out of its
+   way, as they do for the bookmark while watching (film-row-reveal.ts). Not on
+   plain focus, which the open row holds from its click: the pointer, a
+   keyboard's focus or the open menu. Over the watching rules, so a saved
+   point's held slide rests too. A row with no menu (verified) never moves. */
+[data-cleaning] .film-clean-aside {
+  translate: 0 !important;
+  transition: translate var(--duration-hover) var(--ease-primary);
+}
+.film-clean-reach {
+  opacity: 0;
+  transition: opacity var(--duration-hover) var(--ease-primary);
+}
+[data-cleaning]
+  [data-point-id]:has([data-point-menu]):is(
+    :hover,
+    :focus-visible,
+    :has(:focus-visible),
+    :has([data-point-menu][aria-expanded="true"])
+  ) {
+  .film-clean-aside {
+    translate: -26px !important;
+  }
+  .film-clean-reach {
+    opacity: 1;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  [data-cleaning] [data-point-id]:has([data-point-menu]) .film-clean-aside {
+    translate: -26px !important;
+  }
+  .film-clean-reach {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cleaning] .film-clean-aside {
+    transition: none;
   }
 }
 
@@ -800,6 +925,80 @@
   display: grid;
   grid-template-rows: 1fr;
   animation: film-shot-well-open 250ms var(--ease-primary) both;
+}
+/* A well that was already open when the room's list turned from watching to
+   cleaning, or back: it and its rows are simply there. */
+.film-shot-well-still .film-shot-row-in {
+  animation: none;
+}
+/* A fold is as wide as the list, never as wide as what is in it: a long
+   question under a shot gives way instead of pushing its row off the edge. */
+[data-well-fold],
+[data-clean-open-point] [class*="grid-rows-["] {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* A shot deleted in cleaning folds shut (a transition, `Fold`); brought back, it
+   folds open from its first frame. */
+.film-clean-fold-in {
+  animation: film-shot-well-open 220ms var(--ease-out-expo);
+}
+@keyframes film-clean-fold-clip {
+  from,
+  to {
+    overflow: hidden;
+  }
+}
+.film-clean-fold-in > * {
+  animation: film-clean-fold-clip 220ms;
+}
+/* A deleted shot greys where it stands; its row does not move. */
+.film-cut-shot-in {
+  animation: film-mark-in 260ms var(--ease-primary);
+}
+@keyframes film-clean-ask-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.film-clean-ask-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  animation: film-clean-ask-in 220ms var(--ease-out-expo) 450ms backwards;
+}
+.film-clean-ask-in > div {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .film-clean-ask-in {
+    animation: none;
+  }
+}
+/* A word an edit changed: on the shot, the point's line, its score, the count. */
+.film-changed-word {
+  animation: film-mark-in 260ms var(--ease-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .film-clean-fold-in {
+    animation: none;
+  }
+}
+/* Spin is cleaning's own column: its words come and go with their track. */
+@keyframes film-shot-spin-out {
+  from {
+    opacity: 1;
+  }
+}
+.film-shot-spin-out {
+  opacity: 0;
+}
+.film-shot-well-still .film-shot-spin-out {
+  animation: film-shot-spin-out 160ms var(--ease-primary) both;
+}
+.film-shot-well-still .film-shot-spin-in {
+  animation: film-mark-in 260ms var(--ease-primary) 100ms both;
 }
 /* Reduced motion keeps the acknowledgement and drops the unfold: the well is
    at full height from the first frame and only fades in, 150ms, so a click

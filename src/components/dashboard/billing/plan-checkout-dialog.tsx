@@ -27,6 +27,8 @@ import { StatePill } from "@/components/ui/state-pill";
 import {
   afterUpgradeRefusal,
   buildCheckoutView,
+  chooseRow,
+  choosePeriod,
   initialSelection,
   needsUpgradePreview,
   upgradeRequestFor,
@@ -186,7 +188,10 @@ export function PlanCheckoutDialog({
   /** A refusal already on screen (the design preview's fixtures). */
   refusal?: string;
 }) {
-  const needed = mode.kind === "paywall" ? mode.neededSeconds : "none";
+  const needed =
+    mode.kind === "paywall" || mode.kind === "verify-match"
+      ? mode.neededSeconds
+      : "none";
   const picked = mode.kind === "choose" ? `${mode.plan}:${mode.period}` : "";
   // Here, not in the body: the body is remounted when the payment becomes
   // pending or stops being so, and when the dialog is closed and reopened.
@@ -515,7 +520,9 @@ function PlanCheckoutContent({
             period: action.period,
             ...(action.code ? { code: action.code } : {}),
           }
-        : { kind: "hours", hours: action.hours }),
+        : action.matchSeconds !== undefined
+          ? { kind: "match", seconds: action.matchSeconds }
+          : { kind: "hours", hours: action.hours }),
       ...(replaces ? { replaces } : {}),
     }).catch(() => null);
     const body = answer?.body as {
@@ -811,7 +818,7 @@ function PlanCheckoutContent({
         firstMonth: discounted ?? account.firstMonthEligible,
         totals,
         sendsAfterPay,
-        keepsVideo: mode.kind === "paywall",
+        keepsVideo: mode.kind === "paywall" || mode.kind === "verify-match",
       })
     : null;
 
@@ -909,11 +916,11 @@ function PlanCheckoutContent({
                   label="Billing"
                   value={selection.period}
                   onChange={(period) =>
-                    setSelection((current) => ({ ...current, period }))
+                    setSelection((current) => choosePeriod(current, period))
                   }
                   options={[
                     { value: "monthly", label: "Monthly" },
-                    { value: "yearly", label: "Yearly · 1 month free" },
+                    { value: "yearly", label: "Yearly · 2 months free" },
                   ]}
                 />
               )}
@@ -950,7 +957,7 @@ function PlanCheckoutContent({
                       if (row.id === "current") return;
                       const choice = row.id;
                       setProblem(null);
-                      setSelection((current) => ({ ...current, choice }));
+                      setSelection((current) => chooseRow(current, choice));
                     }}
                   />
                 ))}

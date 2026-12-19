@@ -1,0 +1,127 @@
+import { expect, test } from "@playwright/test";
+
+import {
+  checkQuestion,
+  endingCheck,
+  type VendorCalls,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-checks";
+import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/clean-rail";
+import type { LabelPoint } from "@/lib/services/labels/session";
+
+import { pt } from "./fixtures/film-point";
+
+/** The checks that find a wrong winner whose game still adds up. */
+
+type Spec = [type: string, p1: boolean, result: string, landingY?: number];
+
+function point(
+  shots: Spec[],
+  over: Partial<LabelPoint> = {},
+  p1Won = true,
+): LabelPoint {
+  const [p] = toLabelPoints([
+    pt({
+      id: "m",
+      wonByPlayer1: p1Won,
+      resultType: "Winner",
+      shots: shots.map(([shotType, isPlayer1, result, landingY], i) => ({
+        id: `s${i + 1}`,
+        shotNumber: i + 1,
+        isPlayer1,
+        shotType,
+        spinType: null,
+        zone: null,
+        result,
+        videoTime: i,
+        bounceVideoTime: null,
+        contactX: null,
+        contactY: null,
+        landingX: landingY === undefined ? null : 0,
+        landingY: landingY ?? null,
+      })),
+    }),
+  ]);
+  return { ...p, ...over };
+}
+const SERVES: Spec[] = [
+  ["First Serve", false, "Net"],
+  ["Second Serve", false, "In"],
+];
+const kind = (p: LabelPoint, calls: VendorCalls = {}) =>
+  endingCheck(p, calls)?.kind ?? null;
+
+test("a second serve called out with one swing after it: double fault?", () => {
+  const swung = point([...SERVES, ["Backhand", true, "Out"]], {}, false);
+  expect(kind(swung)).toBeNull();
+  expect(kind(swung, { s2: "out" })).toBe("double_fault");
+  const played = point(
+    [
+      ...SERVES,
+      ["Backhand", true, "In"],
+      ["Forehand", false, "In"],
+      ["Forehand", true, "In"],
+    ],
+    {},
+  );
+  expect(kind(played, { s2: "out" })).toBeNull();
+});
+
+test("a winner straight off a second serve is asked about, whatever its call", () => {
+  const winner = point([...SERVES, ["Backhand", true, "In"]]);
+  expect(endingCheck(winner, { s2: "in" })).toMatchObject({
+    kind: "double_fault",
+    shotId: "s2",
+    call: "out",
+  });
+});
+
+test("a last ball first called out, or that landed well out", () => {
+  const rally: Spec[] = [
+    ["First Serve", true, "In"],
+    ["Backhand", false, "In"],
+    ["Forehand", true, "In"],
+  ];
+  expect(kind(point(rally))).toBeNull();
+  expect(endingCheck(point(rally), { s3: "net" })).toMatchObject({
+    kind: "last_ball",
+    call: "net",
+  });
+  const long = (y: number) =>
+    point([...rally.slice(0, 2), ["Forehand", true, "In", y]]);
+  expect(endingCheck(long(27.4), {})).toMatchObject({ kind: "last_ball" });
+  expect(kind(long(24.2))).toBeNull();
+  // Once the cleaner has called it, it is settled.
+  const called = point(rally);
+  called.shots[2] = { ...called.shots[2], resultCalled: true };
+  expect(kind(called, { s3: "out" })).toBeNull();
+});
+
+test("a ball missed by the player given the point", () => {
+  const rally: Spec[] = [
+    ["First Serve", true, "In"],
+    ["Backhand", false, "In"],
+    ["Forehand", true, "Net"],
+  ];
+  const check = endingCheck(point(rally), {});
+  expect(check?.kind).toBe("missed_but_won");
+  expect(checkQuestion(check!, { p1: "Lee", p2: "Kim" })).toBe(
+    "Did Lee miss this?",
+  );
+  expect(kind(point(rally, {}, false))).toBeNull();
+});
+
+test("no is an answer, and a let or not a point asks nothing", () => {
+  const p = point([...SERVES, ["Backhand", true, "In"]]);
+  expect(
+    kind({ ...p, dismissed: ["hint:second_serve_called_out"] }),
+  ).toBeNull();
+  expect(kind({ ...p, ending: "let_replayed" })).toBeNull();
+});
+
+test("C goes round: in, out, net", () => {
+  expect(nextCall("in")).toBe("out");
+  expect(nextCall("out")).toBe("net");
+  expect(nextCall("net")).toBe("in");
+  expect(nextCall(null)).toBe("in");
+});

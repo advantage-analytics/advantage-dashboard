@@ -4,9 +4,13 @@ import {
   readShareToken,
   realTournamentName,
   sharedMatchPair,
+  LINK_KEEPING_ROLES,
+  sharedInsightViews,
   sharedMatchWinner,
   sharedVideoAllowed,
   shareScopeLabel,
+  withFilmSharePreset,
+  withPlaylistShare,
 } from "@/lib/data/match-share-format";
 
 /**
@@ -176,4 +180,81 @@ test("the video stays on a link only while whoever added it may still share it",
         playersCanShareVideo: true,
       }),
     ).toBe(false);
+});
+
+test("an open playlist rides on the shared URL as ?pl=, the way the film preset does", () => {
+  expect(withPlaylistShare("https://app.example/m/abc123", "pl-1")).toBe(
+    "https://app.example/m/abc123?tab=film&pl=pl-1",
+  );
+  // Whatever the URL already carried — a film preset's point set — is kept.
+  expect(
+    withPlaylistShare(
+      withFilmSharePreset("https://app.example/m/abc123#top", {
+        filters: null,
+        points: "3,7",
+      }),
+      "pl-1",
+    ),
+  ).toBe("https://app.example/m/abc123?tab=film&pn=3%2C7&pl=pl-1#top");
+});
+
+test("a held match has no link, and only staff links keep their own choices", () => {
+  const both = { statistics: true, visualizations: true };
+  const base = {
+    held: false,
+    matchProgramId: "team",
+    playersSeeInsights: true,
+    overrides: null,
+    link: both,
+  };
+  // Held: no link at all, whoever made it.
+  expect(
+    sharedInsightViews({ ...base, held: true, sharerKeepsLink: true }),
+  ).toBe(null);
+  // Staff (or an admin) keep the link's own choices, even where players are
+  // kept out.
+  expect(
+    sharedInsightViews({
+      ...base,
+      sharerKeepsLink: true,
+      playersSeeInsights: false,
+    }),
+  ).toEqual(both);
+  // Anyone else, a player or a former member: the team hides Statistics, so
+  // the link drops it too.
+  expect(
+    sharedInsightViews({
+      ...base,
+      sharerKeepsLink: false,
+      playersSeeInsights: false,
+      overrides: { statistics: null, visualizations: true },
+    }),
+  ).toEqual({ statistics: false, visualizations: true });
+  // This match alone hides Visualizations from players.
+  expect(
+    sharedInsightViews({
+      ...base,
+      sharerKeepsLink: false,
+      overrides: { statistics: null, visualizations: false },
+    }),
+  ).toEqual({ statistics: true, visualizations: false });
+  // Never more than the link itself asked for.
+  expect(
+    sharedInsightViews({
+      ...base,
+      sharerKeepsLink: false,
+      link: { statistics: false, visualizations: false },
+    }),
+  ).toEqual({ statistics: false, visualizations: false });
+  // A personal match has no team to say otherwise.
+  expect(
+    sharedInsightViews({
+      ...base,
+      matchProgramId: null,
+      sharerKeepsLink: false,
+      playersSeeInsights: false,
+    }),
+  ).toEqual(both);
+  // Only owners, coaches and staff keep their links' choices by role.
+  expect([...LINK_KEEPING_ROLES].sort()).toEqual(["coach", "owner", "staff"]);
 });

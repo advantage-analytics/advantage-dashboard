@@ -12,6 +12,7 @@ import {
   setSeatCrests,
   transformDbMatchToMatch,
   type DbMatch,
+  type ViewerMatchDetailData,
   type PlayerProfile,
 } from "@/lib/data/match-detail-server";
 import {
@@ -34,10 +35,25 @@ import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import {
   realTournamentName,
+  SHARED_NOTE_STAFF_ROLES,
   sharedMatchWinner,
+  sharedNoteStaffIds,
+  sharedPlaylists,
+  sharedStaffNotes,
+  sharedInsightViews,
   sharedVideoAllowed,
+  LINK_KEEPING_ROLES,
+  type SharedInsightViews,
+  type SharedNote,
+  type SharedNoteAuthor,
+  type SharedPlaylist,
 } from "@/lib/data/match-share-format";
 import type { Match } from "@/lib/data/types";
+import type { ProgramRole } from "@/lib/workspace/types";
+import {
+  playerViewAccess,
+  type InsightAccess,
+} from "@/lib/workspace/players-see-insights";
 import { matchPageKind, withStatsPublished } from "@/lib/data/match-analysis";
 import {
   analysisFor,
@@ -56,6 +72,7 @@ import {
   verificationPendingFor,
 } from "@/lib/data/match-verification";
 import { jobVideoSeconds } from "@/lib/services/labels/video-seconds";
+import { one } from "@/lib/data/embed";
 
 /**
  * Whether the label queue holds this match — `match_label_states()`'s answer,
@@ -148,12 +165,22 @@ async function readSharedLabelPending(
  * sharing program's (`match-crests.ts`).
  * The columns are read as stored and never reordered (guardrails §4).
  *
- * A link carries the Statistics view always and the Visualizations view when
- * its maker left that on (`include_visualizations`); the shot rows the court
- * charts read are sent only then. The match video is on it only when someone
+ * A link carries the Statistics view unless its maker took it off
+ * (`include_statistics`, on by default): off, the statistics and the summary
+ * written from them are not in what this loader returns at all. It carries
+ * the Visualizations view when its maker left that on
+ * (`include_visualizations`); the shot rows the court charts read are sent
+ * only then. The match video is on it only when someone
  * allowed to (`can_share_match_video`: staff, a platform admin on a match of
  * their own, or players where the program lets them) ticked `include_video` — and only while `sharedVideoAllowed`
  * still holds for that person (`video_shared_by`), asked again on every read.
+ *
+ * With the video come the two things staff write on it (playlists design,
+ * Decisions 7 and 9): the match's playlists whose eye is on
+ * (`visible_to_players`), and the point notes its staff wrote. Never a hidden
+ * playlist, a playlist of scouting film, or a note by anyone else, a
+ * player's reply included. Nothing in the database filters these for a
+ * signed-out reader, so `resolveSharedFilmExtras` is the access rule.
  *
  * What the public page does NOT get: point bookmarks (they carry teammates'
  * user ids), the viewer's averages and KPI history (an anonymous reader has
@@ -175,6 +202,19 @@ export interface MatchShareLink {
   includesVisualizations: boolean;
   /** The link also shows the match video (`include_video`). */
   includesVideo: boolean;
+  /**
+   * The link shows the match's statistics (`include_statistics`, default
+   * true). Written only through `set_match_share_statistics`.
+   */
+  includesStatistics: boolean;
+  /**
+   * The views this link cannot carry, whatever its own row says: on a team
+   * match, a link made by anyone but staff or an admin shows no view players
+   * may not open (`sharedInsightViews`). The popover draws such a view
+   * "Team staff only", off. Absent on the action's own answer; the page's
+   * revalidation fills it in.
+   */
+  kept?: SharedInsightViews;
   /**
    * Who turned the link on and when ("Sep 26"), for the popover's closing
    * note. Null right after the viewer turns it on — the action hands back
@@ -249,7 +289,23 @@ export interface MatchShareState {
    * own, and its players only where the program allows it. Taking the video off again is anyone's who `canShare`.
    */
   canShareVideo: boolean;
+  /**
+   * May this viewer change whether the link shows the statistics? The rule
+   * `set_match_share_statistics` enforces: whoever may share the match, and
+   * on a team match only the program's staff or an admin — both directions.
+   * A player who may share a team match sees the row and cannot change it.
+   */
+  canShareStatistics: boolean;
   audience: ShareAudience;
+  /**
+   * The hold ("Coaches and staff only", board 5), for staff (owner, coach or
+   * staff) of the match's own team alone: whether the match is held from
+   * players (`match_player_settings.held_from_players`). Absent or null for
+   * everyone else, a personal match and scouting film (which players cannot
+   * open anyway) — the popover then draws no hold rung.
+   * `setMatchHeldFromPlayers` asks the role again before it writes.
+   */
+  hold?: { held: boolean } | null;
 }
 
 /** "Sep 26" — the note's date. */
@@ -356,6 +412,12 @@ async function loadTeamAudience(
  */
 export async function getMatchShareState(
   matchId: string,
+  /**
+   * The page's own report read (`getMatchDetailData`, started once by the
+   * page and handed over rather than called here), which already holds what
+   * players may open. Absent, a link's locked views cost a service-role read.
+   */
+  detailRead?: Promise<ViewerMatchDetailData | null>,
 ): Promise<MatchShareState> {
   const supabase = await createClient();
   // Both links are read on screen, so they carry the address the reader is
@@ -372,7 +434,7 @@ export async function getMatchShareState(
     supabase
       .from("match_share_links")
       .select(
-        "token, created_by, created_at, include_visualizations, include_video",
+        "token, created_by, created_at, include_visualizations, include_video, include_statistics",
       )
       .eq("match_id", matchId)
       .maybeSingle(),
@@ -400,15 +462,11 @@ export async function getMatchShareState(
   const createdAt = linkResult.data?.created_at as string | undefined;
   const viewer = workspace?.viewer ?? null;
 
-  const [audience, madeBy, linkExists] = await Promise.all([
+  const scouting = isScoutingMatch(matchResult.data ?? {});
+
+  const [audience, madeBy, linkExists, staffFacts, kept] = await Promise.all([
     programId
-      ? loadTeamAudience(
-          supabase,
-          matchId,
-          programId,
-          isScoutingMatch(matchResult.data ?? {}),
-          origin,
-        )
+      ? loadTeamAudience(supabase, matchId, programId, scouting, origin)
       : Promise.resolve<ShareAudience>({ kind: "personal" }),
     resolveLinkMaker(createdBy, viewer),
     // Only a viewer who could not read the row needs asking, and only once
@@ -421,6 +479,48 @@ export async function getMatchShareState(
           .maybeSingle()
           .then(({ data }) => Boolean(data))
       : Promise.resolve(false),
+    // Who may change the statistics on a team match: the program's staff or
+    // an admin (`set_match_share_statistics`). Asked only of a sharer on a
+    // team match; a failed read is "may not" — the row then shows read-only
+    // and the function stays the boundary either way. Staff alone (not an
+    // admin) also get the hold; the match's held flag is read beside the
+    // role, and a failed read of it offers no hold rung.
+    canShare && programId
+      ? Promise.all([
+          supabase.rpc("is_program_staff", { p_program_id: programId }),
+          supabase.rpc("is_admin"),
+          scouting
+            ? Promise.resolve(null)
+            : supabase
+                .from("match_player_settings")
+                .select("held_from_players")
+                .eq("match_id", matchId)
+                .maybeSingle(),
+        ]).then(([staff, admin, settings]) => {
+          logShareError("read the viewer's staff role", staff.error, {
+            matchId,
+          });
+          logShareError("read the viewer's admin flag", admin.error, {
+            matchId,
+          });
+          logShareError("read the match's settings", settings?.error ?? null, {
+            matchId,
+          });
+          return {
+            staffOrAdmin: staff.data === true || admin.data === true,
+            hold:
+              staff.data === true && settings && !settings.error
+                ? { held: settings.data?.held_from_players === true }
+                : null,
+          };
+        })
+      : Promise.resolve({ staffOrAdmin: false, hold: null }),
+    // What the link can show at all, as the public page decides it from who
+    // made it: a view it cannot carry is drawn "Team staff only", never a box
+    // that says the link shows it.
+    token && programId && visible
+      ? resolveLinkKept(matchId, programId, createdBy, detailRead)
+      : Promise.resolve(NOTHING_KEPT),
   ]);
 
   return {
@@ -428,18 +528,33 @@ export async function getMatchShareState(
       ? {
           url: matchShareUrl(token, origin),
           includesVisualizations:
-            linkResult.data?.include_visualizations === true,
+            linkResult.data?.include_visualizations === true &&
+            !kept.visualizations,
           includesVideo: linkResult.data?.include_video === true,
+          includesStatistics:
+            linkResult.data?.include_statistics !== false && !kept.statistics,
+          kept,
           madeBy,
           madeOn: createdAt ? shortDate(createdAt) : null,
         }
       : null,
     canShare,
     canShareVideo: canShare && canShareVideoResult.data === true,
+    canShareStatistics: canShare && (!programId || staffFacts.staffOrAdmin),
     publicLinkOn: Boolean(token) || linkExists,
     audience,
+    hold: staffFacts.hold,
   };
 }
+
+const NOTHING_KEPT: SharedInsightViews = {
+  statistics: false,
+  visualizations: false,
+};
+const KEEP_BOTH: SharedInsightViews = {
+  statistics: true,
+  visualizations: true,
+};
 
 /** The link's maker: the viewer from their own session, anyone else by id. */
 async function resolveLinkMaker(
@@ -475,8 +590,31 @@ export interface SharedBy {
 
 export interface SharedMatchData {
   match: Match;
+  /**
+   * The match's statistics. Null when it has none, and always null when the
+   * link leaves statistics out (`includesStatistics` false): they are then
+   * not in the payload at all, not merely hidden.
+   */
   statsResult: MatchStatisticsResult | null;
+  /**
+   * The link shows the Statistics view (`include_statistics`). False means
+   * `statsResult` and `summary` are null whatever the match holds, and
+   * `points` is empty unless another view on the link reads them.
+   */
+  includesStatistics: boolean;
   points: MatchPoint[];
+  /**
+   * The match's playlists a player may see (`visible_to_players`), oldest
+   * first, each with its note and point ids. Empty unless `videoShared`
+   * (playlists live in the Video view), and always empty for scouting film.
+   */
+  playlists: SharedPlaylist[];
+  /**
+   * The point notes written by the match's staff (its program's owner,
+   * coaches and staff, or a personal match's creator), oldest first. Never a
+   * player's reply. Empty unless `videoShared`. No author id is included.
+   */
+  staffNotes: SharedNote[];
   /**
    * The link also shows the Visualizations view — its option is on AND the
    * match is past analysis (see the `settled` note). `points` carry their shots
@@ -501,7 +639,8 @@ export interface SharedMatchData {
   /**
    * The insight summary for the side the page is turned to, in the observer
    * voice (`insight-voice.ts`): written about the player, by name. Null when
-   * the match has none, or only the wording that says "you".
+   * the match has none, or only the wording that says "you", or the link
+   * leaves statistics out (the summary quotes them).
    */
   summary: string | null;
   /**
@@ -599,6 +738,154 @@ async function resolveSharedBands(
   return rowToBandSettings((data as BandSettingsDbRow | null) ?? null);
 }
 
+/** How a user's row prints as a note's author. */
+function toNoteAuthor(
+  admin: SupabaseClient,
+  user: {
+    first_name?: string | null;
+    last_name?: string | null;
+    avatar_path?: string | null;
+  } | null,
+): SharedNoteAuthor {
+  const name =
+    displayName(user?.first_name ?? null, user?.last_name ?? null) || null;
+  return {
+    name,
+    initials: name ? getInitials(name) : "?",
+    avatarUrl: user?.avatar_path
+      ? admin.storage.from(USER_AVATARS_BUCKET).getPublicUrl(user.avatar_path)
+          .data.publicUrl
+      : null,
+  };
+}
+
+/** The match's staff, by user id, as a note prints each (`sharedNoteStaffIds`). */
+async function resolveNoteStaff(
+  admin: SupabaseClient,
+  match: Pick<DbMatch, "id" | "program_id" | "created_by">,
+): Promise<Map<string, SharedNoteAuthor>> {
+  type UserRow = {
+    first_name: string | null;
+    last_name: string | null;
+    avatar_path: string | null;
+  };
+  const people = new Map<string, UserRow | null>();
+  const members: { user_id: string; role: string | null }[] = [];
+  if (match.program_id) {
+    // Roles and names in one read: `program_members.user_id` points at
+    // `public.users` (`point_notes.author_id` points at `auth.users`, which
+    // PostgREST cannot embed from).
+    const { data, error } = await admin
+      .from("program_members")
+      .select(
+        "user_id, role, users!program_members_user_id_fkey(first_name, last_name, avatar_path)",
+      )
+      .eq("program_id", match.program_id)
+      .in("role", [...SHARED_NOTE_STAFF_ROLES]);
+    if (error) throw error;
+    for (const row of (data ?? []) as unknown as {
+      user_id: string;
+      role: string | null;
+      users: UserRow | UserRow[] | null;
+    }[]) {
+      members.push({ user_id: row.user_id, role: row.role });
+      people.set(
+        row.user_id,
+        Array.isArray(row.users) ? (row.users[0] ?? null) : row.users,
+      );
+    }
+  } else if (match.created_by) {
+    const { data, error } = await admin
+      .from("users")
+      .select("first_name, last_name, avatar_path")
+      .eq("id", match.created_by)
+      .maybeSingle();
+    if (error) throw error;
+    people.set(match.created_by, (data as UserRow | null) ?? null);
+  }
+  const staff = new Map<string, SharedNoteAuthor>();
+  for (const userId of sharedNoteStaffIds(
+    {
+      programId: match.program_id ?? null,
+      createdBy: match.created_by ?? null,
+    },
+    members,
+  )) {
+    staff.set(userId, toNoteAuthor(admin, people.get(userId) ?? null));
+  }
+  return staff;
+}
+
+/**
+ * The playlists and staff notes a link's Video view shows, as raw reads: one
+ * for the playlists with their items, one for the match's notes, one for who
+ * its staff are. Asked only for a link whose video is on. Each half fails
+ * closed on its own, to "none": a link never shows a note or a playlist on a
+ * guess, and never loses the report over them.
+ */
+async function readSharedFilmExtras(
+  admin: SupabaseClient,
+  dbRow: DbMatch,
+): Promise<{
+  playlistRows: Parameters<typeof sharedPlaylists>[0];
+  noteRows: Parameters<typeof sharedStaffNotes>[0];
+  staff: Map<string, SharedNoteAuthor>;
+}> {
+  const matchId = dbRow.id;
+  const [playlists, notes, staff] = await Promise.all([
+    // Never asked for scouting film; the eye is filtered here and again in
+    // `sharedPlaylists`.
+    isScoutingMatch(dbRow)
+      ? Promise.resolve({ data: [], error: null })
+      : admin
+          .from("match_playlists")
+          .select(
+            "id, name, note, visible_to_players, match_playlist_items(point_id)",
+          )
+          .eq("match_id", matchId)
+          .eq("visible_to_players", true)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true }),
+    // By the match, through the point: no list of point ids in the URL.
+    admin
+      .from("point_notes")
+      .select(
+        "id, point_id, author_id, body, created_at, points!inner(match_id)",
+      )
+      .eq("points.match_id", matchId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true }),
+    resolveNoteStaff(admin, dbRow).catch((error: unknown) => {
+      console.error("[match-share] could not read the match's staff", {
+        matchId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return new Map<string, SharedNoteAuthor>();
+    }),
+  ]);
+  logShareError("read the shared match's playlists", playlists.error, {
+    matchId,
+  });
+  logShareError("read the shared match's notes", notes.error, { matchId });
+  return {
+    playlistRows: (playlists.error
+      ? []
+      : (playlists.data ?? [])) as unknown as Parameters<
+      typeof sharedPlaylists
+    >[0],
+    noteRows: (notes.error ? [] : (notes.data ?? [])) as unknown as Parameters<
+      typeof sharedStaffNotes
+    >[0],
+    staff,
+  };
+}
+
+const NO_FILM_EXTRAS: Awaited<ReturnType<typeof readSharedFilmExtras>> = {
+  playlistRows: [],
+  noteRows: [],
+  staff: new Map(),
+};
+
 /** What `videoStillAllowed` reads off the match and its link. */
 interface SharedVideoSubject {
   /** `match_share_links.video_shared_by` — who added the video. */
@@ -674,6 +961,192 @@ async function videoStillAllowed(
   });
 }
 
+/** The match's own player settings, embedded on the share loaders' match read. */
+const SHARED_SETTINGS_EMBED =
+  "player_settings:match_player_settings(players_see_statistics, players_see_visualizations, held_from_players)";
+
+type SharedSettingsRow = {
+  players_see_statistics: boolean | null;
+  players_see_visualizations: boolean | null;
+  held_from_players?: boolean | null;
+};
+
+function heldFromPlayers(
+  embed: SharedSettingsRow | SharedSettingsRow[] | null | undefined,
+): boolean {
+  return one(embed)?.held_from_players === true;
+}
+
+function settingsOverrides(
+  embed: SharedSettingsRow | SharedSettingsRow[] | null | undefined,
+) {
+  const row = one(embed);
+  return {
+    statistics: row?.players_see_statistics ?? null,
+    visualizations: row?.players_see_visualizations ?? null,
+  };
+}
+
+/**
+ * Whether a link's own choices stand (`sharedInsightViews`): `keeps` on a
+ * personal match, or for a maker who is the team's staff or an admin;
+ * `player` for anyone else, a former member and a link with no maker
+ * included; `failed` when a read failed, which shows neither view.
+ */
+async function resolveSharerStanding(
+  admin: SupabaseClient,
+  programId: string | null,
+  sharerId: string | null,
+): Promise<"keeps" | "player" | "failed"> {
+  if (!programId) return "keeps";
+  if (!sharerId) return "player";
+  const [member, account] = await Promise.all([
+    admin
+      .from("program_members")
+      .select("role")
+      .eq("program_id", programId)
+      .eq("user_id", sharerId)
+      .maybeSingle(),
+    admin.from("users").select("is_admin").eq("id", sharerId).maybeSingle(),
+  ]);
+  const failed = member.error ?? account.error;
+  if (failed) {
+    logShareError("read who made the link", failed, { programId });
+    return "failed";
+  }
+  const role = (member.data?.role as ProgramRole | undefined) ?? null;
+  return (role !== null && LINK_KEEPING_ROLES.includes(role)) ||
+    account.data?.is_admin === true
+    ? "keeps"
+    : "player";
+}
+
+/**
+ * What a team match's link can show at all, given who made it: the views the
+ * Share popover locks because the page would drop them whatever the box said.
+ * A staff or admin maker's link carries both; anyone else's carries only what
+ * players may open. That rule's facts come off the page's own
+ * `getMatchDetailData` read, handed over rather than requested again, wherever
+ * it holds them: the team setting and overrides for staff, the reader's own refusal for
+ * a player. Only a reader it says nothing for (a player with both views open,
+ * a non-member) costs one service-role read of the match, made only once the
+ * caller has shown it can open the match. A failed read keeps both, as the
+ * page does.
+ */
+async function resolveLinkKept(
+  matchId: string,
+  programId: string,
+  makerId: string | null,
+  detailRead: Promise<ViewerMatchDetailData | null> | undefined,
+): Promise<SharedInsightViews> {
+  const admin = lazyAdminClient();
+  const [detail, standing] = await Promise.all([
+    detailRead ? detailRead.catch(() => null) : Promise.resolve(undefined),
+    resolveSharerStanding(admin, programId, makerId),
+  ]);
+  if (standing === "failed") return KEEP_BOTH;
+  if (standing === "keeps") return NOTHING_KEPT;
+  // The report read came back empty: the match is kept from this reader (or
+  // the read failed). They see no report, so they learn nothing of the team's
+  // settings from the popover either: both views locked, no fallback read.
+  if (detail === null) return KEEP_BOTH;
+  const access = playerAccessFromDetail(detail);
+  if (access) {
+    return {
+      statistics: access.statistics !== "open",
+      visualizations: access.visualizations !== "open",
+    };
+  }
+  const match = await admin
+    .from("matches")
+    .select(
+      `program:programs!matches_program_id_fkey(players_see_insights), ${SHARED_SETTINGS_EMBED}`,
+    )
+    .eq("id", matchId)
+    .maybeSingle();
+  logShareError("read what the link can show", match.error, { matchId });
+  if (match.error || !match.data) return KEEP_BOTH;
+  const program = one(
+    match.data.program as
+      | { players_see_insights: boolean | null }
+      | { players_see_insights: boolean | null }[]
+      | null,
+  );
+  const open = sharedInsightViews({
+    held: false,
+    matchProgramId: programId,
+    sharerKeepsLink: false,
+    playersSeeInsights: program?.players_see_insights,
+    overrides: settingsOverrides(match.data.player_settings),
+    link: KEEP_BOTH,
+  });
+  return {
+    statistics: !open?.statistics,
+    visualizations: !open?.visualizations,
+  };
+}
+
+/**
+ * What a link `makerId` has just made on this match can carry, for the Share
+ * popover's own answer right after it turns the link on (the page's next
+ * render recomputes it in `getMatchShareState`). The match's program comes
+ * from the caller's own RLS read, so the service-role reads behind it run only
+ * for a match the caller can open. A personal match, or one the read cannot
+ * place, keeps nothing.
+ */
+export async function linkKeptFor(
+  supabase: SupabaseClient,
+  matchId: string,
+  makerId: string,
+): Promise<SharedInsightViews> {
+  const { data } = await supabase
+    .from("matches")
+    .select("program_id")
+    .eq("id", matchId)
+    .maybeSingle();
+  const programId = (data?.program_id as string | null | undefined) ?? null;
+  return programId
+    ? resolveLinkKept(matchId, programId, makerId, undefined)
+    : NOTHING_KEPT;
+}
+
+/**
+ * What a player may open of this match, as far as the page's own detail read
+ * says: from the team setting and overrides it hands staff, or from the
+ * reader's own access when it refuses a view (only a player of the team is
+ * ever refused one). Null when it cannot say.
+ */
+function playerAccessFromDetail(
+  detail: ViewerMatchDetailData | undefined,
+): InsightAccess | null {
+  if (!detail) return null;
+  const settings = detail.playerViewSettings;
+  if (settings) {
+    return {
+      statistics: playerViewAccess(
+        settings.teamShows,
+        settings.overrides.statistics,
+      ),
+      visualizations: playerViewAccess(
+        settings.teamShows,
+        settings.overrides.visualizations,
+      ),
+    };
+  }
+  const own = detail.insightAccess;
+  return own.statistics !== "open" || own.visualizations !== "open"
+    ? own
+    : null;
+}
+
+/**
+ * The share loaders' read of a match: the report's columns plus the match's
+ * own player settings, so a held match (and what players may see of it) is
+ * known from the same request. Read with the service role, which the table
+ * grants.
+ */
+const SHARED_MATCH_COLUMNS = `${MATCH_DETAIL_COLUMNS}, ${SHARED_SETTINGS_EMBED}`;
+
 /**
  * When the match behind a share token was Verified by Advantage — the one
  * fact `GET /api/share/[token]/verification` answers, so an open share page
@@ -699,7 +1172,7 @@ export async function sharedMatchVerifiedAt(
   const matchId = link.match_id as string;
   const { data: match, error: matchError } = await admin
     .from("matches")
-    .select("verified, verified_at")
+    .select(`verified, verified_at, ${SHARED_SETTINGS_EMBED}`)
     .eq("id", matchId)
     .maybeSingle();
   if (matchError || !match) {
@@ -708,6 +1181,8 @@ export async function sharedMatchVerifiedAt(
     });
     return undefined;
   }
+  // A held match has no link: the same 404 as an unknown token.
+  if (heldFromPlayers(match.player_settings)) return undefined;
   return verificationFor(match)?.verifiedAt ?? null;
 }
 
@@ -723,7 +1198,7 @@ export const getSharedMatchData = cache(
     const { data: link, error: linkError } = await admin
       .from("match_share_links")
       .select(
-        "match_id, created_by, created_at, include_visualizations, include_video, video_shared_by",
+        "match_id, created_by, created_at, include_visualizations, include_video, include_statistics, video_shared_by",
       )
       .eq("token", token)
       .maybeSingle();
@@ -738,7 +1213,7 @@ export const getSharedMatchData = cache(
     const matchId = link.match_id as string;
     const { data: row, error } = await admin
       .from("matches")
-      .select(MATCH_DETAIL_COLUMNS)
+      .select(SHARED_MATCH_COLUMNS)
       .eq("id", matchId)
       .maybeSingle();
     if (error) {
@@ -750,12 +1225,17 @@ export const getSharedMatchData = cache(
     }
     if (!row) return null;
     const dbRow = row as unknown as DbMatch;
+    // A held match has no link, whoever made it and however it was made: the
+    // reader gets "That link isn't valid", as for a turned-off link.
+    if (heldFromPlayers(dbRow.player_settings)) return null;
 
     const seatIds = [dbRow.player1_id, dbRow.player2_id].filter(
       (id): id is string => id != null,
     );
     const sharerUserId = (link.created_by as string | null) ?? null;
-    const includesVisualizations = link.include_visualizations === true;
+    const linkVisualizations = link.include_visualizations === true;
+    // On unless the link says otherwise, as the Share popover reads it.
+    const linkStatistics = link.include_statistics !== false;
     const [
       statsResult,
       points,
@@ -769,6 +1249,8 @@ export const getSharedMatchData = cache(
       jobs,
       opponentPlayerOnRoster,
       labelPending,
+      filmExtras,
+      sharerStanding,
     ] = await Promise.all([
       getMatchStatisticsFromSupabase(matchId, admin),
       getMatchPointsFromSupabase(matchId, admin, { includeBookmarks: false }),
@@ -785,7 +1267,7 @@ export const getSharedMatchData = cache(
           }),
       resolveAnalysedWindowSeconds(dbRow),
       resolveSharedBy(admin, sharerUserId, link.created_at as string),
-      includesVisualizations
+      linkVisualizations
         ? resolveSharedBands(admin, dbRow.program_id ?? sharerUserId)
         : Promise.resolve(DEFAULT_BANDS),
       link.include_video === true
@@ -804,7 +1286,35 @@ export const getSharedMatchData = cache(
       // "Verification pending" for a reader with no account (a coach's
       // forwarded link is exactly where a badge must not go missing).
       resolveSharedLabelPending(admin, dbRow),
+      // Playlists and staff notes belong to the Video view, so they are read
+      // only for a link that carries the video (and returned only once
+      // `videoShared` holds, below).
+      link.include_video === true
+        ? readSharedFilmExtras(admin, dbRow)
+        : Promise.resolve(NO_FILM_EXTRAS),
+      // Who made the link: on a team match only staff's and an admin's links
+      // keep their own choices (`sharedInsightViews`).
+      resolveSharerStanding(admin, dbRow.program_id ?? null, sharerUserId),
     ]);
+
+    // An unknown maker is not staff: a failed read shows neither view, so a
+    // link never shows more than its maker could.
+    const views =
+      sharerStanding === "failed"
+        ? { statistics: false, visualizations: false }
+        : sharedInsightViews({
+            held: false,
+            matchProgramId: dbRow.program_id,
+            sharerKeepsLink: sharerStanding === "keeps",
+            playersSeeInsights: one(dbRow.program)?.players_see_insights,
+            overrides: settingsOverrides(dbRow.player_settings),
+            link: {
+              statistics: linkStatistics,
+              visualizations: linkVisualizations,
+            },
+          });
+    const includesStatistics = views?.statistics ?? false;
+    const includesVisualizations = views?.visualizations ?? false;
 
     // A failed points read is unknown, not zero points: same as every other
     // failed read here, never draw a report built on it.
@@ -899,19 +1409,44 @@ export const getSharedMatchData = cache(
     // Shipping every shot of a full match to the browser would otherwise be
     // most of the page's serialized payload for nothing. `shots` is optional
     // on `MatchPoint`.
+    //
+    // A link without statistics, courts or film has no view that reads a
+    // point at all, so none are sent.
     const pagePoints =
       showsVisualizations || videoShared
         ? points
-        : points.map((point) => ({ ...point, shots: undefined }));
+        : includesStatistics
+          ? points.map((point) => ({ ...point, shots: undefined }))
+          : [];
+
+    // The access rule for what staff wrote on the film: only with the video,
+    // only this match's points, only playlists whose eye is on, only notes by
+    // the match's staff.
+    const pointIds = new Set(points.map((point) => point.id));
+    const playlists = videoShared
+      ? sharedPlaylists(filmExtras.playlistRows, {
+          scouting: isScoutingMatch(dbRow),
+          pointIds,
+        })
+      : [];
+    const staffNotes = videoShared
+      ? sharedStaffNotes(filmExtras.noteRows, filmExtras.staff, pointIds)
+      : [];
 
     return {
       match,
-      statsResult,
+      // Read above either way (the sides and `settled` need it); left out of
+      // the result, and so of the page's payload, when the link says so.
+      statsResult: includesStatistics ? statsResult : null,
+      includesStatistics,
       points: pagePoints,
+      playlists,
+      staffNotes,
       includesVisualizations: showsVisualizations,
       videoShared,
-      bandSettings,
-      summary,
+      // The team's court bands only travel with the courts that use them.
+      bandSettings: includesVisualizations ? bandSettings : DEFAULT_BANDS,
+      summary: includesStatistics ? summary : null,
       sharedBy,
       winner,
     };

@@ -28,6 +28,8 @@ import {
   buildPlanPage,
   endingNote,
   hoursResetDay,
+  isPastDue,
+  resetNote,
   type PlanPageAction,
   type PlanPageInput,
   type PlanRenewal,
@@ -41,6 +43,9 @@ import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { InviteCard } from "@/components/dashboard/settings/invite-card";
+import { FirstMatchTile } from "@/components/dashboard/settings/first-match-tile";
+import { VideoHoursCard } from "@/components/dashboard/settings/video-hours-card";
+import { buildVideoHours } from "@/lib/billing/video-hours-view";
 import type { InviteCardView } from "@/lib/data/invite-view";
 
 const USAGE_HREF = "/dashboard/settings/usage";
@@ -145,6 +150,19 @@ export function PlanSettings({
   }, [cleanUrl]);
 
   const view = buildPlanPage(input);
+  const freeMatchTile = input.plan === "free" && input.freeMatchOpen === true;
+  // Layout D, for a subscriber with its lots read; else the one-figure card.
+  const split = input.lots
+    ? buildVideoHours({
+        plan: input.plan,
+        allowanceKind: input.allowanceKind,
+        capSeconds: input.capSeconds,
+        planLeftSeconds: input.planLeftSeconds,
+        resetNote: resetNote(input),
+        pastDue: isPastDue(input),
+        lots: input.lots,
+      })
+    : null;
   const account: CheckoutAccount = {
     plan: input.plan,
     period: input.billing.period,
@@ -153,7 +171,7 @@ export function PlanSettings({
     resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
     firstMonthEligible: firstMonthEligible(input.billing),
     code: checkoutCode,
-    pastDue: input.plan !== "free" && input.billing.status === "past_due",
+    pastDue: isPastDue(input),
   };
 
   // One call for Manage billing and for Update card after a failed payment.
@@ -281,31 +299,39 @@ export function PlanSettings({
         </div>
       )}
 
-      <SettingsCard className="gap-2 bg-[var(--surface-card)]">
-        <SettingsCardTitle
-          trailing={
-            <Link href={USAGE_HREF} className={TEXT_ACTION_CLASS}>
-              See usage
-              <OutArrow />
-            </Link>
-          }
-        >
-          Video hours
-        </SettingsCardTitle>
-        <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-title-lg text-[var(--ink-900)]">
-            {view.hours.figure}
-          </span>
-          {view.hours.unit && (
-            <span className="text-[12px] text-[var(--ink-600)]">
-              {view.hours.unit}
+      {freeMatchTile && <FirstMatchTile />}
+      {/* Under the free match's tile only when the account holds hours of
+          its own (a paid verified match, an invite's, an admin's): the tile
+          must never hide them. */}
+      {freeMatchTile && !input.lots?.length ? null : split ? (
+        <VideoHoursCard hours={split} usageHref={USAGE_HREF} />
+      ) : (
+        <SettingsCard className="gap-2 bg-[var(--surface-card)]">
+          <SettingsCardTitle
+            trailing={
+              <Link href={USAGE_HREF} className={TEXT_ACTION_CLASS}>
+                See usage
+                <OutArrow />
+              </Link>
+            }
+          >
+            Video hours
+          </SettingsCardTitle>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-title-lg text-[var(--ink-900)]">
+              {view.hours.figure}
             </span>
-          )}
-        </div>
-        <span className="text-[12px] text-[var(--ink-600)]">
-          {view.hours.line}
-        </span>
-      </SettingsCard>
+            {view.hours.unit && (
+              <span className="text-[12px] text-[var(--ink-600)]">
+                {view.hours.unit}
+              </span>
+            )}
+          </div>
+          <span className="text-[12px] text-[var(--ink-600)]">
+            {view.hours.line}
+          </span>
+        </SettingsCard>
+      )}
 
       <SettingsCard className="bg-[var(--surface-card)]">
         <SettingsCardTitle className="mb-3">Plan</SettingsCardTitle>

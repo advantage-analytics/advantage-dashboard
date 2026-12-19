@@ -269,6 +269,33 @@ be. Doubles teams and existing users depend on it.
 > the RPCs and do not mention this follow-up write.
 > `src/lib/admin/uploads/opponent-team.ts`.
 
+> **A user-approved exception, added 2026-12-18: Clean match
+> (`saveCleanMatch` / `undoCleanMatch`, `clean-save-actions.ts`).** An admin
+> corrects an analysed match in the film room and Done writes the changed
+> columns of its `points` and `shots`, then rebuilds the statistics
+> (`recomputeStats`: `calculate_match_stats` and
+> `backfill_returns_in_and_net_points`) when a counted fact moved, and asks
+> for the AI summary again, which rewrites `matches.insights`. It is a mutation of published match data, allowed
+> because it is one explicit action by an admin on one match, and fenced:
+> a save refuses a verified match, one waiting on Advantage's review, an
+> imported match and one an analyst labelled (an undo refuses a verified
+> match, and any match whose points no longer carry a cleaning's flags); it
+> backs the match up first (`label-backups/{matchId}/none/…`, the key kept on
+> the job's `processing_jobs.label_backup_keys`, so a match with no job is
+> refused); it writes through `write_match_rows`
+> (20261218072419), service role only, which checks every row belongs to the
+> match and lands all of it or none; and "Undo last save" restores the backup.
+> It never writes `matches.score` and never marks a match verified. The only
+> `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
+> `cleaned_at` (20261218234747, client writes blocked by trigger). It is any
+> admin's on any match: the actions check `is_admin`, not a workspace. Checked or
+> edited points carry `self_cleaned` / `self_edited`, which make
+> `persistTranscript` refuse to replace them unless `allowOverwriteLabels` is
+> passed (no caller does): the job completes and the new results are dropped,
+> as for a hand-labelled match. A label publish is not fenced: it replaces
+> the points and takes "Cleaned by…" off (`forgetCleaner`). The three migrations must be
+> live before the code deploys: the match detail loader selects `cleaned_at`.
+
 > **A reviewed exception, added 2026-11-10: the `shots.match_id` backfill.**
 > Approved by the owner on 2026-11-10 and applied live as
 > `supabase/migrations/20261110191701_shots_match_id_rls.sql`. It added a new

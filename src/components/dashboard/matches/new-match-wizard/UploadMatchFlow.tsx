@@ -562,11 +562,13 @@ function UploadWizardPage() {
           // step there is no video priced yet: a Free player chooses a plan,
           // a subscriber adds hours.
           mode={
-            paywall?.neededSeconds !== undefined
-              ? { kind: "paywall", neededSeconds: paywall.neededSeconds }
-              : quotaPlanId === "free"
-                ? { kind: "choose" }
-                : { kind: "hours" }
+            paywall?.verifyMatch && paywall.neededSeconds !== undefined
+              ? { kind: "verify-match", neededSeconds: paywall.neededSeconds }
+              : paywall?.neededSeconds !== undefined
+                ? { kind: "paywall", neededSeconds: paywall.neededSeconds }
+                : quotaPlanId === "free"
+                  ? { kind: "choose" }
+                  : { kind: "hours" }
           }
           account={{
             plan: quotaPlanId,
@@ -585,7 +587,7 @@ function UploadWizardPage() {
               ? () => undefined
               : undefined
           }
-          sendsAfterPay={step === "trim"}
+          sendsAfterPay={step === "trim" || paywall?.verifyMatch === true}
           onDone={handlePurchase}
           paymentPending={paymentPending}
           onPaymentPending={handlePaymentPending}

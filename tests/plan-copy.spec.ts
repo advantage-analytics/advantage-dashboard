@@ -117,7 +117,7 @@ test.describe("standing: the tag every surface shares", () => {
   test("a player's is their plan's name", () => {
     expect(standing(FREE).name).toBe("Free");
     expect(standing(PLAYER).name).toBe("Player");
-    expect(standing(PLAYER_PRO).name).toBe("Player Pro");
+    expect(standing(PLAYER_PRO).name).toBe("Player Verified");
     // The legacy Lifetime value reads as Free; nothing says "Lifetime".
     expect(standing({ ...FREE, plan: "pro" }).name).toBe("Free");
   });
@@ -282,12 +282,12 @@ test.describe("the header pill", () => {
     );
   });
 
-  test("Player Pro reads its own ten hours", () => {
+  test("Player Verified reads its own ten hours", () => {
     const view = planPillView(standing(PLAYER_PRO), {
       remainingSeconds: 10 * H,
       capSeconds: 10 * H,
     });
-    expect(view.tag).toBe("Player Pro");
+    expect(view.tag).toBe("Player Verified");
     expect(view.detail).toContain("10 of 10 plan hours left this month.");
   });
 
@@ -431,7 +431,7 @@ test.describe("Home's usage card", () => {
       line1: "hours of match video",
       line2: "on the Free plan",
       sentence:
-        "Choose a plan or buy extra hours to analyze your next match. You joined during the beta, so your first month is 30% off through March 31.",
+        "Choose a plan, or have one match verified, to analyze your next match.",
       facts: [
         { text: "20 Ask questions a month" },
         { text: "4 matches analyzed" },
@@ -441,20 +441,23 @@ test.describe("Home's usage card", () => {
     });
   });
 
-  test("Free does not promise the first-month offer to a returning subscriber", () => {
-    const view = homeCardView({
-      standing: standing(FREE),
-      owner: "Jordan Reyes",
-      usedSeconds: 0,
-      capSeconds: 0,
-      analyzed: 1,
-      today: TODAY,
-      firstMonthEligible: false,
-    });
-    expect(view.sentence).toBe(
-      "Choose a plan or buy extra hours to analyze your next match.",
-    );
-    expect(view.facts[1]).toEqual({ text: "1 match analyzed" });
+  test("Free promises no discount, whoever is looking: the beta offer is gone", () => {
+    for (const firstMonthEligible of [true, false]) {
+      const view = homeCardView({
+        standing: standing(FREE),
+        owner: "Jordan Reyes",
+        usedSeconds: 0,
+        capSeconds: 0,
+        analyzed: 1,
+        today: TODAY,
+        firstMonthEligible,
+      });
+      expect(view.sentence).toBe(
+        "Choose a plan, or have one match verified, to analyze your next match.",
+      );
+      expect(view.sentence).not.toMatch(/beta|% off|first month|extra hours/i);
+      expect(view.facts[1]).toEqual({ text: "1 match analyzed" });
+    }
   });
 
   test("a season team: this season, the term's end, days left", () => {

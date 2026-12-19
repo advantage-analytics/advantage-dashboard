@@ -14,16 +14,20 @@ import {
   RotateCw,
   SkipBack,
   SkipForward,
+  StickyNote,
   Timer,
   TimerOff,
   Volume2,
   VolumeOff,
 } from "lucide-react";
 
+import { useState } from "react";
+
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
 
+import { FilmDarkMenu, FilmDarkMenuItem } from "./film-dark-menu";
 import { RepeatOff } from "./film-glyphs";
 import { FilmTrack } from "./film-track";
 import type { TrackSegment } from "./film-timeline";
@@ -143,7 +147,18 @@ export interface FilmTransportProps {
   skipDeadShortcut?: string;
   onToggleMute: () => void;
   onToggleCourt: () => void;
+  /** Whether a point's staff note is drawn over the film. */
+  notesOn?: boolean;
+  /**
+   * Absent where the room loads no notes (a read-only report, outside the
+   * match's workspace, the labelling console): the switch is then not drawn.
+   */
+  onToggleNotes?: () => void;
   onExit: () => void;
+  /** Clean match (prototype): the More menu's item, where cleaning can start. */
+  onCleanMatch?: () => void;
+  /** Take back the last saved cleaning; absent with none to take back. */
+  onUndoSave?: () => void;
   /**
    * Controls to leave off the bar. Default none — the room draws all of them.
    * The admin labelling console's player has no bookmarks, a court panel of
@@ -169,11 +184,12 @@ export interface FilmTransportProps {
  * (`film-player.tsx`): the plain glyph when on, Lucide's slashed variant when
  * off — `TimerOff`, `VolumeOff`, and `RepeatOff` from `film-glyphs.tsx` for
  * the one the library lacks. Labels follow: "Loop this point — on/off",
- * "Skip dead time — on/off", "Sound — on/off", "Show the court — on/off".
+ * "Skip dead time — on/off", "Sound — on/off", "Show the court — on/off",
+ * "Show notes — on/off".
  *
  * Each control's tooltip carries the key that does the same thing, which is
  * why the room needs no shortcut overlay: space · ← · → · S · D · L · M · C ·
- * Esc.
+ * N · < · > · Esc.
  */
 export function FilmTransport(p: FilmTransportProps) {
   // Nothing on the bar is disabled, so the controls that need something to
@@ -397,7 +413,11 @@ export function FilmTransport(p: FilmTransportProps) {
           )}
         </Glyph>
 
-        <ChromeTooltip label={`Playback speed, ${p.rate}×`} side="top">
+        <ChromeTooltip
+          label={`Playback speed, ${p.rate}×`}
+          shortcut="< >"
+          side="top"
+        >
           <button
             type="button"
             aria-label={`Playback speed, ${p.rate}×`}
@@ -472,6 +492,25 @@ export function FilmTransport(p: FilmTransportProps) {
           </Glyph>
         )}
 
+        {/* The note's own switch, beside the court's and coloured the same
+            way: on is white, off dims to --on-dark-muted. Remembered as the
+            court is (`film-room-prefs.ts`). */}
+        {p.onToggleNotes && (
+          <Glyph
+            label={p.notesOn ? "Show notes — on" : "Show notes — off"}
+            shortcut="N"
+            pressed={Boolean(p.notesOn)}
+            className={p.notesOn ? "text-white" : "text-[var(--on-dark-muted)]"}
+            onClick={p.onToggleNotes}
+          >
+            <StickyNote
+              className="h-full w-full"
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+          </Glyph>
+        )}
+
         {shown("exit") && (
           <Glyph label="Exit fullscreen" shortcut="Esc" onClick={p.onExit}>
             <Minimize
@@ -482,8 +521,12 @@ export function FilmTransport(p: FilmTransportProps) {
           </Glyph>
         )}
 
-        {/* Drawn on the handoff, defined nowhere. Inert and says so. */}
-        {shown("more") && (
+        {/* Clean match (prototype) is its one item, for whoever may clean.
+            Otherwise it is still drawn on the handoff and defined nowhere:
+            inert, and says so. */}
+        {shown("more") && p.onCleanMatch ? (
+          <MoreMenu onCleanMatch={p.onCleanMatch} onUndoSave={p.onUndoSave} />
+        ) : shown("more") ? (
           <ChromeTooltip label="More" detail="Not wired up yet" side="top">
             <button
               type="button"
@@ -498,8 +541,72 @@ export function FilmTransport(p: FilmTransportProps) {
               />
             </button>
           </ChromeTooltip>
-        )}
+        ) : null}
       </div>
     </div>
+  );
+}
+
+/** The transport's More menu, where it has something to offer. */
+function MoreMenu({
+  onCleanMatch,
+  onUndoSave,
+}: {
+  onCleanMatch: () => void;
+  onUndoSave?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Asked once more in the menu: the room is fullscreen, where a browser
+  // dialog does not show.
+  const [sure, setSure] = useState(false);
+  return (
+    <FilmDarkMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSure(false);
+      }}
+      label="More"
+      width={220}
+      trigger={
+        <button
+          type="button"
+          aria-label="More"
+          data-film-more=""
+          className="block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+        >
+          <MoreVertical
+            className="h-full w-full"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+        </button>
+      }
+    >
+      <FilmDarkMenuItem
+        label="Clean match"
+        onSelect={() => {
+          setOpen(false);
+          onCleanMatch();
+        }}
+      />
+      {onUndoSave ? (
+        <FilmDarkMenuItem
+          label={sure ? "Yes, undo last save" : "Undo last save"}
+          description={
+            sure ? "This can't be taken back" : "The match as it was before it"
+          }
+          onSelect={
+            sure
+              ? () => {
+                  setOpen(false);
+                  setSure(false);
+                  onUndoSave();
+                }
+              : () => setSure(true)
+          }
+        />
+      ) : null}
+    </FilmDarkMenu>
   );
 }

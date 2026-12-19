@@ -104,6 +104,19 @@ export async function POST(
     return NextResponse.json({ error: "Job not found" }, { status: 404 });
   }
 
+  // Owning the job is not enough: the match must still be readable under the
+  // caller's own session. A team can hold a match from its players after a
+  // player uploaded it, and a held match is not theirs to send again. A
+  // failed read refuses the same way.
+  const { data: visibleMatch, error: visibleError } = await supabase
+    .from("matches")
+    .select("id")
+    .eq("id", (jobRow as { match_id: string }).match_id)
+    .maybeSingle();
+  if (visibleError || !visibleMatch) {
+    return NextResponse.json({ error: "Job not found" }, { status: 404 });
+  }
+
   // Billing: the MATCH's workspace, exactly as the submit route charges it —
   // a coach can switch workspaces between the failure and the retry, and the
   // budget that pays for a match is the one the match belongs to. The two

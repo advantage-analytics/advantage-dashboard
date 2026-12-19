@@ -252,7 +252,7 @@ test.describe("Settings › Affiliate", () => {
     // Five paying reach the threshold of 5: 15%.
     expect(page).toContain("15% on new invoices · 5 players paying");
     // Pending: 45.00 + 15.00; void left out.
-    expect(page).toMatch(/Pending Each payment waits 60 days.*\$60\.00/);
+    expect(page).toMatch(/Pending Each payment waits 30 days.*\$60\.00/);
     expect(page).toMatch(
       /Next payout Approved, sent to your bank around Apr 1 \$37\.50/,
     );

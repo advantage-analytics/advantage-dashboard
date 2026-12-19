@@ -182,7 +182,7 @@ export function affiliateSettingsView(
     figures: [
       {
         label: "Pending",
-        detail: "Each payment waits 60 days in case of a refund",
+        detail: "Each payment waits 30 days in case of a refund",
         amount: money(sum(of("pending"))),
       },
       {

@@ -34,6 +34,20 @@ import { exceptionEntries } from "@/lib/posthog-noise";
  * - `dom_translated`: Google Translate's `translated-ltr`/`-rtl` class on
  *   `<html>`, and `dom_html_lang` for the language it claims.
  *
+ * React's hydration mismatch gets the same snapshot. PostHog issue 01a285d4
+ * (2026-12-17, /login, Chrome 159 on macOS): "Minified React error #418"
+ * with `args[]=HTML`, an element where the server's HTML had none, on page
+ * load and with no frame of ours. Nothing on /login renders differently on
+ * the server and in the browser (no clock, locale, storage, random or
+ * session read before the first effect; checked with stale auth cookies and
+ * a non-US time zone), and the one occurrence in 90 days was one returning
+ * user. That is the mark of something editing the form before React reaches
+ * it: a password manager or other extension. The node it added is gone by
+ * the time the error reports (React has already rebuilt the tree), but such
+ * extensions usually mount a root on `<body>` too, and that stays. A
+ * hydration bug of ours throws the same exception, so it is reported, never
+ * dropped; the snapshot is a lead for whoever reads the next one.
+ *
  * Nothing is dropped: every event passes through, with or without these.
  */
 
@@ -44,6 +58,13 @@ import { exceptionEntries } from "@/lib/posthog-noise";
  */
 const DETACHED_REMOVE =
   /reading 'removeChild'|evaluating '[^']*\.removeChild'|access property "removeChild"/;
+
+/**
+ * A hydration mismatch: the production build's minified code (#418, which
+ * React 19 throws for every kind of mismatch) and the development message.
+ */
+const HYDRATION_MISMATCH =
+  /Minified React error #418\b|Hydration failed because the server rendered/;
 
 /** The parts of `document` the snapshot reads — injectable so a spec needs no browser. */
 export type DiagnosticElement = {
@@ -106,12 +127,14 @@ function firstN(
     .slice(0, MAX_NODES);
 }
 
-/** True for the exception this module exists to explain. */
-function isDetachedRemoveChild(event: CaptureResult): boolean {
+/** True for the exceptions this module exists to explain. */
+function isExplainedException(event: CaptureResult): boolean {
   return (
     event.event === "$exception" &&
     exceptionEntries(event).some(
-      ({ value }) => typeof value === "string" && DETACHED_REMOVE.test(value),
+      ({ value }) =>
+        typeof value === "string" &&
+        (DETACHED_REMOVE.test(value) || HYDRATION_MISMATCH.test(value)),
     )
   );
 }
@@ -140,8 +163,8 @@ function domSnapshot(doc: DiagnosticDocument): Record<string, unknown> {
 
 /**
  * posthog-js `before_send` step: add the snapshot to a detached-removeChild
- * exception. Never throws and never drops — a failure here sends the event as
- * it came.
+ * exception or a hydration mismatch. Never throws and never drops — a failure
+ * here sends the event as it came.
  */
 export function withDomDiagnostics(
   event: CaptureResult | null,
@@ -149,7 +172,7 @@ export function withDomDiagnostics(
     ? undefined
     : document,
 ): CaptureResult | null {
-  if (!event || !doc || !isDetachedRemoveChild(event)) return event;
+  if (!event || !doc || !isExplainedException(event)) return event;
   try {
     return {
       ...event,

@@ -47,6 +47,8 @@ export interface FakePrice {
   product: string;
   /** Null for a one-time Price. */
   recurring: FakeRecurring | null;
+  /** What the Price charges, in cents, for the Prices the specs read it on. */
+  unit_amount?: number;
 }
 
 export const MONTH: FakeRecurring = { interval: "month", interval_count: 1 };
@@ -93,22 +95,31 @@ export const TEST_PRICES: readonly FakePrice[] = [
     active: true,
     product: "advantage_extra_hour",
     recurring: null,
+    unit_amount: 3500,
+  },
+  {
+    id: "price_hour_ai",
+    lookup_key: "advantage_extra_hour_ai",
+    active: true,
+    product: "advantage_extra_hour_ai",
+    recurring: null,
+    unit_amount: 500,
   },
 ];
 
 /** What each subscription Price charges, in cents, before tax. */
 const TEST_AMOUNTS: Record<string, number> = {
-  price_player_m: 15000,
-  price_player_y: 165000,
-  price_pro_m: 30000,
+  price_player_m: 4900,
+  price_player_y: 49000,
+  price_pro_m: 29900,
   price_pro_y: 330000,
 };
 
 /** The product a Price the test account does not hold is on: no plan's. */
 export const UNKNOWN_PRODUCT = "prod_not_ours";
 
-/** The first-month coupon's fixed id at the plan module's 30%. */
-export const TEST_COUPON = "advantage-first-month-30-2027";
+/** The code coupon's fixed id at the plan module's 10% for 12 months. */
+export const TEST_COUPON = "advantage-code-10-12mo-2027";
 
 export interface FakePortalConfiguration {
   id: string;
@@ -254,6 +265,7 @@ export function fakeAdmin(seed: {
     const filters: Array<(row: Row) => boolean> = [];
     /** `update(...).select()`: answer with the rows that were written. */
     let returning = false;
+    let limitTo = Infinity;
     const matching = () =>
       tables[table].filter((row) => filters.every((keep) => keep(row)));
     const run = () => {
@@ -270,7 +282,12 @@ export function fakeAdmin(seed: {
           error: null,
         };
       }
-      return { data: matching().map((row) => ({ ...row })), error: null };
+      return {
+        data: matching()
+          .slice(0, limitTo)
+          .map((row) => ({ ...row })),
+        error: null,
+      };
     };
     const chain = {
       select() {
@@ -301,6 +318,11 @@ export function fakeAdmin(seed: {
       },
       lt(column: string, value: string) {
         filters.push((row) => String(row[column]) < value);
+        return chain;
+      },
+      /** Reads only: the rows are cut to `count` after they are matched. */
+      limit(count: number) {
+        limitTo = count;
         return chain;
       },
       maybeSingle() {
@@ -490,7 +512,7 @@ export function fakeInvoice(over: {
   /** Leave `total_excluding_tax` off, as a newer API version might. */
   noTotalExcludingTax?: boolean;
 }): FakeInvoice {
-  const paid = over.paid ?? 15000;
+  const paid = over.paid ?? 4900;
   const tax = over.tax ?? 0;
   const id = over.id ?? "in_1";
   return {

@@ -1,6 +1,6 @@
 /**
  * `GET /api/cron/affiliate-approvals` — the daily affiliate run: commissions
- * 60 days old are approved, and rate changes whose day has come are applied.
+ * 30 days old are approved, and rate changes whose day has come are applied.
  * The work is `runAffiliateApprovals` (`services/affiliates/approvals.ts`);
  * this file is the wiring.
  *

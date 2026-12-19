@@ -26,7 +26,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingTable } from "@/lib/data/season-points-cache";
 import { isMissingColumn } from "@/lib/supabase/missing-function";
 import {
-  betaFirstMonthOpen,
   isCollegePlanId,
   isPlanTerm,
   type PlanPeriod,
@@ -193,17 +192,16 @@ export const NO_PLAN_BILLING: PlanBilling = {
 };
 
 /**
- * Whether a page should offer this account the first-month discount: it has
- * never subscribed, and the beta offer is open to it. Checkout decides again
- * from Stripe and `auth.users`, and the dialog shows checkout's answer.
+ * Whether a page should show this account a discounted price before any code
+ * is entered. Never, since the beta offer ended: the only discount is a code's
+ * (`CODE_DISCOUNT_PERCENT`), which the dialog applies once a code is saved or
+ * typed (`codeGivesFirstMonth`), and checkout decides again from Stripe.
  */
 export function firstMonthEligible(
-  billing: PlanBilling,
-  now: Date = new Date(),
+  _billing: PlanBilling,
+  _now: Date = new Date(),
 ): boolean {
-  return (
-    !billing.everSubscribed && betaFirstMonthOpen(billing.accountCreatedAt, now)
-  );
+  return false;
 }
 
 /**

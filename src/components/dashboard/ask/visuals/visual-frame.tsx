@@ -11,6 +11,7 @@ import {
   DARK_READOUT_CLASS,
   DARK_READOUT_STYLE,
 } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import { askShortLabel } from "@/lib/services/ask/short-label";
 import { cn } from "@/lib/utils";
 
 /**
@@ -171,12 +172,16 @@ export function VisualKey({
 export const WATCH_ROW =
   "-mx-2 rounded-[var(--radius-element)] px-2 transition-colors duration-[var(--duration-hover)] has-[a:hover]:bg-[var(--surface-muted)] has-[a:focus-visible]:bg-[var(--surface-muted)]";
 
-/** The link a watchable row's label is: the play mark and ink slide in on hover or focus. */
+/**
+ * The link a watchable row's label is: the play mark and ink slide in on
+ * hover or focus. On a touch screen its tap area grows to 44px
+ * (`touch:hit-area`), so a finger finds a row that draws only 18px of text.
+ */
 export const WATCH_LINK =
-  "group flex items-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--ink-900)] focus-visible:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]";
+  "group flex items-center touch:hit-area rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] outline-none hover:text-[var(--ink-900)] focus-visible:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]";
 
 /** A block row's label at rest. */
-export const ROW_LABEL = "text-[12px] text-[var(--ink-600)]";
+export const ROW_LABEL = "text-[12px] text-pretty text-[var(--ink-600)]";
 
 /**
  * The dark readout over a hovered mark — the chart cards' own skin
@@ -243,5 +248,22 @@ export function WatchMark() {
         className="ml-1.5 size-3 shrink-0 -translate-x-1 text-[var(--ink-900)] opacity-0 transition-[opacity,transform] duration-[var(--duration-hover)] group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 motion-reduce:transform-none touch:translate-x-0 touch:text-[var(--ink-500)] touch:opacity-100"
       />
     </span>
+  );
+}
+
+/**
+ * A measure's label as a visual prints it: its short form when it has one
+ * ("1st serve won"), with the full name kept for a screen reader (the
+ * answer's prose prints it in full for the eye). Any other label (a name, a
+ * date, a measure with no short form) is printed as it is.
+ */
+export function MeasureLabel({ label }: { label: string }) {
+  const short = askShortLabel(label);
+  if (short === label) return <>{label}</>;
+  return (
+    <>
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{label}</span>
+    </>
   );
 }
