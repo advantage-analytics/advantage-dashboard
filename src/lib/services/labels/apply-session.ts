@@ -312,7 +312,11 @@ export async function storeBackup(
  * statement (`append_label_backup_key`), so two publishes on the job at once
  * never drop each other's key.
  */
-async function recordBackupKey(db: AdminClient, jobId: string, key: string) {
+export async function recordBackupKey(
+  db: AdminClient,
+  jobId: string,
+  key: string,
+) {
   const { data, error } = await db.rpc("append_label_backup_key", {
     p_job_id: jobId,
     p_key: key,
@@ -425,7 +429,7 @@ export async function restoreErrorsJudged(
  * match_stats and the returns backfill, in the order deriveAndPublish runs
  * them. Throws on a failed RPC.
  */
-async function recomputeStats(db: AdminClient, matchId: string) {
+export async function recomputeStats(db: AdminClient, matchId: string) {
   for (const fn of [
     "calculate_match_stats",
     "backfill_returns_in_and_net_points",
@@ -509,6 +513,22 @@ const RESTAMP_SENTENCE: Record<
   unknown: ", but Verified by Advantage may be off until you publish again",
   failed: ", but Verified by Advantage stays off until you publish again",
 };
+
+/**
+ * Take "Cleaned by…" off a match (`matches.cleaned_*`, 20261218234747): its
+ * cleaning was undone, left unfinished, or replaced by a label publish.
+ * Returns what went wrong, or null.
+ */
+export async function forgetCleaner(
+  db: AdminClient,
+  matchId: string,
+): Promise<string | null> {
+  const { error } = await db
+    .from("matches")
+    .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
+    .eq("id", matchId);
+  return error ? error.message : null;
+}
 
 /**
  * `matches.errors_judged_at`, set before the stats run so `calculate_match_stats`
@@ -801,6 +821,11 @@ export async function publishPlanned(params: {
     { fold: labelFold(plan) },
     LOG,
   );
+
+  // The points a cleaning vouched for are replaced, so its "Cleaned by…"
+  // goes with them. Best effort: the publish stands either way.
+  const uncleaned = await forgetCleaner(db, matchId);
+  if (uncleaned) console.error(`${LOG} cleaner not cleared: ${uncleaned}`);
 
   // The rows are in; a failed recompute leaves match_stats behind them. Said
   // as that, never as "not published" — the athlete already has the points.

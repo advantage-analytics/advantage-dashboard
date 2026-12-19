@@ -68,7 +68,9 @@ export const LIST_TONE = {
     countSlash: "rgba(255,255,255,0.25)",
     collapse:
       "mb-[7px] inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-    collapseIcon: "h-3.5 w-3.5 text-[var(--on-dark)]",
+    // Solid ink, faded as one picture: a see-through stroke doubles up where
+    // the glyph's lines cross, and reads as bright dots at the joins.
+    collapseIcon: "h-3.5 w-3.5 text-white opacity-70",
     gameHeader: "flex items-center px-[14px] pt-[13px] pb-[5px]",
     gameLabel:
       "mono text-[9px] tracking-[1.4px] text-[var(--on-dark-muted)] uppercase",
@@ -171,3 +173,15 @@ export const WELL_TONE = {
     strokeLit: "#FFFFFF",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
+
+/**
+ * The shot rows of a list that can be cleaned, the same for watching (320px)
+ * and cleaning (420px): # · player · stroke · spin · direction · call.
+ *
+ * Every track is read off the list's width (`SHOT_WELL_CONTAINER`), not off
+ * the mode: spin opens from nothing as the sheet widens. So wherever the sheet is, both wells put a word in the
+ * same place, and one replacing the other moves nothing.
+ */
+export const SHOT_WELL_CONTAINER = "[container-type:inline-size]";
+export const SHOT_TRACKS =
+  "grid-cols-[12px_57px_minmax(0,1fr)_clamp(0px,calc((100cqw_-_320px)*0.62),62px)_92px_22px]";

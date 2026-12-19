@@ -45,7 +45,12 @@ import {
 import { combineNeighbour } from "@/lib/services/labels/point-combine";
 import { sharesVendorRally } from "@/lib/services/labels/point-split";
 import { pointResetScope } from "@/lib/services/labels/reset";
-import type { EditContext, LabelRowOperations } from "./label-row-parts";
+import {
+  allows,
+  type EditContext,
+  type LabelRowOperations,
+  type RailAction,
+} from "./label-row-parts";
 
 /**
  * The patch that makes a let or a non-point a played point again: the ending
@@ -204,6 +209,18 @@ export function pointMenuActions(
   };
 }
 
+/** Every point-menu item's permission: none allowed, no ⋯ at all. */
+const POINT_MENU_ACTIONS: readonly RailAction[] = [
+  "insertPoint",
+  "combinePoints",
+  "switchPlayers",
+  "letOrNotAPoint",
+  "movePoint",
+  "gameBoundary",
+  "resetPoint",
+  "deletePoint",
+];
+
 /**
  * The row's ⋯: a 22px trigger in the rail's ink. Two panels in one menu: the
  * actions and, behind "Move to game…", the games either side of the point.
@@ -229,9 +246,29 @@ export function PointMenu({
   const [panel, setPanel] = useState<"actions" | "move">("actions");
   // The requests are planned only while the menu is open: planning rescans
   // the session's rows, and a closed menu on every row would do it per render.
-  const actions = open
+  const planned = open
     ? pointMenuActions(point, { ...edit, ghosts }, operations)
     : null;
+  // What this rail may change (`RailAction`); the console allows everything.
+  const may = (action: RailAction) => allows(edit, action);
+  const actions = planned
+    ? {
+        ...planned,
+        combineAbove: may("combinePoints") ? planned.combineAbove : null,
+        combineBelow: may("combinePoints") ? planned.combineBelow : null,
+        switchPlayers: may("switchPlayers") ? planned.switchPlayers : null,
+        markLet: may("letOrNotAPoint") ? planned.markLet : null,
+        markNotAPoint: may("letOrNotAPoint") ? planned.markNotAPoint : null,
+        countPoint: may("letOrNotAPoint") ? planned.countPoint : null,
+        move: may("movePoint") ? planned.move : [],
+        newGame: may("gameBoundary") ? planned.newGame : null,
+        shiftOverflow: may("gameBoundary") ? planned.shiftOverflow : null,
+        reset: may("resetPoint") ? planned.reset : null,
+      }
+    : null;
+  const canInsert = may("insertPoint");
+  const canDelete = may("deletePoint");
+  const offersAnything = POINT_MENU_ACTIONS.some(may);
   const close = () => {
     setOpen(false);
     setPanel("actions");
@@ -265,6 +302,7 @@ export function PointMenu({
     />
   ) : null;
   const switchFirst = actions?.switchPlayers?.contradicts === true;
+  if (!offersAnything) return null;
   return (
     <span
       data-cell=""
@@ -335,30 +373,34 @@ export function PointMenu({
                     <FloatMenuDivider />
                   </>
                 ) : null}
-                <FloatMenuItem
-                  label="Add point above"
-                  description={`An empty point before point ${number}`}
-                  icon={
-                    <ArrowUpToLine
-                      className={iconClass}
-                      strokeWidth={1.5}
-                      aria-hidden="true"
+                {canInsert ? (
+                  <>
+                    <FloatMenuItem
+                      label="Add point above"
+                      description={`An empty point before point ${number}`}
+                      icon={
+                        <ArrowUpToLine
+                          className={iconClass}
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
+                      }
+                      onSelect={pick(actions.addAbove)}
                     />
-                  }
-                  onSelect={pick(actions.addAbove)}
-                />
-                <FloatMenuItem
-                  label="Add point below"
-                  description={`An empty point after point ${number}`}
-                  icon={
-                    <ArrowDownToLine
-                      className={iconClass}
-                      strokeWidth={1.5}
-                      aria-hidden="true"
+                    <FloatMenuItem
+                      label="Add point below"
+                      description={`An empty point after point ${number}`}
+                      icon={
+                        <ArrowDownToLine
+                          className={iconClass}
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
+                      }
+                      onSelect={pick(actions.addBelow)}
                     />
-                  }
-                  onSelect={pick(actions.addBelow)}
-                />
+                  </>
+                ) : null}
                 {actions.combineAbove ? (
                   <FloatMenuItem
                     label="Combine with point above"
@@ -388,7 +430,12 @@ export function PointMenu({
                   />
                 ) : null}
                 {switchFirst ? null : switchItem}
-                <FloatMenuDivider />
+                {canInsert ||
+                actions.combineAbove ||
+                actions.combineBelow ||
+                (!switchFirst && switchItem) ? (
+                  <FloatMenuDivider />
+                ) : null}
                 {actions.markLet ? (
                   <FloatMenuItem
                     label="Mark as a let"
@@ -431,7 +478,11 @@ export function PointMenu({
                     onSelect={pick(actions.countPoint)}
                   />
                 ) : null}
-                <FloatMenuDivider />
+                {actions.markLet ||
+                actions.markNotAPoint ||
+                actions.countPoint ? (
+                  <FloatMenuDivider />
+                ) : null}
                 {actions.move.length > 0 ? (
                   <FloatMenuItem
                     label="Move to game…"
@@ -481,15 +532,19 @@ export function PointMenu({
                     onSelect={pick(actions.reset)}
                   />
                 ) : null}
-                {actions.move.length > 0 ||
-                actions.shiftOverflow ||
-                actions.reset ? (
+                {canDelete &&
+                (actions.move.length > 0 ||
+                  actions.newGame ||
+                  actions.shiftOverflow ||
+                  actions.reset) ? (
                   <FloatMenuDivider />
                 ) : null}
-                <FloatMenuItem
-                  label="Delete point"
-                  onSelect={pick(actions.remove)}
-                />
+                {canDelete ? (
+                  <FloatMenuItem
+                    label="Delete point"
+                    onSelect={pick(actions.remove)}
+                  />
+                ) : null}
               </>
             )}
           </FloatMenu>

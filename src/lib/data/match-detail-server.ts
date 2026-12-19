@@ -24,6 +24,7 @@ import {
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { errorSplitJudged } from "@/lib/data/error-split";
+import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { seatCrestUrls, type MatchCrestEmbeds } from "@/lib/data/match-crests";
 import { PROGRAM_CRESTS_BUCKET } from "@/lib/data/teams-server";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
@@ -65,6 +66,14 @@ export interface DbMatch extends MatchCrestEmbeds {
    * override of the team setting, or null/empty for a match with no row.
    */
   player_settings?: PlayerSettingsEmbed | PlayerSettingsEmbed[] | null;
+  /**
+   * The viewer read only: who last saved a cleaning of the match, and the
+   * name they had then (20261218234747). Never in the share read.
+   */
+  cleaned_by?: string | null;
+  cleaned_by_name?: string | null;
+  /** When a cleaning that left nothing to check was saved; null otherwise. */
+  cleaned_at?: string | null;
   id: string;
   program_id: string | null;
   created_by: string | null;
@@ -102,6 +111,11 @@ export interface DbMatch extends MatchCrestEmbeds {
   verified_at: string | null;
   /** When Advantage judged this match's errors forced/unforced (`errorSplitJudged`). */
   errors_judged_at: string | null;
+  /**
+   * `matches.format` (jsonb). Its `ad_scoring` says how games are scored;
+   * optional, as not every reader of this transform selects it.
+   */
+  format?: unknown;
   duration: number | null;
   source_provider: string | null;
   player_hand: string | null;
@@ -347,6 +361,10 @@ export function transformDbMatchToMatch(
       verified: verification != null,
       errorsJudgedAt: row.errors_judged_at,
     }),
+    adScoring: readFormatAdScoring(row.format),
+    // A finished cleaning: every reader, a share link included, may know
+    // that much. Who cleaned it is the signed-in loader's to add.
+    cleanedBy: row.cleaned_at ? { you: false, name: null } : null,
     round: row.round ?? undefined,
     matchContext: matchContextCaption(row.result),
     duration: formatMatchDuration(row.duration),
@@ -661,7 +679,7 @@ export const MATCH_DETAIL_COLUMNS = matchDetailColumns(
 
 /** The select, with the given columns of the match's own program embedded. */
 function matchDetailColumns(programColumns: string): string {
-  return `id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(${programColumns}), opponent_program:programs!matches_opponent_program_id_fkey(crest_path), player1_program:programs!matches_player1_program_id_fkey(crest_path)`;
+  return `id, program_id, created_by, player1_id, player2_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, opponent_player_id, court_type, event_entry_id, verified, verified_at, errors_judged_at, cleaned_at, format, duration, source_provider, player_hand, player_backhand, opponent_hand, opponent_backhand, key_moments, insights, program:programs!matches_program_id_fkey(${programColumns}), opponent_program:programs!matches_opponent_program_id_fkey(crest_path), player1_program:programs!matches_player1_program_id_fkey(crest_path)`;
 }
 
 /**
@@ -677,7 +695,7 @@ function matchDetailColumns(programColumns: string): string {
  */
 export const VIEWER_MATCH_DETAIL_COLUMNS = `${matchDetailColumns(
   "crest_path, players_see_insights",
-)}, player_settings:match_player_settings(players_see_statistics, players_see_visualizations, held_from_players)`;
+)}, cleaned_by, cleaned_by_name, player_settings:match_player_settings(players_see_statistics, players_see_visualizations, held_from_players)`;
 
 /**
  * How `loadMatchDetail` orients and scopes one read. The cached export below
@@ -957,6 +975,16 @@ async function readMatchDetail(
   match.createdBy = dbRow.created_by;
   match.programId = dbRow.program_id;
   match.verificationPending = verificationPending;
+  // "Cleaned by you" to the cleaner, their name to the match's other readers.
+  match.cleanedBy = !dbRow.cleaned_at
+    ? null
+    : dbRow.cleaned_by
+      ? {
+          you:
+            options.viewerId != null && dbRow.cleaned_by === options.viewerId,
+          name: dbRow.cleaned_by_name ?? null,
+        }
+      : { you: false, name: null };
   if (!(match.durationSec && match.durationSec > 0) && windowSeconds) {
     match.durationSec = windowSeconds;
     match.duration = formatMatchDuration(windowSeconds * 1000);

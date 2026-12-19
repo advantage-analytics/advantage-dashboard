@@ -21,10 +21,13 @@ import {
   VolumeOff,
 } from "lucide-react";
 
+import { useState } from "react";
+
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
 
+import { FilmDarkMenu, FilmDarkMenuItem } from "./film-dark-menu";
 import { RepeatOff } from "./film-glyphs";
 import { FilmTrack } from "./film-track";
 import type { TrackSegment } from "./film-timeline";
@@ -152,6 +155,10 @@ export interface FilmTransportProps {
    */
   onToggleNotes?: () => void;
   onExit: () => void;
+  /** Clean match (prototype): the More menu's item, where cleaning can start. */
+  onCleanMatch?: () => void;
+  /** Take back the last saved cleaning; absent with none to take back. */
+  onUndoSave?: () => void;
   /**
    * Controls to leave off the bar. Default none — the room draws all of them.
    * The admin labelling console's player has no bookmarks, a court panel of
@@ -514,8 +521,12 @@ export function FilmTransport(p: FilmTransportProps) {
           </Glyph>
         )}
 
-        {/* Drawn on the handoff, defined nowhere. Inert and says so. */}
-        {shown("more") && (
+        {/* Clean match (prototype) is its one item, for whoever may clean.
+            Otherwise it is still drawn on the handoff and defined nowhere:
+            inert, and says so. */}
+        {shown("more") && p.onCleanMatch ? (
+          <MoreMenu onCleanMatch={p.onCleanMatch} onUndoSave={p.onUndoSave} />
+        ) : shown("more") ? (
           <ChromeTooltip label="More" detail="Not wired up yet" side="top">
             <button
               type="button"
@@ -530,8 +541,72 @@ export function FilmTransport(p: FilmTransportProps) {
               />
             </button>
           </ChromeTooltip>
-        )}
+        ) : null}
       </div>
     </div>
+  );
+}
+
+/** The transport's More menu, where it has something to offer. */
+function MoreMenu({
+  onCleanMatch,
+  onUndoSave,
+}: {
+  onCleanMatch: () => void;
+  onUndoSave?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Asked once more in the menu: the room is fullscreen, where a browser
+  // dialog does not show.
+  const [sure, setSure] = useState(false);
+  return (
+    <FilmDarkMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSure(false);
+      }}
+      label="More"
+      width={220}
+      trigger={
+        <button
+          type="button"
+          aria-label="More"
+          data-film-more=""
+          className="block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+        >
+          <MoreVertical
+            className="h-full w-full"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+        </button>
+      }
+    >
+      <FilmDarkMenuItem
+        label="Clean match"
+        onSelect={() => {
+          setOpen(false);
+          onCleanMatch();
+        }}
+      />
+      {onUndoSave ? (
+        <FilmDarkMenuItem
+          label={sure ? "Yes, undo last save" : "Undo last save"}
+          description={
+            sure ? "This can't be taken back" : "The match as it was before it"
+          }
+          onSelect={
+            sure
+              ? () => {
+                  setOpen(false);
+                  setSure(false);
+                  onUndoSave();
+                }
+              : () => setSure(true)
+          }
+        />
+      ) : null}
+    </FilmDarkMenu>
   );
 }

@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import dynamic from "next/dynamic";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import type { MatchVideo } from "@/lib/data/match-video-server";
@@ -104,6 +104,12 @@ import {
 } from "./film-room-note";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { PhoneFilmPlayer } from "./phone-film-player";
+import { useCleanRequest } from "./clean/clean-request-context";
+import type { VendorCalls } from "./clean/clean-checks";
+import { isNotAPoint } from "./clean/clean-label-points";
+import { useCleanSession } from "./clean/use-clean-session";
+import { sourceKeyOf } from "./clean/clean-store";
+import { packRows } from "@/lib/services/labels/clean-save-wire";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
 // and the track — and most visits to a match never open it. Loading it on the
@@ -506,7 +512,52 @@ function FilmRoom({
   // keeps its in-column panel.
   const filterRail = useFilterRailHost();
   const [currentTime, setCurrentTime] = useState(0);
-  const [room, setRoom] = useState<FilmRoomEntry | null>(null);
+  const [room, setRoom] = useState<
+    (FilmRoomEntry & { clean?: boolean }) | null
+  >(null);
+  // Clean match (prototype): the cleaner's edits, held here so they outlive
+  // the room for this visit, and applied only while the room is cleaning — so
+  // the stops, the board and the court follow them there, and the report
+  // around it never sees them. Nothing is saved.
+  const cleanRequest = useCleanRequest();
+  // The vendor's own ball calls, read once the room opens: cleaning's checks
+  // on how a point ended ask for them.
+  const [vendorCalls, setVendorCalls] = useState<VendorCalls>();
+  const loadCalls = cleanRequest.canClean ? cleanRequest.loadCalls : null;
+  const roomIsOpen = room !== null;
+  useEffect(() => {
+    if (!roomIsOpen || !loadCalls || vendorCalls) return;
+    let gone = false;
+    loadCalls(match.id).then(
+      (calls) => {
+        if (!gone) setVendorCalls(calls);
+      },
+      // Offline or refused: the other checks still run.
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [roomIsOpen, loadCalls, vendorCalls, match.id]);
+  const clean = useCleanSession(
+    points,
+    match.adScoring ?? null,
+    cleanRequest.canClean ? match.id : null,
+    vendorCalls,
+  );
+  const cleaning = room?.clean === true;
+  // The room's film follows the edits, cleaning or watching again after it;
+  // the report around it stays Advantage's until edits are saved.
+  // With nothing edited they are the report's own array, so starting to clean
+  // hands the film nothing new to work out.
+  const showsEdits =
+    room !== null && (clean.changed > 0 || clean.compare !== null);
+  // Done, what was called "not a point" is out of the match.
+  const filmPoints = useMemo(() => {
+    if (!showsEdits) return points;
+    if (cleaning || !clean.points.some(isNotAPoint)) return clean.points;
+    return clean.points.filter((p) => !isNotAPoint(p));
+  }, [showsEdits, cleaning, clean.points, points]);
   // Follow the film, or hold the point being read (T17 design). Owned HERE,
   // not by the room or the list: the room unmounts on exit and `PointList`
   // is mounted twice (shell column and room drawer), while this view is what
@@ -567,7 +618,7 @@ function FilmRoom({
   const playback = useAttachmentPlayback({
     matchId: match.id,
     video,
-    points,
+    points: filmPoints,
     endpoint: playbackEndpoint,
   });
   const problem = playback.problem;
@@ -696,10 +747,20 @@ function FilmRoom({
     followPlayback();
   }, [filteredPoints, pointFocus, followPlayback]);
 
+  // The cut the room lists: the report's, over the edited points. With
+  // nothing cut, every edited point, a split's new one included.
+  const roomPoints = useMemo(() => {
+    if (!showsEdits) return filteredPoints;
+    if (filteredPoints.length === points.length) return filmPoints;
+    // A point the cut dropped stays out; one made by a split is in.
+    const kept = new Set(filteredPoints.map((p) => p.id));
+    const cut = new Set(points.map((p) => p.id).filter((id) => !kept.has(id)));
+    return filmPoints.filter((p) => !cut.has(p.id));
+  }, [showsEdits, filmPoints, filteredPoints, points]);
   const walkStops = useMemo(() => {
-    const ids = new Set(filteredPoints.map((p) => p.id));
+    const ids = new Set(roomPoints.map((p) => p.id));
     return stops.filter((s) => ids.has(s.point.id));
-  }, [stops, filteredPoints]);
+  }, [stops, roomPoints]);
 
   /**
    * A "watch this cut" intent from the report (T2, `film-cut-context.tsx`),
@@ -827,7 +888,7 @@ function FilmRoom({
     showPlaylistNote,
   ]);
 
-  const columns = useMemo(() => scoreColumns(points), [points]);
+  const columns = useMemo(() => scoreColumns(filmPoints), [filmPoints]);
 
   const active = useMemo(
     () => activeStopAt(stops, currentTime),
@@ -1388,6 +1449,27 @@ function FilmRoom({
     [stops, handleSelect, writeRoomParam],
   );
 
+  /**
+   * Door three (Clean match prototype): the title row's flag or the ⋯ menu's
+   * "Clean match" asked for the room in clean mode. It opens paused on the
+   * match's first point, and the ask is cleared so a later visit to
+   * Video does not open it again.
+   */
+  const cleanRequested = cleanRequest.requested;
+  const clearCleanRequest = cleanRequest.clear;
+  const canClean = cleanRequest.canClean;
+  useEffect(() => {
+    if (!cleanRequested) return;
+    clearCleanRequest();
+    if (!canClean) return;
+    // Cleaning starts at the start: the match's first point, at 0–0,
+    // wherever the report player was left standing.
+    const time = stops[0]?.start ?? 0;
+    playerRef.current?.pause();
+    setRoom({ time, playing: false, clean: true });
+    writeRoomParam(true);
+  }, [cleanRequested, clearCleanRequest, canClean, stops, writeRoomParam]);
+
   // The room hands the playhead back as its exit starts (so the report frame
   // is already on the right picture under the shrinking room), then unmounts.
   const handoff = useCallback((time: number) => {
@@ -1402,6 +1484,106 @@ function FilmRoom({
     setRoom(null);
     writeRoomParam(false);
   }, [handlePlaybackPlaying, writeRoomParam]);
+  const startCleaning = useCallback(() => {
+    // Cleaning is of the whole match: an open playlist is left too (the
+    // list's own filters are the room's to clear).
+    leavePlaylist?.();
+    setRoom((r) => (r ? { ...r, clean: true } : r));
+  }, [leavePlaylist]);
+  const stopCleaning = useCallback(
+    () => setRoom((r) => (r ? { ...r, clean: false } : r)),
+    [],
+  );
+  // Done saves what the cleaning changed, then ends it. A refusal keeps the
+  // cleaning open with every edit still there, and says why on the bar.
+  const router = useRouter();
+  const saveClean = cleanRequest.save;
+  const cleanSaves = saveClean !== null && clean.unsaved;
+  const [cleanSave, setCleanSave] = useState<{
+    busy: boolean;
+    error: string | null;
+    /** A save landed this visit: the bar offers to take it back. */
+    saved?: boolean;
+    undoing?: boolean;
+  }>({ busy: false, error: null });
+  const finishCleaning = useCallback(
+    async (left: boolean) => {
+      if (!saveClean || !clean.unsaved) {
+        setCleanSave({ busy: false, error: null });
+        stopCleaning();
+        return;
+      }
+      setCleanSave({ busy: true, error: null });
+      const result = await saveClean({
+        matchId: match.id,
+        sourceIds: clean.source.map((point) => point.id),
+        sourceKey: sourceKeyOf(clean.source),
+        rows: packRows(clean.rows),
+        adScoring: clean.adScoring,
+        // Nothing left to check: the match is cleaned, and says so.
+        complete: !left,
+        startScore: clean.startScore,
+      }).catch(() => ({
+        ok: false as const,
+        error: "Could not save. Check your connection and try again.",
+      }));
+      if (!result.ok) {
+        setCleanSave({ busy: false, error: result.error });
+        return;
+      }
+      clean.saved();
+      // The report, the list and the next cleaning read the saved points.
+      router.refresh();
+      setCleanSave({
+        busy: false,
+        saved: result.changed > 0 || clean.checked > 0,
+        error: result.statsRebuilt
+          ? null
+          : "Saved, but the stats could not be rebuilt.",
+      });
+      stopCleaning();
+    },
+    [saveClean, clean, match.id, router, stopCleaning],
+  );
+  // Undo last save: the match goes back to its backup from before that save,
+  // and the list starts over from those points when they arrive. Offered on
+  // a match with a saved cleaning and no edit waiting, which an undo would
+  // drop.
+  const undoSaveAction = cleanRequest.undoSave;
+  const canUndoSave =
+    undoSaveAction !== null &&
+    !clean.unsaved &&
+    clean.compare === null &&
+    clean.source.some((point) => point.cleaned || point.cleanEdited);
+  const undoCleaning = useCallback(async () => {
+    if (!undoSaveAction) return;
+    setCleanSave({ busy: false, error: null, undoing: true });
+    const result = await undoSaveAction(match.id).catch(() => ({
+      ok: false as const,
+      error: "Could not undo. Check your connection and try again.",
+    }));
+    if (!result.ok) {
+      setCleanSave({ busy: false, error: result.error });
+      return;
+    }
+    clean.saved();
+    router.refresh();
+    setCleanSave({ busy: false, error: null });
+  }, [undoSaveAction, clean, match.id, router]);
+  const cleanRoom = canClean
+    ? {
+        session: clean,
+        active: cleaning,
+        onStart: startCleaning,
+        onDone: (left: boolean) => void finishCleaning(left),
+        saves: cleanSaves,
+        saving: cleanSave.busy,
+        saveError: cleanSave.error,
+        justSaved: cleanSave.saved === true && canUndoSave,
+        undoing: cleanSave.undoing === true,
+        onUndoSave: canUndoSave ? () => void undoCleaning() : undefined,
+      }
+    : null;
   const originRect = useCallback(
     () => playerRef.current?.frameRect() ?? null,
     [],
@@ -1619,11 +1801,13 @@ function FilmRoom({
             stops={stops}
             walkStops={walkStops}
             columns={columns}
-            allPoints={points}
+            allPoints={filmPoints}
             // One cut, one array: the room's drawer is the same list this
             // column draws (`PointList tone="dark"`), so it is handed the same
             // filter-applied points rather than a tab-scoped slice of its own.
-            visiblePoints={filteredPoints}
+            // Cleaning shows every point, edited.
+            visiblePoints={roomPoints}
+            clean={cleanRoom}
             filmFilters={filmFilters}
             onToggleSaved={toggleSaved}
             // The room derives its own displayed point from its own playhead

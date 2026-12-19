@@ -5,6 +5,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { isFault, pointSummary } from "@/components/admin/labels/label-format";
+import { USER_REVIEW_ACTIONS } from "@/components/admin/labels/label-row-parts";
 import { RAIL_MIN_PX } from "@/components/admin/labels/label-layout";
 import { labelScores } from "@/lib/services/labels/score";
 import type {
@@ -1592,6 +1593,25 @@ test.describe("the black shots well", () => {
       edit: wellEdit({ selectedShotId: "w-lit", operations }),
     });
     expect(trayButtons(noPoint).map((b) => b.key)).toEqual(["delete"]);
+
+    // A reviewer in the film room (tray B, 2026-12-16): Split on the left,
+    // Delete alone at the right edge, and no Add shot.
+    const reviewerRow = BlackShotRow({
+      shot: lit,
+      number: 4,
+      point,
+      pointNumber: 7,
+      edit: wellEdit({
+        selectedShotId: "w-lit",
+        operations,
+        permissions: USER_REVIEW_ACTIONS,
+      }),
+    });
+    expect(trayButtons(reviewerRow).map((b) => b.key)).toEqual([
+      "split",
+      "add",
+      "delete",
+    ]);
 
     // Where the console cannot write, no tray and no Add shot row either.
     for (const html of [

@@ -84,10 +84,13 @@ export function FilmDarkMenuItem({
   description,
   chosen,
   trailing,
+  icon,
   onSelect,
 }: {
   label: string;
   description?: string;
+  /** A leading 12px glyph: what the row is. */
+  icon?: React.ReactNode;
   /** Omit for an action row (no check slot). */
   chosen?: boolean;
   /** A trailing glyph for an action row, e.g. a chevron — `FloatMenuItem`'s
@@ -117,6 +120,7 @@ export function FilmDarkMenuItem({
         label={label}
         description={description}
         trailing={trailing}
+        icon={icon}
         onSelect={onSelect}
         className={rowClassName}
         descriptionClassName={descriptionClassName}
@@ -128,6 +132,7 @@ export function FilmDarkMenuItem({
       label={label}
       description={description}
       chosen={chosen}
+      icon={icon}
       onSelect={onSelect}
       className={rowClassName}
       descriptionClassName={descriptionClassName}

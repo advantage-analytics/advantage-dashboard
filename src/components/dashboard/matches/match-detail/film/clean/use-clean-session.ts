@@ -1,0 +1,1353 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { MatchPoint } from "@/lib/data/match-points-server";
+import {
+  applyLabelPointPatch,
+  applyLabelShotPatch,
+  labelShotValues,
+  type LabelPointPatch,
+  type LabelShotPatch,
+} from "@/lib/services/labels/edit";
+import {
+  deriveEnding,
+  endingPatchForShotChange,
+  endingPatchTo,
+} from "@/lib/services/labels/ending-derived";
+import { planGameBoundary } from "@/lib/services/labels/game-boundary";
+import {
+  autoGameFix,
+  autoGameFixKey,
+} from "@/lib/services/labels/game-auto-shift";
+import {
+  applyGameWrites,
+  planGameServer,
+  planGameType,
+} from "@/lib/services/labels/game-operations";
+import {
+  applyInsertedPoint,
+  draftInsertedPoint,
+  planInsertedPoint,
+} from "@/lib/services/labels/point-insert";
+import { planTiebreakFold } from "@/lib/services/labels/tiebreak-fold";
+import { gameServeRepeats } from "@/lib/services/labels/game-serve-order";
+import { planServeHitterFollow } from "@/lib/services/labels/serve-hitter";
+import {
+  servedRightHitWrong,
+  tiebreakServeOrders,
+} from "@/lib/services/labels/tiebreak-serve";
+import {
+  gameServeFix,
+  gameServeFixKey,
+} from "@/lib/services/labels/game-serve-fix";
+import {
+  applyGameShift,
+  planGamePullFrom,
+  planGameShift,
+  planGameSplit,
+} from "@/lib/services/labels/game-shift";
+import type { LabelMarks } from "@/lib/services/labels/marks";
+import {
+  applyPointMove,
+  applyShotDelete,
+  applyShotRestore,
+  deadBallReason,
+  deadBallsAfterMiss,
+  destinationServerIn,
+  planAddedShot,
+  planPointMove,
+  type LabelGame,
+} from "@/lib/services/labels/operations";
+import {
+  applyPlayerSwitch,
+  applyShotSwaps,
+  planPlayerSwitch,
+} from "@/lib/services/labels/player-swap";
+import {
+  applyPointCombine,
+  planPointCombine,
+  type CombineDirection,
+} from "@/lib/services/labels/point-combine";
+import { applyDismiss } from "@/lib/services/labels/suggestions";
+import {
+  applyPointSplit,
+  draftSplitPoint,
+  planPointSplit,
+} from "@/lib/services/labels/point-split";
+import { agreement, type Agreement } from "@/lib/services/labels/compare";
+import {
+  gameKey,
+  labelScores,
+  type LabelScores,
+} from "@/lib/services/labels/score";
+import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
+import {
+  isServeStroke,
+  labelProgress,
+  liveShotsInOrder,
+  orderLabelShots,
+  type LabelPoint,
+  type LabelShot,
+  type LabelSide,
+  type LabelStartScore,
+  isWithdrawnAdd,
+} from "@/lib/services/labels/session";
+import { positionPatch } from "@/lib/services/labels/shot-derived";
+
+import type { VendorCalls } from "./clean-checks";
+import type { CourtPoint } from "./clean-edits";
+import {
+  dropCleaning,
+  keepCleaning,
+  readCleaning,
+  sourceKeyOf,
+} from "./clean-store";
+import { NO_HANDS } from "@/components/admin/labels/label-format";
+import { landingForCall } from "./clean-direction";
+import { GAME_RIGHT_KEY } from "./clean-games";
+import {
+  readsAsAdScoring,
+  serveSidesOf,
+  toLabelPoints,
+  toMatchPoints,
+  withMovedScores,
+} from "./clean-label-points";
+
+/**
+ * Clean match (prototype): the label console's session, held in the
+ * browser for one visit. The rows are the console's `LabelPoint`s, edited
+ * with the console's own pure writers — `applyLabelShotPatch`, the ending
+ * that follows a shot change (`endingPatchForShotChange`), the player switch,
+ * a placement's derived call (`positionPatch`) — so the rail, its checks and
+ * its scores behave as they do there. Nothing is sent anywhere: Undo and Redo
+ * walk a history this browser keeps (`clean-store.ts`), so a reload picks the
+ * cleaning up where it stood.
+ */
+export interface CleanSession {
+  /** The console's rows, as edited. */
+  rows: LabelPoint[];
+  /** The rows read back for the film: stops, board and court follow them. */
+  points: MatchPoint[];
+  /** The vendor's own in / out / net on each ball; empty until read. */
+  calls: VendorCalls;
+  /** The analysis's own points, untouched. */
+  source: readonly MatchPoint[];
+  adScoring: boolean;
+  /**
+   * Where the video starts in the match (the console's start score): the
+   * scores count from it. Null: at 0–0, the first point of the match.
+   */
+  startScore: LabelStartScore | null;
+  setStartScore(start: LabelStartScore | null): void;
+  scores: LabelScores;
+  /** The console's live marks: the score checks and the row checks. */
+  marks: LabelMarks;
+  checked: number;
+  total: number;
+  /** Points changed from Advantage's reading — "Update stats · N". */
+  changed: number;
+  /** Something a save would write: an edit, or a point newly checked. */
+  unsaved: boolean;
+  /**
+   * The cleaning was saved: when the match's points arrive again, as saved,
+   * the session starts over from them.
+   */
+  saved(): void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undo(): void;
+  redo(): void;
+  patchShot(shotId: string, patch: LabelShotPatch): void;
+  /**
+   * In, out, net or a let, called by the cleaner. A miss takes the one or two
+   * shots after it, as players hit on after a point; called in again, it gives
+   * them back. Three or more stay, and are asked about.
+   */
+  callShot(shotId: string, patch: LabelShotPatch): void;
+  patchPoint(pointId: string, patch: LabelPointPatch): void;
+  /** Who won and how, as the shots say it. */
+  settlePoint(pointId: string): void;
+  placeShot(shotId: string, end: "contact" | "landing", at: CourtPoint): void;
+  setChecked(pointId: string, checked: boolean): void;
+  switchPlayers(pointId: string): void;
+  resetShot(shotId: string): void;
+  resetPoint(pointId: string): void;
+  resetAll(): void;
+  /** Split a point at one of its shots: that shot and the rest start a new point. */
+  splitPoint(pointId: string, shotId: string): void;
+  /** A shot the analysis missed: after `afterShotId`, last when null, first at `ADD_SHOT_AT_START`. */
+  addShot(pointId: string, afterShotId: string | null): string | null;
+  /** A ball the analysis found that was never hit: out of the rally, the ending read again. */
+  deleteShot(shotId: string): void;
+  /** A deleted ball put back where it was, the ending read again. */
+  restoreShot(shotId: string): void;
+  /**
+   * The point ended on this shot: it is called out (or `call`; a net stays a
+   * net) and what follows goes, or starts a new point where it is a serve.
+   */
+  endPointAt(pointId: string, shotId: string, call?: "out" | "net"): void;
+  /** Two points of one game as one: the later one's shots join the earlier. */
+  combinePoints(pointId: string, direction: CombineDirection): void;
+  /** Answer a question on a point with "no": its key is dismissed. */
+  dismissSuggestion(pointId: string, key: string): void;
+  /** A game's leftover points into the next game, on down the match. */
+  shiftGameOverflow(fromPointId: string): void;
+  /** Drag a game's band: the points between its old and new start change game. */
+  moveGameBoundary(game: LabelGame, beforePointId: string): void;
+  /**
+   * A game started at a point (`planGameSplit`): it and the points after it
+   * in its game become a new one, served by the other player. For two games
+   * the analysis filed as one.
+   */
+  startGame(atPointId: string): void;
+  /**
+   * The game of `pointId` made a tiebreak (`planTiebreakFold`): it and every
+   * point after it in the set are one game, served one then two each. For a
+   * tiebreak the analysis cut into "games" as the serve changed hands, and
+   * for a deciding set played as a match tiebreak.
+   */
+  makeTiebreak(pointId: string, type: "tiebreak" | "match_tiebreak"): void;
+  /**
+   * The game of `pointId` given to the other player (`planGameServer`):
+   * every point of an ordinary game, or a tiebreak's whole order from its
+   * first point. A point whose strokes then disagree changes hands.
+   */
+  switchGameServer(pointId: string): void;
+  /** A tiebreak made an ordinary game again (`planGameType`). */
+  makeOrdinaryGame(pointId: string): void;
+  /**
+   * A point the analysis never saw, added beside `anchorPointId` with its
+   * serve (`planInsertedPoint`). It is timed halfway to the point next to
+   * it, since that gap is where it was played.
+   */
+  insertPoint(anchorPointId: string, position: "before" | "after"): void;
+  /** Compare mode: how the rows agree with the analyst's final labels. */
+  compare: { yours: Agreement; analysis: Agreement } | null;
+  /** Start again from the analysis an analyst labelled, scored against their labels. */
+  startCompare(
+    analysis: LabelPoint[],
+    truth: LabelPoint[],
+    calls: VendorCalls,
+  ): void;
+  /** Back to the match's own points. */
+  stopCompare(): void;
+  /** The last refusal ("This is the point's first shot…"), until the next edit. */
+  notice: string | null;
+  clearNotice(): void;
+  /** Say something on the notice line: a refusal from outside the rows. */
+  say(text: string): void;
+}
+
+interface History {
+  past: LabelPoint[][];
+  now: LabelPoint[];
+  future: LabelPoint[][];
+}
+
+function pointOfShot(rows: readonly LabelPoint[], shotId: string) {
+  return rows.find((p) => p.shots.some((s) => s.id === shotId)) ?? null;
+}
+
+function replace(
+  rows: readonly LabelPoint[],
+  id: string,
+  next: (point: LabelPoint) => LabelPoint,
+): LabelPoint[] {
+  return rows.map((p) => (p.id === id ? next(p) : p));
+}
+
+/** A shot change, with the point's ending following it as the console's does. */
+function withShotChange(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  change: (shot: LabelPoint["shots"][number]) => LabelPoint["shots"][number],
+): LabelPoint[] {
+  const before = pointOfShot(rows, shotId);
+  if (!before) return [...rows];
+  const after: LabelPoint = {
+    ...before,
+    shots: before.shots.map((s) => (s.id === shotId ? change(s) : s)),
+  };
+  const ending = endingPatchForShotChange(before, after, false);
+  const settled = ending ? applyLabelPointPatch(after, ending) : after;
+  return replace(rows, before.id, () => settled);
+}
+
+/** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
+function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
+  return replace(rows, id, (p) => {
+    const now = deriveEnding(p, false);
+    const patch = now ? endingPatchTo(p, now) : null;
+    return patch ? applyLabelPointPatch(p, patch) : p;
+  });
+}
+
+/** A point split at a shot, as the console splits it, endings read again. */
+export function splitRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  shotId: string,
+  newId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planPointSplit(rows, pointId, shotId);
+  if ("error" in plan) return plan;
+  const draft = draftSplitPoint(plan.write.insert, newId);
+  const split = applyPointSplit(rows, pointId, draft, plan.write);
+  return settleEnding(settleEnding(split, pointId), newId);
+}
+
+/** A stroke added to a point, as the console's "Add shot" seeds it. */
+export function addShotRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  afterShotId: string | null,
+  newId: string,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point) return { error: "That point is not in this match." };
+  const plan = planAddedShot(point, afterShotId, null);
+  if ("error" in plan) return plan;
+  const shot: LabelShot = {
+    id: newId,
+    labelPointId: pointId,
+    eventId: null,
+    afterEventId: plan.write.after_event_id,
+    status: "added",
+    statusBeforeDelete: null,
+    deleteReason: null,
+    hitter: plan.write.hitter,
+    stroke: null,
+    result: null,
+    resultCalled: false,
+    spin: null,
+    contactX: null,
+    contactY: null,
+    landingX: null,
+    landingY: null,
+    videoTime: plan.write.video_time,
+    unclear: [],
+    tags: [],
+    siteRemoval: null,
+    siteRemovalRestoredAt: null,
+    seed: null,
+  };
+  return replace(rows, pointId, (p) => ({
+    ...p,
+    status: p.status === "added" ? "added" : "edited",
+    shots: orderLabelShots([...p.shots, shot]),
+  }));
+}
+
+/**
+ * A stroke out of its rally, as the console's Delete shot keeps it: marked
+ * deleted (so Undo and Reset shot bring it back), the point's ending read
+ * again from the strokes left. One the cleaner added is taken out whole. Nothing to confirm: Undo is one key away.
+ */
+export function deleteShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+): LabelPoint[] {
+  const deleted = withShotChange(rows, shotId, (s) =>
+    applyShotDelete(s, "other"),
+  );
+  // A shot the cleaner added themself is simply gone, as in the console
+  // (`isWithdrawnAdd`): there is no reading of the analysis's to keep greyed
+  // or put back. Undo brings it back.
+  return deleted.map((point) =>
+    point.shots.some((shot) => shot.id === shotId && isWithdrawnAdd(shot))
+      ? { ...point, shots: point.shots.filter((shot) => shot.id !== shotId) }
+      : point,
+  );
+}
+
+export function restoreShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+): LabelPoint[] {
+  return withShotChange(rows, shotId, applyShotRestore);
+}
+
+/** Shots a miss took with it, not ones deleted by hand. */
+const isDeadBall = (s: LabelShot) =>
+  s.status === "deleted" &&
+  (s.deleteReason === "dead_ball_after_point" ||
+    s.deleteReason === "dead_ball_after_fault");
+
+/** A shot's call, with what a miss takes after it or an "in" gives back. */
+export function callShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const point = pointOfShot(rows, shotId);
+  const before = point?.shots.find((s) => s.id === shotId);
+  if (!point || !before) return [...rows];
+  const called = withShotChange(rows, shotId, (s) => {
+    const next = applyLabelShotPatch(s, patch);
+    // A landing nobody measured goes where the new call puts it: called
+    // out, past the line; in the net, short of it (`landingForCall`).
+    const landing = landingForCall(next, NO_HANDS);
+    return landing ? applyLabelShotPatch(next, landing) : next;
+  });
+  const shots = called.find((p) => p.id === point.id)!.shots;
+  // Without `result_called` the rule keeps its cap of two: a longer tail may
+  // be a second point, which "Did the point end here?" asks about.
+  const { result_called: _called, ...read } = patch;
+  const taken = new Set(
+    deadBallsAfterMiss(shots, shotId, before, read, false).map((s) => s.id),
+  );
+  const ordered = orderLabelShots(shots);
+  const back =
+    patch.result === "in" || patch.result === null
+      ? ordered.slice(ordered.findIndex((s) => s.id === shotId) + 1)
+      : [];
+  // Only the run right after it: past a live shot they are another miss's.
+  const returned = new Set<string>();
+  for (const s of back) {
+    if (!isDeadBall(s)) break;
+    returned.add(s.id);
+  }
+  if (taken.size === 0 && returned.size === 0) return called;
+  return settleEnding(
+    replace(called, point.id, (p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        taken.has(s.id)
+          ? applyShotDelete(s, deadBallReason(before.stroke))
+          : returned.has(s.id)
+            ? applyShotRestore(s)
+            : s,
+      ),
+    })),
+    point.id,
+  );
+}
+
+/** "Did the point end here?" answered yes, in one step back. */
+export function endPointRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  shotId: string,
+  newId: string,
+  call: "out" | "net" = "out",
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  const live = point ? liveShotsInOrder(point, false) : [];
+  const at = live.findIndex((s) => s.id === shotId);
+  if (at === -1) return { error: "That shot is not in this point." };
+  const after = live.slice(at + 1);
+  const called =
+    live[at].result === "net"
+      ? [...rows]
+      : withShotChange(rows, shotId, (s) =>
+          applyLabelShotPatch(s, { result: call, result_called: true }),
+        );
+  // A serve after it is a point of its own, with every shot from there on.
+  const serve = after.findIndex((s) => isServeStroke(s.stroke));
+  let next: LabelPoint[] = called;
+  if (serve !== -1) {
+    const split = splitRows(called, pointId, after[serve].id, newId);
+    if ("error" in split) return split;
+    next = split;
+  }
+  const stray = new Set(
+    (serve === -1 ? after : after.slice(0, serve)).map((s) => s.id),
+  );
+  return settleEnding(
+    replace(next, pointId, (p) => ({
+      ...p,
+      status: p.status === "added" ? "added" : "edited",
+      shots: p.shots.map((s) =>
+        stray.has(s.id)
+          ? applyShotDelete(s, deadBallReason(live[at].stroke))
+          : s,
+      ),
+    })),
+    pointId,
+  );
+}
+
+/** A point's players switched (`planPlayerSwitch`): every hitter, the winner, ended by. */
+function switchPointRow(point: LabelPoint): LabelPoint {
+  const plan = planPlayerSwitch(point);
+  if (!("ok" in plan)) return point;
+  const switched = applyPlayerSwitch(point, plan.write);
+  return applyShotSwaps([switched], plan.shots)[0];
+}
+
+/** A game given its server (`planGameServer`); null when it cannot be. */
+function gameServerRows(
+  rows: readonly LabelPoint[],
+  game: LabelGame,
+  server: LabelSide,
+): LabelPoint[] | null {
+  const plan = planGameServer(rows, game, server);
+  if (!("ok" in plan)) return null;
+  const writes = new Map(plan.writes.map((w) => [w.id, w]));
+  return applyShotSwaps(
+    rows.map((point) => {
+      const write = writes.get(point.id);
+      if (!write) return point;
+      return {
+        ...point,
+        server: write.server,
+        status: write.status,
+        ...(write.winner !== undefined ? { winner: write.winner } : {}),
+        ...(write.ended_by !== undefined ? { endedBy: write.ended_by } : {}),
+      };
+    }),
+    plan.shots,
+  );
+}
+
+/**
+ * A shot given to the other player. On a serve that says more than one row
+ * (serve-hitter.ts): the rally behind it was hit the other way round, so the
+ * whole point changes hands, and where the point's server was the old
+ * hitter, so does its game's server (a tiebreak's whole order). The console
+ * asks before it writes this; cleaning writes it, in one step of Undo. Any
+ * other shot is only itself.
+ */
+export function hitterRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  hitter: LabelSide,
+): LabelPoint[] {
+  const alone = () =>
+    withShotChange(rows, shotId, (s) => applyLabelShotPatch(s, { hitter }));
+  const follow = planServeHitterFollow(rows, shotId, hitter);
+  if (!follow) return alone();
+  if (follow.run === "switch-point") {
+    return replace(rows, follow.pointId, switchPointRow);
+  }
+  if (!follow.game) return alone();
+  const from = follow.run === "patch-then-game-server" ? alone() : [...rows];
+  return gameServerRows(from, follow.game.game, follow.game.first) ?? alone();
+}
+
+/**
+ * One player serves every point of an ordinary game, as the console holds
+ * its games to (game-serve-fix.ts). A point whose `server` is not the
+ * game's takes it (and its players switch when its strokes then disagree);
+ * a point whose rows read as the other player serving changes hands whole;
+ * a serve alone given to the wrong player is given to the server. With the
+ * console's own limits: never a game where more than a third of the points
+ * disagree (two games filed as one), never a serve whose hitter the cleaner
+ * set, never a tiebreak. Each pass puts right the first such game.
+ */
+export function settleServerRows(rows: readonly LabelPoint[]): LabelPoint[] {
+  let now = rows as LabelPoint[];
+  const done = new Set<string>();
+  for (let pass = 0; pass < 24; pass += 1) {
+    const fix = gameServeFix(now);
+    if (!fix) break;
+    const key = gameServeFixKey(fix);
+    if (done.has(key)) break;
+    done.add(key);
+    if (fix.kind === "server") {
+      const served = gameServerRows(now, fix.game, fix.server);
+      if (!served) break;
+      now = served;
+    } else if (fix.kind === "switch") {
+      const ids = new Set(fix.pointIds);
+      now = now.map((point) =>
+        ids.has(point.id) ? switchPointRow(point) : point,
+      );
+    } else {
+      const ids = new Set(fix.shotIds);
+      now = now.map((point) =>
+        point.shots.some((shot) => ids.has(shot.id))
+          ? {
+              ...point,
+              shots: point.shots.map((shot) =>
+                ids.has(shot.id)
+                  ? applyLabelShotPatch(shot, { hitter: fix.server })
+                  : shot,
+              ),
+            }
+          : point,
+      );
+    }
+  }
+  return now;
+}
+
+/**
+ * Who serves, game to game and through a tiebreak, as the console reads it:
+ *
+ * - Servers alternate. Two ordinary games in a row served by one player has
+ *   one of them filed under the wrong server; where the serves themselves
+ *   settle which (game-serve-order.ts `autofix`: nobody's strokes change
+ *   hands), that game takes the other player.
+ * - A tiebreak is served one, then two each (tiebreak-serve.ts). Points off
+ *   that order take the server it gives, and a point whose serve is the
+ *   other player's changes hands. Only where nobody changes hands, or every
+ *   point of the tiebreak is checked: a point missing from a tiebreak
+ *   shifts every turn after it, and unchecked that would flip good points.
+ */
+export function settleServeOrderRows(
+  rows: readonly LabelPoint[],
+): LabelPoint[] {
+  let now = rows as LabelPoint[];
+  const done = new Set<string>();
+  for (let pass = 0; pass < 24; pass += 1) {
+    const repeat = gameServeRepeats(now).find((r) => r.autofix);
+    const order = repeat
+      ? undefined
+      : tiebreakServeOrders(now).find(
+          (o) =>
+            o.switched === 0 ||
+            now.every(
+              (p) =>
+                p.status === "deleted" ||
+                p.checkedAt !== null ||
+                gameKey(p) !== gameKey(o.game),
+            ),
+        );
+    if (!repeat && !order) break;
+    const game = repeat ? repeat.game : order!.game;
+    const server = repeat ? repeat.expected : order!.first;
+    const key = `${gameKey(game)}:${server}:${repeat ? "repeat" : "tiebreak"}`;
+    if (done.has(key)) break;
+    done.add(key);
+    let next = gameServerRows(now, game, server);
+    if (!next) break;
+    if (order) {
+      // Served by the right player, hit by the wrong one: the game's server
+      // operation leaves these alone, so they switch by hand.
+      const ids = new Set(
+        order.off.filter(servedRightHitWrong).map((off) => off.pointId),
+      );
+      next = next.map((point) =>
+        ids.has(point.id) ? switchPointRow(point) : point,
+      );
+    }
+    now = next;
+  }
+  return now;
+}
+
+/**
+ * Games that put their own boundaries right, as the console's do
+ * (game-auto-shift.ts): once every point of the games involved is checked,
+ * where a game ends is arithmetic, so a game running past the point that
+ * decided it hands the rest on, and one stopping short takes the next
+ * game's first points. Never on an unchecked point, where a game that does
+ * not add up is more often a wrong winner, and never on a game the cleaner
+ * said is right as it stands. Each pass fixes the first such game; the next
+ * may then be ready.
+ */
+export function settleGameRows(
+  rows: readonly LabelPoint[],
+  adScoring: boolean,
+  start: LabelStartScore | null = null,
+): LabelPoint[] {
+  let now = rows as LabelPoint[];
+  const done = new Set<string>();
+  for (let pass = 0; pass < 24; pass += 1) {
+    const fix = autoGameFix(now, adScoring, null, start);
+    if (!fix) break;
+    const key = autoGameFixKey(fix);
+    if (done.has(key)) break;
+    done.add(key);
+    const from =
+      fix.kind === "shift"
+        ? now.find((p) => p.id === fix.fromPointId)
+        : now.find((p) => p.status !== "deleted" && gameKey(p) === fix.gameKey);
+    if (!from || from.setNumber === null || from.gameNumber === null) break;
+    // "It's right" on the game: its count is the cleaner's to keep.
+    const first = now.find(
+      (p) => p.status !== "deleted" && gameKey(p) === gameKey(from),
+    );
+    if (first?.dismissed.includes(GAME_RIGHT_KEY)) break;
+    if (fix.kind === "shift") {
+      const moved = shiftRows(now, adScoring, fix.fromPointId, start);
+      if ("error" in moved) break;
+      now = moved;
+    } else {
+      const plan = planGamePullFrom(
+        now,
+        { setNumber: from.setNumber, gameNumber: from.gameNumber },
+        adScoring,
+        start,
+      );
+      if (!("ok" in plan)) break;
+      now = applyShotSwaps(applyGameShift(now, plan.writes), plan.shots);
+    }
+  }
+  return now;
+}
+
+/**
+ * The game of `pointId` and the rest of its set, folded into one tiebreak
+ * (`planTiebreakFold`): the order starts from the first point's server, and
+ * a point whose strokes contradict its new server changes hands.
+ */
+export function tiebreakRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  type: "tiebreak" | "match_tiebreak",
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point || point.setNumber === null || point.gameNumber === null) {
+    return { error: "That point is not in a game." };
+  }
+  const game = { setNumber: point.setNumber, gameNumber: point.gameNumber };
+  const live = rows.filter((p) => p.status !== "deleted");
+  const from = live.findIndex((p) => gameKey(p) === gameKey(game));
+  const pointIds = live
+    .slice(from)
+    .filter((p) => p.setNumber === point.setNumber)
+    .map((p) => p.id);
+  const plan = planTiebreakFold(rows, { game, pointIds, type });
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/**
+ * The game of `pointId` served by the other player: who serves its first
+ * point now, switched. In a tiebreak the rest of the order follows.
+ */
+export function switchGameServerRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point || point.setNumber === null || point.gameNumber === null) {
+    return { error: "That point is not in a game." };
+  }
+  const game = { setNumber: point.setNumber, gameNumber: point.gameNumber };
+  const first = rows.find(
+    (p) =>
+      p.status !== "deleted" &&
+      gameKey(p) === gameKey(game) &&
+      p.server !== null,
+  );
+  if (!first?.server) return { error: "Nobody is serving this game yet." };
+  return (
+    gameServerRows(rows, game, first.server === "p1" ? "p2" : "p1") ?? {
+      error: "This game's server can't be changed.",
+    }
+  );
+}
+
+/** A tiebreak made an ordinary game: one server, the tiebreak's first. */
+export function ordinaryGameRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point || point.setNumber === null || point.gameNumber === null) {
+    return { error: "That point is not in a game." };
+  }
+  const plan = planGameType(
+    rows,
+    { setNumber: point.setNumber, gameNumber: point.gameNumber },
+    "game",
+  );
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameWrites(rows, plan.writes), plan.shots);
+}
+
+/** Seconds given to a point added where no neighbour says how wide the gap is. */
+const INSERT_GAP_S = 3;
+
+/**
+ * A point added beside `anchorId`, with its first serve: the game's server,
+ * at a time halfway across the gap to the point on that side (where the
+ * missed rally was played), or a few seconds off the anchor at the film's
+ * edge. The rest is the cleaner's: add its shots, call the last one.
+ */
+export function insertPointRows(
+  rows: readonly LabelPoint[],
+  anchorId: string,
+  position: "before" | "after",
+  pointId: string,
+  shotId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planInsertedPoint(rows, anchorId, position);
+  if ("error" in plan) return plan;
+  const times = (p: LabelPoint | undefined) =>
+    (p?.shots ?? [])
+      .filter((s) => s.status !== "deleted" && s.videoTime !== null)
+      .map((s) => s.videoTime as number);
+  const live = rows.filter((p) => p.status !== "deleted");
+  const at = live.findIndex((p) => p.id === anchorId);
+  const anchor = times(live[at]);
+  const other = times(live[position === "after" ? at + 1 : at - 1]);
+  let time: number | null = null;
+  if (anchor.length > 0) {
+    if (position === "after") {
+      const end = Math.max(...anchor);
+      time =
+        other.length > 0 ? (end + Math.min(...other)) / 2 : end + INSERT_GAP_S;
+    } else {
+      const start = Math.min(...anchor);
+      time =
+        other.length > 0
+          ? (start + Math.max(...other)) / 2
+          : Math.max(0, start - INSERT_GAP_S);
+    }
+    time = Math.round(time * 100) / 100;
+  }
+  const draft = draftInsertedPoint(plan.write.insert, pointId);
+  const serve: LabelShot = {
+    id: shotId,
+    labelPointId: pointId,
+    eventId: null,
+    afterEventId: null,
+    status: "added",
+    statusBeforeDelete: null,
+    deleteReason: null,
+    hitter: draft.server,
+    stroke: "first_serve",
+    result: null,
+    resultCalled: false,
+    spin: null,
+    contactX: null,
+    contactY: null,
+    landingX: null,
+    landingY: null,
+    videoTime: time,
+    unclear: [],
+    tags: [],
+    siteRemoval: null,
+    siteRemovalRestoredAt: null,
+    seed: null,
+  };
+  return applyInsertedPoint(rows, { ...draft, shots: [serve] });
+}
+
+/** "Start a game here" (`planGameSplit`), players switched where the strokes say so. */
+export function startGameRows(
+  rows: readonly LabelPoint[],
+  atPointId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planGameSplit(rows, atPointId);
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
+export function shiftRows(
+  rows: readonly LabelPoint[],
+  adScoring: boolean,
+  fromPointId: string,
+  start: LabelStartScore | null = null,
+): LabelPoint[] | { error: string } {
+  const plan = planGameShift(rows, adScoring, fromPointId, null, start);
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/**
+ * A game's band dragged (`planGameBoundary`): each point of the run joins
+ * `to`, taking its server (and, where its strokes say the old server served
+ * it, the players switch), and the dragged game's new first point holds the
+ * lock — the console's `moveBoundary`, with the switch always confirmed.
+ */
+export function boundaryRows(
+  rows: readonly LabelPoint[],
+  game: LabelGame,
+  beforePointId: string,
+): LabelPoint[] | { error: string } {
+  const plan = planGameBoundary(rows, game, beforePointId);
+  if ("error" in plan) return plan;
+  const { to, pointIds, lockPointId, unlockPointIds } = plan.write;
+  let next = [...rows];
+  for (const id of pointIds) {
+    const before = next.find((p) => p.id === id);
+    if (!before) continue;
+    const move = planPointMove(
+      before,
+      to,
+      destinationServerIn(next, id, to),
+      true,
+    );
+    if ("error" in move) return move;
+    next = applyShotSwaps(
+      replace(next, id, (p) => applyPointMove(p, move.write)),
+      move.shots,
+    );
+  }
+  const unlock = new Set(unlockPointIds);
+  return next.map((p) =>
+    p.id === lockPointId
+      ? { ...p, gameStartLocked: true }
+      : unlock.has(p.id)
+        ? { ...p, gameStartLocked: false }
+        : p,
+  );
+}
+
+/**
+ * Where a visit starts: the rows, the marks' serve sides read off them (where
+ * the analysis placed each opening serve: the console reads these off the
+ * vendor file, `LabelMarks.serveSides`; a serve the cleaner moves is read
+ * from its new place by the marks themselves, `labelledServeSide`), and in
+ * compare mode the analyst's final rows.
+ */
+function startOf(
+  seeded: LabelPoint[],
+  truth: LabelPoint[] | null = null,
+  calls: VendorCalls = NO_CALLS,
+): {
+  seeded: LabelPoint[];
+  baseMarks: LabelMarks;
+  truth: LabelPoint[] | null;
+  calls: VendorCalls;
+} {
+  return {
+    calls,
+    seeded,
+    baseMarks: {
+      points: {},
+      shots: {},
+      suggestions: [],
+      serveSides: serveSidesOf(seeded),
+    },
+    truth,
+  };
+}
+
+const NO_CALLS: VendorCalls = {};
+
+/** What a reload needs to carry on: Undo included, as far back as this. */
+const KEPT_STEPS = 60;
+interface KeptCleaning {
+  seeded: LabelPoint[];
+  truth: LabelPoint[] | null;
+  /** Compare mode's own; the match's are read afresh. */
+  calls?: VendorCalls;
+  history: History;
+  startScore: LabelStartScore | null;
+}
+
+export function useCleanSession(
+  source: readonly MatchPoint[],
+  /** `Match.adScoring`, the match record's format; null falls back to the points. */
+  matchAdScoring: boolean | null = null,
+  /** The match whose cleaning this browser keeps; null keeps none. */
+  keepAs: string | null = null,
+  /** The vendor's calls on the match's own shots (`loadVendorCalls`). */
+  sourceCalls: VendorCalls = NO_CALLS,
+): CleanSession {
+  // Seeded once per visit: the edits are against the points as they were
+  // when the cleaner arrived.
+  const [start, setStart] = useState(() => startOf(toLabelPoints(source)));
+  const { seeded, baseMarks, truth } = start;
+  const calls = truth ? start.calls : sourceCalls;
+  const [adScoring] = useState(
+    () => matchAdScoring ?? readsAsAdScoring(source),
+  );
+  // Where each opening serve was hit from, as the analysis placed it: the
+  // console reads these off the vendor file (`LabelMarks.serveSides`); here
+  // they come off the rows, so the side checks ("Wrong side for the score",
+  // "Same side twice") run in the room as they do there. A serve the cleaner
+  // moves is read from its new place by the marks themselves
+  // (`labelledServeSide`).
+  const [history, setHistory] = useState<History>(() => ({
+    past: [],
+    now: seeded,
+    future: [],
+  }));
+  const rows = history.now;
+  const [notice, setNotice] = useState<string | null>(null);
+  const [startScore, setStartScore] = useState<LabelStartScore | null>(null);
+
+  // Kept as it goes, and picked up on the next visit. Nothing is written until
+  // the last visit's has been read, so an empty start never overwrites it.
+  const sourceKey = useMemo(
+    () => (keepAs === null ? "" : sourceKeyOf(source)),
+    [keepAs, source],
+  );
+  const [looked, setLooked] = useState<string | null>(null);
+  const untouchedRef = useRef(true);
+  useEffect(() => {
+    untouchedRef.current =
+      history.past.length === 0 && truth === null && startScore === null;
+  }, [history, truth, startScore]);
+  useEffect(() => {
+    if (keepAs === null) return;
+    let gone = false;
+    void readCleaning<KeptCleaning>(keepAs, sourceKey).then((kept) => {
+      if (gone) return;
+      // Cleaning that began before the read came back wins.
+      if (kept && untouchedRef.current) {
+        setStart(startOf(kept.seeded, kept.truth, kept.calls));
+        setHistory(kept.history);
+        setStartScore(kept.startScore);
+      }
+      setLooked(keepAs);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [keepAs, sourceKey]);
+  useEffect(() => {
+    if (keepAs === null || looked !== keepAs) return;
+    const write = window.setTimeout(() => {
+      if (
+        history.past.length === 0 &&
+        history.future.length === 0 &&
+        truth === null &&
+        startScore === null
+      ) {
+        void dropCleaning(keepAs);
+        return;
+      }
+      void keepCleaning<KeptCleaning>(keepAs, sourceKey, {
+        seeded,
+        truth,
+        calls: truth ? start.calls : undefined,
+        history: {
+          past: history.past.slice(-KEPT_STEPS),
+          now: history.now,
+          future: history.future.slice(0, KEPT_STEPS),
+        },
+        startScore,
+      });
+    }, 200);
+    return () => window.clearTimeout(write);
+  }, [
+    keepAs,
+    looked,
+    sourceKey,
+    seeded,
+    truth,
+    start.calls,
+    history,
+    startScore,
+  ]);
+
+  const commit = useCallback(
+    (next: (rows: LabelPoint[]) => LabelPoint[]) => {
+      setNotice(null);
+      setHistory((h) => {
+        const edited = next(h.now);
+        if (edited === h.now) return h;
+        // With the edit, in one step of Undo: the games it leaves fully
+        // checked put their own boundaries right (`settleGameRows`).
+        // And each game is one player's to serve (`settleServerRows`).
+        // Then who serves, game to game and through a tiebreak.
+        const after = settleServeOrderRows(
+          settleServerRows(settleGameRows(edited, adScoring, startScore)),
+        );
+        return { past: [...h.past, h.now], now: after, future: [] };
+      });
+    },
+    [adScoring, startScore],
+  );
+  /** A structural edit: planned on the rows as they stand, refused with a notice. */
+  const operate = useCallback(
+    (run: (rows: LabelPoint[]) => LabelPoint[] | { error: string }) => {
+      const planned = run(history.now);
+      if ("error" in planned) {
+        setNotice(planned.error);
+        return false;
+      }
+      commit(() => planned);
+      return true;
+    },
+    [commit, history.now],
+  );
+
+  const seededPoint = useCallback(
+    (id: string) => seeded.find((p) => p.id === id) ?? null,
+    [seeded],
+  );
+
+  const scores = useMemo(
+    () => labelScores(rows, adScoring, startScore),
+    [rows, adScoring, startScore],
+  );
+  const marks = useMemo(
+    () => withLiveScoreMarks(baseMarks, rows, adScoring, scores, startScore),
+    [baseMarks, rows, adScoring, scores, startScore],
+  );
+  const points = useMemo(() => {
+    const read = toMatchPoints(rows, seeded, source);
+    if (truth) return withMovedScores(read, null, scores);
+    return rows === seeded
+      ? read
+      : withMovedScores(
+          read,
+          labelScores(seeded, adScoring, startScore),
+          scores,
+        );
+  }, [rows, seeded, source, truth, adScoring, startScore, scores]);
+  const { checked, total } = labelProgress(rows);
+  const baseline = useMemo(
+    () => (truth ? agreement(seeded, truth) : null),
+    [seeded, truth],
+  );
+  const yours = useMemo(
+    () => (truth ? agreement(rows, truth) : null),
+    [rows, truth],
+  );
+  const restart = useCallback((next: ReturnType<typeof startOf>) => {
+    setStart(next);
+    setNotice(null);
+    setHistory({ past: [], now: next.seeded, future: [] });
+  }, []);
+  // Saved: the next points to arrive are the saved ones, and the cleaning
+  // starts over from them (set during render, so no frame shows the old
+  // edits over the new points).
+  const [savedFrom, setSavedFrom] = useState<readonly MatchPoint[] | null>(
+    null,
+  );
+  if (savedFrom !== null && savedFrom !== source) {
+    setSavedFrom(null);
+    restart(startOf(toLabelPoints(source)));
+  }
+  const saved = useCallback(() => setSavedFrom(source), [source]);
+  const changed = rows.filter((p) => {
+    const was = seededPoint(p.id);
+    if (!was) return true;
+    return (
+      p.winner !== was.winner ||
+      p.ending !== was.ending ||
+      p.errorKind !== was.errorKind ||
+      p.setNumber !== was.setNumber ||
+      p.gameNumber !== was.gameNumber ||
+      p.shots.length !== was.shots.length ||
+      p.shots.some((s, i) => s.status !== "kept" || s !== was.shots[i])
+    );
+  }).length;
+
+  return {
+    rows,
+    points,
+    calls,
+    source,
+    adScoring,
+    scores,
+    marks,
+    checked,
+    total,
+    changed,
+    unsaved: truth === null && rows !== seeded,
+    saved,
+    compare: yours && baseline ? { yours, analysis: baseline } : null,
+    startCompare: useCallback(
+      (analysis, analystRows, vendorCalls) =>
+        restart(startOf(analysis, analystRows, vendorCalls)),
+      [restart],
+    ),
+    stopCompare: useCallback(
+      () => restart(startOf(toLabelPoints(source))),
+      [restart, source],
+    ),
+    startScore,
+    setStartScore,
+    notice,
+    clearNotice: useCallback(() => setNotice(null), []),
+    say: setNotice,
+    splitPoint: useCallback(
+      (pointId, shotId) => {
+        operate((r) => splitRows(r, pointId, shotId, crypto.randomUUID()));
+      },
+      [operate],
+    ),
+    addShot: useCallback(
+      (pointId, afterShotId) => {
+        const id = crypto.randomUUID();
+        return operate((r) => addShotRows(r, pointId, afterShotId, id))
+          ? id
+          : null;
+      },
+      [operate],
+    ),
+    deleteShot: useCallback(
+      (shotId) => commit((r) => deleteShotRows(r, shotId)),
+      [commit],
+    ),
+    restoreShot: useCallback(
+      (shotId) => commit((r) => restoreShotRows(r, shotId)),
+      [commit],
+    ),
+    endPointAt: useCallback(
+      (pointId, shotId, call) => {
+        operate((r) =>
+          endPointRows(r, pointId, shotId, crypto.randomUUID(), call),
+        );
+      },
+      [operate],
+    ),
+    combinePoints: useCallback(
+      (pointId, direction) => {
+        operate((r) => {
+          const plan = planPointCombine(r, pointId, direction);
+          return "error" in plan ? plan : applyPointCombine(r, plan.write);
+        });
+      },
+      [operate],
+    ),
+    dismissSuggestion: useCallback(
+      (pointId, key) =>
+        commit((r) => replace(r, pointId, (p) => applyDismiss(p, key))),
+      [commit],
+    ),
+    shiftGameOverflow: useCallback(
+      (fromPointId) => {
+        operate((r) => shiftRows(r, adScoring, fromPointId, startScore));
+      },
+      [operate, adScoring, startScore],
+    ),
+    makeTiebreak: useCallback(
+      (pointId, type) => {
+        operate((r) => tiebreakRows(r, pointId, type));
+      },
+      [operate],
+    ),
+    switchGameServer: useCallback(
+      (pointId) => {
+        operate((r) => switchGameServerRows(r, pointId));
+      },
+      [operate],
+    ),
+    makeOrdinaryGame: useCallback(
+      (pointId) => {
+        operate((r) => ordinaryGameRows(r, pointId));
+      },
+      [operate],
+    ),
+    insertPoint: useCallback(
+      (anchorPointId, position) => {
+        operate((r) =>
+          insertPointRows(
+            r,
+            anchorPointId,
+            position,
+            crypto.randomUUID(),
+            crypto.randomUUID(),
+          ),
+        );
+      },
+      [operate],
+    ),
+    startGame: useCallback(
+      (atPointId) => {
+        operate((r) => startGameRows(r, atPointId));
+      },
+      [operate],
+    ),
+    moveGameBoundary: useCallback(
+      (game, beforePointId) => {
+        operate((r) => boundaryRows(r, game, beforePointId));
+      },
+      [operate],
+    ),
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    undo: useCallback(
+      () =>
+        setHistory((h) =>
+          h.past.length === 0
+            ? h
+            : {
+                past: h.past.slice(0, -1),
+                now: h.past[h.past.length - 1],
+                future: [h.now, ...h.future],
+              },
+        ),
+      [],
+    ),
+    redo: useCallback(
+      () =>
+        setHistory((h) =>
+          h.future.length === 0
+            ? h
+            : {
+                past: [...h.past, h.now],
+                now: h.future[0],
+                future: h.future.slice(1),
+              },
+        ),
+      [],
+    ),
+    patchShot: useCallback(
+      (shotId, patch) =>
+        commit((r) => {
+          // A hitter alone, changed: a serve carries its rally and its game.
+          const keys = Object.keys(patch);
+          if (keys.length === 1 && patch.hitter) {
+            return hitterRows(r, shotId, patch.hitter);
+          }
+          return withShotChange(r, shotId, (s) =>
+            applyLabelShotPatch(s, patch),
+          );
+        }),
+      [commit],
+    ),
+    callShot: useCallback(
+      (shotId, patch) => commit((r) => callShotRows(r, shotId, patch)),
+      [commit],
+    ),
+    settlePoint: useCallback(
+      (pointId) => commit((r) => settleEnding(r, pointId)),
+      [commit],
+    ),
+    patchPoint: useCallback(
+      (pointId, patch) =>
+        commit((r) =>
+          replace(r, pointId, (p) => applyLabelPointPatch(p, patch)),
+        ),
+      [commit],
+    ),
+    placeShot: useCallback(
+      (shotId, end, at) =>
+        commit((r) =>
+          withShotChange(r, shotId, (s) =>
+            applyLabelShotPatch(s, positionPatch(labelShotValues(s), end, at)),
+          ),
+        ),
+      [commit],
+    ),
+    setChecked: useCallback(
+      (pointId, isChecked) =>
+        commit((r) =>
+          replace(r, pointId, (p) => ({
+            ...p,
+            checkedAt: isChecked ? new Date().toISOString() : null,
+          })),
+        ),
+      [commit],
+    ),
+    switchPlayers: useCallback(
+      (pointId) => commit((r) => replace(r, pointId, switchPointRow)),
+      [commit],
+    ),
+    resetShot: useCallback(
+      (shotId) =>
+        commit((r) => {
+          const was = seeded
+            .flatMap((p) => p.shots)
+            .find((s) => s.id === shotId);
+          return was ? withShotChange(r, shotId, () => was) : r;
+        }),
+      [commit, seeded],
+    ),
+    resetPoint: useCallback(
+      (pointId) =>
+        commit((r) =>
+          replace(r, pointId, (p) => {
+            const was = seededPoint(pointId);
+            return was ? { ...was, checkedAt: p.checkedAt } : p;
+          }),
+        ),
+      [commit, seededPoint],
+    ),
+    resetAll: useCallback(
+      () =>
+        commit((r) =>
+          seeded.map((was) => {
+            const now = r.find((p) => p.id === was.id);
+            return now?.checkedAt ? { ...was, checkedAt: now.checkedAt } : was;
+          }),
+        ),
+      [commit, seeded],
+    ),
+  };
+}

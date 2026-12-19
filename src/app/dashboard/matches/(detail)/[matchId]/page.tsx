@@ -1,3 +1,6 @@
+import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
+import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
+import { cleaningOffered } from "@/lib/data/match-verification";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -50,6 +53,7 @@ import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/
 import { setMatchPlayerView } from "./player-view-actions";
 import {
   MatchReportAskLink,
+  MatchReportCleanFlag,
   MatchReportTitle,
   MatchReportTitleActions,
   MatchReportTitleRow,
@@ -83,6 +87,7 @@ import {
   hasSeenAReport,
 } from "@/lib/onboarding/tours";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
+import { checkAdmin } from "@/lib/services/programs/admin-guard";
 
 // Statistics is the default view and loads eagerly with the page; Shots and
 // Film are each a substantial subtree (filters, an SVG court, a video
@@ -229,6 +234,11 @@ export default async function MatchDetailPage({
   // missing/unrecognised `kind` as "cannot edit" — restrictive, the same
   // direction `workspaceRole`'s own `?? "player"` fallback already takes.
   const canEditBands = canEditBandsFor(activeWorkspace?.kind, workspaceRole);
+
+  // Clean match is an admin's. An internal account that is not one is not
+  // offered it: every action behind it refuses anyone else.
+  const mayClean =
+    workspace?.viewer.isInternal === true && (await checkAdmin()).ok;
 
   const { match, statsResult, insights, kpiHistory } = data;
 
@@ -511,6 +521,18 @@ export default async function MatchDetailPage({
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
+          // Clean match: admins only (`mayClean`), on an
+          // analysed match with a video, and never while the match waits on
+          // Advantage's review (`cleaningOffered`).
+          canClean={
+            mayClean && isDerived && Boolean(video) && cleaningOffered(match)
+          }
+          // Compare mode reads analyst labels: admins only (the action checks).
+          loadCleanCompare={mayClean ? loadCleanCompare : undefined}
+          loadVendorCalls={mayClean ? loadVendorCalls : undefined}
+          // Done saves the cleaning: admins only (the action checks).
+          saveCleanMatch={mayClean ? saveCleanMatch : undefined}
+          undoCleanMatch={mayClean ? undoCleanMatch : undefined}
           unit={unit}
         >
           <MatchReportFrame>
@@ -533,6 +555,7 @@ export default async function MatchDetailPage({
                   <VerificationWatch />
                 </div>
                 <MatchReportTitleActions>
+                  <MatchReportCleanFlag />
                   <MatchReportAskLink />
                   <MatchReportMoreMenu />
                 </MatchReportTitleActions>

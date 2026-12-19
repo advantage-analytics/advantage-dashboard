@@ -1,0 +1,731 @@
+/**
+ * Clean match: what a cleaning changes in a match's published points, and
+ * the write that makes it so.
+ *
+ * A cleaning is the match's own points read as label rows, edited, and read
+ * back (`film/clean/clean-label-points.ts`). That trip loses things a label
+ * row never carried: a shot's speed and bounce time, the derivation's flags.
+ * So nothing is replaced. The rows as they were and the rows as they are now
+ * are both built the way a label publish builds them (`buildAppliedRows`),
+ * and only the columns that differ between the two are written, onto the
+ * points and shots that are already there. A point nobody touched is not
+ * written at all, and keeps its id with the notes, tags and bookmarks on it.
+ *
+ * `planCleanSave` is pure. `writeCleanSave` backs the match up first, as a
+ * label publish does, then writes the whole plan in one transaction.
+ * `undoCleanSave` puts that backup back the same way.
+ */
+
+import type { AdminClient } from "@/lib/supabase/admin";
+import {
+  HAND_LABELLED_FLAG,
+  SELF_CLEANED_FLAG,
+  SELF_EDITED_FLAG,
+} from "@/lib/services/splitstep/derivation/flags";
+import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
+import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
+
+import {
+  buildAppliedRows,
+  pointInsertRow,
+  type AppliedPointRow,
+  type AppliedShotRow,
+} from "./apply";
+import {
+  backupObjectKey,
+  readMatchStats,
+  readPublished,
+  readStoredBackup,
+  recomputeStats,
+  recordBackupKey,
+  storeBackup,
+  type LabelApplyBackup,
+} from "./apply-session";
+import type { LabelPoint, LabelStartScore } from "./session";
+
+type Row = Record<string, unknown>;
+
+/** The point columns a cleaning can move. `point_number` is counted apart. */
+const POINT_COLUMNS = [
+  "set_number",
+  "game_number",
+  "server_is_player1",
+  "won_by_player1",
+  "rally_length",
+  "result_type",
+  "is_break_point",
+  "is_set_point",
+  "is_match_point",
+  "set_score",
+  "game_score",
+  "point_score",
+  "video_time",
+  "duration",
+] as const satisfies readonly (keyof AppliedPointRow)[];
+
+/**
+ * The shot columns a cleaning can move. Not `speed_mph` or
+ * `bounce_video_time`: a label row carries neither, so both builds say null
+ * and the stored values stay.
+ */
+const SHOT_COLUMNS = [
+  "shot_number",
+  "is_player1",
+  "shot_type",
+  "spin_type",
+  "contact_x",
+  "contact_y",
+  "landing_x",
+  "landing_y",
+  "result",
+  "video_time",
+  "zone",
+] as const satisfies readonly (keyof AppliedShotRow)[];
+
+/**
+ * The columns that are a point's own facts. The rest are the score it was
+ * played at, which moves on every later point when one winner changes: a
+ * point whose score moved was not itself edited.
+ */
+const OWN_COLUMNS: readonly string[] = [
+  "server_is_player1",
+  "won_by_player1",
+  "rally_length",
+  "result_type",
+  "video_time",
+  "duration",
+];
+
+/**
+ * The columns that say which game a point is in. Readers group by them, so
+ * they are written for the whole match or not at all: where the stored
+ * numbering is not the builder's (a game number the analysis skipped), one
+ * moved game written alone could land on a number another game still holds.
+ */
+const GROUP_COLUMNS = ["set_number", "game_number"] as const;
+
+/**
+ * A guess a person has now looked at is no longer a guess, and a score the
+ * analysis could not read is counted once its point is cleaned.
+ */
+const SCORE_FROZEN_FLAG = "score_frozen";
+const FLAGS_A_CHECK_CLEARS = ["winner_guessed", SCORE_FROZEN_FLAG];
+
+/** The score a point was played at: filled in on a cleaned point that had none. */
+const SCORE_COLUMNS = ["set_score", "game_score", "point_score"] as const;
+
+export interface CleanSaveInput {
+  matchId: string;
+  /** The match's derived points and their shots, as stored. */
+  published: { points: readonly Row[]; shots: readonly Row[] };
+  /** The stored points read as label rows: what the cleaning began from. */
+  before: readonly LabelPoint[];
+  /** The rows as cleaned. */
+  after: readonly LabelPoint[];
+  adScoring: boolean;
+  bestOf: number;
+  start: LabelStartScore | null;
+  /** An id for a point or shot the cleaning made. */
+  newId: () => string;
+}
+
+export interface CleanSavePlan {
+  /** Why nothing may be written; empty when the plan can run. */
+  problems: string[];
+  insertPoints: Row[];
+  updatePoints: { id: string; patch: Row }[];
+  deletePoints: string[];
+  insertShots: Row[];
+  updateShots: { id: string; patch: Row }[];
+  deleteShots: string[];
+  /** Points the cleaner checked: the ones that carry `self_cleaned`. */
+  cleaned: number;
+  /** Points whose facts changed, were added, or were removed. */
+  changed: number;
+  /**
+   * Something a statistic reads was written: any column but a flag, or a
+   * shot. False for a save that only ticks points as checked, which rebuilds
+   * nothing and asks for no new summary.
+   */
+  moved: boolean;
+}
+
+const same = (a: unknown, b: unknown) =>
+  a === b ||
+  (a == null && b == null) ||
+  (a != null && b != null && String(a) === String(b));
+
+function diff<K extends string>(
+  columns: readonly K[],
+  from: Partial<Record<K, unknown>>,
+  to: Partial<Record<K, unknown>>,
+): Row {
+  const patch: Row = {};
+  for (const column of columns) {
+    if (!same(from[column], to[column])) patch[column] = to[column] ?? null;
+  }
+  return patch;
+}
+
+interface BuiltShot {
+  row: AppliedShotRow;
+  /** The label point it sits in. */
+  pointId: string;
+}
+
+function index(built: readonly AppliedPointRow[]) {
+  const points = new Map<string, AppliedPointRow>();
+  const shots = new Map<string, BuiltShot>();
+  for (const point of built) {
+    points.set(point.labelPointId, point);
+    point.shots.forEach((row, i) =>
+      shots.set(point.shotIds[i], { row, pointId: point.labelPointId }),
+    );
+  }
+  return { points, shots };
+}
+
+const flagsOf = (row: Row | undefined): string[] =>
+  Array.isArray(row?.flags) ? (row.flags as string[]) : [];
+
+/** The cleaner took the point out: deleted it, combined it away, or called it no point. */
+function removable(row: LabelPoint | undefined): boolean {
+  return (
+    row === undefined ||
+    row.status === "deleted" ||
+    row.ending === "not_a_point"
+  );
+}
+
+export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
+  const { matchId, published, adScoring, bestOf, start, newId } = input;
+  const build = (points: readonly LabelPoint[]) =>
+    buildAppliedRows({ points, adScoring, bestOf, start });
+  const builtBefore = build(input.before);
+  const builtAfter = build(input.after);
+  const was = index(builtBefore.points);
+  const now = index(builtAfter.points);
+
+  const storedPoint = new Map(published.points.map((p) => [p.id as string, p]));
+  const storedShot = new Map(published.shots.map((s) => [s.id as string, s]));
+  const afterRow = new Map(input.after.map((p) => [p.id, p]));
+  const problems: string[] = [];
+
+  // A point the cleaning made (a split's second half) takes a new id.
+  const idOf = new Map<string, string>();
+  const pointId = (labelPointId: string) => {
+    if (storedPoint.has(labelPointId)) return labelPointId;
+    let id = idOf.get(labelPointId);
+    if (!id) idOf.set(labelPointId, (id = newId()));
+    return id;
+  };
+
+  const patches = new Map<string, Row>();
+  const patch = (id: string) => {
+    let row = patches.get(id);
+    if (!row) patches.set(id, (row = {}));
+    return row;
+  };
+  /** Stored points whose own facts moved, by their columns or a shot's. */
+  const touched = new Set<string>();
+  const insertPoints = new Map<string, AppliedPointRow>();
+
+  for (const point of builtAfter.points) {
+    const id = point.labelPointId;
+    const stored = storedPoint.get(id);
+    if (!stored) {
+      insertPoints.set(pointId(id), point);
+      continue;
+    }
+    // Built both times: only what the cleaning moved. Not built before (it
+    // had no winner, say) and built now: the whole reading is new.
+    const moved = diff(POINT_COLUMNS, was.points.get(id) ?? stored, point);
+    if (Object.keys(moved).length > 0) {
+      Object.assign(patch(id), moved);
+      if (OWN_COLUMNS.some((column) => column in moved)) touched.add(id);
+    }
+  }
+
+  const regrouped =
+    insertPoints.size > 0 ||
+    [...patches.values()].some((moved) =>
+      GROUP_COLUMNS.some((column) => column in moved),
+    );
+  if (regrouped) {
+    for (const point of builtAfter.points) {
+      const stored = storedPoint.get(point.labelPointId);
+      if (!stored) continue;
+      const moved = diff(GROUP_COLUMNS, stored, point);
+      if (Object.keys(moved).length > 0) {
+        Object.assign(patch(point.labelPointId), moved);
+      }
+    }
+  }
+
+  const deletePoints: string[] = [];
+  for (const id of was.points.keys()) {
+    if (now.points.has(id) || !storedPoint.has(id)) continue;
+    if (removable(afterRow.get(id))) deletePoints.push(id);
+    else {
+      const row = afterRow.get(id)!;
+      problems.push(
+        `Point ${row.pointIndex + 1} can't be saved as it stands: it needs a server, a winner and an ending.`,
+      );
+    }
+  }
+  // A point the cleaning made (added, or split off) that cannot be written
+  // is said, never dropped without a word.
+  for (const row of input.after) {
+    if (
+      !storedPoint.has(row.id) &&
+      !now.points.has(row.id) &&
+      !removable(row)
+    ) {
+      problems.push(
+        `Point ${row.pointIndex + 1} can't be saved yet: it needs a winner. Call its last shot.`,
+      );
+    }
+  }
+  const deleting = new Set(deletePoints);
+
+  const insertShots: Row[] = [];
+  const updateShots: { id: string; patch: Row }[] = [];
+  for (const [id, shot] of now.shots) {
+    const stored = storedShot.get(id);
+    const home = pointId(shot.pointId);
+    if (!stored) {
+      insertShots.push({ id: newId(), point_id: home, ...shot.row });
+      if (storedPoint.has(home)) touched.add(home);
+      continue;
+    }
+    const moved = diff(
+      SHOT_COLUMNS,
+      was.shots.get(id)?.row ?? stored,
+      shot.row,
+    );
+    if (stored.point_id !== home) {
+      moved.point_id = home;
+      touched.add(stored.point_id as string);
+    }
+    if (Object.keys(moved).length === 0) continue;
+    updateShots.push({ id, patch: moved });
+    if (storedPoint.has(home)) touched.add(home);
+  }
+  const deleteShots: string[] = [];
+  for (const [id, shot] of was.shots) {
+    if (now.shots.has(id) || !storedShot.has(id)) continue;
+    deleteShots.push(id);
+    touched.add(shot.pointId);
+  }
+
+  // The order the match is now played in: the cleaned rows', with every
+  // stored point the cleaning never held (a replayed let) or that neither
+  // build wrote kept just after the point it followed.
+  const order = builtAfter.points.map((p) => pointId(p.labelPointId));
+  const placed = new Set(order);
+  let anchor: string | null = null;
+  const byNumber = [...published.points].sort(
+    (a, b) => Number(a.point_number) - Number(b.point_number),
+  );
+  for (const stored of byNumber) {
+    const id = stored.id as string;
+    if (deleting.has(id)) continue;
+    if (!placed.has(id)) {
+      order.splice(anchor === null ? 0 : order.indexOf(anchor) + 1, 0, id);
+      placed.add(id);
+    }
+    anchor = id;
+  }
+  const numberOf = new Map(order.map((id, i) => [id, i + 1]));
+  for (const [id, stored] of storedPoint) {
+    const number = numberOf.get(id);
+    if (number !== undefined && Number(stored.point_number) !== number) {
+      patch(id).point_number = number;
+    }
+  }
+
+  // Checked (`self_cleaned`) or edited (`self_edited`): either keeps a later
+  // analysis from replacing the match, and a checked point opens checked.
+  const checked = new Set(
+    input.after.filter((p) => p.checkedAt !== null).map((p) => p.id),
+  );
+  const reflag = (stored: Row, add: readonly string[], scored = true) => {
+    const flags = flagsOf(stored);
+    const next = [
+      ...flags.filter(
+        (flag) =>
+          // Unticked since an earlier save: it is no longer checked.
+          !(flag === SELF_CLEANED_FLAG && !add.includes(flag)) &&
+          (!FLAGS_A_CHECK_CLEARS.includes(flag) ||
+            // Still no score to show for it: it stays marked as unread.
+            (flag === SCORE_FROZEN_FLAG && !scored)),
+      ),
+      ...add.filter((flag) => !flags.includes(flag)),
+    ];
+    if (next.length !== flags.length || next.some((f, i) => f !== flags[i])) {
+      patch(stored.id as string).flags = next;
+    }
+  };
+  let cleaned = 0;
+  let edited = 0;
+  for (const [id, stored] of storedPoint) {
+    if (deleting.has(id) || !numberOf.has(id)) continue;
+    const add = [
+      ...(checked.has(id) ? [SELF_CLEANED_FLAG] : []),
+      ...(touched.has(id) ? [SELF_EDITED_FLAG] : []),
+    ];
+    if (add.length === 0) {
+      // Unticked since an earlier save: it is no longer checked.
+      const flags = flagsOf(stored);
+      if (flags.includes(SELF_CLEANED_FLAG)) {
+        patch(id).flags = flags.filter((flag) => flag !== SELF_CLEANED_FLAG);
+      }
+      continue;
+    }
+    if (checked.has(id)) cleaned += 1;
+    if (touched.has(id)) edited += 1;
+    // The analysis read no score for it (a point before its score stream
+    // began): the cleaned count is all there is, so it is written.
+    const built = now.points.get(id);
+    for (const column of SCORE_COLUMNS) {
+      if (stored[column] == null && built?.[column] != null) {
+        patch(id)[column] = built[column];
+      }
+    }
+    const scored = SCORE_COLUMNS.every(
+      (column) => (stored[column] ?? built?.[column]) != null,
+    );
+    reflag(stored, add, scored);
+  }
+
+  const insertRows = [...insertPoints].map(([id, point]) => ({
+    id,
+    ...pointInsertRow(matchId, point),
+    point_number: numberOf.get(id) ?? point.point_number,
+    // The builder's own mark is an analyst's; this point is the cleaner's.
+    flags: [
+      ...point.flags.filter((flag) => flag !== HAND_LABELLED_FLAG),
+      SELF_EDITED_FLAG,
+      ...(checked.has(point.labelPointId) ? [SELF_CLEANED_FLAG] : []),
+    ],
+  }));
+  cleaned += insertRows.filter((row) =>
+    row.flags.includes(SELF_CLEANED_FLAG),
+  ).length;
+
+  const facts = edited + insertRows.length + deletePoints.length;
+  // The cleaning only removed points, so nothing left standing says it was
+  // cleaned: the first point still there carries it.
+  if (deletePoints.length > 0 && edited + cleaned + insertRows.length === 0) {
+    const keeper = byNumber.find((p) => !deleting.has(p.id as string));
+    if (keeper) reflag(keeper, [SELF_EDITED_FLAG]);
+  }
+
+  return {
+    problems,
+    insertPoints: insertRows,
+    updatePoints: [...patches]
+      .filter(([id]) => !deleting.has(id))
+      .map(([id, row]) => ({ id, patch: row })),
+    deletePoints,
+    insertShots,
+    updateShots,
+    deleteShots,
+    cleaned,
+    changed: facts,
+    moved:
+      insertRows.length > 0 ||
+      deletePoints.length > 0 ||
+      insertShots.length > 0 ||
+      updateShots.length > 0 ||
+      deleteShots.length > 0 ||
+      [...patches.values()].some((row) =>
+        Object.keys(row).some((column) => column !== "flags"),
+      ),
+  };
+}
+
+/** Nothing to write: no fact moved and no point was newly checked. */
+export function isEmptyPlan(plan: CleanSavePlan): boolean {
+  return (
+    plan.insertPoints.length === 0 &&
+    plan.updatePoints.length === 0 &&
+    plan.deletePoints.length === 0 &&
+    plan.insertShots.length === 0 &&
+    plan.updateShots.length === 0 &&
+    plan.deleteShots.length === 0
+  );
+}
+
+export type CleanSaveResult =
+  | {
+      ok: true;
+      changed: number;
+      cleaned: number;
+      backupKey: string | null;
+      /** False when the statistics could not be rebuilt after the write. */
+      statsRebuilt: boolean;
+      /**
+       * The statistics moved, so the AI summary is out of date. The caller
+       * asks for a new one once it has answered (`requestMatchInsights`):
+       * that call takes most of a minute and nobody should wait on it.
+       */
+      summaryDue: boolean;
+      /** How long each step took, in milliseconds, for the log. */
+      ms?: Record<string, number>;
+    }
+  | { ok: false; error: string };
+
+async function must(
+  run: PromiseLike<{ error: { message: string } | null }>,
+  what: string,
+) {
+  const { error } = await run;
+  if (error) throw new Error(`${what}: ${error.message}`);
+}
+
+/** The stored rows with their patches laid over them, whole. */
+function patched(
+  table: "points" | "shots",
+  stored: readonly Row[],
+  changes: readonly { id: string; patch: Row }[],
+): Row[] {
+  const byId = new Map(stored.map((row) => [row.id as string, row]));
+  return changes.map(({ id, patch }) => {
+    const row = byId.get(id);
+    if (!row) throw new Error(`${table} ${id} is not in the match`);
+    return { ...row, ...patch };
+  });
+}
+
+/**
+ * Every row a save writes and every id it removes, in one transaction
+ * (`write_match_rows`, 20261218072419): all of it lands or none of it does.
+ * A statement at a time, one was cancelled at the database's eight seconds
+ * and left a match half-written (Gimena v Vicente, 2026-12-18).
+ */
+async function writeRows(
+  db: AdminClient,
+  matchId: string,
+  rows: {
+    newPoints?: Row[];
+    points?: Row[];
+    newShots?: Row[];
+    shots?: Row[];
+    deletePoints?: string[];
+    deleteShots?: string[];
+  },
+) {
+  const { error } = await db.rpc("write_match_rows", {
+    p_match_id: matchId,
+    p_new_points: rows.newPoints ?? [],
+    p_points: rows.points ?? [],
+    p_new_shots: rows.newShots ?? [],
+    p_shots: rows.shots ?? [],
+    p_delete_points: rows.deletePoints ?? [],
+    p_delete_shots: rows.deleteShots ?? [],
+  });
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Run a plan: back up, write in one transaction, rebuild the statistics if
+ * any moved.
+ * Never touches `matches.score` or Verified by Advantage.
+ */
+export async function writeCleanSave(params: {
+  db: AdminClient;
+  matchId: string;
+  plan: CleanSavePlan;
+  published: {
+    points: Row[];
+    shots: Row[];
+    bookmarks: Row[];
+    playlistItems?: Row[];
+  };
+  /**
+   * The match's job and stats as stored, when the caller read them beside
+   * the points: each is a round trip the save then does not wait on.
+   */
+  beside?: { jobId: string | null; matchStats: Row[] };
+}): Promise<CleanSaveResult> {
+  const { db, matchId, plan, published } = params;
+  if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
+  if (isEmptyPlan(plan)) {
+    return {
+      ok: true,
+      changed: 0,
+      cleaned: 0,
+      backupKey: null,
+      statsRebuilt: true,
+      summaryDue: false,
+    };
+  }
+  const [jobId, matchStats] = params.beside
+    ? [params.beside.jobId, params.beside.matchStats]
+    : await Promise.all([
+        reportedJobId(db, matchId),
+        readMatchStats(db, matchId),
+      ]);
+  if (!jobId) {
+    return {
+      ok: false,
+      error:
+        "Not saved: the match's video job is gone, so the backup would have nowhere to be recorded.",
+    };
+  }
+  const backup: LabelApplyBackup = {
+    kind: "label-apply-backup",
+    version: 1,
+    createdAt: new Date().toISOString(),
+    matchId,
+    sessionId: null,
+    points: published.points,
+    shots: published.shots,
+    bookmarks: published.bookmarks,
+    // Kept with the rest, as a label publish keeps them: a point the cleaning
+    // removes takes its playlist items with it.
+    playlistItems: published.playlistItems ?? [],
+    matchStats,
+  };
+  const ms: Record<string, number> = {};
+  let mark = Date.now();
+  const lap = (step: string) => {
+    const now = Date.now();
+    ms[step] = now - mark;
+    mark = now;
+  };
+  // Both before anything is written. Together: a key whose upload fails
+  // names nothing, exactly as when it was noted first.
+  const [, backupKey] = await Promise.all([
+    recordBackupKey(db, jobId, backupObjectKey(backup)),
+    storeBackup(db, backup),
+  ]);
+
+  lap("backup");
+  try {
+    await writeRows(db, matchId, {
+      newPoints: plan.insertPoints,
+      points: patched("points", published.points, plan.updatePoints),
+      newShots: plan.insertShots,
+      shots: patched("shots", published.shots, plan.updateShots),
+      deletePoints: plan.deletePoints,
+      deleteShots: plan.deleteShots,
+    });
+  } catch (err) {
+    // Nothing was written, so this backup is of no save: an undo must not
+    // find it.
+    await db.storage.from(RESULTS_BUCKET).remove([backupKey]);
+    return {
+      ok: false,
+      error: `Not saved. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  lap("write");
+  const saved = {
+    ok: true as const,
+    changed: plan.changed,
+    cleaned: plan.cleaned,
+    backupKey,
+    ms,
+  };
+  // Checks alone move no statistic: nothing to rebuild, no new summary.
+  if (!plan.moved) return { ...saved, statsRebuilt: true, summaryDue: false };
+  try {
+    await recomputeStats(db, matchId);
+    lap("stats");
+    return { ...saved, statsRebuilt: true, summaryDue: true };
+  } catch {
+    return { ...saved, statsRebuilt: false, summaryDue: false };
+  }
+}
+
+export type CleanUndoResult =
+  { ok: true; summaryDue: boolean } | { ok: false; error: string };
+
+/** A cleaning's backups are the ones no label session made. */
+const isCleanBackup = (key: string) => key.includes("/none/");
+
+/**
+ * Undo the last save: the match as its newest cleaning backup holds it, put
+ * back in one transaction. Points and shots the save made go, the ones it
+ * removed come back, and every row it changed reads as it did. The backup is
+ * then removed, so the next undo reaches the save before it.
+ */
+export async function undoCleanSave(params: {
+  db: AdminClient;
+  matchId: string;
+}): Promise<CleanUndoResult> {
+  const { db, matchId } = params;
+  // The backups' names and the match as it stands, together.
+  const [{ data: jobs, error }, now] = await Promise.all([
+    db
+      .from("processing_jobs")
+      .select("label_backup_keys")
+      .eq("match_id", matchId),
+    readPublished(db, matchId),
+  ]);
+  if (error) return { ok: false, error: "Could not read the match's backups." };
+  const keys = ((jobs ?? []) as { label_backup_keys: string[] | null }[])
+    .flatMap((job) => job.label_backup_keys ?? [])
+    .filter(
+      (key) =>
+        isCleanBackup(key) && key.startsWith(`label-backups/${matchId}/`),
+    )
+    // The stamp is the key's last segment, so the newest sorts last.
+    .sort();
+  let backup: LabelApplyBackup | null = null;
+  let used: string | null = null;
+  for (const key of keys.reverse()) {
+    try {
+      backup = await readStoredBackup(db, key);
+      used = key;
+      break;
+    } catch {
+      // Already undone: its file is gone. The one before it is next.
+    }
+  }
+  if (!backup || !used || backup.matchId !== matchId) {
+    return { ok: false, error: "There is no saved cleaning to undo." };
+  }
+  // Only a match that still reads as cleaned: once the first save is undone
+  // there is nothing left to take back, whatever older backups remain.
+  if (
+    !now.points.some((p) =>
+      flagsOf(p).some(
+        (flag) => flag === SELF_CLEANED_FLAG || flag === SELF_EDITED_FLAG,
+      ),
+    )
+  ) {
+    return { ok: false, error: "There is no saved cleaning to undo." };
+  }
+  const keptPoints = new Set(backup.points.map((p) => p.id as string));
+  const keptShots = new Set(backup.shots.map((s) => s.id as string));
+  try {
+    await writeRows(db, matchId, {
+      points: backup.points,
+      shots: backup.shots,
+      deletePoints: now.points
+        .map((p) => p.id as string)
+        .filter((id) => !keptPoints.has(id)),
+      deleteShots: now.shots
+        .map((s) => s.id as string)
+        .filter((id) => !keptShots.has(id)),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Not undone. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  // The spent backup goes while the statistics are rebuilt.
+  const [, rebuilt] = await Promise.all([
+    db.storage.from(RESULTS_BUCKET).remove([used]),
+    recomputeStats(db, matchId).then(
+      () => true,
+      () => false,
+    ),
+  ]);
+  return { ok: true, summaryDue: rebuilt };
+}

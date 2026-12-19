@@ -87,6 +87,7 @@ import { drawsGhosts } from "./label-black-shot-row";
 import { pointSummary } from "./label-format";
 import { railInk } from "./label-rail-tone";
 import {
+  allows,
   SIDES,
   sideInitial,
   type EditContext,
@@ -661,7 +662,7 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
           data-point-suggestion-actions=""
           className="flex shrink-0 items-center justify-end gap-[14px]"
         >
-          {before ? (
+          {before && allows(edit, "combinePoints") ? (
             <BlackTextAction
               ink="amber"
               data-point-suggestion-combine=""
@@ -675,19 +676,21 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
               {acceptKey ? <AcceptKeyChip /> : null}
             </BlackTextAction>
           ) : null}
-          <BlackTextAction
-            ink={before ? "quiet" : "amber"}
-            data-point-suggestion-add=""
-            aria-label={`Add a point between points ${a} and ${b}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              operations.onInsertPoint(point.id);
-            }}
-          >
-            Add point
-            {acceptKey && !before ? <AcceptKeyChip /> : null}
-          </BlackTextAction>
-          {replay ? null : (
+          {allows(edit, "insertPoint") ? (
+            <BlackTextAction
+              ink={before ? "quiet" : "amber"}
+              data-point-suggestion-add=""
+              aria-label={`Add a point between points ${a} and ${b}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                operations.onInsertPoint(point.id);
+              }}
+            >
+              Add point
+              {acceptKey && !before ? <AcceptKeyChip /> : null}
+            </BlackTextAction>
+          ) : null}
+          {replay || !allows(edit, "letOrNotAPoint") ? null : (
             <BlackTextAction
               ink="quiet"
               data-point-suggestion-let=""

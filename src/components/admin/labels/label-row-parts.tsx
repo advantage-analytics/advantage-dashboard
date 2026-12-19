@@ -20,6 +20,75 @@ import type { RailTone } from "./label-rail-tone";
  * imports neither kind of row, so both can import it without a cycle.
  */
 
+/**
+ * Everything the rail lets a person change, one name each. The label console
+ * passes none and so allows all of them; the film room's review allows a
+ * preset. A value field not allowed draws as plain text; an action not
+ * allowed is not offered at all (no greyed item).
+ */
+export type RailAction =
+  // A shot's values.
+  | "time"
+  | "hitter"
+  | "stroke"
+  | "spin"
+  | "positions"
+  | "result"
+  // A point's forced / unforced, on its error.
+  | "errorKind"
+  // The shot tray.
+  | "addShot"
+  | "splitPoint"
+  | "resetShot"
+  | "deleteShot"
+  // The point menu.
+  | "insertPoint"
+  | "combinePoints"
+  | "movePoint"
+  | "deletePoint"
+  | "letOrNotAPoint"
+  | "switchPlayers"
+  | "resetPoint"
+  // Games.
+  | "gameBoundary"
+  | "tiebreakFold";
+
+/**
+ * A player or coach reviewing an analysed match (Match Cleaning canvas,
+ * "Final screens"; widened 2026-12-14): the shot's hitter, stroke, spin,
+ * call and court positions, a point's players, splitting a point, combining two, deleting a shot the analysis found that was never
+ * hit, calling a point a let or not a point (how a reviewer takes out an
+ * extra one), moving a game's end, and resets. Adding a shot the analysis missed too
+ * (2026-12-18, asked for beside Delete and Split: it takes its time from its
+ * neighbours and is placed on the court). No deleting or inserting points,
+ * or retiming. No forced / unforced either: it is to be its
+ * own step, offered once the match is clean (2026-12-17).
+ */
+export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
+  "hitter",
+  "stroke",
+  "spin",
+  "positions",
+  "switchPlayers",
+  "combinePoints",
+  "letOrNotAPoint",
+  "result",
+  "splitPoint",
+  "addShot",
+  "deleteShot",
+  "resetShot",
+  "resetPoint",
+  "gameBoundary",
+]);
+
+/** Whether the rail lets this person do `action`. No set: everything. */
+export function allows(
+  edit: Pick<EditContext, "permissions">,
+  action: RailAction,
+): boolean {
+  return edit.permissions === undefined || edit.permissions.has(action);
+}
+
 /** What a row can ask of the console, which decides and does the write. */
 export interface LabelRowOperations {
   onAskDeleteShot: (
@@ -71,6 +140,12 @@ export interface LabelRowOperations {
  */
 export interface EditContext {
   editable: boolean;
+  /**
+   * What the rail may change (`RailAction`). Absent: everything — the label
+   * console. The film room's review passes a preset (`USER_REVIEW_ACTIONS`);
+   * read it through `allows`, never directly.
+   */
+  permissions?: ReadonlySet<RailAction>;
   /**
    * Shot kinds (`label_shots.tags`): the Kind track, the Kind strip and the
    * G / K / J / P keys. On for an admin only — the tags are the stats' answer

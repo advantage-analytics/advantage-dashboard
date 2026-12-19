@@ -30,6 +30,22 @@ import type { SplitStepRally, SplitStepStroke } from "./types";
 export const HAND_LABELLED_FLAG = "hand_labelled";
 
 /**
+ * Marks a point a match's own cleaner checked in the film room
+ * (labels/clean-save.ts): it opens checked the next time. Not a derivation
+ * flag, and not `hand_labelled`: a cleaned point is no analyst's truth.
+ * `persistTranscript` refuses to replace a match carrying it, or
+ * `self_edited`, unless told to, as it does for hand labels.
+ */
+export const SELF_CLEANED_FLAG = "self_cleaned";
+
+/**
+ * Beside `self_cleaned`: a point whose own facts a cleaning changed (who won,
+ * how it ended, a shot), or that a cleaning made by splitting one. A point
+ * whose score only moved because an earlier one changed does not carry it.
+ */
+export const SELF_EDITED_FLAG = "self_edited";
+
+/**
  * Beside `hand_labelled`: a point the labeller knows was played — the score
  * says so — but that is not on the video, so it carries a winner and server
  * and nothing else (no strokes, no result type, no rally length or clip).

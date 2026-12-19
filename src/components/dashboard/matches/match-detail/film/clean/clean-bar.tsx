@@ -1,0 +1,142 @@
+"use client";
+
+import { useState } from "react";
+import { Check } from "lucide-react";
+
+import { advButton } from "@/lib/ui/adv-button";
+
+import { ChangedWord } from "./clean-shot-motion";
+
+/**
+ * The bar under the room's list (Match Cleaning canvas, "Clean match,
+ * distilled", 2026-12-16): one line and one button, in one place from start
+ * to finish. Watching, how many points to check and Clean match; cleaning,
+ * what is left and Done. Watching a match with nothing to check, the room
+ * draws no bar, and Clean match is the player's More menu's.
+ *
+ * Done ends the cleaning. With something to save (`saves`) it reads Update
+ * stats, and saves before it ends; a save that fails says why on the line
+ * and the cleaning stays open, with nothing lost.
+ */
+export function CleanBar({
+  words,
+  cleaning,
+  verified,
+  onNext,
+  onStart,
+  onDone,
+  saves = false,
+  saving = false,
+  error = null,
+  saved = false,
+  undoing = false,
+  onUndo,
+}: {
+  /** What is left to do (`guideWords`); null when all is checked. */
+  words: string | null;
+  cleaning: boolean;
+  /** Advantage checked it: nothing here may change. */
+  verified: boolean;
+  /** Cleaning: the line itself goes to the next point to check, as `]` does. */
+  onNext: () => void;
+  onStart: () => void;
+  onDone: () => void;
+  /** Done will save: an edit or a new check is waiting. */
+  saves?: boolean;
+  saving?: boolean;
+  /** Why the last save did not happen. */
+  error?: string | null;
+  /** A save just landed: the line says so, with Undo beside it. */
+  saved?: boolean;
+  undoing?: boolean;
+  onUndo?: () => void;
+}) {
+  // Undo asks once more in place: the room is fullscreen, where a browser
+  // dialog does not show. Looking away takes the question back.
+  const [sure, setSure] = useState(false);
+  return (
+    <div
+      data-clean-bar={cleaning ? "cleaning" : "watching"}
+      className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] text-[12px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+    >
+      <span className="flex min-w-0 flex-1" aria-live="polite">
+        {error ? (
+          <span
+            role="alert"
+            data-clean-error=""
+            className="line-clamp-2 text-[var(--rail-amber)]"
+          >
+            {error}
+          </span>
+        ) : undoing ? (
+          <span className="truncate">Undoing…</span>
+        ) : !cleaning && saved && onUndo ? (
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span className="inline-flex items-center gap-[7px]">
+              <Check
+                className="size-3.5 text-[var(--success)]"
+                strokeWidth={2.2}
+                aria-hidden="true"
+              />
+              Stats updated
+            </span>
+            <button
+              type="button"
+              data-clean-undo={sure ? "sure" : ""}
+              onClick={() => {
+                if (!sure) return setSure(true);
+                setSure(false);
+                onUndo();
+              }}
+              onBlur={() => setSure(false)}
+              className="cursor-pointer rounded-[var(--radius-button)] px-1.5 py-1 text-white/70 underline-offset-2 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            >
+              {sure ? "Yes, undo it" : "Undo"}
+            </button>
+          </span>
+        ) : cleaning && verified ? (
+          <span className="truncate">Verified by Advantage</span>
+        ) : words === null ? (
+          <span className="inline-flex items-center gap-[7px]">
+            <Check
+              className="size-3.5 text-[var(--success)]"
+              strokeWidth={2.2}
+              aria-hidden="true"
+            />
+            All checked
+          </span>
+        ) : cleaning ? (
+          <button
+            type="button"
+            data-clean-next=""
+            aria-label={`${words}. Go to the next one`}
+            onClick={onNext}
+            className="-ml-1.5 cursor-pointer truncate rounded-[var(--radius-button)] px-1.5 py-1 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+          >
+            <ChangedWord word={words} />
+          </button>
+        ) : (
+          <span className="truncate">
+            <ChangedWord word={words} />
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        data-clean-action={cleaning ? "done" : "start"}
+        onClick={cleaning ? onDone : onStart}
+        disabled={saving}
+        aria-busy={saving || undefined}
+        className={advButton("primary", "sm")}
+      >
+        {saving
+          ? "Saving…"
+          : !cleaning
+            ? "Clean match"
+            : saves
+              ? "Update stats"
+              : "Done"}
+      </button>
+    </div>
+  );
+}
