@@ -197,8 +197,8 @@ export interface MatchReportMeta {
    */
   canEditBands: boolean;
   /**
-   * Clean match prototype gate: an admin/internal viewer on an analysed match
-   * with a playable video. Edits are never saved.
+   * Clean match gate: an admin on an analysed match with a playable video.
+   * Done saves the edits (`saveCleanMatch`).
    */
   canClean: boolean;
   /**

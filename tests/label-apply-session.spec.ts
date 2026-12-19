@@ -629,8 +629,14 @@ test("a partly marked publish writes only Unforced strings and clears a stale ma
   expect(types.filter((t) => t.endsWith("Error"))).toHaveLength(2);
   expect(types.filter((t) => t.includes("Forced"))).toEqual([]);
   // Cleared, and the stat function saw it cleared on its one run.
-  const marker = calls.find((c) => c.table === "matches" && c.op === "update");
-  expect(marker?.values).toEqual({ errors_judged_at: null });
+  const updates = calls.filter(
+    (c) => c.table === "matches" && c.op === "update",
+  );
+  // A publish replaces the points, so a cleaning's "Cleaned by…" goes first.
+  expect(updates.map((c) => c.values)).toEqual([
+    { cleaned_by: null, cleaned_by_name: null, cleaned_at: null },
+    { errors_judged_at: null },
+  ]);
   expect(state.errorsJudgedAt).toBeNull();
   expect(state.statsRuns).toEqual([false]);
   expect(calls.find((c) => c.table === "verify_match")?.values).toMatchObject({

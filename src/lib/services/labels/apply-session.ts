@@ -515,6 +515,22 @@ const RESTAMP_SENTENCE: Record<
 };
 
 /**
+ * Take "Cleaned by…" off a match (`matches.cleaned_*`, 20261218234747): its
+ * cleaning was undone, left unfinished, or replaced by a label publish.
+ * Returns what went wrong, or null.
+ */
+export async function forgetCleaner(
+  db: AdminClient,
+  matchId: string,
+): Promise<string | null> {
+  const { error } = await db
+    .from("matches")
+    .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
+    .eq("id", matchId);
+  return error ? error.message : null;
+}
+
+/**
  * `matches.errors_judged_at`, set before the stats run so `calculate_match_stats`
  * counts `forced_errors` whatever then happens to `verify_match`, and cleared
  * when a reopened match is republished with an unmarked error. The publish has
@@ -805,6 +821,11 @@ export async function publishPlanned(params: {
     { fold: labelFold(plan) },
     LOG,
   );
+
+  // The points a cleaning vouched for are replaced, so its "Cleaned by…"
+  // goes with them. Best effort: the publish stands either way.
+  const uncleaned = await forgetCleaner(db, matchId);
+  if (uncleaned) console.error(`${LOG} cleaner not cleared: ${uncleaned}`);
 
   // The rows are in; a failed recompute leaves match_stats behind them. Said
   // as that, never as "not published" — the athlete already has the points.

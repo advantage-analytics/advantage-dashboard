@@ -7,6 +7,7 @@ import { after } from "next/server";
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import {
+  forgetCleaner,
   countImported,
   readMatchStats,
   readPublished,
@@ -251,7 +252,7 @@ async function recordCleaner(
         .map((part) => part?.trim())
         .filter(Boolean)
         .join(" ") || null;
-    await db
+    const { error } = await db
       .from("matches")
       .update({
         cleaned_by: userId,
@@ -259,6 +260,8 @@ async function recordCleaner(
         cleaned_at: new Date().toISOString(),
       })
       .eq("id", matchId);
+    // The client answers a refusal, it does not throw one.
+    if (error) throw new Error(error.message);
   } catch (err) {
     console.error("[clean:save] cleaner not recorded", err);
   }
@@ -268,10 +271,8 @@ async function clearCleaner(
   db: ReturnType<typeof createAdminClient>,
   matchId: string,
 ) {
-  await db
-    .from("matches")
-    .update({ cleaned_by: null, cleaned_by_name: null, cleaned_at: null })
-    .eq("id", matchId);
+  const error = await forgetCleaner(db, matchId);
+  if (error) throw new Error(error);
 }
 
 export type UndoCleanMatchResult = { ok: true } | { ok: false; error: string };
