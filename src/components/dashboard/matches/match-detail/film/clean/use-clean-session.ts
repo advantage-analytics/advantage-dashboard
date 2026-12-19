@@ -50,6 +50,7 @@ import {
   planGameSplit,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
+import { volleyLinkWrites } from "@/lib/services/labels/volley-link";
 import {
   applyPointMove,
   applyShotDelete,
@@ -287,6 +288,50 @@ function withShotChange(
   return replace(rows, before.id, () => settled);
 }
 
+/**
+ * A shot's own values patched, and the console's volley link with it
+ * (`volleyLinkWrites`): a ball taken out of the air never bounced, so the
+ * stroke before a volley or an overhead "lands" where that stroke met it.
+ * Making a stroke one, or placing either of the two ends, moves the other.
+ */
+export function patchShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const before = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
+  if (!before) return [...rows];
+  return withVolleyLink(
+    withShotChange(rows, shotId, (s) => applyLabelShotPatch(s, patch)),
+    shotId,
+    before,
+    patch,
+  );
+}
+
+function withVolleyLink(
+  rows: LabelPoint[],
+  shotId: string,
+  before: LabelPoint["shots"][number],
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const point = pointOfShot(rows, shotId);
+  if (!point) return rows;
+  let next = rows;
+  for (const write of volleyLinkWrites({
+    point,
+    shotId,
+    before,
+    patch,
+    ghosts: false,
+  })) {
+    next = withShotChange(next, write.shotId, (s) =>
+      applyLabelShotPatch(s, write.patch),
+    );
+  }
+  return next;
+}
+
 /** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
 function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
   return replace(rows, id, (p) => {
@@ -392,12 +437,15 @@ export function callShotRows(
   rows: readonly LabelPoint[],
   shotId: string,
   patch: LabelShotPatch,
+  /** False when the patch places the ball itself: nothing is worked out. */
+  estimate = true,
 ): LabelPoint[] {
   const point = pointOfShot(rows, shotId);
   const before = point?.shots.find((s) => s.id === shotId);
   if (!point || !before) return [...rows];
   const called = withShotChange(rows, shotId, (s) => {
     const next = applyLabelShotPatch(s, patch);
+    if (!estimate) return next;
     // A landing nobody measured goes where the new call puts it: called
     // out, past the line; in the net, short of it (`landingForCall`).
     const landing = landingForCall(next, NO_HANDS);
@@ -434,6 +482,32 @@ export function callShotRows(
       ),
     })),
     point.id,
+  );
+}
+
+/**
+ * A hit or a landing placed on the court (`positionPatch`). Where the ends
+ * now read the ball out, in the net or back in, the point follows as it does
+ * for a call: a miss takes the one or two strokes after it, and a ball put
+ * back in gives them back.
+ */
+export function placeShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  end: "contact" | "landing",
+  at: { x: number; y: number },
+): LabelPoint[] {
+  const shot = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
+  if (!shot) return [...rows];
+  const patch = positionPatch(labelShotValues(shot), end, at);
+  if (!("result" in patch) || patch.result === shot.result) {
+    return patchShotRows(rows, shotId, patch);
+  }
+  return withVolleyLink(
+    callShotRows(rows, shotId, patch, false),
+    shotId,
+    shot,
+    patch,
   );
 }
 
@@ -1367,9 +1441,7 @@ export function useCleanSession(
           if (keys.length === 1 && patch.hitter) {
             return hitterRows(r, shotId, patch.hitter);
           }
-          return withShotChange(r, shotId, (s) =>
-            applyLabelShotPatch(s, patch),
-          );
+          return patchShotRows(r, shotId, patch);
         }),
       [commit],
     ),
@@ -1389,12 +1461,7 @@ export function useCleanSession(
       [commit],
     ),
     placeShot: useCallback(
-      (shotId, end, at) =>
-        commit((r) =>
-          withShotChange(r, shotId, (s) =>
-            applyLabelShotPatch(s, positionPatch(labelShotValues(s), end, at)),
-          ),
-        ),
+      (shotId, end, at) => commit((r) => placeShotRows(r, shotId, end, at)),
       [commit],
     ),
     setChecked: useCallback(

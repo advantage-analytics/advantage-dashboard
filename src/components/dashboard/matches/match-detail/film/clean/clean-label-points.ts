@@ -405,6 +405,14 @@ export function toMatchPoints(
   const reshaped = rows.some(
     (r) => !sourceById.has(r.id) || r.status === "deleted",
   );
+  // The stretch of film each analysed stroke's own point ran for: a point
+  // that took strokes in (combined) runs as long as the points they came from.
+  const spanByShot = new Map<string, { start: number; end: number }>();
+  for (const p of source) {
+    if (p.videoTime === null || p.duration === null) continue;
+    const span = { start: p.videoTime, end: p.videoTime + p.duration };
+    for (const s of p.shots ?? []) spanByShot.set(s.id, span);
+  }
   const out: MatchPoint[] = [];
   let previous: MatchPoint | null = null;
   // A point combined into its neighbour is a tombstone: the film skips it.
@@ -424,6 +432,27 @@ export function toMatchPoints(
       return seededShots.get(s.id) === s ? was : toMatchShot(s, was);
     });
     const first = shots.find((s) => s.videoTime !== null)?.videoTime ?? null;
+    const spans = shots.flatMap((s) => spanByShot.get(s.id) ?? []);
+    const own =
+      original && template.videoTime !== null && template.duration !== null
+        ? [
+            {
+              start: template.videoTime,
+              end: template.videoTime + template.duration,
+            },
+          ]
+        : [];
+    const starts = [...own, ...spans].map((span) => span.start);
+    const videoTime = original
+      ? starts.length > 0
+        ? Math.min(...starts)
+        : template.videoTime
+      : (first ?? template.videoTime);
+    const ends = [...own, ...spans].map((span) => span.end);
+    const duration =
+      videoTime !== null && ends.length > 0
+        ? Math.max(0, Math.max(...ends) - videoTime)
+        : template.duration;
     const point: MatchPoint = {
       ...template,
       id: row.id,
@@ -434,7 +463,8 @@ export function toMatchPoints(
         row.server === null ? template.serverIsPlayer1 : row.server === "p1",
       shots,
       rallyLength: original ? template.rallyLength : shots.length,
-      videoTime: original ? template.videoTime : (first ?? template.videoTime),
+      videoTime,
+      duration,
       saved: original ? template.saved : false,
       savedBy: original ? template.savedBy : [],
       wonByPlayer1:

@@ -520,9 +520,13 @@ export function useCleanTools({
           );
         }
         if (short && theirs) {
+          const name = names[short.side];
+          const other = names[short.side === "p1" ? "p2" : "p1"];
           return ask(
-            `Could be ${names[short.side]}’s`,
-            `Every game adds up, but ${names[short.side]} has ${short.by} too few. One game went to the wrong player.`,
+            `Did ${name} win this?`,
+            short.by === 1
+              ? `The set is one game short for ${name}. Every game adds up, so one of ${other}’s games is really ${name}’s. Watch this one to see who won it.`
+              : `The set is ${short.by} games short for ${name}. Every game adds up, so ${short.by} of ${other}’s games are really ${name}’s. Watch this one to see who won it.`,
             [{ label: "Check", run: () => onSelectPoint(theirs.pointId) }],
           );
         }

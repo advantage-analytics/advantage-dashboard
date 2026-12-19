@@ -17,6 +17,8 @@ import {
   insertPointRows,
   movePointRows,
   ordinaryGameRows,
+  patchShotRows,
+  placeShotRows,
   restoreShotRows,
   settleGameRows,
   settleServeOrderRows,
@@ -32,6 +34,10 @@ import { structureMoves } from "@/components/dashboard/matches/match-detail/film
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
+import {
+  applyPointCombine,
+  planPointCombine,
+} from "@/lib/services/labels/point-combine";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { gameKey, labelScores } from "@/lib/services/labels/score";
 import type { LabelPoint } from "@/lib/services/labels/session";
@@ -355,6 +361,154 @@ test.describe("Clean match: a game start taken away, and a game's only point mov
     expect(at("c2").map((m) => m.label)).not.toContain(
       "Combine with game above",
     );
+  });
+});
+
+test.describe("Clean match: a ball taken out of the air", () => {
+  /** Kai's backhand lands at Lee's feet; Lee's forehand goes back deep. */
+  const point = pt({
+    id: "v",
+    gameNumber: 1,
+    serverIsPlayer1: true,
+    wonByPlayer1: true,
+    resultType: "Forehand Winner",
+    videoTime: 10,
+    shots: [
+      shot("v1", 1, true, "First Serve", "In", 10),
+      {
+        ...shot("v2", 2, false, "Backhand", "In", 11),
+        contactX: 1,
+        contactY: 23,
+        landingX: 0,
+        landingY: 5,
+      },
+      {
+        ...shot("v3", 3, true, "Forehand", "In", 12),
+        contactX: 2,
+        contactY: 3,
+        landingX: 0,
+        landingY: 20,
+      },
+    ],
+  });
+  const ends = (rows: LabelPoint[], id: string) => {
+    const s = rows[0].shots.find((x) => x.id === id)!;
+    return {
+      contact: [s.contactX, s.contactY],
+      landing: [s.landingX, s.landingY],
+    };
+  };
+  const volleyed = () =>
+    patchShotRows(toLabelPoints([point]), "v3", { stroke: "forehand_volley" });
+
+  test("made a volley, the ball before it lands where the volley met it", () => {
+    const rows = volleyed();
+    expect(ends(rows, "v2").landing).toEqual([2, 3]);
+    // The volley's own ends are as they were.
+    expect(ends(rows, "v3")).toEqual({ contact: [2, 3], landing: [0, 20] });
+  });
+
+  test("the volley's hit moved on the court takes that landing with it", () => {
+    const rows = placeShotRows(volleyed(), "v3", "contact", { x: 1, y: 4 });
+    expect(ends(rows, "v3").contact).toEqual([1, 4]);
+    expect(ends(rows, "v2").landing).toEqual([1, 4]);
+  });
+
+  test("and the landing moved takes the volley's hit with it", () => {
+    const rows = placeShotRows(volleyed(), "v2", "landing", { x: 0.5, y: 6 });
+    expect(ends(rows, "v2").landing).toEqual([0.5, 6]);
+    expect(ends(rows, "v3").contact).toEqual([0.5, 6]);
+  });
+
+  test("a groundstroke's ends are its own", () => {
+    const rows = placeShotRows(toLabelPoints([point]), "v3", "contact", {
+      x: 1,
+      y: 4,
+    });
+    expect(ends(rows, "v2").landing).toEqual([0, 5]);
+  });
+});
+
+test.describe("Clean match: a combined point's film", () => {
+  /** One rally the analysis cut in two: 10 s to 15 s, then 20 s to 28 s. */
+  const halves = [
+    { ...ace("h1", 1, 10), duration: 5 },
+    { ...ace("h2", 1, 20), duration: 8 },
+    { ...ace("h3", 1, 40), duration: 4 },
+  ];
+  const combined = (pointId: string, direction: "above" | "below") => {
+    const seeded = toLabelPoints(halves);
+    const plan = planPointCombine(seeded, pointId, direction);
+    if ("error" in plan) throw new Error(plan.error);
+    return toMatchPoints(applyPointCombine(seeded, plan.write), seeded, halves);
+  };
+
+  test("it runs from the first point's start to the second point's end", () => {
+    for (const back of [combined("h1", "below"), combined("h2", "above")]) {
+      expect(back.map((p) => p.shots?.length)).toEqual([2, 1]);
+      expect([back[0].videoTime, back[0].duration]).toEqual([10, 18]);
+      // The point after them is as it was.
+      expect([back[1].videoTime, back[1].duration]).toEqual([40, 4]);
+    }
+  });
+});
+
+test.describe("Clean match: a ball placed on the court", () => {
+  /** Lee serves; the third ball is a measured forehand, in, then two more. */
+  const rally = pt({
+    id: "r",
+    gameNumber: 1,
+    serverIsPlayer1: true,
+    wonByPlayer1: true,
+    resultType: "Forehand Winner",
+    videoTime: 10,
+    shots: [
+      shot("r1", 1, true, "First Serve", "In", 10),
+      shot("r2", 2, false, "Backhand", "In", 11),
+      {
+        ...shot("r3", 3, true, "Forehand", "In", 12),
+        contactX: 1,
+        contactY: -0.3,
+        landingX: 0,
+        landingY: 20,
+      },
+      shot("r4", 4, false, "Backhand", "In", 13),
+      shot("r5", 5, true, "Forehand", "In", 14),
+    ],
+  });
+  const liveShots = (rows: LabelPoint[]) =>
+    rows[0].shots.filter((s) => s.status !== "deleted").map((s) => s.id);
+
+  test("placed out, it is called out and the balls after it go, as a call does", () => {
+    const rows = placeShotRows(toLabelPoints([rally]), "r3", "landing", {
+      x: 8,
+      y: 20,
+    });
+    const placed = rows[0].shots.find((s) => s.id === "r3");
+    expect(placed?.result).toBe("out");
+    expect([placed?.landingX, placed?.landingY]).toEqual([8, 20]);
+    expect(liveShots(rows)).toEqual(["r1", "r2", "r3"]);
+    // Lee missed, so the point is Kai's.
+    expect(rows[0].winner).toBe("p2");
+  });
+
+  test("placed back in, the balls after it come back", () => {
+    const out = placeShotRows(toLabelPoints([rally]), "r3", "landing", {
+      x: 8,
+      y: 20,
+    });
+    const back = placeShotRows(out, "r3", "landing", { x: 0, y: 20 });
+    expect(back[0].shots.find((s) => s.id === "r3")?.result).toBe("in");
+    expect(liveShots(back)).toEqual(["r1", "r2", "r3", "r4", "r5"]);
+  });
+
+  test("moved within the court, nothing else changes", () => {
+    const rows = placeShotRows(toLabelPoints([rally]), "r3", "landing", {
+      x: 2,
+      y: 19,
+    });
+    expect(liveShots(rows)).toEqual(["r1", "r2", "r3", "r4", "r5"]);
+    expect(rows[0].winner).toBe("p1");
   });
 });
 
