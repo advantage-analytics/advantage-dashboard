@@ -551,9 +551,11 @@ test.describe("a game header while cleaning", () => {
 
   test("the question waits for the pointer, and cannot draw over the game's name", () => {
     const question = clean.slice(clean.indexOf('data-game-question=""'));
-    expect(question).toContain("hidden");
-    expect(question).toContain("group-hover/band:flex");
-    expect(question).toContain("group-focus-within/band:flex");
+    // Out of sight and out of the tab order at rest; a crossfade brings it.
+    expect(question).toContain("invisible");
+    expect(question).toContain("group-hover/band:visible");
+    expect(question).toContain("group-focus-within/band:visible");
+    expect(question).toContain("motion-reduce:transition-[opacity,visibility]");
     // Bounded on the left, and its words cut before its answers are.
     expect(question).toContain("left-[172px]");
     expect(question).toContain("truncate");

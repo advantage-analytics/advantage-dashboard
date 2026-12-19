@@ -871,7 +871,7 @@ export const PointList = memo(function PointList({
                           // The game's question sits here while the pointer
                           // is on the header (`data-game-question`).
                           cleaning &&
-                            "group-has-[[data-game-question]]/band:group-focus-within/band:invisible group-has-[[data-game-question]]/band:group-hover/band:invisible",
+                            "transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-has-[[data-game-question]]/band:group-focus-within/band:opacity-0 group-has-[[data-game-question]]/band:group-focus-within/band:delay-75 group-has-[[data-game-question]]/band:group-hover/band:opacity-0 group-has-[[data-game-question]]/band:group-hover/band:delay-75",
                         )}
                       >
                         {group.gameScore ? `${group.gameScore} · ` : ""}

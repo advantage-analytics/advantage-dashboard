@@ -483,7 +483,14 @@ export function useCleanTools({
         // them: a game's question is often wrong, and must not cost the
         // fact that is always right. With the pointer on the header (or the
         // keyboard in it) the question takes their place, flag first, with
-        // its answers (point-list.tsx hides the score for as long).
+        // its answers (point-list.tsx fades the score out for as long).
+        //
+        // The swap is a crossfade, the question settling in from 4px to its
+        // right: it arrives 75ms after the pointer does, so a pointer on its
+        // way down the list does not set every header flickering, and it
+        // leaves at once and faster than it came (200ms against 300ms, on
+        // the gentle curve: the expo one finishes a fade before it is seen).
+        // With reduced motion it only fades.
         const ask = (
           text: string,
           title: string,
@@ -497,7 +504,7 @@ export function useCleanTools({
               draggable={false}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={actions[0].run}
-              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] group-focus-within/band:opacity-0 group-hover/band:opacity-0 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
             >
               <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
             </button>
@@ -505,7 +512,7 @@ export function useCleanTools({
               data-game-question=""
               // From past the game's name to the row's end: longer words are cut,
               // never drawn over the name.
-              className="mono tabular absolute right-[14px] bottom-[5px] left-[172px] hidden h-[22px] items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] group-focus-within/band:flex group-hover/band:flex"
+              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility]"
             >
               <Flag
                 className="size-3 shrink-0"
@@ -515,7 +522,17 @@ export function useCleanTools({
               {/* The words are the first answer: pressing them goes to the
                   point to look at, so "Check" need not be spelled beside
                   them in a header this narrow. */}
-              <ChromeTooltip label={title} side="bottom" wrap>
+              {/* The question in full (the header may cut it), why it is
+                  asked, and what a press does: under the words it explains,
+                  flush with the row's end. */}
+              <ChromeTooltip
+                label={text}
+                detail={[title, "Press to go to the point to look at."]}
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                wrap
+              >
                 <button
                   type="button"
                   data-game-check=""
