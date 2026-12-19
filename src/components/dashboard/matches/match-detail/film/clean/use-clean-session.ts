@@ -43,11 +43,15 @@ import {
 } from "@/lib/services/labels/game-serve-fix";
 import {
   applyGameShift,
+  type GameCombineDirection,
+  planGameCombine,
   planGamePullFrom,
   planGameShift,
   planGameSplit,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
+import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
+import { volleyLinkWrites } from "@/lib/services/labels/volley-link";
 import {
   applyPointMove,
   applyShotDelete,
@@ -145,7 +149,7 @@ export interface CleanSession {
   marks: LabelMarks;
   checked: number;
   total: number;
-  /** Points changed from Advantage's reading — "Update stats · N". */
+  /** Points changed from Advantage's reading — once counted on the save button. */
   changed: number;
   /** Something a save would write: an edit, or a point newly checked. */
   unsaved: boolean;
@@ -169,6 +173,11 @@ export interface CleanSession {
   /** Who won and how, as the shots say it. */
   settlePoint(pointId: string): void;
   placeShot(shotId: string, end: "contact" | "landing", at: CourtPoint): void;
+  /**
+   * The court's net clicked: the shot went into it at `x` across the court.
+   * It is called Net, lands on the net line, and the point ends there.
+   */
+  netShot(shotId: string, x: number): void;
   setChecked(pointId: string, checked: boolean): void;
   switchPlayers(pointId: string): void;
   resetShot(shotId: string): void;
@@ -201,6 +210,17 @@ export interface CleanSession {
    * the analysis filed as one.
    */
   startGame(atPointId: string): void;
+  /**
+   * A game's start taken away (`planGameCombine`): the lower game's points
+   * join the upper, and the games after it move up one. For one game the
+   * analysis cut in two.
+   */
+  combineGames(game: LabelGame, direction: GameCombineDirection): void;
+  /**
+   * A game's only point moved into the game above or below it. Its own game
+   * is left with nothing, so it is gone and the games after it move up one.
+   */
+  movePointToGame(pointId: string, to: LabelGame): void;
   /**
    * The game of `pointId` made a tiebreak (`planTiebreakFold`): it and every
    * point after it in the set are one game, served one then two each. For a
@@ -272,6 +292,50 @@ function withShotChange(
   const ending = endingPatchForShotChange(before, after, false);
   const settled = ending ? applyLabelPointPatch(after, ending) : after;
   return replace(rows, before.id, () => settled);
+}
+
+/**
+ * A shot's own values patched, and the console's volley link with it
+ * (`volleyLinkWrites`): a ball taken out of the air never bounced, so the
+ * stroke before a volley or an overhead "lands" where that stroke met it.
+ * Making a stroke one, or placing either of the two ends, moves the other.
+ */
+export function patchShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const before = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
+  if (!before) return [...rows];
+  return withVolleyLink(
+    withShotChange(rows, shotId, (s) => applyLabelShotPatch(s, patch)),
+    shotId,
+    before,
+    patch,
+  );
+}
+
+function withVolleyLink(
+  rows: LabelPoint[],
+  shotId: string,
+  before: LabelPoint["shots"][number],
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const point = pointOfShot(rows, shotId);
+  if (!point) return rows;
+  let next = rows;
+  for (const write of volleyLinkWrites({
+    point,
+    shotId,
+    before,
+    patch,
+    ghosts: false,
+  })) {
+    next = withShotChange(next, write.shotId, (s) =>
+      applyLabelShotPatch(s, write.patch),
+    );
+  }
+  return next;
 }
 
 /** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
@@ -379,12 +443,15 @@ export function callShotRows(
   rows: readonly LabelPoint[],
   shotId: string,
   patch: LabelShotPatch,
+  /** False when the patch places the ball itself: nothing is worked out. */
+  estimate = true,
 ): LabelPoint[] {
   const point = pointOfShot(rows, shotId);
   const before = point?.shots.find((s) => s.id === shotId);
   if (!point || !before) return [...rows];
   const called = withShotChange(rows, shotId, (s) => {
     const next = applyLabelShotPatch(s, patch);
+    if (!estimate) return next;
     // A landing nobody measured goes where the new call puts it: called
     // out, past the line; in the net, short of it (`landingForCall`).
     const landing = landingForCall(next, NO_HANDS);
@@ -422,6 +489,63 @@ export function callShotRows(
     })),
     point.id,
   );
+}
+
+/**
+ * A hit or a landing placed on the court (`positionPatch`). Where the ends
+ * now read the ball out, in the net or back in, the point follows as it does
+ * for a call: a miss takes the one or two strokes after it, and a ball put
+ * back in gives them back.
+ */
+export function placeShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  end: "contact" | "landing",
+  at: { x: number; y: number },
+): LabelPoint[] {
+  const shot = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
+  if (!shot) return [...rows];
+  const patch = positionPatch(labelShotValues(shot), end, at);
+  if (!("result" in patch) || patch.result === shot.result) {
+    return patchShotRows(rows, shotId, patch);
+  }
+  return withVolleyLink(
+    callShotRows(rows, shotId, patch, false),
+    shotId,
+    shot,
+    patch,
+  );
+}
+
+/**
+ * A shot put into the net on the court: it lands on the net line at `x`, is
+ * called Net, and the point ends there (`endPointRows`). A first serve is a
+ * fault and no more: what follows it is the call's own rule
+ * (`callShotRows`), so it keeps its second serve. A second serve into the net
+ * is a double fault, and ends the point like any other ball.
+ */
+export function netShotRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  x: number,
+  newId: string,
+): LabelPoint[] | { error: string } {
+  const point = pointOfShot(rows, shotId);
+  const shot = point?.shots.find((s) => s.id === shotId);
+  if (!point || !shot) return { error: "That shot is not in this point." };
+  const landing = { landing_x: x, landing_y: BASELINE_M };
+  if (shot.stroke === "first_serve") {
+    return callShotRows(
+      rows,
+      shotId,
+      { ...landing, result: "net", result_called: true },
+      false,
+    );
+  }
+  const placed = withShotChange(rows, shotId, (s) =>
+    applyLabelShotPatch(s, landing),
+  );
+  return endPointRows(placed, point.id, shotId, newId, "net");
 }
 
 /** "Did the point end here?" answered yes, in one step back. */
@@ -829,6 +953,71 @@ export function startGameRows(
   return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
 }
 
+/**
+ * "Combine with game above / below" (`planGameCombine`): the lower game's
+ * points join the upper, players switched where the strokes say so. The
+ * lower game holds no row afterwards, so the games after it count one less.
+ */
+export function combineGameRows(
+  rows: readonly LabelPoint[],
+  game: LabelGame,
+  direction: GameCombineDirection,
+  adScoring: boolean,
+  start: LabelStartScore | null = null,
+): LabelPoint[] | { error: string } {
+  const plan = planGameCombine(
+    rows,
+    gameKey(game),
+    direction,
+    adScoring,
+    start,
+  );
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/**
+ * One point into another game, taking that game's server (the players switch
+ * where its strokes say the old server served it): the console's point move,
+ * with the switch always confirmed. Moved above the game's first point, it
+ * is the game's start now, and holds the lock the old first point held.
+ */
+export function movePointRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  to: LabelGame,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point) return { error: "That point is not in this match." };
+  const move = planPointMove(
+    point,
+    to,
+    destinationServerIn(rows, pointId, to),
+    true,
+  );
+  if ("error" in move) return move;
+  const moved = applyShotSwaps(
+    replace([...rows], pointId, (p) => applyPointMove(p, move.write)),
+    move.shots,
+  );
+  const live = moved.filter((p) => p.status !== "deleted");
+  const at = live.findIndex((p) => p.id === pointId);
+  const next = live[at + 1];
+  const startsIt =
+    next !== undefined &&
+    next.setNumber === to.setNumber &&
+    next.gameNumber === to.gameNumber &&
+    next.gameStartLocked === true;
+  if (!startsIt) return moved;
+  return moved.map((p) =>
+    p.id === pointId
+      ? { ...p, gameStartLocked: true }
+      : p.id === next.id
+        ? { ...p, gameStartLocked: false }
+        : p,
+  );
+}
+
 /** A game's leftovers moved on (`planGameShift`), players flipped where the server changes. */
 export function shiftRows(
   rows: readonly LabelPoint[],
@@ -1167,6 +1356,12 @@ export function useCleanSession(
       (shotId) => commit((r) => restoreShotRows(r, shotId)),
       [commit],
     ),
+    netShot: useCallback(
+      (shotId, x) => {
+        operate((r) => netShotRows(r, shotId, x, crypto.randomUUID()));
+      },
+      [operate],
+    ),
     endPointAt: useCallback(
       (pointId, shotId, call) => {
         operate((r) =>
@@ -1239,6 +1434,20 @@ export function useCleanSession(
       },
       [operate],
     ),
+    combineGames: useCallback(
+      (game, direction) => {
+        operate((r) =>
+          combineGameRows(r, game, direction, adScoring, startScore),
+        );
+      },
+      [operate, adScoring, startScore],
+    ),
+    movePointToGame: useCallback(
+      (pointId, to) => {
+        operate((r) => movePointRows(r, pointId, to));
+      },
+      [operate],
+    ),
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     undo: useCallback(
@@ -1275,9 +1484,7 @@ export function useCleanSession(
           if (keys.length === 1 && patch.hitter) {
             return hitterRows(r, shotId, patch.hitter);
           }
-          return withShotChange(r, shotId, (s) =>
-            applyLabelShotPatch(s, patch),
-          );
+          return patchShotRows(r, shotId, patch);
         }),
       [commit],
     ),
@@ -1297,12 +1504,7 @@ export function useCleanSession(
       [commit],
     ),
     placeShot: useCallback(
-      (shotId, end, at) =>
-        commit((r) =>
-          withShotChange(r, shotId, (s) =>
-            applyLabelShotPatch(s, positionPatch(labelShotValues(s), end, at)),
-          ),
-        ),
+      (shotId, end, at) => commit((r) => placeShotRows(r, shotId, end, at)),
       [commit],
     ),
     setChecked: useCallback(

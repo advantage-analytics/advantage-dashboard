@@ -127,7 +127,7 @@ export function cleanGuide(
       ...stops,
       ...games.issues.map((g) => stopAt(g.pointId, g.sentence)),
       ...(games.short?.games ?? []).map((g) =>
-        stopAt(g.pointId, "Could be the other player’s"),
+        stopAt(g.pointId, "Did the other player win this game?"),
       ),
     ],
   };

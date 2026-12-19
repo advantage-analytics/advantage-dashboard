@@ -335,7 +335,7 @@ export interface PointListTools {
   bandProps: (pointId: string) => React.HTMLAttributes<HTMLDivElement>;
   /** The header's handle, under the rows' badges; greyed on the first game. */
   bandLead: (pointId: string) => React.ReactNode;
-  /** A question about the game, in place of its score and server. */
+  /** A question about the game: a flag beside its score, the words on hover. */
   bandEnd: (pointId: string) => React.ReactNode;
   /** Before a row while a game is dragged: where it would land. */
   gap: (pointId: string) => React.ReactNode;
@@ -862,13 +862,22 @@ export const PointList = memo(function PointList({
                         Set {group.setNumber} · Game {group.gameNumber}
                       </span>
                       <div className="flex-1" />
-                      {(cleaning && tools.bandEnd(group.points[0].id)) || (
-                        <span className={t.gameMeta}>
-                          {group.gameScore ? `${group.gameScore} · ` : ""}
-                          {group.serverName} serves
-                          {group.tiebreak ? " first" : ""}
-                        </span>
-                      )}
+                      {/* A game's question is a flag beside the score at
+                          rest; who serves is read on every game. */}
+                      {cleaning && tools.bandEnd(group.points[0].id)}
+                      <span
+                        className={cn(
+                          t.gameMeta,
+                          // The game's question sits here while the pointer
+                          // is on the header (`data-game-question`).
+                          cleaning &&
+                            "group-has-[[data-game-question]]/band:group-focus-within/band:invisible group-has-[[data-game-question]]/band:group-hover/band:invisible",
+                        )}
+                      >
+                        {group.gameScore ? `${group.gameScore} · ` : ""}
+                        {group.serverName} serves
+                        {group.tiebreak ? " first" : ""}
+                      </span>
                     </div>
 
                     {group.points.map((point) => {

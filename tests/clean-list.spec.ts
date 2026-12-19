@@ -13,6 +13,7 @@ import {
   landingForCall,
   serveSideByOrder,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
+import { savedWords } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
 import { asQuestion } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { switchRest } from "@/components/dashboard/matches/match-detail/film/use-point-switch";
 import {
@@ -499,4 +500,62 @@ test("opening a point keeps its row in place unless its shots would not fit", ()
   expect(switchRest({ top: 300, height: 52 }, 136, box)).toBe(300);
   expect(switchRest({ top: 700, height: 52 }, 136, box)).toBe(612);
   expect(switchRest({ top: 700, height: 52 }, 900, box)).toBe(100);
+});
+
+test.describe("the bar after a save (option B)", () => {
+  test("a part-way save says what it did and what is left", () => {
+    expect(savedWords("14 points, 1 game to check")).toBe(
+      "Saved, stats updated. 14 points, 1 game left",
+    );
+    expect(savedWords("1 point to check")).toBe(
+      "Saved, stats updated. 1 point left",
+    );
+    // A game's own sentence is left as it reads.
+    expect(savedWords("2 games don’t add up")).toBe(
+      "Saved, stats updated. 2 games don’t add up",
+    );
+  });
+
+  test("the save that leaves nothing to check says the match is cleaned", () => {
+    expect(savedWords(null)).toBe("Cleaned, stats updated");
+  });
+
+  test("the button never reads as the last step while something is left", () => {
+    const bar = readFileSync(
+      "src/components/dashboard/matches/match-detail/film/clean/clean-bar.tsx",
+      "utf8",
+    );
+    expect(bar).toContain('"Save progress"');
+    expect(bar).toContain('"Finish cleaning"');
+    expect(bar).toContain('"Keep cleaning"');
+    expect(bar).not.toContain("Update stats");
+  });
+});
+
+test.describe("a game header while cleaning", () => {
+  const list = readFileSync(
+    "src/components/dashboard/matches/match-detail/film/point-list.tsx",
+    "utf8",
+  );
+  const clean = readFileSync(
+    "src/components/dashboard/matches/match-detail/film/clean/clean-point-list.tsx",
+    "utf8",
+  );
+
+  test("the score and server are drawn whether or not the game has a question", () => {
+    expect(list).toContain("{cleaning && tools.bandEnd(group.points[0].id)}");
+    // The question once took their place: `bandEnd(...) || <score and server>`.
+    expect(list).not.toMatch(/tools\.bandEnd\([^)]*\)\)\s*\|\|/);
+    expect(list).toContain("{group.serverName} serves");
+  });
+
+  test("the question waits for the pointer, and cannot draw over the game's name", () => {
+    const question = clean.slice(clean.indexOf('data-game-question=""'));
+    expect(question).toContain("hidden");
+    expect(question).toContain("group-hover/band:flex");
+    expect(question).toContain("group-focus-within/band:flex");
+    // Bounded on the left, and its words cut before its answers are.
+    expect(question).toContain("left-[172px]");
+    expect(question).toContain("truncate");
+  });
 });

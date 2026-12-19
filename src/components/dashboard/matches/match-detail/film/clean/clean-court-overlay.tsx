@@ -3,6 +3,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 
 import type { MatchShot } from "@/lib/data/match-points-server";
+import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 
 import { fromCourtPercent, toCourtPercent } from "../film-court";
 import {
@@ -28,6 +29,8 @@ import {
  * the whole card to a corner (`useCornerDrag`).
  */
 const GRAB_PX = 10;
+/** How near the net line a press counts as on the net. */
+const NET_PX = 6;
 const YOU = "#60A5FA";
 const OPP = "#94A3B8";
 const RED = "#FF6478";
@@ -44,6 +47,7 @@ export function CleanCourtOverlay({
   youIsPlayer1,
   youLow,
   onPlace,
+  onNet,
 }: {
   /** The point's shots as edited. */
   shots: readonly MatchShot[];
@@ -58,11 +62,34 @@ export function CleanCourtOverlay({
   /** The court's orientation for this point, as `pointMarks` chose it. */
   youLow: boolean;
   onPlace: (shotId: string, end: End, at: CourtPoint) => void;
+  /**
+   * A click on the net: the shot went into it, `x` metres across the court.
+   * Absent, the net is court like any other.
+   */
+  onNet?: (shotId: string, x: number) => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ end: End; at: Pct } | null>(null);
+  const [drag, setDrag] = useState<{
+    end: End;
+    at: Pct;
+    /** Pressed on the net: released there, the shot went into it. */
+    net?: boolean;
+  } | null>(null);
   const [near, setNear] = useState<End | null>(null);
-  const [hover, setHover] = useState<{ end: End; at: Pct } | null>(null);
+  const [hover, setHover] = useState<{
+    end: End;
+    at: Pct;
+    net?: boolean;
+  } | null>(null);
+  // Where the net is drawn, and how near a click counts as on it.
+  const netY = toCourtPercent(0, BASELINE_M, true).y;
+  const onNetLine = (p: Pct, rect: DOMRect) =>
+    onNet !== undefined && (Math.abs(p.y - netY) / 100) * rect.height <= NET_PX;
+  const netMark = (p: Pct) => ({
+    end: "landing" as const,
+    at: { x: p.x, y: netY },
+    net: true,
+  });
   const selected = shots.find((s) => s.id === selectedId) ?? null;
   const hitterTop = selected
     ? hitterAtTop(
@@ -115,11 +142,20 @@ export function CleanCourtOverlay({
     const { at: p, rect } = pointer(e);
     e.currentTarget.setPointerCapture(e.pointerId);
     setHover(null);
-    setDrag({ end: nearOf(p, rect) ?? endAt(p, e.shiftKey), at: p });
+    const grab = nearOf(p, rect);
+    setDrag(
+      // Shift places on the net's line as on any other court: a volley met
+      // at the net is a hit, not a ball into it.
+      grab === null && !e.shiftKey && onNetLine(p, rect)
+        ? netMark(p)
+        : { end: grab ?? endAt(p, e.shiftKey), at: p },
+    );
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const { at: p, rect } = pointer(e);
     if (drag) {
+      // Whether it is still the net is asked where it is let go: a press
+      // that drifts off the line and back is the same click.
       setDrag({ ...drag, at: p });
       return;
     }
@@ -127,14 +163,22 @@ export function CleanCourtOverlay({
     setNear(grab);
     // Over empty court: what a click here would place.
     setHover(
-      grab === null && selected ? { end: endAt(p, e.shiftKey), at: p } : null,
+      grab !== null || !selected
+        ? null
+        : !e.shiftKey && onNetLine(p, rect)
+          ? netMark(p)
+          : { end: endAt(p, e.shiftKey), at: p },
     );
   };
   const onUp = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag || !selected) return;
     e.stopPropagation();
-    const { at: p } = pointer(e);
+    const { at: p, rect } = pointer(e);
     setDrag(null);
+    if (drag.net && onNet && !e.shiftKey && onNetLine(p, rect)) {
+      onNet(selected.id, fromCourtPercent(p.x, netY, youLow).x);
+      return;
+    }
     onPlace(selected.id, drag.end, fromCourtPercent(p.x, p.y, youLow));
   };
 
@@ -153,7 +197,7 @@ export function CleanCourtOverlay({
     <div
       ref={boxRef}
       data-clean-court=""
-      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing; drag a mark to move it"
+      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it (hold Shift to place on the net line instead); drag a mark to move it"
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -189,7 +233,7 @@ export function CleanCourtOverlay({
       {hover && selected ? (
         <span
           aria-hidden="true"
-          data-clean-court-hover={hover.end}
+          data-clean-court-hover={hover.net ? "net" : hover.end}
           className="pointer-events-none absolute"
           style={{ left: `${hover.at.x}%`, top: `${hover.at.y}%` }}
         >
@@ -211,7 +255,7 @@ export function CleanCourtOverlay({
             }}
           />
           <span className="absolute top-[-5px] left-[9px] rounded-[3px] bg-black/70 px-1 text-[9px] leading-[13px] whitespace-nowrap text-white">
-            {hover.end === "contact" ? "Hit" : "Lands"}
+            {hover.net ? "Net" : hover.end === "contact" ? "Hit" : "Lands"}
           </span>
         </span>
       ) : null}

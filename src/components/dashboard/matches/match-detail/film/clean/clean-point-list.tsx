@@ -478,31 +478,69 @@ export function useCleanTools({
           issue || asked?.actions.some((a) => a.kind === "move")
             ? asked
             : undefined;
+        // At rest the header keeps its score and server, which every game
+        // is read by, and a game with a question adds only a flag beside
+        // them: a game's question is often wrong, and must not cost the
+        // fact that is always right. With the pointer on the header (or the
+        // keyboard in it) the question takes their place, flag first, with
+        // its answers (point-list.tsx hides the score for as long).
         const ask = (
           text: string,
           title: string,
           actions: { label: string; run: () => void }[],
         ) => (
-          <span
-            data-game-question=""
-            className="mono tabular flex items-center gap-2 text-[10px] text-[rgb(252,211,77)]"
-          >
-            <ChromeTooltip label={title} side="bottom" wrap>
-              <span>{text}</span>
-            </ChromeTooltip>
-            {actions.map((a) => (
-              <button
-                key={a.label}
-                type="button"
-                draggable={false}
-                onMouseDown={(event) => event.stopPropagation()}
-                onClick={a.run}
-                className="cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
-              >
-                {a.label}
-              </button>
-            ))}
-          </span>
+          <>
+            <button
+              type="button"
+              data-game-flag=""
+              aria-label={`${text}. ${actions[0].label}`}
+              draggable={false}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={actions[0].run}
+              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] group-focus-within/band:opacity-0 group-hover/band:opacity-0 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            >
+              <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
+            </button>
+            <span
+              data-game-question=""
+              // From past the game's name to the row's end: longer words are cut,
+              // never drawn over the name.
+              className="mono tabular absolute right-[14px] bottom-[5px] left-[172px] hidden h-[22px] items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] group-focus-within/band:flex group-hover/band:flex"
+            >
+              <Flag
+                className="size-3 shrink-0"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              {/* The words are the first answer: pressing them goes to the
+                  point to look at, so "Check" need not be spelled beside
+                  them in a header this narrow. */}
+              <ChromeTooltip label={title} side="bottom" wrap>
+                <button
+                  type="button"
+                  data-game-check=""
+                  draggable={false}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={actions[0].run}
+                  className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                >
+                  {text}
+                </button>
+              </ChromeTooltip>
+              {actions.slice(1).map((a) => (
+                <button
+                  key={a.label}
+                  type="button"
+                  draggable={false}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={a.run}
+                  className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                >
+                  {a.label}
+                </button>
+              ))}
+            </span>
+          </>
         );
         const right = (g: { firstPointId: string }) => ({
           label: "It’s right",
@@ -520,9 +558,13 @@ export function useCleanTools({
           );
         }
         if (short && theirs) {
+          const name = names[short.side];
+          const other = names[short.side === "p1" ? "p2" : "p1"];
           return ask(
-            `Could be ${names[short.side]}’s`,
-            `Every game adds up, but ${names[short.side]} has ${short.by} too few. One game went to the wrong player.`,
+            `Did ${name} win this?`,
+            short.by === 1
+              ? `The set is one game short for ${name}. Every game adds up, so one of ${other}’s games is really ${name}’s. Watch this one to see who won it.`
+              : `The set is ${short.by} games short for ${name}. Every game adds up, so ${short.by} of ${other}’s games are really ${name}’s. Watch this one to see who won it.`,
             [{ label: "Check", run: () => onSelectPoint(theirs.pointId) }],
           );
         }
@@ -530,13 +572,18 @@ export function useCleanTools({
         return ask(
           q.text,
           q.title,
-          q.actions.map((a) => ({
-            label: a.label,
-            run:
-              a.kind === "recheck"
-                ? () => onSelectPoint(a.pointId)
-                : () => onShiftGameOverflow(a.fromPointId),
-          })),
+          [...q.actions]
+            .sort(
+              (a, b) =>
+                Number(b.kind === "recheck") - Number(a.kind === "recheck"),
+            )
+            .map((a) => ({
+              label: a.label,
+              run:
+                a.kind === "recheck"
+                  ? () => onSelectPoint(a.pointId)
+                  : () => onShiftGameOverflow(a.fromPointId),
+            })),
         );
       },
       gap: (pointId) =>
@@ -843,7 +890,7 @@ function SessionMenu({
         </>
       ) : null}
       <FilmDarkMenuNote>
-        Prototype: Update stats saves your changes to the match.
+        Save progress keeps your fixes and updates the stats.
       </FilmDarkMenuNote>
     </FilmDarkMenu>
   );
@@ -1239,7 +1286,9 @@ export function structureMoves(
 export function gameMoves(
   row: LabelPoint,
   session: Pick<CleanSession, "rows" | "moveGameBoundary"> &
-    Partial<Pick<CleanSession, "startGame">>,
+    Partial<
+      Pick<CleanSession, "startGame" | "combineGames" | "movePointToGame">
+    >,
 ): { label: string; description: string; run: () => void }[] {
   if (row.setNumber === null || row.gameNumber === null) return [];
   const live = session.rows.filter((p) => p.status !== "deleted");
@@ -1256,7 +1305,31 @@ export function gameMoves(
   });
   const nameOf = (p: LabelPoint) =>
     `game ${gameInSetOf(session.rows, gameOf(p))}`;
+  const cap = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
   const out: { label: string; description: string; run: () => void }[] = [];
+  // Ordinary games of one set trade points and starts; a tiebreak's are the
+  // tiebreak moves' own, and a set's edge is the score's to say.
+  const pairs = (p: LabelPoint | undefined): p is LabelPoint =>
+    p !== undefined &&
+    !same(p) &&
+    p.setNumber === row.setNumber &&
+    p.gameNumber !== null &&
+    p.gameType === "game" &&
+    row.gameType === "game";
+  const alone = !same(before) && !same(after);
+  const { combineGames, movePointToGame } = session;
+  if (alone && movePointToGame) {
+    // The game's only point: moved, its game holds nothing and is gone.
+    const gone = `${cap(nameOf(row))} has no other point, so it is removed and the games after it move up`;
+    for (const to of [before, after]) {
+      if (!pairs(to)) continue;
+      out.push({
+        label: `Move to ${nameOf(to)}`,
+        description: gone,
+        run: () => movePointToGame(row.id, gameOf(to)),
+      });
+    }
+  }
   if (
     before &&
     !same(before) &&
@@ -1280,6 +1353,23 @@ export function gameMoves(
       description: `This point then starts ${nameOf(after)}`,
       run: () => session.moveGameBoundary(gameOf(after), row.id),
     });
+  }
+  if (!alone && combineGames) {
+    // A game start that is not one: the two games are one again.
+    if (pairs(before)) {
+      out.push({
+        label: "Combine with game above",
+        description: `This game’s points join ${nameOf(before)}`,
+        run: () => combineGames(gameOf(row), "above"),
+      });
+    }
+    if (pairs(after)) {
+      out.push({
+        label: "Combine with game below",
+        description: `${cap(nameOf(after))}’s points join this game`,
+        run: () => combineGames(gameOf(row), "below"),
+      });
+    }
   }
   // Two games the analysis filed as one: a game started in the middle. Not
   // on a game's first point (it starts one already) or inside a tiebreak.
