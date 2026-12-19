@@ -12,8 +12,8 @@ import {
 
 import {
   BASE_BOARD_INSETS,
-  BOARD_ANCHORS,
   clampBoardPosition,
+  nearestAnchorBy,
   nudgeBoard,
   parseBoardAnchor,
   type BoardAnchor,
@@ -395,15 +395,5 @@ export function nearestRest(
     room: BoardSize,
   ) => BoardPosition,
 ): BoardAnchor {
-  let best: BoardAnchor = BOARD_ANCHORS[0];
-  let bestDistance = Infinity;
-  for (const anchor of BOARD_ANCHORS) {
-    const spot = rest(anchor, self, room);
-    const distance = Math.hypot(spot.left - at.left, spot.top - at.top);
-    if (distance < bestDistance) {
-      best = anchor;
-      bestDistance = distance;
-    }
-  }
-  return best;
+  return nearestAnchorBy(at, (anchor) => rest(anchor, self, room));
 }
