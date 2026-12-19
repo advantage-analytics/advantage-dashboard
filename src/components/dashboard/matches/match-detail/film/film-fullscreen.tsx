@@ -469,7 +469,6 @@ function FilmCourtLayer({
   );
   const move = useCornerDrag({
     storageKey,
-    insets,
     // Null, not a corner: a viewer who has never moved the court sees it
     // exactly where it is today, under the board.
     defaultAnchor: null,
