@@ -492,6 +492,9 @@ export function useCleanTools({
         // the gentle curve: the expo one finishes a fade before it is seen).
         // With reduced motion it only fades.
         //
+        // A finger has no hover (`touch:`): there the question is simply
+        // shown, in the score's place, so its answers can be reached.
+        //
         // `look` goes to the point to look at. It is what the flag and the
         // question's own words do when pressed, and nothing else ever is: an
         // answer that changes the match (moving a point on) is always a
@@ -510,7 +513,7 @@ export function useCleanTools({
               draggable={false}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={look ?? undefined}
-              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hidden"
             >
               <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
             </button>
@@ -518,7 +521,7 @@ export function useCleanTools({
               data-game-question=""
               // From past the game's name to the row's end: longer words are cut,
               // never drawn over the name.
-              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility]"
+              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
             >
               <Flag
                 className="size-3 shrink-0"

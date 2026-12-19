@@ -572,6 +572,9 @@ test.describe("a game header while cleaning", () => {
     expect(question).toContain("group-hover/band:visible");
     expect(question).toContain("group-focus-within/band:visible");
     expect(question).toContain("motion-reduce:transition-[opacity,visibility]");
+    // A finger cannot hover: there it is simply shown, answers and all.
+    expect(question).toContain("touch:visible");
+    expect(question).toContain("touch:opacity-100");
     // Bounded on the left, and its words cut before its answers are.
     expect(question).toContain("left-[172px]");
     expect(question).toContain("truncate");

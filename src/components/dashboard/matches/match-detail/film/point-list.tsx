@@ -869,9 +869,10 @@ export const PointList = memo(function PointList({
                         className={cn(
                           t.gameMeta,
                           // The game's question sits here while the pointer
-                          // is on the header (`data-game-question`).
+                          // is on the header (`data-game-question`), and
+                          // always where there is no pointer to hover with.
                           cleaning &&
-                            "transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-has-[[data-game-question]]/band:group-focus-within/band:opacity-0 group-has-[[data-game-question]]/band:group-focus-within/band:delay-75 group-has-[[data-game-question]]/band:group-hover/band:opacity-0 group-has-[[data-game-question]]/band:group-hover/band:delay-75",
+                            "transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-has-[[data-game-question]]/band:group-focus-within/band:opacity-0 group-has-[[data-game-question]]/band:group-focus-within/band:delay-75 group-has-[[data-game-question]]/band:group-hover/band:opacity-0 group-has-[[data-game-question]]/band:group-hover/band:delay-75 group-has-[[data-game-question]]/band:touch:opacity-0",
                         )}
                       >
                         {group.gameScore ? `${group.gameScore} · ` : ""}
