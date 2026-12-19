@@ -531,3 +531,31 @@ test.describe("the bar after a save (option B)", () => {
     expect(bar).not.toContain("Update stats");
   });
 });
+
+test.describe("a game header while cleaning", () => {
+  const list = readFileSync(
+    "src/components/dashboard/matches/match-detail/film/point-list.tsx",
+    "utf8",
+  );
+  const clean = readFileSync(
+    "src/components/dashboard/matches/match-detail/film/clean/clean-point-list.tsx",
+    "utf8",
+  );
+
+  test("the score and server are drawn whether or not the game has a question", () => {
+    expect(list).toContain("{cleaning && tools.bandEnd(group.points[0].id)}");
+    // The question once took their place: `bandEnd(...) || <score and server>`.
+    expect(list).not.toMatch(/tools\.bandEnd\([^)]*\)\)\s*\|\|/);
+    expect(list).toContain("{group.serverName} serves");
+  });
+
+  test("the question waits for the pointer, and cannot draw over the game's name", () => {
+    const question = clean.slice(clean.indexOf('data-game-question=""'));
+    expect(question).toContain("hidden");
+    expect(question).toContain("group-hover/band:flex");
+    expect(question).toContain("group-focus-within/band:flex");
+    // Bounded on the left, and its words cut before its answers are.
+    expect(question).toContain("left-[172px]");
+    expect(question).toContain("truncate");
+  });
+});

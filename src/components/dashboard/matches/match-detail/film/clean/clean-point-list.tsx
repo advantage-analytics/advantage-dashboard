@@ -503,7 +503,9 @@ export function useCleanTools({
             </button>
             <span
               data-game-question=""
-              className="mono tabular absolute right-[14px] bottom-[5px] hidden h-[22px] items-center gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] group-focus-within/band:flex group-hover/band:flex"
+              // From past the game's name to the row's end: longer words are cut,
+              // never drawn over the name.
+              className="mono tabular absolute right-[14px] bottom-[5px] left-[172px] hidden h-[22px] items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] group-focus-within/band:flex group-hover/band:flex"
             >
               <Flag
                 className="size-3 shrink-0"
@@ -520,7 +522,7 @@ export function useCleanTools({
                   draggable={false}
                   onMouseDown={(event) => event.stopPropagation()}
                   onClick={actions[0].run}
-                  className="cursor-pointer rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                  className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
                 >
                   {text}
                 </button>
@@ -532,7 +534,7 @@ export function useCleanTools({
                   draggable={false}
                   onMouseDown={(event) => event.stopPropagation()}
                   onClick={a.run}
-                  className="cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                  className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
                 >
                   {a.label}
                 </button>
@@ -1364,7 +1366,7 @@ export function gameMoves(
     if (pairs(after)) {
       out.push({
         label: "Combine with game below",
-        description: `${nameOf(after).charAt(0).toUpperCase()}${nameOf(after).slice(1)}’s points join this game`,
+        description: `${cap(nameOf(after))}’s points join this game`,
         run: () => combineGames(gameOf(row), "below"),
       });
     }

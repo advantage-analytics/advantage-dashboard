@@ -442,13 +442,14 @@ export function toMatchPoints(
             },
           ]
         : [];
-    const starts = [...own, ...spans].map((span) => span.start);
+    const covered = [...own, ...spans];
+    const starts = covered.map((span) => span.start);
     const videoTime = original
       ? starts.length > 0
         ? Math.min(...starts)
         : template.videoTime
       : (first ?? template.videoTime);
-    const ends = [...own, ...spans].map((span) => span.end);
+    const ends = covered.map((span) => span.end);
     const duration =
       videoTime !== null && ends.length > 0
         ? Math.max(0, Math.max(...ends) - videoTime)

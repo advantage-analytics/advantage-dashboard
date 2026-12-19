@@ -519,9 +519,10 @@ export function placeShotRows(
 
 /**
  * A shot put into the net on the court: it lands on the net line at `x`, is
- * called Net, and the point ends there (`endPointRows`). A serve is a fault
- * and no more: what follows it is the call's own rule (`callShotRows`), so a
- * first serve keeps its second.
+ * called Net, and the point ends there (`endPointRows`). A first serve is a
+ * fault and no more: what follows it is the call's own rule
+ * (`callShotRows`), so it keeps its second serve. A second serve into the net
+ * is a double fault, and ends the point like any other ball.
  */
 export function netShotRows(
   rows: readonly LabelPoint[],
@@ -533,7 +534,7 @@ export function netShotRows(
   const shot = point?.shots.find((s) => s.id === shotId);
   if (!point || !shot) return { error: "That shot is not in this point." };
   const landing = { landing_x: x, landing_y: BASELINE_M };
-  if (isServeStroke(shot.stroke)) {
+  if (shot.stroke === "first_serve") {
     return callShotRows(
       rows,
       shotId,

@@ -420,6 +420,35 @@ test.describe("Clean match: the net clicked on the court", () => {
   });
 });
 
+test.describe("Clean match: the net clicked on a second serve", () => {
+  test("it is a double fault, and every ball filed after it goes", () => {
+    const dbl = pt({
+      id: "d",
+      gameNumber: 1,
+      serverIsPlayer1: true,
+      wonByPlayer1: true,
+      resultType: "Forehand Winner",
+      videoTime: 30,
+      shots: [
+        shot("d1", 1, true, "First Serve", "Out", 30),
+        shot("d2", 2, true, "Second Serve", "In", 34),
+        shot("d3", 3, false, "Backhand", "In", 35),
+        shot("d4", 4, true, "Forehand", "In", 36),
+        shot("d5", 5, false, "Backhand", "In", 37),
+        shot("d6", 6, true, "Forehand", "In", 38),
+      ],
+    });
+    const rows = netShotRows(toLabelPoints([dbl]), "d2", 0, "new");
+    if ("error" in rows) throw new Error(rows.error);
+    expect(rows[0].shots.find((s) => s.id === "d2")?.result).toBe("net");
+    expect(
+      rows[0].shots.filter((s) => s.status !== "deleted").map((s) => s.id),
+    ).toEqual(["d1", "d2"]);
+    // Lee double faulted: the point is Kai's.
+    expect(rows[0].winner).toBe("p2");
+  });
+});
+
 test.describe("Clean match: a ball taken out of the air", () => {
   /** Kai's backhand lands at Lee's feet; Lee's forehand goes back deep. */
   const point = pt({

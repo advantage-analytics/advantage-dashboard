@@ -85,6 +85,11 @@ export function CleanCourtOverlay({
   const netY = toCourtPercent(0, BASELINE_M, true).y;
   const onNetLine = (p: Pct, rect: DOMRect) =>
     onNet !== undefined && (Math.abs(p.y - netY) / 100) * rect.height <= NET_PX;
+  const netMark = (p: Pct) => ({
+    end: "landing" as const,
+    at: { x: p.x, y: netY },
+    net: true,
+  });
   const selected = shots.find((s) => s.id === selectedId) ?? null;
   const hitterTop = selected
     ? hitterAtTop(
@@ -139,16 +144,19 @@ export function CleanCourtOverlay({
     setHover(null);
     const grab = nearOf(p, rect);
     setDrag(
-      grab === null && onNetLine(p, rect)
-        ? { end: "landing", at: { x: p.x, y: netY }, net: true }
+      // Shift places on the net's line as on any other court: a volley met
+      // at the net is a hit, not a ball into it.
+      grab === null && !e.shiftKey && onNetLine(p, rect)
+        ? netMark(p)
         : { end: grab ?? endAt(p, e.shiftKey), at: p },
     );
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const { at: p, rect } = pointer(e);
     if (drag) {
-      // Dragged off the net it is a landing like any other.
-      setDrag({ ...drag, at: p, net: drag.net && onNetLine(p, rect) });
+      // Whether it is still the net is asked where it is let go: a press
+      // that drifts off the line and back is the same click.
+      setDrag({ ...drag, at: p });
       return;
     }
     const grab = nearOf(p, rect);
@@ -157,8 +165,8 @@ export function CleanCourtOverlay({
     setHover(
       grab !== null || !selected
         ? null
-        : onNetLine(p, rect)
-          ? { end: "landing", at: { x: p.x, y: netY }, net: true }
+        : !e.shiftKey && onNetLine(p, rect)
+          ? netMark(p)
           : { end: endAt(p, e.shiftKey), at: p },
     );
   };
@@ -167,7 +175,7 @@ export function CleanCourtOverlay({
     e.stopPropagation();
     const { at: p, rect } = pointer(e);
     setDrag(null);
-    if (drag.net && onNet && onNetLine(p, rect)) {
+    if (drag.net && onNet && !e.shiftKey && onNetLine(p, rect)) {
       onNet(selected.id, fromCourtPercent(p.x, netY, youLow).x);
       return;
     }
@@ -189,7 +197,7 @@ export function CleanCourtOverlay({
     <div
       ref={boxRef}
       data-clean-court=""
-      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it; drag a mark to move it"
+      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it (hold Shift to place on the net line instead); drag a mark to move it"
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
