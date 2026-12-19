@@ -13,7 +13,7 @@ import {
 import {
   BASE_BOARD_INSETS,
   clampBoardPosition,
-  nearestAnchor,
+  nearestAnchorBy,
   nudgeBoard,
   parseBoardAnchor,
   type BoardAnchor,
@@ -103,8 +103,6 @@ export interface CornerDragOptions {
   fallback: BoardPosition;
   /** The polite sentence for a landing, e.g. "Scoreboard in the top left corner." */
   announce: (anchor: BoardAnchor) => string;
-  /** Defaults to the board's own clearances. */
-  insets?: BoardInsets;
 }
 
 export interface CornerDrag {
@@ -148,7 +146,6 @@ export function useCornerDrag({
   rest,
   fallback,
   announce,
-  insets = BASE_BOARD_INSETS,
 }: CornerDragOptions): CornerDrag {
   const ref = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<BoardAnchor | null>(() => {
@@ -217,7 +214,7 @@ export function useCornerDrag({
   // The corner a free object would land in, and the ghost sitting in it. Both
   // a pointer drag and a keyboard hold move it free, so both draw it.
   const target =
-    free && sizes ? nearestAnchor(free, sizes.self, sizes.room, insets) : null;
+    free && sizes ? nearestRest(free, sizes.self, sizes.room, rest) : null;
   const ghost = target && sizes ? rest(target, sizes.self, sizes.room) : null;
 
   /** Lands it in a corner and remembers it for this viewer. */
@@ -239,7 +236,7 @@ export function useCornerDrag({
   /** Drops a free object into the corner it is closest to. */
   const drop = (at: BoardPosition) => {
     if (!sizes) return;
-    settle(nearestAnchor(at, sizes.self, sizes.room, insets));
+    settle(nearestRest(at, sizes.self, sizes.room, rest));
   };
 
   /**
@@ -379,4 +376,24 @@ export function useCornerDrag({
       },
     },
   };
+}
+
+/**
+ * The corner whose resting spot is closest to where the object was let go.
+ * Its resting spot, not the bare corner: an object dropped into a corner the
+ * board already holds stacks against the board (the court under it, a note
+ * under the court), so measuring to the bare corner picked one whose landing
+ * spot could be far from the pointer, and the drop jumped away from it.
+ */
+export function nearestRest(
+  at: BoardPosition,
+  self: BoardSize,
+  room: BoardSize,
+  rest: (
+    anchor: BoardAnchor | null,
+    self: BoardSize,
+    room: BoardSize,
+  ) => BoardPosition,
+): BoardAnchor {
+  return nearestAnchorBy(at, (anchor) => rest(anchor, self, room));
 }

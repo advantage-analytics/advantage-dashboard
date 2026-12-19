@@ -18,6 +18,7 @@ import {
   NOTES_ON_STORAGE_KEY,
   parseNotesOn,
 } from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
+import { nearestRest } from "@/components/dashboard/matches/match-detail/film/use-corner-drag";
 import type { NoteAuthorRole, PointNote } from "@/lib/data/point-notes";
 
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
@@ -127,6 +128,37 @@ test.describe("rules", () => {
     expect(roomPointNote(undefined, "p1")).toBeNull();
     expect(roomPointNote({ ...notes, status: "ready" }, null)).toBeNull();
     expect(roomPointNote({ ...notes, status: "ready" }, "p1")?.body).toBe("n");
+  });
+
+  test("a note let go under the court lands in the stack, not the bottom corner", () => {
+    const room = { width: 1280, height: 700 };
+    const note = { width: 320, height: 80 };
+    const stack = {
+      board: {
+        anchor: "top-left",
+        position: { left: 24, top: 24 },
+        size: { width: 236, height: 146 },
+      } satisfies RoomStackObject,
+      court: {
+        anchor: "top-left",
+        position: { left: 24, top: 198 },
+        size: { width: 168, height: 296 },
+      } satisfies RoomStackObject,
+    };
+    const rest = (
+      at: Parameters<typeof noteRest>[0],
+      self: typeof note,
+      size: typeof room,
+    ) => noteRest(at, stack, self, size);
+    // The top-left corner's landing spot is under the court (24, 514); the
+    // bare bottom-left corner is nearer to this drop, and used to win.
+    expect(nearestRest({ left: 30, top: 520 }, note, room, rest)).toBe(
+      "top-left",
+    );
+    // Over on the right, an empty corner is still the nearest.
+    expect(nearestRest({ left: 930, top: 30 }, note, room, rest)).toBe(
+      "top-right",
+    );
   });
 
   test("under the court in the board's column, or under the board with it off", () => {
@@ -421,6 +453,17 @@ test.describe("in the browser", () => {
       "Playlist note.",
     );
     await expect(note.locator("[data-film-room-note-author]")).toHaveCount(0);
+    // "Read" follows the words: the line's text is not stretched to the
+    // column's far edge, so a short note keeps Read beside it.
+    const line = note.locator("[data-film-room-playlist-line]");
+    const spare = await line.locator("p").evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return (
+        el.getBoundingClientRect().width - range.getBoundingClientRect().width
+      );
+    });
+    expect(spare).toBeLessThan(2);
   });
 
   test("the opening comes in with a fade and an 8px rise, and leaves inert on a fade", async ({

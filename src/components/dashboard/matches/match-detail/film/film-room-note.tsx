@@ -499,10 +499,9 @@ function RoomPlaylistLine({
           className={cn("size-[18px] shrink-0 text-[9px]", DARK_AVATAR)}
         />
       ) : null}
-      <p
-        className="min-w-0 flex-1 truncate"
-        style={{ color: "var(--on-dark)" }}
-      >
+      {/* Not stretched: "Read" sits right after the words, not at the far
+          edge of the note's column. */}
+      <p className="min-w-0 truncate" style={{ color: "var(--on-dark)" }}>
         <span
           className="font-medium"
           style={{ color: "var(--on-dark-strong)" }}
