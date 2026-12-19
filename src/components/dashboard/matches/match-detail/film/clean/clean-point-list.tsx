@@ -491,19 +491,25 @@ export function useCleanTools({
         // leaves at once and faster than it came (200ms against 300ms, on
         // the gentle curve: the expo one finishes a fade before it is seen).
         // With reduced motion it only fades.
+        //
+        // `look` goes to the point to look at. It is what the flag and the
+        // question's own words do when pressed, and nothing else ever is: an
+        // answer that changes the match (moving a point on) is always a
+        // labelled link beside them.
         const ask = (
           text: string,
           title: string,
+          look: (() => void) | null,
           actions: { label: string; run: () => void }[],
         ) => (
           <>
             <button
               type="button"
               data-game-flag=""
-              aria-label={`${text}. ${actions[0].label}`}
+              aria-label={look ? `${text}. Check` : text}
               draggable={false}
               onMouseDown={(event) => event.stopPropagation()}
-              onClick={actions[0].run}
+              onClick={look ?? undefined}
               className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
             >
               <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
@@ -519,15 +525,17 @@ export function useCleanTools({
                 strokeWidth={2}
                 aria-hidden="true"
               />
-              {/* The words are the first answer: pressing them goes to the
-                  point to look at, so "Check" need not be spelled beside
-                  them in a header this narrow. */}
+              {/* Pressing the words goes to the point to look at, so
+                  "Check" need not be spelled beside them in a header this
+                  narrow. */}
               {/* The question in full (the header may cut it), why it is
                   asked, and what a press does: under the words it explains,
                   flush with the row's end. */}
               <ChromeTooltip
                 label={text}
-                detail={[title, "Press to go to the point to look at."]}
+                detail={
+                  look ? [title, "Press to go to the point to look at."] : title
+                }
                 side="bottom"
                 align="end"
                 sideOffset={8}
@@ -538,13 +546,13 @@ export function useCleanTools({
                   data-game-check=""
                   draggable={false}
                   onMouseDown={(event) => event.stopPropagation()}
-                  onClick={actions[0].run}
+                  onClick={look ?? undefined}
                   className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
                 >
                   {text}
                 </button>
               </ChromeTooltip>
-              {actions.slice(1).map((a) => (
+              {actions.map((a) => (
                 <button
                   key={a.label}
                   type="button"
@@ -568,10 +576,8 @@ export function useCleanTools({
             issue.text,
             q?.title ??
               "These points don’t finish the game. Usually one of their winners is wrong, or a point is in the next game.",
-            [
-              { label: "Check", run: () => onSelectPoint(issue.pointId) },
-              right(issue),
-            ],
+            () => onSelectPoint(issue.pointId),
+            [right(issue)],
           );
         }
         if (short && theirs) {
@@ -582,18 +588,19 @@ export function useCleanTools({
             short.by === 1
               ? `The set is one game short for ${name}. Every game adds up, so one of ${other}’s games is really ${name}’s. Watch this one to see who won it.`
               : `The set is ${short.by} games short for ${name}. Every game adds up, so ${short.by} of ${other}’s games are really ${name}’s. Watch this one to see who won it.`,
-            [{ label: "Check", run: () => onSelectPoint(theirs.pointId) }],
+            () => onSelectPoint(theirs.pointId),
+            [],
           );
         }
         if (!q) return null;
+        // The first "recheck" is the look; a move is never the words' own.
+        const recheck = q.actions.find((a) => a.kind === "recheck");
         return ask(
           q.text,
           q.title,
-          [...q.actions]
-            .sort(
-              (a, b) =>
-                Number(b.kind === "recheck") - Number(a.kind === "recheck"),
-            )
+          recheck ? () => onSelectPoint(recheck.pointId) : null,
+          q.actions
+            .filter((a) => a !== recheck)
             .map((a) => ({
               label: a.label,
               run:

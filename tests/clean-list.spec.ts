@@ -549,6 +549,22 @@ test.describe("a game header while cleaning", () => {
     expect(list).toContain("{group.serverName} serves");
   });
 
+  test("pressing the flag or the question only ever looks: a move is a labelled link", () => {
+    const ask = clean.slice(
+      clean.indexOf("const ask = ("),
+      clean.indexOf("const right = ("),
+    );
+    // Both presses are `look`, which may be nothing; neither is an answer.
+    expect(ask.match(/onClick=\{look \?\? undefined\}/g)).toHaveLength(2);
+    expect(ask).not.toContain("actions[0]");
+    // Every answer is drawn with its own words.
+    expect(ask).toContain("{actions.map((a) => (");
+    // A question whose only answer moves a point has no look at all.
+    expect(clean).toContain(
+      "recheck ? () => onSelectPoint(recheck.pointId) : null",
+    );
+  });
+
   test("the question waits for the pointer, and cannot draw over the game's name", () => {
     const question = clean.slice(clean.indexOf('data-game-question=""'));
     // Out of sight and out of the tab order at rest; a crossfade brings it.
