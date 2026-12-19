@@ -179,7 +179,10 @@ export function CleanCourtOverlay({
       onNet(selected.id, fromCourtPercent(p.x, netY, youLow).x);
       return;
     }
-    onPlace(selected.id, drag.end, fromCourtPercent(p.x, p.y, youLow));
+    // A net press let go as a placement (Shift, or off the line) is what a
+    // click there places, not the landing the press stood for.
+    const end = drag.net ? endAt(p, e.shiftKey) : drag.end;
+    onPlace(selected.id, end, fromCourtPercent(p.x, p.y, youLow));
   };
 
   const dot = (p: Pct, size: number) => ({

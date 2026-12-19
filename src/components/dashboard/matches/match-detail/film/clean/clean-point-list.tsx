@@ -483,21 +483,37 @@ export function useCleanTools({
         // them: a game's question is often wrong, and must not cost the
         // fact that is always right. With the pointer on the header (or the
         // keyboard in it) the question takes their place, flag first, with
-        // its answers (point-list.tsx hides the score for as long).
+        // its answers (point-list.tsx fades the score out for as long).
+        //
+        // The swap is a crossfade, the question settling in from 4px to its
+        // right: it arrives 75ms after the pointer does, so a pointer on its
+        // way down the list does not set every header flickering, and it
+        // leaves at once and faster than it came (200ms against 300ms, on
+        // the gentle curve: the expo one finishes a fade before it is seen).
+        // With reduced motion it only fades.
+        //
+        // A finger has no hover (`touch:`): there the question is simply
+        // shown, in the score's place, so its answers can be reached.
+        //
+        // `look` goes to the point to look at. It is what the flag and the
+        // question's own words do when pressed, and nothing else ever is: an
+        // answer that changes the match (moving a point on) is always a
+        // labelled link beside them.
         const ask = (
           text: string,
           title: string,
+          look: (() => void) | null,
           actions: { label: string; run: () => void }[],
         ) => (
           <>
             <button
               type="button"
               data-game-flag=""
-              aria-label={`${text}. ${actions[0].label}`}
+              aria-label={look ? `${text}. Check` : text}
               draggable={false}
               onMouseDown={(event) => event.stopPropagation()}
-              onClick={actions[0].run}
-              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] group-focus-within/band:opacity-0 group-hover/band:opacity-0 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+              onClick={look ?? undefined}
+              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hidden"
             >
               <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
             </button>
@@ -505,29 +521,41 @@ export function useCleanTools({
               data-game-question=""
               // From past the game's name to the row's end: longer words are cut,
               // never drawn over the name.
-              className="mono tabular absolute right-[14px] bottom-[5px] left-[172px] hidden h-[22px] items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] group-focus-within/band:flex group-hover/band:flex"
+              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
             >
               <Flag
                 className="size-3 shrink-0"
                 strokeWidth={2}
                 aria-hidden="true"
               />
-              {/* The words are the first answer: pressing them goes to the
-                  point to look at, so "Check" need not be spelled beside
-                  them in a header this narrow. */}
-              <ChromeTooltip label={title} side="bottom" wrap>
+              {/* Pressing the words goes to the point to look at, so
+                  "Check" need not be spelled beside them in a header this
+                  narrow. */}
+              {/* The question in full (the header may cut it), why it is
+                  asked, and what a press does: under the words it explains,
+                  flush with the row's end. */}
+              <ChromeTooltip
+                label={text}
+                detail={
+                  look ? [title, "Press to go to the point to look at."] : title
+                }
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                wrap
+              >
                 <button
                   type="button"
                   data-game-check=""
                   draggable={false}
                   onMouseDown={(event) => event.stopPropagation()}
-                  onClick={actions[0].run}
+                  onClick={look ?? undefined}
                   className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
                 >
                   {text}
                 </button>
               </ChromeTooltip>
-              {actions.slice(1).map((a) => (
+              {actions.map((a) => (
                 <button
                   key={a.label}
                   type="button"
@@ -551,10 +579,8 @@ export function useCleanTools({
             issue.text,
             q?.title ??
               "These points don’t finish the game. Usually one of their winners is wrong, or a point is in the next game.",
-            [
-              { label: "Check", run: () => onSelectPoint(issue.pointId) },
-              right(issue),
-            ],
+            () => onSelectPoint(issue.pointId),
+            [right(issue)],
           );
         }
         if (short && theirs) {
@@ -565,18 +591,19 @@ export function useCleanTools({
             short.by === 1
               ? `The set is one game short for ${name}. Every game adds up, so one of ${other}’s games is really ${name}’s. Watch this one to see who won it.`
               : `The set is ${short.by} games short for ${name}. Every game adds up, so ${short.by} of ${other}’s games are really ${name}’s. Watch this one to see who won it.`,
-            [{ label: "Check", run: () => onSelectPoint(theirs.pointId) }],
+            () => onSelectPoint(theirs.pointId),
+            [],
           );
         }
         if (!q) return null;
+        // The first "recheck" is the look; a move is never the words' own.
+        const recheck = q.actions.find((a) => a.kind === "recheck");
         return ask(
           q.text,
           q.title,
-          [...q.actions]
-            .sort(
-              (a, b) =>
-                Number(b.kind === "recheck") - Number(a.kind === "recheck"),
-            )
+          recheck ? () => onSelectPoint(recheck.pointId) : null,
+          q.actions
+            .filter((a) => a !== recheck)
             .map((a) => ({
               label: a.label,
               run:

@@ -549,11 +549,32 @@ test.describe("a game header while cleaning", () => {
     expect(list).toContain("{group.serverName} serves");
   });
 
+  test("pressing the flag or the question only ever looks: a move is a labelled link", () => {
+    const ask = clean.slice(
+      clean.indexOf("const ask = ("),
+      clean.indexOf("const right = ("),
+    );
+    // Both presses are `look`, which may be nothing; neither is an answer.
+    expect(ask.match(/onClick=\{look \?\? undefined\}/g)).toHaveLength(2);
+    expect(ask).not.toContain("actions[0]");
+    // Every answer is drawn with its own words.
+    expect(ask).toContain("{actions.map((a) => (");
+    // A question whose only answer moves a point has no look at all.
+    expect(clean).toContain(
+      "recheck ? () => onSelectPoint(recheck.pointId) : null",
+    );
+  });
+
   test("the question waits for the pointer, and cannot draw over the game's name", () => {
     const question = clean.slice(clean.indexOf('data-game-question=""'));
-    expect(question).toContain("hidden");
-    expect(question).toContain("group-hover/band:flex");
-    expect(question).toContain("group-focus-within/band:flex");
+    // Out of sight and out of the tab order at rest; a crossfade brings it.
+    expect(question).toContain("invisible");
+    expect(question).toContain("group-hover/band:visible");
+    expect(question).toContain("group-focus-within/band:visible");
+    expect(question).toContain("motion-reduce:transition-[opacity,visibility]");
+    // A finger cannot hover: there it is simply shown, answers and all.
+    expect(question).toContain("touch:visible");
+    expect(question).toContain("touch:opacity-100");
     // Bounded on the left, and its words cut before its answers are.
     expect(question).toContain("left-[172px]");
     expect(question).toContain("truncate");
