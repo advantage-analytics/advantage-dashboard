@@ -1143,7 +1143,9 @@ function PointMenuItems({
       <FilmDarkMenuItem
         key={label}
         label={label}
-        trailing={
+        // `meta`, not `trailing`: that slot is 12px wide for a glyph, and a
+        // tag drawn in it ran out past the menu's edge.
+        meta={
           tag ? (
             <span
               data-menu-tag=""
