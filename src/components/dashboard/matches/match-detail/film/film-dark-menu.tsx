@@ -84,11 +84,15 @@ export function FilmDarkMenuItem({
   description,
   chosen,
   trailing,
+  meta,
   icon,
   onSelect,
 }: {
   label: string;
   description?: string;
+  /** A few words at the row's end, on the label's line (`FloatMenuItem`'s
+   * `meta`): takes the width it needs, where `trailing` is a 12px glyph slot. */
+  meta?: React.ReactNode;
   /** A leading 12px glyph: what the row is. */
   icon?: React.ReactNode;
   /** Omit for an action row (no check slot). */
@@ -120,6 +124,7 @@ export function FilmDarkMenuItem({
         label={label}
         description={description}
         trailing={trailing}
+        meta={meta}
         icon={icon}
         onSelect={onSelect}
         className={rowClassName}
@@ -132,6 +137,7 @@ export function FilmDarkMenuItem({
       label={label}
       description={description}
       chosen={chosen}
+      meta={meta}
       icon={icon}
       onSelect={onSelect}
       className={rowClassName}

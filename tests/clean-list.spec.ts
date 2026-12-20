@@ -625,6 +625,10 @@ test.describe("the point menu while cleaning", () => {
   test("a move that changes whose point it is carries its tag, in amber", () => {
     expect(menu).toContain("item(m.label, CornerDownRight, m.run, m.tag)");
     expect(menu).toContain("data-menu-tag");
+    // In the row's text slot, which takes the width it needs. The glyph
+    // slot is 12px wide, and a tag drawn there ran out past the menu's edge.
+    expect(menu).toMatch(/meta=\{\s*tag \?/);
+    expect(menu).not.toMatch(/trailing=\{\s*tag \?/);
     expect(menu).toContain("warns: move.tag !== undefined");
   });
 });
