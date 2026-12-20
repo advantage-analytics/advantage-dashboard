@@ -136,3 +136,28 @@ test("the server's own reading of whether anything is left to check", () => {
   const done = set(["1111", "2222", "1111"], [1, 2, 3]);
   expect(read(done, score(2, 1))).toBe(true);
 });
+
+test("a winner the analysis guessed keeps a match from reading as cleaned until its point is checked", () => {
+  const done = set(["1111", "2222", "1111"], [1, 2, 3]);
+  const source = done.map((p) => ({
+    id: p.id,
+    winnerGuessed: p.id === "g2p5",
+  })) as unknown as Parameters<typeof cleaningComplete>[0]["source"];
+  const read = (rows: LabelPoint[]) =>
+    cleaningComplete({
+      rows,
+      seeded: rows,
+      adScoring: true,
+      startScore: null,
+      calls: {},
+      matchScore: score(2, 1),
+      source,
+    });
+  // Every game adds up, but nobody has vouched for point 5's winner.
+  const unvouched = done.map((p) =>
+    p.id === "g2p5" ? { ...p, checkedAt: null } : p,
+  );
+  expect(read(unvouched)).toBe(false);
+  // Checked, it is vouched for: nothing is left.
+  expect(read(done)).toBe(true);
+});

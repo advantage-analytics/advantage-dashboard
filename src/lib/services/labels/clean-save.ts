@@ -109,7 +109,13 @@ const GROUP_COLUMNS = ["set_number", "game_number"] as const;
  * analysis could not read is counted once its point is cleaned.
  */
 const SCORE_FROZEN_FLAG = "score_frozen";
-const FLAGS_A_CHECK_CLEARS = ["winner_guessed", SCORE_FROZEN_FLAG];
+/** The analysis could not say how the point ended; a checked point does. */
+const ENDING_UNKNOWN_FLAG = "result_type_unknown";
+const FLAGS_A_CHECK_CLEARS = [
+  "winner_guessed",
+  SCORE_FROZEN_FLAG,
+  ENDING_UNKNOWN_FLAG,
+];
 
 /** The score a point was played at: filled in on a cleaned point that had none. */
 const SCORE_COLUMNS = ["set_score", "game_score", "point_score"] as const;
@@ -349,7 +355,12 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const checked = new Set(
     input.after.filter((p) => p.checkedAt !== null).map((p) => p.id),
   );
-  const reflag = (stored: Row, add: readonly string[], scored = true) => {
+  const reflag = (
+    stored: Row,
+    add: readonly string[],
+    scored = true,
+    ended = true,
+  ) => {
     const flags = flagsOf(stored);
     const next = [
       ...flags.filter(
@@ -358,7 +369,9 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
           !(flag === SELF_CLEANED_FLAG && !add.includes(flag)) &&
           (!FLAGS_A_CHECK_CLEARS.includes(flag) ||
             // Still no score to show for it: it stays marked as unread.
-            (flag === SCORE_FROZEN_FLAG && !scored)),
+            (flag === SCORE_FROZEN_FLAG && !scored) ||
+            // Still no ending to show for it: it stays marked as unknown.
+            (flag === ENDING_UNKNOWN_FLAG && !ended)),
       ),
       ...add.filter((flag) => !flags.includes(flag)),
     ];
@@ -395,7 +408,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     const scored = SCORE_COLUMNS.every(
       (column) => (stored[column] ?? built?.[column]) != null,
     );
-    reflag(stored, add, scored);
+    reflag(stored, add, scored, built?.result_type != null);
   }
 
   const insertRows = [...insertPoints].map(([id, point]) => ({

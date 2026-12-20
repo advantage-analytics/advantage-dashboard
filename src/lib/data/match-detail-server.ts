@@ -42,6 +42,7 @@ import {
 import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
 import type { ProgramRole } from "@/lib/workspace/types";
 import { one } from "@/lib/data/embed";
+import { SELF_CLEANED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 
 /** The match's own program as the report embeds it: its crest and its policy. */
 type ProgramEmbed = {
@@ -985,6 +986,26 @@ async function readMatchDetail(
           name: dbRow.cleaned_by_name ?? null,
         }
       : { you: false, name: null };
+  // What "Cleaned" covers: a cleaning is finished when nothing is left to
+  // check, which is rarely every point. One read, and only on a cleaned match.
+  if (match.cleanedBy) {
+    const { data: flagged } = await supabase
+      .from("points")
+      .select("flags")
+      .eq("match_id", dbRow.id)
+      .eq("derived", true);
+    if (flagged) {
+      match.cleanedBy = {
+        ...match.cleanedBy,
+        checked: flagged.filter(
+          (point) =>
+            Array.isArray(point.flags) &&
+            point.flags.includes(SELF_CLEANED_FLAG),
+        ).length,
+        total: flagged.length,
+      };
+    }
+  }
   if (!(match.durationSec && match.durationSec > 0) && windowSeconds) {
     match.durationSec = windowSeconds;
     match.duration = formatMatchDuration(windowSeconds * 1000);

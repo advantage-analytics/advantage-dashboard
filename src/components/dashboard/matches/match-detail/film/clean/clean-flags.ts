@@ -32,7 +32,12 @@ import type { CleanSession } from "./use-clean-session";
 export type CleanFlagInput = Pick<
   CleanSession,
   "rows" | "scores" | "marks" | "adScoring" | "startScore" | "calls"
->;
+> &
+  // The analysis's own points: which winners it only guessed.
+  Partial<Pick<CleanSession, "source">>;
+
+/** What the guide says of a point whose winner the analysis guessed. */
+export const GUESSED_STOP = "Winner was guessed";
 
 export function cleanFlagStops(
   { rows, scores, marks, adScoring, startScore, calls }: CleanFlagInput,
@@ -113,12 +118,29 @@ export function cleanGuide(
   // last point's question, answered by checking it.
   const last = games.mismatch?.lastPointId;
   const lastRow = input.rows.find((p) => p.id === last);
+  const flagged = cleanFlagStops(input, matchScore, names);
+  // A winner the analysis guessed (`winner_guessed`) is a point nobody has
+  // vouched for: it is to check like any flagged one, and a match is not
+  // "Cleaned" while one is left (point 83 of Johnson v Jilly, 2026-12-19).
+  const named = new Set(flagged.map((stop) => stop.pointId));
+  const rowOf = new Map(input.rows.map((p) => [p.id, p]));
+  const guessed = (input.source ?? []).flatMap((point) => {
+    const row = rowOf.get(point.id);
+    return point.winnerGuessed &&
+      row &&
+      row.status !== "deleted" &&
+      row.checkedAt === null &&
+      !named.has(point.id)
+      ? [stopAt(point.id, GUESSED_STOP)]
+      : [];
+  });
   const stops = [
-    ...cleanFlagStops(input, matchScore, names),
+    ...flagged,
+    ...guessed,
     ...(games.mismatch && lastRow && lastRow.checkedAt === null
       ? [stopAt(lastRow.id, scoreStopLabel(games.mismatch))]
       : []),
-  ];
+  ].sort((a, b) => a.pointNumber - b.pointNumber);
   return {
     stops,
     games,
@@ -181,6 +203,8 @@ export function cleaningComplete(input: {
   startScore: LabelStartScore | null;
   calls: VendorCalls;
   matchScore: MatchScore | null;
+  /** The stored points, for the winners the analysis guessed. */
+  source?: CleanSession["source"];
 }): boolean {
   const rows = input.rows as LabelPoint[];
   const scores = labelScores(rows, input.adScoring, input.startScore);
@@ -204,6 +228,7 @@ export function cleaningComplete(input: {
       adScoring: input.adScoring,
       startScore: input.startScore,
       calls: input.calls,
+      source: input.source,
     },
     input.matchScore,
     // The names only word the line; whether there is one is what is read.

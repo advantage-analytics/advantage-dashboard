@@ -172,6 +172,7 @@ export async function saveCleanMatch(
         startScore: input.startScore ?? null,
         calls: await loadVendorCalls(matchId),
         matchScore: parseMatchScore(match.score ?? null),
+        source,
       });
 
     const plan = planCleanSave({

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  cleanedCount,
   cleanedLabel,
   cleanedScope,
   cleaningOffered,
@@ -43,4 +44,16 @@ test("the fact names who cleaned it, as far as the reader may know", () => {
   expect(cleanedScope({ you: false, name: "Cj Gimena" })).toMatch(
     /^Cj Gimena checked this match’s points/,
   );
+});
+
+test("the popover says how much of the match was checked", () => {
+  expect(cleanedCount({ you: true, name: null, checked: 61, total: 101 })).toBe(
+    "61 of 101 points were checked; the rest are as the analysis read them.",
+  );
+  expect(
+    cleanedCount({ you: true, name: null, checked: 101, total: 101 }),
+  ).toBe("All 101 points were checked.");
+  // Not counted (a share link's reader): nothing is claimed.
+  expect(cleanedCount({ you: false, name: null })).toBeNull();
+  expect(cleanedCount(null)).toBeNull();
 });
