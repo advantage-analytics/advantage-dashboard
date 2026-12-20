@@ -1193,23 +1193,18 @@ function PointMenuItems({
     move
       ? { run: move.run, says: move.description, warns: move.tag !== undefined }
       : null;
-  const added = (label: string) => {
-    const move = shape.find((m) => m.label === label);
+  // A paired row's two ways are found by the direction each move carries,
+  // never by its words: a reworded label must not dim an arrow.
+  const added = (side: Way) => {
+    const move = shape.find((m) => m.adds === side);
     return move ? { run: move.run } : null;
   };
-  const combined = games.filter(
-    (m) => m.label === COMBINE_GAME.above || m.label === COMBINE_GAME.below,
-  );
+  const combining = (side: Way) => games.find((m) => m.combines === side);
   const groups: { name: string; rows: React.ReactNode[] }[] = [
     {
       name: "Point",
       rows: [
-        pair(
-          "Add a point",
-          Plus,
-          added("Add a point above"),
-          added("Add a point below"),
-        ),
+        pair("Add a point", Plus, added("above"), added("below")),
         may("combinePoints")
           ? pair(
               "Combine with point",
@@ -1219,7 +1214,14 @@ function PointMenuItems({
             )
           : null,
         may("switchPlayers")
-          ? item("Switch players", ArrowLeftRight, plan.switchPlayers?.run)
+          ? item(
+              "Switch players",
+              ArrowLeftRight,
+              plan.switchPlayers?.run,
+              // The serve was hit by the player who is not the point's
+              // server: the cue that this is the point to switch.
+              plan.switchPlayers?.contradicts ? "serve disagrees" : undefined,
+            )
           : null,
         ...(may("letOrNotAPoint")
           ? [
@@ -1251,16 +1253,16 @@ function PointMenuItems({
       name: "Game",
       rows: [
         ...games
-          .filter((m) => !combined.includes(m))
+          .filter((m) => m.combines === undefined)
           .map((m) => item(m.label, CornerDownRight, m.run, m.tag)),
         pair(
           "Combine with game",
           Merge,
-          way(combined.find((m) => m.label === COMBINE_GAME.above)),
-          way(combined.find((m) => m.label === COMBINE_GAME.below)),
+          way(combining("above")),
+          way(combining("below")),
         ),
         ...shape
-          .filter((m) => !m.adds)
+          .filter((m) => m.adds === undefined)
           .map((m) => item(m.label, CornerDownRight, m.run)),
       ],
     },
@@ -1311,6 +1313,7 @@ function PairRow({
         data-menu-way={where}
         aria-label={name}
         aria-disabled={to === null || undefined}
+        tabIndex={to === null ? -1 : undefined}
         onClick={
           to
             ? () => {
@@ -1382,13 +1385,8 @@ export function structureMoves(
     >,
   /** The players' names, for "Kim serves this game". */
   names?: SideNames,
-): { label: string; description?: string; adds?: boolean; run: () => void }[] {
-  const out: {
-    label: string;
-    description?: string;
-    adds?: boolean;
-    run: () => void;
-  }[] = [];
+): StructureMove[] {
+  const out: StructureMove[] = [];
   const { insertPoint, makeTiebreak, makeOrdinaryGame, switchGameServer } =
     session;
   if (row.setNumber !== null && row.gameNumber !== null) {
@@ -1406,7 +1404,10 @@ export function structureMoves(
       const other = first.server === "p1" ? "p2" : "p1";
       const who = names ? names[other] : "The other player";
       out.push({
-        label: names ? `Switch server to ${who}` : "Switch the game’s server",
+        // Cut at 14 letters: the row is one line in a 236px menu.
+        label: names
+          ? `Switch server to ${who.length > 14 ? `${who.slice(0, 13)}…` : who}`
+          : "Switch the game’s server",
         description:
           row.gameType === "game"
             ? `${who} serves this game`
@@ -1443,12 +1444,12 @@ export function structureMoves(
     out.push(
       {
         label: "Add a point above",
-        adds: true,
+        adds: "above",
         run: () => insertPoint(row.id, "before"),
       },
       {
         label: "Add a point below",
-        adds: true,
+        adds: "below",
         run: () => insertPoint(row.id, "after"),
       },
     );
@@ -1474,6 +1475,19 @@ export interface GameMove {
   label: string;
   description: string;
   tag?: string;
+  /** "Combine with game", and which way: the menu's paired row reads this. */
+  combines?: Way;
+  run: () => void;
+}
+
+/** A direction a paired row's arrow stands for. */
+export type Way = "above" | "below";
+
+/** A move on the match's shape; `adds` a point, and on which side. */
+export interface StructureMove {
+  label: string;
+  description?: string;
+  adds?: Way;
   run: () => void;
 }
 
@@ -1558,7 +1572,15 @@ export function gameMoves(
       session.adScoring ?? false,
       session.startScore ?? null,
     );
-    if ("error" in plan || plan.summary.swapped === 0) return { note: "" };
+    if ("error" in plan) return { note: "" };
+    if (plan.summary.swapped === 0) {
+      // No stroke changes hands, but the joining points may still take the
+      // other game's server: a single point's move says so, and so does this.
+      const server = new Map(session.rows.map((p) => [p.id, p.server]));
+      return plan.writes.some((w) => server.get(w.id) !== w.server)
+        ? { note: "", tag: "server changes" }
+        : { note: "" };
+    }
     const n = plan.summary.swapped;
     // Above, the points join the other game; below, the other's join this.
     const whose = direction === "above" ? "that" : "this";
@@ -1617,6 +1639,7 @@ export function gameMoves(
         label: COMBINE_GAME.above,
         description: `This game’s points join ${nameOf(before)}${note}`,
         tag,
+        combines: "above",
         run: () => combineGames(gameOf(row), "above"),
       });
     }
@@ -1626,6 +1649,7 @@ export function gameMoves(
         label: COMBINE_GAME.below,
         description: `${cap(nameOf(after))}’s points join this game${note}`,
         tag,
+        combines: "below",
         run: () => combineGames(gameOf(row), "below"),
       });
     }

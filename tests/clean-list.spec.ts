@@ -615,8 +615,11 @@ test.describe("the point menu while cleaning", () => {
       expect(menu).toMatch(new RegExp(`pair\\(\\s*"${label}"`));
     }
     // The two game rows the pair stands for are not drawn a second time.
-    expect(menu).toContain(".filter((m) => !combined.includes(m))");
-    expect(menu).toContain(".filter((m) => !m.adds)");
+    expect(menu).toContain(".filter((m) => m.combines === undefined)");
+    expect(menu).toContain(".filter((m) => m.adds === undefined)");
+    // Its two ways are found by direction, never by a label's words.
+    expect(menu).not.toMatch(/added\("Add a point/);
+    expect(menu).not.toContain("m.label === COMBINE_GAME");
   });
 
   test("a move that changes whose point it is carries its tag, in amber", () => {

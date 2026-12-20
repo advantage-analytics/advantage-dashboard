@@ -481,6 +481,14 @@ test.describe("Clean match: a move that switches a point's players says so", () 
     expect(tag("t1", "Combine with game above")).toBeUndefined();
   });
 
+  test("a combine carries its direction, for the menu's paired row", () => {
+    const way = (id: string, label: string) =>
+      moves(id).find((m) => m.label === label)?.combines;
+    expect(way("s2", "Combine with game below")).toBe("below");
+    expect(way("t1", "Combine with game above")).toBe("above");
+    expect(way("stray", "Move to game 1")).toBeUndefined();
+  });
+
   test("combining games counts the points whose players switch", () => {
     // Game 2's one point joins Lee's game 1.
     expect(described("s2", "Combine with game below")).toBe(
