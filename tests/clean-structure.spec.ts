@@ -420,6 +420,79 @@ test.describe("Clean match: the net clicked on the court", () => {
   });
 });
 
+test.describe("Clean match: a move that switches a point's players says so", () => {
+  /** Lee's game 1, one point Kai served filed as game 2, then Kai's game 3. */
+  const source = [
+    ace("s1", 1, 1),
+    ace("s2", 1, 2),
+    ace("stray", 2, 3, false),
+    ace("t1", 3, 4, false),
+    ace("t2", 3, 5, false),
+  ];
+  const names = { p1: "Lee", p2: "Kai" };
+  const moves = (id: string) => {
+    const rows = toLabelPoints(source);
+    return gameMoves(
+      rows.find((p) => p.id === id)!,
+      {
+        rows,
+        moveGameBoundary: () => {},
+        combineGames: () => {},
+        movePointToGame: () => {},
+        adScoring: false,
+        startScore: null,
+      },
+      names,
+    );
+  };
+  const described = (id: string, label: string) =>
+    moves(id).find((m) => m.label === label)?.description;
+
+  test("into the other player's game: the menu names the server and the switch", () => {
+    expect(described("stray", "Move to game 1")).toBe(
+      "Game 2 has no other point, so it is removed and the games after it move up. Lee serves that game, so this point’s players switch",
+    );
+  });
+
+  test("into a game the same player serves: nothing more to say", () => {
+    expect(described("stray", "Move to game 3")).toBe(
+      "Game 2 has no other point, so it is removed and the games after it move up",
+    );
+  });
+
+  test("what it says is what the move does", () => {
+    const rows = movePointRows(toLabelPoints(source), "stray", {
+      setNumber: 1,
+      gameNumber: 1,
+    });
+    if ("error" in rows) throw new Error(rows.error);
+    const moved = rows.find((p) => p.id === "stray")!;
+    // Kai served and won it; in Lee's game it is Lee's serve and Lee's point.
+    expect([moved.server, moved.winner]).toEqual(["p1", "p1"]);
+    expect(moved.shots[0].hitter).toBe("p1");
+  });
+
+  test("the menu's tag is on exactly the moves that change whose point it is", () => {
+    const tag = (id: string, label: string) =>
+      moves(id).find((m) => m.label === label)?.tag;
+    expect(tag("stray", "Move to game 1")).toBe("players switch");
+    expect(tag("stray", "Move to game 3")).toBeUndefined();
+    expect(tag("s2", "Combine with game below")).toBe("players switch");
+    expect(tag("t1", "Combine with game above")).toBeUndefined();
+  });
+
+  test("combining games counts the points whose players switch", () => {
+    // Game 2's one point joins Lee's game 1.
+    expect(described("s2", "Combine with game below")).toBe(
+      "Game 2’s points join this game. 1 point’s players switch to follow this game’s server",
+    );
+    // Game 3 joins game 2: both Kai's, so no one switches.
+    expect(described("t1", "Combine with game above")).toBe(
+      "This game’s points join game 2",
+    );
+  });
+});
+
 test.describe("Clean match: the net clicked on a second serve", () => {
   test("it is a double fault, and every ball filed after it goes", () => {
     const dbl = pt({
@@ -1248,7 +1321,7 @@ test.describe("a game given to the other player", () => {
     );
     expect(moves).toContainEqual(
       expect.objectContaining({
-        label: "Switch the game’s server",
+        label: "Switch server to Kim",
         description: "Kim serves this game",
       }),
     );

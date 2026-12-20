@@ -12,7 +12,9 @@ import {
   useState,
 } from "react";
 import {
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   Ban,
   Check,
   CornerDownRight,
@@ -77,12 +79,21 @@ import {
   gameStartPoint,
   nearestGameDrop,
 } from "@/lib/services/labels/game-boundary";
-import { gameOverflow, planGameSplit } from "@/lib/services/labels/game-shift";
+import {
+  gameOverflow,
+  planGameCombine,
+  planGameSplit,
+} from "@/lib/services/labels/game-shift";
 import {
   drawsGhosts,
   isStrokeDataCode,
 } from "@/lib/services/labels/marks-state";
-import { gameInSetOf, type LabelGame } from "@/lib/services/labels/operations";
+import {
+  destinationServerIn,
+  gameInSetOf,
+  planPointMove,
+  type LabelGame,
+} from "@/lib/services/labels/operations";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { gameKey } from "@/lib/services/labels/score";
 import {
@@ -102,6 +113,7 @@ import {
   FilmDarkMenu,
   FilmDarkMenuDivider,
   FilmDarkMenuItem,
+  FilmDarkMenuLabel,
   FilmDarkMenuNote,
 } from "../film-dark-menu";
 import {
@@ -1117,25 +1129,33 @@ function PointMenuItems({
     },
     operations,
   );
-  // The console menu's glyphs (`label-point-menu.tsx`).
+  // The console menu's glyphs (`label-point-menu.tsx`). A row is its words
+  // and nothing under them: a label says what it does, and Undo covers a
+  // wrong guess. The one thing a label cannot say, that a move gives the
+  // point to the other player, is two amber words at the row's end (`tag`).
   const item = (
     label: string,
     Icon: LucideIcon,
     run: (() => void) | null | undefined,
-    description?: string,
-    turned = false,
+    tag?: string,
   ) =>
     run ? (
       <FilmDarkMenuItem
         key={label}
         label={label}
-        description={description}
+        trailing={
+          tag ? (
+            <span
+              data-menu-tag=""
+              className="text-[11px] whitespace-nowrap text-[rgb(252,211,77)]"
+            >
+              {tag}
+            </span>
+          ) : undefined
+        }
         icon={
           <Icon
-            className={cn(
-              "-mt-px size-3 text-white/50",
-              turned && "rotate-180",
-            )}
+            className="-mt-px size-3 text-white/50"
             strokeWidth={1.5}
             aria-hidden="true"
           />
@@ -1146,71 +1166,203 @@ function PointMenuItems({
         }}
       />
     ) : null;
-  const groups = [
-    [
-      ...(may("gameBoundary") ? gameMoves(point, session) : []).map((m) =>
-        item(m.label, CornerDownRight, m.run, m.description),
-      ),
-      ...(may("gameBoundary") ? structureMoves(point, session, names) : []).map(
-        (m) =>
-          item(m.label, m.adds ? Plus : CornerDownRight, m.run, m.description),
-      ),
-      may("combinePoints")
-        ? item("Combine with point above", Merge, plan.combineAbove?.run)
-        : null,
-      may("combinePoints")
-        ? item(
-            "Combine with point below",
-            Merge,
-            plan.combineBelow?.run,
-            undefined,
-            true,
-          )
-        : null,
-      may("switchPlayers")
-        ? item(
-            "Switch players",
-            ArrowLeftRight,
-            plan.switchPlayers?.run,
-            plan.switchPlayers?.contradicts
-              ? plan.switchPlayers.description
-              : undefined,
-          )
-        : null,
-    ],
-    may("letOrNotAPoint")
-      ? [
-          item("Mark as a let", RotateCcw, plan.markLet),
-          item(
-            "Not a point",
-            Ban,
-            plan.markNotAPoint &&
-              (() => {
-                plan.markNotAPoint?.();
-                onFold(point.id, true);
-              }),
-          ),
-          item(
-            "Count this point",
-            Undo2,
-            plan.countPoint &&
-              (() => {
-                plan.countPoint?.();
-                onFold(point.id, false);
-              }),
-          ),
-        ]
-      : [],
-    may("resetPoint") ? [item("Reset point", RotateCcw, plan.reset)] : [],
+  // An action with a direction is one row: its words once, and an arrow each
+  // way. A way that does not apply is dimmed in place, so the arrows stay
+  // where the hand learned them.
+  const pair = (
+    label: string,
+    Icon: LucideIcon,
+    above: PairWay | null | undefined,
+    below: PairWay | null | undefined,
+  ) =>
+    above || below ? (
+      <PairRow
+        key={label}
+        label={label}
+        Icon={Icon}
+        above={above ?? null}
+        below={below ?? null}
+        close={close}
+      />
+    ) : null;
+  const games = may("gameBoundary") ? gameMoves(point, session, names) : [];
+  const shape = may("gameBoundary")
+    ? structureMoves(point, session, names)
+    : [];
+  const way = (move: GameMove | undefined): PairWay | null =>
+    move
+      ? { run: move.run, says: move.description, warns: move.tag !== undefined }
+      : null;
+  const added = (label: string) => {
+    const move = shape.find((m) => m.label === label);
+    return move ? { run: move.run } : null;
+  };
+  const combined = games.filter(
+    (m) => m.label === COMBINE_GAME.above || m.label === COMBINE_GAME.below,
+  );
+  const groups: { name: string; rows: React.ReactNode[] }[] = [
+    {
+      name: "Point",
+      rows: [
+        pair(
+          "Add a point",
+          Plus,
+          added("Add a point above"),
+          added("Add a point below"),
+        ),
+        may("combinePoints")
+          ? pair(
+              "Combine with point",
+              Merge,
+              plan.combineAbove && { run: plan.combineAbove.run },
+              plan.combineBelow && { run: plan.combineBelow.run },
+            )
+          : null,
+        may("switchPlayers")
+          ? item("Switch players", ArrowLeftRight, plan.switchPlayers?.run)
+          : null,
+        ...(may("letOrNotAPoint")
+          ? [
+              item("Mark as a let", RotateCcw, plan.markLet),
+              item(
+                "Not a point",
+                Ban,
+                plan.markNotAPoint &&
+                  (() => {
+                    plan.markNotAPoint?.();
+                    onFold(point.id, true);
+                  }),
+              ),
+              item(
+                "Count this point",
+                Undo2,
+                plan.countPoint &&
+                  (() => {
+                    plan.countPoint?.();
+                    onFold(point.id, false);
+                  }),
+              ),
+            ]
+          : []),
+        may("resetPoint") ? item("Reset point", RotateCcw, plan.reset) : null,
+      ],
+    },
+    {
+      name: "Game",
+      rows: [
+        ...games
+          .filter((m) => !combined.includes(m))
+          .map((m) => item(m.label, CornerDownRight, m.run, m.tag)),
+        pair(
+          "Combine with game",
+          Merge,
+          way(combined.find((m) => m.label === COMBINE_GAME.above)),
+          way(combined.find((m) => m.label === COMBINE_GAME.below)),
+        ),
+        ...shape
+          .filter((m) => !m.adds)
+          .map((m) => item(m.label, CornerDownRight, m.run)),
+      ],
+    },
   ]
-    .map((group) => group.filter((node) => node !== null))
-    .filter((group) => group.length > 0);
-  return groups.map((group, i) => (
-    <Fragment key={i}>
-      {i > 0 ? <FilmDarkMenuDivider /> : null}
-      {group}
+    .map((group) => ({
+      ...group,
+      rows: group.rows.filter((node) => node !== null),
+    }))
+    .filter((group) => group.rows.length > 0);
+  return groups.map((group) => (
+    <Fragment key={group.name}>
+      <FilmDarkMenuLabel>{group.name}</FilmDarkMenuLabel>
+      {group.rows}
     </Fragment>
   ));
+}
+
+/** One way of a paired row: what it does, and what its arrow says on hover. */
+interface PairWay {
+  run: () => void;
+  /** The move in a sentence, for the arrow's tooltip. */
+  says?: string;
+  /** It changes whose point it is: the arrow is amber. */
+  warns?: boolean;
+}
+
+function PairRow({
+  label,
+  Icon,
+  above,
+  below,
+  close,
+}: {
+  label: string;
+  Icon: LucideIcon;
+  above: PairWay | null;
+  below: PairWay | null;
+  close: () => void;
+}) {
+  const arrow = (where: "above" | "below", to: PairWay | null) => {
+    const Glyph = where === "above" ? ArrowUp : ArrowDown;
+    const name = `${label} ${where}`;
+    const button = (
+      <button
+        key={where}
+        type="button"
+        role="menuitem"
+        data-menu-way={where}
+        aria-label={name}
+        aria-disabled={to === null || undefined}
+        onClick={
+          to
+            ? () => {
+                close();
+                to.run();
+              }
+            : undefined
+        }
+        className={cn(
+          "flex size-[22px] items-center justify-center rounded-[var(--radius-cell)] transition-colors duration-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+          to
+            ? "cursor-pointer bg-white/[0.08] hover:bg-white/[0.16]"
+            : "cursor-default bg-white/[0.03]",
+          to === null
+            ? "text-white/20"
+            : to.warns
+              ? "text-[rgb(252,211,77)]"
+              : "text-white/85",
+        )}
+      >
+        <Glyph className="size-3" strokeWidth={1.8} aria-hidden="true" />
+      </button>
+    );
+    return to?.says ? (
+      <ChromeTooltip key={where} label={to.says} side="left" wrap>
+        {button}
+      </ChromeTooltip>
+    ) : (
+      button
+    );
+  };
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      data-menu-pair=""
+      className="flex items-center gap-2.5 py-[3px] pr-[5px] pl-[9px]"
+    >
+      <span className="w-3 shrink-0">
+        <Icon
+          className="-mt-px size-3 text-white/50"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      </span>
+      <span className="min-w-0 flex-1 text-[12px] text-white">{label}</span>
+      <span className="flex gap-1">
+        {arrow("above", above)}
+        {arrow("below", below)}
+      </span>
+    </div>
+  );
 }
 
 /**
@@ -1254,7 +1406,7 @@ export function structureMoves(
       const other = first.server === "p1" ? "p2" : "p1";
       const who = names ? names[other] : "The other player";
       out.push({
-        label: "Switch the game’s server",
+        label: names ? `Switch server to ${who}` : "Switch the game’s server",
         description:
           row.gameType === "game"
             ? `${who} serves this game`
@@ -1304,6 +1456,27 @@ export function structureMoves(
   return out;
 }
 
+/** The tag on a move that gives a point's strokes and winner to the other player. */
+export const PLAYERS_SWITCH = "players switch";
+
+/** The two game moves the menu draws as one row with an arrow each way. */
+const COMBINE_GAME = {
+  above: "Combine with game above",
+  below: "Combine with game below",
+} as const;
+
+/**
+ * One game move: its words, the sentence that says what it does (read out
+ * for the row, shown on a paired row's arrow), and a short `tag` the menu
+ * prints beside the label when the move changes whose point it is.
+ */
+export interface GameMove {
+  label: string;
+  description: string;
+  tag?: string;
+  run: () => void;
+}
+
 /**
  * "Move to game N": a game's first point back into the game before it, or
  * its last point on into the next — by moving that game's start
@@ -1314,9 +1487,18 @@ export function gameMoves(
   row: LabelPoint,
   session: Pick<CleanSession, "rows" | "moveGameBoundary"> &
     Partial<
-      Pick<CleanSession, "startGame" | "combineGames" | "movePointToGame">
+      Pick<
+        CleanSession,
+        | "startGame"
+        | "combineGames"
+        | "movePointToGame"
+        | "adScoring"
+        | "startScore"
+      >
     >,
-): { label: string; description: string; run: () => void }[] {
+  /** With the players' names, a move says when it switches a point's players. */
+  names?: SideNames,
+): GameMove[] {
   if (row.setNumber === null || row.gameNumber === null) return [];
   const live = session.rows.filter((p) => p.status !== "deleted");
   const at = live.findIndex((p) => p.id === row.id);
@@ -1333,7 +1515,7 @@ export function gameMoves(
   const nameOf = (p: LabelPoint) =>
     `game ${gameInSetOf(session.rows, gameOf(p))}`;
   const cap = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
-  const out: { label: string; description: string; run: () => void }[] = [];
+  const out: GameMove[] = [];
   // Ordinary games of one set trade points and starts; a tiebreak's are the
   // tiebreak moves' own, and a set's edge is the score's to say.
   const pairs = (p: LabelPoint | undefined): p is LabelPoint =>
@@ -1345,14 +1527,56 @@ export function gameMoves(
     row.gameType === "game";
   const alone = !same(before) && !same(after);
   const { combineGames, movePointToGame } = session;
+  // A point takes the server of the game it joins. Where its strokes say the
+  // old server served it, every hitter and the winner go to the other player
+  // (`planPlayerSwap`): the console asks first, and here the move says so
+  // before it is chosen, since it is who the point belongs to that changes.
+  const switchNote = (to: LabelPoint): { note: string; tag?: string } => {
+    if (!names) return { note: "" };
+    const game = gameOf(to);
+    const server = destinationServerIn(session.rows, row.id, game);
+    if (server === null || server === row.server) return { note: "" };
+    const plan = planPointMove(row, game, server, true);
+    if ("error" in plan) return { note: "" };
+    return plan.shots.length > 0 || plan.write.winner !== undefined
+      ? {
+          note: `. ${names[server]} serves that game, so this point’s players switch`,
+          tag: PLAYERS_SWITCH,
+        }
+      : {
+          note: `. ${names[server]} serves that game, and becomes this point’s server`,
+          tag: "server changes",
+        };
+  };
+  const combineNote = (
+    direction: "above" | "below",
+  ): { note: string; tag?: string } => {
+    const plan = planGameCombine(
+      session.rows,
+      gameKey(gameOf(row)),
+      direction,
+      session.adScoring ?? false,
+      session.startScore ?? null,
+    );
+    if ("error" in plan || plan.summary.swapped === 0) return { note: "" };
+    const n = plan.summary.swapped;
+    // Above, the points join the other game; below, the other's join this.
+    const whose = direction === "above" ? "that" : "this";
+    return {
+      note: `. ${n} ${n === 1 ? "point’s" : "points’"} players switch to follow ${whose} game’s server`,
+      tag: PLAYERS_SWITCH,
+    };
+  };
   if (alone && movePointToGame) {
     // The game's only point: moved, its game holds nothing and is gone.
     const gone = `${cap(nameOf(row))} has no other point, so it is removed and the games after it move up`;
     for (const to of [before, after]) {
       if (!pairs(to)) continue;
+      const { note, tag } = switchNote(to);
       out.push({
         label: `Move to ${nameOf(to)}`,
-        description: gone,
+        description: `${gone}${note}`,
+        tag,
         run: () => movePointToGame(row.id, gameOf(to)),
       });
     }
@@ -1363,9 +1587,11 @@ export function gameMoves(
     before.setNumber === row.setNumber &&
     same(after)
   ) {
+    const { note, tag } = switchNote(before);
     out.push({
       label: `Move to ${nameOf(before)}`,
-      description: `The next point then starts ${nameOf(row)}`,
+      description: `The next point then starts ${nameOf(row)}${note}`,
+      tag,
       run: () => session.moveGameBoundary(gameOf(row), after!.id),
     });
   }
@@ -1375,25 +1601,31 @@ export function gameMoves(
     after.setNumber === row.setNumber &&
     same(before)
   ) {
+    const { note, tag } = switchNote(after);
     out.push({
       label: `Move to ${nameOf(after)}`,
-      description: `This point then starts ${nameOf(after)}`,
+      description: `This point then starts ${nameOf(after)}${note}`,
+      tag,
       run: () => session.moveGameBoundary(gameOf(after), row.id),
     });
   }
   if (!alone && combineGames) {
     // A game start that is not one: the two games are one again.
     if (pairs(before)) {
+      const { note, tag } = combineNote("above");
       out.push({
-        label: "Combine with game above",
-        description: `This game’s points join ${nameOf(before)}`,
+        label: COMBINE_GAME.above,
+        description: `This game’s points join ${nameOf(before)}${note}`,
+        tag,
         run: () => combineGames(gameOf(row), "above"),
       });
     }
     if (pairs(after)) {
+      const { note, tag } = combineNote("below");
       out.push({
-        label: "Combine with game below",
-        description: `${cap(nameOf(after))}’s points join this game`,
+        label: COMBINE_GAME.below,
+        description: `${cap(nameOf(after))}’s points join this game${note}`,
+        tag,
         run: () => combineGames(gameOf(row), "below"),
       });
     }
