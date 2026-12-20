@@ -580,3 +580,51 @@ test.describe("a game header while cleaning", () => {
     expect(question).toContain("truncate");
   });
 });
+
+test.describe("the point menu while cleaning", () => {
+  const clean = readFileSync(
+    "src/components/dashboard/matches/match-detail/film/clean/clean-point-list.tsx",
+    "utf8",
+  );
+  const menu = clean.slice(
+    clean.indexOf("function PointMenuItems("),
+    clean.indexOf("interface PairWay"),
+  );
+
+  test("a row is its words: no second line under any of them", () => {
+    expect(menu).not.toContain("description={");
+    expect(menu).not.toContain("m.description)");
+  });
+
+  test("two groups, Point then Game, each under its name", () => {
+    expect(menu.indexOf('name: "Point"')).toBeGreaterThan(-1);
+    expect(menu.indexOf('name: "Game"')).toBeGreaterThan(
+      menu.indexOf('name: "Point"'),
+    );
+    expect(menu).toContain(
+      "<FilmDarkMenuLabel>{group.name}</FilmDarkMenuLabel>",
+    );
+  });
+
+  test("an action with a direction is one row with an arrow each way", () => {
+    for (const label of [
+      "Add a point",
+      "Combine with point",
+      "Combine with game",
+    ]) {
+      expect(menu).toMatch(new RegExp(`pair\\(\\s*"${label}"`));
+    }
+    // The two game rows the pair stands for are not drawn a second time.
+    expect(menu).toContain(".filter((m) => m.combines === undefined)");
+    expect(menu).toContain(".filter((m) => m.adds === undefined)");
+    // Its two ways are found by direction, never by a label's words.
+    expect(menu).not.toMatch(/added\("Add a point/);
+    expect(menu).not.toContain("m.label === COMBINE_GAME");
+  });
+
+  test("a move that changes whose point it is carries its tag, in amber", () => {
+    expect(menu).toContain("item(m.label, CornerDownRight, m.run, m.tag)");
+    expect(menu).toContain("data-menu-tag");
+    expect(menu).toContain("warns: move.tag !== undefined");
+  });
+});
