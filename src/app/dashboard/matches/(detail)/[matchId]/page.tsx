@@ -54,6 +54,7 @@ import { MatchReportScoreboard } from "@/components/dashboard/matches/match-deta
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/report-player-views";
 import { setMatchPlayerView } from "./player-view-actions";
+import { CheckFirstNotice } from "@/components/dashboard/matches/match-detail/check-first-notice";
 import {
   MatchReportAskLink,
   MatchReportCleanFlag,
@@ -581,6 +582,10 @@ export default async function MatchDetailPage({
             </MatchReportRail>
 
             <MatchReportPane>
+              {/* First check: one grey line above the title, in every view,
+                  for the owner who has never opened the Check room. It
+                  draws nothing for anyone else. */}
+              <CheckFirstNotice />
               <MatchReportTitleRow>
                 {/* `min-w-0` (F1): a long facts line shrinks its block rather
                   than pushing the actions out of the row. */}

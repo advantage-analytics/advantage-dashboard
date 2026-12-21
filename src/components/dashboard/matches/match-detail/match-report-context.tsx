@@ -47,6 +47,7 @@ import type { DistanceUnit } from "@/lib/format/distance";
 import { WallMemoryProvider } from "@/components/dashboard/matches/match-detail/shots/viz-wall-memory";
 import { useVizFilterAnalytics } from "@/components/dashboard/matches/match-detail/shots/use-viz-filter-analytics";
 import { BallPathsEndpointContext } from "@/components/dashboard/matches/match-detail/film/ball-paths-endpoint";
+import { writeCheckIntroSeen } from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
 import { FilmHeadProvider } from "@/components/dashboard/matches/match-detail/film-head-context";
 import {
   FilmCutProvider,
@@ -557,6 +558,8 @@ export function MatchReportProvider({
       },
       openCleaning() {
         if (!hasPlayableVideo || !canClean) return;
+        // The report's first-check notice retires here, for good.
+        writeCheckIntroSeen();
         clearFilters();
         setPendingClean(true);
         const query = filmHandOffQuery(window.location.search);
