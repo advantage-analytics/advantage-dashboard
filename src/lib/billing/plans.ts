@@ -26,39 +26,41 @@ export const HOURS_PER_MATCH = 1.8;
 /* ---------- Add-ons and terms that apply across plans ---------- */
 
 /**
- * One extra AI hour on Player, US dollars. Extra hours are sold to subscribers
- * only, at their plan's rate (`PersonalPlan.extraHour`); Free buys none: it has
- * its first match, then a plan or one verified match.
+ * One extra AI hour, US dollars: on Player (`PersonalPlan.extraHour`), and
+ * the AI part of a verified match bought with no hours to cover it.
  */
 export const AI_EXTRA_HOUR_PRICE = 5;
 /**
- * One verified hour, US dollars: an extra hour on Player Verified, and each
- * hour of a single verified match past its first `VERIFIED_MATCH_HOURS`.
+ * A person's check of one hour of video, US dollars, ON TOP of hours that
+ * already cover the AI analysis (plan hours, extra hours, the free match).
+ * Rule: a verified hour never costs a player less than this.
  */
-export const VERIFIED_HOUR_PRICE = 35;
+export const VERIFY_HOUR_PRICE = 30;
+/**
+ * One verified hour with nothing else to cover it, US dollars: the AI hour
+ * plus the check. An extra hour on Player Verified, and each hour of a match
+ * verified with no plan hours.
+ */
+export const VERIFIED_HOUR_PRICE = AI_EXTRA_HOUR_PRICE + VERIFY_HOUR_PRICE;
+/** A verified match is charged for at least this much video. */
+export const VERIFY_MIN_HOURS = 1;
 /** Extra hours last this long from the moment they are bought. */
 export const EXTRA_HOUR_VALIDITY_MONTHS = 12;
 
 /**
- * One verified match, for anyone with or without a plan: this price covers up
- * to `VERIFIED_MATCH_HOURS` of video, then `VERIFIED_HOUR_PRICE` an hour by
- * the video's actual length.
+ * What verifying one match of `seconds` of video costs, in US cents: by the
+ * video's actual length, never less than `VERIFY_MIN_HOURS`.
+ *
+ * `covered`: the AI analysis is already paid for (the match was analysed on
+ * plan hours, extra hours or the free match), so only the check is charged,
+ * at `VERIFY_HOUR_PRICE`. Otherwise the purchase covers the AI hour too, at
+ * `VERIFIED_HOUR_PRICE`. `2h 30m` → 8750, or 7500 covered.
  */
-export const VERIFIED_MATCH_PRICE = 69;
-export const VERIFIED_MATCH_HOURS = 2;
-
-/**
- * What one verified match of `seconds` of video costs, in US cents: the
- * base price, plus every second past the included hours at the hourly rate.
- * `2h 30m` → 8650.
- */
-export function verifiedMatchCents(seconds: number): number {
+export function verifiedMatchCents(seconds: number, covered = false): number {
   const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-  const over = Math.max(0, safe - VERIFIED_MATCH_HOURS * 3600);
-  return (
-    VERIFIED_MATCH_PRICE * 100 +
-    Math.round((over / 3600) * VERIFIED_HOUR_PRICE * 100)
-  );
+  const billed = Math.max(VERIFY_MIN_HOURS * 3600, safe);
+  const rate = covered ? VERIFY_HOUR_PRICE : VERIFIED_HOUR_PRICE;
+  return Math.round((billed / 3600) * rate * 100);
 }
 
 /**
@@ -69,8 +71,9 @@ export function verifiedMatchCents(seconds: number): number {
 export function verifiedMatchPriceCents(
   seconds: number,
   discounted: boolean,
+  covered = false,
 ): number {
-  const full = verifiedMatchCents(seconds);
+  const full = verifiedMatchCents(seconds, covered);
   return discounted ? codeDiscountedCents(full) : full;
 }
 

@@ -91,6 +91,7 @@ import {
 } from "@/lib/onboarding/tours";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
 import { checkAdmin } from "@/lib/services/programs/admin-guard";
+import { plansOnSale } from "@/lib/billing/plans";
 
 // Statistics is the default view and loads eagerly with the page; Shots and
 // Film are each a substantial subtree (filters, an SVG court, a video
@@ -542,6 +543,26 @@ export default async function MatchDetailPage({
           // Advantage's review (`cleaningOffered`).
           canClean={
             mayClean && isDerived && Boolean(video) && cleaningOffered(match)
+          }
+          // "Get this match verified": its owner, on their own analysed match
+          // that is neither verified nor waiting, once plans are on sale.
+          // Checkout re-checks all of it and prices it off the job itself.
+          verifyOffer={
+            plansOnSale() &&
+            isDerived &&
+            analysis.reservedSeconds !== undefined &&
+            ownsPersonalMatch(workspace?.viewer.id, {
+              createdBy: match.createdBy,
+              programId: match.programId,
+              scouting: match.isScouting,
+            }) &&
+            !match.verification &&
+            match.verificationPending !== true
+              ? {
+                  seconds: analysis.reservedSeconds,
+                  plan: workspace?.viewer.plan ?? "free",
+                }
+              : null
           }
           // Compare mode reads analyst labels: admins only (the action checks).
           loadCleanCompare={checkAsAdmin ? loadCleanCompare : undefined}

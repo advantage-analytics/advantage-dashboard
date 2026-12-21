@@ -960,8 +960,8 @@ test.describe("one verified match", () => {
   });
 
   test("anyone can buy, plan or not: one line of price_data, by the video's length", async () => {
-    // 2h30m: $69 for the first two hours plus half an hour at $35.
-    expect(verifiedMatchCents(9000)).toBe(8650);
+    // 2h30m at $35 an hour.
+    expect(verifiedMatchCents(9000)).toBe(8750);
     for (const user of [fakeUser({ id: "u1" }), playerUser(), verifiedUser()]) {
       const { result, session } = await checkout(MATCH, { user });
       expect(result.ok && result.value.firstMonthDiscount).toBe(false);
@@ -975,7 +975,7 @@ test.describe("one verified match", () => {
             price_data: {
               currency: "usd",
               product: "advantage_verified_match",
-              unit_amount: 8650,
+              unit_amount: 8750,
               tax_behavior: "exclusive",
             },
             quantity: 1,
@@ -992,11 +992,11 @@ test.describe("one verified match", () => {
     }
   });
 
-  test("up to two hours is the one price", async () => {
+  test("priced by the hour, with a one hour minimum", async () => {
     for (const [seconds, cents] of [
-      [60, 6900],
-      [7200, 6900],
-      [10800, 10400],
+      [60, 3500],
+      [7200, 7000],
+      [10800, 10500],
     ] as const) {
       const { session } = await checkout({ kind: "match", seconds });
       expect(
@@ -1017,7 +1017,7 @@ test.describe("one verified match", () => {
           price_data: { unit_amount: number };
         }>
       )[0].price_data.unit_amount,
-    ).toBe(7785);
+    ).toBe(7875);
     // A coupon is not how a match is discounted: the amount itself is.
     expect(first.session).not.toHaveProperty("discounts");
 
@@ -1040,7 +1040,7 @@ test.describe("one verified match", () => {
           price_data: { unit_amount: number };
         }>
       )[0].price_data.unit_amount,
-    ).toBe(8650);
+    ).toBe(8750);
 
     // No code, no discount, however first the match.
     const plain = await checkout(MATCH);
@@ -1057,7 +1057,7 @@ test.describe("one verified match", () => {
       payment_status: "paid",
       created: Date.UTC(2027, 1, 10) / 1000,
       payment_intent: "pi_match",
-      amount_total: 8650,
+      amount_total: 8750,
       currency: "usd",
       metadata: { kind: "match", seconds: "9000", user_id: "u1" },
     } as unknown as Stripe.Checkout.Session;
@@ -1084,7 +1084,7 @@ test.describe("one verified match", () => {
       kind: "verified",
       pack: "match",
       source: "purchase",
-      amount_cents: 8650,
+      amount_cents: 8750,
       stripe_checkout_session: "cs_test_match000000",
     });
   });

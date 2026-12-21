@@ -364,7 +364,7 @@ test.describe("Upload paywall, a Free player", () => {
       offerDetail: "Player $44.10 a month for 12 months",
     });
     expect(v.periodPills).toBe(false);
-    // 1h 52m is inside the two hours $69 covers. The match shows its full
+    // 1h 52m at $35 an hour. The match shows its full
     // price: a code takes 10% off only a FIRST match, which checkout decides.
     expect(
       v.rows.map((r) => [r.id, r.name, r.price, r.was, r.caption]),
@@ -374,7 +374,7 @@ test.describe("Upload paywall, a Free player", () => {
       [
         "hours",
         "One verified match",
-        "$69",
+        "$65.33",
         undefined,
         "Or pay for just this match",
       ],
@@ -396,23 +396,23 @@ test.describe("Upload paywall, a Free player", () => {
     });
   });
 
-  test("with no code: list prices, and the match from $69", () => {
+  test("with no code: list prices, and the match by the hour", () => {
     const v = view(PAYWALL, FREE_PLAIN, { sendsAfterPay: true });
     expect(v.band).toMatchObject({
       offer: "Plans from $49 a month",
-      offerDetail: "Or one verified match from $69",
+      offerDetail: "Or one verified match, $35 an hour of video",
     });
     expect(v.rows.map((r) => [r.id, r.name, r.price, r.was, r.then])).toEqual([
       ["player", "Player", "$49", undefined, "a month"],
       ["player-pro", "Player Verified", "$299", undefined, "a month"],
-      ["hours", "One verified match", "$69", undefined, "once"],
+      ["hours", "One verified match", "$65.33", undefined, "once"],
     ]);
     // Free buys no extra hours: nothing here sells "N extra hours".
     expect(JSON.stringify(v)).not.toMatch(/extra hour/i);
     expect(v.primary).toBe("Pay $49 and send");
   });
 
-  test("the Free paywall row reads One verified match, $86.50 for a 2h 30m video", () => {
+  test("the Free paywall row reads One verified match, $87.50 for a 2h 30m video", () => {
     const long: CheckoutMode = {
       kind: "paywall",
       neededSeconds: 2 * H + 30 * M,
@@ -423,13 +423,13 @@ test.describe("Upload paywall, a Free player", () => {
       id: "hours",
       name: "One verified match",
       line: "2h 30m of video · Checked by a person · No plan",
-      price: "$86.50",
+      price: "$87.50",
     });
     expect(row).not.toHaveProperty("was");
     // With a code: still the full price here; checkout takes 10% off a first
     // match and the payment step shows Stripe's amount.
     const coded = view(long, FREE).rows.find((r) => r.id === "hours");
-    expect(coded).toMatchObject({ price: "$86.50" });
+    expect(coded).toMatchObject({ price: "$87.50" });
     expect(coded).not.toHaveProperty("was");
   });
 
@@ -441,19 +441,19 @@ test.describe("Upload paywall, a Free player", () => {
     const v = view(PAYWALL, FREE_PLAIN, { selection, sendsAfterPay: true });
     expect(v.rows.map((r) => r.selected)).toEqual([false, false, true]);
     expect(v.aside).toBe(
-      "$69 covers up to 2 hours of video. A person checks every point before it's marked Verified. All sales final, except where required by law.",
+      "$35 an hour of video. A person checks every point before it's marked Verified. All sales final, except where required by law.",
     );
-    expect(v.primary).toBe("Pay $69 and send");
+    expect(v.primary).toBe("Pay $65.33 and send");
     expect(v.action).toEqual({
       kind: "hours",
       hours: NEEDED / 3600,
-      amountCents: 6900,
+      amountCents: 6533,
       matchSeconds: NEEDED,
     });
     expect(v.sampleLink).toBe(false);
     // Not over the trim step (a refusal at Save): no "and send", no trim link.
     const atSave = view(PAYWALL, FREE_PLAIN, { selection });
-    expect(atSave.primary).toBe("Continue to pay $69");
+    expect(atSave.primary).toBe("Continue to pay $65.33");
     expect(atSave.secondary).toBe("Not now");
   });
 
@@ -467,20 +467,19 @@ test.describe("Upload paywall, a Free player", () => {
       choice: "hours" as const,
     };
     const v = view(long, FREE, { selection, sendsAfterPay: true });
-    expect(v.aside).toContain("$69 covers up to 2 hours of video");
-    expect(v.aside).toContain("the other 30m is $35 an hour");
-    expect(v.primary).toBe("Pay $86.50 and send");
+    expect(v.aside).toContain("$35 an hour of video.");
+    expect(v.primary).toBe("Pay $87.50 and send");
     expect(v.action).toEqual({
       kind: "hours",
       hours: 2.5,
-      amountCents: 8650,
+      amountCents: 8750,
       matchSeconds: 9000,
     });
     const plain = view(long, FREE_PLAIN, {
       selection: { ...selection, choice: "hours" as const },
     });
     expect(plain.action).toMatchObject({
-      amountCents: 8650,
+      amountCents: 8750,
       matchSeconds: 9000,
     });
   });
@@ -489,7 +488,7 @@ test.describe("Upload paywall, a Free player", () => {
     const account = { ...FREE_PLAIN, extraSeconds: 1 * H };
     const v = view(PAYWALL, account);
     expect(v.rows[2].name).toBe("One verified match");
-    expect(v.rows[2].price).toBe("$69");
+    expect(v.rows[2].price).toBe("$65.33");
   });
 
   test("a plan that does not cover the match says so instead of promising it", () => {

@@ -520,9 +520,11 @@ function PlanCheckoutContent({
             period: action.period,
             ...(action.code ? { code: action.code } : {}),
           }
-        : action.matchSeconds !== undefined
-          ? { kind: "match", seconds: action.matchSeconds }
-          : { kind: "hours", hours: action.hours }),
+        : action.verifyMatchId !== undefined
+          ? { kind: "verify", matchId: action.verifyMatchId }
+          : action.matchSeconds !== undefined
+            ? { kind: "match", seconds: action.matchSeconds }
+            : { kind: "hours", hours: action.hours }),
       ...(replaces ? { replaces } : {}),
     }).catch(() => null);
     const body = answer?.body as {

@@ -58,8 +58,8 @@ import {
   CODE_DISCOUNT_PERCENT,
   PLAN_TERM_LABELS,
   VERIFIED_HOUR_PRICE,
-  VERIFIED_MATCH_HOURS,
-  VERIFIED_MATCH_PRICE,
+  VERIFY_HOUR_PRICE,
+  VERIFY_MIN_HOURS,
   codeOffer,
   planHeadline,
   personalPlan,
@@ -342,7 +342,7 @@ async function main(): Promise<void> {
       stripe,
       VERIFIED_MATCH_PRODUCT_ID,
       "One verified match",
-      `One match, checked by a person: up to ${VERIFIED_MATCH_HOURS} hours of video for $${VERIFIED_MATCH_PRICE}, then $${VERIFIED_HOUR_PRICE} an hour. All sales final, except where required by law.`,
+      `One match, checked by a person: $${VERIFIED_HOUR_PRICE} an hour of video, or $${VERIFY_HOUR_PRICE} an hour on top of hours you already have, ${VERIFY_MIN_HOURS} hour minimum. All sales final, except where required by law.`,
     ),
   ]);
 

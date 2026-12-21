@@ -197,10 +197,17 @@ export interface MatchReportMeta {
    */
   canEditBands: boolean;
   /**
-   * Clean match gate: an admin on an analysed match with a playable video.
-   * Done saves the edits (`saveCleanMatch`).
+   * Check match gate: an admin, or the personal match's owner, on an analysed
+   * match with a playable video. Done saves the edits (`saveCleanMatch`).
    */
   canClean: boolean;
+  /**
+   * "Get this match verified": the video's billed length when the viewer may
+   * pay for a person's check of this match (their own analysed personal
+   * match, neither verified nor waiting), with their plan for the dialog.
+   * Null when it is not offered. The server prices and re-checks it.
+   */
+  verifyOffer: { seconds: number; plan: string } | null;
   /**
    * The viewer's Units preference (Settings › Preferences, Stage 2C) —
    * loaded once in `page.tsx` via `getPreferences()` beside `getSavedViews`/
@@ -296,9 +303,12 @@ export interface MatchReportProviderProps extends Omit<
   | "foldUnreconciled"
   | "views"
   | "canClean"
+  | "verifyOffer"
 > {
   /** See `MatchReportMeta.canClean`. Defaults to `false`. */
   canClean?: boolean;
+  /** See `MatchReportMeta.verifyOffer`. Defaults to `null`. */
+  verifyOffer?: MatchReportMeta["verifyOffer"];
   /**
    * Clean match's compare mode (admins): the server action that reads the
    * match's analyst labels. Handed down from the page, so no client module
@@ -367,6 +377,7 @@ export function MatchReportProvider({
   bandSettings,
   canEditBands,
   canClean = false,
+  verifyOffer = null,
   loadCleanCompare,
   loadVendorCalls,
   saveCleanMatch,
@@ -626,6 +637,7 @@ export function MatchReportProvider({
       bandSettings,
       canEditBands,
       canClean,
+      verifyOffer,
       unit,
       readOnly,
       sample,
@@ -648,6 +660,7 @@ export function MatchReportProvider({
       bandSettings,
       canEditBands,
       canClean,
+      verifyOffer,
       unit,
       readOnly,
       sample,

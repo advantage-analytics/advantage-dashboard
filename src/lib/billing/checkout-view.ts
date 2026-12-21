@@ -43,8 +43,8 @@ import {
   planHoursSeconds,
   usd,
   VERIFIED_HOUR_PRICE,
-  VERIFIED_MATCH_HOURS,
-  VERIFIED_MATCH_PRICE,
+  VERIFY_HOUR_PRICE,
+  VERIFY_MIN_HOURS,
   YEARLY_FREE_MONTHS,
   verifiedMatchPriceCents,
   billedPeriod,
@@ -96,6 +96,12 @@ export type CheckoutMode =
    * verified (checkout `kind: "match"`), priced by its `neededSeconds`.
    */
   | { kind: "verify-match"; neededSeconds: number }
+  /**
+   * The match report: a person's check of a match that is ALREADY analysed
+   * (checkout `kind: "verify"`). Its AI analysis is paid for, so only the
+   * check is charged, by the video's `neededSeconds`.
+   */
+  | { kind: "verify-match"; neededSeconds: number; matchId: string }
   | { kind: "upgrade" }
   /** Settings › Plan "Switch to yearly": the same plan, paid yearly from today. */
   | { kind: "yearly" }
@@ -229,6 +235,11 @@ export type CheckoutAction =
        * (checkout `kind: "match"`). `hours` is then the video's length.
        */
       matchSeconds?: number;
+      /**
+       * Set: a person's check of this analysed match (checkout
+       * `kind: "verify"`), not extra hours. The server prices it.
+       */
+      verifyMatchId?: string;
     }
   /** `period: "yearly"` is the switch to yearly; left out, Player → Player Pro. */
   | {
@@ -805,11 +816,9 @@ function noHoursToCredit(preview: PreviewState): boolean {
 
 /** What one verified match of `needed` seconds costs, said under the rows. */
 function verifiedMatchAside(needed: number): string {
-  const over = Math.max(0, needed - VERIFIED_MATCH_HOURS * 3600);
-  return `${usd(VERIFIED_MATCH_PRICE)} covers up to ${VERIFIED_MATCH_HOURS} hours of video${
-    over > 0
-      ? `; the other ${unbroken(formatHoursLong(over))} is ${usd(VERIFIED_HOUR_PRICE)} an hour`
-      : ""
+  const short = needed < VERIFY_MIN_HOURS * 3600;
+  return `${usd(VERIFIED_HOUR_PRICE)} an hour of video${
+    short ? `, ${VERIFY_MIN_HOURS} hour minimum` : ""
   }. A person checks every point before it's marked Verified. ${SALES_FINAL}`;
 }
 
@@ -1035,6 +1044,47 @@ export function buildCheckoutView(input: {
 
   if (scene === "verify-match" && mode.kind === "verify-match") {
     const needed = mode.neededSeconds;
+    if ("matchId" in mode) {
+      // An analysed match: the check alone, at the covered rate. Full price
+      // here; a code's 10% on a first match shows at the payment step.
+      const cents = verifiedMatchPriceCents(needed, false, true);
+      const short = needed < VERIFY_MIN_HOURS * 3600;
+      return {
+        scene,
+        band: {
+          lead: "Verify",
+          figure: "this match",
+          trail: ".",
+          body: "A person at Advantage checks every point, not just the flags, and marks the match Verified by Advantage.",
+          offer: `${formatHoursLong(needed)} of video: ${formatUsdCents(cents)}`,
+          offerDetail: `${usd(VERIFY_HOUR_PRICE)} an hour${short ? `, ${VERIFY_MIN_HOURS} hour minimum` : ""} · Paid once`,
+        },
+        periodPills: false,
+        radioLabel: "Verify this match",
+        rows: [
+          {
+            id: "hours",
+            name: "Verify this match",
+            line: `${formatHoursLong(needed)} of video · Checked by a person`,
+            price: formatUsdCents(cents),
+            then: "once",
+            selectable: true,
+            selected: true,
+          },
+        ],
+        aside: `Their version replaces this match's points, including any fixes you have made. Checking is locked while it waits. ${SALES_FINAL}`,
+        sampleLink: false,
+        problem: null,
+        secondary: "Not now",
+        primary: payLabel(formatUsdCents(cents), false),
+        action: {
+          kind: "hours",
+          hours: needed / 3600,
+          amountCents: cents,
+          verifyMatchId: mode.matchId,
+        },
+      };
+    }
     // Full price, as the Free paywall shows it: a code's 10% is for the
     // account's first match only, which checkout knows and this view does
     // not, so the payment step shows Stripe's amount.
@@ -1158,7 +1208,7 @@ export function buildCheckoutView(input: {
         offerDetail:
           playerPricing.wasCents !== null
             ? `${player.name} ${formatUsdCents(playerPricing.dueCents)} a month for ${CODE_DISCOUNT_MONTHS} months`
-            : `Or one verified match from ${usd(VERIFIED_MATCH_PRICE)}`,
+            : `Or one verified match, ${usd(VERIFIED_HOUR_PRICE)} an hour of video`,
       },
       periodPills: false,
       radioLabel: "How to pay",
@@ -1588,6 +1638,8 @@ export type CheckoutResult =
       /** The purchase was one verified match, not extra hours. */
       verifiedMatch?: true;
     }
+  /** An analysed match was sent to be verified by a person. */
+  | { kind: "verify"; matchId: string }
   | { kind: "plan"; plan: PaidPlan; period: PlanPeriod }
   | { kind: "upgrade"; plan: PaidPlan; period: PlanPeriod }
   /** The same plan, now paid yearly. */
@@ -1609,6 +1661,12 @@ export function purchaseNote(
   lead: string;
   rest: string;
 } {
+  if (result.kind === "verify") {
+    return {
+      lead: "Sent to be verified.",
+      rest: "A person at Advantage checks every point. The match reads Verified by Advantage when it's done, and a receipt is on its way to your email.",
+    };
+  }
   if (result.kind === "hours" && result.verifiedMatch) {
     return {
       lead: "Verified match paid.",

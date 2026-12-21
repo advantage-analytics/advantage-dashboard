@@ -632,9 +632,13 @@ export async function handleSubmitJob(
   // Personal only: a team's plan decides, and only the personal reservation
   // ever rewrites the column, so a team job must never record a client's yes
   // (label_review_eligibility would offer it to the labellers unpaid).
+  // Player Verified is never the client's to turn off: every match on it is
+  // checked by a person, so a body that says no is not listened to.
   const effectiveVerify =
     billingWorkspace.kind === "personal"
-      ? (bodyVerify ?? (job.verify === true ? true : null))
+      ? billingWorkspace.plan === "player-pro"
+        ? true
+        : (bodyVerify ?? (job.verify === true ? true : null))
       : null;
 
   const submitting: SubmitJobPatch = {

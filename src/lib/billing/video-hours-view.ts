@@ -17,7 +17,7 @@ import { formatHoursLong, isUnlimitedCap } from "@/lib/data/usage-format";
 import {
   creditKindForPlan,
   usd,
-  VERIFIED_MATCH_PRICE,
+  VERIFIED_HOUR_PRICE,
   type CreditKind,
   type PersonalPlanId,
 } from "./plans";
@@ -166,7 +166,7 @@ export function buildVideoHours(
       other: leadVerified
         ? null
         : {
-            empty: `No verified hours. Turn on Verify at upload to have a person check a match, from ${usd(VERIFIED_MATCH_PRICE)}.`,
+            empty: `No verified hours. Turn on Verify at upload to have a person check a match, ${usd(VERIFIED_HOUR_PRICE)} an hour of video.`,
           },
     };
   }

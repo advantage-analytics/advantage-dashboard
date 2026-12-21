@@ -237,7 +237,7 @@ test("Upload paywall, Free: the two plans, then one verified match for just this
   expect(radios(html)).toEqual([
     "PlayerAbout 5 matches a month · 10 hours$49a month",
     "Player VerifiedAbout 5 verified matches a month · 10 hours$299a month",
-    "One verified match1h 52m of video · Checked by a person · No plan$69once",
+    "One verified match1h 52m of video · Checked by a person · No plan$65.33once",
   ]);
   expect(html.indexOf("Or pay for just this match")).toBeGreaterThan(
     html.indexOf("Player Verified"),
@@ -260,7 +260,7 @@ test("Upload paywall, Free with a code: the plans discounted, the match at its f
   expect(radios(html)).toEqual([
     "PlayerAbout 5 matches a month · 10 hours$49$44.10a month for 12 months",
     "Player VerifiedAbout 5 verified matches a month · 10 hours$299$269.10a month for 12 months",
-    "One verified match1h 52m of video · Checked by a person · No plan$69once",
+    "One verified match1h 52m of video · Checked by a person · No plan$65.33once",
   ]);
   expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual(["$49", "$299"]);
   expect(primary(html)).toEqual([
