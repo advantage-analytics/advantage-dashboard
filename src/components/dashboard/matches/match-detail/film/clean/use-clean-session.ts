@@ -27,6 +27,7 @@ import {
 } from "@/lib/services/labels/game-operations";
 import {
   applyInsertedPoint,
+  withdrawInsertedPoint,
   draftInsertedPoint,
   planInsertedPoint,
 } from "@/lib/services/labels/point-insert";
@@ -452,6 +453,31 @@ export function deleteShotRows(
       ? { ...point, shots: point.shots.filter((shot) => shot.id !== shotId) }
       : point,
   );
+}
+
+/**
+ * A point's own patch (its ending, its error kind). One exception: a point
+ * the cleaner added themself and then calls not a point is simply gone, as a
+ * stroke they added and deleted is (`deleteShotRows`): there is no reading of
+ * the analysis's to keep greyed or count again. Only a point made of strokes
+ * they added; one split off another holds the analysis's strokes and stays.
+ * Undo brings it back.
+ */
+export function patchPointRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  patch: LabelPointPatch,
+): LabelPoint[] {
+  const point = rows.find((p) => p.id === pointId);
+  if (
+    point &&
+    patch.ending === "not_a_point" &&
+    point.status === "added" &&
+    point.shots.every((s) => s.status === "added" || isWithdrawnAdd(s))
+  ) {
+    return withdrawInsertedPoint(rows, pointId);
+  }
+  return replace(rows, pointId, (p) => applyLabelPointPatch(p, patch));
 }
 
 export function restoreShotRows(
@@ -1526,10 +1552,7 @@ export function useCleanSession(
       [commit],
     ),
     patchPoint: useCallback(
-      (pointId, patch) =>
-        commit((r) =>
-          replace(r, pointId, (p) => applyLabelPointPatch(p, patch)),
-        ),
+      (pointId, patch) => commit((r) => patchPointRows(r, pointId, patch)),
       [commit],
     ),
     placeShot: useCallback(

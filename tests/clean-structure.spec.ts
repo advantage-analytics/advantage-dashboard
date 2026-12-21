@@ -19,6 +19,7 @@ import {
   movePointRows,
   netShotRows,
   ordinaryGameRows,
+  patchPointRows,
   patchShotRows,
   placeShotRows,
   restoreShotRows,
@@ -1322,6 +1323,21 @@ test.describe("a point the analysis never saw", () => {
     if ("error" in above) throw new Error(above.error);
     expect(above[0].id).toBe("n2");
     expect(above[0].shots[0].videoTime).toBe(7);
+  });
+
+  test("an added point called not a point is simply gone, as an added shot is", () => {
+    const added = insertPointRows(two(), "m1", "after", "new", "new-serve");
+    if ("error" in added) throw new Error(added.error);
+    const gone = patchPointRows(added, "new", { ending: "not_a_point" });
+    expect(gone.map((p) => p.id)).toEqual(["m1", "m2"]);
+    expect(gone.map((p) => p.pointIndex)).toEqual([0, 1]);
+    // A point of the analysis's stays, greyed, to be counted again.
+    const kept = patchPointRows(added, "m2", { ending: "not_a_point" });
+    expect(kept.map((p) => p.id)).toEqual(["m1", "new", "m2"]);
+    expect(kept[2].ending).toBe("not_a_point");
+    // So does an added point called a let: only "not a point" removes it.
+    const let_ = patchPointRows(added, "new", { ending: "let_replayed" });
+    expect(let_.map((p) => p.id)).toEqual(["m1", "new", "m2"]);
   });
 
   test("the menu offers it on any point", () => {
