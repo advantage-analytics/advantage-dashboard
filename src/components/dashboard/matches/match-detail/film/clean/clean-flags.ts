@@ -196,7 +196,11 @@ export function nextAfterCheck(
  * `seeded` are the match's points as the cleaning began from them: the
  * serve-side checks read where each opening serve was hit from off those.
  */
-export function cleaningComplete(input: {
+export function cleaningComplete(input: CleaningLeftInput): boolean {
+  return serverGuide(input).words === null;
+}
+
+export interface CleaningLeftInput {
   rows: readonly LabelPoint[];
   seeded: readonly LabelPoint[];
   adScoring: boolean;
@@ -205,7 +209,25 @@ export function cleaningComplete(input: {
   matchScore: MatchScore | null;
   /** The stored points, for the winners the analysis guessed. */
   source?: CleanSession["source"];
-}): boolean {
+}
+
+/**
+ * How much is left to check, as one number: the points the list stops at,
+ * plus the games that don't add up, plus one for a set that is a game short
+ * with nothing else to point at. Zero exactly when `cleaningComplete`. This
+ * is the "N to check" the report's flag and the Matches list show
+ * (`matches.to_check`), so it falls to zero as the room's own line does.
+ */
+export function cleaningLeft(input: CleaningLeftInput): number {
+  const guide = serverGuide(input);
+  if (guide.words === null) return 0;
+  const count = pointsToCheck(guide.stops) + guide.games.issues.length;
+  // A line with nothing counted (a set one game short): still one thing.
+  return Math.max(1, count);
+}
+
+/** The room's guide, worked out from the rows alone, as the server can. */
+function serverGuide(input: CleaningLeftInput): CleanGuide {
   const rows = input.rows as LabelPoint[];
   const scores = labelScores(rows, input.adScoring, input.startScore);
   const marks = withLiveScoreMarks(
@@ -235,5 +257,5 @@ export function cleaningComplete(input: {
     { p1: "Player 1", p2: "Player 2" },
     null,
   );
-  return guide.words === null;
+  return guide;
 }

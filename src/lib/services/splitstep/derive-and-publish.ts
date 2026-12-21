@@ -341,6 +341,20 @@ export async function deriveAndPublish(params: {
     await notifyAnalysisOutcome({ supabase, jobId, outcome: "ready", ask });
     if (addedToTodo) await notifyLabellersOfTodo(supabase, [jobId]);
 
+    // What the film room would ask the owner to check, kept on the match for
+    // the report's flag and the Matches list (`matches.to_check`). After the
+    // emails, and on a rebuild too: the points just changed. Loaded here so
+    // the count's own imports can never stop a publish; it never throws.
+    try {
+      const { recountToCheck } = await import("@/lib/services/labels/to-check");
+      await recountToCheck(supabase, matchId);
+    } catch (error) {
+      console.warn("[derive] could not count what is left to check", {
+        matchId,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+
     // `analysis_ready`, attributed to the uploader. Not on a rebuild: that
     // republishes a match whose analysis was already ready once.
     if (!rebuild) await trackAnalysisReady(supabase, jobId, matchId);

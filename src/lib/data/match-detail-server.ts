@@ -75,6 +75,8 @@ export interface DbMatch extends MatchCrestEmbeds {
   cleaned_by_name?: string | null;
   /** When a cleaning that left nothing to check was saved; null otherwise. */
   cleaned_at?: string | null;
+  /** Points and games left to check (`matches.to_check`); null until counted. */
+  to_check?: number | null;
   id: string;
   program_id: string | null;
   created_by: string | null;
@@ -696,7 +698,7 @@ function matchDetailColumns(programColumns: string): string {
  */
 export const VIEWER_MATCH_DETAIL_COLUMNS = `${matchDetailColumns(
   "crest_path, players_see_insights",
-)}, cleaned_by, cleaned_by_name, player_settings:match_player_settings(players_see_statistics, players_see_visualizations, held_from_players)`;
+)}, cleaned_by, cleaned_by_name, to_check, player_settings:match_player_settings(players_see_statistics, players_see_visualizations, held_from_players)`;
 
 /**
  * How `loadMatchDetail` orients and scopes one read. The cached export below
@@ -976,6 +978,7 @@ async function readMatchDetail(
   match.createdBy = dbRow.created_by;
   match.programId = dbRow.program_id;
   match.verificationPending = verificationPending;
+  match.toCheck = dbRow.to_check ?? null;
   // "Cleaned by you" to the cleaner, their name to the match's other readers.
   match.cleanedBy = !dbRow.cleaned_at
     ? null

@@ -30,9 +30,13 @@ import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
-import { cleaningComplete } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
+import {
+  cleaningComplete,
+  cleaningLeft,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { parseMatchScore } from "@/lib/data/labels-server";
-import { loadVendorCalls } from "./clean-compare-actions";
+import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
+import { recountToCheck, storeToCheck } from "@/lib/services/labels/to-check";
 
 export type SaveCleanMatchResult =
   | {
@@ -187,16 +191,36 @@ export async function saveCleanMatch(
     const cleaned = unpackRows(input.rows);
     // "Cleaned" is the server's to say: the browser's word that nothing is
     // left to check is only what makes it worth working out here.
+    const leftInput = {
+      rows: cleaned,
+      seeded: before,
+      adScoring: input.adScoring === true,
+      startScore: input.startScore ?? null,
+      matchScore: parseMatchScore(match.score ?? null),
+      source,
+    };
     const complete =
       input.complete === true &&
       cleaningComplete({
-        rows: cleaned,
-        seeded: before,
-        adScoring: input.adScoring === true,
-        startScore: input.startScore ?? null,
-        calls: await loadVendorCalls(matchId),
-        matchScore: parseMatchScore(match.score ?? null),
-        source,
+        ...leftInput,
+        // The caller has passed the guard: read straight off the file.
+        calls: await readVendorCalls(db, matchId),
+      });
+    // What is still to check after this save, kept on the match for the
+    // report's flag and the Matches list. After the answer: it reads the
+    // vendor's file, and the save should not wait on a number beside it.
+    const keepCount = () =>
+      after(async () => {
+        await storeToCheck(
+          db,
+          matchId,
+          complete
+            ? 0
+            : cleaningLeft({
+                ...leftInput,
+                calls: await readVendorCalls(db, matchId),
+              }),
+        );
       });
 
     const plan = planCleanSave({
@@ -216,6 +240,7 @@ export async function saveCleanMatch(
       // One that leaves something to check takes the word back, like any
       // other save.
       await recordCleaner(db, matchId, complete ? actor.id : null);
+      keepCount();
       return { ok: true, changed: 0, statsRebuilt: true };
     }
     const saved = await writeCleanSave({
@@ -229,6 +254,7 @@ export async function saveCleanMatch(
     // unticks what an earlier one finished) takes the word back.
     if (saved.ok) {
       await recordCleaner(db, matchId, complete ? actor.id : null);
+      keepCount();
     }
     console.info("[clean:save]", {
       matchId,
@@ -347,6 +373,8 @@ export async function undoCleanMatch(
     // The save taken back may be the one that finished the cleaning, so the
     // match is nobody's until a save finishes it again.
     await recordCleaner(db, matchId, null);
+    // The points are an older copy again: count them afresh.
+    after(() => recountToCheck(db, matchId).then(() => undefined));
     if (undone.summaryDue) {
       after(() => requestMatchInsights({ supabase: db, matchId }));
     }

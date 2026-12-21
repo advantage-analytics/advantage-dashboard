@@ -1,0 +1,84 @@
+import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
+import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import { parseMatchScore } from "@/lib/data/labels-server";
+import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
+import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
+import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
+import type { AdminClient } from "@/lib/supabase/admin";
+
+/**
+ * `matches.to_check`: how much of a match is left to check in the film room,
+ * kept on the row so the report's flag and the Matches list can say
+ * "3 to check" without loading a match's points.
+ *
+ * Written by the server at the three moments the answer changes: an analysis
+ * is published, a check is saved, a save is taken back. Every write here is
+ * best effort and never throws: the number is a convenience beside the
+ * points, and a match with none stored reads as it did before there was one.
+ */
+const LOG = "[labels:to-check]";
+
+/** Store the count, or null for "not counted". Never throws. */
+export async function storeToCheck(
+  db: AdminClient,
+  matchId: string,
+  left: number | null,
+): Promise<void> {
+  try {
+    const { error } = await db
+      .from("matches")
+      .update({ to_check: left })
+      .eq("id", matchId);
+    if (error)
+      console.warn(`${LOG} not stored`, { matchId, error: error.message });
+  } catch (error) {
+    console.warn(`${LOG} threw`, {
+      matchId,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Count what is left from the match's STORED points, as the room would on
+ * opening it with nothing unsaved, and keep it. Null where the points cannot
+ * be read. Never throws.
+ */
+export async function recountToCheck(
+  db: AdminClient,
+  matchId: string,
+): Promise<number | null> {
+  try {
+    const [{ data: match }, points, calls] = await Promise.all([
+      db
+        .from("matches")
+        .select("score, format")
+        .eq("id", matchId)
+        .maybeSingle<{ score: unknown; format: unknown }>(),
+      getMatchPointsFromSupabase(matchId, db, {
+        includeBookmarks: false,
+        includeLetReplayed: true,
+      }),
+      readVendorCalls(db, matchId),
+    ]);
+    if (!match || !points || points.length === 0) return null;
+    const rows = toLabelPoints(points);
+    const left = cleaningLeft({
+      rows,
+      seeded: rows,
+      adScoring: readFormatAdScoring(match.format) === true,
+      startScore: null,
+      calls,
+      matchScore: parseMatchScore(match.score ?? null),
+      source: points,
+    });
+    await storeToCheck(db, matchId, left);
+    return left;
+  } catch (error) {
+    console.warn(`${LOG} recount threw`, {
+      matchId,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}

@@ -32,6 +32,10 @@ export interface DbMatch {
   court_type: string | null;
   verified: boolean | null;
   verified_at?: string | null;
+  /** `matches.to_check`: left to check in the film room; null until counted. */
+  to_check?: number | null;
+  /** When a check that left nothing was saved; null otherwise. */
+  cleaned_at?: string | null;
   duration: number | null;
   source_provider?: string | null;
   /** Seat two's id — an auth uid or a `program_players.id`, like `player1_id`. */
@@ -67,6 +71,13 @@ export interface DisplayMatch {
    * page sets it once `match_label_states` has answered.
    */
   verificationPending: boolean;
+  /**
+   * Check match, for the row's Analysis cell: how much is left to check
+   * (`matches.to_check`, null until counted) and whether a check that left
+   * nothing was saved. Read only on an unverified match its viewer filed.
+   */
+  toCheck?: number | null;
+  checked?: boolean;
   /**
    * The score names no winner: level on sets with no stored winner (a
    * practice set stopped at 4-4, a match halted at a set all). `score.winner`
@@ -165,6 +176,8 @@ export function transformDbMatch(
     courtType: row.court_type ?? undefined,
     verification: verificationFor(row),
     verificationPending: false,
+    toCheck: row.to_check ?? null,
+    checked: Boolean(row.cleaned_at),
     round: row.round ?? undefined,
     matchContext: matchContextCaption(row.result),
     duration: formatMatchDuration(row.duration),

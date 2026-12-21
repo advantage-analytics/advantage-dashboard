@@ -1,3 +1,4 @@
+import { Flag, ListChecks } from "lucide-react";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { AnalysisProgressTrack } from "./analysis-progress-track";
 import {
@@ -38,7 +39,14 @@ export function RowLifecycle({
   label,
   verification,
   verificationPending = false,
+  check,
 }: {
+  /**
+   * Check match's word for this row, where its viewer may check the match:
+   * how much is left, or that a check left nothing. Left out everywhere else
+   * (a team's rows, somebody else's match).
+   */
+  check?: { toCheck: number | null; checked: boolean };
   analysis?: MatchAnalysis;
   label: string;
   /** Verified by Advantage: a settled row says so in place of its outcome. */
@@ -160,6 +168,26 @@ export function RowLifecycle({
         </span>
       </span>
     );
+  }
+  // Check match, on a settled video match its viewer filed and nobody has
+  // verified: what is left to check, or that it was all checked. Grey, like
+  // "Analyzed": on a list it informs; the report's flag is where it asks.
+  if (check && analysis.status === "completed" && !analysis.recovery) {
+    if (check.checked || (check.toCheck ?? 0) > 0) {
+      const Icon = check.checked ? ListChecks : Flag;
+      return (
+        <span className="inline-flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
+          <Icon
+            className="size-3.5 shrink-0"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 truncate">
+            {check.checked ? "Checked" : `${check.toCheck} to check`}
+          </span>
+        </span>
+      );
+    }
   }
   const word = matchListStatusLabel(analysis);
   return (

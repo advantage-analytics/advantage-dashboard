@@ -21,6 +21,7 @@ const { RowLifecycle } = loader.load(
     label: string;
     verification?: { verifiedAt: string } | null;
     verificationPending?: boolean;
+    check?: { toCheck: number | null; checked: boolean };
   }>;
 };
 const { VERIFICATION_PENDING, VERIFIED_BY_ADVANTAGE } = loader.load(
@@ -196,5 +197,65 @@ test.describe("RowLifecycle: Verification pending", () => {
     expect(renderWith(uploading, { verificationPending: true })).toBe(
       renderWith(uploading, {}),
     );
+  });
+});
+
+test.describe("Check match in the Analysis cell", () => {
+  const done: MatchAnalysis = { status: "completed", providerId: "splitstep" };
+  const cell = (props: {
+    check?: { toCheck: number | null; checked: boolean };
+    verification?: { verifiedAt: string } | null;
+    verificationPending?: boolean;
+    analysis?: MatchAnalysis;
+  }) =>
+    renderToStaticMarkup(
+      React.createElement(RowLifecycle, {
+        analysis: done,
+        label: "Maya v Sofia",
+        ...props,
+      }),
+    );
+  const text = (html: string) => html.replace(/<[^>]+>/g, "");
+
+  test("what is left to check, in the cell's own grey", () => {
+    const html = cell({ check: { toCheck: 3, checked: false } });
+    expect(text(html)).toBe("3 to check");
+    expect(html).toContain("text-[var(--ink-700)]");
+    // Amber stays on the report's flag: a list of these is not a wall of warnings.
+    expect(html).not.toContain("warning");
+  });
+
+  test("Checked once a check left nothing, whatever the count says", () => {
+    expect(text(cell({ check: { toCheck: 0, checked: true } }))).toBe(
+      "Checked",
+    );
+  });
+
+  test("nothing counted, or nothing to check: the row says Analyzed, as before", () => {
+    for (const check of [
+      undefined,
+      { toCheck: null, checked: false },
+      { toCheck: 0, checked: false },
+    ]) {
+      expect(text(cell({ check }))).toContain("Analyzed");
+    }
+  });
+
+  test("verified and pending win: nobody is asked to check those", () => {
+    const check = { toCheck: 3, checked: false };
+    expect(
+      text(cell({ check, verification: { verifiedAt: "2026-12-19" } })),
+    ).toBe(VERIFIED_BY_ADVANTAGE);
+    expect(text(cell({ check, verificationPending: true }))).toBe(
+      VERIFICATION_PENDING,
+    );
+  });
+
+  test("a match still analysing keeps its own words", () => {
+    const html = cell({
+      check: { toCheck: 3, checked: false },
+      analysis: { status: "processing", providerId: "splitstep" },
+    });
+    expect(text(html)).not.toContain("to check");
   });
 });
