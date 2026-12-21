@@ -203,6 +203,14 @@ test.describe("Plan rows", () => {
       return view.find((row) => row.id === "billing")?.description;
     };
     expect(said({ renewal: { kind: "renews" } })).toBe("Renews Feb 14 at $49");
+    // The subscription's own price where Stripe gave it: a founding price,
+    // or a code still running, never the list price.
+    expect(said({ renewal: { kind: "renews", amountCents: 3900 } })).toBe(
+      "Renews Feb 14 at $39",
+    );
+    expect(said({ renewal: { kind: "renews", amountCents: 4410 } })).toBe(
+      "Renews Feb 14 at $44.10",
+    );
     expect(said({ renewal: { kind: "ends", on: null } })).toBe("Ends Feb 14");
     expect(
       said({ renewal: { kind: "ends", on: "2027-02-10T08:00:00Z" } }),

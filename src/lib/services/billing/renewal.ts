@@ -19,6 +19,40 @@ const TIMEOUT_MS = 2000;
 
 const UNKNOWN: PlanRenewal = { kind: "unknown" };
 
+/**
+ * What the next renewal charges before tax, in cents: the subscription's own
+ * Price times its quantity, less a percent-off code that still runs when the
+ * period ends. Founding prices are locked to the subscription, so this is the
+ * figure to print, never the plan's list price. Null when the subscription
+ * does not say (no item, a metered or tiered Price, an amount-off coupon),
+ * and the page falls back to the list price.
+ */
+export function renewalAmountCents(
+  subscription: Pick<
+    Stripe.Subscription,
+    "items" | "discount" | "current_period_end"
+  >,
+): number | null {
+  const items = subscription.items?.data ?? [];
+  if (items.length !== 1) return null;
+  const unit = items[0].price?.unit_amount;
+  if (typeof unit !== "number") return null;
+  const base = unit * (items[0].quantity ?? 1);
+
+  const discount = subscription.discount;
+  if (!discount) return base;
+  // A code that has run out by the renewal takes nothing off it.
+  if (
+    typeof discount.end === "number" &&
+    discount.end <= subscription.current_period_end
+  ) {
+    return base;
+  }
+  const percent = discount.coupon?.percent_off;
+  if (typeof percent !== "number") return null;
+  return Math.round(base * (1 - percent / 100));
+}
+
 /** Never throws: anything it cannot read is `unknown`. */
 export async function readPlanRenewal(
   admin: SupabaseClient,
@@ -45,10 +79,12 @@ export async function readPlanRenewal(
           : null,
       };
     }
-    return subscription.status === "active" ||
-      subscription.status === "trialing"
+    if (subscription.status !== "active" && subscription.status !== "trialing")
+      return UNKNOWN;
+    const amountCents = renewalAmountCents(subscription);
+    return amountCents === null
       ? { kind: "renews" }
-      : UNKNOWN;
+      : { kind: "renews", amountCents };
   } catch (error) {
     console.error("[billing] could not read whether the plan renews", {
       userId,

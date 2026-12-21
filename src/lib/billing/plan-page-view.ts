@@ -36,6 +36,7 @@ import {
   planHeadline,
   planHoursLine,
   usd,
+  formatUsdCents,
   type PersonalPlanId,
   type PlanPeriod,
 } from "./plans";
@@ -46,7 +47,16 @@ import {
  * end; `unknown` is a read that did not come back, and promises neither.
  */
 export type PlanRenewal =
-  | { kind: "renews" }
+  | {
+      kind: "renews";
+      /**
+       * What the subscription itself charges at renewal, in cents before
+       * tax: its own Price (a founding price stays locked to it) less a code
+       * still running then. Left out where it could not be read, and the
+       * line falls back to the plan's list price.
+       */
+      amountCents?: number;
+    }
   | { kind: "ends"; on: string | null }
   | { kind: "unknown" };
 
@@ -372,7 +382,11 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     if (day && !pastDue && mock?.kind !== "scheduled") {
       billingLine =
         renewal.kind === "renews"
-          ? `Renews ${day} at ${usd(planPrice(plan, yearly ? "yearly" : "monthly"))}`
+          ? `Renews ${day} at ${
+              typeof renewal.amountCents === "number"
+                ? formatUsdCents(renewal.amountCents)
+                : usd(planPrice(plan, yearly ? "yearly" : "monthly"))
+            }`
           : renewal.kind === "ends"
             ? `Ends ${day}`
             : `Current period ends ${day}`;
