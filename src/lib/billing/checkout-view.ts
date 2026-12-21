@@ -205,7 +205,13 @@ export function afterUpgradeRefusal(
 }
 
 export type CheckoutChoice =
-  PaidPlan | "hours" | "upgrade" | "yearly" | "change";
+  | PaidPlan
+  | "hours"
+  /** The Free paywall's "AI hours for this match", beside one verified match. */
+  | "ai-hours"
+  | "upgrade"
+  | "yearly"
+  | "change";
 
 export interface CheckoutSelection {
   choice: CheckoutChoice;
@@ -1135,8 +1141,10 @@ export function buildCheckoutView(input: {
     account.planLeftSeconds + account.extraSeconds + hours * 3600;
 
   if (scene === "paywall-free") {
-    const chosen: PaidPlan | "hours" =
-      selection.choice === "hours" || selection.choice === "player-pro"
+    const chosen: PaidPlan | "hours" | "ai-hours" =
+      selection.choice === "hours" ||
+      selection.choice === "ai-hours" ||
+      selection.choice === "player-pro"
         ? selection.choice
         : "player";
     const picked = { ...selection, choice: chosen };
@@ -1163,12 +1171,30 @@ export function buildCheckoutView(input: {
       then: "once",
       selectable: true,
       selected: chosen === "hours",
+    };
+
+    // The cheapest way on: AI hours for this video, with no plan. Whole
+    // hours, as extra hours are sold; what the video leaves over is kept.
+    const aiHours = selection.hours;
+    const aiCents = aiHours * hourPrice(account.plan) * 100;
+    const aiRow: CheckoutRowView = {
+      id: "ai-hours",
+      name: `${aiHours} ${aiHours === 1 ? "hour" : "hours"} of AI analysis`,
+      line: `Covers this match · You check the flagged points · No plan`,
+      price: formatUsdCents(aiCents),
+      then: "once",
+      selectable: true,
+      selected: chosen === "ai-hours",
+      // Heads the two ways to pay for this match alone.
       caption: "Or pay for just this match",
     };
 
     let aside: string;
     let action: CheckoutAction;
-    if (chosen === "hours") {
+    if (chosen === "ai-hours") {
+      aside = `${usd(hourPrice(account.plan))} an hour. ${HOURS_LAST}; what this match doesn't use is kept. ${SALES_FINAL}`;
+      action = { kind: "hours", hours: aiHours, amountCents: aiCents };
+    } else if (chosen === "hours") {
       aside = verifiedMatchAside(needed);
       action = {
         kind: "hours",
@@ -1211,7 +1237,7 @@ export function buildCheckoutView(input: {
       },
       periodPills: false,
       radioLabel: "How to pay",
-      rows: [...plans.map((entry) => entry.row), hoursRow],
+      rows: [...plans.map((entry) => entry.row), aiRow, hoursRow],
       aside,
       sampleLink: chosen !== "hours",
       problem: null,

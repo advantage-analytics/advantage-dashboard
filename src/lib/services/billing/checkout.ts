@@ -969,10 +969,18 @@ export interface VerifiableMatch {
   seconds: number;
 }
 
+/** A job that will never produce points: nothing to verify. */
+const DEAD_JOB_STATUSES = ["failed", "cancelled"];
+
 /**
- * The buyer's own analysed match, when a person's check can still be bought
- * for it: a PERSONAL match they filed, analysed from video, that Advantage has
- * neither verified nor already been asked to. Refusals say which.
+ * The buyer's own match, when a person's check can still be bought for it: a
+ * PERSONAL match they filed, with a video analysis that is done or still on
+ * its way, that Advantage has neither verified nor already been asked to.
+ * Refusals say which.
+ *
+ * "Still on its way" is the upload wizard's case: a match sent on plan hours
+ * with Verify on is paid for right after Send, while it uploads. The check is
+ * queued for the labellers when the analysis lands (`autoAddToLabelTodo`).
  */
 export async function readVerifiableMatch(
   admin: SupabaseClient,
@@ -1004,18 +1012,23 @@ export async function readVerifiableMatch(
   }
   const { data: job, error: jobError } = await admin
     .from("processing_jobs")
-    .select("id, billable_seconds, verify")
+    .select("id, billable_seconds, verify, status")
     .eq("match_id", matchId)
-    .eq("status", "completed")
-    .order("completed_at", { ascending: false })
+    .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle<{
       id: string;
       billable_seconds: number | null;
       verify: boolean | null;
+      status: string | null;
     }>();
   if (jobError) throw new Error(`verify match job: ${jobError.message}`);
-  if (!job || !job.billable_seconds || job.billable_seconds <= 0) {
+  if (
+    !job ||
+    !job.billable_seconds ||
+    job.billable_seconds <= 0 ||
+    DEAD_JOB_STATUSES.includes(job.status ?? "")
+  ) {
     return NOT_VERIFIABLE(
       "not_analysed",
       "Only a match analyzed from video can be verified.",
@@ -1206,14 +1219,19 @@ export async function fulfilVerifyCheckout(params: {
     .update({ verify: true })
     .eq("id", jobId)
     .eq("match_id", matchId)
-    .select("id");
+    .select("id, status");
   if (marked.error) {
     throw new Error(`Could not mark the match: ${marked.error.message}`);
   }
+  // Still uploading or analysing: it is queued when the analysis lands, as
+  // every job sent to be verified is (`derive-and-publish`).
+  const analysed =
+    (marked.data as { status?: string | null }[] | null)?.[0]?.status ===
+    "completed";
   const queue = deps.queue ?? autoAddToLabelTodo;
-  const queued = await queue(admin, jobId);
+  const queued = analysed ? await queue(admin, jobId) : false;
   if (queued) await (deps.notify ?? notifyLabellersOfTodo)(admin, [jobId]);
-  if (!queued && created) {
+  if (analysed && !queued && created) {
     // Paid, and not newly in To do: already there, or not on offer to add.
     // Loud on purpose — a paid check nobody is asked to do must be seen.
     console.error("[billing] paid verification was not added to To do", {

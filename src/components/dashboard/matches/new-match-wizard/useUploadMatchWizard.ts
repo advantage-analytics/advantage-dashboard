@@ -1813,6 +1813,14 @@ export function useUploadMatchWizard({
         neededSeconds: verifyNeededSeconds,
         verifiedCreditSeconds: quotaVerifiedSeconds,
         paidMatch: quotaPaidMatch,
+        // Hours of the account's own that cover the AI analysis: the plan's
+        // and its AI extra hours, or the free first match when it fits.
+        aiCoveredSeconds: Math.max(
+          remainingQuotaSeconds ?? 0,
+          quotaFreeMatchSeconds >= verifyNeededSeconds
+            ? quotaFreeMatchSeconds
+            : 0,
+        ),
         chosen: verifyChosen,
       })
     : { kind: "none" };
@@ -1826,6 +1834,8 @@ export function useUploadMatchWizard({
         ? true
         : undefined;
   const verifySwitchOn = verify.kind === "switch" && verify.on;
+  /** Sent on the account's own hours; the check is paid right after Send. */
+  const verifyAfterSend = verify.kind === "switch" && verify.afterSend === true;
   /** On, with verified hours that cover the window: nothing to pay. */
   const verifyCoveredOn = verifySwitchOn && verifyPayCents === null;
 
@@ -4388,18 +4398,25 @@ export function useUploadMatchWizard({
       // the new verified hours have been counted; it is spent here.
       const justPaid = verifyPaidRef.current;
       verifyPaidRef.current = false;
-      if (verifySwitchOn && verifyPayCents !== null && !justPaid) {
+      if (
+        verifySwitchOn &&
+        verifyPayCents !== null &&
+        !justPaid &&
+        !verifyAfterSend
+      ) {
         setError(null);
         paywallResumeRef.current = "send";
         setPaywall({ neededSeconds: verifyNeededSeconds, verifyMatch: true });
         return;
       }
-      const windowRefusal = verifySwitchOn
-        ? null
-        : refusalForWindow(
-            formData.videoStartSeconds ?? 0,
-            formData.videoEndSeconds ?? 0,
-          );
+      // Sent on its own hours, the video still has to fit them.
+      const windowRefusal =
+        verifySwitchOn && !verifyAfterSend
+          ? null
+          : refusalForWindow(
+              formData.videoStartSeconds ?? 0,
+              formData.videoEndSeconds ?? 0,
+            );
       if (windowRefusal) {
         if (canBuyCredits && processingStrategy) {
           setError(null);
@@ -5070,6 +5087,14 @@ export function useUploadMatchWizard({
               ? "video"
               : "none"
             : "import",
+          ...(verifyAfterSend && processingStrategy
+            ? {
+                verifyAfter: {
+                  seconds: verifyNeededSeconds,
+                  plan: quotaPlanId,
+                },
+              }
+            : {}),
         });
 
         // Close the modal FIRST, then refresh after it has finished closing. The modal is
@@ -5268,6 +5293,8 @@ export function useUploadMatchWizard({
     parsedImport,
     identityMessage,
     verifySwitchOn,
+    verifyAfterSend,
+    quotaPlanId,
     verifyPayCents,
     verifyNeededSeconds,
     verifySend,

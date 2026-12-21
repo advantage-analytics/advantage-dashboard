@@ -56,6 +56,7 @@ function db(
                 id: JOB,
                 match_id: MATCH,
                 status: "completed",
+                created_at: "2027-01-10T09:00:00Z",
                 completed_at: "2027-01-10T10:00:00Z",
                 billable_seconds: 2.5 * H,
                 verify: false,
@@ -106,12 +107,29 @@ test.describe("which match can be sent", () => {
     expect(!missing.ok && missing.error.code).toBe("not_found");
   });
 
+  test("a match still uploading or analysing can be paid for: the wizard's Send, then pay", async () => {
+    for (const status of [
+      "uploading",
+      "uploaded",
+      "submitting",
+      "processing",
+    ]) {
+      const found = await readVerifiableMatch(
+        db({ job: { status, completed_at: null } }).admin,
+        "u1",
+        MATCH,
+      );
+      expect(found.ok && found.value.seconds, status).toBe(2.5 * H);
+    }
+  });
+
   test("verified, already sent, or never analysed from video: refused, saying which", async () => {
     for (const [over, detail] of [
       [{ match: { verified: true } }, "verified"],
       [{ job: { verify: true } }, "already_sent"],
       [{ job: null }, "not_analysed"],
       [{ job: { status: "failed" } }, "not_analysed"],
+      [{ job: { status: "cancelled" } }, "not_analysed"],
       [{ job: { billable_seconds: null } }, "not_analysed"],
     ] as const) {
       const found = await readVerifiableMatch(db(over).admin, "u1", MATCH);
@@ -191,6 +209,25 @@ test.describe("a paid check", () => {
     expect(again.ok && [again.created, again.queued]).toEqual([false, false]);
     expect(store.tables.video_credits).toHaveLength(1);
     expect(told).toEqual([[JOB]]);
+  });
+
+  test("paid while it still uploads: marked now, queued when the analysis lands", async () => {
+    const store = db({ job: { status: "uploading", completed_at: null } });
+    const queued: string[] = [];
+    const result = await fulfilVerifyCheckout({
+      admin: store.admin,
+      session: session(),
+      deps: {
+        queue: async (_admin: unknown, jobId: string) => {
+          queued.push(jobId);
+          return true;
+        },
+        notify: async () => {},
+      },
+    });
+    expect(result).toMatchObject({ ok: true, created: true, queued: false });
+    expect(store.tables.processing_jobs[0].verify).toBe(true);
+    expect(queued).toEqual([]);
   });
 
   test("unpaid, another buyer's, or a session it cannot read: nothing is marked", async () => {

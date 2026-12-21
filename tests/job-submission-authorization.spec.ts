@@ -160,6 +160,10 @@ interface Harness {
 }
 
 function harness(input: {
+  /** A reservation answer that depends on the `verify` it was asked with. */
+  reservationFor?: (
+    verify: boolean | null,
+  ) => Awaited<ReturnType<SubmitJobDeps["reserveQuota"]>> | undefined;
   userId?: string | null;
   configured?: boolean;
   job?: SubmitJobRow | null;
@@ -223,6 +227,8 @@ function harness(input: {
       reserveQuota: async ({ jobId, workspace, seconds, verify }) => {
         h.reserved.push({ jobId, workspaceId: workspace.id, seconds });
         h.verifies.push(verify);
+        const byVerify = input.reservationFor?.(verify);
+        if (byVerify) return byVerify;
         return (
           input.reservation ?? {
             ok: true,
@@ -1165,6 +1171,42 @@ test("a retry keeps a recorded yes, and reads a row's false as no answer", async
   const unset = harness({ ...OWN, job: job({ verify: false }) });
   expect((await call(unset, RETRY)).status).toBe(200);
   expect(unset.verifies).toEqual([null]);
+});
+
+test("a retried job whose check was paid apart from its hours runs on AI hours and stays verified", async () => {
+  // Marked by the server when the check was bought ("Get this match
+  // verified"): no verified hours exist to reserve, so the verified ask is
+  // refused and the AI-hours one stands.
+  const refusedVerified = (verify: boolean | null) =>
+    verify === false
+      ? undefined
+      : {
+          ok: false as const,
+          usedSeconds: 0,
+          capSeconds: 0,
+          message: "You're out of verified hours.",
+        };
+  const h = harness({
+    ...OWN,
+    job: job({ verify: true }),
+    reservationFor: refusedVerified,
+  });
+  expect((await call(h, RETRY)).status).toBe(200);
+  expect(h.verifies).toEqual([true, false]);
+  // The AI reservation wrote `verify = false`; the paid check is put back.
+  expect(h.patches.some(({ patch }) => patch.verify === true)).toBe(true);
+
+  // A job nobody marked is refused as it always was: no second ask.
+  const plain = harness({
+    ...OWN,
+    job: job({ verify: false }),
+    reservationFor: (verify) =>
+      verify === false ? undefined : refusedVerified(verify),
+  });
+  expect((await call(plain, { ...FIRST_SUBMIT, verify: true })).status).toBe(
+    429,
+  );
+  expect(plain.verifies).toEqual([true]);
 });
 
 test("a non-boolean verify in the body is ignored", async () => {

@@ -44,6 +44,12 @@ export interface VerifyOfferInput {
   verifiedCreditSeconds: number;
   /** A paid verified match that no upload has used yet. */
   paidMatch: boolean;
+  /**
+   * Hours that would cover this video's AI analysis: the plan's hours left
+   * plus AI extra hours, or the free first match when it is long enough.
+   * Enough of them, and Verify costs the check alone, paid after Send.
+   */
+  aiCoveredSeconds?: number;
   /** The player's own answer; null until they touch the switch. */
   chosen: boolean | null;
 }
@@ -60,6 +66,12 @@ export type VerifyOffer =
       line: string;
       /** The price to pay at Send, or null when nothing is owed. */
       payCents: number | null;
+      /**
+       * The account's own hours cover the analysis, so the match is SENT on
+       * those and the check (`payCents`, at the covered rate) is paid for
+       * right after, for that match. The upload itself sends "not verified".
+       */
+      afterSend?: boolean;
       /** What the upload sends. */
       send: boolean;
     };
@@ -106,28 +118,46 @@ export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
   const covered =
     input.neededSeconds > 0 &&
     input.verifiedCreditSeconds >= input.neededSeconds;
-  const matchCents = verifiedMatchPriceCents(input.neededSeconds, false);
+  // With hours of their own for the analysis, only the check is charged, on
+  // top of those hours. A paid match already bought covers both.
+  const onOwnHours =
+    !covered &&
+    !input.paidMatch &&
+    input.neededSeconds > 0 &&
+    (input.aiCoveredSeconds ?? 0) >= input.neededSeconds;
+  const matchCents = verifiedMatchPriceCents(
+    input.neededSeconds,
+    false,
+    onOwnHours,
+  );
   const price = formatUsdCents(matchCents);
+  const forThis = onOwnHours
+    ? `${price} for this match, on top of ${length} of your hours`
+    : `${price} for this match`;
   const line = covered
     ? on
       ? `Uses ${length} of your ${formatHoursLong(input.verifiedCreditSeconds)} verified hours · Nothing to pay`
       : `Every point checked and marked Verified by Advantage · Uses ${length} of your verified hours`
     : on
-      ? `Verified by Advantage · ${price} for this match · Shows Verification pending until done`
-      : `Every point checked and marked Verified by Advantage · ${price} for this match`;
+      ? `Verified by Advantage · ${forThis} · Shows Verification pending until done`
+      : `Every point checked and marked Verified by Advantage · ${forThis}`;
+  const afterSend = on && onOwnHours;
   return {
     kind: "switch",
     on,
     title: VERIFY_SWITCH_TITLE,
     line,
     payCents: on && !covered ? matchCents : null,
-    send: on,
+    ...(afterSend ? { afterSend: true } : {}),
+    // Sent on the account's own hours: the check is bought apart from them.
+    send: on && !afterSend,
   };
 }
 
 /** The Send label while the switch asks for a payment. */
 export function verifySendLabel(offer: VerifyOffer): string | null {
-  return offer.kind === "switch" && offer.payCents !== null
-    ? `Pay ${formatUsdCents(offer.payCents)} and send`
-    : null;
+  if (offer.kind !== "switch" || offer.payCents === null) return null;
+  return offer.afterSend
+    ? `Send, then pay ${formatUsdCents(offer.payCents)}`
+    : `Pay ${formatUsdCents(offer.payCents)} and send`;
 }

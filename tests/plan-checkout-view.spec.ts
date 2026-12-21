@@ -372,15 +372,16 @@ test.describe("Upload paywall, a Free player", () => {
       ["player", "Player", "$44.10", "$49", undefined],
       ["player-pro", "Player Verified", "$269.10", "$299", undefined],
       [
-        "hours",
-        "One verified match",
-        "$65.33",
+        "ai-hours",
+        "2 hours of AI analysis",
+        "$10",
         undefined,
         "Or pay for just this match",
       ],
+      ["hours", "One verified match", "$65.33", undefined, undefined],
     ]);
     expect(v.rows[0].line).toBe("About 5 matches a month · 10 hours");
-    expect(v.rows[2].line).toBe(
+    expect(v.rows[3].line).toBe(
       "1h 52m of video · Checked by a person · No plan",
     );
     expect(v.aside).toBe(
@@ -405,10 +406,9 @@ test.describe("Upload paywall, a Free player", () => {
     expect(v.rows.map((r) => [r.id, r.name, r.price, r.was, r.then])).toEqual([
       ["player", "Player", "$49", undefined, "a month"],
       ["player-pro", "Player Verified", "$299", undefined, "a month"],
+      ["ai-hours", "2 hours of AI analysis", "$10", undefined, "once"],
       ["hours", "One verified match", "$65.33", undefined, "once"],
     ]);
-    // Free buys no extra hours: nothing here sells "N extra hours".
-    expect(JSON.stringify(v)).not.toMatch(/extra hour/i);
     expect(v.primary).toBe("Pay $49 and send");
   });
 
@@ -439,7 +439,7 @@ test.describe("Upload paywall, a Free player", () => {
       choice: "hours" as const,
     };
     const v = view(PAYWALL, FREE_PLAIN, { selection, sendsAfterPay: true });
-    expect(v.rows.map((r) => r.selected)).toEqual([false, false, true]);
+    expect(v.rows.map((r) => r.selected)).toEqual([false, false, false, true]);
     expect(v.aside).toBe(
       "$35 an hour of video. A person checks every point before it's marked Verified. All sales final, except where required by law.",
     );
@@ -484,11 +484,28 @@ test.describe("Upload paywall, a Free player", () => {
     });
   });
 
+  test("AI hours for just this match: whole hours at $5, the cheapest way on", () => {
+    const selection = {
+      ...initialSelection(PAYWALL, FREE_PLAIN),
+      choice: "ai-hours" as const,
+    };
+    const v = view(PAYWALL, FREE_PLAIN, { selection, sendsAfterPay: true });
+    expect(v.rows.map((r) => r.selected)).toEqual([false, false, true, false]);
+    expect(v.rows[2].line).toBe(
+      "Covers this match · You check the flagged points · No plan",
+    );
+    expect(v.aside).toBe(
+      "$5 an hour. Last 12 months; what this match doesn't use is kept. All sales final, except where required by law.",
+    );
+    expect(v.primary).toBe("Pay $10 and send");
+    expect(v.action).toEqual({ kind: "hours", hours: 2, amountCents: 1000 });
+  });
+
   test("hours already held do not shrink the match: it is priced by the whole video", () => {
     const account = { ...FREE_PLAIN, extraSeconds: 1 * H };
     const v = view(PAYWALL, account);
-    expect(v.rows[2].name).toBe("One verified match");
-    expect(v.rows[2].price).toBe("$65.33");
+    expect(v.rows[3].name).toBe("One verified match");
+    expect(v.rows[3].price).toBe("$65.33");
   });
 
   test("a plan that does not cover the match says so instead of promising it", () => {

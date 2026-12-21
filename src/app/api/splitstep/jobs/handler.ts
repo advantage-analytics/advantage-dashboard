@@ -752,6 +752,41 @@ export async function handleSubmitJob(
     );
   }
 
+  // A job already marked to be verified whose verified reservation finds no
+  // verified hours was paid for as a CHECK of this match ("Get this match
+  // verified", or the wizard's Send-then-pay): the check is bought apart from
+  // the hours, so the analysis itself runs on AI hours, as it first did.
+  // Only the server writes `verify`, so a true there is proof it was paid;
+  // a Player Verified account never takes this path (its hours are verified).
+  let checkPaid = false;
+  if (
+    !reservation.ok &&
+    !reservation.permission &&
+    billingWorkspace.kind === "personal" &&
+    billingWorkspace.plan !== "player-pro" &&
+    bodyVerify === null &&
+    job.verify === true
+  ) {
+    try {
+      const onAiHours = await deps.reserveQuota({
+        jobId: job.id,
+        userId,
+        workspace: billingWorkspace,
+        seconds: billableSeconds,
+        verify: false,
+      });
+      if (onAiHours.ok) {
+        reservation = onAiHours;
+        checkPaid = true;
+      }
+    } catch (err) {
+      pipelineLog.error(`${LOG} AI-hours reservation for a paid check failed`, {
+        jobId: job.id,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   if (!reservation.ok) {
     await handClaimBack();
     pipelineLog.info(
@@ -783,6 +818,13 @@ export async function handleSubmitJob(
 
   // Everything past here must hand the reservation back on failure.
   try {
+    // The AI-hours reservation recorded `verify = false`; the check that was
+    // paid for this match still stands.
+    if (checkPaid) {
+      const kept = await deps.updateJob(job.id, { verify: true });
+      if (kept.error) throw new Error(kept.error);
+    }
+
     // The console's claim set `submitting` without the answers; record them
     // now. The CAS path wrote the whole patch at the claim.
     if (adminVideo) {
