@@ -25,6 +25,8 @@ import { fakeAdmin, fakeUser } from "./fixtures/fake-billing";
 const MATCH = "11111111-1111-4111-8111-111111111111";
 const JOB = "22222222-2222-4222-8222-222222222222";
 const H = 3600;
+/** No labeller has it and it is not in To do. */
+const NOT_PENDING = async () => false;
 
 function db(
   over: {
@@ -79,7 +81,12 @@ test.describe("which match can be sent", () => {
   });
 
   test("the owner's analysed personal match, priced by the job's own length", async () => {
-    const found = await readVerifiableMatch(db().admin, "u1", MATCH);
+    const found = await readVerifiableMatch(
+      db().admin,
+      "u1",
+      MATCH,
+      NOT_PENDING,
+    );
     expect(found).toEqual({
       ok: true,
       value: { jobId: JOB, seconds: 2.5 * H },
@@ -96,6 +103,7 @@ test.describe("which match can be sent", () => {
         db({ match }).admin,
         userId,
         MATCH,
+        NOT_PENDING,
       );
       expect(!found.ok && found.error.code).toBe("not_found");
     }
@@ -103,11 +111,14 @@ test.describe("which match can be sent", () => {
       db({ match: null }).admin,
       "u1",
       MATCH,
+      NOT_PENDING,
     );
     expect(!missing.ok && missing.error.code).toBe("not_found");
   });
 
-  test("a match still uploading or analysing can be paid for: the wizard's Send, then pay", async () => {
+  test("only a finished analysis: a job still on its way is not sold a check", async () => {
+    // An unfinished job's `verify` may be a client's own answer, and a later
+    // submit of that job would write over a mark made here.
     for (const status of [
       "uploading",
       "uploaded",
@@ -118,9 +129,23 @@ test.describe("which match can be sent", () => {
         db({ job: { status, completed_at: null } }).admin,
         "u1",
         MATCH,
+        NOT_PENDING,
       );
-      expect(found.ok && found.value.seconds, status).toBe(2.5 * H);
+      expect(!found.ok && found.error.detail, status).toBe("not_analysed");
     }
+  });
+
+  test("a match Advantage is already checking is not sold a second check", async () => {
+    const found = await readVerifiableMatch(
+      db().admin,
+      "u1",
+      MATCH,
+      async () => true,
+    );
+    expect(!found.ok && [found.error.code, found.error.detail]).toEqual([
+      "match_not_verifiable",
+      "already_sent",
+    ]);
   });
 
   test("verified, already sent, or never analysed from video: refused, saying which", async () => {
@@ -129,10 +154,14 @@ test.describe("which match can be sent", () => {
       [{ job: { verify: true } }, "already_sent"],
       [{ job: null }, "not_analysed"],
       [{ job: { status: "failed" } }, "not_analysed"],
-      [{ job: { status: "cancelled" } }, "not_analysed"],
       [{ job: { billable_seconds: null } }, "not_analysed"],
     ] as const) {
-      const found = await readVerifiableMatch(db(over).admin, "u1", MATCH);
+      const found = await readVerifiableMatch(
+        db(over).admin,
+        "u1",
+        MATCH,
+        NOT_PENDING,
+      );
       expect(
         !found.ok && [found.error.code, found.error.detail],
         detail,
@@ -211,8 +240,8 @@ test.describe("a paid check", () => {
     expect(told).toEqual([[JOB]]);
   });
 
-  test("paid while it still uploads: marked now, queued when the analysis lands", async () => {
-    const store = db({ job: { status: "uploading", completed_at: null } });
+  test("the job is gone by the time it is paid: nothing is queued, and it is said", async () => {
+    const store = db({ job: null });
     const queued: string[] = [];
     const result = await fulfilVerifyCheckout({
       admin: store.admin,
@@ -225,8 +254,9 @@ test.describe("a paid check", () => {
         notify: async () => {},
       },
     });
+    // The purchase is still recorded: the money was taken.
     expect(result).toMatchObject({ ok: true, created: true, queued: false });
-    expect(store.tables.processing_jobs[0].verify).toBe(true);
+    expect(store.tables.video_credits).toHaveLength(1);
     expect(queued).toEqual([]);
   });
 

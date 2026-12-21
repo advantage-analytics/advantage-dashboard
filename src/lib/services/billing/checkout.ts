@@ -44,6 +44,8 @@ import {
   verifiedMatchPriceCents,
   type CreditKind,
 } from "@/lib/billing/plans";
+import { ownsPersonalMatch } from "@/lib/data/match-verification";
+import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import { expandableId } from "@/lib/services/credits/checkout";
 import {
@@ -969,23 +971,25 @@ export interface VerifiableMatch {
   seconds: number;
 }
 
-/** A job that will never produce points: nothing to verify. */
-const DEAD_JOB_STATUSES = ["failed", "cancelled"];
-
 /**
- * The buyer's own match, when a person's check can still be bought for it: a
- * PERSONAL match they filed, with a video analysis that is done or still on
- * its way, that Advantage has neither verified nor already been asked to.
- * Refusals say which.
+ * The buyer's own analysed match, when a person's check can still be bought
+ * for it: a PERSONAL match they filed, analysed from video, that Advantage has
+ * neither verified nor already been asked to verify. Refusals say which.
  *
- * "Still on its way" is the upload wizard's case: a match sent on plan hours
- * with Verify on is paid for right after Send, while it uploads. The check is
- * queued for the labellers when the analysis lands (`autoAddToLabelTodo`).
+ * Only a COMPLETED job: its `verify` was written by the reservation that paid
+ * for the analysis. An unfinished job's `verify` may still be a client's own
+ * answer from an attempt the reservation refused, and a later submit of that
+ * job would write over any mark made here.
  */
 export async function readVerifiableMatch(
   admin: SupabaseClient,
   userId: string,
   matchId: string,
+  /** Whether a labeller already has the match, or it waits in To do. */
+  isPending: (
+    admin: SupabaseClient,
+    matchId: string,
+  ) => Promise<boolean> = matchIsPending,
 ): Promise<BillingResult<VerifiableMatch>> {
   const { data: match, error } = await admin
     .from("matches")
@@ -1001,9 +1005,11 @@ export async function readVerifiableMatch(
   // Somebody else's match reads exactly like one that does not exist.
   if (
     !match ||
-    match.created_by !== userId ||
-    match.program_id ||
-    match.scouting === true
+    !ownsPersonalMatch(userId, {
+      createdBy: match.created_by,
+      programId: match.program_id,
+      scouting: match.scouting,
+    })
   ) {
     return refuse("not_found", 404, "That match wasn't found.", "not_owner");
   }
@@ -1012,35 +1018,39 @@ export async function readVerifiableMatch(
   }
   const { data: job, error: jobError } = await admin
     .from("processing_jobs")
-    .select("id, billable_seconds, verify, status")
+    .select("id, billable_seconds, verify")
     .eq("match_id", matchId)
-    .order("created_at", { ascending: false })
+    .eq("status", "completed")
+    .order("completed_at", { ascending: false })
     .limit(1)
     .maybeSingle<{
       id: string;
       billable_seconds: number | null;
       verify: boolean | null;
-      status: string | null;
     }>();
   if (jobError) throw new Error(`verify match job: ${jobError.message}`);
-  if (
-    !job ||
-    !job.billable_seconds ||
-    job.billable_seconds <= 0 ||
-    DEAD_JOB_STATUSES.includes(job.status ?? "")
-  ) {
+  if (!job || !job.billable_seconds || job.billable_seconds <= 0) {
     return NOT_VERIFIABLE(
       "not_analysed",
       "Only a match analyzed from video can be verified.",
     );
   }
-  if (job.verify === true) {
+  // Marked to be verified, or already with the labellers by an admin's own
+  // choice: either way a check is coming and there is nothing to sell.
+  if (job.verify === true || (await isPending(admin, matchId))) {
     return NOT_VERIFIABLE(
       "already_sent",
       "This match is already waiting to be verified.",
     );
   }
   return { ok: true, value: { jobId: job.id, seconds: job.billable_seconds } };
+}
+
+async function matchIsPending(
+  admin: SupabaseClient,
+  matchId: string,
+): Promise<boolean> {
+  return (await loadVerificationPending(admin, [matchId])).has(matchId);
 }
 
 /**
@@ -1219,19 +1229,25 @@ export async function fulfilVerifyCheckout(params: {
     .update({ verify: true })
     .eq("id", jobId)
     .eq("match_id", matchId)
-    .select("id, status");
+    .select("id");
   if (marked.error) {
     throw new Error(`Could not mark the match: ${marked.error.message}`);
   }
-  // Still uploading or analysing: it is queued when the analysis lands, as
-  // every job sent to be verified is (`derive-and-publish`).
-  const analysed =
-    (marked.data as { status?: string | null }[] | null)?.[0]?.status ===
-    "completed";
+  if ((marked.data ?? []).length === 0) {
+    // Paid, and the job the price came from is gone (the video was replaced
+    // or the match deleted). Nothing a retry can fix: say so loudly, for
+    // whoever refunds it or points the check at the match's new job.
+    console.error("[billing] paid verification found no job to mark", {
+      matchId,
+      jobId,
+      sessionId: session.id,
+    });
+    return { ok: true, created, matchId, queued: false };
+  }
   const queue = deps.queue ?? autoAddToLabelTodo;
-  const queued = analysed ? await queue(admin, jobId) : false;
+  const queued = await queue(admin, jobId);
   if (queued) await (deps.notify ?? notifyLabellersOfTodo)(admin, [jobId]);
-  if (analysed && !queued && created) {
+  if (!queued && created) {
     // Paid, and not newly in To do: already there, or not on offer to add.
     // Loud on purpose — a paid check nobody is asked to do must be seen.
     console.error("[billing] paid verification was not added to To do", {

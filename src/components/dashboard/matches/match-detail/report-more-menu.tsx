@@ -27,6 +27,7 @@ import {
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
+import { planOnlyAccount } from "@/lib/billing/checkout-view";
 import { planFor } from "@/lib/user/plan";
 import { cn } from "@/lib/utils";
 
@@ -272,16 +273,7 @@ function MoreMenu({
             neededSeconds: verifyOffer.seconds,
             matchId,
           }}
-          // Only the plan matters to this scene: the price is the video's.
-          account={{
-            plan: planFor(verifyOffer.plan).id,
-            period: null,
-            planLeftSeconds: 0,
-            extraSeconds: 0,
-            resetsOn: null,
-            firstMonthEligible: false,
-            pastDue: false,
-          }}
+          account={planOnlyAccount(planFor(verifyOffer.plan).id)}
           onDone={() => {
             // The report redraws as Verification pending, with checking locked.
             setVerifyOpen(false);

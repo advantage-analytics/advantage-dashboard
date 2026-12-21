@@ -14,8 +14,6 @@
  * about how the state behind it is managed.
  */
 
-import { planFor } from "@/lib/user/plan";
-import { plansOnSale } from "@/lib/billing/plans";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { PendingFrame } from "@/components/dashboard/loading/pending";
@@ -182,12 +180,6 @@ export function UploadMatchFlow({
   // Read by the failure listener below, which is registered once. Set where
   // `created` is, rather than mirrored from it by an effect.
   const createdRef = useRef<CreatedMatch | null>(null);
-  /** The check is paid, or the player closed the dialog: ask once only. */
-  const clearVerifyAfter = useCallback(() => {
-    setCreated((current) =>
-      current ? { ...current, verifyAfter: undefined } : current,
-    );
-  }, []);
   const handleCreated = useCallback((match: CreatedMatch) => {
     createdRef.current = match;
     trackMatchCreated(match.matchId);
@@ -293,73 +285,46 @@ export function UploadMatchFlow({
   // killed the transfer it had just said to keep open.
   if (created) {
     return (
-      <>
-        {created.verifyAfter && plansOnSale() ? (
-          <PlanCheckoutDialog
-            open
-            // Closed unpaid, the match stays as it was sent: AI only, with
-            // "Get this match verified" on its report whenever they like.
-            onOpenChange={(open) => {
-              if (!open) clearVerifyAfter();
-            }}
-            mode={{
-              kind: "verify-match",
-              neededSeconds: created.verifyAfter.seconds,
-              matchId: created.matchId,
-            }}
-            account={{
-              plan: planFor(created.verifyAfter.plan).id,
-              period: null,
-              planLeftSeconds: 0,
-              extraSeconds: 0,
-              resetsOn: null,
-              firstMonthEligible: false,
-              pastDue: false,
-            }}
-            onDone={clearVerifyAfter}
-          />
-        ) : null}
-        <UploadMatchSuccess
-          match={created}
-          upload={uploads.get(created.matchId) ?? null}
-          removedError={removedError}
-          exitHref={EXIT_HREF}
-          // The console's attachment preset names no event to go back to.
-          preset={admin ? null : preset}
-          returnTo={returnTo}
-          {...(admin
-            ? {
-                matchHref: `/admin/matches/${created.matchId}`,
-                doneLink: { href: admin.successHref, label: "Back to matches" },
-                reuploadHref: adminResumeUploadHref(created.matchId),
-                // A fresh load: the operation ids this page holds are spent.
-                uploadAnotherHref: admin.exitHref,
-              }
-            : {})}
-          onResubmitted={() =>
-            setUploads((prev) =>
-              applyVideoUploadEvent(prev, {
-                matchId: created.matchId,
-                kind: "submitted",
-              }),
-            )
-          }
-          onUploadAnother={() => {
-            // Nothing is running when this restarts in place — "Upload another"
-            // opens a new tab while anything is — so no upload is left to keep.
-            createdRef.current = null;
-            setCreated(null);
-            setRemovedError(null);
-            setUploads(new Map());
-            // The match just filled has its video; another upload is a new one.
-            if (refill) {
-              setRefill(null);
-              setDraftSpent(true);
+      <UploadMatchSuccess
+        match={created}
+        upload={uploads.get(created.matchId) ?? null}
+        removedError={removedError}
+        exitHref={EXIT_HREF}
+        // The console's attachment preset names no event to go back to.
+        preset={admin ? null : preset}
+        returnTo={returnTo}
+        {...(admin
+          ? {
+              matchHref: `/admin/matches/${created.matchId}`,
+              doneLink: { href: admin.successHref, label: "Back to matches" },
+              reuploadHref: adminResumeUploadHref(created.matchId),
+              // A fresh load: the operation ids this page holds are spent.
+              uploadAnotherHref: admin.exitHref,
             }
-            setRunId((n) => n + 1);
-          }}
-        />
-      </>
+          : {})}
+        onResubmitted={() =>
+          setUploads((prev) =>
+            applyVideoUploadEvent(prev, {
+              matchId: created.matchId,
+              kind: "submitted",
+            }),
+          )
+        }
+        onUploadAnother={() => {
+          // Nothing is running when this restarts in place — "Upload another"
+          // opens a new tab while anything is — so no upload is left to keep.
+          createdRef.current = null;
+          setCreated(null);
+          setRemovedError(null);
+          setUploads(new Map());
+          // The match just filled has its video; another upload is a new one.
+          if (refill) {
+            setRefill(null);
+            setDraftSpent(true);
+          }
+          setRunId((n) => n + 1);
+        }}
+      />
     );
   }
 

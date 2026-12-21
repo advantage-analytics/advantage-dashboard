@@ -72,6 +72,28 @@ const CHANGED =
  * point keeps its row. Never writes the score or Verified by Advantage, and
  * refuses a match Advantage verified or an analyst labelled.
  */
+/**
+ * Whether the match's analysis is marked to be verified by a person
+ * (`processing_jobs.verify`): a Player Verified upload, or a check its owner
+ * paid for. The labellers' publish will replace every point, so nothing is
+ * changed here from then on, even if the match has not reached their To do
+ * yet (which is all `loadVerificationPending` can see).
+ */
+async function sentToBeVerified(
+  db: ReturnType<typeof createAdminClient>,
+  matchId: string,
+): Promise<boolean> {
+  const { data } = await db
+    .from("processing_jobs")
+    .select("verify")
+    .eq("match_id", matchId)
+    .eq("status", "completed")
+    .order("completed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<{ verify: boolean | null }>();
+  return data?.verify === true;
+}
+
 export async function saveCleanMatch(
   input: SaveCleanMatchInput,
 ): Promise<SaveCleanMatchResult> {
@@ -129,7 +151,7 @@ export async function saveCleanMatch(
     }
     // An analyst's publish replaces every point: a cleaning made while the
     // match waits on one would be thrown away (`cleaningOffered`).
-    if (pending.has(matchId)) {
+    if (pending.has(matchId) || (await sentToBeVerified(db, matchId))) {
       return {
         ok: false,
         error:
@@ -309,7 +331,10 @@ export async function undoCleanMatch(
   }
   // The same lock the save holds: a person at Advantage is working from
   // these points, and putting an older copy back would pull them away.
-  if ((await loadVerificationPending(db, [matchId])).has(matchId)) {
+  if (
+    (await loadVerificationPending(db, [matchId])).has(matchId) ||
+    (await sentToBeVerified(db, matchId))
+  ) {
     return {
       ok: false,
       error:

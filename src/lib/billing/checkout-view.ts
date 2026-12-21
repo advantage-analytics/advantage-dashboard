@@ -159,6 +159,22 @@ export interface CheckoutAccount {
 }
 
 /**
+ * The account for a scene that only needs the plan (a check of one match,
+ * whose price is the video's): everything else is empty.
+ */
+export function planOnlyAccount(plan: PersonalPlanId): CheckoutAccount {
+  return {
+    plan,
+    period: null,
+    planLeftSeconds: 0,
+    extraSeconds: 0,
+    resetsOn: null,
+    firstMonthEligible: false,
+    pastDue: false,
+  };
+}
+
+/**
  * `/api/billing/upgrade/preview`'s answer. `period` is how the subscription
  * is billed AFTER the change; `fromPeriod` how it is billed now, which
  * differs only for the switch to yearly (left out, the same).

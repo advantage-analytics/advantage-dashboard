@@ -24,12 +24,6 @@ export interface CreatedMatch {
    * import's file being read, or nothing (a video job saved without a file).
    */
   follows: "video" | "import" | "none";
-  /**
-   * Sent on the account's own hours with Verify on: the check is paid for
-   * right after Send, for this match (`VerifyOffer.afterSend`). The video's
-   * billed length, and the plan for the checkout dialog.
-   */
-  verifyAfter?: { seconds: number; plan: string };
 }
 
 /**

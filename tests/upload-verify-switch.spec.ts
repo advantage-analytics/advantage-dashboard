@@ -77,53 +77,6 @@ test.describe("verifyOffer", () => {
     expect(verifySendLabel(offer)).toBe("Pay $87.50 and send");
   });
 
-  test("with hours of their own for the analysis: the check alone, paid after Send", () => {
-    // 1h 52m at $30 an hour, on top of plan hours.
-    const off = verifyOffer(input({ aiCoveredSeconds: 4 * H }));
-    if (off.kind !== "switch") throw new Error("switch expected");
-    expect(off.line).toContain(
-      "$56 for this match, on top of 1h 52m of your hours",
-    );
-    expect(off.afterSend).toBeUndefined();
-
-    const on = verifyOffer(input({ aiCoveredSeconds: 4 * H, chosen: true }));
-    expect(on).toMatchObject({
-      kind: "switch",
-      on: true,
-      payCents: 5600,
-      afterSend: true,
-      // The upload itself goes on the account's own hours.
-      send: false,
-    });
-    expect(verifySendLabel(on)).toBe("Send, then pay $56");
-  });
-
-  test("hours that do not cover the video: the whole price, paid before Send", () => {
-    const on = verifyOffer(input({ aiCoveredSeconds: H, chosen: true }));
-    expect(on).toMatchObject({ payCents: 6533, send: true });
-    if (on.kind !== "switch") throw new Error("switch expected");
-    expect(on.afterSend).toBeUndefined();
-    expect(verifySendLabel(on)).toBe("Pay $65.33 and send");
-  });
-
-  test("a paid match or verified hours already cover both: no second charge", () => {
-    const paid = verifyOffer(
-      input({ aiCoveredSeconds: 4 * H, paidMatch: true, chosen: true }),
-    );
-    if (paid.kind !== "switch") throw new Error("switch expected");
-    expect(paid.afterSend).toBeUndefined();
-    expect(paid.send).toBe(true);
-
-    const hours = verifyOffer(
-      input({
-        aiCoveredSeconds: 4 * H,
-        verifiedCreditSeconds: 3 * H,
-        chosen: true,
-      }),
-    );
-    expect(hours).toMatchObject({ payCents: null, send: true });
-  });
-
   test("on, with verified hours that cover it: nothing to pay", () => {
     const offer = verifyOffer(
       input({ chosen: true, verifiedCreditSeconds: 2 * H }),
