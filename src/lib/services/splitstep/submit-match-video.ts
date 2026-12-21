@@ -440,7 +440,15 @@ export async function uploadAndSubmitVideo({
     const res = await fetch("/api/splitstep/upload-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ matchId, fileName: file.name }),
+      body: JSON.stringify({
+        matchId,
+        fileName: file.name,
+        // The same answer `/api/splitstep/jobs` gets, so the check made
+        // before the transfer counts the hours this upload will spend.
+        ...(typeof answers.verify === "boolean"
+          ? { verify: answers.verify }
+          : {}),
+      }),
     });
 
     const payload = await res.json().catch(() => null);

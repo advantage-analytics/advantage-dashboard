@@ -30,6 +30,7 @@ export function WizardQuotaMeter() {
       quotaFreeSeconds,
       quotaCreditSeconds,
       quotaGrantedSeconds,
+      quotaFreeMatchSeconds,
       quotaCapSeconds,
       uploadedFile,
       freeHoursReturnOn,
@@ -63,6 +64,24 @@ export function WizardQuotaMeter() {
         })
       : null);
   const onPlan = planSuffix !== null && quotaAllowanceKind === "plan";
+
+  // A Free player whose first match is still unused: it is free, and covers
+  // this video by itself. Said as that, never as "0h" or an over-full bar.
+  if (
+    planSuffix !== null &&
+    quotaAllowanceKind === "none" &&
+    quotaFreeMatchSeconds > 0 &&
+    quotaCreditSeconds === 0 &&
+    (selectedSeconds === undefined || selectedSeconds <= quotaFreeMatchSeconds)
+  ) {
+    return (
+      <PlainReadout>
+        {selectedSeconds === undefined
+          ? `First match free · Up to ${hoursLeftLabel(quotaFreeMatchSeconds)}`
+          : "Covered by your free match"}
+      </PlainReadout>
+    );
+  }
 
   // A Free player with no plan hours and no video priced yet: there is no
   // allowance to draw a bar for, so the readout is the balance and the plan.

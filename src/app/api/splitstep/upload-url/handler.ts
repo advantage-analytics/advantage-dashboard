@@ -113,6 +113,8 @@ export interface UploadUrlDeps {
   remainingQuotaSeconds(
     workspace: Workspace,
     userId: string,
+    /** The upload's verify answer, when it sent one (`peekQuota`). */
+    verify?: boolean | null,
   ): Promise<QuotaPeek | null>;
   /** The one seam that signs. Tests stub it; nothing else here can sign. */
   mintUploadSas(params: { blobName: string }): {
@@ -137,6 +139,11 @@ export interface UploadUrlDeps {
 interface UploadUrlBody {
   matchId?: string;
   fileName?: string;
+  /**
+   * The wizard's verify switch, as `/api/splitstep/jobs` will be told: which
+   * kind of hours this upload spends. Absent: as the plan says.
+   */
+  verify?: boolean;
 }
 
 /**
@@ -363,7 +370,11 @@ export async function handleUploadUrl(
     // Independent reads, so one round trip rather than two.
     const [billable, peek] = await Promise.all([
       deps.loadBillableSeconds(matchId),
-      deps.remainingQuotaSeconds(billingWorkspace, userId),
+      deps.remainingQuotaSeconds(
+        billingWorkspace,
+        userId,
+        typeof body.verify === "boolean" ? body.verify : null,
+      ),
     ]);
     if (billable === null || peek === null) {
       pipelineLog.error(`${LOG} allowance not checked — figure unavailable`, {

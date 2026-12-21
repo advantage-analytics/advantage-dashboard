@@ -109,6 +109,8 @@ interface Harness {
   rosterReads: string[];
   /** Every `loadMatch` call — the first read the handler makes. */
   matchLoads: string[];
+  /** The verify answer each quota read was given. */
+  verifyAsked: unknown[];
 }
 
 function harness(input: {
@@ -131,6 +133,7 @@ function harness(input: {
   const recorded: Array<{ matchId: string; blobName: string }> = [];
   const rosterReads: string[] = [];
   const matchLoads: string[] = [];
+  const verifyAsked: unknown[] = [];
   const deps: UploadUrlDeps = {
     currentUserId: async () =>
       input.userId === undefined ? VIEWER : input.userId,
@@ -153,7 +156,8 @@ function harness(input: {
     },
     loadBillableSeconds: async () =>
       input.billableSeconds === undefined ? 1800 : input.billableSeconds,
-    remainingQuotaSeconds: async () => {
+    remainingQuotaSeconds: async (_workspace, _userId, verify) => {
+      verifyAsked.push(verify);
       if (input.remainingSeconds === "throws") {
         throw new Error("Could not read processing usage: connection reset");
       }
@@ -177,7 +181,7 @@ function harness(input: {
       return { error: null };
     },
   };
-  return { deps, minted, recorded, rosterReads, matchLoads };
+  return { deps, minted, recorded, rosterReads, matchLoads, verifyAsked };
 }
 
 function post(body: unknown): Request {
@@ -603,6 +607,19 @@ test("an unsupported container → 400, nothing minted", async () => {
       fileName: "final.txt",
     }),
   );
+});
+
+test("the quota read is told the upload's verify answer, and null when it sent none", async () => {
+  const on = harness({});
+  await call(on, { ...VALID_BODY, verify: true });
+  expect(on.verifyAsked).toEqual([true]);
+  const off = harness({});
+  await call(off, { ...VALID_BODY, verify: false });
+  expect(off.verifyAsked).toEqual([false]);
+  const none = harness({});
+  await call(none, { ...VALID_BODY, verify: "yes" });
+  await call(none);
+  expect(none.verifyAsked).toEqual([null, null]);
 });
 
 test("a minter that throws (storage unconfigured) → 503", async () => {

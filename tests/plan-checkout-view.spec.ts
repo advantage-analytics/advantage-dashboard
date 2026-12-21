@@ -1213,6 +1213,28 @@ test.describe("the upload wizard's file step", () => {
     ).toEqual({ kind: "no-hours" });
   });
 
+  test("a Free player whose first match is unused is told it is free", () => {
+    const free = { ...base, remainingSeconds: 0, freeMatchSeconds: 7200 };
+    expect(fileStepHoursNote(free)).toEqual({
+      kind: "free-match",
+      seconds: 7200,
+    });
+    // A video the free match covers says the same.
+    expect(fileStepHoursNote({ ...free, videoSeconds: 6720 })).toEqual({
+      kind: "free-match",
+      seconds: 7200,
+    });
+    // One longer than it covers is told to trim, or to choose a plan.
+    expect(fileStepHoursNote({ ...free, videoSeconds: 9000 })).toEqual({
+      kind: "free-match-too-long",
+      seconds: 7200,
+    });
+    // Used: back to the plain "no video hours".
+    expect(fileStepHoursNote({ ...free, freeMatchSeconds: 0 })).toEqual({
+      kind: "no-hours",
+    });
+  });
+
   test("a Free player holding extra hours is told nothing", () => {
     expect(fileStepHoursNote({ ...base, remainingSeconds: 3600 })).toEqual({
       kind: "none",

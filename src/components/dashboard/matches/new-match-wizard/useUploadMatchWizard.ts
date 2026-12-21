@@ -68,6 +68,7 @@ import type { CheckoutResult } from "@/lib/billing/checkout-view";
 import { planStandingFor, teamMeterSuffix } from "@/lib/billing/plan-copy";
 import {
   creditKindForPlan,
+  FREE_MATCH_HOURS,
   planHoursSeconds,
   plansHaveBegun,
   plansOnSale,
@@ -697,6 +698,12 @@ export interface UseUploadMatchWizardReturn {
   quotaCreditSeconds: number;
   /** The granted part of `quotaCreditSeconds` — "added" vs "credits" in the meter. */
   quotaGrantedSeconds: number;
+  /**
+   * The free first match still open to a Free player: how long a video it
+   * covers by itself. Apart from the buckets above, which it never adds to;
+   * 0 once used, on a plan, or before plans begin.
+   */
+  quotaFreeMatchSeconds: number;
   /**
    * When free hours come back for the paywall and B4 — "Nov 1" — or null in
    * December, when they end Dec 31 instead of resetting.
@@ -1558,6 +1565,14 @@ export function useUploadMatchWizard({
   // and a paid verified match no upload has used yet. Personal only.
   const [quotaVerifiedSeconds, setQuotaVerifiedSeconds] = useState(0);
   const [quotaPaidMatch, setQuotaPaidMatch] = useState(false);
+  // The free first match still open to a Free player (`peekQuota`'s
+  // `freeMatchSeconds`): it covers one video up to this long by itself and
+  // never adds to hours. 0 once used, on a plan, or before plans begin.
+  const [quotaFreeMatchSeconds, setQuotaFreeMatchSeconds] = useState(0);
+  // Player Verified only: AI extra hours the account still holds (kept from
+  // Player, or granted). Its plan and credits above are verified; these are
+  // what an upload spends with the verify switch unlocked and off.
+  const [quotaAiSeconds, setQuotaAiSeconds] = useState(0);
   const [verifyChosen, setVerifyChosen] = useState<boolean | null>(null);
   const remainingQuotaSeconds =
     quotaFreeSeconds === undefined
@@ -1587,6 +1602,8 @@ export function useUploadMatchWizard({
       let granted = 0;
       let verifiedCredits = 0;
       let paidMatch = false;
+      let freeMatch = 0;
+      let aiCredits = 0;
       const scope = {
         windowed: quotaWindowed,
         billingMonth: quotaBillingMonth,
@@ -1622,26 +1639,55 @@ export function useUploadMatchWizard({
         // Once plans apply, the plan's own kind of hours only (what the
         // reservation spends with the switch off), and the verified hours and
         // an unused paid match apart, for the switch.
-        const [balance, verified, paid] = await Promise.all([
-          readCreditBalance(
-            supabase,
-            eligibilityWorkspace.id,
-            undefined,
-            quotaWindowed ? creditKindForPlan(quotaPlanId) : undefined,
-          ).catch(() => NO_CREDITS),
-          quotaWindowed
-            ? readCreditBalance(
-                supabase,
-                eligibilityWorkspace.id,
-                undefined,
-                "verified",
-              ).catch(() => NO_CREDITS)
-            : Promise.resolve(NO_CREDITS),
-          quotaWindowed
-            ? hasPaidMatch(supabase, eligibilityWorkspace.id).catch(() => false)
-            : Promise.resolve(false),
-        ]);
+        // The free first match, as `peekQuota` reads it: open on an unpaid
+        // account once plans apply, until a live `free_match` row uses it.
+        const freeMatchOpen = quotaWindowed && quotaAllowance.kind === "none";
+        const [balance, verified, paid, freeMatchUsed, aiExtra] =
+          await Promise.all([
+            readCreditBalance(
+              supabase,
+              eligibilityWorkspace.id,
+              undefined,
+              quotaWindowed ? creditKindForPlan(quotaPlanId) : undefined,
+            ).catch(() => NO_CREDITS),
+            quotaWindowed
+              ? readCreditBalance(
+                  supabase,
+                  eligibilityWorkspace.id,
+                  undefined,
+                  "verified",
+                ).catch(() => NO_CREDITS)
+              : Promise.resolve(NO_CREDITS),
+            quotaWindowed
+              ? hasPaidMatch(supabase, eligibilityWorkspace.id).catch(
+                  () => false,
+                )
+              : Promise.resolve(false),
+            freeMatchOpen
+              ? supabase
+                  .from("processing_usage")
+                  .select("id", { count: "exact", head: true })
+                  .eq("account_id", eligibilityWorkspace.id)
+                  .eq("paid_basis", "free_match")
+                  .eq("released", false)
+                  // A failed read counts it used: the note then says what it
+                  // said before, and the server still decides at Send.
+                  .then(
+                    ({ count, error: failed }) => failed || (count ?? 0) > 0,
+                  )
+              : Promise.resolve(true),
+            quotaWindowed && quotaPlanId === "player-pro"
+              ? readCreditBalance(
+                  supabase,
+                  eligibilityWorkspace.id,
+                  undefined,
+                  "ai",
+                ).catch(() => NO_CREDITS)
+              : Promise.resolve(NO_CREDITS),
+          ]);
         if (cancelled) return;
+        freeMatch = freeMatchUsed ? 0 : FREE_MATCH_HOURS * 3600;
+        aiCredits = aiExtra.seconds;
         credits = balance.seconds;
         granted = balance.grantedSeconds ?? 0;
         verifiedCredits = verified.seconds;
@@ -1650,6 +1696,8 @@ export function useUploadMatchWizard({
 
       setQuotaVerifiedSeconds(verifiedCredits);
       setQuotaPaidMatch(paidMatch);
+      setQuotaFreeMatchSeconds(freeMatch);
+      setQuotaAiSeconds(aiCredits);
 
       setQuotaGrantedSeconds(granted);
       setQuotaCreditSeconds((previous) => {
@@ -1672,6 +1720,7 @@ export function useUploadMatchWizard({
     quotaAccountType,
     quotaCapSeconds,
     quotaWindowed,
+    quotaAllowance.kind,
     quotaBillingMonth,
     quotaWindowStart,
     quotaWindowEnd,
@@ -1724,21 +1773,44 @@ export function useUploadMatchWizard({
    * selection.
    */
   const refusalForWindow = useCallback(
-    (startSeconds: number, endSeconds: number) =>
-      processingStrategy
-        ? quotaRefusal({
-            remainingSeconds: remainingQuotaSeconds,
-            neededSeconds: processingStrategy.billableSeconds(
-              startSeconds,
-              endSeconds,
-            ),
-            resetsOn: quotaResetsOn,
-            workspaceKind: eligibilityWorkspace.kind,
-            allowanceKind: quotaAllowance.kind,
-          })
-        : null,
+    (startSeconds: number, endSeconds: number) => {
+      if (!processingStrategy) return null;
+      const neededSeconds = processingStrategy.billableSeconds(
+        startSeconds,
+        endSeconds,
+      );
+      // The free first match covers a short enough video by itself, as the
+      // server's own check says (`peekRefusalMessage`).
+      if (quotaFreeMatchSeconds > 0 && neededSeconds <= quotaFreeMatchSeconds) {
+        return null;
+      }
+      // Player Verified, short of verified hours, with AI hours that cover
+      // it: not refused here, so the last step can offer the unlocked verify
+      // switch (`verifyOffer`). Refused as usual once the player turns Verify
+      // on, which needs the verified hours.
+      if (
+        quotaPlanId === "player-pro" &&
+        verifyChosen !== true &&
+        quotaAiSeconds >= neededSeconds &&
+        remainingQuotaSeconds !== undefined &&
+        neededSeconds > remainingQuotaSeconds
+      ) {
+        return null;
+      }
+      return quotaRefusal({
+        remainingSeconds: remainingQuotaSeconds,
+        neededSeconds,
+        resetsOn: quotaResetsOn,
+        workspaceKind: eligibilityWorkspace.kind,
+        allowanceKind: quotaAllowance.kind,
+      });
+    },
     [
       processingStrategy,
+      quotaFreeMatchSeconds,
+      quotaPlanId,
+      verifyChosen,
+      quotaAiSeconds,
       remainingQuotaSeconds,
       quotaResetsOn,
       eligibilityWorkspace.kind,
@@ -1768,6 +1840,8 @@ export function useUploadMatchWizard({
         neededSeconds: verifyNeededSeconds,
         verifiedCreditSeconds: quotaVerifiedSeconds,
         paidMatch: quotaPaidMatch,
+        planSeconds: quotaFreeSeconds,
+        aiCreditSeconds: quotaAiSeconds,
         chosen: verifyChosen,
       })
     : { kind: "none" };
@@ -1782,7 +1856,9 @@ export function useUploadMatchWizard({
         : undefined;
   const verifySwitchOn = verify.kind === "switch" && verify.on;
   /** On, with verified hours that cover the window: nothing to pay. */
-  const verifyCoveredOn = verifySwitchOn && verifyPayCents === null;
+  const verifyShortOn = verify.kind === "switch" && verify.short === true;
+  const verifyCoveredOn =
+    verifySwitchOn && verifyPayCents === null && !verifyShortOn;
 
   /**
    * The paywall (B3b.5). Personal workspaces only: a team's hours are the
@@ -4347,12 +4423,15 @@ export function useUploadMatchWizard({
         setPaywall({ neededSeconds: verifyNeededSeconds, verifyMatch: true });
         return;
       }
-      const windowRefusal = verifySwitchOn
-        ? null
-        : refusalForWindow(
-            formData.videoStartSeconds ?? 0,
-            formData.videoEndSeconds ?? 0,
-          );
+      // On and short of verified hours (Player Verified's unlocked switch):
+      // the hours are asked for, as they are with no switch at all.
+      const windowRefusal =
+        verifySwitchOn && !verifyShortOn
+          ? null
+          : refusalForWindow(
+              formData.videoStartSeconds ?? 0,
+              formData.videoEndSeconds ?? 0,
+            );
       if (windowRefusal) {
         if (canBuyCredits && processingStrategy) {
           setError(null);
@@ -5221,6 +5300,7 @@ export function useUploadMatchWizard({
     parsedImport,
     identityMessage,
     verifySwitchOn,
+    verifyShortOn,
     verifyPayCents,
     verifyNeededSeconds,
     verifySend,
@@ -5308,6 +5388,7 @@ export function useUploadMatchWizard({
     quotaFreeSeconds,
     quotaCreditSeconds,
     quotaGrantedSeconds,
+    quotaFreeMatchSeconds,
     freeHoursReturnOn: freeHoursReturn,
     paywall,
     verifyOffer: verify,

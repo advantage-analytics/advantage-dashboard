@@ -115,9 +115,9 @@ export async function POST(request: NextRequest) {
       return typeof seconds === "number" ? seconds : null;
     },
 
-    async remainingQuotaSeconds(workspace) {
+    async remainingQuotaSeconds(workspace, _userId, verify) {
       // Throws on a failed read; the handler logs it and fails open.
-      return peekQuota(adminClient(), workspace);
+      return peekQuota(adminClient(), workspace, new Date(), verify);
     },
 
     mintUploadSas,
