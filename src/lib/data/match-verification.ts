@@ -90,12 +90,12 @@ export const VERIFICATION_PENDING_UNTIL =
   "Until then, your statistics come from the automatic analysis and may change.";
 
 /**
- * The report's status on a match its own people cleaned in the film room
- * (Clean match) that Advantage has not verified, and the two sentences its
+ * The report's status on a match its owner checked in the film room
+ * (Check match) that Advantage has not verified, and the two sentences its
  * popover says. Kept apart from "Verified": a cleaning is the owner's word,
  * so it never borrows the verified mark or its wording.
  */
-export const CLEANED = "Cleaned";
+export const CLEANED = "Checked";
 
 export const CLEANED_SCOPE =
   "Points on this match were checked against the video and corrected in the film room.";
@@ -113,7 +113,7 @@ export type CleanedBy =
   | null
   | undefined;
 
-/** "Cleaned by you", "Cleaned by Kim Lee", or "Cleaned" where no name is told. */
+/** "Checked by you", "Checked by Kim Lee", or "Checked" where no name is told. */
 export function cleanedLabel(by: CleanedBy): string {
   if (by?.you) return `${CLEANED} by you`;
   return by?.name ? `${CLEANED} by ${by.name}` : CLEANED;
@@ -149,6 +149,31 @@ export function isCleanedMatch(
   points: readonly { cleaned?: boolean; cleanEdited?: boolean }[],
 ): boolean {
   return points.some((point) => point.cleaned || point.cleanEdited);
+}
+
+/** What decides whether a match is its viewer's own personal match. */
+export interface MatchCheckFacts {
+  createdBy: string | null | undefined;
+  programId: string | null | undefined;
+  scouting?: boolean | null;
+}
+
+/**
+ * Whether `viewerId` filed this PERSONAL match: the one person, beside an
+ * admin, who may check it (fix its points by hand). Never a team match, where
+ * every match is verified by a person, and never scouting film.
+ */
+export function ownsPersonalMatch(
+  viewerId: string | null | undefined,
+  match: MatchCheckFacts,
+): boolean {
+  return (
+    typeof viewerId === "string" &&
+    viewerId.length > 0 &&
+    match.createdBy === viewerId &&
+    !match.programId &&
+    match.scouting !== true
+  );
 }
 
 /**

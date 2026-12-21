@@ -1322,7 +1322,7 @@ export function SettingsAffiliatePending() {
           <Button>Copy</Button>
         </div>
         <Text className="text-[11px] leading-[1.5]">
-          Players who sign up with it get 30% off their first month. Or give
+          Players who sign up with it get 10% off their plan for a year. Or give
           them your code at checkout: COACHRIVERA. Say you&apos;re paid when you
           share it.
         </Text>

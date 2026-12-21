@@ -393,7 +393,7 @@ test.describe("the detail page (board 5b)", () => {
       "Paid Player Plan Invoice Rate Earned Status",
       "Mar 3 Maya Kim Player $150.00 15% $22.50 Pending Apr 2",
       "Mar 2 Maya Kim Player $150.00 15% $90.00 Void refunded",
-      "Mar 1 Leo Tran Player Pro $300.00 15% $45.00 Pending Mar 31",
+      "Mar 1 Leo Tran Player Verified $300.00 15% $45.00 Pending Mar 31",
       "Jan 5 Maya Kim Player $150.00 10% $15.00 Approved Apr 1 payout",
       "Dec 20 Maya Kim Player $150.00 10% $15.00 Paid Mar 1",
     ]) {

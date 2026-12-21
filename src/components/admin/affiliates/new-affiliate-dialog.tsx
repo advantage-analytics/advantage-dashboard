@@ -149,7 +149,7 @@ export function NewAffiliateDialog({ onClose }: { onClose: () => void }) {
           {field("bountyPlayerDollars", "Per Player ($)", {
             inputMode: "decimal",
           })}
-          {field("bountyPlayerProDollars", "Per Player Pro ($)", {
+          {field("bountyPlayerProDollars", "Per Player Verified ($)", {
             inputMode: "decimal",
           })}
         </div>

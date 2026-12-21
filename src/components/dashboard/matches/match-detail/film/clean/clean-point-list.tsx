@@ -359,7 +359,7 @@ export function useCleanTools({
         ? "Read only"
         : session.compare
           ? "Comparing"
-          : "Cleaning",
+          : "Checking",
       // The two keys a first clean needs: the walk through what is left, and
       // where the rest are. Nothing to walk on a match nobody may change.
       hint: verified ? null : (
@@ -856,7 +856,7 @@ function SessionMenu({
         setOpen(next);
         if (!next) setSure(false);
       }}
-      label="Cleaning"
+      label="Checking"
       width={250}
       trigger={
         <button
@@ -892,7 +892,7 @@ function SessionMenu({
       ) : null}
       {onExport ? (
         <FilmDarkMenuItem
-          label="Export my cleaning"
+          label="Export my changes"
           description="Downloads a file of your changes"
           onSelect={pick(onExport)}
         />

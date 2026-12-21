@@ -11,7 +11,8 @@
  * docs/plans/2027-landing-handoff.md lists what the landing site shows).
  *
  * Two spellings to know:
- *  - Free has NO video: no hours and no free match.
+ *  - Free has no monthly hours: one free first match (`FREE_MATCH_HOURS`),
+ *    then extra hours.
  *  - A full-year term is spelled `full_year`, the value `program_plans.plan_term`
  *    stores; the landing file's `Season` spells it `full-year`.
  *
@@ -301,11 +302,14 @@ export function isPersonalPlanId(value: unknown): value is PersonalPlanId {
 }
 
 /**
- * The ids the personal plans were sold under before they were renamed. Only
- * a link from outside still carries one (`?plan=coach` from the landing
- * site, a plan-intent cookie set before the rename); nothing stores them.
+ * Other ids a link from OUTSIDE may carry for a personal plan; nothing stores
+ * them. `player-verified` is the landing site's id for Player Verified
+ * (`/sign-up?plan=player-verified`), whose stored id here is still
+ * `player-pro`. `coach` / `coach-pro` are what the plans were sold under
+ * before they were renamed (an old link, a plan-intent cookie set then).
  */
 const LEGACY_PERSONAL_PLAN_IDS: Readonly<Record<string, PersonalPlanId>> = {
+  "player-verified": "player-pro",
   coach: "player",
   "coach-pro": "player-pro",
 };

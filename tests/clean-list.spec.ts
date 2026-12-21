@@ -82,7 +82,7 @@ function rally(
 const shotOf = (points: LabelPoint[], id: string) =>
   points[0].shots.find((s) => s.id === id)!;
 
-test.describe("Clean match: a direction, picked", () => {
+test.describe("Check match: a direction, picked", () => {
   const shot = shotOf(toLabelPoints([rally()]), "s2");
 
   test("offers the ways this ball could have gone, and no others", () => {
@@ -360,7 +360,7 @@ test.describe("Clean match: a direction, picked", () => {
   });
 });
 
-test.describe("Clean match: a missed return", () => {
+test.describe("Check match: a missed return", () => {
   const ended = (over: Parameters<typeof rally>[0], result: string) =>
     toLabelPoints([
       { ...rally(over), resultType: result, wonByPlayer1: true },
@@ -391,7 +391,7 @@ test.describe("Clean match: a missed return", () => {
   });
 });
 
-test.describe("Clean match: points to check", () => {
+test.describe("Check match: points to check", () => {
   // Game 1 stops at 30-0: the checks ask about it on its last point.
   const rows = toLabelPoints(
     ["a", "b", "c"].map((id, i) =>
@@ -444,7 +444,7 @@ test.describe("Clean match: points to check", () => {
   });
 });
 
-test.describe("Clean match: in the room", () => {
+test.describe("Check match: in the room", () => {
   const room = readFileSync(`${FILM}/film-fullscreen.tsx`, "utf8");
   const rail = readFileSync(`${FILM}/clean/clean-rail.tsx`, "utf8");
 
@@ -517,7 +517,7 @@ test.describe("the bar after a save (option B)", () => {
   });
 
   test("the save that leaves nothing to check says the match is cleaned", () => {
-    expect(savedWords(null)).toBe("Cleaned, stats updated");
+    expect(savedWords(null)).toBe("Checked, stats updated");
   });
 
   test("the button never reads as the last step while something is left", () => {
@@ -526,8 +526,8 @@ test.describe("the bar after a save (option B)", () => {
       "utf8",
     );
     expect(bar).toContain('"Save progress"');
-    expect(bar).toContain('"Finish cleaning"');
-    expect(bar).toContain('"Keep cleaning"');
+    expect(bar).toContain('"Finish checking"');
+    expect(bar).toContain('"Keep checking"');
     expect(bar).not.toContain("Update stats");
   });
 });

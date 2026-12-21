@@ -177,7 +177,7 @@ function MoreMenu({
 
             {canClean && (
               <FloatMenuItem
-                label="Clean match"
+                label="Check match"
                 description="Fix what the analysis got wrong"
                 icon={
                   <Flag

@@ -206,6 +206,8 @@ test.describe("personal plans", () => {
     expect(personalPlanIdFrom("player")).toBe("player");
     expect(personalPlanIdFrom("player-pro")).toBe("player-pro");
     expect(personalPlanIdFrom("free")).toBe("free");
+    // The landing site's id for Player Verified.
+    expect(personalPlanIdFrom("player-verified")).toBe("player-pro");
     expect(personalPlanIdFrom("coach")).toBe("player");
     expect(personalPlanIdFrom("coach-pro")).toBe("player-pro");
     for (const value of [

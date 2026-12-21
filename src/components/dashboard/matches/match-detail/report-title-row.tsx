@@ -133,8 +133,8 @@ export function MatchReportCleanFlag() {
   // it; the count badge alone is what 0 hides.
   const label =
     count === 0
-      ? "Clean match"
-      : `${count} ${count === 1 ? "game doesn't" : "games don't"} add up. Clean match`;
+      ? "Check match"
+      : `${count} ${count === 1 ? "game doesn't" : "games don't"} add up. Check match`;
   return (
     <ChromeTooltip label={label}>
       <button

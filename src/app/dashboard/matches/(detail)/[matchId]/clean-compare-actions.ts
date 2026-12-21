@@ -4,6 +4,7 @@ import { readLabelSessionRows } from "@/lib/data/labels-server";
 import { analysisRows } from "@/lib/services/labels/compare";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
+import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
@@ -34,13 +35,14 @@ function vendorCall(landedIn: unknown, net: unknown): VendorCall | null {
 const SAME_STROKE_S = 0.017;
 
 /**
- * Clean match (prototype, admins only): what the vendor called each ball of a
+ * Check match (`requireMatchChecker`): what the vendor called each ball of a
  * match before the derivation read the points, by the match's own shot ids.
  * Off the job's stored results file, matched by contact time. Reads only, and
  * empty where there is no file: the checks that need it stay quiet.
  */
 export async function loadVendorCalls(matchId: string): Promise<VendorCalls> {
-  if (!(await requireAdmin())) return {};
+  if (typeof matchId !== "string") return {};
+  if (!(await requireMatchChecker(matchId))) return {};
   const db = createAdminClient();
   const { data: job } = await db
     .from("processing_jobs")

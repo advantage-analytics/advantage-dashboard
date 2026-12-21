@@ -1,6 +1,9 @@
 import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
 import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
-import { cleaningOffered } from "@/lib/data/match-verification";
+import {
+  cleaningOffered,
+  ownsPersonalMatch,
+} from "@/lib/data/match-verification";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -235,12 +238,25 @@ export default async function MatchDetailPage({
   // direction `workspaceRole`'s own `?? "player"` fallback already takes.
   const canEditBands = canEditBandsFor(activeWorkspace?.kind, workspaceRole);
 
-  // Clean match is an admin's. An internal account that is not one is not
-  // offered it: every action behind it refuses anyone else.
-  const mayClean =
-    workspace?.viewer.isInternal === true && (await checkAdmin()).ok;
-
   const { match, statsResult, insights, kpiHistory } = data;
+
+  // Check match belongs to two people, and the actions behind it refuse
+  // anyone else (`requireMatchChecker`): an admin on any match, and the
+  // player who filed a personal match on that match. An admin also gets the
+  // compare with the analyst's labels, and may open a verified match to read.
+  const checkAsAdmin =
+    workspace?.viewer.isInternal === true && (await checkAdmin()).ok;
+  const checkAsOwner =
+    !checkAsAdmin &&
+    ownsPersonalMatch(workspace?.viewer.id, {
+      createdBy: match.createdBy,
+      programId: match.programId,
+      scouting: match.isScouting,
+    }) &&
+    // The owner never opens a match Advantage has checked or is checking.
+    !match.verification &&
+    match.verificationPending !== true;
+  const mayClean = checkAsAdmin || checkAsOwner;
 
   // The single attribution point (guardrails §4): every you/opp decision on
   // this page routes through `getMatchSides`, keyed on `match.isUserPlayer1`.
@@ -521,14 +537,14 @@ export default async function MatchDetailPage({
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
-          // Clean match: admins only (`mayClean`), on an
+          // Check match: an admin or the personal match's owner (`mayClean`), on an
           // analysed match with a video, and never while the match waits on
           // Advantage's review (`cleaningOffered`).
           canClean={
             mayClean && isDerived && Boolean(video) && cleaningOffered(match)
           }
           // Compare mode reads analyst labels: admins only (the action checks).
-          loadCleanCompare={mayClean ? loadCleanCompare : undefined}
+          loadCleanCompare={checkAsAdmin ? loadCleanCompare : undefined}
           loadVendorCalls={mayClean ? loadVendorCalls : undefined}
           // Done saves the cleaning: admins only (the action checks).
           saveCleanMatch={mayClean ? saveCleanMatch : undefined}

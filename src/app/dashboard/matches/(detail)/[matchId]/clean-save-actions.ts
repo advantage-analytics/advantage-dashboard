@@ -23,7 +23,7 @@ import {
   type WirePoint,
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelStartScore } from "@/lib/services/labels/session";
-import { requireAdmin } from "@/lib/services/programs/admin-guard";
+import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
@@ -63,10 +63,11 @@ export interface SaveCleanMatchInput {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHANGED =
-  "This match's points changed since you started cleaning. Reload the page and clean it again.";
+  "This match's points changed since you started checking. Reload the page and check it again.";
 
 /**
- * Clean match (admins only): save a cleaning and rebuild the statistics.
+ * Check match: save the owner's (or an admin's) fixes and rebuild the
+ * statistics. Who may is `requireMatchChecker`.
  * Only what the cleaning changed is written (`planCleanSave`); every other
  * point keeps its row. Never writes the score or Verified by Advantage, and
  * refuses a match Advantage verified or an analyst labelled.
@@ -75,9 +76,10 @@ export async function saveCleanMatch(
   input: SaveCleanMatchInput,
 ): Promise<SaveCleanMatchResult> {
   const arrived = Date.now();
-  const actor = await requireAdmin();
-  if (!actor) return { ok: false, error: "Not allowed." };
   const { matchId } = input;
+  const actor =
+    typeof matchId === "string" ? await requireMatchChecker(matchId) : null;
+  if (!actor) return { ok: false, error: "Not allowed." };
   if (
     !UUID.test(matchId) ||
     !Array.isArray(input.rows) ||
@@ -279,15 +281,19 @@ async function clearCleaner(
 export type UndoCleanMatchResult = { ok: true } | { ok: false; error: string };
 
 /**
- * Clean match (admins only): take back the last saved cleaning. The match
+ * Check match (`requireMatchChecker`): take back the last saved check. The match
  * goes back to its backup from just before that save, in one transaction,
  * and the statistics are rebuilt. Refuses a match Advantage verified.
  */
 export async function undoCleanMatch(
   matchId: string,
 ): Promise<UndoCleanMatchResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Not allowed." };
-  if (!UUID.test(matchId)) return { ok: false, error: "Nothing to undo." };
+  if (typeof matchId !== "string" || !UUID.test(matchId)) {
+    return { ok: false, error: "Nothing to undo." };
+  }
+  if (!(await requireMatchChecker(matchId))) {
+    return { ok: false, error: "Not allowed." };
+  }
   const db = createAdminClient();
   const { data: match, error } = await db
     .from("matches")
@@ -299,6 +305,15 @@ export async function undoCleanMatch(
     return {
       ok: false,
       error: "Advantage verified this match, so it can't be changed here.",
+    };
+  }
+  // The same lock the save holds: a person at Advantage is working from
+  // these points, and putting an older copy back would pull them away.
+  if ((await loadVerificationPending(db, [matchId])).has(matchId)) {
+    return {
+      ok: false,
+      error:
+        "Advantage is reviewing this match, so it can't be changed here until that's done.",
     };
   }
   try {

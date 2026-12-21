@@ -43,7 +43,7 @@ const MONTHS = [
 export interface AffiliateStatementPayment {
   /** "Leo T." */
   name: string;
-  /** "Player Pro" */
+  /** "Player Verified" */
   plan: string;
   paidCents: number;
   earnedCents: number;
@@ -113,7 +113,7 @@ export function affiliateStatementEmail(
       : `${input.paying} of your players are paying`;
   const rate =
     input.type === "creator"
-      ? `You earn ${fee(input.bountyPlayerCents)} for each new Player and ${fee(input.bountyPlayerProCents)} for each Player Pro once they pay a second month.`
+      ? `You earn ${fee(input.bountyPlayerCents)} for each new Player and ${fee(input.bountyPlayerProCents)} for each Player Verified once they pay a second month.`
       : input.rateBps === null
         ? null
         : `You earn ${percent(input.rateBps)} of everything they pay.`;

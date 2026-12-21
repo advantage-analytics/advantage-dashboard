@@ -6,6 +6,7 @@ import {
   cleanedScope,
   cleaningOffered,
   isCleanedMatch,
+  ownsPersonalMatch,
 } from "@/lib/data/match-verification";
 
 /** Where cleaning is offered, and when a match reads as cleaned. */
@@ -32,12 +33,12 @@ test("a match reads as cleaned once any point was checked or changed in a cleani
 });
 
 test("the fact names who cleaned it, as far as the reader may know", () => {
-  expect(cleanedLabel({ you: true, name: "Cj Gimena" })).toBe("Cleaned by you");
+  expect(cleanedLabel({ you: true, name: "Cj Gimena" })).toBe("Checked by you");
   expect(cleanedLabel({ you: false, name: "Cj Gimena" })).toBe(
-    "Cleaned by Cj Gimena",
+    "Checked by Cj Gimena",
   );
   // A share link is told no name.
-  expect(cleanedLabel({ you: false, name: null })).toBe("Cleaned");
+  expect(cleanedLabel({ you: false, name: null })).toBe("Checked");
   expect(cleanedScope({ you: true, name: "Cj Gimena" })).toMatch(
     /^You checked this match’s points/,
   );
@@ -56,4 +57,30 @@ test("the popover says how much of the match was checked", () => {
   // Not counted (a share link's reader): nothing is claimed.
   expect(cleanedCount({ you: false, name: null })).toBeNull();
   expect(cleanedCount(null)).toBeNull();
+});
+
+test("checking belongs to the player who filed a personal match, and to nobody else", () => {
+  const mine = { createdBy: "u1", programId: null };
+  expect(ownsPersonalMatch("u1", mine)).toBe(true);
+  // Somebody else's match, however it is reached.
+  expect(ownsPersonalMatch("u2", mine)).toBe(false);
+  // No session.
+  expect(ownsPersonalMatch(null, mine)).toBe(false);
+  expect(ownsPersonalMatch("", { createdBy: "", programId: null })).toBe(false);
+  // A team match is verified by a person: a coach flags a point instead.
+  expect(ownsPersonalMatch("u1", { createdBy: "u1", programId: "p1" })).toBe(
+    false,
+  );
+  // Scouting film is nobody's own match.
+  expect(
+    ownsPersonalMatch("u1", {
+      createdBy: "u1",
+      programId: null,
+      scouting: true,
+    }),
+  ).toBe(false);
+  // A row with no creator on file is nobody's.
+  expect(ownsPersonalMatch("u1", { createdBy: null, programId: null })).toBe(
+    false,
+  );
 });

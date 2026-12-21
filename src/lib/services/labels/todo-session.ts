@@ -46,6 +46,14 @@ export const TODO_NONE_ADDABLE =
 export const TODO_NOT_REMOVABLE =
   "This match is not waiting in To do any more, so it can't be removed. Reload to see where it stands.";
 
+/**
+ * The player chose a person's check for this match, and usually paid for it
+ * (`processing_jobs.verify`): it leaves To do by being labelled, never by
+ * being taken out.
+ */
+export const TODO_VERIFY_STAYS =
+  "This match was sent to be verified, so it stays in To do until someone labels it.";
+
 export type TodoAddResult = { ok: true; added: number } | { error: string };
 export type TodoRemoveResult = { ok: true } | { error: string };
 
@@ -54,6 +62,19 @@ export interface TodoDependencies extends LabelWriteDependencies {
   readQueue?: (db: AdminClient) => Promise<LabelQueueEntry[]>;
   /** Emails the labellers about what was added, after the response. */
   notify?: (db: AdminClient, jobIds: string[]) => Promise<void>;
+  /** Whether the job was sent to be verified (`processing_jobs.verify`). */
+  readVerify?: (db: AdminClient, jobId: string) => Promise<boolean>;
+}
+
+/** Unreadable reads as verified: the safe answer is to keep it in To do. */
+async function readJobVerify(db: AdminClient, jobId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from("processing_jobs")
+    .select("verify")
+    .eq("id", jobId)
+    .maybeSingle<{ verify: boolean | null }>();
+  if (error) return true;
+  return data?.verify === true;
 }
 
 /** The distinct, lower-cased ids, or the sentence that refuses them. */
@@ -127,6 +148,9 @@ export async function removeFromLabelTodo(
     const entry = entries.find((row) => row.id === id);
     if (!entry || !entry.addedAt || !isOpenToClaim(entry.session)) {
       return { error: TODO_NOT_REMOVABLE };
+    }
+    if (await (deps.readVerify ?? readJobVerify)(db, id)) {
+      return { error: TODO_VERIFY_STAYS };
     }
     const { error } = await db.from("label_todo").delete().eq("job_id", id);
     if (error)

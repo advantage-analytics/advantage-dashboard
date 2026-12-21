@@ -700,7 +700,7 @@ export async function undoCleanSave(params: {
     }
   }
   if (!backup || !used || backup.matchId !== matchId) {
-    return { ok: false, error: "There is no saved cleaning to undo." };
+    return { ok: false, error: "There is nothing saved to undo." };
   }
   // Only a match that still reads as cleaned: once the first save is undone
   // there is nothing left to take back, whatever older backups remain.
@@ -711,7 +711,7 @@ export async function undoCleanSave(params: {
       ),
     )
   ) {
-    return { ok: false, error: "There is no saved cleaning to undo." };
+    return { ok: false, error: "There is nothing saved to undo." };
   }
   const keptPoints = new Set(backup.points.map((p) => p.id as string));
   const keptShots = new Set(backup.shots.map((s) => s.id as string));
