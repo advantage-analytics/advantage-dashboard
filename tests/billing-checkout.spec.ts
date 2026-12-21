@@ -848,20 +848,20 @@ test.describe("an hours checkout", () => {
     ).toEqual({ kind: "plan", plan: "player", period: "yearly" });
   });
 
-  test("a Free account is refused: extra hours come with a plan", async () => {
+  test("a Free account buys AI hours at $5, with no plan", async () => {
     for (const user of [
       fakeUser({ id: "u1" }),
       returning({ plan: "player", plan_status: "canceled" }),
     ]) {
-      const { refusal, api, db } = await checkout(
+      const { result, session } = await checkout(
         { kind: "hours", hours: 2 },
         { user },
       );
-      expect(refusal).toEqual(["hours_need_plan", 409, "no_paid_plan"]);
-      // Nothing is opened, made or stored for a purchase that cannot happen.
-      expect(api.names()).not.toContain("checkout.sessions.create");
-      expect(api.names()).not.toContain("customers.create");
-      expect(db.writes).toEqual([]);
+      expect(result.ok).toBe(true);
+      expect(session).toMatchObject({
+        mode: "payment",
+        metadata: { kind: "hours", hours: "2", hour_kind: "ai" },
+      });
     }
   });
 

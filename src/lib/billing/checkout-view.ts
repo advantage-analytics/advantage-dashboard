@@ -388,8 +388,8 @@ export function checkoutScene(
     return isPaid(account.plan) ? "paywall-subscriber" : "paywall-free";
   }
   if (mode.kind === "verify-match") return "verify-match";
-  // Extra hours are for subscribers: Free chooses a plan instead.
-  if (mode.kind === "hours") return isPaid(account.plan) ? "hours" : "choose";
+  // Extra hours are sold to every account, at its own kind and price.
+  if (mode.kind === "hours") return "hours";
   // A plan to change is a plan held: anyone else is choosing their first.
   if (account.plan === "free") return "choose";
   if (mode.kind === "change") return "change";
@@ -566,9 +566,8 @@ function hoursCoverLine(hours: number): string {
 }
 
 /**
- * What one extra hour costs this account: its plan's rate. Free buys no extra
- * hours from January, but its paywall still sells hours until one verified
- * match replaces that row, at the verified rate checkout charges today.
+ * What one extra hour costs this account: its plan's rate (AI on Free and
+ * Player, verified on Player Verified).
  */
 function hourPrice(plan: PersonalPlanId): number {
   return personalPlan(plan).extraHour?.price ?? VERIFIED_HOUR_PRICE;
@@ -1150,8 +1149,8 @@ export function buildCheckoutView(input: {
       "monthly",
       account.firstMonthEligible,
     );
-    // Free buys no extra hours: the other way to pay is one verified match,
-    // priced by this video's length (`verifiedMatchCents`). Shown at full
+    // The other way to pay at Send is one verified match, priced by this
+    // video's length (`verifiedMatchCents`). Shown at full
     // price: a code takes 10% off only the account's FIRST match, which this
     // view cannot see, so checkout applies it and the payment step shows
     // Stripe's amount.

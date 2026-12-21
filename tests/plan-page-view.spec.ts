@@ -142,10 +142,15 @@ test.describe("Video hours", () => {
 });
 
 test.describe("Plan rows", () => {
-  test("Free: choose a plan, and no extra hours to buy", () => {
-    // Free has its first match, then a plan or one verified match: it buys
-    // no extra hours.
-    expect(rows(FREE)).toEqual([["plan", "Free", "Choose a plan"]]);
+  test("Free: choose a plan, or buy AI hours by the hour", () => {
+    // Free has its first match, then a plan, extra hours or a verified match.
+    expect(rows(FREE)).toEqual([
+      ["plan", "Free", "Choose a plan"],
+      ["extra", "Extra hours", "Buy hours"],
+    ]);
+    expect(buildPlanPage(FREE).rows[1].description).toBe(
+      "$5 an hour (about $9 per extra match) · Last 12 months",
+    );
     const [plan] = buildPlanPage(FREE).rows;
     expect(plan.description).toBe(
       "Free for SwingVision users · 20 Ask questions a month",

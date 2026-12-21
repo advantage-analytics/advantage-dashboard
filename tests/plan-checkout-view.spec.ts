@@ -1029,8 +1029,8 @@ test.describe("Extra hours", () => {
     expect(v.aside).toBe("All sales final, except where required by law.");
   });
 
-  test("a Free account asked for extra hours chooses a plan instead", () => {
-    expect(checkoutScene({ kind: "hours" }, FREE)).toBe("choose");
+  test("a Free account can buy extra hours too, at the AI rate", () => {
+    expect(checkoutScene({ kind: "hours" }, FREE)).toBe("hours");
     expect(checkoutScene({ kind: "hours" }, PLAYER)).toBe("hours");
   });
 

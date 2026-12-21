@@ -84,7 +84,7 @@ test.describe("personal plans", () => {
         hours: null,
         matches: 0,
         verified: false,
-        extraHour: null,
+        extraHour: { price: 5, verified: false, perMatch: 9 },
       },
       {
         id: "player",
@@ -380,8 +380,8 @@ test.describe("rules across plans", () => {
     expect(PRIORITY_ADDON_PERCENT).toBe(15);
   });
 
-  test("extra hours: subscribers only, at their plan's rate", () => {
-    expect(extraHourRate("free")).toBeNull();
+  test("extra hours: every account, at its own rate", () => {
+    expect(extraHourRate("free")).toBe("$5 an hour (about $9 per extra match)");
     expect(extraHourRate("player")).toBe(
       "$5 an hour (about $9 per extra match)",
     );

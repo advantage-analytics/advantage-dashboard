@@ -1569,7 +1569,16 @@ export function useUploadMatchWizard({
   // `freeMatchSeconds`): it covers one video up to this long by itself and
   // never adds to hours. 0 once used, on a plan, or before plans begin.
   const [quotaFreeMatchSeconds, setQuotaFreeMatchSeconds] = useState(0);
-  const [verifyChosen, setVerifyChosen] = useState<boolean | null>(null);
+  // `?verify=1` is the landing site's "verify one match" link
+  // (`SINGLE_MATCH_HREF`): the switch starts on. Read once, in the browser;
+  // nothing draws the switch before the last step, so the server's null and
+  // this agree on everything that is rendered first.
+  const [verifyChosen, setVerifyChosen] = useState<boolean | null>(() =>
+    typeof window !== "undefined" &&
+    /(?:^\?|&)verify=1(?:&|$)/.test(window.location?.search ?? "")
+      ? true
+      : null,
+  );
   const remainingQuotaSeconds =
     quotaFreeSeconds === undefined
       ? undefined

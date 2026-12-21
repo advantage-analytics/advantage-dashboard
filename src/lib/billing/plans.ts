@@ -271,11 +271,12 @@ export const PERSONAL_PLANS: readonly PersonalPlan[] = [
     name: "Free",
     monthly: 0,
     yearly: null,
-    // No plan hours: Free has its first match (`FREE_MATCH_HOURS`), once.
+    // No plan hours: Free has its first match (`FREE_MATCH_HOURS`), once,
+    // then buys AI hours by the hour like Player.
     hours: null,
     matches: 0,
     verified: false,
-    extraHour: null,
+    extraHour: { price: AI_EXTRA_HOUR_PRICE, verified: false, perMatch: 9 },
   },
   {
     id: "player",

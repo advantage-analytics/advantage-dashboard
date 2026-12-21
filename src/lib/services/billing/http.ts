@@ -31,8 +31,6 @@ export type BillingRefusalCode =
    * and has been cancelled and refunded (`detail: "duplicate_subscription"`).
    */
   | "already_subscribed"
-  /** Extra hours come with a paid plan; a Free account buys none. */
-  | "hours_need_plan"
   /** The match cannot be sent for verification (verified, sent, not analysed). */
   | "match_not_verifiable"
   /** No subscription to upgrade, open a portal for, or change. */

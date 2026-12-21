@@ -531,20 +531,9 @@ export async function startCheckout(params: {
   }
   if (!row) return UNAVAILABLE("no_user_row");
 
-  // Extra hours are for subscribers, at their plan's kind and price: AI ($5)
-  // on Player, verified ($35) on Player Verified.
+  // Extra hours are sold at the account's kind and price: AI ($5) on Free
+  // and Player, verified ($35) on Player Verified.
   const hourKind = extraHourKind(row.plan);
-  if (
-    request.kind === "hours" &&
-    !(isPaidPlanId(row.plan) && row.plan_status !== "canceled")
-  ) {
-    return refuse(
-      "hours_need_plan",
-      409,
-      "Extra hours come with a plan. Choose a plan, or have one match verified.",
-      "no_paid_plan",
-    );
-  }
 
   // One verified match has no Price to find: it is priced by its length.
   if (request.kind === "match") {

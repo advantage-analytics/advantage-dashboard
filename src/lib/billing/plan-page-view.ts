@@ -408,7 +408,9 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     rows.push({
       id: "extra",
       label: "Extra hours",
-      description: `${rate} · Last ${EXTRA_HOUR_VALIDITY_MONTHS} months · Used after your plan's hours`,
+      description: `${rate} · Last ${EXTRA_HOUR_VALIDITY_MONTHS} months${
+        plan !== "free" ? " · Used after your plan's hours" : ""
+      }`,
       action: {
         kind: "dialog",
         label: "Buy hours",
