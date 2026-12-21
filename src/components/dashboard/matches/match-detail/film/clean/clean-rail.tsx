@@ -573,7 +573,7 @@ export function CleanRail({
       <LabelShortcutsDialog
         open={sheetOpen}
         groups={shortcutGroups}
-        description="These ten do most of a cleaning. Shot keys act on the shot you picked."
+        description="These ten do most of the checking. Shot keys act on the shot you picked."
         onOpenChange={setSheetOpen}
       />
       {children(tools)}

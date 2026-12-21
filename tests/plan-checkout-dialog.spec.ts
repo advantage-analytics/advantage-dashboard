@@ -229,7 +229,7 @@ test("Choose a plan, with a code: the full price struck through, 10% off for 12 
   expect(primary(html)).toEqual(["Continue to pay $44.10"]);
 });
 
-test("Upload paywall, Free: the two plans, then one verified match for just this video", () => {
+test("Upload paywall, Free: the two plans, then AI hours or one verified match for just this video", () => {
   const html = draw(NEEDED, FREE, { wizard: true });
   expect(texts(html, /<h2[^>]*>(.*?)<\/h2>/g)).toEqual([
     "This match needs 1h 52m.",
@@ -237,16 +237,18 @@ test("Upload paywall, Free: the two plans, then one verified match for just this
   expect(radios(html)).toEqual([
     "PlayerAbout 5 matches a month · 10 hours$49a month",
     "Player VerifiedAbout 5 verified matches a month · 10 hours$299a month",
-    "One verified match1h 52m of video · Checked by a person · No plan$69once",
+    "2 hours of AI analysisCovers this match · You check the flagged points · No plan$10once",
+    "One verified match1h 52m of video · Checked by a person · No plan$65.33once",
   ]);
   expect(html.indexOf("Or pay for just this match")).toBeGreaterThan(
     html.indexOf("Player Verified"),
   );
   expect(html.indexOf("Or pay for just this match")).toBeLessThan(
+    html.indexOf("of AI analysis"),
+  );
+  expect(html.indexOf("of AI analysis")).toBeLessThan(
     html.indexOf("One verified match"),
   );
-  // Free buys no extra hours: the row is the match, never "N extra hours".
-  expect(html).not.toContain("extra hours");
   // No billing pills here: the paywall sells the month.
   expect(html).not.toContain("Yearly · 2 months free");
   expect(primary(html)).toEqual([
@@ -260,7 +262,8 @@ test("Upload paywall, Free with a code: the plans discounted, the match at its f
   expect(radios(html)).toEqual([
     "PlayerAbout 5 matches a month · 10 hours$49$44.10a month for 12 months",
     "Player VerifiedAbout 5 verified matches a month · 10 hours$299$269.10a month for 12 months",
-    "One verified match1h 52m of video · Checked by a person · No plan$69once",
+    "2 hours of AI analysisCovers this match · You check the flagged points · No plan$10once",
+    "One verified match1h 52m of video · Checked by a person · No plan$65.33once",
   ]);
   expect(texts(html, /<s [^>]*>(.*?)<\/s>/g)).toEqual(["$49", "$299"]);
   expect(primary(html)).toEqual([

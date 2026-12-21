@@ -31,6 +31,9 @@
  *     `PORTAL_CONFIGURATION_KEY`: card, invoices, cancel at the end of the
  *     period — and NO plan switching (an upgrade goes through the app).
  *
+ * An existing Product whose name or description no longer matches is updated
+ * in place, and a Price for a period a plan no longer sells is archived.
+ *
  * IDEMPOTENT. Products and the coupon have fixed ids, Prices are found by
  * `lookup_key`, the portal configuration by its metadata. A second run
  * creates nothing and prints what it found. A Price cannot be edited: if a
@@ -58,8 +61,8 @@ import {
   CODE_DISCOUNT_PERCENT,
   PLAN_TERM_LABELS,
   VERIFIED_HOUR_PRICE,
-  VERIFIED_MATCH_HOURS,
-  VERIFIED_MATCH_PRICE,
+  VERIFY_HOUR_PRICE,
+  VERIFY_MIN_HOURS,
   codeOffer,
   planHeadline,
   personalPlan,
@@ -103,7 +106,17 @@ async function ensureProduct(
 ): Promise<string> {
   try {
     const existing = await stripe.products.retrieve(id);
-    console.log(`  product  ${id}  (exists)`);
+    // A product's name and description are what a receipt and the Customer
+    // Portal print, so a renamed plan or a changed offer is written through.
+    if (
+      existing.name !== name ||
+      (existing.description ?? "") !== description
+    ) {
+      await stripe.products.update(id, { name, description });
+      console.log(`  product  ${id}  updated (name or description)`);
+    } else {
+      console.log(`  product  ${id}  (exists)`);
+    }
     return existing.id;
   } catch (error) {
     if ((error as { code?: string }).code !== "resource_missing") throw error;
@@ -173,6 +186,23 @@ async function ensurePrice(
     `  price    ${lookupKey}  ${existing ? `moved from ${existing.id} to` : "created  "} ${created.id}`,
   );
   return created.id;
+}
+
+/**
+ * A period the plan no longer sells (Player Verified, yearly): the Price
+ * still under its lookup key is archived, so nothing new can be sold on it.
+ * Subscribers already on it keep it; archiving only stops new sales.
+ */
+async function retirePrice(stripe: Stripe, lookupKey: string): Promise<void> {
+  const found = await stripe.prices.list({
+    lookup_keys: [lookupKey],
+    active: true,
+    limit: 1,
+  });
+  const existing = found.data[0];
+  if (!existing) return;
+  await stripe.prices.update(existing.id, { active: false });
+  console.log(`  price    ${lookupKey}  archived  ${existing.id}`);
 }
 
 async function ensureCoupon(stripe: Stripe): Promise<string> {
@@ -285,8 +315,11 @@ async function main(): Promise<void> {
     for (const period of PLAN_PERIODS) {
       // Player Verified is monthly only: no yearly Price to sell.
       const dollars = plan[period];
-      if (dollars === null) continue;
       const lookupKey = planLookupKey(planId, period);
+      if (dollars === null) {
+        await retirePrice(stripe, lookupKey);
+        continue;
+      }
       found.push([
         `price    ${lookupKey}`,
         await ensurePrice(stripe, {
@@ -342,7 +375,7 @@ async function main(): Promise<void> {
       stripe,
       VERIFIED_MATCH_PRODUCT_ID,
       "One verified match",
-      `One match, checked by a person: up to ${VERIFIED_MATCH_HOURS} hours of video for $${VERIFIED_MATCH_PRICE}, then $${VERIFIED_HOUR_PRICE} an hour. All sales final, except where required by law.`,
+      `One match, checked by a person: $${VERIFIED_HOUR_PRICE} an hour of video, or $${VERIFY_HOUR_PRICE} an hour on top of hours you already have, ${VERIFY_MIN_HOURS} hour minimum. All sales final, except where required by law.`,
     ),
   ]);
 

@@ -160,7 +160,7 @@ export function AffiliatePayDialog({
       ) : (
         <>
           {field("bountyPlayerDollars", "Per Player", "$")}
-          {field("bountyPlayerProDollars", "Per Player Pro", "$")}
+          {field("bountyPlayerProDollars", "Per Player Verified", "$")}
         </>
       )}
       {plan?.pending ? (

@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import {
+  BadgeCheck,
   FileDown,
   Flag,
   MoreHorizontal,
@@ -25,6 +27,8 @@ import {
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
+import { planOnlyAccount } from "@/lib/billing/checkout-view";
+import { planFor } from "@/lib/user/plan";
 import { cn } from "@/lib/utils";
 
 // Both dialogs mount only once their row is chosen, so their code (the edit
@@ -40,6 +44,15 @@ const DeleteMatchDialog = dynamic(
   () =>
     import("@/components/dashboard/matches/match-actions/delete-match-dialog").then(
       (m) => m.DeleteMatchDialog,
+    ),
+  { ssr: false },
+);
+
+// Stripe's form comes with it, so it is fetched only when the row is chosen.
+const PlanCheckoutDialog = dynamic(
+  () =>
+    import("@/components/dashboard/billing/plan-checkout-dialog").then(
+      (m) => m.PlanCheckoutDialog,
     ),
   { ssr: false },
 );
@@ -79,6 +92,7 @@ export function MatchReportMoreMenu() {
     <MoreMenu
       matchId={meta.matchId}
       canClean={meta.canClean}
+      verifyOffer={meta.verifyOffer}
       openCleaning={actions.openCleaning}
     />
   );
@@ -87,12 +101,16 @@ export function MatchReportMoreMenu() {
 function MoreMenu({
   matchId,
   canClean,
+  verifyOffer,
   openCleaning,
 }: {
   matchId: string;
   canClean: boolean;
+  verifyOffer: { seconds: number; plan: string } | null;
   openCleaning: () => void;
 }) {
+  const router = useRouter();
+  const [verifyOpen, setVerifyOpen] = useState(false);
   const sides = useMatchSides();
   const verified = Boolean(useMatchData().match.verification);
   const [open, setOpen] = useState(false);
@@ -101,7 +119,10 @@ function MoreMenu({
 
   return (
     <>
-      <ChromeTooltip label="More" hidden={open || editOpen || deleteOpen}>
+      <ChromeTooltip
+        label="More"
+        hidden={open || editOpen || deleteOpen || verifyOpen}
+      >
         {/* The tooltip and the popover each want to own the trigger's props
             (both are `asChild`), and `FloatMenu` is a component rather than
             an element — so the tooltip anchors to this span, as in
@@ -177,7 +198,7 @@ function MoreMenu({
 
             {canClean && (
               <FloatMenuItem
-                label="Clean match"
+                label="Check match"
                 description="Fix what the analysis got wrong"
                 icon={
                   <Flag
@@ -189,6 +210,24 @@ function MoreMenu({
                 onSelect={() => {
                   setOpen(false);
                   openCleaning();
+                }}
+              />
+            )}
+
+            {verifyOffer && (
+              <FloatMenuItem
+                label="Get this match verified"
+                description="A person checks every point"
+                icon={
+                  <BadgeCheck
+                    className={MENU_ROW_ICON}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                }
+                onSelect={() => {
+                  setOpen(false);
+                  setVerifyOpen(true);
                 }}
               />
             )}
@@ -223,6 +262,23 @@ function MoreMenu({
           matchId={matchId}
           open={editOpen}
           onOpenChange={setEditOpen}
+        />
+      )}
+      {verifyOpen && verifyOffer && (
+        <PlanCheckoutDialog
+          open={verifyOpen}
+          onOpenChange={setVerifyOpen}
+          mode={{
+            kind: "verify-match",
+            neededSeconds: verifyOffer.seconds,
+            matchId,
+          }}
+          account={planOnlyAccount(planFor(verifyOffer.plan).id)}
+          onDone={() => {
+            // The report redraws as Verification pending, with checking locked.
+            setVerifyOpen(false);
+            router.refresh();
+          }}
         />
       )}
       {deleteOpen && (

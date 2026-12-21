@@ -267,7 +267,7 @@ test.describe("Settings › Affiliate", () => {
     const page = text(view);
     expect(page).toContain("6 signed up · 5 paying");
     expect(page).toMatch(/Maya K\. Player Jan 3 \$52\.50/);
-    expect(page).toMatch(/Leo T\. Player Pro Mar 1 \$45\.00/);
+    expect(page).toMatch(/Leo T\. Player Verified Mar 1 \$45\.00/);
     expect(page).toMatch(/Ethan P\. On Free — \$0/);
     for (const p of players) {
       expect(page).not.toContain(p.last);

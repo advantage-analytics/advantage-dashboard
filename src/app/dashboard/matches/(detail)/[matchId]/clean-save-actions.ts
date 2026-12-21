@@ -23,16 +23,17 @@ import {
   type WirePoint,
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelStartScore } from "@/lib/services/labels/session";
-import { requireAdmin } from "@/lib/services/programs/admin-guard";
+import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
-import { cleaningComplete } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
+import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { parseMatchScore } from "@/lib/data/labels-server";
-import { loadVendorCalls } from "./clean-compare-actions";
+import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
+import { recountToCheck, storeToCheck } from "@/lib/services/labels/to-check";
 
 export type SaveCleanMatchResult =
   | {
@@ -63,21 +64,45 @@ export interface SaveCleanMatchInput {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHANGED =
-  "This match's points changed since you started cleaning. Reload the page and clean it again.";
+  "This match's points changed since you started checking. Reload the page and check it again.";
 
 /**
- * Clean match (admins only): save a cleaning and rebuild the statistics.
+ * Check match: save the owner's (or an admin's) fixes and rebuild the
+ * statistics. Who may is `requireMatchChecker`.
  * Only what the cleaning changed is written (`planCleanSave`); every other
  * point keeps its row. Never writes the score or Verified by Advantage, and
  * refuses a match Advantage verified or an analyst labelled.
  */
+/**
+ * Whether the match's analysis is marked to be verified by a person
+ * (`processing_jobs.verify`): a Player Verified upload, or a check its owner
+ * paid for. The labellers' publish will replace every point, so nothing is
+ * changed here from then on, even if the match has not reached their To do
+ * yet (which is all `loadVerificationPending` can see).
+ */
+async function sentToBeVerified(
+  db: ReturnType<typeof createAdminClient>,
+  matchId: string,
+): Promise<boolean> {
+  const { data } = await db
+    .from("processing_jobs")
+    .select("verify")
+    .eq("match_id", matchId)
+    .eq("status", "completed")
+    .order("completed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<{ verify: boolean | null }>();
+  return data?.verify === true;
+}
+
 export async function saveCleanMatch(
   input: SaveCleanMatchInput,
 ): Promise<SaveCleanMatchResult> {
   const arrived = Date.now();
-  const actor = await requireAdmin();
-  if (!actor) return { ok: false, error: "Not allowed." };
   const { matchId } = input;
+  const actor =
+    typeof matchId === "string" ? await requireMatchChecker(matchId) : null;
+  if (!actor) return { ok: false, error: "Not allowed." };
   if (
     !UUID.test(matchId) ||
     !Array.isArray(input.rows) ||
@@ -127,7 +152,7 @@ export async function saveCleanMatch(
     }
     // An analyst's publish replaces every point: a cleaning made while the
     // match waits on one would be thrown away (`cleaningOffered`).
-    if (pending.has(matchId)) {
+    if (pending.has(matchId) || (await sentToBeVerified(db, matchId))) {
       return {
         ok: false,
         error:
@@ -163,17 +188,29 @@ export async function saveCleanMatch(
     const cleaned = unpackRows(input.rows);
     // "Cleaned" is the server's to say: the browser's word that nothing is
     // left to check is only what makes it worth working out here.
-    const complete =
-      input.complete === true &&
-      cleaningComplete({
-        rows: cleaned,
-        seeded: before,
-        adScoring: input.adScoring === true,
-        startScore: input.startScore ?? null,
-        calls: await loadVendorCalls(matchId),
-        matchScore: parseMatchScore(match.score ?? null),
-        source,
-      });
+    const leftInput = {
+      rows: cleaned,
+      seeded: before,
+      adScoring: input.adScoring === true,
+      startScore: input.startScore ?? null,
+      matchScore: parseMatchScore(match.score ?? null),
+      source,
+    };
+    // The vendor's calls, read once before anything is written: they are
+    // keyed by the stored shots' ids, which a save may replace. The caller
+    // has passed the guard, so straight off the file.
+    const calls = await readVendorCalls(db, matchId);
+    const stillLeft = cleaningLeft({ ...leftInput, calls });
+    const complete = input.complete === true && stillLeft === 0;
+    // What is still to check after this save, kept on the match for the
+    // report's flag and the Matches list. Written before the answer, beside
+    // the cleaner: the browser re-reads the report the moment this returns,
+    // and a count written later would still say what it said before.
+    const record = () =>
+      Promise.all([
+        recordCleaner(db, matchId, complete ? actor.id : null),
+        storeToCheck(db, matchId, stillLeft),
+      ]);
 
     const plan = planCleanSave({
       matchId,
@@ -191,7 +228,7 @@ export async function saveCleanMatch(
       // say), but the cleaning may have just been finished by it.
       // One that leaves something to check takes the word back, like any
       // other save.
-      await recordCleaner(db, matchId, complete ? actor.id : null);
+      await record();
       return { ok: true, changed: 0, statsRebuilt: true };
     }
     const saved = await writeCleanSave({
@@ -203,9 +240,7 @@ export async function saveCleanMatch(
     });
     // Cleaned once nothing is left to check; a save that leaves some (or
     // unticks what an earlier one finished) takes the word back.
-    if (saved.ok) {
-      await recordCleaner(db, matchId, complete ? actor.id : null);
-    }
+    if (saved.ok) await record();
     console.info("[clean:save]", {
       matchId,
       authMs: began - arrived,
@@ -279,15 +314,19 @@ async function clearCleaner(
 export type UndoCleanMatchResult = { ok: true } | { ok: false; error: string };
 
 /**
- * Clean match (admins only): take back the last saved cleaning. The match
+ * Check match (`requireMatchChecker`): take back the last saved check. The match
  * goes back to its backup from just before that save, in one transaction,
  * and the statistics are rebuilt. Refuses a match Advantage verified.
  */
 export async function undoCleanMatch(
   matchId: string,
 ): Promise<UndoCleanMatchResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Not allowed." };
-  if (!UUID.test(matchId)) return { ok: false, error: "Nothing to undo." };
+  if (typeof matchId !== "string" || !UUID.test(matchId)) {
+    return { ok: false, error: "Nothing to undo." };
+  }
+  if (!(await requireMatchChecker(matchId))) {
+    return { ok: false, error: "Not allowed." };
+  }
   const db = createAdminClient();
   const { data: match, error } = await db
     .from("matches")
@@ -301,12 +340,27 @@ export async function undoCleanMatch(
       error: "Advantage verified this match, so it can't be changed here.",
     };
   }
+  // The same lock the save holds: a person at Advantage is working from
+  // these points, and putting an older copy back would pull them away.
+  if (
+    (await loadVerificationPending(db, [matchId])).has(matchId) ||
+    (await sentToBeVerified(db, matchId))
+  ) {
+    return {
+      ok: false,
+      error:
+        "Advantage is reviewing this match, so it can't be changed here until that's done.",
+    };
+  }
   try {
     const undone = await undoCleanSave({ db, matchId });
     if (!undone.ok) return undone;
     // The save taken back may be the one that finished the cleaning, so the
     // match is nobody's until a save finishes it again.
     await recordCleaner(db, matchId, null);
+    // The points are an older copy again: count them afresh, before the
+    // answer, so the report the browser re-reads says the new number.
+    await recountToCheck(db, matchId);
     if (undone.summaryDue) {
       after(() => requestMatchInsights({ supabase: db, matchId }));
     }

@@ -43,8 +43,8 @@ import {
   planHoursSeconds,
   usd,
   VERIFIED_HOUR_PRICE,
-  VERIFIED_MATCH_HOURS,
-  VERIFIED_MATCH_PRICE,
+  VERIFY_HOUR_PRICE,
+  VERIFY_MIN_HOURS,
   YEARLY_FREE_MONTHS,
   verifiedMatchPriceCents,
   billedPeriod,
@@ -96,6 +96,12 @@ export type CheckoutMode =
    * verified (checkout `kind: "match"`), priced by its `neededSeconds`.
    */
   | { kind: "verify-match"; neededSeconds: number }
+  /**
+   * The match report: a person's check of a match that is ALREADY analysed
+   * (checkout `kind: "verify"`). Its AI analysis is paid for, so only the
+   * check is charged, by the video's `neededSeconds`.
+   */
+  | { kind: "verify-match"; neededSeconds: number; matchId: string }
   | { kind: "upgrade" }
   /** Settings › Plan "Switch to yearly": the same plan, paid yearly from today. */
   | { kind: "yearly" }
@@ -153,6 +159,22 @@ export interface CheckoutAccount {
 }
 
 /**
+ * The account for a scene that only needs the plan (a check of one match,
+ * whose price is the video's): everything else is empty.
+ */
+export function planOnlyAccount(plan: PersonalPlanId): CheckoutAccount {
+  return {
+    plan,
+    period: null,
+    planLeftSeconds: 0,
+    extraSeconds: 0,
+    resetsOn: null,
+    firstMonthEligible: false,
+    pastDue: false,
+  };
+}
+
+/**
  * `/api/billing/upgrade/preview`'s answer. `period` is how the subscription
  * is billed AFTER the change; `fromPeriod` how it is billed now, which
  * differs only for the switch to yearly (left out, the same).
@@ -199,7 +221,13 @@ export function afterUpgradeRefusal(
 }
 
 export type CheckoutChoice =
-  PaidPlan | "hours" | "upgrade" | "yearly" | "change";
+  | PaidPlan
+  | "hours"
+  /** The Free paywall's "AI hours for this match", beside one verified match. */
+  | "ai-hours"
+  | "upgrade"
+  | "yearly"
+  | "change";
 
 export interface CheckoutSelection {
   choice: CheckoutChoice;
@@ -229,6 +257,11 @@ export type CheckoutAction =
        * (checkout `kind: "match"`). `hours` is then the video's length.
        */
       matchSeconds?: number;
+      /**
+       * Set: a person's check of this analysed match (checkout
+       * `kind: "verify"`), not extra hours. The server prices it.
+       */
+      verifyMatchId?: string;
     }
   /** `period: "yearly"` is the switch to yearly; left out, Player → Player Pro. */
   | {
@@ -377,8 +410,8 @@ export function checkoutScene(
     return isPaid(account.plan) ? "paywall-subscriber" : "paywall-free";
   }
   if (mode.kind === "verify-match") return "verify-match";
-  // Extra hours are for subscribers: Free chooses a plan instead.
-  if (mode.kind === "hours") return isPaid(account.plan) ? "hours" : "choose";
+  // Extra hours are sold to every account, at its own kind and price.
+  if (mode.kind === "hours") return "hours";
   // A plan to change is a plan held: anyone else is choosing their first.
   if (account.plan === "free") return "choose";
   if (mode.kind === "change") return "change";
@@ -555,9 +588,8 @@ function hoursCoverLine(hours: number): string {
 }
 
 /**
- * What one extra hour costs this account: its plan's rate. Free buys no extra
- * hours from January, but its paywall still sells hours until one verified
- * match replaces that row, at the verified rate checkout charges today.
+ * What one extra hour costs this account: its plan's rate (AI on Free and
+ * Player, verified on Player Verified).
  */
 function hourPrice(plan: PersonalPlanId): number {
   return personalPlan(plan).extraHour?.price ?? VERIFIED_HOUR_PRICE;
@@ -805,11 +837,9 @@ function noHoursToCredit(preview: PreviewState): boolean {
 
 /** What one verified match of `needed` seconds costs, said under the rows. */
 function verifiedMatchAside(needed: number): string {
-  const over = Math.max(0, needed - VERIFIED_MATCH_HOURS * 3600);
-  return `${usd(VERIFIED_MATCH_PRICE)} covers up to ${VERIFIED_MATCH_HOURS} hours of video${
-    over > 0
-      ? `; the other ${unbroken(formatHoursLong(over))} is ${usd(VERIFIED_HOUR_PRICE)} an hour`
-      : ""
+  const short = needed < VERIFY_MIN_HOURS * 3600;
+  return `${usd(VERIFIED_HOUR_PRICE)} an hour of video${
+    short ? `, ${VERIFY_MIN_HOURS} hour minimum` : ""
   }. A person checks every point before it's marked Verified. ${SALES_FINAL}`;
 }
 
@@ -1035,6 +1065,47 @@ export function buildCheckoutView(input: {
 
   if (scene === "verify-match" && mode.kind === "verify-match") {
     const needed = mode.neededSeconds;
+    if ("matchId" in mode) {
+      // An analysed match: the check alone, at the covered rate. Full price
+      // here; a code's 10% on a first match shows at the payment step.
+      const cents = verifiedMatchPriceCents(needed, false, true);
+      const short = needed < VERIFY_MIN_HOURS * 3600;
+      return {
+        scene,
+        band: {
+          lead: "Verify",
+          figure: "this match",
+          trail: ".",
+          body: "A person at Advantage checks every point, not just the flags, and marks the match Verified by Advantage.",
+          offer: `${formatHoursLong(needed)} of video: ${formatUsdCents(cents)}`,
+          offerDetail: `${usd(VERIFY_HOUR_PRICE)} an hour${short ? `, ${VERIFY_MIN_HOURS} hour minimum` : ""} · Paid once`,
+        },
+        periodPills: false,
+        radioLabel: "Verify this match",
+        rows: [
+          {
+            id: "hours",
+            name: "Verify this match",
+            line: `${formatHoursLong(needed)} of video · Checked by a person`,
+            price: formatUsdCents(cents),
+            then: "once",
+            selectable: true,
+            selected: true,
+          },
+        ],
+        aside: `Their version replaces this match's points, including any fixes you have made. Checking is locked while it waits. ${SALES_FINAL}`,
+        sampleLink: false,
+        problem: null,
+        secondary: "Not now",
+        primary: payLabel(formatUsdCents(cents), false),
+        action: {
+          kind: "hours",
+          hours: needed / 3600,
+          amountCents: cents,
+          verifyMatchId: mode.matchId,
+        },
+      };
+    }
     // Full price, as the Free paywall shows it: a code's 10% is for the
     // account's first match only, which checkout knows and this view does
     // not, so the payment step shows Stripe's amount.
@@ -1086,8 +1157,10 @@ export function buildCheckoutView(input: {
     account.planLeftSeconds + account.extraSeconds + hours * 3600;
 
   if (scene === "paywall-free") {
-    const chosen: PaidPlan | "hours" =
-      selection.choice === "hours" || selection.choice === "player-pro"
+    const chosen: PaidPlan | "hours" | "ai-hours" =
+      selection.choice === "hours" ||
+      selection.choice === "ai-hours" ||
+      selection.choice === "player-pro"
         ? selection.choice
         : "player";
     const picked = { ...selection, choice: chosen };
@@ -1100,8 +1173,8 @@ export function buildCheckoutView(input: {
       "monthly",
       account.firstMonthEligible,
     );
-    // Free buys no extra hours: the other way to pay is one verified match,
-    // priced by this video's length (`verifiedMatchCents`). Shown at full
+    // The other way to pay at Send is one verified match, priced by this
+    // video's length (`verifiedMatchCents`). Shown at full
     // price: a code takes 10% off only the account's FIRST match, which this
     // view cannot see, so checkout applies it and the payment step shows
     // Stripe's amount.
@@ -1114,12 +1187,30 @@ export function buildCheckoutView(input: {
       then: "once",
       selectable: true,
       selected: chosen === "hours",
+    };
+
+    // The cheapest way on: AI hours for this video, with no plan. Whole
+    // hours, as extra hours are sold; what the video leaves over is kept.
+    const aiHours = selection.hours;
+    const aiCents = aiHours * hourPrice(account.plan) * 100;
+    const aiRow: CheckoutRowView = {
+      id: "ai-hours",
+      name: `${aiHours} ${aiHours === 1 ? "hour" : "hours"} of AI analysis`,
+      line: `Covers this match · You check the flagged points · No plan`,
+      price: formatUsdCents(aiCents),
+      then: "once",
+      selectable: true,
+      selected: chosen === "ai-hours",
+      // Heads the two ways to pay for this match alone.
       caption: "Or pay for just this match",
     };
 
     let aside: string;
     let action: CheckoutAction;
-    if (chosen === "hours") {
+    if (chosen === "ai-hours") {
+      aside = `${usd(hourPrice(account.plan))} an hour. ${HOURS_LAST}; what this match doesn't use is kept. ${SALES_FINAL}`;
+      action = { kind: "hours", hours: aiHours, amountCents: aiCents };
+    } else if (chosen === "hours") {
       aside = verifiedMatchAside(needed);
       action = {
         kind: "hours",
@@ -1158,11 +1249,11 @@ export function buildCheckoutView(input: {
         offerDetail:
           playerPricing.wasCents !== null
             ? `${player.name} ${formatUsdCents(playerPricing.dueCents)} a month for ${CODE_DISCOUNT_MONTHS} months`
-            : `Or one verified match from ${usd(VERIFIED_MATCH_PRICE)}`,
+            : `Or one verified match, ${usd(VERIFIED_HOUR_PRICE)} an hour of video`,
       },
       periodPills: false,
       radioLabel: "How to pay",
-      rows: [...plans.map((entry) => entry.row), hoursRow],
+      rows: [...plans.map((entry) => entry.row), aiRow, hoursRow],
       aside,
       sampleLink: chosen !== "hours",
       problem: null,
@@ -1588,6 +1679,8 @@ export type CheckoutResult =
       /** The purchase was one verified match, not extra hours. */
       verifiedMatch?: true;
     }
+  /** An analysed match was sent to be verified by a person. */
+  | { kind: "verify"; matchId: string }
   | { kind: "plan"; plan: PaidPlan; period: PlanPeriod }
   | { kind: "upgrade"; plan: PaidPlan; period: PlanPeriod }
   /** The same plan, now paid yearly. */
@@ -1609,6 +1702,12 @@ export function purchaseNote(
   lead: string;
   rest: string;
 } {
+  if (result.kind === "verify") {
+    return {
+      lead: "Sent to be verified.",
+      rest: "A person at Advantage checks every point. The match reads Verified by Advantage when it's done, and a receipt is on its way to your email.",
+    };
+  }
   if (result.kind === "hours" && result.verifiedMatch) {
     return {
       lead: "Verified match paid.",

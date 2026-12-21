@@ -26,7 +26,7 @@ export function AffiliateSettings({
         <SettingsCardTitle>Your link</SettingsCardTitle>
         <CopyLink link={view.link} icon />
         <p className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
-          Players who sign up with it get 30% off their first month. Or give
+          Players who sign up with it get 10% off their plan for a year. Or give
           them your code at checkout:{" "}
           <span className="font-medium tracking-[0.4px] text-[var(--ink-900)]">
             {view.code}

@@ -117,7 +117,13 @@ export async function POST(request: NextRequest) {
 
     async remainingQuotaSeconds(workspace, _userId, verify) {
       // Throws on a failed read; the handler logs it and fails open.
-      return peekQuota(adminClient(), workspace, new Date(), verify);
+      // Player Verified spends verified hours whatever the body says.
+      return peekQuota(
+        adminClient(),
+        workspace,
+        new Date(),
+        workspace.plan === "player-pro" ? true : verify,
+      );
     },
 
     mintUploadSas,

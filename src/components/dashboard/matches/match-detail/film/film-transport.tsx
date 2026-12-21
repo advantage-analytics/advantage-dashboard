@@ -584,7 +584,7 @@ function MoreMenu({
       }
     >
       <FilmDarkMenuItem
-        label="Clean match"
+        label="Check match"
         onSelect={() => {
           setOpen(false);
           onCleanMatch();

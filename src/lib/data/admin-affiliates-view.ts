@@ -139,7 +139,8 @@ export function rateLabel(pay: AffiliatePay, paying: number): string {
 
 /** Under the detail page's rate: why it is that rate. */
 export function rateDetail(pay: AffiliatePay, paying: number): string {
-  if (pay.type === "creator") return "Player / Player Pro, on the 2nd invoice";
+  if (pay.type === "creator")
+    return "Player / Player Verified, on the 2nd invoice";
   if (pay.higher_rate_bps === null || pay.higher_rate_threshold === null) {
     return "Every paid invoice, 12 months";
   }
@@ -178,9 +179,9 @@ export function nextPayoutDate(now: Date): string {
   ).toISOString();
 }
 
-/** "Player Pro" for `player-pro`. */
+/** "Player Verified" for `player-pro`, the plan's stored id. */
 export function planName(plan: string): string {
-  if (plan === "player-pro") return "Player Pro";
+  if (plan === "player-pro") return "Player Verified";
   if (plan === "player") return "Player";
   return plan;
 }

@@ -28,7 +28,7 @@ export type MatchesListRow = DbMatch & {
 
 /** The `matches` columns the list reads. */
 export const MATCHES_LIST_COLUMNS =
-  "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id";
+  "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id, to_check, cleaned_at";
 
 /**
  * What a team PLAYER's read adds: each match's hold

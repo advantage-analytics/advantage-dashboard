@@ -26,7 +26,7 @@ const ROOM = readFileSync(
 const keysOf = (groups: ReturnType<typeof cleanShortcutGroups>) =>
   groups.flatMap((g) => g.items.map((i) => i.keys.join("+")));
 
-test.describe("Clean match shortcuts", () => {
+test.describe("Check match shortcuts", () => {
   test("a reviewer's sheet lists the console's edit keys", () => {
     const keys = keysOf(cleanShortcutGroups(USER_REVIEW_ACTIONS));
     for (const key of [

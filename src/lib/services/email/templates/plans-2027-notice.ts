@@ -1,7 +1,6 @@
 import {
   FREE_MATCH_HOURS,
-  VERIFIED_MATCH_HOURS,
-  VERIFIED_MATCH_PRICE,
+  VERIFIED_HOUR_PRICE,
   personalPlan,
   usd,
 } from "@/lib/billing/plans";
@@ -165,7 +164,7 @@ function planFacts(): EmailFact[] {
     },
     {
       label: "One verified match",
-      value: `${usd(VERIFIED_MATCH_PRICE)} · up to ${VERIFIED_MATCH_HOURS} hours, no plan`,
+      value: `${usd(VERIFIED_HOUR_PRICE)} an hour of video · no plan`,
     },
   ];
 }

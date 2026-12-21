@@ -16,6 +16,7 @@ import {
   TODO_NONE_ADDABLE,
   TODO_NOT_REMOVABLE,
   TODO_NOTHING_CHOSEN,
+  TODO_VERIFY_STAYS,
   addToLabelTodo,
   removeFromLabelTodo,
   type TodoDependencies,
@@ -295,8 +296,12 @@ test.describe("Remove from To do", () => {
   test("removes an added row nobody holds", async () => {
     const { db, calls } = fakeDb();
     const readQueue = async () => [entry({})];
+    const readVerify = async () => false;
     expect(
-      await removeFromLabelTodo(id(1), deps(ADMIN, db, { readQueue })),
+      await removeFromLabelTodo(
+        id(1),
+        deps(ADMIN, db, { readQueue, readVerify }),
+      ),
     ).toEqual({ ok: true });
     expect(calls).toEqual([
       { op: "delete", payload: { column: "job_id", value: id(1) } },
@@ -331,6 +336,20 @@ test.describe("Remove from To do", () => {
       expect(calls).toEqual([]);
     }
   });
+});
+
+test("a match sent to be verified stays in To do: Remove refuses it", async () => {
+  const { db, calls } = fakeDb();
+  expect(
+    await removeFromLabelTodo(
+      id(1),
+      deps(ADMIN, db, {
+        readQueue: async () => [entry({})],
+        readVerify: async () => true,
+      }),
+    ),
+  ).toEqual({ error: TODO_VERIFY_STAYS });
+  expect(calls).toEqual([]);
 });
 
 test.describe("the label_todo migration", () => {

@@ -44,8 +44,14 @@ import {
   verifiedMatchPriceCents,
   type CreditKind,
 } from "@/lib/billing/plans";
+import { ownsPersonalMatch } from "@/lib/data/match-verification";
+import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
 import { expandableId } from "@/lib/services/credits/checkout";
+import {
+  autoAddToLabelTodo,
+  notifyLabellersOfTodo,
+} from "@/lib/services/labels/auto-todo";
 import { PROVIDER_DISPLAY_NAME } from "@/lib/services/splitstep/config";
 import { isMissingColumn } from "@/lib/supabase/missing-function";
 import { referralGivesFirstMonth } from "@/lib/services/affiliates/referral";
@@ -91,6 +97,8 @@ export const PLAN_CHECKOUT_KIND = "plan";
 export const HOURS_CHECKOUT_KIND = "hours";
 /** `metadata.kind` of one verified match bought outright. */
 export const MATCH_CHECKOUT_KIND = "match";
+/** A person's check of a match that is already analysed (`matchId`). */
+export const VERIFY_CHECKOUT_KIND = "verify";
 /** The shortest and longest video one verified match is sold for. */
 export const MIN_MATCH_SECONDS = 60;
 export const MAX_MATCH_SECONDS = 6 * 3600;
@@ -153,7 +161,9 @@ export type CheckoutRequest =
   | { kind: "plan"; plan: PaidPlanId; period: PlanPeriod }
   | { kind: "hours"; hours: number }
   /** One verified match of `seconds` of video, priced by its length. */
-  | { kind: "match"; seconds: number };
+  | { kind: "match"; seconds: number }
+  /** A person's check of the buyer's own analysed match, priced by its length. */
+  | { kind: "verify"; matchId: string };
 
 /** The body as a request, or null when it is not one. Never throws. */
 export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
@@ -183,8 +193,16 @@ export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
       ? { kind: "match", seconds: b.seconds }
       : null;
   }
+  if (b.kind === VERIFY_CHECKOUT_KIND) {
+    return typeof b.matchId === "string" && MATCH_ID.test(b.matchId)
+      ? { kind: "verify", matchId: b.matchId.toLowerCase() }
+      : null;
+  }
   return null;
 }
+
+const MATCH_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const UNAVAILABLE = (detail: string) =>
   refuse(
@@ -515,24 +533,23 @@ export async function startCheckout(params: {
   }
   if (!row) return UNAVAILABLE("no_user_row");
 
-  // Extra hours are for subscribers, at their plan's kind and price: AI ($5)
-  // on Player, verified ($35) on Player Verified.
+  // Extra hours are sold at the account's kind and price: AI ($5) on Free
+  // and Player, verified ($35) on Player Verified.
   const hourKind = extraHourKind(row.plan);
-  if (
-    request.kind === "hours" &&
-    !(isPaidPlanId(row.plan) && row.plan_status !== "canceled")
-  ) {
-    return refuse(
-      "hours_need_plan",
-      409,
-      "Extra hours come with a plan. Choose a plan, or have one match verified.",
-      "no_paid_plan",
-    );
-  }
 
   // One verified match has no Price to find: it is priced by its length.
   if (request.kind === "match") {
     return startMatchCheckout({ ...params, stripe, admin, user, row, request });
+  }
+  if (request.kind === "verify") {
+    return startVerifyCheckout({
+      ...params,
+      stripe,
+      admin,
+      user,
+      row,
+      request,
+    });
   }
 
   // Found by lookup key (one cached `prices.list`), before anything is
@@ -942,6 +959,305 @@ async function startMatchCheckout(params: {
   }
 }
 
+/* ---------- A person's check of a match already analysed ---------- */
+
+/** Why a match cannot be sent for verification, as the buyer is told. */
+const NOT_VERIFIABLE = (detail: string, sentence: string) =>
+  refuse("match_not_verifiable", 409, sentence, detail);
+
+export interface VerifiableMatch {
+  jobId: string;
+  /** The video's billed length: what the check is priced by. */
+  seconds: number;
+}
+
+/**
+ * The buyer's own analysed match, when a person's check can still be bought
+ * for it: a PERSONAL match they filed, analysed from video, that Advantage has
+ * neither verified nor already been asked to verify. Refusals say which.
+ *
+ * Only a COMPLETED job: its `verify` was written by the reservation that paid
+ * for the analysis. An unfinished job's `verify` may still be a client's own
+ * answer from an attempt the reservation refused, and a later submit of that
+ * job would write over any mark made here.
+ */
+export async function readVerifiableMatch(
+  admin: SupabaseClient,
+  userId: string,
+  matchId: string,
+  /** Whether a labeller already has the match, or it waits in To do. */
+  isPending: (
+    admin: SupabaseClient,
+    matchId: string,
+  ) => Promise<boolean> = matchIsPending,
+): Promise<BillingResult<VerifiableMatch>> {
+  const { data: match, error } = await admin
+    .from("matches")
+    .select("created_by, program_id, scouting, verified")
+    .eq("id", matchId)
+    .maybeSingle<{
+      created_by: string | null;
+      program_id: string | null;
+      scouting: boolean | null;
+      verified: boolean | null;
+    }>();
+  if (error) throw new Error(`verify match: ${error.message}`);
+  // Somebody else's match reads exactly like one that does not exist.
+  if (
+    !match ||
+    !ownsPersonalMatch(userId, {
+      createdBy: match.created_by,
+      programId: match.program_id,
+      scouting: match.scouting,
+    })
+  ) {
+    return refuse("not_found", 404, "That match wasn't found.", "not_owner");
+  }
+  if (match.verified) {
+    return NOT_VERIFIABLE("verified", "This match is already verified.");
+  }
+  const { data: job, error: jobError } = await admin
+    .from("processing_jobs")
+    .select("id, billable_seconds, verify")
+    .eq("match_id", matchId)
+    .eq("status", "completed")
+    .order("completed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<{
+      id: string;
+      billable_seconds: number | null;
+      verify: boolean | null;
+    }>();
+  if (jobError) throw new Error(`verify match job: ${jobError.message}`);
+  if (!job || !job.billable_seconds || job.billable_seconds <= 0) {
+    return NOT_VERIFIABLE(
+      "not_analysed",
+      "Only a match analyzed from video can be verified.",
+    );
+  }
+  // Marked to be verified, or already with the labellers by an admin's own
+  // choice: either way a check is coming and there is nothing to sell.
+  if (job.verify === true || (await isPending(admin, matchId))) {
+    return NOT_VERIFIABLE(
+      "already_sent",
+      "This match is already waiting to be verified.",
+    );
+  }
+  return { ok: true, value: { jobId: job.id, seconds: job.billable_seconds } };
+}
+
+async function matchIsPending(
+  admin: SupabaseClient,
+  matchId: string,
+): Promise<boolean> {
+  return (await loadVerificationPending(admin, [matchId])).has(matchId);
+}
+
+/**
+ * Checkout for a person's check of an analysed match: `mode: "payment"`, one
+ * `price_data` line at `VERIFY_HOUR_PRICE` an hour of its video (the AI
+ * analysis is already paid for), one hour minimum. The price is the server's,
+ * off the job's own billed length. A code on the account takes
+ * `CODE_DISCOUNT_PERCENT` off the account's first verified match.
+ */
+async function startVerifyCheckout(params: {
+  stripe: Stripe;
+  admin: SupabaseClient;
+  user: CheckoutUser;
+  row: BillingUser;
+  request: { kind: "verify"; matchId: string };
+  body: unknown;
+  limiter?: CodeAttemptLimiter;
+}): Promise<BillingResult<CheckoutStarted>> {
+  const { stripe, admin, user, row, request } = params;
+  try {
+    const found = await readVerifiableMatch(admin, user.id, request.matchId);
+    if (!found.ok) return found;
+    const { jobId, seconds } = found.value;
+    const { customerId } = await ensureCustomer({ admin, stripe, user, row });
+    const firstMatch = !(await boughtMatchBefore(admin, user.id));
+    const referral = await readReferral(
+      admin,
+      user,
+      null,
+      firstMatch,
+      params.limiter ?? databaseCodeAttemptLimiter(admin),
+    );
+    if (!referral.ok) return referral;
+    const discounted = firstMatch && referral.value !== null;
+    const cents = verifiedMatchPriceCents(seconds, discounted, true);
+    const metadata = {
+      kind: VERIFY_CHECKOUT_KIND,
+      match_id: request.matchId,
+      job_id: jobId,
+      seconds: String(seconds),
+      user_id: user.id,
+    };
+    const sessionParams: ElementsParams = {
+      ...elementsBase(customerId, user.id),
+      mode: "payment",
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product: VERIFIED_MATCH_PRODUCT_ID,
+            unit_amount: cents,
+            tax_behavior: "exclusive",
+          },
+          quantity: 1,
+        },
+      ],
+      metadata,
+      payment_intent_data: {
+        metadata,
+        description: "Verify one match",
+        ...(user.email ? { receipt_email: user.email } : {}),
+      },
+    };
+    return started(
+      await createSession(stripe, sessionParams),
+      discounted,
+      null,
+    );
+  } catch (error) {
+    console.error("[billing] could not create verify checkout", {
+      userId: user.id,
+      error: errorMessage(error),
+    });
+    return UNAVAILABLE("stripe_error");
+  }
+}
+
+export type VerifyFulfilResult =
+  | { ok: true; created: boolean; matchId: string; queued: boolean }
+  | {
+      ok: false;
+      reason:
+        "not_verify" | "unpaid" | "bad_metadata" | "wrong_user" | "user_gone";
+    };
+
+export interface VerifyFulfilDependencies {
+  /** Puts the job in the labellers' To do; true when it was added now. */
+  queue?: (admin: SupabaseClient, jobId: string) => Promise<boolean>;
+  /** Tells the labellers about a job just added. Never throws. */
+  notify?: (admin: SupabaseClient, jobIds: string[]) => Promise<void>;
+}
+
+/**
+ * A paid check of an analysed match: the purchase is recorded, the job is
+ * marked to be verified (`processing_jobs.verify`, server-written) and it
+ * joins the labellers' To do, which is what shows "Verification pending".
+ *
+ * The record is one `video_credits` row with nothing left to spend
+ * (`remaining_seconds = 0`, `pack = 'match'`): the purchase history and the
+ * "first verified match" discount read it, and no upload can draw on it.
+ * Idempotent on the session, like `fulfilHoursCheckout()`; the mark and the
+ * queue step run again on a repeat, since both are safe to repeat and a first
+ * attempt may have stopped between them.
+ */
+export async function fulfilVerifyCheckout(params: {
+  admin: SupabaseClient;
+  session: Stripe.Checkout.Session;
+  eventId?: string | null;
+  expectedUserId?: string;
+  deps?: VerifyFulfilDependencies;
+}): Promise<VerifyFulfilResult> {
+  const { admin, session, eventId, expectedUserId, deps = {} } = params;
+  const metadata = session.metadata ?? {};
+  if (metadata.kind !== VERIFY_CHECKOUT_KIND) {
+    return { ok: false, reason: "not_verify" };
+  }
+  const seconds = Number(metadata.seconds);
+  const userId = metadata.user_id;
+  const matchId = metadata.match_id;
+  const jobId = metadata.job_id;
+  if (
+    !userId ||
+    !matchId ||
+    !jobId ||
+    !MATCH_ID.test(matchId) ||
+    !MATCH_ID.test(jobId) ||
+    session.mode !== "payment" ||
+    !Number.isInteger(seconds) ||
+    seconds <= 0
+  ) {
+    return { ok: false, reason: "bad_metadata" };
+  }
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    return { ok: false, reason: "wrong_user" };
+  }
+  if (session.payment_status !== "paid") {
+    return { ok: false, reason: "unpaid" };
+  }
+
+  let created = false;
+  const existing = await admin
+    .from("video_credits")
+    .select("id")
+    .eq("stripe_checkout_session", session.id)
+    .maybeSingle();
+  if (existing.error) {
+    throw new Error(`Could not read video credits: ${existing.error.message}`);
+  }
+  if (!existing.data) {
+    const { error } = await admin.from("video_credits").insert({
+      user_id: userId,
+      seconds,
+      remaining_seconds: 0,
+      expires_at: extraHoursExpiry(
+        new Date(session.created * 1000),
+      ).toISOString(),
+      source: "purchase",
+      kind: "verified",
+      pack: "match",
+      stripe_checkout_session: session.id,
+      stripe_payment_intent: expandableId(session.payment_intent),
+      stripe_event_id: eventId ?? null,
+      amount_cents: session.amount_total,
+      currency: session.currency,
+    });
+    if (error?.code === "23503") return { ok: false, reason: "user_gone" };
+    if (error && error.code !== "23505") {
+      throw new Error(`Could not record the verification: ${error.message}`);
+    }
+    created = !error;
+  }
+
+  // The job the price was taken from, and only while it is still this match's.
+  const marked = await admin
+    .from("processing_jobs")
+    .update({ verify: true })
+    .eq("id", jobId)
+    .eq("match_id", matchId)
+    .select("id");
+  if (marked.error) {
+    throw new Error(`Could not mark the match: ${marked.error.message}`);
+  }
+  if ((marked.data ?? []).length === 0) {
+    // Paid, and the job the price came from is gone (the video was replaced
+    // or the match deleted). Nothing a retry can fix: say so loudly, for
+    // whoever refunds it or points the check at the match's new job.
+    console.error("[billing] paid verification found no job to mark", {
+      matchId,
+      jobId,
+      sessionId: session.id,
+    });
+    return { ok: true, created, matchId, queued: false };
+  }
+  const queue = deps.queue ?? autoAddToLabelTodo;
+  const queued = await queue(admin, jobId);
+  if (queued) await (deps.notify ?? notifyLabellersOfTodo)(admin, [jobId]);
+  if (!queued && created) {
+    // Paid, and not newly in To do: already there, or not on offer to add.
+    // Loud on purpose — a paid check nobody is asked to do must be seen.
+    console.error("[billing] paid verification was not added to To do", {
+      matchId,
+      jobId,
+    });
+  }
+  return { ok: true, created, matchId, queued };
+}
+
 /* ---------- Extra hours: one `video_credits` row per session ---------- */
 
 /** When hours bought at `from` expire. UTC calendar months. */
@@ -1125,6 +1441,7 @@ export async function fulfilPlanCheckout(params: {
 
 export type ConfirmValue =
   | { kind: "hours"; hours: number; seconds: number; expiresAt: string }
+  | { kind: "verify"; matchId: string }
   | {
       kind: "plan";
       plan: string | null;
@@ -1218,6 +1535,25 @@ export async function confirmCheckout(params: {
     // `wrong_user` reads as not found: whose session it is is not ours to say.
     return result.reason === "unpaid"
       ? pending("hours")
+      : NOT_FOUND(result.reason);
+  }
+
+  if (kind === VERIFY_CHECKOUT_KIND) {
+    let result: VerifyFulfilResult;
+    try {
+      result = await fulfilVerifyCheckout({
+        admin,
+        session,
+        expectedUserId: user.id,
+      });
+    } catch (error) {
+      return later("verification", error);
+    }
+    if (result.ok) {
+      return { ok: true, value: { kind: "verify", matchId: result.matchId } };
+    }
+    return result.reason === "unpaid"
+      ? pending("verification")
       : NOT_FOUND(result.reason);
   }
 

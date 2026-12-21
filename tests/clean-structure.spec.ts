@@ -112,7 +112,7 @@ const live = (rows: LabelPoint[] | { error: string }) => {
   return rows;
 };
 
-test.describe("Clean match: splitting a point", () => {
+test.describe("Check match: splitting a point", () => {
   test("the shot and the rest become a new point, each ending read again", () => {
     const seeded = toLabelPoints([merged]);
     const rows = live(splitRows(seeded, "m", "m4", "new"));
@@ -147,7 +147,7 @@ test.describe("Clean match: splitting a point", () => {
   });
 });
 
-test.describe("Clean match: adding a shot", () => {
+test.describe("Check match: adding a shot", () => {
   test("a missed return goes in after the serve, hit by the receiver", () => {
     const seeded = toLabelPoints([ace("a", 1, 5)]);
     const rows = live(addShotRows(seeded, "a", "a-s1", "added"));
@@ -177,7 +177,7 @@ test.describe("Clean match: adding a shot", () => {
   });
 });
 
-test.describe("Clean match: deleting a shot", () => {
+test.describe("Check match: deleting a shot", () => {
   test("the shot leaves the rally, kept as deleted, and the ending is read again", () => {
     const seeded = toLabelPoints([merged]);
     const rows = deleteShotRows(seeded, "m5");
@@ -197,7 +197,7 @@ test.describe("Clean match: deleting a shot", () => {
   });
 });
 
-test.describe("Clean match: games", () => {
+test.describe("Check match: games", () => {
   /** Lee holds game 1 at love, and the analysis put a fifth point in it. */
   const source = [
     ace("g1a", 1, 1),
@@ -250,7 +250,7 @@ test.describe("Clean match: games", () => {
   });
 });
 
-test.describe("Clean match: a game start taken away, and a game's only point moved", () => {
+test.describe("Check match: a game start taken away, and a game's only point moved", () => {
   /** Lee's game 1, one stray point filed as game 2, then Kai's game 3. */
   const source = [
     ace("a1", 1, 1),
@@ -366,7 +366,7 @@ test.describe("Clean match: a game start taken away, and a game's only point mov
   });
 });
 
-test.describe("Clean match: the net clicked on the court", () => {
+test.describe("Check match: the net clicked on the court", () => {
   /** Lee serves, a five-ball rally, then Lee's next serve filed in the same point. */
   const long = pt({
     id: "n",
@@ -421,7 +421,7 @@ test.describe("Clean match: the net clicked on the court", () => {
   });
 });
 
-test.describe("Clean match: a move that switches a point's players says so", () => {
+test.describe("Check match: a move that switches a point's players says so", () => {
   /** Lee's game 1, one point Kai served filed as game 2, then Kai's game 3. */
   const source = [
     ace("s1", 1, 1),
@@ -502,7 +502,7 @@ test.describe("Clean match: a move that switches a point's players says so", () 
   });
 });
 
-test.describe("Clean match: a checked point says how it ended", () => {
+test.describe("Check match: a checked point says how it ended", () => {
   /** A rally the analysis could not name: Lee nets the last ball. */
   const unnamed = (last: string) =>
     pt({
@@ -548,7 +548,7 @@ test.describe("Clean match: a checked point says how it ended", () => {
   });
 });
 
-test.describe("Clean match: the net clicked on a second serve", () => {
+test.describe("Check match: the net clicked on a second serve", () => {
   test("it is a double fault, and every ball filed after it goes", () => {
     const dbl = pt({
       id: "d",
@@ -577,7 +577,7 @@ test.describe("Clean match: the net clicked on a second serve", () => {
   });
 });
 
-test.describe("Clean match: a ball taken out of the air", () => {
+test.describe("Check match: a ball taken out of the air", () => {
   /** Kai's backhand lands at Lee's feet; Lee's forehand goes back deep. */
   const point = pt({
     id: "v",
@@ -642,7 +642,7 @@ test.describe("Clean match: a ball taken out of the air", () => {
   });
 });
 
-test.describe("Clean match: a combined point's film", () => {
+test.describe("Check match: a combined point's film", () => {
   /** One rally the analysis cut in two: 10 s to 15 s, then 20 s to 28 s. */
   const halves = [
     { ...ace("h1", 1, 10), duration: 5 },
@@ -666,7 +666,7 @@ test.describe("Clean match: a combined point's film", () => {
   });
 });
 
-test.describe("Clean match: a ball placed on the court", () => {
+test.describe("Check match: a ball placed on the court", () => {
   /** Lee serves; the third ball is a measured forehand, in, then two more. */
   const rally = pt({
     id: "r",
@@ -725,7 +725,7 @@ test.describe("Clean match: a ball placed on the court", () => {
   });
 });
 
-test.describe("Clean match: game won, asked on the bands (variant D)", () => {
+test.describe("Check match: game won, asked on the bands (variant D)", () => {
   const source = [
     ace("q1", 1, 1),
     ace("q2", 1, 2),

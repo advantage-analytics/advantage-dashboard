@@ -287,8 +287,20 @@ be. Doubles teams and existing users depend on it.
 > match and lands all of it or none; and "Undo last save" restores the backup.
 > It never writes `matches.score` and never marks a match verified. The only
 > `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
-> `cleaned_at` (20261218234747, client writes blocked by trigger). It is any
-> admin's on any match: the actions check `is_admin`, not a workspace. Checked or
+> `cleaned_at` (20261218234747, client writes blocked by trigger) and, since
+> 2026-12-21, `to_check` (20261221160000, the same trigger pattern): how much
+> is left to check, recounted at each save and undo and by
+> `deriveAndPublish` after a publish (best effort, capped, never a refusal).
+> **Widened on 2026-12-21, approved by the owner (Check, verify, flag
+> rules):** the feature is now "Check match", and it is an admin's on any
+> match OR the creator's on their own personal, non-scouting match
+> (`requireMatchChecker`, `src/lib/services/labels/clean-guard.ts`); never a
+> team match, where every match is verified by a person. The compare with
+> the analyst's labels stays admin-only. A save and an undo also refuse a
+> match whose completed job is marked `verify` (paid to be verified). The
+> same day, `api/splitstep/jobs/handler.ts` and `upload-url/route.ts` began
+> forcing `verify` on for a Player Verified account, whatever the body
+> says. Checked or
 > edited points carry `self_cleaned` / `self_edited`, which make
 > `persistTranscript` refuse to replace them unless `allowOverwriteLabels` is
 > passed (no caller does): the job completes and the new results are dropped,

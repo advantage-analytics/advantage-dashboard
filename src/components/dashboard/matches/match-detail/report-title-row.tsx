@@ -119,22 +119,28 @@ export function MatchReportCleanFlag() {
   const { match, points } = useMatchData();
   const count = useMemo(
     () =>
-      meta.canClean
-        ? gamesNeedingLook(points, {
+      !meta.canClean
+        ? 0
+        : // The server's own count, which is the list's "N to check" and
+          // falls to zero as the room's does. Before it has counted, the
+          // games that don't add up.
+          (match.toCheck ??
+          gamesNeedingLook(points, {
             // The match's own format; null (not recorded) accepts either rule.
             adScoring: match.adScoring ?? null,
             enteredSets: match.score.sets,
-          })
-        : 0,
-    [meta.canClean, points, match.adScoring, match.score.sets],
+          })),
+    [meta.canClean, points, match.adScoring, match.score.sets, match.toCheck],
   );
   if (!meta.canClean) return null;
   // Shown at 0 too while this is a prototype, so a cleaner can always reach
   // it; the count badge alone is what 0 hides.
   const label =
     count === 0
-      ? "Clean match"
-      : `${count} ${count === 1 ? "game doesn't" : "games don't"} add up. Clean match`;
+      ? "Check match"
+      : match.toCheck != null
+        ? `${count} to check. Check match`
+        : `${count} ${count === 1 ? "game doesn't" : "games don't"} add up. Check match`;
   return (
     <ChromeTooltip label={label}>
       <button

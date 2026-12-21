@@ -23,7 +23,7 @@ import { ChangedWord } from "./clean-shot-motion";
  * sitting, and the button must not read as its last step.
  */
 export function savedWords(words: string | null): string {
-  if (words === null) return "Cleaned, stats updated";
+  if (words === null) return "Checked, stats updated";
   return `Saved, stats updated. ${words.replace(/ to check$/, " left")}`;
 }
 
@@ -155,11 +155,11 @@ export function CleanBar({
             ? "Saving…"
             : !cleaning
               ? saved && words !== null
-                ? "Keep cleaning"
-                : "Clean match"
+                ? "Keep checking"
+                : "Check match"
               : saves
                 ? words === null
-                  ? "Finish cleaning"
+                  ? "Finish checking"
                   : "Save progress"
                 : "Done"}
         </button>

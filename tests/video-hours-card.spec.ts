@@ -80,7 +80,7 @@ test.describe("layout D", () => {
   test("Player with no verified hours is told how to get a match checked", () => {
     expect(buildVideoHours(input())!.other).toEqual({
       empty:
-        "No verified hours. Turn on Verify at upload to have a person check a match, from $69.",
+        "No verified hours. Turn on Verify at upload to have a person check a match, $35 an hour of video.",
     });
   });
 

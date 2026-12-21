@@ -38,67 +38,18 @@ function input(over: Partial<VerifyOfferInput> = {}): VerifyOfferInput {
 
 test.describe("verifyOffer: Player Verified", () => {
   const pv = (over: Partial<VerifyOfferInput> = {}) =>
-    input({ plan: "player-pro", planSeconds: 10 * H, ...over });
+    input({ plan: "player-pro", ...over });
 
-  test("with verified hours for the video, it is on and locked", () => {
-    expect(verifyOffer(pv())).toMatchObject({ kind: "locked", send: true });
-    // AI hours held as well change nothing while verified hours cover it.
-    expect(verifyOffer(pv({ aiCreditSeconds: 5 * H }))).toMatchObject({
-      kind: "locked",
-    });
-  });
-
-  test("out of verified hours with no AI hours: still locked, and Send asks for hours", () => {
-    expect(verifyOffer(pv({ planSeconds: 20 * M }))).toMatchObject({
-      kind: "locked",
-      send: true,
-    });
-  });
-
-  test("out of verified hours with AI hours that cover it: unlocked, off, sending unverified", () => {
-    const offer = verifyOffer(
-      pv({ planSeconds: 20 * M, aiCreditSeconds: 3 * H }),
-    );
-    expect(offer).toMatchObject({
-      kind: "switch",
-      on: false,
-      send: false,
-      payCents: null,
-    });
-    expect(offer.kind === "switch" && offer.line).toBe(
-      "Out of verified hours for this one · Sends on 1h 52m of your 3h AI hours, not verified",
-    );
-  });
-
-  test("turned on, it needs the verified hours: nothing is priced as a match", () => {
-    const offer = verifyOffer(
-      pv({ planSeconds: 20 * M, aiCreditSeconds: 3 * H, chosen: true }),
-    );
-    expect(offer).toMatchObject({
-      kind: "switch",
-      on: true,
-      send: true,
-      payCents: null,
-      short: true,
-    });
-  });
-
-  test("AI hours too few for the video keep it locked", () => {
-    expect(
-      verifyOffer(pv({ planSeconds: 20 * M, aiCreditSeconds: 1 * H })),
-    ).toMatchObject({ kind: "locked" });
-  });
-
-  test("while the hours are unread it stays locked", () => {
-    expect(
-      verifyOffer(
-        input({
-          plan: "player-pro",
-          aiCreditSeconds: 3 * H,
-          planSeconds: undefined,
-        }),
-      ),
-    ).toMatchObject({ kind: "locked" });
+  test("every match is verified: on and locked, whatever hours are held", () => {
+    for (const offer of [
+      verifyOffer(pv()),
+      verifyOffer(pv({ verifiedCreditSeconds: 0 })),
+      verifyOffer(pv({ neededSeconds: 30 * H })),
+      // The player's own answer cannot turn it off.
+      verifyOffer(pv({ chosen: false })),
+    ]) {
+      expect(offer).toMatchObject({ kind: "locked", send: true });
+    }
   });
 });
 
@@ -108,7 +59,7 @@ test.describe("verifyOffer", () => {
     expect(offer).toMatchObject({ kind: "switch", on: false, send: false });
     if (offer.kind !== "switch") throw new Error("switch expected");
     expect(offer.payCents).toBeNull();
-    expect(offer.line).toContain("$69 for this match");
+    expect(offer.line).toContain("$65.33 for this match");
     expect(verifySendLabel(offer)).toBeNull();
   });
 
@@ -116,14 +67,14 @@ test.describe("verifyOffer", () => {
     const offer = verifyOffer(input({ chosen: true }));
     expect(offer).toMatchObject({ kind: "switch", on: true, send: true });
     if (offer.kind !== "switch") throw new Error("switch expected");
-    expect(offer.payCents).toBe(6900);
+    expect(offer.payCents).toBe(6533);
     expect(offer.line).toContain("Verification pending");
-    expect(verifySendLabel(offer)).toBe("Pay $69 and send");
+    expect(verifySendLabel(offer)).toBe("Pay $65.33 and send");
   });
 
-  test("past two hours the match is priced by its length", () => {
+  test("the match is priced by its length", () => {
     const offer = verifyOffer(input({ chosen: true, neededSeconds: 2.5 * H }));
-    expect(verifySendLabel(offer)).toBe("Pay $86.50 and send");
+    expect(verifySendLabel(offer)).toBe("Pay $87.50 and send");
   });
 
   test("on, with verified hours that cover it: nothing to pay", () => {
@@ -213,12 +164,12 @@ test.describe("the verify-match checkout scene", () => {
     });
     expect(view.rows).toHaveLength(1);
     expect(view.rows[0].name).toBe("One verified match");
-    expect(view.rows[0].price).toBe("$86.50");
-    expect(view.primary).toBe("Pay $86.50 and send");
+    expect(view.rows[0].price).toBe("$87.50");
+    expect(view.primary).toBe("Pay $87.50 and send");
     expect(view.action).toEqual({
       kind: "hours",
       hours: 2.5,
-      amountCents: 8650,
+      amountCents: 8750,
       matchSeconds: 2.5 * H,
     });
   });

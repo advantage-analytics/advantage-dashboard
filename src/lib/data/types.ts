@@ -63,6 +63,12 @@ export interface Match {
     checked?: number;
     total?: number;
   } | null;
+  /**
+   * How much is left to check in the film room (`matches.to_check`): the
+   * number on the report's flag. Null or absent until the server has counted,
+   * and the flag then counts games itself, as it did before.
+   */
+  toCheck?: number | null;
   round?: string;
   matchContext?: string;
   duration?: string;

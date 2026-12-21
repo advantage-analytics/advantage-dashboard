@@ -12,8 +12,8 @@ import {
   EXTRA_HOUR_VALIDITY_MONTHS,
   FREE_MATCH_HOURS,
   VERIFIED_HOUR_PRICE,
-  VERIFIED_MATCH_HOURS,
-  VERIFIED_MATCH_PRICE,
+  VERIFY_HOUR_PRICE,
+  VERIFY_MIN_HOURS,
   YEARLY_FREE_MONTHS,
   billedPeriod,
   hasYearly,
@@ -84,7 +84,7 @@ test.describe("personal plans", () => {
         hours: null,
         matches: 0,
         verified: false,
-        extraHour: null,
+        extraHour: { price: 5, verified: false, perMatch: 9 },
       },
       {
         id: "player",
@@ -182,11 +182,13 @@ test.describe("personal plans", () => {
     expect(codeDiscountedCents(6905)).toBe(6215);
   });
 
-  test("a verified match costs $69 up to two hours, then $35 an hour, less the code on a first one", () => {
-    expect(verifiedMatchPriceCents(7200, false)).toBe(6900);
-    expect(verifiedMatchPriceCents(9000, false)).toBe(8650);
-    expect(verifiedMatchPriceCents(9000, true)).toBe(7785);
-    expect(verifiedMatchPriceCents(7200, true)).toBe(6210);
+  test("a verified match is priced by the hour, less the code on a first one", () => {
+    // $35 an hour with nothing to cover the AI part; $30 on top of hours.
+    expect(verifiedMatchPriceCents(7200, false)).toBe(7000);
+    expect(verifiedMatchPriceCents(9000, false)).toBe(8750);
+    expect(verifiedMatchPriceCents(9000, false, true)).toBe(7500);
+    expect(verifiedMatchPriceCents(9000, true)).toBe(7875);
+    expect(verifiedMatchPriceCents(7200, true)).toBe(6300);
     expect(verifiedMatchPriceCents(9000, false)).toBe(verifiedMatchCents(9000));
   });
 
@@ -206,6 +208,8 @@ test.describe("personal plans", () => {
     expect(personalPlanIdFrom("player")).toBe("player");
     expect(personalPlanIdFrom("player-pro")).toBe("player-pro");
     expect(personalPlanIdFrom("free")).toBe("free");
+    // The landing site's id for Player Verified.
+    expect(personalPlanIdFrom("player-verified")).toBe("player-pro");
     expect(personalPlanIdFrom("coach")).toBe("player");
     expect(personalPlanIdFrom("coach-pro")).toBe("player-pro");
     for (const value of [
@@ -376,8 +380,8 @@ test.describe("rules across plans", () => {
     expect(PRIORITY_ADDON_PERCENT).toBe(15);
   });
 
-  test("extra hours: subscribers only, at their plan's rate", () => {
-    expect(extraHourRate("free")).toBeNull();
+  test("extra hours: every account, at its own rate", () => {
+    expect(extraHourRate("free")).toBe("$5 an hour (about $9 per extra match)");
     expect(extraHourRate("player")).toBe(
       "$5 an hour (about $9 per extra match)",
     );
@@ -386,15 +390,21 @@ test.describe("rules across plans", () => {
     );
   });
 
-  test("one verified match: $69 for up to 2 hours, then $35 an hour by length", () => {
-    expect(VERIFIED_MATCH_PRICE).toBe(69);
-    expect(VERIFIED_MATCH_HOURS).toBe(2);
-    expect(verifiedMatchCents(0)).toBe(6900);
-    expect(verifiedMatchCents(90 * 60)).toBe(6900);
-    expect(verifiedMatchCents(2 * 3600)).toBe(6900);
-    expect(verifiedMatchCents(2.5 * 3600)).toBe(8650);
-    expect(verifiedMatchCents(3 * 3600)).toBe(10400);
-    expect(verifiedMatchCents(Number.NaN)).toBe(6900);
+  test("verifying a match: $35 an hour, $30 on top of hours, one hour minimum", () => {
+    expect(VERIFY_HOUR_PRICE).toBe(30);
+    expect(VERIFIED_HOUR_PRICE).toBe(35);
+    expect(VERIFY_MIN_HOURS).toBe(1);
+    // The landing site's own example: 2 h 30 m of video is $87.50.
+    expect(verifiedMatchCents(2.5 * 3600)).toBe(8750);
+    expect(verifiedMatchCents(2.5 * 3600, true)).toBe(7500);
+    // By the video's actual length, never less than an hour.
+    expect(verifiedMatchCents(0)).toBe(3500);
+    expect(verifiedMatchCents(20 * 60)).toBe(3500);
+    expect(verifiedMatchCents(20 * 60, true)).toBe(3000);
+    expect(verifiedMatchCents(3600)).toBe(3500);
+    expect(verifiedMatchCents(1.8 * 3600)).toBe(6300);
+    expect(verifiedMatchCents(3 * 3600)).toBe(10500);
+    expect(verifiedMatchCents(Number.NaN)).toBe(3500);
   });
 
   test("Ask limits: a month per person, and one pool a month per team", () => {

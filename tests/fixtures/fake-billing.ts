@@ -242,6 +242,8 @@ export function fakeAdmin(seed: {
   /** `affiliates` rows, for a saved or typed referral code. */
   affiliates?: Row[];
   commissions?: Row[];
+  /** Any other tables a test reads or writes, by name. */
+  extra?: Record<string, Row[]>;
 }) {
   const tables: Record<string, Row[]> = {
     users: [...(seed.users ?? [])],
@@ -249,6 +251,9 @@ export function fakeAdmin(seed: {
     affiliate_commissions: [...(seed.commissions ?? [])],
     video_credits: [...(seed.credits ?? [])],
     processing_usage: [...(seed.usage ?? [])],
+    ...Object.fromEntries(
+      Object.entries(seed.extra ?? {}).map(([name, rows]) => [name, [...rows]]),
+    ),
   };
   /** Set to make the next reads / writes of a table fail with this error. */
   const fail: {
@@ -266,8 +271,13 @@ export function fakeAdmin(seed: {
     /** `update(...).select()`: answer with the rows that were written. */
     let returning = false;
     let limitTo = Infinity;
-    const matching = () =>
-      tables[table].filter((row) => filters.every((keep) => keep(row)));
+    let sort: ((a: Row, b: Row) => number) | null = null;
+    const matching = () => {
+      const rows = tables[table].filter((row) =>
+        filters.every((keep) => keep(row)),
+      );
+      return sort ? [...rows].sort(sort) : rows;
+    };
     const run = () => {
       const error = op === "select" ? fail.read[table] : fail.write[table];
       if (error) return { data: null, error };
@@ -318,6 +328,16 @@ export function fakeAdmin(seed: {
       },
       lt(column: string, value: string) {
         filters.push((row) => String(row[column]) < value);
+        return chain;
+      },
+      order(column: string, options?: { ascending?: boolean }) {
+        const way = options?.ascending === false ? -1 : 1;
+        sort = (a, b) =>
+          String(a[column] ?? "") < String(b[column] ?? "")
+            ? -way
+            : String(a[column] ?? "") > String(b[column] ?? "")
+              ? way
+              : 0;
         return chain;
       },
       /** Reads only: the rows are cut to `count` after they are matched. */

@@ -67,7 +67,9 @@ test.describe("general notice", () => {
     );
     expect(text).toContain("Player: $49 a month · 10h of match video");
     expect(text).toContain("Player Verified: $299 a month · 10 verified hours");
-    expect(text).toContain("One verified match: $69 · up to 2 hours, no plan");
+    expect(text).toContain(
+      "One verified match: $35 an hour of video · no plan",
+    );
     expect(text).toContain(`Choose a plan:\n${SITE}/dashboard/settings/plan`);
     expect(text).toContain(
       "You're getting this because you're part of the Advantage beta. Nothing is charged until you choose a plan.",

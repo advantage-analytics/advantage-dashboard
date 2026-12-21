@@ -23,7 +23,7 @@ export type ConfirmAnswer = {
   body: Record<string, unknown> | null;
 } | null;
 
-type Purchase = Extract<CheckoutResult, { kind: "hours" | "plan" }>;
+type Purchase = Extract<CheckoutResult, { kind: "hours" | "plan" | "verify" }>;
 
 export type ConfirmOutcome =
   | { kind: "done"; result: Purchase }
@@ -43,7 +43,12 @@ function purchaseOf(body: Record<string, unknown>): Purchase | null {
       hours: typeof body.hours === "number" ? body.hours : 0,
       seconds: typeof body.seconds === "number" ? body.seconds : 0,
       expiresAt: typeof body.expiresAt === "string" ? body.expiresAt : "",
+      // One verified match, bought at Send: the wizard sends on this.
+      ...(body.verifiedMatch === true ? { verifiedMatch: true as const } : {}),
     };
+  }
+  if (body.kind === "verify" && typeof body.matchId === "string") {
+    return { kind: "verify", matchId: body.matchId };
   }
   return body.kind === "plan" &&
     (body.plan === "player" || body.plan === "player-pro")

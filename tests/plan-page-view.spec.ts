@@ -142,10 +142,15 @@ test.describe("Video hours", () => {
 });
 
 test.describe("Plan rows", () => {
-  test("Free: choose a plan, and no extra hours to buy", () => {
-    // Free has its first match, then a plan or one verified match: it buys
-    // no extra hours.
-    expect(rows(FREE)).toEqual([["plan", "Free", "Choose a plan"]]);
+  test("Free: choose a plan, or buy AI hours by the hour", () => {
+    // Free has its first match, then a plan, extra hours or a verified match.
+    expect(rows(FREE)).toEqual([
+      ["plan", "Free", "Choose a plan"],
+      ["extra", "Extra hours", "Buy hours"],
+    ]);
+    expect(buildPlanPage(FREE).rows[1].description).toBe(
+      "$5 an hour (about $9 per extra match) · Last 12 months",
+    );
     const [plan] = buildPlanPage(FREE).rows;
     expect(plan.description).toBe(
       "Free for SwingVision users · 20 Ask questions a month",
@@ -198,6 +203,14 @@ test.describe("Plan rows", () => {
       return view.find((row) => row.id === "billing")?.description;
     };
     expect(said({ renewal: { kind: "renews" } })).toBe("Renews Feb 14 at $49");
+    // The subscription's own price where Stripe gave it: a founding price,
+    // or a code still running, never the list price.
+    expect(said({ renewal: { kind: "renews", amountCents: 3900 } })).toBe(
+      "Renews Feb 14 at $39",
+    );
+    expect(said({ renewal: { kind: "renews", amountCents: 4410 } })).toBe(
+      "Renews Feb 14 at $44.10",
+    );
     expect(said({ renewal: { kind: "ends", on: null } })).toBe("Ends Feb 14");
     expect(
       said({ renewal: { kind: "ends", on: "2027-02-10T08:00:00Z" } }),

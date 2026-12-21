@@ -5,7 +5,10 @@ import {
   GAME_RIGHT_KEY,
   guideWords,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
-import { cleaningComplete } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
+import {
+  cleaningComplete,
+  cleaningLeft,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { nextAfterCheck } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import type { LabelMarks } from "@/lib/services/labels/marks";
@@ -160,4 +163,40 @@ test("a winner the analysis guessed keeps a match from reading as cleaned until 
   expect(read(unvouched)).toBe(false);
   // Checked, it is vouched for: nothing is left.
   expect(read(done)).toBe(true);
+});
+
+test("how much is left to check is one number, and zero exactly when nothing is", () => {
+  const read = (
+    rows: LabelPoint[],
+    entered: ReturnType<typeof score> | null,
+    source?: Parameters<typeof cleaningLeft>[0]["source"],
+  ) => {
+    const input = {
+      rows,
+      seeded: rows,
+      adScoring: true,
+      startScore: null,
+      calls: {},
+      matchScore: entered,
+      source,
+    };
+    return [cleaningLeft(input), cleaningComplete(input)] as const;
+  };
+  // Nothing to ask: zero, and complete.
+  const done = set(["1111", "2222", "1111"], [1, 2, 3]);
+  expect(read(done, score(2, 1))).toEqual([0, true]);
+  // A game a point short of finished: one thing to check.
+  const open = set(["1111", "2222", "111"]);
+  const [left, complete] = read(open, score(3, 0));
+  expect(complete).toBe(false);
+  expect(left).toBeGreaterThanOrEqual(1);
+  // A guessed winner nobody has vouched for adds a point to the count.
+  const source = done.map((p) => ({
+    id: p.id,
+    winnerGuessed: p.id === "g2p5",
+  })) as unknown as Parameters<typeof cleaningLeft>[0]["source"];
+  const unvouched = done.map((p) =>
+    p.id === "g2p5" ? { ...p, checkedAt: null } : p,
+  );
+  expect(read(unvouched, score(2, 1), source)).toEqual([1, false]);
 });

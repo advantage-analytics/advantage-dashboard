@@ -52,8 +52,10 @@ import {
 import {
   HOURS_CHECKOUT_KIND,
   MATCH_CHECKOUT_KIND,
+  VERIFY_CHECKOUT_KIND,
   PLAN_CHECKOUT_KIND,
   fulfilHoursCheckout,
+  fulfilVerifyCheckout,
   fulfilPlanCheckout,
 } from "./checkout";
 import {
@@ -137,9 +139,11 @@ async function handleCheckoutSession(
   let result;
   try {
     result =
-      kind === HOURS_CHECKOUT_KIND || kind === MATCH_CHECKOUT_KIND
-        ? await fulfilHoursCheckout({ admin, session, eventId: event.id })
-        : await fulfilCreditCheckout({ admin, session, eventId: event.id });
+      kind === VERIFY_CHECKOUT_KIND
+        ? await fulfilVerifyCheckout({ admin, session, eventId: event.id })
+        : kind === HOURS_CHECKOUT_KIND || kind === MATCH_CHECKOUT_KIND
+          ? await fulfilHoursCheckout({ admin, session, eventId: event.id })
+          : await fulfilCreditCheckout({ admin, session, eventId: event.id });
   } catch (error) {
     // 500 so Stripe retries; the insert is idempotent.
     console.error("[stripe webhook] could not record credits", {

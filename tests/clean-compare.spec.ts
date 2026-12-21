@@ -79,7 +79,7 @@ function analystRows(): LabelPoint[] {
   return ok(splitRows(fixed, "b", "c-s1", "analyst-new"));
 }
 
-test.describe("Clean match: compare mode", () => {
+test.describe("Check match: compare mode", () => {
   test("the analysis is rebuilt from the analyst's rows: seeds back, split undone", () => {
     const rebuilt = analysisRows(analystRows());
     expect(rebuilt.map((p) => p.id)).toEqual(["a", "b"]);

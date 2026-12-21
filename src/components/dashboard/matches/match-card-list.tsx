@@ -281,6 +281,15 @@ export function MatchCardList({
             analysis={match.analysis}
             verification={match.verification}
             verificationPending={match.verificationPending}
+            // Only the player who filed a personal match checks it.
+            check={
+              !isTeam && match.canManage && !isScouting
+                ? {
+                    toCheck: match.toCheck ?? null,
+                    checked: match.checked === true,
+                  }
+                : undefined
+            }
             label={[match.player2.name, match.tournamentName]
               .filter(Boolean)
               .join(", ")}

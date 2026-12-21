@@ -100,7 +100,7 @@ export function downloadCleaning(data: CleaningExport): void {
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = `cleaning-${slug(data.players.p1)}-v-${slug(data.players.p2)}.json`;
+  link.download = `checked-${slug(data.players.p1)}-v-${slug(data.players.p2)}.json`;
   document.body.append(link);
   link.click();
   link.remove();

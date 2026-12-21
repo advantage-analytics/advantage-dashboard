@@ -185,3 +185,37 @@ export function roomParam(params: RoomParamsInput, open: boolean): string {
   else next.delete("fullscreen");
   return next.toString();
 }
+
+/* ── The first-check notice ────────────────────────────────────────────── */
+
+/**
+ * Set once the Check room has been opened on this browser: the report's
+ * one-line notice about checking (`check-first-notice.tsx`) is for someone
+ * who has never been in, and retires for good after that.
+ */
+export const CHECK_INTRO_SEEN_STORAGE_KEY = "film-room:check-intro-seen";
+
+/** Fired on this window when the flag is written, for the notice to hear. */
+export const CHECK_INTRO_SEEN_EVENT = "film-room:check-intro-seen";
+
+export function readCheckIntroSeen(): boolean {
+  try {
+    return localStorage.getItem(CHECK_INTRO_SEEN_STORAGE_KEY) === "1";
+  } catch {
+    // Blocked storage: no notice, rather than one on every visit.
+    return true;
+  }
+}
+
+export function writeCheckIntroSeen(): void {
+  try {
+    localStorage.setItem(CHECK_INTRO_SEEN_STORAGE_KEY, "1");
+  } catch {
+    /* private window or storage blocked — it may show again next visit */
+  }
+  try {
+    window.dispatchEvent(new Event(CHECK_INTRO_SEEN_EVENT));
+  } catch {
+    /* no window (a test harness) */
+  }
+}

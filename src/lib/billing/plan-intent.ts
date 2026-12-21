@@ -60,6 +60,20 @@ export function parsePlanIntent(
   return { plan: planValue, period: periodValue };
 }
 
+/**
+ * The landing site's "verify one match without a plan" link
+ * (`/sign-up?plan=single-match`): no plan to check out, so the account lands
+ * on the upload wizard with its verify switch already on. The match is paid
+ * for there, at Send, by its video's length.
+ */
+export const SINGLE_MATCH_PLAN = "single-match";
+export const SINGLE_MATCH_HREF = "/dashboard/matches/new?verify=1";
+
+/** Whether a `plan` query value is the single-match link's. */
+export function isSingleMatchIntent(plan: unknown): boolean {
+  return one(plan) === SINGLE_MATCH_PLAN;
+}
+
 /** `/dashboard/settings/plan?plan=player&period=monthly`. */
 export function planIntentHref(intent: PlanIntent): string {
   return `${PLAN_SETTINGS_PATH}?plan=${intent.plan}&period=${intent.period}`;
