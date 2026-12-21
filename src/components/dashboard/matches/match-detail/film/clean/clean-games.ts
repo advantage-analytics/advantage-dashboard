@@ -16,7 +16,11 @@
  */
 
 import { gameOverflow } from "@/lib/services/labels/game-shift";
-import { gameKey, type LabelGameBand } from "@/lib/services/labels/score";
+import {
+  gameKey,
+  isCountedPoint,
+  type LabelGameBand,
+} from "@/lib/services/labels/score";
 import type {
   LabelPoint,
   LabelSide,
@@ -102,11 +106,13 @@ export function gameGuide(
   };
 
   // A lock keeps the console from offering to move a game's points; it says
-  // nothing about whether the game adds up.
+  // nothing about whether the game adds up. Only rows that count: one called
+  // a let or not a point after the game was won is no point too many, and
+  // calling it that is how the cleaner answers the question.
   const over = new Map(
     gameOverflow(unlocked(rows), adScoring, null, startScore).map((g) => [
       gameKey(g),
-      g.leftovers.length,
+      g.leftovers.filter(isCountedPoint).length,
     ]),
   );
   const issues = scores.games.flatMap((band, i): GameIssue[] => {
