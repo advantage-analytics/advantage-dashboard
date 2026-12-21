@@ -61,7 +61,12 @@ export async function recountToCheck(
       }),
       readVendorCalls(db, matchId),
     ]);
-    if (!match || !points || points.length === 0) return null;
+    if (!match || !points || points.length === 0) {
+      // Nothing to count from: an older number would describe points that
+      // are gone, so the match goes back to "not counted".
+      if (match) await storeToCheck(db, matchId, null);
+      return null;
+    }
     const rows = toLabelPoints(points);
     const left = cleaningLeft({
       rows,

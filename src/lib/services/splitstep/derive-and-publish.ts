@@ -67,6 +67,9 @@ export type DeriveOutcome =
       kept?: boolean;
     };
 
+/** How long a publish waits on the "N to check" count before going on. */
+const TO_CHECK_BUDGET_MS = 8000;
+
 /**
  * Derive a job's match and publish what can be trusted.
  *
@@ -345,15 +348,26 @@ export async function deriveAndPublish(params: {
     // the report's flag and the Matches list (`matches.to_check`). After the
     // emails, and on a rebuild too: the points just changed. Loaded here so
     // the count's own imports can never stop a publish; it never throws.
+    let budget: ReturnType<typeof setTimeout> | undefined;
     try {
       const { recountToCheck } = await import("@/lib/services/labels/to-check");
-      await recountToCheck(supabase, matchId);
+      // It reads every point and the results file: capped, so a slow read
+      // costs the number and never the rest of this publish.
+      await Promise.race([
+        recountToCheck(supabase, matchId),
+        new Promise((resolve) => {
+          budget = setTimeout(resolve, TO_CHECK_BUDGET_MS);
+        }),
+      ]);
     } catch (error) {
       console.warn("[derive] could not count what is left to check", {
         matchId,
         reason: error instanceof Error ? error.message : String(error),
       });
     }
+    // Outside the try, and only when a timer was set: nothing here may
+    // throw, since anything thrown would fail a publish already made.
+    if (budget !== undefined) clearTimeout(budget);
 
     // `analysis_ready`, attributed to the uploader. Not on a rebuild: that
     // republishes a match whose analysis was already ready once.
