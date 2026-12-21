@@ -196,6 +196,7 @@ export function FileStep() {
     quotaPlanId,
     quotaPastDue,
     remainingQuotaSeconds,
+    quotaFreeMatchSeconds,
     openAddHours,
   } = wizard;
 
@@ -207,6 +208,7 @@ export function FileStep() {
     remainingSeconds: remainingQuotaSeconds,
     videoSeconds: uploadedFile ? videoProbe?.durationSeconds : null,
     pastDue: quotaPastDue,
+    freeMatchSeconds: quotaFreeMatchSeconds,
   });
 
   const onDragOver = useCallback(
@@ -303,6 +305,23 @@ export function FileHoursNote({
       <HoursNote
         lead="No video hours yet."
         rest="You'll choose a plan or buy hours before it's analyzed."
+        onSeePlans={() => onSeePlans()}
+      />
+    );
+  }
+  if (note.kind === "free-match") {
+    return (
+      <HoursNote
+        lead="Your first match is on us."
+        rest={`Up to ${formatHoursLong(note.seconds)} of video, with no card or plan.`}
+      />
+    );
+  }
+  if (note.kind === "free-match-too-long") {
+    return (
+      <HoursNote
+        lead={`Your free match covers ${formatHoursLong(note.seconds)}.`}
+        rest="Trim this video to fit, or choose a plan for the whole of it."
         onSeePlans={() => onSeePlans()}
       />
     );

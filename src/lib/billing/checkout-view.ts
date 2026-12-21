@@ -1514,6 +1514,10 @@ function scheduledChangeView(input: {
 export type FileStepHoursNote =
   | { kind: "none" }
   | { kind: "no-hours" }
+  /** Free, first match unused: it is on us, up to `seconds` of video. */
+  | { kind: "free-match"; seconds: number }
+  /** Free, first match unused, but this video is longer than it covers. */
+  | { kind: "free-match-too-long"; seconds: number }
   | { kind: "too-long"; leftSeconds: number }
   /** A subscriber whose last payment failed: this month's hours wait on it. */
   | { kind: "past-due" };
@@ -1527,10 +1531,23 @@ export function fileStepHoursNote(input: {
   videoSeconds?: number | null;
   /** `VideoAllowance.pastDue` for the billed workspace. */
   pastDue?: boolean;
+  /**
+   * The free first match still open to this account (`QuotaPeek
+   * .freeMatchSeconds`): how long a video it covers by itself; 0 once used.
+   */
+  freeMatchSeconds?: number;
 }): FileStepHoursNote {
   const { enabled, plan, remainingSeconds, videoSeconds } = input;
   if (!enabled || remainingSeconds === undefined) return { kind: "none" };
   if (!isPaid(plan)) {
+    // The first match is free, and the step that would otherwise say "no
+    // video hours" says so: Settings promises it with no card or plan.
+    const free = input.freeMatchSeconds ?? 0;
+    if (free > 0 && remainingSeconds <= 0) {
+      return typeof videoSeconds === "number" && videoSeconds > free
+        ? { kind: "free-match-too-long", seconds: free }
+        : { kind: "free-match", seconds: free };
+    }
     return remainingSeconds <= 0 ? { kind: "no-hours" } : { kind: "none" };
   }
   if (input.pastDue) return { kind: "past-due" };

@@ -44,6 +44,13 @@ export interface VerifyOfferInput {
   verifiedCreditSeconds: number;
   /** A paid verified match that no upload has used yet. */
   paidMatch: boolean;
+  /**
+   * Player Verified only: what is left of the plan's own (verified) hours,
+   * and the account's unspent AI extra hours. Left out or undefined while
+   * unread, which keeps the card locked.
+   */
+  planSeconds?: number;
+  aiCreditSeconds?: number;
   /** The player's own answer; null until they touch the switch. */
   chosen: boolean | null;
 }
@@ -60,6 +67,11 @@ export type VerifyOffer =
       line: string;
       /** The price to pay at Send, or null when nothing is owed. */
       payCents: number | null;
+      /**
+       * On, with too few verified hours and no match price to pay: Player
+       * Verified's own case. Send asks for hours, as it does without a switch.
+       */
+      short?: boolean;
       /** What the upload sends. */
       send: boolean;
     };
@@ -92,11 +104,39 @@ export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
   }
 
   if (input.plan === "player-pro") {
+    // Locked on, as the plan promises, except in one case: the verified hours
+    // cannot cover this video and AI hours the account still holds can
+    // (extra hours kept from Player, or granted). Then the player may send it
+    // unverified on those, or turn Verify on and add verified hours.
+    const verifiedLeft =
+      input.planSeconds === undefined
+        ? undefined
+        : input.planSeconds + input.verifiedCreditSeconds;
+    const ai = input.aiCreditSeconds ?? 0;
+    const unlocked =
+      verifiedLeft !== undefined &&
+      input.neededSeconds > 0 &&
+      verifiedLeft < input.neededSeconds &&
+      ai >= input.neededSeconds;
+    if (!unlocked) {
+      return {
+        kind: "locked",
+        title: VERIFY_LOCKED_TITLE,
+        line: `Included in Player Verified · Uses ${length} of your verified hours`,
+        send: true,
+      };
+    }
+    const on = input.chosen ?? false;
     return {
-      kind: "locked",
-      title: VERIFY_LOCKED_TITLE,
-      line: `Included in Player Verified · Uses ${length} of your verified hours`,
-      send: true,
+      kind: "switch",
+      on,
+      title: VERIFY_SWITCH_TITLE,
+      line: on
+        ? `Needs ${length} of verified hours; you have ${formatHoursLong(verifiedLeft)} · Add hours when you send`
+        : `Out of verified hours for this one · Sends on ${length} of your ${formatHoursLong(ai)} AI hours, not verified`,
+      payCents: null,
+      short: on,
+      send: on,
     };
   }
 

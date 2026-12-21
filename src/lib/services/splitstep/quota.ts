@@ -822,6 +822,15 @@ export async function peekQuota(
   supabase: SupabaseClient,
   workspace: Workspace,
   now: Date = new Date(),
+  /**
+   * The upload's own answer to the verify switch, when it has one: the peek
+   * then counts the hours THAT upload spends (`reserve_plan_personal_quota`'s
+   * `p_verify`), not the plan's default kind. A Player with verified hours
+   * and Verify on spends those and not the plan's AI hours; a Player Verified
+   * account sending unverified spends its AI extra hours and not the plan's.
+   * Left out, as the plan says. Personal workspaces under plans only.
+   */
+  verify?: boolean | null,
 ): Promise<QuotaPeek> {
   const allowance = allowanceFor(workspace, now);
   const capSeconds = allowance.capSeconds;
@@ -829,8 +838,18 @@ export async function peekQuota(
   const personal = workspace.kind === "personal";
   // The free first match: an unpaid personal account once plans apply, until
   // a live `free_match` row says it is used.
+  const chosenKind: CreditKind | null =
+    personal && allowance.windowed && typeof verify === "boolean"
+      ? verify
+        ? "verified"
+        : "ai"
+      : null;
+  // The free first match is AI only: Verify on never spends it.
   const freeMatchOpen =
-    personal && allowance.windowed && allowance.kind === "none";
+    personal &&
+    allowance.windowed &&
+    allowance.kind === "none" &&
+    verify !== true;
   const [usage, credits, freeMatch] = await Promise.all([
     scopeToAllowance(
       supabase
@@ -847,10 +866,11 @@ export async function peekQuota(
           workspace.id,
           now,
           // Before plans begin the reservation has no kinds to follow.
-          allowance.windowed &&
+          chosenKind ??
+            (allowance.windowed &&
             (await hasPaidMatch(supabase, workspace.id, now))
-            ? "verified"
-            : defaultCreditKind(workspace.plan),
+              ? "verified"
+              : defaultCreditKind(workspace.plan)),
         )
       : Promise.resolve<CreditBalance>(NO_CREDITS),
     freeMatchOpen
@@ -877,8 +897,17 @@ export async function peekQuota(
   }
 
   const usedSeconds = sumUsedSeconds((usage.data ?? []) as UsageRow[]);
+  // Plan hours are the plan's own kind. An upload that spends the other kind
+  // gets none of them, so they read as used up for this peek.
+  const planHoursFit =
+    chosenKind === null || chosenKind === defaultCreditKind(workspace.plan);
   return {
-    ...buildPeek(usedSeconds, capSeconds, credits.seconds, credits),
+    ...buildPeek(
+      planHoursFit ? usedSeconds : Math.max(usedSeconds, capSeconds),
+      capSeconds,
+      credits.seconds,
+      credits,
+    ),
     resetsOn: allowanceResetsOn(allowance),
     allowanceKind: allowance.kind,
     ...(allowance.pastDue ? { pastDue: true } : {}),
