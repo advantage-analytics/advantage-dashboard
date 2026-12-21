@@ -87,6 +87,7 @@ import {
 } from "@/lib/services/labels/score";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
+  isNonPointEnding,
   isServeStroke,
   labelProgress,
   liveShotsInOrder,
@@ -345,6 +346,34 @@ function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
     const patch = now ? endingPatchTo(p, now) : null;
     return patch ? applyLabelPointPatch(p, patch) : p;
   });
+}
+
+/**
+ * A point ticked as checked, or unticked. A checked point says how it ended:
+ * one the analysis left with no ending (`result_type_unknown`) takes it from
+ * its strokes as they stand (`deriveEnding`), the way every call does, so a
+ * check never saves a point with nothing to show for it. Where the strokes
+ * cannot say either, the check is refused and says what is missing.
+ */
+export function checkPointRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  checkedAt: string | null,
+): LabelPoint[] | { error: string } {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point) return { error: "That point is not in this match." };
+  const tick = (list: readonly LabelPoint[]) =>
+    replace(list, pointId, (p) => ({ ...p, checkedAt }));
+  if (checkedAt === null || isNonPointEnding(point.ending)) return tick(rows);
+  if (point.ending !== null && point.winner !== null) return tick(rows);
+  const settled = settleEnding(rows, pointId);
+  const now = settled.find((p) => p.id === pointId)!;
+  if (now.ending === null || now.winner === null) {
+    return {
+      error: `Point ${point.pointIndex + 1} has no ending yet. Call its last shot in, out or net, then check it.`,
+    };
+  }
+  return tick(settled);
 }
 
 /** A point split at a shot, as the console splits it, endings read again. */
@@ -1508,14 +1537,16 @@ export function useCleanSession(
       [commit],
     ),
     setChecked: useCallback(
-      (pointId, isChecked) =>
-        commit((r) =>
-          replace(r, pointId, (p) => ({
-            ...p,
-            checkedAt: isChecked ? new Date().toISOString() : null,
-          })),
-        ),
-      [commit],
+      (pointId, isChecked) => {
+        operate((r) =>
+          checkPointRows(
+            r,
+            pointId,
+            isChecked ? new Date().toISOString() : null,
+          ),
+        );
+      },
+      [operate],
     ),
     switchPlayers: useCallback(
       (pointId) => commit((r) => replace(r, pointId, switchPointRow)),

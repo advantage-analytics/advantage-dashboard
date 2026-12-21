@@ -102,7 +102,16 @@ export const CLEANED_SCOPE =
 
 /** Who cleaned the match, as the reader may know it (`Match.cleanedBy`). */
 export type CleanedBy =
-  { you: boolean; name: string | null } | null | undefined;
+  | {
+      you: boolean;
+      name: string | null;
+      /** How many of the match's points were checked, where the reader's
+       * loader counts them (`cleanedCount`). */
+      checked?: number;
+      total?: number;
+    }
+  | null
+  | undefined;
 
 /** "Cleaned by you", "Cleaned by Kim Lee", or "Cleaned" where no name is told. */
 export function cleanedLabel(by: CleanedBy): string {
@@ -118,6 +127,18 @@ export function cleanedScope(by: CleanedBy): string {
 }
 
 export const CLEANED_NOT_VERIFIED = "It has not been verified by Advantage.";
+
+/**
+ * How much of the match a cleaning went through, for the popover: a cleaning
+ * is finished when nothing is left to check, which is not every point. Null
+ * where the points were not counted.
+ */
+export function cleanedCount(by: CleanedBy): string | null {
+  if (!by || by.checked === undefined || !by.total) return null;
+  return by.checked >= by.total
+    ? `All ${by.total} points were checked.`
+    : `${by.checked} of ${by.total} points were checked; the rest are as the analysis read them.`;
+}
 
 /**
  * Whether a match reads as cleaned: any of its points carries a cleaning's

@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/popover";
 import {
   CLEANED_NOT_VERIFIED,
+  cleanedCount,
   cleanedLabel,
   cleanedScope,
   type CleanedBy,
@@ -29,6 +30,8 @@ export function CleanedFact({ by }: { by?: CleanedBy }) {
   const [open, setOpen] = useState(false);
   // Who cleaned it, as this reader may know: "you", a name, or neither.
   const label = cleanedLabel(by);
+  // "61 of 101 points were checked": what the word covers, said plainly.
+  const count = cleanedCount(by);
   const mark = (
     <ListChecks
       className="size-[13px] shrink-0 text-[var(--ink-700)]"
@@ -63,6 +66,14 @@ export function CleanedFact({ by }: { by?: CleanedBy }) {
         <p className="m-0 text-[11px] leading-[1.55] text-[var(--ink-700)]">
           {cleanedScope(by)}
         </p>
+        {count ? (
+          <p
+            data-cleaned-count=""
+            className="m-0 text-[11px] leading-[1.55] text-[var(--ink-700)]"
+          >
+            {count}
+          </p>
+        ) : null}
         <p className="m-0 text-[11px] leading-[1.55] text-[var(--ink-700)]">
           {CLEANED_NOT_VERIFIED}
         </p>

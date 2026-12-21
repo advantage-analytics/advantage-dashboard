@@ -10,6 +10,7 @@ import {
   addShotRows,
   boundaryRows,
   callShotRows,
+  checkPointRows,
   combineGameRows,
   deleteShotRows,
   endPointRows,
@@ -498,6 +499,52 @@ test.describe("Clean match: a move that switches a point's players says so", () 
     expect(described("t1", "Combine with game above")).toBe(
       "This game’s points join game 2",
     );
+  });
+});
+
+test.describe("Clean match: a checked point says how it ended", () => {
+  /** A rally the analysis could not name: Lee nets the last ball. */
+  const unnamed = (last: string) =>
+    pt({
+      id: "u",
+      gameNumber: 1,
+      serverIsPlayer1: true,
+      wonByPlayer1: false,
+      resultType: null as unknown as string,
+      videoTime: 10,
+      shots: [
+        shot("u1", 1, true, "First Serve", "In", 10),
+        shot("u2", 2, false, "Backhand", "In", 11),
+        shot("u3", 3, true, "Forehand", last, 12),
+      ],
+    });
+
+  test("ticking a point with no ending reads it off its strokes", () => {
+    const seeded = toLabelPoints([unnamed("Net")]);
+    expect(seeded[0].ending).toBeNull();
+    const rows = checkPointRows(seeded, "u", "now");
+    if ("error" in rows) throw new Error(rows.error);
+    expect(rows[0].checkedAt).toBe("now");
+    expect(rows[0].ending).toBe("error");
+    // Lee netted it: the point is Kai's, as the analysis had it.
+    expect(rows[0].winner).toBe("p2");
+  });
+
+  test("a point that already says how it ended is ticked as it is", () => {
+    const seeded = toLabelPoints([
+      { ...unnamed("Net"), resultType: "Forehand Unforced Error" },
+    ]);
+    const rows = checkPointRows(seeded, "u", "now");
+    if ("error" in rows) throw new Error(rows.error);
+    expect(rows[0]).toEqual({ ...seeded[0], checkedAt: "now" });
+  });
+
+  test("unticking never asks for anything", () => {
+    const seeded = toLabelPoints([unnamed("Net")]);
+    const rows = checkPointRows(seeded, "u", null);
+    if ("error" in rows) throw new Error(rows.error);
+    expect(rows[0].checkedAt).toBeNull();
+    expect(rows[0].ending).toBeNull();
   });
 });
 

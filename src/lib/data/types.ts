@@ -57,7 +57,12 @@ export interface Match {
    * themself, else their name. A share link, with nobody signed in, is told
    * no name and the report says "Cleaned" alone.
    */
-  cleanedBy?: { you: boolean; name: string | null } | null;
+  cleanedBy?: {
+    you: boolean;
+    name: string | null;
+    checked?: number;
+    total?: number;
+  } | null;
   round?: string;
   matchContext?: string;
   duration?: string;
