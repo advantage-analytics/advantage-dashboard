@@ -1,5 +1,6 @@
 "use server";
 
+import { fetchAllPages } from "@/lib/data/paged-query";
 import { readLabelSessionRows } from "@/lib/data/labels-server";
 import { analysisRows } from "@/lib/services/labels/compare";
 import type { LabelPoint } from "@/lib/services/labels/session";
@@ -73,26 +74,25 @@ export async function loadCleanCompare(
   // combined away gets its own back. Read in pages, past PostgREST's 1,000.
   const rallyOf = new Map<string, number>();
   const calls: Record<string, VendorCall> = {};
-  for (let from = 0; ; from += 1000) {
-    const { data: cut, error: cutError } = await db
+  const cut = await fetchAllPages((from, to) =>
+    db
       .from("label_shots")
       .select(
         "id, rally:vendor->pred_rally_id, landedIn:vendor->in, net:vendor->net_hit",
       )
       .eq("session_id", data.id)
       .order("id")
-      .range(from, from + 999)
+      .range(from, to)
       .returns<
         { id: string; rally: unknown; landedIn: unknown; net: unknown }[]
-      >();
-    if (cutError) return { ok: false, error: "Could not read the labels." };
-    for (const s of cut) {
-      const rally = Number(s.rally ?? NaN);
-      if (Number.isInteger(rally)) rallyOf.set(s.id, rally);
-      const call = vendorCall(s.landedIn, s.net);
-      if (call) calls[s.id] = call;
-    }
-    if (cut.length < 1000) break;
+      >(),
+  );
+  if (!cut) return { ok: false, error: "Could not read the labels." };
+  for (const s of cut) {
+    const rally = Number(s.rally ?? NaN);
+    if (Number.isInteger(rally)) rallyOf.set(s.id, rally);
+    const call = vendorCall(s.landedIn, s.net);
+    if (call) calls[s.id] = call;
   }
   return {
     ok: true,

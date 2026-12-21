@@ -1826,8 +1826,6 @@ export function useUploadMatchWizard({
         ? true
         : undefined;
   const verifySwitchOn = verify.kind === "switch" && verify.on;
-  /** On, with verified hours that cover the window: nothing to pay. */
-  const verifyCoveredOn = verifySwitchOn && verifyPayCents === null;
 
   /**
    * The paywall (B3b.5). Personal workspaces only: a team's hours are the
@@ -3305,9 +3303,9 @@ export function useUploadMatchWizard({
   const handleTrimContinue = useCallback(() => {
     // The window is the bill. Asked here, on the click, because this is the
     // last screen where shortening the selection is still the obvious fix.
-    // Not when the verify switch will be on and verified hours cover it (a
-    // paid match): the last step sends it verified, with nothing to buy.
-    const refusal = verifyCoveredOn
+    // Not when the verify switch will be on: the match spends verified hours
+    // or is paid for at Send on the last step, never AI hours (as Send does).
+    const refusal = verifySwitchOn
       ? null
       : refusalForWindow(
           formData.videoStartSeconds ?? 0,
@@ -3338,7 +3336,7 @@ export function useUploadMatchWizard({
     formData.videoEndSeconds,
     canBuyCredits,
     processingStrategy,
-    verifyCoveredOn,
+    verifySwitchOn,
   ]);
 
   const handleCreditsAdded = useCallback(

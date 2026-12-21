@@ -34,6 +34,7 @@ import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/c
 import { parseMatchScore } from "@/lib/data/labels-server";
 import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
 import { recountToCheck, storeToCheck } from "@/lib/services/labels/to-check";
+import { UUID_RE } from "@/lib/admin/validation";
 
 export type SaveCleanMatchResult =
   | {
@@ -62,17 +63,12 @@ export interface SaveCleanMatchInput {
   complete?: boolean;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VERIFIED = "Advantage verified this match, so it can't be changed here.";
+const REVIEWING =
+  "Advantage is reviewing this match, so it can't be changed here until that's done.";
 const CHANGED =
   "This match's points changed since you started checking. Reload the page and check it again.";
 
-/**
- * Check match: save the owner's (or an admin's) fixes and rebuild the
- * statistics. Who may is `requireMatchChecker`.
- * Only what the cleaning changed is written (`planCleanSave`); every other
- * point keeps its row. Never writes the score or Verified by Advantage, and
- * refuses a match Advantage verified or an analyst labelled.
- */
 /**
  * Whether the match's analysis is marked to be verified by a person
  * (`processing_jobs.verify`): a Player Verified upload, or a check its owner
@@ -95,6 +91,13 @@ async function sentToBeVerified(
   return data?.verify === true;
 }
 
+/**
+ * Check match: save the owner's (or an admin's) fixes and rebuild the
+ * statistics. Who may is `requireMatchChecker`.
+ * Only what the cleaning changed is written (`planCleanSave`); every other
+ * point keeps its row. Never writes the score or Verified by Advantage, and
+ * refuses a match Advantage verified or an analyst labelled.
+ */
 export async function saveCleanMatch(
   input: SaveCleanMatchInput,
 ): Promise<SaveCleanMatchResult> {
@@ -104,7 +107,7 @@ export async function saveCleanMatch(
     typeof matchId === "string" ? await requireMatchChecker(matchId) : null;
   if (!actor) return { ok: false, error: "Not allowed." };
   if (
-    !UUID.test(matchId) ||
+    !UUID_RE.test(matchId) ||
     !Array.isArray(input.rows) ||
     !Array.isArray(input.sourceIds)
   ) {
@@ -123,6 +126,8 @@ export async function saveCleanMatch(
       jobId,
       stats,
       pending,
+      sent,
+      calls,
     ] = await Promise.all([
       db
         .from("matches")
@@ -142,22 +147,18 @@ export async function saveCleanMatch(
       reportedJobId(db, matchId),
       readMatchStats(db, matchId),
       loadVerificationPending(db, [matchId]),
+      sentToBeVerified(db, matchId),
+      // The vendor's calls, read before anything is written: they are keyed
+      // by the stored shots' ids, which a save may replace. The caller has
+      // passed the guard, so straight off the file.
+      readVendorCalls(db, matchId),
     ]);
     if (error || !match) return { ok: false, error: "Match not found." };
-    if (match.verified) {
-      return {
-        ok: false,
-        error: "Advantage verified this match, so it can't be changed here.",
-      };
-    }
+    if (match.verified) return { ok: false, error: VERIFIED };
     // An analyst's publish replaces every point: a cleaning made while the
     // match waits on one would be thrown away (`cleaningOffered`).
-    if (pending.has(matchId) || (await sentToBeVerified(db, matchId))) {
-      return {
-        ok: false,
-        error:
-          "Advantage is reviewing this match, so it can't be changed here until that's done.",
-      };
+    if (pending.has(matchId) || sent) {
+      return { ok: false, error: REVIEWING };
     }
     const read = Date.now();
     if (imported > 0) {
@@ -196,10 +197,6 @@ export async function saveCleanMatch(
       matchScore: parseMatchScore(match.score ?? null),
       source,
     };
-    // The vendor's calls, read once before anything is written: they are
-    // keyed by the stored shots' ids, which a save may replace. The caller
-    // has passed the guard, so straight off the file.
-    const calls = await readVendorCalls(db, matchId);
     const stillLeft = cleaningLeft({ ...leftInput, calls });
     const complete = input.complete === true && stillLeft === 0;
     // What is still to check after this save, kept on the match for the
@@ -275,7 +272,8 @@ async function recordCleaner(
 ) {
   try {
     if (userId === null) {
-      await clearCleaner(db, matchId);
+      const failed = await forgetCleaner(db, matchId);
+      if (failed) throw new Error(failed);
       return;
     }
     const { data: user } = await db
@@ -303,14 +301,6 @@ async function recordCleaner(
   }
 }
 
-async function clearCleaner(
-  db: ReturnType<typeof createAdminClient>,
-  matchId: string,
-) {
-  const error = await forgetCleaner(db, matchId);
-  if (error) throw new Error(error);
-}
-
 export type UndoCleanMatchResult = { ok: true } | { ok: false; error: string };
 
 /**
@@ -321,37 +311,27 @@ export type UndoCleanMatchResult = { ok: true } | { ok: false; error: string };
 export async function undoCleanMatch(
   matchId: string,
 ): Promise<UndoCleanMatchResult> {
-  if (typeof matchId !== "string" || !UUID.test(matchId)) {
+  if (typeof matchId !== "string" || !UUID_RE.test(matchId)) {
     return { ok: false, error: "Nothing to undo." };
   }
   if (!(await requireMatchChecker(matchId))) {
     return { ok: false, error: "Not allowed." };
   }
   const db = createAdminClient();
-  const { data: match, error } = await db
-    .from("matches")
-    .select("verified")
-    .eq("id", matchId)
-    .maybeSingle<{ verified: boolean | null }>();
+  const [{ data: match, error }, pending, sent] = await Promise.all([
+    db
+      .from("matches")
+      .select("verified")
+      .eq("id", matchId)
+      .maybeSingle<{ verified: boolean | null }>(),
+    loadVerificationPending(db, [matchId]),
+    sentToBeVerified(db, matchId),
+  ]);
   if (error || !match) return { ok: false, error: "Match not found." };
-  if (match.verified) {
-    return {
-      ok: false,
-      error: "Advantage verified this match, so it can't be changed here.",
-    };
-  }
+  if (match.verified) return { ok: false, error: VERIFIED };
   // The same lock the save holds: a person at Advantage is working from
   // these points, and putting an older copy back would pull them away.
-  if (
-    (await loadVerificationPending(db, [matchId])).has(matchId) ||
-    (await sentToBeVerified(db, matchId))
-  ) {
-    return {
-      ok: false,
-      error:
-        "Advantage is reviewing this match, so it can't be changed here until that's done.",
-    };
-  }
+  if (pending.has(matchId) || sent) return { ok: false, error: REVIEWING };
   try {
     const undone = await undoCleanSave({ db, matchId });
     if (!undone.ok) return undone;

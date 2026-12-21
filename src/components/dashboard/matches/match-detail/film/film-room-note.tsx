@@ -9,6 +9,7 @@ import type {
   NoteAuthorRole,
   PointNote,
 } from "@/lib/data/point-notes";
+import { pointsWord } from "@/lib/data/match-playlists-logic";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
@@ -197,11 +198,6 @@ export function roomPointNote(
 /** "1 reply", "3 replies". */
 export function replyCount(n: number): string {
   return `${n} ${n === 1 ? "reply" : "replies"}`;
-}
-
-/** "1 point", "9 points". */
-function pointCount(n: number): string {
-  return `${n} ${n === 1 ? "point" : "points"}`;
 }
 
 /**
@@ -404,7 +400,7 @@ export function FilmRoomOpening({
         className="room-opening-text pointer-events-none absolute top-0 bottom-[140px] left-16 flex w-[420px] max-w-[calc(100%-128px)] flex-col justify-center"
       >
         <p className="eyebrow" style={{ color: "var(--on-dark-muted)" }}>
-          Playlist · {pointCount(opening.pointCount)}
+          Playlist · {pointsWord(opening.pointCount)}
         </p>
         <h2
           className="text-display mt-2 text-balance"

@@ -18,6 +18,8 @@ import {
   normalizePlaylistNote,
   type MatchPlaylist,
   type MatchPlaylistDetails,
+  isPendingPlaylist,
+  PENDING_PLAYLIST_PREFIX,
 } from "@/lib/data/match-playlists-logic";
 import {
   addPlaylistPoints as writeAddPoints,
@@ -140,13 +142,6 @@ export function useOptionalMatchPlaylists(): MatchPlaylistsContextValue | null {
   return use(MatchPlaylistsContext);
 }
 
-/** A playlist still being created has no row yet: nothing may write to it. */
-const PENDING_PREFIX = "pending-playlist-";
-
-function isPending(playlistId: string): boolean {
-  return playlistId.startsWith(PENDING_PREFIX);
-}
-
 function refused<T>(error: string): Promise<Result<T>> {
   return Promise.resolve({ ok: false, error });
 }
@@ -242,7 +237,7 @@ export function MatchPlaylistsProvider({
       const now = new Date().toISOString();
       pendingCount.current += 1;
       const placeholder: MatchPlaylist = {
-        id: `${PENDING_PREFIX}${pendingCount.current}`,
+        id: `${PENDING_PLAYLIST_PREFIX}${pendingCount.current}`,
         matchId,
         name,
         note: null,
@@ -262,7 +257,7 @@ export function MatchPlaylistsProvider({
     const renamePlaylist = (playlistId: string, rawName: string) => {
       const name = normalizePlaylistName(rawName);
       if (!name) return refused<MatchPlaylistDetails>("invalid");
-      if (isPending(playlistId))
+      if (isPendingPlaylist(playlistId))
         return refused<MatchPlaylistDetails>("pending");
       return run(
         { kind: "patch", id: playlistId, patch: { name } },
@@ -275,7 +270,7 @@ export function MatchPlaylistsProvider({
       playlistId: string,
       visibleToPlayers: boolean,
     ) => {
-      if (isPending(playlistId))
+      if (isPendingPlaylist(playlistId))
         return refused<MatchPlaylistDetails>("pending");
       return run(
         { kind: "patch", id: playlistId, patch: { visibleToPlayers } },
@@ -287,7 +282,7 @@ export function MatchPlaylistsProvider({
     const setPlaylistNote = (playlistId: string, raw: string) => {
       const normalized = normalizePlaylistNote(raw);
       if (!normalized.ok) return refused<MatchPlaylistDetails>("invalid");
-      if (isPending(playlistId))
+      if (isPendingPlaylist(playlistId))
         return refused<MatchPlaylistDetails>("pending");
       return run(
         { kind: "patch", id: playlistId, patch: { note: normalized.note } },
@@ -297,7 +292,7 @@ export function MatchPlaylistsProvider({
     };
 
     const deletePlaylist = (playlistId: string) => {
-      if (isPending(playlistId)) return refused<null>("pending");
+      if (isPendingPlaylist(playlistId)) return refused<null>("pending");
       return run(
         { kind: "delete", id: playlistId },
         () => writeDelete(client(), playlistId),
@@ -309,7 +304,7 @@ export function MatchPlaylistsProvider({
       playlistId: string,
       pointIds: readonly string[],
     ) => {
-      if (isPending(playlistId)) return refused<number>("pending");
+      if (isPendingPlaylist(playlistId)) return refused<number>("pending");
       const change: OptimisticChange = {
         kind: "add-points",
         id: playlistId,
@@ -323,7 +318,7 @@ export function MatchPlaylistsProvider({
     };
 
     const removePlaylistPoint = (playlistId: string, pointId: string) => {
-      if (isPending(playlistId)) return refused<null>("pending");
+      if (isPendingPlaylist(playlistId)) return refused<null>("pending");
       const change: OptimisticChange = {
         kind: "remove-point",
         id: playlistId,

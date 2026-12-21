@@ -1101,8 +1101,14 @@ function FilmRoom({
     () => (sharedNotes ? sharedNotesByPoint(sharedNotes) : null),
     [sharedNotes],
   );
+  // Its own memo: the viewer's notes below change every render, and a
+  // link's thread must not, or the point card re-renders on every tick.
+  const linkThread = useMemo(
+    () => (linkNotes ? sharedNotesThread(linkNotes, activePointId) : undefined),
+    [linkNotes, activePointId],
+  );
   const cardNotes = useMemo<NotesThread | undefined>(() => {
-    if (linkNotes) return sharedNotesThread(linkNotes, activePointId);
+    if (linkNotes) return linkThread;
     if (!annotate || !activePointId || !forActive) return undefined;
     return {
       status: pointNotes.status,
@@ -1113,7 +1119,7 @@ function FilmRoom({
       onDelete: (noteId) => void pointNotes.remove(noteId),
       onRetry: pointNotes.retry,
     };
-  }, [linkNotes, annotate, activePointId, forActive, pointNotes]);
+  }, [linkNotes, linkThread, annotate, activePointId, forActive, pointNotes]);
   // The playlist note's byline, before a point plays as well.
   const noteAuthors = useMemo(
     () =>

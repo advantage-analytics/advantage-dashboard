@@ -101,7 +101,7 @@ test.describe("layout D", () => {
     expect(view.other).toMatchObject({
       verified: false,
       total: "1h AI hours",
-      note: "Used after verified hours",
+      note: "Not used on Player Verified",
       sources: [{ label: "Extra hours kept from Player" }],
     });
   });

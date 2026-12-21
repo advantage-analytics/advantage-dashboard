@@ -28,12 +28,15 @@ import {
 } from "@/lib/services/labels/session";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 import {
+  BASELINE_M,
   MAX_PLAUSIBLE_X_M,
   MAX_PLAUSIBLE_Y_M,
+  SERVICE_LINE_M,
+  SINGLES_HALF_WIDTH_M,
 } from "@/lib/services/splitstep/derivation/court";
 
 /** The net, from either baseline (metres). */
-const NET_M = 11.885;
+const NET_M = BASELINE_M;
 /** The widest landing tried: well past the doubles line. */
 const REACH_M = 6.4;
 const STEP_M = 0.05;
@@ -203,13 +206,9 @@ interface Try {
   keepsCall: boolean;
 }
 
-/** The service line and the baseline, from the net. */
-const SERVICE_LINE_FROM_NET_M = 6.4;
 /** How far past a line a ball called out is put, and how far short of the net one in it. */
 const PAST_LINE_M = 0.7;
 const SHORT_OF_NET_M = 0.4;
-/** The singles sideline, from the centre line. */
-const SIDELINE_M = 4.115;
 
 /**
  * A landing nobody measured: the shot is the cleaner's own (added), or its
@@ -240,7 +239,7 @@ function depthFor(shot: LabelShot, direction: string | null): number | null {
   const out = shot.result === "out";
   if (serve) {
     return out && direction !== "Wide"
-      ? NET_M + toward * (SERVICE_LINE_FROM_NET_M + PAST_LINE_M)
+      ? NET_M + toward * (SERVICE_LINE_M + PAST_LINE_M)
       : NET_M + toward * 4.5;
   }
   return out ? NET_M + toward * (NET_M + PAST_LINE_M) : NET_M + toward * 7;
@@ -262,7 +261,7 @@ function aim(shot: LabelShot, direction: string): number {
       : direction === "Body"
         ? 2
         : shot.result === "out"
-          ? SIDELINE_M + PAST_LINE_M
+          ? SINGLES_HALF_WIDTH_M + PAST_LINE_M
           : 3.4;
   return box * from;
 }

@@ -113,11 +113,11 @@ import { landingForCall } from "./clean-direction";
 import { GAME_RIGHT_KEY } from "./clean-games";
 import {
   readsAsAdScoring,
-  serveSidesOf,
   toLabelPoints,
   toMatchPoints,
   withMovedScores,
 } from "./clean-label-points";
+import { roomMarks } from "./clean-flags";
 
 /**
  * Clean match (prototype): the label console's session, held in the
@@ -1099,34 +1099,17 @@ export function boundaryRows(
   );
 }
 
-/**
- * Where a visit starts: the rows, the marks' serve sides read off them (where
- * the analysis placed each opening serve: the console reads these off the
- * vendor file, `LabelMarks.serveSides`; a serve the cleaner moves is read
- * from its new place by the marks themselves, `labelledServeSide`), and in
- * compare mode the analyst's final rows.
- */
+/** Where a visit starts: the rows, and in compare mode the analyst's final rows. */
 function startOf(
   seeded: LabelPoint[],
   truth: LabelPoint[] | null = null,
   calls: VendorCalls = NO_CALLS,
 ): {
   seeded: LabelPoint[];
-  baseMarks: LabelMarks;
   truth: LabelPoint[] | null;
   calls: VendorCalls;
 } {
-  return {
-    calls,
-    seeded,
-    baseMarks: {
-      points: {},
-      shots: {},
-      suggestions: [],
-      serveSides: serveSidesOf(seeded),
-    },
-    truth,
-  };
+  return { calls, seeded, truth };
 }
 
 const NO_CALLS: VendorCalls = {};
@@ -1154,17 +1137,11 @@ export function useCleanSession(
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
   const [start, setStart] = useState(() => startOf(toLabelPoints(source)));
-  const { seeded, baseMarks, truth } = start;
+  const { seeded, truth } = start;
   const calls = truth ? start.calls : sourceCalls;
   const [adScoring] = useState(
     () => matchAdScoring ?? readsAsAdScoring(source),
   );
-  // Where each opening serve was hit from, as the analysis placed it: the
-  // console reads these off the vendor file (`LabelMarks.serveSides`); here
-  // they come off the rows, so the side checks ("Wrong side for the score",
-  // "Same side twice") run in the room as they do there. A serve the cleaner
-  // moves is read from its new place by the marks themselves
-  // (`labelledServeSide`).
   const [history, setHistory] = useState<History>(() => ({
     past: [],
     now: seeded,
@@ -1280,6 +1257,9 @@ export function useCleanSession(
     () => labelScores(rows, adScoring, startScore),
     [rows, adScoring, startScore],
   );
+  // The serve sides off the seeded rows, so the side checks ("Wrong side for
+  // the score", "Same side twice") run in the room as in the console.
+  const baseMarks = useMemo(() => roomMarks(seeded), [seeded]);
   const marks = useMemo(
     () => withLiveScoreMarks(baseMarks, rows, adScoring, scores, startScore),
     [baseMarks, rows, adScoring, scores, startScore],
@@ -1295,7 +1275,7 @@ export function useCleanSession(
           scores,
         );
   }, [rows, seeded, source, truth, adScoring, startScore, scores]);
-  const { checked, total } = labelProgress(rows);
+  const { checked, total } = useMemo(() => labelProgress(rows), [rows]);
   const baseline = useMemo(
     () => (truth ? agreement(seeded, truth) : null),
     [seeded, truth],
@@ -1320,19 +1300,24 @@ export function useCleanSession(
     restart(startOf(toLabelPoints(source)));
   }
   const saved = useCallback(() => setSavedFrom(source), [source]);
-  const changed = rows.filter((p) => {
-    const was = seededPoint(p.id);
-    if (!was) return true;
-    return (
-      p.winner !== was.winner ||
-      p.ending !== was.ending ||
-      p.errorKind !== was.errorKind ||
-      p.setNumber !== was.setNumber ||
-      p.gameNumber !== was.gameNumber ||
-      p.shots.length !== was.shots.length ||
-      p.shots.some((s, i) => s.status !== "kept" || s !== was.shots[i])
-    );
-  }).length;
+  // Memoized: this hook renders on every playback tick.
+  const changed = useMemo(() => {
+    if (rows === seeded) return 0;
+    const byId = new Map(seeded.map((p) => [p.id, p]));
+    return rows.filter((p) => {
+      const was = byId.get(p.id);
+      if (!was) return true;
+      return (
+        p.winner !== was.winner ||
+        p.ending !== was.ending ||
+        p.errorKind !== was.errorKind ||
+        p.setNumber !== was.setNumber ||
+        p.gameNumber !== was.gameNumber ||
+        p.shots.length !== was.shots.length ||
+        p.shots.some((s, i) => s.status !== "kept" || s !== was.shots[i])
+      );
+    }).length;
+  }, [rows, seeded]);
 
   return {
     rows,
