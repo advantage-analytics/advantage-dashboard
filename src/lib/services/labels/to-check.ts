@@ -41,34 +41,31 @@ export async function storeToCheck(
 
 /**
  * Count what is left from the match's STORED points, as the room would on
- * opening it with nothing unsaved, and keep it. Null where the points cannot
- * be read. Never throws.
+ * opening it with nothing unsaved. Reads only. Null where there is no match
+ * or no point to count from. Throws on a failed read.
  */
-export async function recountToCheck(
+export async function countToCheck(
   db: AdminClient,
   matchId: string,
-): Promise<number | null> {
-  try {
-    const [{ data: match }, points, calls] = await Promise.all([
-      db
-        .from("matches")
-        .select("score, format")
-        .eq("id", matchId)
-        .maybeSingle<{ score: unknown; format: unknown }>(),
-      getMatchPointsFromSupabase(matchId, db, {
-        includeBookmarks: false,
-        includeLetReplayed: true,
-      }),
-      readVendorCalls(db, matchId),
-    ]);
-    if (!match || !points || points.length === 0) {
-      // Nothing to count from: an older number would describe points that
-      // are gone, so the match goes back to "not counted".
-      if (match) await storeToCheck(db, matchId, null);
-      return null;
-    }
-    const rows = toLabelPoints(points);
-    const left = cleaningLeft({
+): Promise<{ found: boolean; left: number | null }> {
+  const [{ data: match }, points, calls] = await Promise.all([
+    db
+      .from("matches")
+      .select("score, format")
+      .eq("id", matchId)
+      .maybeSingle<{ score: unknown; format: unknown }>(),
+    getMatchPointsFromSupabase(matchId, db, {
+      includeBookmarks: false,
+      includeLetReplayed: true,
+    }),
+    readVendorCalls(db, matchId),
+  ]);
+  if (!match) return { found: false, left: null };
+  if (!points || points.length === 0) return { found: true, left: null };
+  const rows = toLabelPoints(points);
+  return {
+    found: true,
+    left: cleaningLeft({
       rows,
       seeded: rows,
       adScoring: readFormatAdScoring(match.format) === true,
@@ -76,8 +73,22 @@ export async function recountToCheck(
       calls,
       matchScore: parseMatchScore(match.score ?? null),
       source: points,
-    });
-    await storeToCheck(db, matchId, left);
+    }),
+  };
+}
+
+/**
+ * `countToCheck`, kept on the match. A match with no points goes back to
+ * "not counted": an older number would describe points that are gone. Never
+ * throws.
+ */
+export async function recountToCheck(
+  db: AdminClient,
+  matchId: string,
+): Promise<number | null> {
+  try {
+    const { found, left } = await countToCheck(db, matchId);
+    if (found) await storeToCheck(db, matchId, left);
     return left;
   } catch (error) {
     console.warn(`${LOG} recount threw`, {
