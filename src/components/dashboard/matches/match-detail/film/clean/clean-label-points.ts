@@ -16,6 +16,7 @@
 
 import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
+import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
 import { isServeStroke } from "@/lib/services/labels/session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
@@ -450,9 +451,29 @@ export function toMatchPoints(
         : template.videoTime
       : (first ?? template.videoTime);
     const ends = covered.map((span) => span.end);
+    // A stroke deleted off the end takes its stretch of film with it, as in
+    // the labelling console: the point then runs to its last stroke left,
+    // plus the console's tail, and never past where it ran before.
+    const lastLeft = Math.max(
+      ...shots.flatMap((s) => (s.videoTime === null ? [] : [s.videoTime])),
+    );
+    const cutOff =
+      Number.isFinite(lastLeft) &&
+      row.shots.some(
+        (s) =>
+          s.status === "deleted" &&
+          s.videoTime !== null &&
+          s.videoTime > lastLeft,
+      );
+    const end =
+      ends.length === 0
+        ? null
+        : cutOff
+          ? Math.min(Math.max(...ends), lastLeft + POINT_TAIL_SECONDS)
+          : Math.max(...ends);
     const duration =
-      videoTime !== null && ends.length > 0
-        ? Math.max(0, Math.max(...ends) - videoTime)
+      videoTime !== null && end !== null
+        ? Math.max(0, end - videoTime)
         : template.duration;
     const point: MatchPoint = {
       ...template,
