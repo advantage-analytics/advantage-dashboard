@@ -17,6 +17,10 @@ const SHELL = read("src/components/dashboard/team/dialog-shell.tsx");
 
 test("the shell hands Esc to the dialog that asks for it", () => {
   expect(SHELL).toContain("onEscapeKeyDown={onEscapeKeyDown}");
+  // The Close tooltip takes Esc while open, so it asks first too.
+  expect(SHELL).toMatch(
+    /onEscapeKeyDown\?\.\(event\);\s*if \(!event\.defaultPrevented\) onOpenChange\(false\);/,
+  );
 });
 
 test("the invite dialog consumes Esc only while its list is on screen", () => {

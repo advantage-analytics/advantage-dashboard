@@ -126,7 +126,12 @@ export function RosterDialog({
             </div>
             <ChromeTooltip
               label="Close"
-              onEscapeKeyDown={() => onOpenChange(false)}
+              // While this tooltip is open it gets Esc instead of the dialog,
+              // so it asks the same question first.
+              onEscapeKeyDown={(event) => {
+                onEscapeKeyDown?.(event);
+                if (!event.defaultPrevented) onOpenChange(false);
+              }}
             >
               <button
                 type="button"
