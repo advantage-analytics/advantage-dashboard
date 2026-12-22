@@ -61,6 +61,7 @@ export function RosterDialog({
   footer,
   describedBodyId,
   onCloseAutoFocus,
+  onEscapeKeyDown,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -83,6 +84,12 @@ export function RosterDialog({
    * `event.preventDefault()` and focus something that stays.
    */
   onCloseAutoFocus?: (event: Event) => void;
+  /**
+   * Esc, before the dialog acts on it. The dialog hears the key ahead of
+   * anything inside it, so a list open in the body has to be closed from here:
+   * call `event.preventDefault()` and the dialog stays.
+   */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }) {
   const { descriptionRef, contentProps } = useDescribedBody(describedBodyId);
   return (
@@ -90,6 +97,7 @@ export function RosterDialog({
       <DialogContent
         {...contentProps}
         onCloseAutoFocus={onCloseAutoFocus}
+        onEscapeKeyDown={onEscapeKeyDown}
         hideCloseButton
         className="gap-0 border-0 bg-[var(--surface-card)] p-0 sm:max-w-none"
         style={{

@@ -484,11 +484,21 @@ export function RosterInviteDialog({
    */
   const showMethods = sent === null && initialTarget === null;
   const onLink = showMethods && method === "link";
+  /** Hidden when there is nobody to target, and while a list is in the field. */
+  const showPicker = managedPlayers.length > 0 && !listed;
+  // `pickerOpen` outlives a hidden picker, so Esc asks whether it is on screen.
+  const listOpen = pickerOpen && showPicker && !onLink && sent === null;
 
   return (
     <RosterDialog
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(next) : close())}
+      onEscapeKeyDown={(event) => {
+        // The first Esc closes the open list; the next one closes the dialog.
+        if (!listOpen) return;
+        event.preventDefault();
+        setPickerOpen(false);
+      }}
       title={`Invite to ${active.name}`}
       description={
         showMethods
@@ -596,7 +606,7 @@ export function RosterInviteDialog({
               with no alternatives — and while a list is in the field, because
               a targeted invitation binds one login to one row and nine
               addresses have no one row to bind to. */}
-          {managedPlayers.length > 0 && !listed && (
+          {showPicker && (
             <InviteTargetPicker
               players={managedPlayers}
               selected={target}
