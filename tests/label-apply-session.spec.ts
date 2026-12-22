@@ -211,6 +211,7 @@ function fakeDatabase(
     published?: {
       points: Record<string, unknown>[];
       playlistItems: Record<string, unknown>[];
+      errorTags?: Record<string, unknown>[];
     };
   } = {},
 ) {
@@ -354,6 +355,9 @@ function fakeDatabase(
           }
           if (table === "match_playlist_items") {
             return { data: options.published.playlistItems, error: null };
+          }
+          if (table === "point_error_tags") {
+            return { data: options.published.errorTags ?? [], error: null };
           }
         }
         return { data: [], error: null, count: 0 };
@@ -952,6 +956,58 @@ test("a playlist item survives a publish: backed up, then re-linked to the neare
   // After the new points are in: the old ones (and their items) are gone first.
   const firstDelete = fake.calls.findIndex((c) => c.op === "delete");
   expect(fake.calls.indexOf(relink!)).toBeGreaterThan(firstDelete);
+});
+
+test("a forced/unforced tag survives a publish onto a point that is still an error", async () => {
+  const tag = {
+    point_id: "old-pt-2",
+    kind: "unforced",
+    tagged_by: "77777777-7777-4777-8777-777777777777",
+    tagged_at: "2026-12-22T10:00:00+00:00",
+  };
+  const run = async (errorTags: Record<string, unknown>[]) => {
+    const fake = fakeDatabase({
+      published: {
+        points: [
+          { id: "old-pt-1", point_number: 1, video_time: 2471.5 },
+          { id: "old-pt-2", point_number: 2, video_time: 2489.6 },
+        ],
+        playlistItems: [],
+        errorTags,
+      },
+    });
+    const context = sessionContext("forced");
+    let kept: LabelApplyBackup | undefined;
+    const result = await publishPlanned({
+      db: fake.db,
+      context,
+      plan: planApply(context),
+      acceptScore: true,
+      deferInsights: true,
+      onBackup: (backup) => {
+        kept = backup;
+      },
+    });
+    const relink = fake.calls.find(
+      (c) => c.table === "point_error_tags" && c.op === "upsert",
+    );
+    return { result, kept, relink };
+  };
+  // The fixture's first point ends on an error, its second on a winner.
+  const onError = { ...tag, point_id: "old-pt-1" };
+  const both = await run([onError, tag]);
+  expect(both.kept?.errorTags).toEqual([onError, tag]);
+  expect(both.result).toMatchObject({ ok: true, errorTagsRelinked: 1 });
+  // Who set it, and when, ride along; the tag whose point is now a winner
+  // is dropped, since a tag on a winner says nothing.
+  expect(both.relink?.values).toEqual([{ ...onError, point_id: "pt-1" }]);
+  // Two old tags landing on one new point: it takes one.
+  const two = await run([onError, { ...onError, kind: "forced" }]);
+  expect(two.relink?.values).toEqual([{ ...onError, point_id: "pt-1" }]);
+  // No tags: nothing is written.
+  const none = await run([]);
+  expect(none.relink).toBeUndefined();
+  expect(none.result).toMatchObject({ ok: true, errorTagsRelinked: 0 });
 });
 
 test("restoreRows puts a backup's playlist items back; an older backup without them still restores", async () => {
