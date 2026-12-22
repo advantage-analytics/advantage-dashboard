@@ -25,10 +25,10 @@
  * one dropped frame in those 20 reads 29.2, phones stutter most at the very
  * start, and a busy laptop drops presented frames the file never lost. A
  * 29.94 file was refused on exactly that reading (2026-09-29). So the sample,
- * snapped to a standard rate, must clear `MIN_VIDEO_FPS` only when the
- * container could not be read (`averageFps` null: not MP4/MOV, or the read
- * failed or timed out). When the average is known (`averageFps`, MP4/MOV only)
- * it alone decides, in three tiers:
+ * snapped to a standard rate, must clear `MIN_VIDEO_FPS` (or be exactly
+ * `STEADY_LOW_VIDEO_FPS`) only when the container could not be read
+ * (`averageFps` null: not MP4/MOV, or the read failed or timed out). When the
+ * average is known (`averageFps`, MP4/MOV only) it decides, in three tiers:
  *
  *   - under `MIN_CONTAINER_AVERAGE_FPS` (29.5)          → refused before a byte
  *     uploads. The variable-rate case: a file opens at 30 to a 20-frame
@@ -294,11 +294,12 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
   // The sample judges only when the container could not be read; with an
   // average in hand the two checks below own the verdict, because twenty
   // frames from the start of a file are not a frame rate (module comment).
-  // A sampled rate below the floor is then fatal. An unmeasurable one is not —
-  // see the warning below. The comparison runs on the snapped rate so NTSC
-  // 29.97 clears the 30 floor here as well, and not only because probe.ts
-  // happened to round it on the way in; the message still quotes the rate the
-  // file reported, which is the number the camera's menu shows.
+  // A sampled rate below the floor is then fatal, unless it is a steady 25
+  // (`isSteadyLowRate`). An unmeasurable one is not — see the warning below.
+  // The comparison runs on the snapped rate so NTSC 29.97 clears the 30 floor
+  // here as well, and not only because probe.ts happened to round it on the way
+  // in; the message still quotes the rate the file reported, which is the
+  // number the camera's menu shows.
   if (
     !steadyLowRate &&
     probe.averageFps == null &&
