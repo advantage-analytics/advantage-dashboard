@@ -617,6 +617,7 @@ export const PointList = memo(function PointList({
   // the tab's window handler (film-tab.tsx) returns early for `[role=button]`
   // targets, so nothing re-follows and the net result there is `held`.
   const listRef = useRef<HTMLDivElement>(null);
+  const rootRef = useWidening(cleaning);
   const scrollerMounted = !advancedOpen && groups.length > 0;
   useFollowScroll({
     scroller: listRef,
@@ -668,6 +669,7 @@ export const PointList = memo(function PointList({
       // What turns every row's end on and off: one attribute here, read by
       // their classes, so going between watching and cleaning draws the
       // open point again and no other row.
+      ref={rootRef}
       data-cleaning={cleaning ? "" : undefined}
       className={cn(t.root, "group/list")}
       style={t.rootStyle}
@@ -1393,10 +1395,13 @@ export const PointRow = memo(function PointRow({
       }}
       className={cn(
         t.root,
-        // A list that can be cleaned widens as it starts: rows off screen sit
-        // that out rather than being laid out again on each frame. 40px is the
-        // content of a 52px row, its 6px of padding each side aside.
-        End && "[contain-intrinsic-size:auto_40px] [content-visibility:auto]",
+        // A list that can be cleaned widens as checking starts and ends: rows
+        // off screen sit that out rather than being laid out again on each
+        // frame. Only then (`useWidening`): left on, a fast scroll shows rows
+        // before they are drawn. 40px is the content of a 52px row, its 6px of
+        // padding each side aside.
+        End &&
+          "group-data-[widening]/list:[contain-intrinsic-size:auto_40px] group-data-[widening]/list:[content-visibility:auto]",
         inset && "mx-[6px] rounded-[var(--radius-element)] px-2",
         seekable ? t.seekable : "cursor-default opacity-45",
         // The lightbox's rows wash as the Statistics rows beside them do:
@@ -1540,6 +1545,35 @@ export const PointRow = memo(function PointRow({
     </div>
   );
 });
+
+/** A little longer than the 420ms the list takes to widen. */
+const WIDENING_MS = 480;
+
+/**
+ * Marks the list `data-widening` while it changes width, which is when
+ * checking starts or ends, and at no other time. The rows read it to skip
+ * drawing off screen for those frames only. An attribute and not state: the
+ * rows must not render again for it.
+ */
+function useWidening(cleaning: boolean) {
+  const rootRef = useRef<HTMLElement>(null);
+  const before = useRef(cleaning);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || before.current === cleaning) return;
+    before.current = cleaning;
+    root.setAttribute("data-widening", "");
+    const done = setTimeout(
+      () => root.removeAttribute("data-widening"),
+      WIDENING_MS,
+    );
+    return () => {
+      clearTimeout(done);
+      root.removeAttribute("data-widening");
+    };
+  }, [cleaning]);
+  return rootRef;
+}
 
 /**
  * A place in the row that only Clean match uses. Always mounted and shut while
