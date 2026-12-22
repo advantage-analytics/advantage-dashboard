@@ -49,6 +49,7 @@ import {
   type NormaliseReason,
 } from "@/lib/match-video/playback-format";
 
+import { readCutEnd } from "./cut-end";
 import {
   CONVERSION_TRACKS,
   decideTrim,
@@ -260,6 +261,11 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       exceedsUploadLimit(msg.file.size),
     );
 
+    const cutEnd = await readCutEnd(
+      input,
+      Math.min(sourceDurationSeconds, msg.endSeconds),
+    );
+
     const decision = decideTrim({
       startSeconds: msg.startSeconds,
       endSeconds: msg.endSeconds,
@@ -272,6 +278,7 @@ scope.onmessage = async (event: MessageEvent<TrimWorkerRequest>) => {
       canTranscode: sourceVideo?.canTranscode,
       forceReencode: msg.forceReencode,
       copyOnly: msg.copyOnly,
+      cutEnd,
     });
     if (decision.kind === "skip" || !root) {
       post({
