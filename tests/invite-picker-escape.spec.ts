@@ -20,9 +20,7 @@ test("the shell hands Esc to the dialog that asks for it", () => {
 });
 
 test("the invite dialog consumes Esc only while its list is on screen", () => {
-  expect(INVITE).toContain(
-    "const listOpen = pickerOpen && showPicker && !onLink && sent === null;",
-  );
+  expect(INVITE).toContain("const listOpen = pickerOpen && showPicker;");
   expect(INVITE).toMatch(
     /if \(!listOpen\) return;\s*event\.preventDefault\(\);\s*setPickerOpen\(false\);/,
   );

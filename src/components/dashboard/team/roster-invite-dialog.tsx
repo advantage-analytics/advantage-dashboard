@@ -484,10 +484,14 @@ export function RosterInviteDialog({
    */
   const showMethods = sent === null && initialTarget === null;
   const onLink = showMethods && method === "link";
-  /** Hidden when there is nobody to target, and while a list is in the field. */
-  const showPicker = managedPlayers.length > 0 && !listed;
+  /**
+   * On the form only, and hidden when there is nobody to target or while a list
+   * is in the field.
+   */
+  const showPicker =
+    !onLink && sent === null && managedPlayers.length > 0 && !listed;
   // `pickerOpen` outlives a hidden picker, so Esc asks whether it is on screen.
-  const listOpen = pickerOpen && showPicker && !onLink && sent === null;
+  const listOpen = pickerOpen && showPicker;
 
   return (
     <RosterDialog
