@@ -291,6 +291,8 @@ function FilmTabSlot({
  * meta is the minimum a provider takes; nothing here asserts on the rest.
  */
 const READ_ONLY = new URLSearchParams(location.search).get("readOnly") === "1";
+/** `?clean=1`: the viewer may check this match (Check match is offered). */
+const CLEAN = new URLSearchParams(location.search).get("clean") === "1";
 /** `?rail=1`, on top of `?readOnly=1&tab=film`: the rail scoreboard beside it. */
 const RAIL = new URLSearchParams(location.search).get("rail") === "1";
 /**
@@ -308,6 +310,29 @@ function ReportSlot({
   matchId: string;
   children: ReactNode;
 }) {
+  // `?clean=1`: a match its viewer may check. The provider says so
+  // (`canClean`), which is what sends the tab to its Check match chunk.
+  if (CLEAN) {
+    return (
+      <MatchReportProvider
+        matchId={matchId}
+        summary={null}
+        isDerived
+        statsPublished={false}
+        hasPlayableVideo
+        savedViews={[]}
+        workspaceRole="owner"
+        workspaceKind="personal"
+        workspaceName=""
+        bandSettings={DEFAULT_BANDS}
+        canEditBands={false}
+        unit="ft"
+        canClean
+      >
+        {children}
+      </MatchReportProvider>
+    );
+  }
   if (!READ_ONLY) return children;
   return (
     <MatchReportProvider
