@@ -28,6 +28,9 @@
  * caller (`OversizeVideoError` in trim.ts) instead of uploaded.
  *
  * ── When we don't ───────────────────────────────────────────────────────────
+ * A whole clip goes up as picked, except a 25 fps one missing a frame at its
+ * end, which is copied without it (cut-end.ts).
+ *
  * Every "skip" uploads the original untouched and sends the vendor the window
  * as before, which is exactly the pre-trim behaviour. A skip is never an
  * error: the upload still happens, it is just larger.
@@ -35,6 +38,7 @@
 
 import type { NormaliseReason } from "@/lib/match-video/playback-format";
 import { MAX_VIDEO_SIZE_BYTES } from "@/lib/services/splitstep/config";
+import type { CutEnd } from "./cut-end";
 
 /**
  * Which input tracks the cut carries: the primary video and audio, nothing
@@ -136,11 +140,17 @@ export interface TrimInputs {
    * shrinking to fit the limit has no copy that does, so that skips.
    */
   copyOnly?: boolean;
+  /**
+   * Where the cut has to end so no frame goes missing (`readCutEnd()`). The
+   * window as asked still decides whether this is the whole clip.
+   */
+  cutEnd?: CutEnd;
 }
 
 export function decideTrim(input: TrimInputs): TrimDecision {
   const start = Math.max(0, input.startSeconds);
   const end = Math.min(input.sourceDurationSeconds, input.endSeconds);
+  const cutEndSeconds = input.cutEnd?.endSeconds ?? end;
 
   const wholeClip =
     start <= WHOLE_CLIP_TOLERANCE_SECONDS &&
@@ -189,12 +199,13 @@ export function decideTrim(input: TrimInputs): TrimDecision {
     return {
       kind: "transcode",
       startSeconds: start,
-      endSeconds: end,
+      endSeconds: cutEndSeconds,
       videoBitrate,
     };
   }
 
-  if (!(end > start) || wholeClip)
+  // A whole clip is copied only to drop a hole at its end.
+  if (!(cutEndSeconds > start) || (wholeClip && !input.cutEnd?.repairsTail))
     return { kind: "skip", reason: "whole-clip" };
 
   if (!input.opfsAvailable) return { kind: "skip", reason: "no-opfs" };
@@ -207,7 +218,7 @@ export function decideTrim(input: TrimInputs): TrimDecision {
     return { kind: "skip", reason: "no-quota" };
   }
 
-  return { kind: "remux", startSeconds: start, endSeconds: end };
+  return { kind: "remux", startSeconds: start, endSeconds: cutEndSeconds };
 }
 
 /**

@@ -573,6 +573,7 @@ export async function writeCleanSave(params: {
     shots: Row[];
     bookmarks: Row[];
     playlistItems?: Row[];
+    errorTags?: Row[];
   };
   /**
    * The match's job and stats as stored, when the caller read them beside
@@ -617,6 +618,8 @@ export async function writeCleanSave(params: {
     // Kept with the rest, as a label publish keeps them: a point the cleaning
     // removes takes its playlist items with it.
     playlistItems: published.playlistItems ?? [],
+    // And its forced/unforced tag (`point_error_tags`), for Undo.
+    errorTags: published.errorTags ?? [],
     matchStats,
   };
   const ms: Record<string, number> = {};
@@ -764,6 +767,7 @@ export async function undoCleanSave(params: {
       backup.playlistItems ?? [],
       "playlist_id,point_id",
     ],
+    ["point_error_tags", backup.errorTags ?? [], "point_id"],
   ] as const) {
     const rows = returned(every);
     if (rows.length === 0) continue;

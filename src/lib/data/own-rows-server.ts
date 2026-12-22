@@ -24,8 +24,8 @@ export interface OwnCreditRow {
   created_at: string;
   expires_at: string;
   remaining_seconds: number;
-  /** `ai` or `verified`. */
-  kind: "ai" | "verified";
+  /** `ai`, `verified`, or `check`: a paid check of one upload, not hours. */
+  kind: "ai" | "verified" | "check";
   /** `match` for one paid verified match. */
   pack: string | null;
 }

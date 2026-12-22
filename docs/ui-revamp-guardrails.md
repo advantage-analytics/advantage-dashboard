@@ -755,6 +755,10 @@ to put a testable seam.
 >   **Revised 2026-12-21:** a steady 25 fps recording is accepted with a
 >   warning (`STEADY_LOW_VIDEO_FPS`), and the 29.5 to 29.97 band draws a grey
 >   notice instead of a warning. Reasoning under Q14.
+>   **Added 2026-12-22:** the browser's cut ends between frame groups, up to a
+>   few frames later than asked, and a 25 fps file missing a frame at its end is
+>   cut a few frames early even when the whole clip was kept (`cut-end.ts`). The
+>   job window still comes from the written file's own length.
 >
 > `job-request.ts`, the three inputs in §4, `canSubmitVideo` and the webhook are
 > untouched.
@@ -1150,6 +1154,23 @@ to put a testable seam.
 > `File` and the trim survive it. Teams and the admin console are unchanged.
 > Unchanged: what is sent to the vendor, the five vendor fields, the trim
 > invariants, and `reserveQuota()` as the only authority.
+
+> **A reviewed exception, added 2026-12-22: a verified upload on plan hours,
+> from `claude/launch-billing-gaps` (PR #1032).** Owner decision (Cj,
+> 2026-12-21, launch pricing): a Player with plan hours left pays only for the
+> person's check ($30 per video hour) and the analysis comes out of the plan.
+> One frozen file changed, with its two database functions
+> (`20261222090000_verify_check_credit.sql`):
+>
+> - `quota.ts` — `peekQuota()`'s verify path counts plan hours left plus a paid
+>   check (`readCheckSeconds`, `verifiedFitSeconds`); `readCreditBalance()`
+>   leaves kind `check` out, so a check never reads as analysis hours.
+>   `reserve_plan_personal_quota` spends the check and takes the analysis from
+>   plan hours when both cover the video; `reconcile_processing_quota` never
+>   refunds or sums a check as hours.
+>
+> Unchanged: what is sent to the vendor, team reservations, and
+> `reserveQuota()` as the only authority.
 
 > **A reviewed exception, added 2026-11-13: an admin's retry of a failed
 > analysis, from `claude/admin-labeler-redesign-c60016`.** Until now only the

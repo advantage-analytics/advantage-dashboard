@@ -41,12 +41,18 @@ import {
   stepShot,
   type ShotStop,
 } from "./film-shots";
-import { FilmPointCard, type NotesThread } from "./film-point-card";
+import {
+  FilmPointCard,
+  flaggedPointOf,
+  type NotesThread,
+} from "./film-point-card";
 import {
   isPlaylistNoteRequested,
   usePlaylistNoteRequest,
 } from "./use-playlist-note-request";
 import { usePointNotes } from "./use-point-notes";
+import { PointErrorTagsProvider } from "./point-error-tags";
+import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
 import {
   activeStopAt,
   displayedPointId as displayedPointOf,
@@ -1165,6 +1171,34 @@ export function FilmRoom({
    */
   const workspaceViewer = useOptionalWorkspace()?.viewer ?? null;
   const viewerId = workspaceViewer?.id ?? pointNotes.viewerId;
+  // Forced or unforced (`point-error-tags.tsx`): on a match Verified by
+  // Advantage, or one its owner has finished checking (nothing left to
+  // check, `cleanedBy`), so never on a point that is still a question. Never
+  // on a read-only report. Its menu's last row is the card's flag, where a
+  // report may be sent (`point-report-context.tsx`): a verified match only.
+  const reportMeta = useOptionalMatchReport()?.meta;
+  const tagsOn =
+    !readOnly && (match.verification != null || match.cleanedBy != null);
+  const pointReport = useOptionalPointReport();
+  const askReport = pointReport?.available ? pointReport.ask : null;
+  // Read as strings and a flag: `sides` is a new object on every render, and
+  // every row reads `flagPoint` through the tags' context.
+  const { isPlayer1: youArePlayer1, name: youName } = sides.you;
+  const oppName = sides.opp.name;
+  const flagPoint = useMemo(
+    () =>
+      askReport
+        ? (point: MatchPoint) =>
+            askReport(
+              flaggedPointOf(
+                point,
+                point.wonByPlayer1 === youArePlayer1 ? youName : oppName,
+                filterContext,
+              ),
+            )
+        : null,
+    [askReport, youArePlayer1, youName, oppName, filterContext],
+  );
   const staffAuthors = useMemo(
     () => staffAuthorsOf(pointNotes.roles),
     [pointNotes.roles],
@@ -1685,7 +1719,7 @@ export function FilmRoom({
     );
   }
 
-  return (
+  const view = (
     // Design canvas "Video B4": the player on the left with "Current point"
     // under it, the point list beside them in a fixed 320px column (the
     // room's own panel width) running the pane's full height, so finding a
@@ -1870,5 +1904,19 @@ export function FilmRoom({
           (see filter-rail.tsx › Placement), so nothing here reflows. */}
       <FilterRail countFor={countForDraft} />
     </div>
+  );
+  return (
+    <PointErrorTagsProvider
+      supabase={supabase}
+      matchId={match.id}
+      pointIds={pointIds}
+      enabled={tagsOn}
+      canTag={reportMeta?.canTagErrors === true}
+      judged={filterContext.errorSplitJudged === true}
+      viewerId={viewerId}
+      flag={flagPoint}
+    >
+      {view}
+    </PointErrorTagsProvider>
   );
 }

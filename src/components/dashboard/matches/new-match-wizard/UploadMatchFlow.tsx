@@ -566,7 +566,11 @@ function UploadWizardPage() {
           // a subscriber adds hours.
           mode={
             paywall?.verifyMatch && paywall.neededSeconds !== undefined
-              ? { kind: "verify-match", neededSeconds: paywall.neededSeconds }
+              ? {
+                  kind: "verify-match",
+                  neededSeconds: paywall.neededSeconds,
+                  ...(paywall.onPlanHours ? { onPlanHours: true } : {}),
+                }
               : paywall?.neededSeconds !== undefined
                 ? { kind: "paywall", neededSeconds: paywall.neededSeconds }
                 : quotaPlanId === "free"

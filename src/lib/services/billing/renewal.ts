@@ -13,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlanRenewal } from "@/lib/billing/plan-page-view";
 import { isPaidPlanId } from "@/lib/stripe/prices";
 import { errorMessage } from "./http";
+import { pendingChangeOf } from "./change";
 import { readBillingUser } from "./subscription";
 
 const TIMEOUT_MS = 2000;
@@ -67,7 +68,8 @@ export async function readPlanRenewal(
     const stripe = await loadStripe();
     const subscription = await stripe.subscriptions.retrieve(
       row.stripe_subscription_id,
-      {},
+      // The schedule too: a move to a smaller plan waiting for renewal.
+      { expand: ["schedule"] },
       { timeout: TIMEOUT_MS, maxNetworkRetries: 0 },
     );
     // `cancel_at` is filled for a cancel at period end too.
@@ -82,9 +84,14 @@ export async function readPlanRenewal(
     if (subscription.status !== "active" && subscription.status !== "trialing")
       return UNKNOWN;
     const amountCents = renewalAmountCents(subscription);
-    return amountCents === null
-      ? { kind: "renews" }
-      : { kind: "renews", amountCents };
+    const pending = pendingChangeOf(subscription.schedule);
+    return {
+      kind: "renews",
+      ...(amountCents === null ? {} : { amountCents }),
+      ...(pending
+        ? { change: { to: pending.to, effectiveOn: pending.on.slice(0, 10) } }
+        : {}),
+    };
   } catch (error) {
     console.error("[billing] could not read whether the plan renews", {
       userId,

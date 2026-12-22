@@ -42,8 +42,13 @@ function usableLots(
   return rows
     .filter(
       (row) =>
-        row.remaining_seconds > 0 && new Date(row.expires_at).getTime() > now,
+        // A paid check waiting for its upload is not hours: the upload's
+        // own Verify row says it is paid for.
+        row.kind !== "check" &&
+        row.remaining_seconds > 0 &&
+        new Date(row.expires_at).getTime() > now,
     )
+    .map((row) => ({ ...row, kind: row.kind as "ai" | "verified" }))
     .map((row) => ({
       kind: row.kind,
       seconds: row.remaining_seconds,

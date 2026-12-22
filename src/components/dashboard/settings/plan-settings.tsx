@@ -37,6 +37,7 @@ import {
 import { PLAN_SETTINGS_PATH } from "@/lib/billing/plan-intent";
 import { firstMonthEligible } from "@/lib/billing/plan-fields";
 import type { CheckoutCodeAccount } from "@/lib/billing/checkout-code-view";
+import { keepPlanAsIs } from "@/lib/billing/change-client";
 import { requestPlanEnding } from "@/lib/billing/cancel-client";
 import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
@@ -204,6 +205,19 @@ export function PlanSettings({
     startRefresh(() => router.refresh());
   };
 
+  // A change waiting for renewal, taken back: the plan renews as it is.
+  const keepChange = async () => {
+    setCancel({ state: "keeping" });
+    const answer = await keepPlanAsIs();
+    if (!answer.ok) {
+      setCancel({ state: "keep-failed", message: answer.message });
+      return;
+    }
+    setDone(null);
+    setCancel({ state: "idle" });
+    startRefresh(() => router.refresh());
+  };
+
   const control = (action: PlanPageAction | undefined) => {
     if (!action) return undefined;
     if (action.kind === "portal") {
@@ -245,8 +259,22 @@ export function PlanSettings({
         </button>
       );
     }
+    if (action.kind === "keep-change") {
+      return (
+        <button
+          type="button"
+          disabled={refreshing || cancel.state === "keeping"}
+          onClick={() => void keepChange()}
+          className={TEXT_ACTION_CLASS}
+        >
+          {cancel.state === "keeping" ? "Keeping…" : action.label}
+        </button>
+      );
+    }
     if (action.kind === "quiet") {
-      // MOCK ONLY (`PlanPageInput.mock`): a quiet text action on the plan row.
+      // A quiet text action on the plan row: "Change plan" opens the dialog
+      // on a change that waits for renewal. With no `mode` (the design
+      // page's scheduled mock) it does nothing.
       const mode = action.mode;
       return (
         <button
@@ -404,6 +432,12 @@ export function PlanSettings({
           setDialog(null);
           setPendingAt(null);
           setDone(result);
+          startRefresh(() => router.refresh());
+        }}
+        // Nothing was bought: the plan row says what waits once re-read.
+        onScheduled={() => {
+          setDialog(null);
+          setDone(null);
           startRefresh(() => router.refresh());
         }}
       />
