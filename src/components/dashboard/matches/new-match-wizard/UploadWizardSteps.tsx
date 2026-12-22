@@ -10,6 +10,7 @@ import { isProgramStaff } from "@/lib/workspace/types";
 import { canSaveRosterStyle } from "./style-save-offer";
 import { AnimatedHeight } from "./AnimatedHeight";
 import { DetailsStepContent } from "./DetailsStepContent";
+import { DuplicateMatchNotice } from "./DuplicateMatchNotice";
 import { workspaceLabel } from "./RosterMenu";
 import { teammateOptions } from "./teammates";
 import { EligibilityNotice } from "./EligibilityNotice";
@@ -26,6 +27,7 @@ import {
   type FileStepHoursNote,
 } from "@/lib/billing/checkout-view";
 import { formatHoursLong } from "@/lib/data/usage-format";
+import { uploadedAgo } from "@/lib/matches/duplicate-match";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { errorStripCls, noteIconCls, noteStripCls } from "./styles";
@@ -567,7 +569,13 @@ export function MatchStep() {
       verifyOffer,
       setVerifyChosen,
     },
-    view: { scoreCheckVisible, oneSetSettled, trimSelected, flaggedMissing },
+    view: {
+      scoreCheckVisible,
+      oneSetSettled,
+      trimSelected,
+      flaggedMissing,
+      duplicate,
+    },
     actions: { dismissScoreCheck, chooseOneSet, undoOneSet },
     meta: { workspaceKind, preset },
   } = useUploadWizard();
@@ -702,6 +710,37 @@ export function MatchStep() {
     [heldFile, videoName, videoSize, videoProbe, trimSelected],
   );
 
+  // Stable while nothing about it changes: the details step is `memo()`'d.
+  const duplicateFound = duplicate.found;
+  const duplicateAgain = duplicate.again;
+  const { uploadAgain, change: changeDuplicateAnswer } = duplicate;
+  const duplicateNotice = useMemo(
+    () =>
+      duplicateFound ? (
+        <DuplicateMatchNotice
+          existing={{
+            href: `/dashboard/matches/${duplicateFound.matchId}`,
+            uploaded: duplicateFound.uploadedAt
+              ? uploadedAgo(duplicateFound.uploadedAt)
+              : null,
+            sameLength: duplicateFound.sameLength,
+          }}
+          count={duplicateFound.count}
+          team={workspaceKind === "team"}
+          again={duplicateAgain}
+          onUploadAgain={uploadAgain}
+          onChange={changeDuplicateAnswer}
+        />
+      ) : null,
+    [
+      duplicateFound,
+      duplicateAgain,
+      uploadAgain,
+      changeDuplicateAnswer,
+      workspaceKind,
+    ],
+  );
+
   if (admin?.attachment)
     return (
       <div className="flex flex-col gap-6">
@@ -790,6 +829,7 @@ export function MatchStep() {
         flaggedMissing={flaggedMissing}
         scouting={scoutingDetails}
         teamProgram={teamProgram}
+        duplicateNotice={duplicateNotice}
       />
       <VerifySwitchCard offer={verifyOffer} onChange={setVerifyChosen} />
     </>

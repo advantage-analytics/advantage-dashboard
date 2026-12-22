@@ -204,6 +204,7 @@ export function continueBlockedReason(
     rosterLoading: boolean;
     eligibilityBlocked: boolean;
     importIdentityBlocked: boolean;
+    duplicateBlocked?: boolean;
   },
 ): ContinueBlockedReason | null {
   if (!gates.continueDisabled) return null;
@@ -211,6 +212,8 @@ export function continueBlockedReason(
   if (busy !== null) return busy;
   if (wizard.step === "match" && gates.missingMatchAnswers)
     return "score_check";
+  if (wizard.step === "match" && gates.duplicateBlocked)
+    return "duplicate_match";
   if (gates.rosterLoading) return "roster_loading";
   if (gates.eligibilityBlocked) return "eligibility";
   if (wizard.step === "file" && gates.importIdentityBlocked)

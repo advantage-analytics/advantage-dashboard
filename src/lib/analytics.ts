@@ -94,6 +94,7 @@ export type ContinueBlockedReason =
   | "camera_position_unanswered"
   | "saving"
   | "score_check"
+  | "duplicate_match"
   | "roster_loading"
   | "eligibility"
   | "import_identity"

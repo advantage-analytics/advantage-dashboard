@@ -23,6 +23,8 @@ export function useWizardGates(
   wizard: UseUploadMatchWizardReturn,
   /** The early-end question, on screen and still waiting (`useScoreCheck`). */
   scoreCheckUnanswered: boolean,
+  /** The duplicate warning, on screen and unanswered (`useDuplicateMatch`). */
+  duplicateUnanswered = false,
 ) {
   const admin = useAdminWizardMode();
   const {
@@ -164,6 +166,7 @@ export function useWizardGates(
     missingMatchAnswers: !admin?.attachment && scoreCheckUnanswered,
     importIdentityBlocked: identityNoticeVisible && importIdentity.blocked,
     eligibilityBlocked,
+    duplicateBlocked: duplicateUnanswered,
   };
   const continueDisabled = wizardContinueBlocked({
     step,

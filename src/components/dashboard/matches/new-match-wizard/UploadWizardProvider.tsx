@@ -23,6 +23,10 @@ import {
   type VideoUploadEvent,
 } from "./useUploadMatchWizard";
 import { useDraftSaving } from "./useDraftSaving";
+import {
+  useDuplicateMatch,
+  type DuplicateMatchCheck,
+} from "./useDuplicateMatch";
 import { useScoreCheck } from "./useScoreCheck";
 import { useWizardGates, type WizardGates } from "./useWizardGates";
 import { useWizardKeys } from "./useWizardKeys";
@@ -57,6 +61,8 @@ export interface UploadWizardContextValue {
     continueLabel: string;
     subjectFirstName: string | null;
     scoreCheckVisible: boolean;
+    /** The details step's "already uploaded this match" check. */
+    duplicate: DuplicateMatchCheck;
     /** "No, it was a one-set match" is in force — the notice's Undo line. */
     oneSetSettled: boolean;
     /** The viewer has never created a match — the trim step's caption. */
@@ -190,7 +196,38 @@ export function UploadWizardProvider({
     handleCreateMatch: wizard.handleCreateMatch,
     handleFormatChange: wizard.handleFormatChange,
   });
-  const gates = useWizardGates(wizard, scoreCheck.unanswered);
+  // Asked on the details step. Not where the match being filled may already
+  // exist — a line's own match, a scouting refill — since it would find
+  // itself, and not in the admin console, whose uploads are for somebody
+  // else's workspace that this session's own reads do not describe.
+  const duplicateSubject = wizard.whoPlayed.subject;
+  const duplicate = useDuplicateMatch({
+    enabled:
+      step === "match" &&
+      !preset &&
+      !wizard.attachedLine &&
+      scoutingRefill === null &&
+      !admin,
+    programId:
+      workspaces.active.kind === "team"
+        ? (wizard.whoPlayed.programId ?? workspaces.active.id)
+        : null,
+    playerName:
+      wizard.formData.playerName ||
+      (duplicateSubject?.kind === "roster"
+        ? duplicateSubject.name
+        : duplicateSubject?.kind === "scouting"
+          ? ""
+          : (wizard.whoPlayed.uploaderName ?? "")),
+    opponentName: wizard.formData.opponentName,
+    date: wizard.formData.date,
+    durationMs: wizard.formData.duration ?? 0,
+  });
+  const gates = useWizardGates(
+    wizard,
+    scoreCheck.unanswered,
+    duplicate.unanswered,
+  );
 
   const saveHandler =
     step === "provider"
@@ -265,6 +302,7 @@ export function UploadWizardProvider({
       oneSetSettled: scoreCheck.oneSetSettled,
       firstUpload,
       flaggedMissing,
+      duplicate,
     },
     actions: {
       continue: continueHandler,

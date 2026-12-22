@@ -199,9 +199,16 @@ export function wizardContinueBlocked(input: {
    * control, not a gate.
    */
   eligibilityBlocked: boolean;
+  /**
+   * The "already uploaded this match" warning is on the details step and
+   * "Upload anyway" has not been pressed (`useDuplicateMatch`). A question on
+   * screen with its own answer, like the early-end one.
+   */
+  duplicateBlocked?: boolean;
 }): boolean {
   if (input.busy) return true;
   if (input.step === "match" && input.missingMatchAnswers) return true;
+  if (input.step === "match" && input.duplicateBlocked) return true;
   if (input.eligibilityBlocked) return true;
   return input.step === "file" && input.importIdentityBlocked;
 }
