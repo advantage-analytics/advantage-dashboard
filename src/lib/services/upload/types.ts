@@ -66,8 +66,9 @@ export interface ValidationResult {
    */
   notes?: string[];
   /**
-   * What will happen to the file on its way up — it is fine as it is, but this
-   * tab will do something to it first (compress one over the upload limit).
+   * A fact about a file that is fine as it is: what this tab will do to it on
+   * its way up (compress one over the upload limit), or why its average frame
+   * rate reads a little under 30.
    * Says nothing about whether the file meets a requirement, so it marks no
    * requirement; drawn as the grey strip under the file.
    */
