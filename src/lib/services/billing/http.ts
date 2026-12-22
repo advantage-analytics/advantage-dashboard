@@ -44,6 +44,10 @@ export type BillingRefusalCode =
   | "past_due"
   /** A change is already scheduled for renewal, so no other can be made. */
   | "has_schedule"
+  /** Not a move that waits for renewal from the plan the account is on. */
+  | "not_a_change"
+  /** The plan is set to end: it is kept first, then changed. */
+  | "plan_ending"
   /** The card on file was declined; nothing was changed. */
   | "payment_failed"
   /** The same upgrade is already being made, or was just tried. */

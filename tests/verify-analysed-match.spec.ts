@@ -10,11 +10,12 @@ import {
   type CheckoutMode,
 } from "@/lib/billing/checkout-view";
 import {
+  expireOpenVerifyCheckouts,
   fulfilVerifyCheckout,
   parseCheckoutBody,
   readVerifiableMatch,
 } from "@/lib/services/billing/checkout";
-import { fakeAdmin, fakeUser } from "./fixtures/fake-billing";
+import { fakeAdmin, fakeStripe, fakeUser } from "./fixtures/fake-billing";
 
 /**
  * "Get this match verified": a person's check of a match that is already
@@ -73,6 +74,54 @@ function db(
     },
   });
 }
+
+test.describe("one checkout for a match at a time", () => {
+  const open = (id: string, over: Record<string, unknown> = {}) =>
+    ({
+      id,
+      customer: "cus_1",
+      status: "open",
+      metadata: { kind: "verify", match_id: MATCH },
+      ...over,
+    }) as unknown as Stripe.Checkout.Session;
+
+  test("earlier open checkouts for the same match are closed; others are left", async () => {
+    const api = fakeStripe({
+      sessions: [
+        open("cs_same"),
+        open("cs_other_match", {
+          metadata: { kind: "verify", match_id: JOB },
+        }),
+        open("cs_hours", { metadata: { kind: "hours" } }),
+        open("cs_done", { status: "complete" }),
+        open("cs_someone", { customer: "cus_2" }),
+      ],
+    });
+    const closed = await expireOpenVerifyCheckouts(api.stripe, "cus_1", MATCH);
+    expect(closed).toBe(1);
+    expect(api.names()).toEqual([
+      "checkout.sessions.list",
+      "checkout.sessions.expire",
+    ]);
+    expect(api.sessions.get("cs_same")?.status).toBe("expired");
+    for (const id of ["cs_other_match", "cs_hours", "cs_someone"]) {
+      expect(api.sessions.get(id)?.status).toBe("open");
+    }
+  });
+
+  test("a listing that fails never stops the buyer paying", async () => {
+    const broken = {
+      checkout: {
+        sessions: {
+          list: async () => {
+            throw new Error("down");
+          },
+        },
+      },
+    } as unknown as Stripe;
+    expect(await expireOpenVerifyCheckouts(broken, "cus_1", MATCH)).toBe(0);
+  });
+});
 
 test.describe("which match can be sent", () => {
   test("the body names a match by id", () => {
@@ -251,6 +300,7 @@ test.describe("a paid check", () => {
       created: true,
       matchId: MATCH,
       queued: true,
+      duplicate: false,
     });
     expect(store.tables.processing_jobs[0].verify).toBe(true);
     // Nothing left to spend: no upload can draw on a check that was used.
@@ -274,6 +324,48 @@ test.describe("a paid check", () => {
     expect(again.ok && [again.created, again.queued]).toEqual([false, false]);
     expect(store.tables.video_credits).toHaveLength(1);
     expect(told).toEqual([[JOB]]);
+  });
+
+  test("a second payment for the same match is said to be one: nothing new was bought", async () => {
+    const store = db();
+    const deps = {
+      queue: async () => false,
+      notify: async () => undefined,
+    };
+    const first = await fulfilVerifyCheckout({
+      admin: store.admin,
+      session: session(),
+      deps: { ...deps, queue: async () => true },
+    });
+    expect(first.ok && first.duplicate).toBe(false);
+    // Another session, paid too (two tabs): recorded, and flagged.
+    const second = await fulfilVerifyCheckout({
+      admin: store.admin,
+      session: session({
+        id: "cs_test_second0000000",
+        payment_intent: "pi_second",
+      }),
+      deps,
+    });
+    expect(second).toMatchObject({ ok: true, created: true, duplicate: true });
+    expect(store.tables.video_credits).toHaveLength(2);
+    // The same session seen again (webhook, then confirm) is not a second payment.
+    const repeat = await fulfilVerifyCheckout({
+      admin: store.admin,
+      session: session(),
+      deps,
+    });
+    expect(repeat.ok && repeat.duplicate).toBe(false);
+  });
+
+  test("a match Advantage verified while the buyer was paying is flagged too", async () => {
+    const store = db({ match: { verified: true } });
+    const paid = await fulfilVerifyCheckout({
+      admin: store.admin,
+      session: session(),
+      deps: { queue: async () => true, notify: async () => undefined },
+    });
+    expect(paid).toMatchObject({ ok: true, created: true, duplicate: true });
   });
 
   test("the job is gone by the time it is paid: nothing is queued, and it is said", async () => {
