@@ -352,16 +352,27 @@ in December 2026 on UTR PTT footage:
 - Videos `d965281a`, `694b0f69` and `429a6bb9` completed, with quality checks
   in the same range as recent 30 fps matches.
 - Video `4b0cb000` was refused at `trimming_video`: "The video must be at least
-  25.0 fps", detail "video is 25.00 fps". Its container is exactly 25.000
-  (123,500 frames of 0.040 s), so their measurement lands a hair under.
+  25.0 fps", detail "video is 25.00 fps". (The recording is exactly 25.000 fps;
+  the copy we sent was not. See the correction below.)
 
 The wizard therefore accepts 25 fps (`STEADY_LOW_VIDEO_FPS`) and says it may
 still be rejected and that the hours come back. An average under 25 (24.99) is
 refused with "export at a constant 25 fps", and anything uneven between 25 and
 29.5 is still refused as variable. The 29.5 to 29.97 band is accepted with a
-grey notice instead of a yellow warning. Still open with the vendor: how they
-measure, whether the gate can allow 24.9, and whether a job refused as invalid
-input is billed.
+grey notice instead of a yellow warning. Still open with the vendor: whether the
+gate can allow 24.9, and whether a job refused as invalid input is billed.
+
+**Correction, 2026-12-22: the 25 fps refusals were right, and our cut caused
+one.** Measured on the files the vendor received, ten steady 25 fps uploads
+split cleanly: the eight it completed average exactly 25, and the two it
+refused (`4b0cb000`, `09da95e7`) are one frame short, 24.9998 fps, with the
+hole just before the last frame. H.264 stores frames out of display order, and
+the upload's copy-only cut could keep a group's last frame while dropping the
+one before it. `4b0cb000`'s original has every frame, so our cut lost it;
+`09da95e7` was written by another tool and looks uploaded as picked.
+`src/lib/video/cut-end.ts` now ends a cut between groups, and copies a 25 fps
+file without its last few frames when it arrives with the hole. On the
+`4b0cb000` original, 15 of 40 end points lost a frame before and none after.
 
 ### Q15 — Why do some points resolve no winner? **New, 2026-09-28.**
 
