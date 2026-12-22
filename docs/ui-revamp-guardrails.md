@@ -709,6 +709,10 @@ to put a testable seam.
 >   **Revised 2026-12-21:** a steady 25 fps recording is accepted with a
 >   warning (`STEADY_LOW_VIDEO_FPS`), and the 29.5 to 29.97 band draws a grey
 >   notice instead of a warning. Reasoning under Q14.
+>   **Added 2026-12-22:** the browser's cut ends between frame groups, up to a
+>   few frames later than asked, and a 25 fps file missing a frame at its end is
+>   cut a few frames early even when the whole clip was kept (`cut-end.ts`). The
+>   job window still comes from the written file's own length.
 >
 > `job-request.ts`, the three inputs in §4, `canSubmitVideo` and the webhook are
 > untouched.
