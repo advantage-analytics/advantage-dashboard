@@ -1099,6 +1099,15 @@ function loadTeamRoute(
         team.push(args);
         return { sides: TEAM_SIDES, rosterPlayers: 6 };
       },
+      // The rule itself is `team-season-players-see.spec.ts`'s; here every
+      // side is one this viewer may see.
+      sidesPlayersMaySee: async (
+        _client: unknown,
+        _programId: unknown,
+        _role: unknown,
+        _view: unknown,
+        sides: unknown,
+      ) => sides,
     },
   });
 }

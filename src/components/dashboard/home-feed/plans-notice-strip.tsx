@@ -30,7 +30,8 @@ export function PlansNoticeStrip() {
         <b className="font-medium text-[var(--ink-900)]">
           Free beta hours end December 31.
         </b>{" "}
-        From January 1, analyzing a match needs a plan or a verified match.
+        From January 1, analyzing a match needs a plan, extra hours or a
+        verified match.
       </span>
       <Link
         href="/dashboard/settings/plan"

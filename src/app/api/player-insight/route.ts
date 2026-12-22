@@ -29,7 +29,11 @@ import {
   requestCaching,
   requestPersonalCaching,
 } from "@/lib/data/player-season-server";
-import { readTeamMatchSides } from "@/lib/data/team-season-server";
+import {
+  readTeamMatchSides,
+  sidesPlayersMaySee,
+} from "@/lib/data/team-season-server";
+import type { ProgramRole } from "@/lib/workspace/types";
 import {
   createLLMObservabilityContext,
   getLLMStream,
@@ -319,13 +323,27 @@ function selfSubject(viewerId: string): Subject {
  * `getTeamSeason()`: that one hands the season the service-role ball-paths
  * reader, and this route reads nothing as the service role.
  */
-function teamSubject(programId: string, programName: string): Subject {
+function teamSubject(
+  programId: string,
+  programName: string,
+  /** The viewer's role: a player's claim leaves out what staff withhold. */
+  role: ProgramRole | null,
+): Subject {
   return {
     name: programName,
     firstName: programName,
     season: async () => {
       const supabase = await createClient();
-      const { sides } = await readTeamMatchSides(supabase, programId);
+      const read = await readTeamMatchSides(supabase, programId);
+      // The page's own rule (`getTeamSeason`): the same matches, or the
+      // claim would quote figures the page does not show this viewer.
+      const sides = await sidesPlayersMaySee(
+        supabase,
+        programId,
+        role,
+        "statistics",
+        read.sides,
+      );
       return loadPlayerSeason(
         supabase,
         sides,
@@ -380,7 +398,7 @@ export async function POST(request: Request): Promise<Response> {
       body.subject === "self"
         ? selfSubject(workspace.viewer.id)
         : body.subject === "team"
-          ? teamSubject(active.id, active.name)
+          ? teamSubject(active.id, active.name, active.role)
           : body.subject === "opponent"
             ? await opponentSubject(active.id, workspace.viewer.id, body.id)
             : await rosterSubject(active.id, body.id);
