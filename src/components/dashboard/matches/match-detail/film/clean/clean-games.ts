@@ -16,11 +16,8 @@
  */
 
 import { gameOverflow } from "@/lib/services/labels/game-shift";
-import {
-  gameKey,
-  isCountedPoint,
-  type LabelGameBand,
-} from "@/lib/services/labels/score";
+import { gameKey, type LabelGameBand } from "@/lib/services/labels/score";
+import { isNonPointEnding } from "@/lib/services/labels/session";
 import type {
   LabelPoint,
   LabelSide,
@@ -112,7 +109,7 @@ export function gameGuide(
   const over = new Map(
     gameOverflow(unlocked(rows), adScoring, null, startScore).map((g) => [
       gameKey(g),
-      g.leftovers.filter((p) => p.winner === null || isCountedPoint(p)).length,
+      g.leftovers.filter((p) => !isNonPointEnding(p.ending)).length,
     ]),
   );
   const issues = scores.games.flatMap((band, i): GameIssue[] => {

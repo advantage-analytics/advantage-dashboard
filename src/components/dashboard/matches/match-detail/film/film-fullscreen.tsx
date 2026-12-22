@@ -1868,6 +1868,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const openClean = cleanPoint?.id ?? null;
   // Whether anything is still to check: the bar's line, as a yes or no.
   const guideLeft = (guide?.words ?? null) !== null;
+  const { visiblePoints, filmFilters } = p;
   const endClean = useCallback(() => {
     setCleanShotId(null);
     // And stays open: a hold moves to it, and so does a film that stands
@@ -1878,7 +1879,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     // A save refused over one point goes to that point: the bar's message
     // names it by set, game and score, and this puts it on screen.
     void Promise.resolve(endCleanMode?.(guideLeft)).then((refused) => {
-      if (refused) selectCleanPoint(refused);
+      if (!refused) return;
+      // A cut that hides it gives way, as for the next point to check.
+      if (!visiblePoints.some((q) => q.id === refused)) filmFilters.clearAll();
+      selectCleanPoint(refused);
     });
   }, [
     endCleanMode,
@@ -1888,6 +1892,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     onHoldPoint,
     guideLeft,
     selectCleanPoint,
+    visiblePoints,
+    filmFilters,
   ]);
   const goToCheck = (pointId: string) => {
     // A cut that hides it gives way: the bar counts every point.
