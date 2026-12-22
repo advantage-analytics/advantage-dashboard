@@ -108,6 +108,8 @@ function world(over: {
   price?: string;
   schedule?: Stripe.SubscriptionSchedule | string | null;
   sub?: Record<string, unknown>;
+  /** Stripe refuses the update that marks and shapes the schedule. */
+  failUpdate?: boolean;
 }) {
   const calls: [string, unknown][] = [];
   let held = over.schedule ?? null;
@@ -144,6 +146,7 @@ function world(over: {
       },
       update: async (id: string, params: Record<string, unknown>) => {
         calls.push(["update", params]);
+        if (over.failUpdate) throw new Error("stripe said no");
         held = schedule({ metadata: params.metadata });
         return held;
       },
@@ -262,6 +265,41 @@ test.describe("scheduling it", () => {
         },
       ],
     });
+  });
+
+  test("a schedule made and then refused is released, never left unmarked", async () => {
+    const made = world({ price: "price_pro_m", failUpdate: true });
+    const out = await setPlanChange({
+      stripe: made.stripe,
+      admin: made.admin,
+      user,
+      request: { keep: false, to: { plan: "player", period: "monthly" } },
+    });
+    expect(out.ok).toBe(false);
+    expect(made.calls.map(([name]) => name)).toEqual([
+      "create",
+      "update",
+      "release",
+    ]);
+    // One of ours that was already waiting is not thrown away by a failure.
+    const waiting = world({
+      price: "price_player_y",
+      failUpdate: true,
+      schedule: schedule({
+        metadata: {
+          kind: PLAN_CHANGE_SCHEDULE,
+          to_plan: "player-pro",
+          to_period: "monthly",
+        },
+      }),
+    });
+    await setPlanChange({
+      stripe: waiting.stripe,
+      admin: waiting.admin,
+      user,
+      request: { keep: false, to: { plan: "player", period: "monthly" } },
+    });
+    expect(waiting.calls.map(([name]) => name)).not.toContain("release");
   });
 
   test("a move the plan does not offer is refused before anything is made", async () => {

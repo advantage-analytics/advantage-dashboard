@@ -68,7 +68,7 @@
  * refused as in progress rather than raced.
  */
 
-import { releaseOwnSchedule } from "./change";
+import { ownScheduleHeld, releaseOwnSchedule } from "./change";
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -403,11 +403,13 @@ async function prepareUpgrade(params: {
       );
     }
     // Our own move to a smaller plan at renewal (`change.ts`) gives way to
-    // an upgrade asked for now. One set in the Dashboard stays, and refuses:
-    // rewriting the subscription under it would be undone at that renewal.
+    // an upgrade asked for now, and is released by `executeUpgrade` alone:
+    // this runs for the preview too, which must change nothing. One set in
+    // the Dashboard stays, and refuses: rewriting the subscription under it
+    // would be undone at that renewal.
     if (
       subscription.schedule &&
-      (await releaseOwnSchedule(stripe, subscription)) === "foreign"
+      !(await ownScheduleHeld(stripe, subscription))
     ) {
       return refuse(
         "not_an_upgrade",
@@ -966,6 +968,21 @@ export async function executeUpgrade(params: {
       error: errorMessage(error),
     });
     return UNAVAILABLE("sweep_failed", kind);
+  }
+
+  // 1b. Our own scheduled move to a smaller plan gives way now, before
+  // anything is charged: left on, it would undo this upgrade at renewal. An
+  // upgrade that then fails does not put it back.
+  if (subscription.schedule) {
+    try {
+      await releaseOwnSchedule(stripe, subscription);
+    } catch (error) {
+      console.error("[billing] could not release the scheduled plan change", {
+        ...log,
+        error: errorMessage(error),
+      });
+      return UNAVAILABLE("schedule_release_failed", kind);
+    }
   }
 
   // 2. The credit, on the balance before the invoice exists.

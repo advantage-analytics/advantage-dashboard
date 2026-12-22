@@ -1151,6 +1151,23 @@ to put a testable seam.
 > Unchanged: what is sent to the vendor, the five vendor fields, the trim
 > invariants, and `reserveQuota()` as the only authority.
 
+> **A reviewed exception, added 2026-12-22: a verified upload on plan hours,
+> from `claude/launch-billing-gaps` (PR #1032).** Owner decision (Cj,
+> 2026-12-21, launch pricing): a Player with plan hours left pays only for the
+> person's check ($30 per video hour) and the analysis comes out of the plan.
+> One frozen file changed, with its two database functions
+> (`20261222090000_verify_check_credit.sql`):
+>
+> - `quota.ts` — `peekQuota()`'s verify path counts plan hours left plus a paid
+>   check (`readCheckSeconds`, `verifiedFitSeconds`); `readCreditBalance()`
+>   leaves kind `check` out, so a check never reads as analysis hours.
+>   `reserve_plan_personal_quota` spends the check and takes the analysis from
+>   plan hours when both cover the video; `reconcile_processing_quota` never
+>   refunds or sums a check as hours.
+>
+> Unchanged: what is sent to the vendor, team reservations, and
+> `reserveQuota()` as the only authority.
+
 > **A reviewed exception, added 2026-11-13: an admin's retry of a failed
 > analysis, from `claude/admin-labeler-redesign-c60016`.** Until now only the
 > uploader's own "Retry analysis" could resend a failed job; the athlete's

@@ -616,6 +616,43 @@ test.describe("what a preview adds to the quote", () => {
     });
   });
 
+  test("our own move at renewal survives a preview; the upgrade itself releases it", async () => {
+    const ours = () => {
+      const world = setup({ sub: { schedule: "sub_sched_1" } });
+      const released: string[] = [];
+      Object.assign(world.api.stripe, {
+        subscriptionSchedules: {
+          retrieve: async (id: string) => ({
+            id,
+            status: "active",
+            metadata: { kind: "advantage_plan_change" },
+            phases: [],
+            current_phase: null,
+          }),
+          release: async (id: string) => {
+            released.push(id);
+            return {};
+          },
+        },
+      });
+      return { ...world, released };
+    };
+    // Looking at the price changes nothing.
+    const looked = ours();
+    const preview = await previewUpgrade({
+      stripe: looked.api.stripe,
+      admin: looked.db.admin,
+      user: USER,
+      now: NOW,
+    });
+    expect(preview.ok).toBe(true);
+    expect(looked.released).toEqual([]);
+    // Upgrading does.
+    const bought = ours();
+    expect((await bought.run()).ok).toBe(true);
+    expect(bought.released).toEqual(["sub_sched_1"]);
+  });
+
   test("neither is worth refusing the preview over", async () => {
     const { db, api } = setup();
     api.fail["invoices.createPreview"] = () => connectionLost();

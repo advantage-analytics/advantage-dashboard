@@ -38,19 +38,23 @@ interface PointReport {
 const PointReportContext = createContext<PointReport | null>(null);
 
 export function PointReportProvider({ children }: { children: ReactNode }) {
-  const opener = useRef<((point: ReportPoint) => void) | null>(null);
+  // Every fact that may report, newest last. A page can hold two: the title
+  // row's and the one inside Edit match. Closing the dialog must give the
+  // flag back to the title row's, so each un-register removes only its own.
+  const openers = useRef<((point: ReportPoint) => void)[]>([]);
   const [available, setAvailable] = useState(false);
   const register = useCallback((open: (point: ReportPoint) => void) => {
-    opener.current = open;
+    openers.current = [...openers.current, open];
     setAvailable(true);
     return () => {
-      if (opener.current === open) {
-        opener.current = null;
-        setAvailable(false);
-      }
+      openers.current = openers.current.filter((o) => o !== open);
+      setAvailable(openers.current.length > 0);
     };
   }, []);
-  const ask = useCallback((point: ReportPoint) => opener.current?.(point), []);
+  const ask = useCallback(
+    (point: ReportPoint) => openers.current.at(-1)?.(point),
+    [],
+  );
   const value = useMemo(
     () => ({ available, ask, register }),
     [available, ask, register],

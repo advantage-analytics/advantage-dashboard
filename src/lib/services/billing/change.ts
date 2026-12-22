@@ -243,33 +243,54 @@ export async function setPlanChange(params: {
     if (!now) return unavailable(false);
     const discounts = keptDiscounts(now);
     // Every phase to keep is passed back: Stripe unsets what is left out.
-    const updated = await stripe.subscriptionSchedules.update(schedule.id, {
-      end_behavior: "release",
-      proration_behavior: "none",
-      metadata: {
-        kind: PLAN_CHANGE_SCHEDULE,
-        to_plan: request.to.plan,
-        to_period: request.to.period,
-        user_id: user.id,
-      },
-      phases: [
-        {
-          items: now.items.map((item) => ({
-            price: expandableId(item.price as string | { id: string })!,
-            quantity: item.quantity ?? 1,
-          })),
-          start_date: now.start_date,
-          end_date: now.end_date,
-          ...(discounts.length > 0 ? { discounts } : {}),
+    const updated = await stripe.subscriptionSchedules
+      .update(schedule.id, {
+        end_behavior: "release",
+        proration_behavior: "none",
+        metadata: {
+          kind: PLAN_CHANGE_SCHEDULE,
+          to_plan: request.to.plan,
+          to_period: request.to.period,
+          user_id: user.id,
         },
-        {
-          items: [{ price, quantity: 1 }],
-          iterations: 1,
-          proration_behavior: "none",
-          ...(discounts.length > 0 ? { discounts } : {}),
-        },
-      ],
-    });
+        phases: [
+          {
+            items: now.items.map((item) => ({
+              price: expandableId(item.price as string | { id: string })!,
+              quantity: item.quantity ?? 1,
+            })),
+            start_date: now.start_date,
+            end_date: now.end_date,
+            ...(discounts.length > 0 ? { discounts } : {}),
+          },
+          {
+            items: [{ price, quantity: 1 }],
+            iterations: 1,
+            proration_behavior: "none",
+            ...(discounts.length > 0 ? { discounts } : {}),
+          },
+        ],
+      })
+      .catch(async (error: unknown) => {
+        // A schedule made just now carries no mark of ours until this call
+        // lands. Left behind, it reads as one set in the Dashboard and
+        // refuses every change, cancellation and upgrade after it.
+        if (!held) {
+          await stripe.subscriptionSchedules
+            .release(schedule.id)
+            .catch((release: unknown) =>
+              console.error(
+                "[billing] could not release a half-made plan change",
+                {
+                  userId: user.id,
+                  scheduleId: schedule.id,
+                  error: errorMessage(release),
+                },
+              ),
+            );
+        }
+        throw error;
+      });
     return { ok: true, value: { change: pendingChangeOf(updated) } };
   } catch (error) {
     if (isMissingResource(error)) return noSubscription("missing_in_stripe");
