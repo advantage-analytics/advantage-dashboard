@@ -298,6 +298,8 @@ export function useCleanTools({
             scores.games,
             rows,
             marks.serveSides,
+            // The room's list shows no point numbers.
+            false,
           )
         : null,
     [on, canDrag, rows, adScoring, startScore, scores.games, marks],

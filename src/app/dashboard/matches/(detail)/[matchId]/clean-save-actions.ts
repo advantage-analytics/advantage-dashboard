@@ -44,7 +44,12 @@ export type SaveCleanMatchResult =
       /** False when the points are in but the statistics could not be rebuilt. */
       statsRebuilt: boolean;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** The point the refusal is about, when it is about one. */
+      pointId?: string;
+    };
 
 export interface SaveCleanMatchInput {
   matchId: string;
@@ -219,7 +224,14 @@ export async function saveCleanMatch(
       start: input.startScore ?? null,
       newId: randomUUID,
     });
-    if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
+    if (plan.problems.length > 0) {
+      return {
+        ok: false,
+        error: plan.problems[0],
+        // The point it is about, so the room can go to it.
+        pointId: plan.problemPointIds[0],
+      };
+    }
     if (isEmptyPlan(plan)) {
       // Nothing to write to the points (a question answered "It's right",
       // say), but the cleaning may have just been finished by it.

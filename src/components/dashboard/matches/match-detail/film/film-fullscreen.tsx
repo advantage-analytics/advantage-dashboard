@@ -319,8 +319,12 @@ export interface FilmFullscreenProps {
     ui: CleanUi;
     active: boolean;
     onStart: () => void;
-    /** `left`: whether anything is still to check (the bar's own words). */
-    onDone: (left: boolean) => void;
+    /**
+     * `left`: whether anything is still to check (the bar's own words).
+     * Resolves to the point a refused save is about, when it is about one:
+     * the room goes to it.
+     */
+    onDone: (left: boolean) => Promise<string | null>;
     /** Done saves first (`CleanBar`). */
     saves?: boolean;
     saving?: boolean;
@@ -1870,6 +1874,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const openClean = cleanPoint?.id ?? null;
   // Whether anything is still to check: the bar's line, as a yes or no.
   const guideLeft = (guide?.words ?? null) !== null;
+  const { visiblePoints, filmFilters } = p;
   const endClean = useCallback(() => {
     setCleanShotId(null);
     // And stays open: a hold moves to it, and so does a film that stands
@@ -1877,8 +1882,25 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     if (holding || openClean !== pointNow) onHoldPoint(openClean);
     // Done with nothing left to check is a finished cleaning: the match
     // then says so on its report. With something left it is only saved.
-    endCleanMode?.(guideLeft);
-  }, [endCleanMode, openClean, pointNow, holding, onHoldPoint, guideLeft]);
+    // A save refused over one point goes to that point: the bar's message
+    // names it by set, game and score, and this puts it on screen.
+    void endCleanMode?.(guideLeft).then((refused) => {
+      if (!refused) return;
+      // A cut that hides it gives way, as for the next point to check.
+      if (!visiblePoints.some((q) => q.id === refused)) filmFilters.clearAll();
+      selectCleanPoint(refused);
+    });
+  }, [
+    endCleanMode,
+    openClean,
+    pointNow,
+    holding,
+    onHoldPoint,
+    guideLeft,
+    selectCleanPoint,
+    visiblePoints,
+    filmFilters,
+  ]);
   const goToCheck = (pointId: string) => {
     // A cut that hides it gives way: the bar counts every point.
     if (!p.visiblePoints.some((q) => q.id === pointId)) {
