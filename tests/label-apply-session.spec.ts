@@ -965,12 +965,16 @@ test("a forced/unforced tag survives a publish onto a point that is still an err
     tagged_by: "77777777-7777-4777-8777-777777777777",
     tagged_at: "2026-12-22T10:00:00+00:00",
   };
-  const run = async (errorTags: Record<string, unknown>[]) => {
+  const run = async (
+    errorTags: Record<string, unknown>[],
+    morePoints: Record<string, unknown>[] = [],
+  ) => {
     const fake = fakeDatabase({
       published: {
         points: [
           { id: "old-pt-1", point_number: 1, video_time: 2471.5 },
           { id: "old-pt-2", point_number: 2, video_time: 2489.6 },
+          ...morePoints,
         ],
         playlistItems: [],
         errorTags,
@@ -1004,6 +1008,15 @@ test("a forced/unforced tag survives a publish onto a point that is still an err
   // Two old tags landing on one new point: it takes one.
   const two = await run([onError, { ...onError, kind: "forced" }]);
   expect(two.relink?.values).toEqual([{ ...onError, point_id: "pt-1" }]);
+  // A tag whose point is gone does not travel to an error far from it:
+  // old point 3 stood over a minute before the error the publish wrote,
+  // which is still the point nearest to it.
+  const far = await run(
+    [{ ...onError, point_id: "old-pt-3" }],
+    [{ id: "old-pt-3", point_number: 3, video_time: 2400 }],
+  );
+  expect(far.relink).toBeUndefined();
+  expect(far.result).toMatchObject({ ok: true, errorTagsRelinked: 0 });
   // No tags: nothing is written.
   const none = await run([]);
   expect(none.relink).toBeUndefined();

@@ -666,11 +666,19 @@ async function relinkPlaylistItems(
 }
 
 /**
+ * How far a forced/unforced tag may travel to its new point, in seconds of
+ * video. A bookmark is better moved than lost; a tag names who made a call
+ * about one error, so it only follows a point that is plainly the same one.
+ */
+export const ERROR_TAG_RELINK_SECONDS = 5;
+
+/**
  * Each old forced/unforced tag onto the new point whose video_time is
- * nearest, the same rule as bookmarks, with two more: the new point must
- * still have ended on an error (a tag on a winner says nothing), and a point
- * takes one tag (the first by old point). Direct writes through the service
- * role: `set_point_error_tag()` needs a signed-in user.
+ * nearest, the same rule as bookmarks, with three more: that point must be
+ * within `ERROR_TAG_RELINK_SECONDS` of the old one, it must still have ended
+ * on an error (a tag on a winner says nothing), and a point takes one tag
+ * (the first by old point). Direct writes through the service role:
+ * `set_point_error_tag()` needs a signed-in user.
  */
 async function relinkErrorTags(
   db: AdminClient,
@@ -680,22 +688,38 @@ async function relinkErrorTags(
 ): Promise<number> {
   const tags = backup.errorTags ?? [];
   if (tags.length === 0) return 0;
-  const errors = points.filter((p) => isTaggableError(p.result_type));
-  const seen = new Set<string>();
-  const rows = nearestRelinked(backup, tags, points, idByNumber).filter(
-    (row) => {
-      const id = row.point_id as string;
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return errors.some((p) => idByNumber.get(p.point_number) === id);
-    },
+  const oldTimes = new Map(
+    backup.points.map((p) => [p.id as string, p.video_time as number | null]),
   );
+  // New error points by id, with where each starts.
+  const errorTimes = new Map<string, number>();
+  for (const p of points) {
+    const id = idByNumber.get(p.point_number);
+    if (id && p.video_time !== null && isTaggableError(p.result_type)) {
+      errorTimes.set(id, p.video_time);
+    }
+  }
+  const seen = new Set<string>();
+  const rows: Row[] = [];
+  tags.forEach((tag, index) => {
+    // Its nearest new point, of every kind: an error further off is another
+    // point, not this one.
+    const [moved] = nearestRelinked(backup, [tag], points, idByNumber);
+    const was = oldTimes.get(tags[index].point_id as string);
+    const id = moved?.point_id as string | undefined;
+    const now = id ? errorTimes.get(id) : undefined;
+    if (!id || now === undefined || was === null || was === undefined) return;
+    if (Math.abs(now - was) > ERROR_TAG_RELINK_SECONDS || seen.has(id)) return;
+    seen.add(id);
+    rows.push(moved);
+  });
   if (rows.length === 0) return 0;
   const { error } = await db
     .from("point_error_tags")
     .upsert(rows, { onConflict: "point_id", ignoreDuplicates: true });
-  if (error)
+  if (error) {
     throw new Error(`forced/unforced re-link failed: ${error.message}`);
+  }
   return rows.length;
 }
 

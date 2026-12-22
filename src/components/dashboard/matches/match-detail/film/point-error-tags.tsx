@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -98,7 +99,8 @@ export function PointErrorTagsProvider({
   // One stable key: the provider above hands a fresh array on every toggle.
   const idsKey = pointIds.join(",");
   useEffect(() => {
-    if (!enabled) return;
+    // Nothing to ask about a match with no points.
+    if (!enabled || idsKey === "") return;
     let live = true;
     void loadMatchErrorTags(supabase, matchId, idsKey.split(",")).then(
       (result) => {
@@ -113,32 +115,34 @@ export function PointErrorTagsProvider({
     };
   }, [supabase, matchId, idsKey, enabled]);
 
+  // What the rows read now, for a write to put back if it is refused.
+  const tagsRef = useRef(tags);
+  useEffect(() => {
+    tagsRef.current = tags;
+  }, [tags]);
   const set = useCallback(
     (pointId: string, kind: ErrorKind | null) => {
-      let before: PointErrorTag | undefined;
-      setTags((current) => {
-        before = current.get(pointId);
-        const next = new Map(current);
-        if (kind === null) next.delete(pointId);
-        else {
-          next.set(pointId, {
-            pointId,
-            kind,
-            taggedBy: viewerId,
-            taggedAt: new Date().toISOString(),
-          });
-        }
-        return next;
-      });
-      void setPointErrorTag(supabase, pointId, kind).then((result) => {
-        if (result.ok) return;
-        // Refused: the row goes back to what it said.
+      const before = tagsRef.current.get(pointId);
+      const put = (tag: PointErrorTag | undefined) =>
         setTags((current) => {
           const next = new Map(current);
-          if (before) next.set(pointId, before);
+          if (tag) next.set(pointId, tag);
           else next.delete(pointId);
           return next;
         });
+      put(
+        kind === null
+          ? undefined
+          : {
+              pointId,
+              kind,
+              taggedBy: viewerId,
+              taggedAt: new Date().toISOString(),
+            },
+      );
+      void setPointErrorTag(supabase, pointId, kind).then((result) => {
+        // Refused: the row goes back to what it said.
+        if (!result.ok) put(before);
       });
     },
     [supabase, viewerId],
@@ -148,9 +152,13 @@ export function PointErrorTagsProvider({
     () => ({ tags, names, viewerId, canTag, judged, set, flag }),
     [tags, names, viewerId, canTag, judged, set, flag],
   );
-  if (!enabled) return children;
+  // Always the same element: `enabled` turns with a check being saved or
+  // undone, and a root that changed type would remount the film room under
+  // it, player and all.
   return (
-    <PointErrorTagsContext value={value}>{children}</PointErrorTagsContext>
+    <PointErrorTagsContext value={enabled ? value : null}>
+      {children}
+    </PointErrorTagsContext>
   );
 }
 
