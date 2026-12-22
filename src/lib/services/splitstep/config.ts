@@ -88,12 +88,12 @@ export const MIN_VIDEO_FPS = 30;
 export const MIN_CONTAINER_AVERAGE_FPS = 29.5;
 
 /**
- * Container average below which the wizard warns but does not block.
+ * Container average below which the wizard says so, in grey, and accepts.
  *
  * The vendor's own recommendation, by email on 2026-09-28: send 29.97 fps or
  * higher for best results. Between `MIN_CONTAINER_AVERAGE_FPS` and this the
- * file uploads, the warning says tracking may be less accurate, and the file
- * row shows the two-decimal average so the number the warning quotes is the
+ * file uploads, a notice says a few dropped frames are normal, and the file
+ * row shows the two-decimal average so the number the notice quotes is the
  * one on screen.
  */
 export const RECOMMENDED_CONTAINER_AVERAGE_FPS = 29.97;

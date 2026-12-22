@@ -115,8 +115,8 @@ const STATES: readonly {
     probe: { ...BASE, fps: 60, averageFps: 60 },
   },
   {
-    id: "warn",
-    label: "Accepted with a caution — averages 29.95 fps",
+    id: "dropped-frames",
+    label: "Accepted with a grey notice — averages 29.95 fps",
     probe: { ...BASE, averageFps: 29.95 },
   },
   {

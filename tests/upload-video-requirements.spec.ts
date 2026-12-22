@@ -288,7 +288,7 @@ test.describe("frame-rate boundary", () => {
     expect(formatProbeFps(input)).toBe("29.2 fps");
   });
 
-  test("the three tiers: refused under 29.5, warned up to 29.97, silent from 29.97", () => {
+  test("the three tiers: refused under 29.5, a grey notice up to 29.97, silent from 29.97", () => {
     // The constants are the spec; the literals are here so a silent change
     // to either one fails this test.
     expect(MIN_CONTAINER_AVERAGE_FPS).toBe(29.5);
@@ -302,21 +302,18 @@ test.describe("frame-rate boundary", () => {
 
     // Jobs 45ff4bd7 (29.94) and b74a1e04 (29.95) live here, as do the four
     // phone recordings measured 2026-09-29 (29.74–29.94): accepted with one
-    // warning that names the average and the vendor's recommended rate — and
-    // not a second fps line on top of it.
+    // grey notice that names the average and says why it isn't 30 — no
+    // warning, which would turn the requirement row yellow, and no second fps
+    // line on top of it.
     for (const averageFps of [29.96, 29.95, 29.94, 29.8, 29.74, 29.5]) {
       const input = probe({ fps: 30, averageFps });
       const result = evaluateVideoProbe(input);
       expect(result.success, `${averageFps}`).toBe(true);
-      expect(result.warnings, `${averageFps}`).toHaveLength(1);
-      const warning = result.warnings?.[0] ?? "";
-      expect(warning).toContain(`${averageFps} fps`);
-      expect(warning.startsWith(`Averages ${averageFps} fps. `)).toBe(true);
-      expect(warning).toContain("still analyze");
-      expect(warning).toContain("constant 30 fps");
+      expect(result.warnings, `${averageFps}`).toBeUndefined();
+      expect(result.notices, `${averageFps}`).toEqual([
+        `Averages ${averageFps} fps. Dropping a few frames is normal for phone recordings.`,
+      ]);
       expect(result.notes, `${averageFps}`).toBeUndefined();
-      expect(warning).not.toContain(`${RECOMMENDED_VIDEO_FPS} fps`);
-      expect(warning).not.toMatch(/splitstep|swingvision/i);
       expect(formatProbeFps(input)).toBe(`${averageFps} fps`);
     }
 
@@ -360,8 +357,8 @@ test.describe("frame-rate boundary", () => {
     const result = evaluateVideoProbe(p);
     expect(result.success).toBe(true);
     expect(result.error).toBeUndefined();
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings?.[0]).toContain("29.94 fps");
+    expect(result.warnings).toBeUndefined();
+    expect(result.notices?.[0]).toContain("29.94 fps");
     expect(formatProbeFps(p)).toBe("29.94 fps");
     expect(effectiveFps(p)).toBe(30);
 
@@ -394,14 +391,14 @@ test.describe("frame-rate boundary", () => {
     expect(formatProbeFps(p)).toBe("29.2 fps");
   });
 
-  test("with no sampled rate, an average in the warning band is accepted with the one warning", () => {
+  test("with no sampled rate, an average in the 29.5–29.97 band is accepted with the one notice", () => {
     const p = probe({ fps: null, averageFps: 29.94 });
     const result = evaluateVideoProbe(p);
 
     expect(result.success).toBe(true);
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings?.[0]).toContain("29.94 fps");
-    expect(result.warnings?.[0]).not.toContain("can't measure");
+    expect(result.warnings).toBeUndefined();
+    expect(result.notices).toHaveLength(1);
+    expect(result.notices?.[0]).toContain("29.94 fps");
     expect(formatProbeFps(p)).toBe("29.94 fps");
   });
 

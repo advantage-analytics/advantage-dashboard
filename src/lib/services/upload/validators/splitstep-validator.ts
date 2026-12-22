@@ -37,7 +37,7 @@
  *     here too and is refused as `frame_rate`, not as variable: a constant-30
  *     export would only duplicate its frames.
  *   - 29.5 up to `RECOMMENDED_CONTAINER_AVERAGE_FPS` (29.97) → accepted with one
- *     warning. The vendor's hard gate is 25 fps (Q14 in
+ *     grey notice. The vendor's hard gate is 25 fps (Q14 in
  *     docs/splitstep-vendor-questions.md, answered 2026-09-28), so nothing here
  *     is rejected after upload, but 29.97 is the rate it recommends and stands
  *     behind. Jobs 45ff4bd7 (29.94) and b74a1e04 (29.95) both publish from
@@ -343,11 +343,12 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
       `Frame rate couldn't be read. Analysis needs at least ${MIN_VIDEO_FPS} fps, so check your camera setting. ${PROVIDER_DISPLAY_NAME} can still reject the video after it uploads.`,
     );
   } else if (averageBelow(probe, RECOMMENDED_CONTAINER_AVERAGE_FPS)) {
-    // The band the refusal above lets through. One line, not two: this
-    // subsumes the 60 fps nudge below, which would only repeat "faster is
-    // better" under a warning that already says so.
-    warnings.push(
-      `Averages ${formatAverage(probe.averageFps)}. We'll still analyze it, but some stats may be less accurate. Export at a constant 30 fps for the best result.`,
+    // The band the refusal above lets through. Grey, not yellow: nothing is at
+    // risk, and most phone footage lands here. It answers "why not 30?" and
+    // asks for nothing, since an export can't bring dropped frames back. One
+    // line, not two: the 60 fps nudge below is left out.
+    notices.push(
+      `Averages ${formatAverage(probe.averageFps)}. Dropping a few frames is normal for phone recordings.`,
     );
   } else if (fps < RECOMMENDED_VIDEO_FPS) {
     // A fact, not a caution: the file meets the floor and nothing is at risk.
