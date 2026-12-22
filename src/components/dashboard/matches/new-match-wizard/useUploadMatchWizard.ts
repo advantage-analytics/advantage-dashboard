@@ -1657,7 +1657,6 @@ export function useUploadMatchWizard({
         const freeMatchOpen = quotaWindowed && quotaAllowance.kind === "none";
         const [balance, verified, paid, freeMatchUsed, check] =
           await Promise.all([
-            // LAST in the list below: a paid check, for the verify switch.
             readCreditBalance(
               supabase,
               eligibilityWorkspace.id,
@@ -1690,7 +1689,8 @@ export function useUploadMatchWizard({
                     ({ count, error: failed }) => failed || (count ?? 0) > 0,
                   )
               : Promise.resolve(true),
-            quotaWindowed
+            // A paid check, for the verify switch: only a Player can use one.
+            quotaWindowed && quotaPlanId === "player"
               ? readCheckSeconds(supabase, eligibilityWorkspace.id).catch(
                   () => 0,
                 )

@@ -131,21 +131,27 @@ export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
     onPlanHours,
   );
   const price = formatUsdCents(matchCents);
-  const line = covered
-    ? on
-      ? `Uses ${length} of your ${formatHoursLong(input.verifiedCreditSeconds)} verified hours · Nothing to pay`
-      : `Every point checked and marked Verified by Advantage · Uses ${length} of your verified hours`
+  // What the row says, switched on and off.
+  const [onLine, offLine] = covered
+    ? [
+        `Uses ${length} of your ${formatHoursLong(input.verifiedCreditSeconds)} verified hours · Nothing to pay`,
+        `Every point checked and marked Verified by Advantage · Uses ${length} of your verified hours`,
+      ]
     : checkPaid
-      ? on
-        ? `Paid for · Uses ${length} of your plan hours · Shows Verification pending until done`
-        : `Every point checked and marked Verified by Advantage · Paid for, uses ${length} of your plan hours`
+      ? [
+          `Paid for · Uses ${length} of your plan hours · Shows Verification pending until done`,
+          `Every point checked and marked Verified by Advantage · Paid for, uses ${length} of your plan hours`,
+        ]
       : onPlanHours
-        ? on
-          ? `Verified by Advantage · ${price} on top of ${length} of your plan hours · Shows Verification pending until done`
-          : `Every point checked and marked Verified by Advantage · ${price} on top of your plan hours`
-        : on
-          ? `Verified by Advantage · ${price} for this match · Shows Verification pending until done`
-          : `Every point checked and marked Verified by Advantage · ${price} for this match`;
+        ? [
+            `Verified by Advantage · ${price} on top of ${length} of your plan hours · Shows Verification pending until done`,
+            `Every point checked and marked Verified by Advantage · ${price} on top of your plan hours`,
+          ]
+        : [
+            `Verified by Advantage · ${price} for this match · Shows Verification pending until done`,
+            `Every point checked and marked Verified by Advantage · ${price} for this match`,
+          ];
+  const line = on ? onLine : offLine;
   return {
     kind: "switch",
     on,

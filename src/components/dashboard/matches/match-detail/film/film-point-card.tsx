@@ -859,7 +859,6 @@ function EmptyThread() {
   );
 }
 
-/** A header glyph with no point to act on: drawn, disabled, untabbable. */
 /**
  * Flag a point: the one correction on a match Verified by Advantage. It
  * opens "Something still wrong? Tell us" on this point, the report the
@@ -884,13 +883,7 @@ function FlagPointButton({ point }: { point: MatchPoint }) {
         onClick={() =>
           report.ask(
             reportPointOf(
-              {
-                id: point.id,
-                pointNumber: point.pointNumber,
-                setNumber: point.setNumber,
-                gameScoreRaw: point.gameScoreRaw,
-                pointScoreRaw: point.pointScoreRaw,
-              },
+              point,
               `${pointResultLabel(point, filterContext)} · ${lastNameOf(winner.name)} won`,
             ),
           )
@@ -903,6 +896,7 @@ function FlagPointButton({ point }: { point: MatchPoint }) {
   );
 }
 
+/** A header glyph with no point to act on: drawn, disabled, untabbable. */
 function IdleIcon({ label, Icon }: { label: string; Icon: typeof Bookmark }) {
   return (
     <button type="button" aria-label={label} disabled className={ICON_BUTTON}>

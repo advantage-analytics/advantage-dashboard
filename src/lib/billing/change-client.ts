@@ -3,12 +3,9 @@
  * (`/api/billing/change`): ask for it, or take it back.
  */
 
-import type { ScheduledChange } from "./checkout-view";
 import type { PlanAt } from "./plan-change";
 
-export type PlanChangeAnswer =
-  /** The change now waiting at Stripe, or null when none is. */
-  { ok: true; change: ScheduledChange | null } | { ok: false; message: string };
+export type PlanChangeAnswer = { ok: true } | { ok: false; message: string };
 
 async function post(
   body: Record<string, unknown>,
@@ -20,20 +17,10 @@ async function post(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (response.ok) return { ok: true };
     const answer = (await response.json().catch(() => null)) as {
-      change?: { to?: PlanAt; on?: string } | null;
       error?: string;
     } | null;
-    if (response.ok) {
-      const change = answer?.change;
-      return {
-        ok: true,
-        change:
-          change?.to && change.on
-            ? { to: change.to, effectiveOn: change.on.slice(0, 10) }
-            : null,
-      };
-    }
     return {
       ok: false,
       message: answer?.error ?? `${failed} Try again in a moment.`,

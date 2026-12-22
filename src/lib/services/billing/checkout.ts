@@ -31,14 +31,6 @@
  * row is written: `syncSubscription()` cancels and refunds it.
  */
 
-import {
-  allowanceFor,
-  type AllowanceWorkspace,
-} from "@/lib/services/splitstep/allowance";
-import {
-  CHECK_CREDIT_KIND,
-  scopeToAllowance,
-} from "@/lib/services/splitstep/quota";
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -54,8 +46,18 @@ import {
 } from "@/lib/billing/plans";
 import { ownsPersonalMatch } from "@/lib/data/match-verification";
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
-import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
-import { sumUsedSeconds, type UsageRow } from "@/lib/services/splitstep/quota";
+import {
+  addMonthsUtc,
+  allowanceFor,
+  type AllowanceWorkspace,
+} from "@/lib/services/splitstep/allowance";
+import {
+  CHECK_CREDIT_KIND,
+  scopeToAllowance,
+  sumUsedSeconds,
+  type UsageRow,
+} from "@/lib/services/splitstep/quota";
+import { secondsLeft } from "@/lib/data/usage-format";
 import { expandableId } from "@/lib/services/credits/checkout";
 import {
   autoAddToLabelTodo,
@@ -170,8 +172,10 @@ export type CheckoutUser = {
 export type CheckoutRequest =
   | { kind: "plan"; plan: PaidPlanId; period: PlanPeriod }
   | { kind: "hours"; hours: number }
-  /** One verified match of `seconds` of video, priced by its length. */
-  /** `onPlanHours`: the check alone, the analysis coming off plan hours. */
+  /**
+   * One verified match of `seconds` of video, priced by its length.
+   * `onPlanHours`: the check alone, the analysis coming off plan hours.
+   */
   | { kind: "match"; seconds: number; onPlanHours?: true }
   /** A person's check of the buyer's own analysed match, priced by its length. */
   | { kind: "verify"; matchId: string };
@@ -941,7 +945,7 @@ export async function playerPlanHoursLeft(
     })[]
   ).filter((usage) => usage.paid_basis !== "free_match");
   const used = sumUsedSeconds(rows);
-  return Math.max(0, allowance.capSeconds - used);
+  return secondsLeft(used, allowance.capSeconds);
 }
 
 /**
@@ -980,7 +984,6 @@ async function startMatchCheckout(params: {
     // Player whose plan hours cover the video. Decided here, off the ledger,
     // never taken from the request: asked for without them it is refused, so
     // nobody pays for a check their hours cannot carry.
-    let onPlanHours = false;
     if (request.onPlanHours) {
       const left = await (params.planHoursLeft ?? playerPlanHoursLeft)(
         admin,
@@ -994,8 +997,8 @@ async function startMatchCheckout(params: {
           "plan_hours_short",
         );
       }
-      onPlanHours = true;
     }
+    const onPlanHours = request.onPlanHours === true;
     const cents = verifiedMatchPriceCents(
       request.seconds,
       discounted,

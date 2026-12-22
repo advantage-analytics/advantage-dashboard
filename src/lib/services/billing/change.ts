@@ -190,10 +190,9 @@ export async function setPlanChange(params: {
 
     if (keep) {
       // Nothing waiting (or it already happened): the plan is already kept.
-      if (!held || !pendingChangeOf(held)) {
-        return { ok: true, value: { change: null } };
+      if (held && pendingChangeOf(held)) {
+        await stripe.subscriptionSchedules.release(held.id);
       }
-      await stripe.subscriptionSchedules.release(held.id);
       return { ok: true, value: { change: null } };
     }
 
@@ -303,17 +302,23 @@ export async function setPlanChange(params: {
   }
 }
 
+/** A subscription's schedule as an object, read when it came as an id. */
+async function scheduleOf(
+  stripe: Stripe,
+  schedule: Schedule | string,
+): Promise<Schedule> {
+  return typeof schedule === "string"
+    ? stripe.subscriptionSchedules.retrieve(schedule)
+    : schedule;
+}
+
 /** Whether the subscription's schedule is one this file made. */
 export async function ownScheduleHeld(
   stripe: Stripe,
   subscription: Stripe.Subscription,
 ): Promise<boolean> {
   if (!subscription.schedule) return false;
-  const schedule =
-    typeof subscription.schedule === "string"
-      ? await stripe.subscriptionSchedules.retrieve(subscription.schedule)
-      : subscription.schedule;
-  return isOurs(schedule);
+  return isOurs(await scheduleOf(stripe, subscription.schedule));
 }
 
 /**
@@ -328,10 +333,7 @@ export async function releaseOwnSchedule(
   if (!subscription.schedule) return "none";
   const id = expandableId(subscription.schedule as string | { id: string });
   if (!id) return "none";
-  const schedule =
-    typeof subscription.schedule === "string"
-      ? await stripe.subscriptionSchedules.retrieve(id)
-      : subscription.schedule;
+  const schedule = await scheduleOf(stripe, subscription.schedule);
   if (!isOurs(schedule)) return "foreign";
   if (schedule.status === "active" || schedule.status === "not_started") {
     await stripe.subscriptionSchedules.release(id);

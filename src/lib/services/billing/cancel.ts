@@ -82,6 +82,7 @@ export async function setPlanEnding(params: {
     }
     const subscription = await stripe.subscriptions.retrieve(
       row.stripe_subscription_id,
+      { expand: ["schedule"] },
     );
     if (
       expandableId(subscription.customer as string | { id: string } | null) !==
@@ -110,26 +111,23 @@ export async function setPlanEnding(params: {
     // refuses both directions under one, and our flags do not say its end.
     // Our own change-at-renewal schedule (`change.ts`) gives way to a
     // cancellation: ending the plan replaces moving to a smaller one.
-    const scheduled = keep
-      ? subscription.schedule
-        ? "foreign"
-        : "none"
-      : await releaseOwnSchedule(stripe, subscription);
-    if (keep && subscription.schedule) {
+    if (subscription.schedule) {
+      const ours = keep
+        ? await ownScheduleHeld(stripe, subscription)
+        : (await releaseOwnSchedule(stripe, subscription)) !== "foreign";
+      if (!ours) {
+        return refuse(
+          "has_schedule",
+          409,
+          keep
+            ? "A change to your plan is already scheduled. Contact us to keep your plan."
+            : "A change to your plan is already scheduled. Contact us to cancel your plan.",
+          "has_schedule",
+        );
+      }
       // Nothing of a cancellation's to take back under a schedule; a change
       // waiting for renewal is taken back by the change endpoint.
-      const held = await ownScheduleHeld(stripe, subscription);
-      if (held) return { ok: true, value: endingOf(subscription) };
-    }
-    if (scheduled === "foreign") {
-      return refuse(
-        "has_schedule",
-        409,
-        keep
-          ? "A change to your plan is already scheduled. Contact us to keep your plan."
-          : "A change to your plan is already scheduled. Contact us to cancel your plan.",
-        "has_schedule",
-      );
+      if (keep) return { ok: true, value: endingOf(subscription) };
     }
 
     const before = endingOf(subscription);

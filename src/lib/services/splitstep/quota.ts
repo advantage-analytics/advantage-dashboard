@@ -906,7 +906,7 @@ export async function peekQuota(
     allowance.windowed &&
     allowance.kind === "none" &&
     verify !== true;
-  const [usage, credits, freeMatch] = await Promise.all([
+  const [usage, credits, freeMatch, checkSeconds] = await Promise.all([
     scopeToAllowance(
       supabase
         .from("processing_usage")
@@ -937,6 +937,10 @@ export async function peekQuota(
           .eq("paid_basis", "free_match")
           .eq("released", false)
       : Promise.resolve(null),
+    // A Player's verified upload can also go on plan hours, with a paid check.
+    chosenKind === "verified" && workspace.plan === "player"
+      ? readCheckSeconds(supabase, workspace.id, now)
+      : Promise.resolve(0),
   ]);
   if (freeMatch?.error) {
     throw new Error(
@@ -957,21 +961,14 @@ export async function peekQuota(
   // gets none of them, so they read as used up for this peek.
   const planHoursFit =
     chosenKind === null || chosenKind === defaultCreditKind(workspace.plan);
-  // A Player's verified upload can also go on plan hours, with a paid check:
-  // counted as what a verified upload may be, never added to verified hours.
-  const checkSeconds =
-    chosenKind === "verified" && !planHoursFit
-      ? await readCheckSeconds(supabase, workspace.id, now)
-      : 0;
-  const creditSeconds =
-    checkSeconds > 0
-      ? verifiedFitSeconds({
-          plan: workspace.plan,
-          verifiedSeconds: credits.seconds,
-          planLeftSeconds: secondsLeft(usedSeconds, capSeconds),
-          checkSeconds,
-        })
-      : credits.seconds;
+  // That paid check is counted as what a verified upload may be, never added
+  // to verified hours.
+  const creditSeconds = verifiedFitSeconds({
+    plan: workspace.plan,
+    verifiedSeconds: credits.seconds,
+    planLeftSeconds: secondsLeft(usedSeconds, capSeconds),
+    checkSeconds,
+  });
   return {
     ...buildPeek(
       planHoursFit ? usedSeconds : Math.max(usedSeconds, capSeconds),

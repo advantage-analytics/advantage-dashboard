@@ -353,6 +353,7 @@ async function prepareUpgrade(params: {
 
     const subscription = await stripe.subscriptions.retrieve(
       row.stripe_subscription_id,
+      { expand: ["schedule"] },
     );
     const customerId = expandableId(
       subscription.customer as string | { id: string } | null,
