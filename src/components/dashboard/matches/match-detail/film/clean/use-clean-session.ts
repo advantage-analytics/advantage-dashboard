@@ -371,7 +371,10 @@ export function checkPointRows(
   const now = settled.find((p) => p.id === pointId)!;
   if (now.ending === null || now.winner === null) {
     return {
-      error: `Point ${point.pointIndex + 1} has no ending yet. Call its last shot in, out or net, then check it.`,
+      // The point just ticked: "this point", never a number the list
+      // does not show.
+      error:
+        "This point has no ending yet. Call its last shot in, out or net, then check it.",
     };
   }
   return tick(settled);

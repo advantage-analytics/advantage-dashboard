@@ -761,6 +761,25 @@ test.describe("Check match: game won, asked on the bands (variant D)", () => {
     ]);
   });
 
+  test("the room's list prints no point numbers, so its questions name none", () => {
+    const rows = toLabelPoints(source);
+    const q = overflowBandQuestions(
+      gameOverflow(rows, false),
+      labelScores(rows, false).games,
+      rows,
+      {},
+      false,
+    );
+    const g1 = q.get(gameKey({ setNumber: 1, gameNumber: 1 }));
+    const g2 = q.get(gameKey({ setNumber: 1, gameNumber: 2 }));
+    expect(g2?.text).toBe("This game may start a point earlier");
+    for (const text of [g1?.text, g1?.title, g2?.text, g2?.title]) {
+      expect(text).not.toMatch(/[Pp]oints? \d/);
+    }
+    expect(g1?.title).toContain("game 1 is won before its last point");
+    expect(g2?.title).toContain("Move that point into game 2");
+  });
+
   test("an ad-side leftover cannot open game 2: only Recheck", () => {
     const q = ask({ q5: "ad" });
     expect(q.get(gameKey({ setNumber: 1, gameNumber: 2 }))).toBeUndefined();

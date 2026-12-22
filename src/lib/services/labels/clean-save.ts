@@ -16,6 +16,7 @@
  * `undoCleanSave` puts that backup back the same way.
  */
 
+import { pointPlace, sentenceCase } from "./point-place";
 import type { AdminClient } from "@/lib/supabase/admin";
 import {
   HAND_LABELLED_FLAG,
@@ -138,6 +139,8 @@ export interface CleanSaveInput {
 export interface CleanSavePlan {
   /** Why nothing may be written; empty when the plan can run. */
   problems: string[];
+  /** The point each of `problems` is about, in the same order. */
+  problemPointIds: string[];
   insertPoints: Row[];
   updatePoints: { id: string; patch: Row }[];
   deletePoints: string[];
@@ -216,6 +219,16 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const storedShot = new Map(published.shots.map((s) => [s.id as string, s]));
   const afterRow = new Map(input.after.map((p) => [p.id, p]));
   const problems: string[] = [];
+  const problemPointIds: string[] = [];
+  // A point is named by where the list shows it (its set, game and score),
+  // never by a number the list does not print; its id rides beside the
+  // sentence so the room can go to it.
+  const problem = (pointId: string, say: (place: string) => string) => {
+    problems.push(
+      say(sentenceCase(pointPlace(input.after, adScoring, start, pointId))),
+    );
+    problemPointIds.push(pointId);
+  };
 
   // A point the cleaning made (a split's second half) takes a new id.
   const idOf = new Map<string, string>();
@@ -274,8 +287,10 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     if (removable(afterRow.get(id))) deletePoints.push(id);
     else {
       const row = afterRow.get(id)!;
-      problems.push(
-        `Point ${row.pointIndex + 1} can't be saved as it stands: it needs a server, a winner and an ending.`,
+      problem(
+        row.id,
+        (place) =>
+          `${place} can't be saved yet: it needs a server, a winner and an ending.`,
       );
     }
   }
@@ -287,8 +302,9 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       !now.points.has(row.id) &&
       !removable(row)
     ) {
-      problems.push(
-        `Point ${row.pointIndex + 1} can't be saved yet: it needs a winner. Call its last shot.`,
+      problem(
+        row.id,
+        (place) => `${place} has no winner yet. Call its last shot, then save.`,
       );
     }
   }
@@ -436,6 +452,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
 
   return {
     problems,
+    problemPointIds,
     insertPoints: insertRows,
     updatePoints: [...patches]
       .filter(([id]) => !deleting.has(id))
