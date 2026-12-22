@@ -593,6 +593,9 @@ function loadRoute(
           calls.season.push({ sides, deps });
           return scenario.season;
         },
+        // No points cache in a spec: every read goes to the loader stub.
+        requestCaching: async () => null,
+        requestPersonalCaching: async () => null,
       },
       "@/lib/supabase/server": { createClient: async () => ({}) },
       "@/lib/supabase/admin": {
@@ -782,6 +785,22 @@ test.describe("/api/player-insight", () => {
     expect(messages[0].role).toBe("user");
     expect(context).toEqual({ viewerId: "u-coach" });
     expect(options).toEqual({ span: "player.insight" });
+  });
+
+  test("the same season asked again → the claim as it was written, with no second model call", async () => {
+    const calls = newCalls();
+    const POST = loadRoute(
+      { workspace: TEAM_WORKSPACE, sides: SIDES, season: SEASON },
+      calls,
+    );
+    const first = await (await POST(post({ playerId: PLAYER }))).json();
+    const again = await POST(post({ playerId: PLAYER }));
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(first);
+    // The season is read both times (its signature is the key); the model
+    // is asked once.
+    expect(calls.season).toHaveLength(2);
+    expect(calls.llm).toHaveLength(1);
   });
 
   test("the adapter failing to open → 500 internal_error", async () => {
