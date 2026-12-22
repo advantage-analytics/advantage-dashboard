@@ -40,6 +40,13 @@
 -- holds from its players. The rule is reused here, not written again, so this
 -- does not add a sixth copy to keep in step with can_read_match().
 --
+-- A job counts only when the match's own creator sent it, or when it reached
+-- the vendor (external_job_id, which the server alone writes). Anyone eligible
+-- to upload for a team can insert a job on any of its matches from a browser,
+-- and without this one stray row would show every reader "Uploading" or
+-- "Failed" in place of a finished report. Jobs an admin sends for somebody
+-- else are therefore seen from the hand-over on, not while they upload.
+--
 -- It reads and never writes, and the table's own policies are untouched, so
 -- cancel, retry, resubmit and reap_stalled_uploads() (SECURITY INVOKER) still
 -- reach the uploader's jobs alone.
@@ -90,9 +97,14 @@ as $$
          pj.queued_ack_at,
          pj.vendor_started_at
     from public.processing_jobs pj
+    join public.matches m on m.id = pj.match_id
    where pj.match_id = any (p_match_ids)
      and pj.match_id in (select public.visible_match_ids())
      and pj.created_by is distinct from (select auth.uid())
+     and (
+       pj.created_by is not distinct from m.created_by
+       or pj.external_job_id is not null
+     )
    order by pj.created_at desc;
 $$;
 

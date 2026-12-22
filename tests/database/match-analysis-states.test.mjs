@@ -222,6 +222,30 @@ test("no key, URL, token, vendor id, message, uploader or billed length leaves",
   );
 });
 
+test("a job somebody else adds to a match is not shown until it reaches the vendor", async () => {
+  // What an eligible teammate can insert from a browser on a match they did
+  // not record: a newer row that would read as the match's current state.
+  const seen = () =>
+    states(people.owner).then((rows) =>
+      rows.filter((r) => r.match_id === played).map((r) => r.status),
+    );
+  await db.exec(`
+    insert into processing_jobs(match_id, created_by, status, created_at)
+    values ('${played}', '${people.player}', 'uploading', now() + interval '1 hour')`);
+  try {
+    assert.deepEqual(await seen(), ["queued"]);
+    // The server hands one over: an admin's upload for this player, say.
+    await db.exec(`
+      update processing_jobs set external_job_id = 'v', status = 'processing'
+       where created_by = '${people.player}'`);
+    assert.deepEqual(await seen(), ["processing", "queued"]);
+  } finally {
+    await db.exec(
+      `delete from processing_jobs where created_by = '${people.player}'`,
+    );
+  }
+});
+
 test("the table itself stays per-uploader, so nobody else can end a job", async () => {
   assert.deepEqual(
     await as(people.owner, "select id from processing_jobs"),

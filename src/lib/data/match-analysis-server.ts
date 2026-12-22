@@ -35,6 +35,7 @@ import {
 import { formatClock } from "@/components/dashboard/matches/new-match-wizard/utils";
 // Pure and type-only on supabase-js, so safe in the client graph this loader is in.
 import { hideInFlightReprocess } from "@/lib/services/splitstep/reprocess";
+import { isMissingFunction } from "@/lib/supabase/missing-function";
 
 interface JobRow {
   id: string;
@@ -139,9 +140,6 @@ function fromSharedRow({
   };
 }
 
-/** The function is not on this database yet, so nobody else's job is known. */
-const FUNCTION_MISSING = new Set(["PGRST202", "42883"]);
-
 /**
  * Analysis state for each of `matchIds`, keyed by match id.
  *
@@ -231,7 +229,7 @@ export async function loadMatchAnalysis(
   }
 
   if (shared.error) {
-    if (options.strict && !FUNCTION_MISSING.has(shared.error.code)) {
+    if (options.strict && !isMissingFunction(shared.error)) {
       throw new Error(
         `Could not read shared processing jobs: ${shared.error.message}`,
       );
