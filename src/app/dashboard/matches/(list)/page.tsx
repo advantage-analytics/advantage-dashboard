@@ -68,11 +68,11 @@ export const metadata = { title: "Matches" };
  * ── A known limit, not an oversight ─────────────────────────────────────────
  * The realtime subscription filters `created_by=eq.<viewer>`, because
  * `processing_jobs` has no program column to filter on and Realtime takes only
- * simple column predicates. So in a team workspace a coach sees live progress
- * for their own uploads and needs a refresh for a player's. `players_can_upload`
- * defaults to false, which makes the coach the uploader in the ordinary case;
- * closing the gap properly means a program column on `processing_jobs`, not a
- * fan-out of per-match channels.
+ * simple column predicates. Row security would drop a teammate's rows anyway.
+ * So in a team workspace every reader sees where a teammate's match stands as
+ * of the page load (`match_analysis_states()`), live progress for their own
+ * uploads, and needs a refresh for the rest. Following those live too means a
+ * status-only table Realtime can publish, not a fan-out of per-match channels.
  */
 const RECORD_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

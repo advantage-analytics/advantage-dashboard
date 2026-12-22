@@ -147,6 +147,8 @@ export interface EntryMatch {
   sourceProvider?: string | null;
   /** `processing_jobs.id` from the analysis map — what a retry acts on. */
   jobId?: string | null;
+  /** The job is a teammate's, from the analysis map: seen, never acted on. */
+  uploadedByOther?: boolean;
   /** When the job row last moved, from the analysis map — `isSubmitStalled()`'s staleness input. */
   updatedAt?: string | null;
   /** The vendor's job reference, from the analysis map — an accepted job is never stalled. */

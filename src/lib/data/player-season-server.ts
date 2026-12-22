@@ -103,9 +103,8 @@ import { lobShotKeys } from "@/components/dashboard/matches/match-detail/match-f
  * not folded here even when it still holds points from an earlier attempt; it
  * still counts in `matchesPlayed`. A stats row alone — a hand-entered result
  * — has nothing the point-level calculators can count, so a match also needs
- * points. `processing_jobs` is per-creator under RLS, exactly as on the
- * report: a viewer who did not submit a match's video sees no job for it, and
- * both surfaces read it from its source provider instead.
+ * points. The job state is the same for every reader of the match, whoever
+ * sent its video (`match_analysis_states()`), exactly as on the report.
  *
  * ── The one service-role read ───────────────────────────────────────────────
  * Everything runs as the viewer under RLS except the ball-paths file: the
@@ -450,9 +449,9 @@ export async function readAnalyzedMatches(
     // The report's own gate: in flight, failed, cancelled — not a finished
     // analysis to fold.
     if (matchPageKind(analysis) !== "report") return false;
-    // A video match is read whether or not this viewer can see its job:
-    // `processing_jobs` is per-creator under RLS, so a teammate's upload
-    // reads job-less here exactly as it does on the report, which draws it.
+    // A video match is read whether or not a job came back for it: one whose
+    // job is gone reads job-less here exactly as it does on the report, which
+    // draws it.
     if (jobs.has(match.id) || isDerived(match)) return true;
     return (
       statsByKey.has(statKey(match.id, true)) ||

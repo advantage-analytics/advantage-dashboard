@@ -68,6 +68,7 @@ import {
 } from "./cancel-analysis-dialog";
 import { DeleteMatchDialog } from "../match-actions/delete-match-dialog";
 import {
+  DRAWER_NO_ACTION_TITLE,
   STEPPER_COPY,
   analysisStepsView,
   type AnalysisStepBody,
@@ -198,6 +199,8 @@ export function AnalysisSteps({
 
   const view = analysisStepsView(analysis, snapshotAt ?? clock);
   const jobId = analysis.jobId;
+  // Somebody else's upload: seen, with none of its actions or instructions.
+  const viewOnly = analysis.uploadedByOther === true;
   // Read with the page: a job that has since failed past its upload has its
   // own retry, and these would hide it.
   const liveUploadActions =
@@ -231,8 +234,18 @@ export function AnalysisSteps({
             >
               {step.body && (
                 <StepBody
-                  body={step.body}
-                  canAct={canAct}
+                  body={
+                    viewOnly &&
+                    analysis.status === "processing" &&
+                    step.body.kind === "note"
+                      ? {
+                          ...step.body,
+                          text: STEPPER_COPY.otherUploader.processing,
+                        }
+                      : step.body
+                  }
+                  canAct={canAct && !viewOnly}
+                  viewOnly={viewOnly}
                   jobId={jobId}
                   matchId={matchId}
                   onCancel={onCancel ?? (() => setCancelOpen(true))}
@@ -282,6 +295,7 @@ export function AnalysisSteps({
 function StepBody({
   body,
   canAct,
+  viewOnly,
   jobId,
   matchId,
   onCancel,
@@ -292,6 +306,8 @@ function StepBody({
 }: {
   body: AnalysisStepBody;
   canAct: boolean;
+  /** Somebody else uploaded it (`MatchAnalysis.uploadedByOther`). */
+  viewOnly: boolean;
   jobId: string | undefined;
   matchId: string;
   onCancel?: () => void;
@@ -318,7 +334,7 @@ function StepBody({
               {body.eta}
             </p>
           )}
-          <UploadKeepOpenNote />
+          {!viewOnly && <UploadKeepOpenNote />}
           {uploadActions}
         </>
       );
@@ -405,14 +421,16 @@ function StepBody({
           role={body.stalled ? "status" : "alert"}
         >
           <p className="text-[13px] leading-5 font-medium text-[var(--ink-900)]">
-            {body.headline}
+            {viewOnly ? DRAWER_NO_ACTION_TITLE : body.headline}
           </p>
-          <p className={NOTE}>{body.body}</p>
+          <p className={NOTE}>
+            {viewOnly ? STEPPER_COPY.otherUploader.stopped : body.body}
+          </p>
           {/* RecoveryAction owns retry-vs-link-vs-nothing. Its retry button
               brings its own top margin; the step body's rhythm replaces it. */}
           {uploadActions && !body.stalled ? (
             uploadActions
-          ) : (
+          ) : viewOnly ? null : (
             <div className="[&>a]:mt-2 [&>div]:mt-2">
               <RecoveryAction
                 recovery={body.recovery}

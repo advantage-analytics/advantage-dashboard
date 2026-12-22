@@ -720,3 +720,27 @@ test("the match page offers Delete to the match's creator, and the dialog mounts
     "Delete this match?",
   );
 });
+
+// ─── Somebody else's upload ────────────────────────────────────────────────
+
+test("a match somebody else uploaded shows its state and offers nothing to press", () => {
+  for (const { id, analysis } of CASES) {
+    const html = renderToStaticMarkup(
+      React.createElement(AnalysisSteps, {
+        analysis: { ...analysis, note: undefined, uploadedByOther: true },
+        matchId: MATCH_ID,
+        match: MATCH,
+        snapshotAt: NOW,
+        // Even a caller that got this wrong cannot offer the action.
+        canAct: true,
+      }),
+    );
+    expect(html, id).not.toMatch(/<button|<a /);
+    // The tab it is uploading from is not this reader's.
+    expect(html, id).not.toContain("Keep this tab open");
+    if (analysis.status === "failed" || analysis.status === "uploaded") {
+      expect(html, id).toContain("Analysis stopped");
+      expect(html, id).toContain("Whoever uploaded this video");
+    }
+  }
+});

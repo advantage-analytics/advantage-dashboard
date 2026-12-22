@@ -152,6 +152,12 @@ export interface MatchAnalysis {
    * analysis again" only when the viewer is this id.
    */
   createdBy?: string;
+  /**
+   * The job is somebody else's, read through `match_analysis_states()`: its
+   * status is the viewer's to see and its actions are not. Set with
+   * `createdBy` absent.
+   */
+  uploadedByOther?: true;
   /** When the row last moved, ISO. The staleness input for `isSubmitStalled`. */
   updatedAt?: string;
   jobReference?: string;

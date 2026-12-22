@@ -480,7 +480,9 @@ async function analyses(
   ids: string[],
 ): Promise<Map<string, MatchAnalysis>> {
   const maps = await Promise.all(
-    chunks(ids).map((chunk) => loadMatchAnalysis(db, chunk)),
+    chunks(ids).map((chunk) =>
+      loadMatchAnalysis(db, chunk, { allJobsReadable: true }),
+    ),
   );
   return new Map(maps.flatMap((map) => [...map]));
 }
@@ -880,7 +882,7 @@ export const getAdminMatchReport = cache(async function getAdminMatchReport(
       myPlayerIds: async () => (row.created_by ? [row.created_by] : []),
       kpiHistory: false,
     }),
-    loadMatchAnalysis(db, [matchId]),
+    loadMatchAnalysis(db, [matchId], { allJobsReadable: true }),
     workspaces(db, row.program_id ? [row.program_id] : []),
     labelSessions(db, [matchId]),
     bandsFor(db, row.program_id ?? row.created_by),

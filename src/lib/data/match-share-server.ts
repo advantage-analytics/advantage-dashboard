@@ -1275,7 +1275,7 @@ export const getSharedMatchData = cache(
         : Promise.resolve(false),
       // The job's state, read as the dashboard reads it — never reaped or
       // reconciled from here: an anonymous page view must not move a job.
-      loadMatchAnalysis(admin, [matchId]),
+      loadMatchAnalysis(admin, [matchId], { allJobsReadable: true }),
       // The Teammate pill and the two-name practice notice: an existence read
       // on the match's own roster, spent only when `opponent_player_id` is not
       // already a seat. Only the boolean leaves this loader.

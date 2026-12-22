@@ -294,6 +294,7 @@ export async function readScheduleWithClient(
       duration: formatMatchDuration(match.duration) || null,
       sourceProvider: match.source_provider ?? null,
       jobId: analysis?.jobId ?? null,
+      ...(analysis?.uploadedByOther && { uploadedByOther: true }),
       updatedAt: analysis?.updatedAt ?? null,
       jobReference: analysis?.jobReference ?? null,
       uploadPercent: analysis?.uploadPercent ?? null,
