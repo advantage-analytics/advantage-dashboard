@@ -3,6 +3,7 @@ import {
   secondsSince,
   toMb,
   track,
+  UPLOAD_PROGRESS_MILESTONES,
   type ContinueBlockedReason,
   type UploadChoice,
   type VideoFacts,
@@ -10,6 +11,7 @@ import {
 import type { Discipline } from "@/lib/schedule/types";
 import type { VideoRejectionReason } from "@/lib/services/upload/types";
 import type { VideoProbe } from "@/lib/video/probe";
+import type { VideoUploadProgress } from "@/lib/services/splitstep/submit-match-video";
 
 /**
  * Upload-funnel analytics for the wizard (`upload_*`, `video_selected`,
@@ -27,7 +29,14 @@ let wizardStartedAt: number | null = null;
 // own file rather than the next one picked.
 const transfers = new Map<
   string,
-  { startedAt: number; bytes: number | null }
+  {
+    startedAt: number;
+    bytes: number | null;
+    /** Whole percent of the bytes sent so far; 0 until any have moved. */
+    percent: number;
+    /** `upload_progress` milestones already sent for this transfer. */
+    milestones: Set<number>;
+  }
 >();
 
 // The last step view sent, so a re-render that changes nothing sends nothing.
@@ -156,7 +165,44 @@ export function trackMatchCreated(matchId: string): void {
 }
 
 export function trackTransferStarted(matchId: string): void {
-  transfers.set(matchId, { startedAt: Date.now(), bytes: selectedVideoBytes });
+  transfers.set(matchId, {
+    startedAt: Date.now(),
+    bytes: selectedVideoBytes,
+    percent: 0,
+    milestones: new Set(),
+  });
+}
+
+/**
+ * One progress report from the transfer. Remembers how far it got (for a
+ * later `upload_failed`) and sends `upload_progress` the first time it
+ * crosses each of 25, 50 and 75% — so a stalled upload, which stops sending
+ * them, reads apart from a slow one that still does. The `preparing` stage
+ * (cutting the file in the browser) counts its own percent and is skipped.
+ */
+export function trackUploadProgress(
+  matchId: string,
+  progress: Pick<
+    VideoUploadProgress,
+    "stage" | "pct" | "bytesUploaded" | "bytesTotal"
+  >,
+): void {
+  const transfer = transfers.get(matchId);
+  if (!transfer || progress.stage !== "uploading") return;
+  if (!Number.isFinite(progress.pct)) return;
+  const percent = Math.max(0, Math.min(100, Math.floor(progress.pct)));
+  transfer.percent = Math.max(transfer.percent, percent);
+  for (const milestone of UPLOAD_PROGRESS_MILESTONES) {
+    if (percent < milestone || transfer.milestones.has(milestone)) continue;
+    transfer.milestones.add(milestone);
+    track("upload_progress", {
+      milestone,
+      percent_uploaded: percent,
+      bytes_uploaded_mb: toMb(progress.bytesUploaded),
+      file_size_mb: toMb(progress.bytesTotal),
+      elapsed_sec: secondsSince(transfer.startedAt),
+    });
+  }
 }
 
 export function trackUploadCompleted(matchId: string): void {
@@ -189,6 +235,8 @@ export function trackUploadFailed(
     failure_reason: null,
     error_message: safeErrorMessage(error),
     file_size_mb: bytes == null ? null : toMb(bytes),
+    percent_uploaded: transfer ? transfer.percent : null,
+    upload_elapsed_sec: transfer ? secondsSince(transfer.startedAt) : null,
     ...videoFacts(null),
   });
 }
@@ -211,6 +259,8 @@ export function trackVideoRejected(
     failure_reason: reason,
     error_message: safeErrorMessage(error),
     file_size_mb: toMb(file.size),
+    percent_uploaded: null,
+    upload_elapsed_sec: null,
     ...videoFacts(probe),
   });
 }

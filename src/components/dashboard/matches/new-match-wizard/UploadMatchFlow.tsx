@@ -73,6 +73,7 @@ import {
   trackTransferStarted,
   trackUploadCompleted,
   trackUploadFailed,
+  trackUploadProgress,
   trackUploadStarted,
   trackUploadStepViewed,
 } from "./upload-analytics";
@@ -206,6 +207,8 @@ export function UploadMatchFlow({
 
   const handleVideoUpload = useCallback((event: VideoUploadEvent) => {
     if (event.kind === "started") trackTransferStarted(event.matchId);
+    else if (event.kind === "progress")
+      trackUploadProgress(event.matchId, event.progress);
     else if (event.kind === "done") trackUploadCompleted(event.matchId);
     else if (event.kind === "failed")
       trackUploadFailed("transfer", event.error, event.matchId);

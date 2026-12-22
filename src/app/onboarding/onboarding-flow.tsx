@@ -567,6 +567,10 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
   const submitGuardian = () => {
     if (!guardianReady) return;
     setError(null);
+    // Before the action, as on the player's finish: success redirects on the
+    // server. The persona only — never the player's name, class year or the
+    // consent box.
+    track("onboarding_completed", { path: "guardian", persona: "junior" });
     startTransition(async () => {
       const result = await finishGuardianOnboarding({
         firstName,
