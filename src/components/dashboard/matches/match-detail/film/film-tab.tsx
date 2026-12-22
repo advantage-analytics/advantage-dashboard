@@ -1577,7 +1577,7 @@ function FilmRoom({
         session: clean,
         active: cleaning,
         onStart: startCleaning,
-        onDone: (left: boolean) => finishCleaning(left),
+        onDone: finishCleaning,
         saves: cleanSaves,
         saving: cleanSave.busy,
         saveError: cleanSave.error,

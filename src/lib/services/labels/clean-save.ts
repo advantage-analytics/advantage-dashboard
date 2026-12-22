@@ -16,8 +16,9 @@
  * `undoCleanSave` puts that backup back the same way.
  */
 
-import { pointPlace, sentenceCase } from "./point-place";
+import { pointPlace } from "./point-place";
 import type { AdminClient } from "@/lib/supabase/admin";
+import { capitalize } from "@/lib/utils";
 import {
   HAND_LABELLED_FLAG,
   SELF_CLEANED_FLAG,
@@ -225,7 +226,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   // sentence so the room can go to it.
   const problem = (pointId: string, say: (place: string) => string) => {
     problems.push(
-      say(sentenceCase(pointPlace(input.after, adScoring, start, pointId))),
+      say(capitalize(pointPlace(input.after, adScoring, start, pointId))),
     );
     problemPointIds.push(pointId);
   };

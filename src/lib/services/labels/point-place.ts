@@ -14,7 +14,7 @@ import type { LabelPoint, LabelStartScore } from "./session";
 /**
  * "the point at 30–15 in Set 2, Game 9". Falls back by what the rows know:
  * "a point in Set 2, Game 9" with no score, "a point" with no game. Reads as
- * the subject of a sentence; capitalise it with `sentenceCase`.
+ * the subject of a sentence; capitalise it with `capitalize`.
  */
 export function pointPlace(
   rows: readonly LabelPoint[],
@@ -33,9 +33,4 @@ export function pointPlace(
   return score.scoreBefore === null
     ? `a point in ${game}`
     : `the point at ${score.scoreBefore} in ${game}`;
-}
-
-/** "the point at…" as the start of a sentence. */
-export function sentenceCase(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }

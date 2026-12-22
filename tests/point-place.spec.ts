@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
-import { pointPlace, sentenceCase } from "@/lib/services/labels/point-place";
+import { pointPlace } from "@/lib/services/labels/point-place";
+import { capitalize } from "@/lib/utils";
 
 import { pt } from "./fixtures/film-point";
 
@@ -33,7 +34,7 @@ test("a point is named by its score, set and game", () => {
   expect(pointPlace(rows, true, null, "p4")).toBe(
     "the point at 30–15 in Set 2, Game 1",
   );
-  expect(sentenceCase(pointPlace(rows, true, null, "p4"))).toBe(
+  expect(capitalize(pointPlace(rows, true, null, "p4"))).toBe(
     "The point at 30–15 in Set 2, Game 1",
   );
 });

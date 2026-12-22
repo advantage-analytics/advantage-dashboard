@@ -318,12 +318,12 @@ export interface FilmFullscreenProps {
     session: CleanSession;
     active: boolean;
     onStart: () => void;
-    /** `left`: whether anything is still to check (the bar's own words). */
     /**
+     * `left`: whether anything is still to check (the bar's own words).
      * Resolves to the point a refused save is about, when it is about one:
      * the room goes to it.
      */
-    onDone: (left: boolean) => void | Promise<string | null>;
+    onDone: (left: boolean) => Promise<string | null>;
     /** Done saves first (`CleanBar`). */
     saves?: boolean;
     saving?: boolean;
@@ -1878,7 +1878,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     // then says so on its report. With something left it is only saved.
     // A save refused over one point goes to that point: the bar's message
     // names it by set, game and score, and this puts it on screen.
-    void Promise.resolve(endCleanMode?.(guideLeft)).then((refused) => {
+    void endCleanMode?.(guideLeft).then((refused) => {
       if (!refused) return;
       // A cut that hides it gives way, as for the next point to check.
       if (!visiblePoints.some((q) => q.id === refused)) filmFilters.clearAll();

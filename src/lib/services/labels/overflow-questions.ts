@@ -17,6 +17,7 @@ import type { GameOverflow } from "./game-shift";
 import { gameKey, isCountedPoint, type LabelGameBand } from "./score";
 import { labelledServeSide } from "./score-marks";
 import type { LabelPoint, LabelServeSide } from "./session";
+import { capitalize } from "@/lib/utils";
 
 export type BandQuestionAction =
   | { kind: "recheck"; label: string; pointId: string }
@@ -32,10 +33,6 @@ export interface BandQuestion {
 
 const plural = (n: number, one: string, many: string) =>
   n === 1 ? one : many.replace("{n}", String(n));
-
-function sentence(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 function pointsLabel(numbers: readonly number[]): string {
   if (numbers.length === 1) return `Point ${numbers[0]}`;
@@ -101,7 +98,7 @@ export function overflowBandQuestions(
           move: `By these winners, ${gameName} ends at point ${lastWon}. Move ${subject.toLowerCase()} into ${nextName}.`,
         }
       : {
-          adSide: `${sentence(theirs)} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`,
+          adSide: `${capitalize(theirs)} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`,
           tooMany: `By these winners, ${gameName} is won before ${theirs}. Usually one of them is wrong; if they are all right, ${theirs} ${n === 1 ? "starts" : "start"} ${nextName}.`,
           startsHere:
             n === 1
