@@ -419,15 +419,56 @@ test.describe("frame-rate boundary", () => {
     expect(result.error).toContain("24 fps");
   });
 
-  test("a constant 24 or 25 fps file is refused as recorded too low, not as variable", () => {
-    // 2026-12-02: a 25 fps recording (sample 25, average 25) was told to
-    // "export at a constant 30 fps", which only duplicates frames. A steady
-    // sub-30 rate gets the first check's reason and fix.
+  test("a steady 25 fps recording is accepted with one warning", () => {
+    // Event streams are 25 fps with no better original. The vendor completes
+    // most and refuses some as "video is 25.00 fps", so the warning says both
+    // that it may be rejected and that the hours come back.
+    const cases: Array<Partial<VideoProbe>> = [
+      { fps: 25, averageFps: 25 },
+      { fps: null, averageFps: 25 },
+      // Not MP4/MOV: the sample is all there is.
+      { fps: 25, averageFps: null },
+      // The browser dropped a frame of the 20 it sampled; the file did not.
+      { fps: 23.8, averageFps: 25 },
+    ];
+    for (const overrides of cases) {
+      const input = probe(overrides);
+      const result = evaluateVideoProbe(input);
+      const label = JSON.stringify(overrides);
+      expect(result.success, label).toBe(true);
+      expect(result.warnings, label).toEqual([
+        `Recorded at 25 fps. ${PROVIDER_DISPLAY_NAME} may still reject it after it uploads. If it does, your hours come back.`,
+      ]);
+      expect(result.notes, label).toBeUndefined();
+      expect(result.notices, label).toBeUndefined();
+      expect(formatProbeFps(input), label).toBe("25 fps");
+    }
+  });
+
+  test("a 25 fps recording that averages just under 25 is refused with a fix that works", () => {
+    // The vendor's gate is 25.0, so 24.99 would upload only to be rejected.
+    const result = evaluateVideoProbe(probe({ fps: 25, averageFps: 24.99 }));
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe("frame_rate");
+    expect(result.error).toContain("averages 24.99 fps");
+    expect(result.error).toContain("constant 25 fps");
+  });
+
+  test("a steady 25 fps recording still has to be 1080p", () => {
+    const result = evaluateVideoProbe(
+      probe({ fps: 25, averageFps: 25, width: 1280, height: 720 }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe("resolution");
+  });
+
+  test("a constant 24 fps file is refused as recorded too low, not as variable", () => {
+    // "Export at a constant 30 fps" only duplicates frames, so a steady rate
+    // gets the first check's reason and fix.
     const cases: Array<[Partial<VideoProbe>, string]> = [
-      [{ fps: 25, averageFps: 25 }, "25 fps"],
       [{ fps: 24, averageFps: 24 }, "24 fps"],
       [{ fps: 23.976, averageFps: 23.98 }, "24 fps"],
-      [{ fps: null, averageFps: 25 }, "25 fps"],
+      [{ fps: null, averageFps: 24 }, "24 fps"],
     ];
     for (const [overrides, shown] of cases) {
       const result = evaluateVideoProbe(probe(overrides));
