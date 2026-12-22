@@ -2,7 +2,7 @@
 
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Popover,
   PopoverContent,
@@ -16,6 +16,7 @@ import {
   type ReportPoint,
 } from "@/lib/data/match-verification";
 import { cn } from "@/lib/utils";
+import { useOptionalPointReport } from "./point-report-context";
 import { TellUsDialog } from "./tell-us-dialog";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
@@ -79,6 +80,18 @@ export function VerifiedFact({
     setOpen(false);
     setTelling(true);
   }
+
+  // The Video view's flag on a point opens this same dialog on that point
+  // (`point-report-context.tsx`). Registered only where a report may be sent.
+  const register = useOptionalPointReport()?.register;
+  useEffect(() => {
+    if (!canReport || !register) return;
+    return register((asked) => {
+      setReportPoint(asked);
+      setOpen(false);
+      setTelling(true);
+    });
+  }, [canReport, register]);
 
   return (
     <>
