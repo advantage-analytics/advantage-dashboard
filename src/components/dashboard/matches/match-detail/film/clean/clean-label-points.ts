@@ -14,6 +14,7 @@
  * server loader.
  */
 
+import { isNotAPoint, NOT_A_POINT } from "./not-a-point";
 import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
@@ -259,12 +260,7 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
   }
 }
 
-const NOT_A_POINT = "Not a point";
-
-/** A point the cleaner called "not a point": greyed, and gone once done. */
-export function isNotAPoint(point: Pick<MatchPoint, "resultType">): boolean {
-  return point.resultType === NOT_A_POINT;
-}
+export { isNotAPoint };
 
 /**
  * The scores an edit moved, written onto the film's points so the list and
