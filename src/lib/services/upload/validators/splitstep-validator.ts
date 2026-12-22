@@ -65,6 +65,7 @@ import {
   probeVideo,
   snapToStandardFps,
   STANDARD_FPS,
+  VideoProbeTimeoutError,
   type VideoProbe,
 } from "@/lib/video/probe";
 import {
@@ -498,6 +499,17 @@ export const UNREADABLE_VIDEO_MESSAGE =
   "We couldn't open this video. It may be damaged or still downloading. Download it again and add the new copy.";
 
 /**
+ * The refusal for a file the browser did not finish opening in time.
+ *
+ * Not "damaged": the timeouts seen came from a browser busy with other
+ * uploads, and the same file opened on the next pick (replay 01a29ca2,
+ * 2026-12-22). Telling the person to download it again sends them after a
+ * fault the file does not have.
+ */
+export const SLOW_VIDEO_READ_MESSAGE =
+  "This video took too long to open, which usually means the browser is busy. Wait a moment and add it again.";
+
+/**
  * Validate a video file for analysis.
  *
  * Cheap checks (name, size) run first so an obviously wrong file is rejected
@@ -542,6 +554,14 @@ export async function validateSplitStepVideo(
         warnings: [
           undecodableContainerWarning(acceptedExtensionOf(file.name)!),
         ],
+      };
+    }
+    if (err instanceof VideoProbeTimeoutError) {
+      return {
+        success: false,
+        reason: "read_timeout",
+        error: SLOW_VIDEO_READ_MESSAGE,
+        cause: describeCause(err),
       };
     }
     // The probe's own messages ("may be corrupt or use a codec…") explain
