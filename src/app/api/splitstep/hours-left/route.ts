@@ -4,7 +4,7 @@
  *
  * A route rather than a browser read because a team's ledger is everybody's
  * rows and `processing_usage` RLS is per-creator. A personal workspace adds
- * the player's credits. `peekQuota()` is the same read `/api/splitstep/upload-url`
+ * the player's credits. `peekQuota()` (inside `readHoursLeft()`) is the same read `/api/splitstep/upload-url`
  * refuses on, so the pill cannot promise hours the upload will not honour.
  *
  * Advisory, like every peek: `reserveQuota()` at submit time still decides.
@@ -13,8 +13,7 @@
 import { pipelineLog } from "@/lib/services/splitstep/pipeline-log";
 import { NextResponse } from "next/server";
 
-import { createAdminClient } from "@/lib/supabase/admin";
-import { peekQuota, type HoursLeft } from "@/lib/services/splitstep/quota";
+import { readHoursLeft } from "@/lib/services/splitstep/hours-left-server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 
 export const runtime = "nodejs";
@@ -29,20 +28,7 @@ export async function GET() {
   }
 
   try {
-    const peek = await peekQuota(createAdminClient(), context.active);
-    const body: HoursLeft = {
-      workspaceId: context.active.id,
-      remainingSeconds: peek.freeRemainingSeconds,
-      // The peek's own cap: one `allowanceFor()` answer for the figure, the
-      // window it was read over and the date it turns over.
-      capSeconds: peek.capSeconds,
-      creditSeconds: peek.creditSeconds,
-      grantedSeconds: peek.grantedSeconds,
-      nextCreditExpiresAt: peek.nextCreditExpiresAt,
-      resetsOn: peek.resetsOn,
-      // For the upload wizard's re-read once a failed payment is fixed.
-      pastDue: peek.pastDue === true,
-    };
+    const body = await readHoursLeft(context.active);
     return NextResponse.json(body, {
       headers: { "Cache-Control": "no-store" },
     });

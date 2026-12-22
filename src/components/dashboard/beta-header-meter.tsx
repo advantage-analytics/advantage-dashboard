@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
+import { useServerHoursLeft } from "@/components/dashboard/hours-left-provider";
 import {
   BetaWelcomeDialog,
   useBetaWelcomeTerms,
@@ -50,8 +51,9 @@ import {
  * in the Credit Packs Mockups (docs/plans/2027-player-pricing.md)); a team
  * workspace's says Pilot and reopens the welcome dialog.
  *
- * The figure comes from `/api/splitstep/hours-left`, the same peek the upload
- * refuses on. Advisory: the reservation at submit time still decides.
+ * The figure is the same peek the upload refuses on: the dashboard layout's
+ * own read on a page load (`HoursLeftProvider`), `/api/splitstep/hours-left`
+ * after that. Advisory: the reservation at submit time still decides.
  * Re-read on every navigation, because the header outlives pages and an
  * upload spends hours without remounting it — and when the plan the workspace
  * is on changes, or extra hours are bought, on the page already showing.
@@ -443,6 +445,10 @@ function useHoursLeft(): HoursLeft | "loading" | null {
   const [bought, setBought] = useState(0);
   useEffect(() => onHoursBought(() => setBought((n) => n + 1)), []);
 
+  /** The layout's read for this page load, and the one already used. */
+  const initial = useServerHoursLeft();
+  const consumed = useRef<Promise<HoursLeft | null> | null>(null);
+
   /** What the last good read was for, and when it landed. */
   const fresh = useRef<{ key: string; at: number } | null>(null);
   const readKey = [
@@ -476,12 +482,33 @@ function useHoursLeft(): HoursLeft | "loading" | null {
         prev?.workspaceId === workspaceId ? prev : { workspaceId, hours: null },
       );
 
-    fetch("/api/splitstep/hours-left", {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: HoursLeft | null) => {
+    const viaRoute = (): Promise<HoursLeft | null> =>
+      fetch("/api/splitstep/hours-left", {
+        signal: controller.signal,
+        cache: "no-store",
+      }).then((response) => (response.ok ? response.json() : null));
+    // The first read of a page load is the one the layout already started.
+    // Used once: a later read is for a figure that may have moved. Not after
+    // a purchase, which the layout's read may have been too early to see.
+    const fromServer =
+      initial && consumed.current !== initial && bought === 0 ? initial : null;
+    // Wrapped by hand: a promise that crossed from a Server Component is
+    // React's own thenable, whose `then` returns nothing to chain on, and
+    // `Promise.resolve()` hands it back as it is.
+    const answer = fromServer
+      ? new Promise<HoursLeft | null>((resolve, reject) =>
+          fromServer.then(resolve, reject),
+        ).then((body) => {
+          consumed.current = fromServer;
+          // Failed on the server, or for a workspace since left: ask again.
+          return body?.workspaceId === workspaceId ? body : viaRoute();
+        })
+      : viaRoute();
+
+    answer
+      .then((body) => {
+        // A newer read took over: that one answers instead.
+        if (controller.signal.aborted) return;
         // An answer for another workspace (the server's cookie moved under
         // us) is not this one's.
         if (body?.workspaceId === workspaceId) {
@@ -506,6 +533,7 @@ function useHoursLeft(): HoursLeft | "loading" | null {
     bought,
     pathname,
     readKey,
+    initial,
   ]);
 
   return read?.workspaceId === active.id ? read.hours : "loading";

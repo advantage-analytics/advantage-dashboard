@@ -296,7 +296,13 @@ test("the hours are read again when the plan moves or hours are bought", () => {
     "bought",
     "pathname",
     "readKey",
+    "initial",
   ]);
+  // A page load's first read is the dashboard layout's, used once and never
+  // after a purchase; every later one asks the route.
+  expect(source).toMatch(
+    /initial && consumed\.current !== initial && bought === 0 \? initial : null/,
+  );
   // A navigation alone re-reads only once the figure is two minutes old.
   expect(source).toContain("const REREAD_AFTER_MS = 120_000;");
   expect(source).toMatch(
