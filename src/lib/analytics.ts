@@ -48,12 +48,12 @@ import type {
  * you next touch it.
  */
 export type MatchViewSource = "list" | "share_link" | "dashboard";
+export type ShareMethod = "copy_link" | "native_share" | "email";
 
 /** The transfer milestones `upload_progress` marks, once each per match. */
 export const UPLOAD_PROGRESS_MILESTONES = [25, 50, 75] as const;
 export type UploadProgressMilestone =
   (typeof UPLOAD_PROGRESS_MILESTONES)[number];
-export type ShareMethod = "copy_link" | "native_share" | "email";
 
 /**
  * What a picked video measured as, on `video_selected` and `upload_failed`.
