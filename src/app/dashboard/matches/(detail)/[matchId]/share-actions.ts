@@ -25,6 +25,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
+import { UUID_RE } from "@/lib/admin/validation";
 import { requireWorkspaceContext } from "@/lib/data/action-context";
 import {
   staffClientForMatch,
@@ -76,13 +77,65 @@ const UNIQUE_VIOLATION = "23505";
 const INSUFFICIENT_PRIVILEGE = "42501";
 const LINK_COLUMNS =
   "token, include_visualizations, include_video, include_statistics";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A stored link row, as the popover reads it. */
+async function linkResult(data: {
+  token: unknown;
+  include_visualizations: unknown;
+  include_video: unknown;
+  include_statistics: unknown;
+}) {
+  return {
+    ok: true as const,
+    url: matchShareUrl(data.token as string, await requestOrigin()),
+    includesVisualizations: data.include_visualizations === true,
+    includesVideo: data.include_video === true,
+    includesStatistics: data.include_statistics !== false,
+  };
+}
+
+/**
+ * Write one of the link's flags through the function that decides who may
+ * (`set_match_share_video`, `set_match_share_statistics`), then read the
+ * link back. 42501 is a refusal; anything else is a failed write.
+ */
+async function setLinkFlag(
+  matchId: string,
+  fn: "set_match_share_video" | "set_match_share_statistics",
+  include: boolean,
+): Promise<ShareActionResult> {
+  if (!UUID_RE.test(matchId)) return { ok: false, error: "forbidden" };
+  const ctx = await requireWorkspaceContext();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const { supabase } = ctx;
+
+  const { error } = await supabase.rpc(fn, {
+    p_match_id: matchId,
+    p_include: include === true,
+  });
+  if (error) {
+    return {
+      ok: false,
+      error: error.code === INSUFFICIENT_PRIVILEGE ? "forbidden" : "failed",
+    };
+  }
+
+  const { data } = await supabase
+    .from("match_share_links")
+    .select(LINK_COLUMNS)
+    .eq("match_id", matchId)
+    .maybeSingle();
+  if (!data?.token) return { ok: false, error: "failed" };
+
+  revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
+  return linkResult(data);
+}
 
 export async function enableMatchShare(
   matchId: string,
   options: { includeVideo?: boolean } = {},
 ): Promise<ShareActionResult> {
-  if (!UUID.test(matchId)) return { ok: false, error: "forbidden" };
+  if (!UUID_RE.test(matchId)) return { ok: false, error: "forbidden" };
   const ctx = await requireWorkspaceContext();
   if (!ctx) return { ok: false, error: "forbidden" };
   const { supabase, viewerId } = ctx;
@@ -124,14 +177,11 @@ export async function enableMatchShare(
         .eq("match_id", matchId)
         .maybeSingle();
       if (data?.token) {
+        // `includesStatistics` is named only when off (see the result type).
+        const { includesStatistics, ...link } = await linkResult(data);
         return {
-          ok: true,
-          url: matchShareUrl(data.token as string, await requestOrigin()),
-          includesVisualizations: data.include_visualizations === true,
-          includesVideo: data.include_video === true,
-          ...(data.include_statistics === false
-            ? { includesStatistics: false }
-            : {}),
+          ...link,
+          ...(includesStatistics ? {} : { includesStatistics }),
         };
       }
     }
@@ -181,7 +231,7 @@ export async function setMatchShareVisualizations(
   matchId: string,
   include: boolean,
 ): Promise<ShareActionResult> {
-  if (!UUID.test(matchId)) return { ok: false, error: "forbidden" };
+  if (!UUID_RE.test(matchId)) return { ok: false, error: "forbidden" };
   const ctx = await requireWorkspaceContext();
   if (!ctx) return { ok: false, error: "forbidden" };
   const { supabase } = ctx;
@@ -196,13 +246,7 @@ export async function setMatchShareVisualizations(
   if (!data?.token) return { ok: false, error: "forbidden" };
 
   revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
-  return {
-    ok: true,
-    url: matchShareUrl(data.token as string, await requestOrigin()),
-    includesVisualizations: data.include_visualizations === true,
-    includesVideo: data.include_video === true,
-    includesStatistics: data.include_statistics !== false,
-  };
+  return linkResult(data);
 }
 
 /**
@@ -217,37 +261,7 @@ export async function setMatchShareVideo(
   matchId: string,
   include: boolean,
 ): Promise<ShareActionResult> {
-  if (!UUID.test(matchId)) return { ok: false, error: "forbidden" };
-  const ctx = await requireWorkspaceContext();
-  if (!ctx) return { ok: false, error: "forbidden" };
-  const { supabase } = ctx;
-
-  const { error } = await supabase.rpc("set_match_share_video", {
-    p_match_id: matchId,
-    p_include: include === true,
-  });
-  if (error) {
-    return {
-      ok: false,
-      error: error.code === INSUFFICIENT_PRIVILEGE ? "forbidden" : "failed",
-    };
-  }
-
-  const { data } = await supabase
-    .from("match_share_links")
-    .select(LINK_COLUMNS)
-    .eq("match_id", matchId)
-    .maybeSingle();
-  if (!data?.token) return { ok: false, error: "failed" };
-
-  revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
-  return {
-    ok: true,
-    url: matchShareUrl(data.token as string, await requestOrigin()),
-    includesVisualizations: data.include_visualizations === true,
-    includesVideo: data.include_video === true,
-    includesStatistics: data.include_statistics !== false,
-  };
+  return setLinkFlag(matchId, "set_match_share_video", include);
 }
 
 /**
@@ -264,38 +278,7 @@ export async function setMatchShareStatistics(
   matchId: string,
   include: boolean,
 ): Promise<ShareActionResult> {
-  if (!UUID.test(matchId)) return { ok: false, error: "forbidden" };
-  const ctx = await requireWorkspaceContext();
-  if (!ctx) return { ok: false, error: "forbidden" };
-  const { supabase } = ctx;
-
-  const { error } = await supabase.rpc("set_match_share_statistics", {
-    p_match_id: matchId,
-    p_include: include === true,
-  });
-  if (error) {
-    // P0002 (no link) and anything else read as a failed write.
-    return {
-      ok: false,
-      error: error.code === INSUFFICIENT_PRIVILEGE ? "forbidden" : "failed",
-    };
-  }
-
-  const { data } = await supabase
-    .from("match_share_links")
-    .select(LINK_COLUMNS)
-    .eq("match_id", matchId)
-    .maybeSingle();
-  if (!data?.token) return { ok: false, error: "failed" };
-
-  revalidatePath(MATCH_REPORT_PATH_PATTERN, "page");
-  return {
-    ok: true,
-    url: matchShareUrl(data.token as string, await requestOrigin()),
-    includesVisualizations: data.include_visualizations === true,
-    includesVideo: data.include_video === true,
-    includesStatistics: data.include_statistics !== false,
-  };
+  return setLinkFlag(matchId, "set_match_share_statistics", include);
 }
 
 /**
@@ -317,7 +300,7 @@ async function deleteShareLink(
 export async function disableMatchShare(
   matchId: string,
 ): Promise<ShareActionResult> {
-  if (!UUID.test(matchId)) return { ok: false, error: "forbidden" };
+  if (!UUID_RE.test(matchId)) return { ok: false, error: "forbidden" };
   const ctx = await requireWorkspaceContext();
   if (!ctx) return { ok: false, error: "forbidden" };
   const { supabase } = ctx;

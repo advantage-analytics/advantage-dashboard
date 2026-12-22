@@ -1,3 +1,4 @@
+import { sidesPlayersMaySee, viewerRoleIn } from "@/lib/data/players-see-sides";
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -754,13 +755,23 @@ export const getPlayerSeason = cache(async function getPlayerSeason(
 ): Promise<PlayerSeason | null> {
   const sides = await getPlayerMatchSides(programId, playerId);
   if (!sides) return null;
-  const [supabase, caching] = await Promise.all([
+  const [supabase, caching, role] = await Promise.all([
     createClient(),
     requestCaching(programId),
+    viewerRoleIn(programId),
   ]);
+  // A player reads only what staff let players see on the match reports
+  // (`players-see-sides.ts`), on their own profile and a teammate's alike.
+  const own = await sidesPlayersMaySee(
+    supabase,
+    programId,
+    role,
+    "statistics",
+    sides.own,
+  );
   return loadPlayerSeason(
     supabase,
-    sides.own,
+    own,
     { loadBallPathsBody: supabaseBallPathsBody(lazyAdminClient()) },
     caching,
   );
@@ -779,9 +790,17 @@ export const getPlayerSeasonCourts = cache(async function getPlayerSeasonCourts(
 ): Promise<PlayerSeasonCourts | null> {
   const sides = await getPlayerMatchSides(programId, playerId);
   if (!sides) return null;
-  const [supabase, caching] = await Promise.all([
+  const [supabase, caching, role] = await Promise.all([
     createClient(),
     requestCaching(programId),
+    viewerRoleIn(programId),
   ]);
-  return loadPlayerSeasonCourts(supabase, sides.own, caching);
+  const own = await sidesPlayersMaySee(
+    supabase,
+    programId,
+    role,
+    "visualizations",
+    sides.own,
+  );
+  return loadPlayerSeasonCourts(supabase, own, caching);
 });

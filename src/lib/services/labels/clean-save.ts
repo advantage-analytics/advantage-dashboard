@@ -750,6 +750,33 @@ export async function undoCleanSave(params: {
       error: `Not undone. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
+  // What hung off a point the save removed went with it (both cascade), and
+  // comes back with it. Only on those points: a bookmark or playlist item
+  // somebody took off a point that was there all along stays off. Best
+  // effort: the points are already back.
+  const stood = new Set(now.points.map((p) => p.id as string));
+  const returned = (rows: readonly Row[]) =>
+    rows.filter((row) => !stood.has(row.point_id as string));
+  for (const [table, every, onConflict] of [
+    ["point_bookmarks", backup.bookmarks, "user_id,point_id"],
+    [
+      "match_playlist_items",
+      backup.playlistItems ?? [],
+      "playlist_id,point_id",
+    ],
+  ] as const) {
+    const rows = returned(every);
+    if (rows.length === 0) continue;
+    const { error } = await db
+      .from(table)
+      .upsert(rows, { onConflict, ignoreDuplicates: true });
+    if (error) {
+      console.error(`[clean:undo] ${table} not restored`, {
+        matchId,
+        error: error.message,
+      });
+    }
+  }
   // The spent backup goes while the statistics are rebuilt.
   const [, rebuilt] = await Promise.all([
     db.storage.from(RESULTS_BUCKET).remove([used]),

@@ -50,13 +50,8 @@ import {
   youAreAtLowEnd,
   type CourtView,
 } from "./film-court";
-import { CleanCourtOverlay } from "./clean/clean-court-overlay";
-import { cleanCallOf } from "./clean/clean-edits";
-import { CleanBar } from "./clean/clean-bar";
-import { cleanGuide, nextAfterCheck } from "./clean/clean-flags";
-import { CLEAN_LIST_WIDTH } from "./clean/clean-point-list";
+import type { CleanUi } from "./clean/clean-kit";
 import { sideNames } from "@/components/admin/labels/label-format";
-import { CleanRail, cleanPermissions } from "./clean/clean-rail";
 import { allows } from "@/components/admin/labels/label-row-parts";
 import type { CleanSession } from "./clean/use-clean-session";
 import { stepFlag } from "@/lib/services/labels/flag-nav";
@@ -316,6 +311,12 @@ export interface FilmFullscreenProps {
    */
   clean?: {
     session: CleanSession;
+    /**
+     * The parts Check match is drawn with, handed in with the session
+     * (`clean/clean-kit.ts`): this file imports none of them, so a viewer who
+     * cannot check never downloads them.
+     */
+    ui: CleanUi;
     active: boolean;
     onStart: () => void;
     /**
@@ -709,7 +710,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const courtOn = courtPref || picking;
   // Cleaning reads one shot at a time, so the court stays on the point.
   const courtMode: CourtMode = cleaning ? "point" : courtModePref;
-  const drawerWidth = cleaning ? CLEAN_LIST_WIDTH : DRAWER_WIDTH;
+  const cleanUi = p.clean?.ui ?? null;
+  const CleanBarPart = cleanUi?.Bar;
+  const CleanRailPart = cleanUi?.Rail;
+  const drawerWidth = cleaning && cleanUi ? cleanUi.listWidth : DRAWER_WIDTH;
   // Bumped by every seek. The court's readout describes one moment, so it
   // closes as soon as the film moves to another one.
   const [seekKey, setSeekKey] = useState(0);
@@ -1813,7 +1817,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   );
   const openCleanId = cleanPoint?.id ?? null;
   const guideAt = (openId: string | null) =>
-    flagInput ? cleanGuide(flagInput, cleanScore, cleanNames, openId) : null;
+    flagInput && cleanUi
+      ? cleanUi.guide(flagInput, cleanScore, cleanNames, openId)
+      : null;
   // The session is a new object each render; its scores and marks are worked
   // out from its rows, start score and vendor calls alone.
   const guideRead = useMemo(
@@ -1909,17 +1915,23 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   };
   /** ⌘↩ on a point: checked, and on to the next one. */
   const onCheckedOn = (pointId: string) => {
-    if (!flagInput) return;
-    const next = nextAfterCheck(flagInput, cleanScore, cleanNames, pointId);
+    if (!flagInput || !cleanUi) return;
+    const next = cleanUi.nextAfterCheck(
+      flagInput,
+      cleanScore,
+      cleanNames,
+      pointId,
+    );
     if (next) goToCheck(next);
   };
   // Positions move on the court only where the room allows it
   // (`cleanPermissions`); otherwise the card shows its ordinary marks.
   const canPlace =
     cleaning &&
+    cleanUi !== null &&
     allows(
       {
-        permissions: cleanPermissions(cleanVerified),
+        permissions: cleanUi.permissions(cleanVerified),
       },
       "positions",
     );
@@ -1930,8 +1942,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // read or move.
   const pickedShot = held ? cleanShot : null;
   const courtCleans = pickedShot !== null;
+  const CourtOverlay = cleanUi?.CourtOverlay;
   const cleanOverlay = useMemo(() => {
-    if (!placeCleanShot || !cleanPoint || !pickedShot) return undefined;
+    if (!placeCleanShot || !cleanPoint || !pickedShot || !CourtOverlay)
+      return undefined;
     // The court's own orientation for the point (`pointMarks`): the camera
     // frame never rotates; any other source reads it from the shots.
     const youLow =
@@ -1939,7 +1953,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         ? true
         : (youAreAtLowEnd(cleanPoint.shots ?? [], sides.you.isPlayer1) ?? true);
     return (
-      <CleanCourtOverlay
+      <CourtOverlay
         shots={[pickedShot]}
         pointShots={cleanPoint.shots ?? undefined}
         originals={NO_ORIGINALS}
@@ -1952,6 +1966,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       />
     );
   }, [
+    CourtOverlay,
     placeCleanShot,
     netCleanShot,
     pickedShot,
@@ -1969,7 +1984,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const cleanCardCaption = !cleanShot
     ? "Pick a shot in the list"
     : !courtCleans
-      ? (cleanCallOf(cleanShot.result) ?? "Pick it to move it")
+      ? (cleanUi?.callOf(cleanShot.result) ?? "Pick it to move it")
       : // The pointer says which end a click places, and the legend names
         // both; a third line only crowded them out (2026-12-18).
         "";
@@ -2522,12 +2537,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         tools={tools}
         footer={
           cleanSession &&
+          CleanBarPart &&
           (cleaning ||
             guide?.words ||
             p.clean?.justSaved ||
             p.clean?.undoing ||
             p.clean?.saveError) ? (
-            <CleanBar
+            <CleanBarPart
               words={guide?.words ?? null}
               cleaning={cleaning}
               verified={cleanVerified}
@@ -3001,8 +3017,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               />
             </div>
 
-            {cleanSession ? (
-              <CleanRail
+            {cleanSession && CleanRailPart ? (
+              <CleanRailPart
                 on={cleaning}
                 keys={panelOpen}
                 session={cleanSession}
@@ -3021,7 +3037,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 ballEnds={ballEnds}
               >
                 {drawer}
-              </CleanRail>
+              </CleanRailPart>
             ) : (
               drawer()
             )}

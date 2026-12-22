@@ -21,6 +21,8 @@ import {
   newPointCount,
   normalizePlaylistName,
   type MatchPlaylist,
+  isPendingPlaylist,
+  pointsWord,
 } from "@/lib/data/match-playlists-logic";
 import { advButton } from "@/lib/ui/adv-button";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
@@ -52,9 +54,6 @@ import { useFilmReadOnly } from "./film-read-only";
  * writes arrive as props, so a caller can drive it from any provider.
  */
 
-/** A playlist still being created has no row yet: nothing may write to it. */
-const PENDING_PREFIX = "pending-playlist-";
-
 export const ADD_TO_PLAYLIST_COPY = {
   button: "Add to playlist",
   /** The filter strip's action (board 2): the cut's points, all at once. */
@@ -82,10 +81,6 @@ export const ADD_TO_PLAYLIST_COPY = {
       ? "The playlist was made, but this point could not be added. Try again."
       : "The playlist was made, but these points could not be added. Try again.",
 } as const;
-
-function pointsWord(n: number): string {
-  return `${n} ${n === 1 ? "point" : "points"}`;
-}
 
 /** The row's second line: its size, and for many points how many are new. */
 function rowDescription(
@@ -167,7 +162,7 @@ export function AddToPlaylistMenu({
   }
 
   async function toggle(playlist: MatchPlaylist) {
-    if (playlist.id.startsWith(PENDING_PREFIX)) return;
+    if (isPendingPlaylist(playlist.id)) return;
     if (inFlight.current.has(playlist.id)) return;
     inFlight.current.add(playlist.id);
     setNotice(null);
@@ -258,7 +253,7 @@ export function AddToPlaylistMenu({
             description={rowDescription(playlist, pointIds)}
             chosen={holdsAll(playlist, pointIds)}
             disabled={
-              playlist.id.startsWith(PENDING_PREFIX) ||
+              isPendingPlaylist(playlist.id) ||
               (batch && holdsAll(playlist, pointIds))
             }
             onSelect={() => void toggle(playlist)}

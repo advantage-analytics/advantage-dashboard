@@ -431,7 +431,7 @@ test.describe("Home's usage card", () => {
       line1: "hours of match video",
       line2: "on the Free plan",
       sentence:
-        "Choose a plan, or have one match verified, to analyze your next match.",
+        "Choose a plan, buy hours, or have one match verified, to analyze your next match.",
       facts: [
         { text: "20 Ask questions a month" },
         { text: "4 matches analyzed" },
@@ -453,7 +453,7 @@ test.describe("Home's usage card", () => {
         firstMonthEligible,
       });
       expect(view.sentence).toBe(
-        "Choose a plan, or have one match verified, to analyze your next match.",
+        "Choose a plan, buy hours, or have one match verified, to analyze your next match.",
       );
       expect(view.sentence).not.toMatch(/beta|% off|first month|extra hours/i);
       expect(view.facts[1]).toEqual({ text: "1 match analyzed" });

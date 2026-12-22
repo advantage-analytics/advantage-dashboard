@@ -33,6 +33,7 @@ import {
   PLAYLIST_NAME_MAX_LENGTH,
   normalizePlaylistName,
   type MatchPlaylist,
+  isPendingPlaylist,
 } from "@/lib/data/match-playlists-logic";
 import {
   isProgramStaff,
@@ -62,13 +63,6 @@ import { cn } from "@/lib/utils";
  * there are All points and the link's playlists, with their counts, and no
  * eye, menu, New playlist or caption (board 9).
  */
-
-/** A playlist still being created has no row yet: nothing may open or change it. */
-const PENDING_PREFIX = "pending-playlist-";
-
-function isPending(playlist: MatchPlaylist): boolean {
-  return playlist.id.startsWith(PENDING_PREFIX);
-}
 
 /**
  * May this viewer write the match's playlists? Personal workspace: its sole
@@ -415,7 +409,7 @@ function PlaylistRow({
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const pending = isPending(playlist);
+  const pending = isPendingPlaylist(playlist.id);
   const count = playlist.pointIds.length;
 
   const choose = (

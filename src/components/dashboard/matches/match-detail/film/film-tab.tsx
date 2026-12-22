@@ -2,12 +2,15 @@
 
 import { track } from "@/lib/analytics";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -105,10 +108,10 @@ import {
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
-import type { VendorCalls } from "./clean/clean-checks";
-import { isNotAPoint } from "./clean/clean-label-points";
-import { useCleanSession } from "./clean/use-clean-session";
+import type { CleanKit } from "./clean/clean-kit";
+import { isNotAPoint } from "./clean/not-a-point";
 import { sourceKeyOf } from "./clean/clean-store";
+import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
 import { packRows } from "@/lib/services/labels/clean-save-wire";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
@@ -117,6 +120,21 @@ import { packRows } from "@/lib/services/labels/clean-save-wire";
 const loadFilmFullscreen = () =>
   import("./film-fullscreen").then((m) => m.FilmFullscreen);
 const FilmFullscreen = dynamic(loadFilmFullscreen, { ssr: false });
+
+// Check match is most of the film room's code and only a match's checker (its
+// owner, or an admin) uses it, so it is a chunk of its own: this wrapper owns
+// the cleaning session and hands it, with the parts that draw it, to the
+// same `FilmRoom` everyone else gets (`clean/clean-kit.ts`).
+// `lazy`, not `dynamic`: its skeleton is the page's own (`pending`), which a
+// `dynamic` loader has no props to draw.
+const FilmRoomWithClean = lazy(() =>
+  import("./clean/film-tab-clean").then(
+    (m) => ({ default: m.FilmRoomWithClean }),
+    // The chunk did not load (a flaky network, a retired deploy): the room
+    // still plays, without Check match, which a reload brings back.
+    () => ({ default: FilmRoom }),
+  ),
+);
 
 /** One frozen `follow`, so re-following while following changes no identity. */
 const FOLLOW: PointFocus = { mode: "follow" };
@@ -145,7 +163,16 @@ export function FilmTab({
   layout = "report",
   poster = null,
   onPlayed,
+  pending,
 }: {
+  /**
+   * The Video pane's skeleton, drawn while a checker's cleaning chunk loads
+   * (`FilmRoomWithClean`): the same one the page shows while this tab's own
+   * chunk loads, so the pane does not change shape between the two. The
+   * match page passes `FilmPanePending`; without one the player's frame
+   * stands in.
+   */
+  pending?: ReactNode;
   video: MatchVideo | null;
   /**
    * The public share page (`/m/[token]`): a reader with a link and no
@@ -211,6 +238,8 @@ export function FilmTab({
   // (the harness, a bare mount) there is no playlist.
   const openPlaylist = report?.state.openPlaylist ?? null;
   const leavePlaylist = report?.actions.clearPlaylist;
+  // Only a viewer who may check this match loads the cleaning model.
+  const Room = useCleanRequest().canClean ? FilmRoomWithClean : FilmRoom;
 
   // The filters drawer's open state lives with the room, so a switch to
   // another view (which unmounts this tab) always leaves it shut.
@@ -218,18 +247,22 @@ export function FilmTab({
     return (
       <FilmReadOnlyContext value={readOnly}>
         <FilterRailProvider>
-          <FilmRoom
-            video={video}
-            unit={unit}
-            playbackEndpoint={playbackEndpoint}
-            sharedLink={readOnlyProp}
-            sharedNotes={sharedNotes}
-            openPlaylist={openPlaylist}
-            leavePlaylist={leavePlaylist}
-            layout={layout}
-            poster={poster}
-            onPlayed={onPlayed}
-          />
+          {/* Only a checker's room is lazy; the boundary costs the rest
+              nothing. */}
+          <Suspense fallback={pending ?? <FilmFramePending />}>
+            <Room
+              video={video}
+              unit={unit}
+              playbackEndpoint={playbackEndpoint}
+              sharedLink={readOnlyProp}
+              sharedNotes={sharedNotes}
+              openPlaylist={openPlaylist}
+              leavePlaylist={leavePlaylist}
+              layout={layout}
+              poster={poster}
+              onPlayed={onPlayed}
+            />
+          </Suspense>
         </FilterRailProvider>
       </FilmReadOnlyContext>
     );
@@ -239,7 +272,11 @@ export function FilmTab({
   return <FilmEmptyState readOnly={readOnly} />;
 }
 
-function FilmRoom({
+/** `FilmRoom`'s props as `FilmTab` passes them: everything but the kit. */
+export type FilmRoomProps = Omit<Parameters<typeof FilmRoom>[0], "cleanKit">;
+
+export function FilmRoom({
+  cleanKit = null,
   video,
   unit,
   playbackEndpoint,
@@ -251,6 +288,11 @@ function FilmRoom({
   poster,
   onPlayed,
 }: {
+  /**
+   * Check match, for a viewer who may check (`FilmRoomWithClean`); null for
+   * everyone else, who then has no cleaning session at all.
+   */
+  cleanKit?: CleanKit | null;
   video: MatchVideo;
   /** `FilmTab`'s `sharedNotes`: a share link's staff notes. */
   sharedNotes?: readonly SharedNote[];
@@ -520,44 +562,30 @@ function FilmRoom({
   // the stops, the board and the court follow them there, and the report
   // around it never sees them. Nothing is saved.
   const cleanRequest = useCleanRequest();
-  // The vendor's own ball calls, read once the room opens: cleaning's checks
-  // on how a point ended ask for them.
-  const [vendorCalls, setVendorCalls] = useState<VendorCalls>();
-  const loadCalls = cleanRequest.canClean ? cleanRequest.loadCalls : null;
+  // The session is the kit's (`FilmRoomWithClean`), which also reads the
+  // vendor's ball calls once the room opens: told here when it does.
+  const clean = cleanKit?.session ?? null;
   const roomIsOpen = room !== null;
+  const reportRoomOpen = cleanKit?.onRoomOpen;
   useEffect(() => {
-    if (!roomIsOpen || !loadCalls || vendorCalls) return;
-    let gone = false;
-    loadCalls(match.id).then(
-      (calls) => {
-        if (!gone) setVendorCalls(calls);
-      },
-      // Offline or refused: the other checks still run.
-      () => {},
-    );
-    return () => {
-      gone = true;
-    };
-  }, [roomIsOpen, loadCalls, vendorCalls, match.id]);
-  const clean = useCleanSession(
-    points,
-    match.adScoring ?? null,
-    cleanRequest.canClean ? match.id : null,
-    vendorCalls,
-  );
+    reportRoomOpen?.(roomIsOpen);
+  }, [reportRoomOpen, roomIsOpen]);
   const cleaning = room?.clean === true;
   // The room's film follows the edits, cleaning or watching again after it;
   // the report around it stays Advantage's until edits are saved.
   // With nothing edited they are the report's own array, so starting to clean
   // hands the film nothing new to work out.
   const showsEdits =
-    room !== null && (clean.changed > 0 || clean.compare !== null);
+    room !== null &&
+    clean !== null &&
+    (clean.changed > 0 || clean.compare !== null);
   // Done, what was called "not a point" is out of the match.
   const filmPoints = useMemo(() => {
-    if (!showsEdits) return points;
-    if (cleaning || !clean.points.some(isNotAPoint)) return clean.points;
-    return clean.points.filter((p) => !isNotAPoint(p));
-  }, [showsEdits, cleaning, clean.points, points]);
+    const edited = clean?.points;
+    if (!showsEdits || !edited) return points;
+    if (cleaning || !edited.some(isNotAPoint)) return edited;
+    return edited.filter((p) => !isNotAPoint(p));
+  }, [showsEdits, cleaning, clean?.points, points]);
   // Follow the film, or hold the point being read (T17 design). Owned HERE,
   // not by the room or the list: the room unmounts on exit and `PointList`
   // is mounted twice (shell column and room drawer), while this view is what
@@ -1101,8 +1129,14 @@ function FilmRoom({
     () => (sharedNotes ? sharedNotesByPoint(sharedNotes) : null),
     [sharedNotes],
   );
+  // Its own memo: the viewer's notes below change every render, and a
+  // link's thread must not, or the point card re-renders on every tick.
+  const linkThread = useMemo(
+    () => (linkNotes ? sharedNotesThread(linkNotes, activePointId) : undefined),
+    [linkNotes, activePointId],
+  );
   const cardNotes = useMemo<NotesThread | undefined>(() => {
-    if (linkNotes) return sharedNotesThread(linkNotes, activePointId);
+    if (linkNotes) return linkThread;
     if (!annotate || !activePointId || !forActive) return undefined;
     return {
       status: pointNotes.status,
@@ -1113,7 +1147,7 @@ function FilmRoom({
       onDelete: (noteId) => void pointNotes.remove(noteId),
       onRetry: pointNotes.retry,
     };
-  }, [linkNotes, annotate, activePointId, forActive, pointNotes]);
+  }, [linkNotes, linkThread, annotate, activePointId, forActive, pointNotes]);
   // The playlist note's byline, before a point plays as well.
   const noteAuthors = useMemo(
     () =>
@@ -1457,7 +1491,7 @@ function FilmRoom({
    */
   const cleanRequested = cleanRequest.requested;
   const clearCleanRequest = cleanRequest.clear;
-  const canClean = cleanRequest.canClean;
+  const canClean = cleanRequest.canClean && clean !== null;
   useEffect(() => {
     if (!cleanRequested) return;
     clearCleanRequest();
@@ -1498,7 +1532,7 @@ function FilmRoom({
   // cleaning open with every edit still there, and says why on the bar.
   const router = useRouter();
   const saveClean = cleanRequest.save;
-  const cleanSaves = saveClean !== null && clean.unsaved;
+  const cleanSaves = saveClean !== null && clean !== null && clean.unsaved;
   const [cleanSave, setCleanSave] = useState<{
     busy: boolean;
     error: string | null;
@@ -1508,7 +1542,7 @@ function FilmRoom({
   }>({ busy: false, error: null });
   const finishCleaning = useCallback(
     async (left: boolean): Promise<string | null> => {
-      if (!saveClean || !clean.unsaved) {
+      if (!saveClean || !clean || !clean.unsaved) {
         setCleanSave({ busy: false, error: null });
         stopCleaning();
         return null;
@@ -1554,11 +1588,12 @@ function FilmRoom({
   const undoSaveAction = cleanRequest.undoSave;
   const canUndoSave =
     undoSaveAction !== null &&
+    clean !== null &&
     !clean.unsaved &&
     clean.compare === null &&
     clean.source.some((point) => point.cleaned || point.cleanEdited);
   const undoCleaning = useCallback(async () => {
-    if (!undoSaveAction) return;
+    if (!undoSaveAction || !clean) return;
     setCleanSave({ busy: false, error: null, undoing: true });
     const result = await undoSaveAction(match.id).catch(() => ({
       ok: false as const,
@@ -1572,20 +1607,22 @@ function FilmRoom({
     router.refresh();
     setCleanSave({ busy: false, error: null });
   }, [undoSaveAction, clean, match.id, router]);
-  const cleanRoom = canClean
-    ? {
-        session: clean,
-        active: cleaning,
-        onStart: startCleaning,
-        onDone: finishCleaning,
-        saves: cleanSaves,
-        saving: cleanSave.busy,
-        saveError: cleanSave.error,
-        justSaved: cleanSave.saved === true && canUndoSave,
-        undoing: cleanSave.undoing === true,
-        onUndoSave: canUndoSave ? () => void undoCleaning() : undefined,
-      }
-    : null;
+  const cleanRoom =
+    canClean && clean && cleanKit
+      ? {
+          session: clean,
+          ui: cleanKit.ui,
+          active: cleaning,
+          onStart: startCleaning,
+          onDone: finishCleaning,
+          saves: cleanSaves,
+          saving: cleanSave.busy,
+          saveError: cleanSave.error,
+          justSaved: cleanSave.saved === true && canUndoSave,
+          undoing: cleanSave.undoing === true,
+          onUndoSave: canUndoSave ? () => void undoCleaning() : undefined,
+        }
+      : null;
   const originRect = useCallback(
     () => playerRef.current?.frameRect() ?? null,
     [],

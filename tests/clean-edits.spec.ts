@@ -5,7 +5,6 @@ import { applyLabelShotPatch } from "@/lib/services/labels/edit";
 import { endingPatchForShotChange } from "@/lib/services/labels/ending-derived";
 import { applyLabelPointPatch } from "@/lib/services/labels/edit";
 import {
-  shotDepth,
   shotDirection,
   courtClickEnd,
   hitterAtTop,
@@ -197,17 +196,15 @@ test.describe("serve sides", () => {
   });
 });
 
-test.describe("direction and depth", () => {
-  test("serves read T / Body / Wide and in the box or long", () => {
+test.describe("direction", () => {
+  test("serves read T / Body / Wide", () => {
     const serve = (x: number, y: number) =>
       shot(1, true, "First Serve", "In", { landingX: x, landingY: y });
     expect(shotDirection(serve(0.5, 16))).toBe("T");
     expect(shotDirection(serve(2, 16))).toBe("Body");
     expect(shotDirection(serve(3.5, 16))).toBe("Wide");
-    expect(shotDepth(serve(0, 16))).toBe("In the box");
-    expect(shotDepth(serve(0, 20))).toBe("Long");
   });
-  test("rally balls read down the line, cross court, middle; short, mid, deep", () => {
+  test("rally balls read down the line, cross court, middle", () => {
     const ball = (cx: number, lx: number, ly: number) =>
       shot(2, false, "Forehand", "In", {
         contactX: cx,
@@ -218,9 +215,6 @@ test.describe("direction and depth", () => {
     expect(shotDirection(ball(3, 3.5, 3))).toBe("Down the line");
     expect(shotDirection(ball(3, -3.5, 3))).toBe("Cross court");
     expect(shotDirection(ball(3, 0.4, 3))).toBe("Middle");
-    expect(shotDepth(ball(3, 0, 8))).toBe("Short");
-    expect(shotDepth(ball(3, 0, 4))).toBe("Mid");
-    expect(shotDepth(ball(3, 0, 1))).toBe("Deep");
   });
 });
 
