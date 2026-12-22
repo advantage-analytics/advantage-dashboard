@@ -9,6 +9,14 @@
  * Loaded for a whole page of matches in one query rather than per row: the
  * matches list renders up to 50 at a time and a call each would be 50
  * round-trips for one screen.
+ *
+ * ── Two reads, one list ─────────────────────────────────────────────────────
+ * `processing_jobs` shows a login its own rows only, and a row carries storage
+ * keys and vendor ids, so that policy stays. Everybody else's jobs come through
+ * `match_analysis_states()` (20261222090000): status fields alone, for the
+ * matches the caller may read. A program owner so sees a teammate's queued
+ * match as queued. Such an analysis is marked `uploadedByOther`; it has no
+ * `createdBy`, note or billed length, and nothing may offer an action on it.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -41,12 +49,9 @@ interface JobRow {
   error_category: string | null;
   error_code: string | null;
   error_step: string | null;
-  /**
-   * Storage keys, read ONLY to become `hasVideo` / `hasResults` below. Never
-   * copied onto `MatchAnalysis`: this loader's output crosses to the client.
-   */
-  video_object_key: string | null;
-  results_object_key: string | null;
+  /** Whether the files exist. Their keys never get this far. */
+  hasVideo: boolean;
+  hasResults: boolean;
   /** The parent in a resubmission chain — what `chainAttempts()` walks. */
   resubmitted_from_job_id: string | null;
   billable_seconds: number | null;
@@ -61,7 +66,81 @@ interface JobRow {
    * not been turned into points and shots yet — see resolveAnalysisStatus().
    */
   derivation_version: string | null;
+  /** Somebody else's job, read through `match_analysis_states()`. */
+  uploadedByOther?: true;
 }
+
+/** A row of the viewer's own, as the table read selects it. */
+type OwnJobRow = Omit<JobRow, "hasVideo" | "hasResults" | "uploadedByOther"> & {
+  /** Read ONLY to become `hasVideo` / `hasResults`: keys never leave here. */
+  video_object_key: string | null;
+  results_object_key: string | null;
+};
+
+function fromOwnRow({
+  video_object_key,
+  results_object_key,
+  ...row
+}: OwnJobRow): JobRow {
+  return {
+    ...row,
+    hasVideo: video_object_key !== null,
+    hasResults: results_object_key !== null,
+  };
+}
+
+/** A row of `match_analysis_states()`. */
+export interface SharedJobRow extends Pick<
+  JobRow,
+  | "match_id"
+  | "resubmitted_from_job_id"
+  | "status"
+  | "derivation_version"
+  | "upload_progress_percent"
+  | "error_code"
+  | "error_category"
+  | "error_step"
+  | "created_at"
+  | "updated_at"
+  | "submitted_at"
+  | "queued_ack_at"
+  | "vendor_started_at"
+> {
+  job_id: string;
+  has_video: boolean;
+  has_results: boolean;
+  sent_to_vendor: boolean;
+}
+
+/**
+ * Stands in for the vendor's job id on a job that is not the viewer's. Only
+ * "was it handed over?" is ever asked of the id (`isSubmitStalled`), and the
+ * id itself is not theirs to see.
+ */
+const SENT_TO_VENDOR = "sent";
+
+function fromSharedRow({
+  job_id,
+  has_video,
+  has_results,
+  sent_to_vendor,
+  ...row
+}: SharedJobRow): JobRow {
+  return {
+    ...row,
+    id: job_id,
+    created_by: null,
+    error_message: null,
+    billable_seconds: null,
+    external_job_id: sent_to_vendor ? SENT_TO_VENDOR : null,
+    hasVideo: has_video,
+    hasResults: has_results,
+    uploadedByOther: true,
+  };
+}
+
+/** The function is not on this database yet, so nobody else's job is known. */
+const FUNCTION_MISSING = new Set(["PGRST202", "42883"]);
 
 /**
  * Analysis state for each of `matchIds`, keyed by match id.
@@ -72,7 +151,15 @@ interface JobRow {
 export async function loadMatchAnalysis(
   supabase: SupabaseClient,
   matchIds: string[],
-  options: { reap?: boolean; strict?: boolean } = {},
+  options: {
+    reap?: boolean;
+    strict?: boolean;
+    /**
+     * For a service-role client, whose table read already returns every job.
+     * With no signed-in user `match_analysis_states()` would answer nothing.
+     */
+    allJobsReadable?: boolean;
+  } = {},
 ): Promise<Map<string, MatchAnalysis>> {
   const out = new Map<string, MatchAnalysis>();
   if (matchIds.length === 0) return out;
@@ -91,7 +178,8 @@ export async function loadMatchAnalysis(
   // On the read path rather than a schedule because that is exactly when it
   // matters — a stale row is only misleading while someone is looking at it —
   // and it avoids enabling pg_cron for one statement. Runs under the caller's
-  // RLS, so a user only ever reaps their own. The predicate almost always
+  // RLS, so a user only ever reaps their own: reading a teammate's job below
+  // gives no way to end it. The predicate almost always
   // matches nothing and is served by processing_jobs_status_idx.
   //
   // OPT-IN, because it is a WRITE. It belongs to the surfaces that draw a
@@ -114,14 +202,18 @@ export async function loadMatchAnalysis(
     }
   }
 
-  const { data, error } = await supabase
-    .from("processing_jobs")
-    .select(
-      "id, match_id, created_by, status, upload_progress_percent, error_message, error_category, error_code, error_step, video_object_key, results_object_key, resubmitted_from_job_id, billable_seconds, external_job_id, created_at, updated_at, derivation_version, submitted_at, queued_ack_at, vendor_started_at",
-    )
-    .in("match_id", matchIds)
-    // Newest first, so the reduce below keeps the latest attempt per match.
-    .order("created_at", { ascending: false });
+  const [{ data, error }, shared] = await Promise.all([
+    supabase
+      .from("processing_jobs")
+      .select(
+        "id, match_id, created_by, status, upload_progress_percent, error_message, error_category, error_code, error_step, video_object_key, results_object_key, resubmitted_from_job_id, billable_seconds, external_job_id, created_at, updated_at, derivation_version, submitted_at, queued_ack_at, vendor_started_at",
+      )
+      .in("match_id", matchIds)
+      .order("created_at", { ascending: false }),
+    options.allJobsReadable
+      ? Promise.resolve({ data: null, error: null })
+      : supabase.rpc("match_analysis_states", { p_match_ids: matchIds }),
+  ]);
 
   if (error) {
     // `strict` callers fold the result into figures (the player season), where
@@ -138,10 +230,30 @@ export async function loadMatchAnalysis(
     return out;
   }
 
+  if (shared.error) {
+    if (options.strict && !FUNCTION_MISSING.has(shared.error.code)) {
+      throw new Error(
+        `Could not read shared processing jobs: ${shared.error.message}`,
+      );
+    }
+    // The viewer's own jobs still stand, as they did before this read existed.
+    console.warn("[match-analysis] could not load other uploaders' jobs", {
+      code: shared.error.code,
+      error: shared.error.message,
+    });
+  }
+
+  // Newest first across both reads, so the reduce below keeps the latest
+  // attempt per match whoever sent it.
+  const allJobs = [
+    ...((data ?? []) as OwnJobRow[]).map(fromOwnRow),
+    ...((shared.data ?? []) as SharedJobRow[]).map(fromSharedRow),
+  ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
   // Every row per match, so the newest job's chain can be counted without a
   // second query. Still newest-first within each list.
   const rowsByMatch = new Map<string, JobRow[]>();
-  for (const row of (data ?? []) as JobRow[]) {
+  for (const row of allJobs) {
     const list = rowsByMatch.get(row.match_id);
     if (list) list.push(row);
     else rowsByMatch.set(row.match_id, [row]);
@@ -180,12 +292,7 @@ export async function loadMatchAnalysis(
         : undefined;
 
     const attemptsUsed = chainAttempts(rows, row.id);
-    // The keys become booleans here and go no further.
-    const facts = jobRecoveryFacts({
-      ...row,
-      hasVideo: row.video_object_key !== null,
-      hasResults: row.results_object_key !== null,
-    });
+    const facts = jobRecoveryFacts(row);
 
     out.set(matchId, {
       status,
@@ -202,6 +309,7 @@ export async function loadMatchAnalysis(
       // make a healthy job look stalled the second it landed.
       jobId: row.id,
       createdBy: row.created_by ?? undefined,
+      ...(row.uploadedByOther && { uploadedByOther: true as const }),
       updatedAt: row.updated_at,
       providerId: "splitstep",
       jobReference: row.external_job_id ?? undefined,

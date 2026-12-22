@@ -457,7 +457,12 @@ export function MatchesPageContent({
   // but nothing will move it until Phase 2 ships, so subscribing for it would
   // hold the socket described above open forever rather than briefly.
   const hasInFlight = serverMatches.some(
-    (m) => m.analysis && isLiveUpdating(m.analysis.status),
+    (m) =>
+      m.analysis &&
+      // The channel carries the viewer's own jobs alone: a teammate's moves on
+      // the next load, so it is no reason to open one.
+      !m.analysis.uploadedByOther &&
+      isLiveUpdating(m.analysis.status),
   );
   const livePatches = useLiveMatchAnalysis({
     by: "user",
