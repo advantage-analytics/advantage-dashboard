@@ -13,7 +13,7 @@
  * ── Two reads, one list ─────────────────────────────────────────────────────
  * `processing_jobs` shows a login its own rows only, and a row carries storage
  * keys and vendor ids, so that policy stays. Everybody else's jobs come through
- * `match_analysis_states()` (20261222090000): status fields alone, for the
+ * `match_analysis_states()` (20261222071946): status fields alone, for the
  * matches the caller may read. A program owner so sees a teammate's queued
  * match as queued. Such an analysis is marked `uploadedByOther`; it has no
  * `createdBy`, note or billed length, and nothing may offer an action on it.

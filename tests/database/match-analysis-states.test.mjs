@@ -107,7 +107,7 @@ before(async () => {
       "reap_stalled_uploads",
     ),
   );
-  await db.exec(await read("20261222090000_match_analysis_states.sql"));
+  await db.exec(await read("20261222071946_match_analysis_states.sql"));
 
   const members = ["owner", "coach", "staff", "player"]
     .map((role) => `('${program}', '${people[role]}', '${role}')`)
