@@ -578,6 +578,17 @@ export async function persistTranscript(params: {
       if (keepPlayerMapping) {
         return { ok: false, reason, transcript, failure: "refused" };
       }
+      // Not a rebuild, but points may already stand (a repeat delivery, a
+      // second job on the match): their playlist items would cascade away
+      // unread, so that stays a retryable failure, as it was.
+      const standing = await supabase
+        .from("points")
+        .select("id", { count: "exact", head: true })
+        .eq("match_id", job.match_id)
+        .eq("derived", true);
+      if (standing.error || (standing.count ?? 0) > 0) {
+        return { ok: false, reason, transcript, failure: "error" };
+      }
       // A first derivation has no playlists to keep: never a reason to fail it.
       console.error(`${LOG} playlist items not read; publishing without`, {
         jobId,

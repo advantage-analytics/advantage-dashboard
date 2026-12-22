@@ -128,9 +128,12 @@ const FilmFullscreen = dynamic(loadFilmFullscreen, { ssr: false });
 // `lazy`, not `dynamic`: its skeleton is the page's own (`pending`), which a
 // `dynamic` loader has no props to draw.
 const FilmRoomWithClean = lazy(() =>
-  import("./clean/film-tab-clean").then((m) => ({
-    default: m.FilmRoomWithClean,
-  })),
+  import("./clean/film-tab-clean").then(
+    (m) => ({ default: m.FilmRoomWithClean }),
+    // The chunk did not load (a flaky network, a retired deploy): the room
+    // still plays, without Check match, which a reload brings back.
+    () => ({ default: FilmRoom }),
+  ),
 );
 
 /** One frozen `follow`, so re-following while following changes no identity. */

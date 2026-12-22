@@ -245,18 +245,30 @@ interface Subject {
 async function rosterSubject(
   programId: string,
   playerId: string,
+  /** The viewer's role: a player's claim leaves out what staff withhold. */
+  role: ProgramRole | null,
 ): Promise<Subject | null> {
   const sides = await getPlayerMatchSides(programId, playerId);
   if (!sides) return null;
   return {
     ...rosterPlayerName(sides.roster),
-    season: async () =>
-      loadPlayerSeason(
-        await createClient(),
+    season: async () => {
+      const supabase = await createClient();
+      // The profile page's own rule (`getPlayerSeason`).
+      const own = await sidesPlayersMaySee(
+        supabase,
+        programId,
+        role,
+        "statistics",
         sides.own,
+      );
+      return loadPlayerSeason(
+        supabase,
+        own,
         NO_BALL_PATHS,
         pointsOnly(await requestCaching(programId)),
-      ),
+      );
+    },
   };
 }
 
@@ -401,7 +413,7 @@ export async function POST(request: Request): Promise<Response> {
           ? teamSubject(active.id, active.name, active.role)
           : body.subject === "opponent"
             ? await opponentSubject(active.id, workspace.viewer.id, body.id)
-            : await rosterSubject(active.id, body.id);
+            : await rosterSubject(active.id, body.id, active.role);
   } catch (err) {
     console.error("[player-insight] could not read the player's matches", err);
     return errorResponse(transportError("internal_error", "matches_read"));

@@ -65,6 +65,7 @@ function db(
                 created_at: "2027-01-10T09:00:00Z",
                 completed_at: "2027-01-10T10:00:00Z",
                 billable_seconds: 2.5 * H,
+                results_object_key: "results/job.json",
                 verify: false,
                 ...over.job,
               },
@@ -116,6 +117,16 @@ test.describe("which match can be sent", () => {
       NOT_PENDING,
     );
     expect(found).toEqual({ ok: true, value: { jobId: JOB, seconds: 3 * H } });
+  });
+
+  test("a job row with no stored results is nobody's analysis: it is never the one priced", async () => {
+    const found = await readVerifiableMatch(
+      db({ job: { results_object_key: null, billable_seconds: 1 } }).admin,
+      "u1",
+      MATCH,
+      NOT_PENDING,
+    );
+    expect(!found.ok && found.error.detail).toBe("not_analysed");
   });
 
   test("somebody else's match, a team match and scouting film read as not found", async () => {

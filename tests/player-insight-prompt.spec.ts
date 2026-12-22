@@ -763,7 +763,9 @@ test.describe("/api/player-insight", () => {
     // The season was loaded over the roster's own matches, and its one
     // service-role dependency was answered with "no file" for every match.
     expect(calls.season).toHaveLength(1);
-    expect(calls.season[0].sides).toBe(SIDES.own);
+    // The roster's own matches, every one: this viewer is staff
+    // (`sidesPlayersMaySee` hands a staff viewer the whole list).
+    expect(calls.season[0].sides).toEqual(SIDES.own);
     await expect(
       calls.season[0].deps.loadBallPathsBody("m-a"),
     ).resolves.toEqual({ ok: true, value: null });

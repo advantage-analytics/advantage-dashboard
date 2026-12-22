@@ -1019,6 +1019,9 @@ export async function readVerifiableMatch(
     .select("id, billable_seconds, verify")
     .eq("match_id", matchId)
     .eq("status", "completed")
+    // Only an analysis the server finished: `results_object_key` is
+    // server-written, so a row a client made up is never the one priced.
+    .not("results_object_key", "is", null)
     .order("completed_at", { ascending: false })
     .limit(1)
     .maybeSingle<{
