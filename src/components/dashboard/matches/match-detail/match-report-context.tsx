@@ -203,6 +203,12 @@ export interface MatchReportMeta {
    */
   canClean: boolean;
   /**
+   * Forced or unforced: the viewer may set the workspace's own call on an
+   * error (`canTagErrors`). A team's owner, coaches and staff; a personal
+   * match's creator. The database decides again on every write.
+   */
+  canTagErrors: boolean;
+  /**
    * "Get this match verified": the video's billed length when the viewer may
    * pay for a person's check of this match (their own analysed personal
    * match, neither verified nor waiting), with their plan for the dialog.
@@ -304,8 +310,11 @@ export interface MatchReportProviderProps extends Omit<
   | "foldUnreconciled"
   | "views"
   | "canClean"
+  | "canTagErrors"
   | "verifyOffer"
 > {
+  /** See `MatchReportMeta.canTagErrors`. Defaults to `false`. */
+  canTagErrors?: boolean;
   /** See `MatchReportMeta.canClean`. Defaults to `false`. */
   canClean?: boolean;
   /** See `MatchReportMeta.verifyOffer`. Defaults to `null`. */
@@ -378,6 +387,7 @@ export function MatchReportProvider({
   bandSettings,
   canEditBands,
   canClean = false,
+  canTagErrors = false,
   verifyOffer = null,
   loadCleanCompare,
   loadVendorCalls,
@@ -640,6 +650,7 @@ export function MatchReportProvider({
       bandSettings,
       canEditBands,
       canClean,
+      canTagErrors,
       verifyOffer,
       unit,
       readOnly,
@@ -663,6 +674,7 @@ export function MatchReportProvider({
       bandSettings,
       canEditBands,
       canClean,
+      canTagErrors,
       verifyOffer,
       unit,
       readOnly,

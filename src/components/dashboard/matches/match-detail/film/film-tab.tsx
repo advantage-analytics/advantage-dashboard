@@ -47,6 +47,11 @@ import {
   usePlaylistNoteRequest,
 } from "./use-playlist-note-request";
 import { usePointNotes } from "./use-point-notes";
+import { PointErrorTagsProvider } from "./point-error-tags";
+import { pointResultLabel } from "@/components/dashboard/matches/match-detail/match-filters/model";
+import { lastNameOf } from "./film-list-filters";
+import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
+import { reportPointOf } from "@/lib/data/match-verification";
 import {
   activeStopAt,
   displayedPointId as displayedPointOf,
@@ -1165,6 +1170,31 @@ export function FilmRoom({
    */
   const workspaceViewer = useOptionalWorkspace()?.viewer ?? null;
   const viewerId = workspaceViewer?.id ?? pointNotes.viewerId;
+  // Forced or unforced (`point-error-tags.tsx`): on a match Verified by
+  // Advantage, never on a read-only report. Its menu's last row is the
+  // card's flag, where a report may be sent (`point-report-context.tsx`).
+  const reportMeta = useOptionalMatchReport()?.meta;
+  const tagsOn = !readOnly && match.verification != null;
+  const pointReport = useOptionalPointReport();
+  const askReport = pointReport?.available ? pointReport.ask : null;
+  const flagPoint = useMemo(
+    () =>
+      askReport
+        ? (point: MatchPoint) => {
+            const winner =
+              point.wonByPlayer1 === sides.you.isPlayer1
+                ? sides.you
+                : sides.opp;
+            askReport(
+              reportPointOf(
+                point,
+                `${pointResultLabel(point, filterContext)} · ${lastNameOf(winner.name)} won`,
+              ),
+            );
+          }
+        : null,
+    [askReport, sides, filterContext],
+  );
   const staffAuthors = useMemo(
     () => staffAuthorsOf(pointNotes.roles),
     [pointNotes.roles],
@@ -1685,7 +1715,7 @@ export function FilmRoom({
     );
   }
 
-  return (
+  const view = (
     // Design canvas "Video B4": the player on the left with "Current point"
     // under it, the point list beside them in a fixed 320px column (the
     // room's own panel width) running the pane's full height, so finding a
@@ -1870,5 +1900,19 @@ export function FilmRoom({
           (see filter-rail.tsx › Placement), so nothing here reflows. */}
       <FilterRail countFor={countForDraft} />
     </div>
+  );
+  return (
+    <PointErrorTagsProvider
+      supabase={supabase}
+      matchId={match.id}
+      pointIds={pointIds}
+      enabled={tagsOn}
+      canTag={reportMeta?.canTagErrors === true}
+      judged={filterContext.errorSplitJudged === true}
+      viewerId={viewerId}
+      flag={flagPoint}
+    >
+      {view}
+    </PointErrorTagsProvider>
   );
 }
