@@ -1355,10 +1355,12 @@ export const PointRow = memo(function PointRow({
   // `onToggleSaved`. Without it the score has nothing to make room for.
   const canSave = !readOnly && onToggleSaved !== undefined;
   // Forced or unforced (`point-error-tags.tsx`): the workspace's own call on
-  // an error of a verified match, and the ⋯ that sets it. Both are null and
-  // false wherever no provider stands, and never while checking.
-  const tagLine = usePointErrorTagLine(point.id);
-  const errorMenu = usePointErrorMenuShown(point) && !End;
+  // an error of a verified or fully checked match, and the ⋯ that sets it.
+  // Both are null and false wherever no provider stands. While checking, the
+  // row's question keeps its line and the ⋯ is put away (`data-cleaning`).
+  const tagLine = usePointErrorTagLine(point);
+  const errorMenu = usePointErrorMenuShown(point);
+  const line = flagged ? detail : (tagLine ?? detail);
 
   return (
     <div
@@ -1455,7 +1457,7 @@ export const PointRow = memo(function PointRow({
           style={flagged ? FLAG_STYLE : t.detailStyle}
           data-point-flag={flagged ? "" : undefined}
         >
-          {End ? <ChangedWord word={detail} /> : (tagLine ?? detail)}
+          {End ? <ChangedWord word={line} /> : line}
         </span>
       </span>
 
@@ -1546,6 +1548,7 @@ export const PointRow = memo(function PointRow({
             "absolute right-[12px]",
             FILM_ROW_ACTION_TRANSITION,
             FILM_ROW_SECOND_ACTION,
+            End && "group-data-[cleaning]/list:hidden",
           )}
         />
       )}

@@ -16,16 +16,26 @@ import { LET_ROW_MATCH, LET_ROW_POINTS } from "./let-row-points";
 const query = new URLSearchParams(window.location.search);
 const calls: unknown[] = [];
 (window as unknown as { tagCalls: unknown[] }).tagCalls = calls;
-const rows = query.has("tagged")
+// `?stale`: a tag left on p1, which a later check turned into a winner.
+const rows = query.has("stale")
   ? [
       {
-        point_id: "p4",
+        point_id: "p1",
         kind: "forced",
         tagged_by: "u2",
         tagged_at: "2026-12-22T10:00:00Z",
       },
     ]
-  : [];
+  : query.has("tagged")
+    ? [
+        {
+          point_id: "p4",
+          kind: "forced",
+          tagged_by: "u2",
+          tagged_at: "2026-12-22T10:00:00Z",
+        },
+      ]
+    : [];
 const supabase = {
   from: () => ({
     select: () => ({ in: async () => ({ data: rows, error: null }) }),

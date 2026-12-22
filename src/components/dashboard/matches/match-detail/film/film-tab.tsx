@@ -1171,10 +1171,13 @@ export function FilmRoom({
   const workspaceViewer = useOptionalWorkspace()?.viewer ?? null;
   const viewerId = workspaceViewer?.id ?? pointNotes.viewerId;
   // Forced or unforced (`point-error-tags.tsx`): on a match Verified by
-  // Advantage, never on a read-only report. Its menu's last row is the
-  // card's flag, where a report may be sent (`point-report-context.tsx`).
+  // Advantage, or one its owner has finished checking (nothing left to
+  // check, `cleanedBy`), so never on a point that is still a question. Never
+  // on a read-only report. Its menu's last row is the card's flag, where a
+  // report may be sent (`point-report-context.tsx`): a verified match only.
   const reportMeta = useOptionalMatchReport()?.meta;
-  const tagsOn = !readOnly && match.verification != null;
+  const tagsOn =
+    !readOnly && (match.verification != null || match.cleanedBy != null);
   const pointReport = useOptionalPointReport();
   const askReport = pointReport?.available ? pointReport.ask : null;
   const flagPoint = useMemo(

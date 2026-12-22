@@ -41,14 +41,14 @@ import type { FilmListTone } from "./point-list-tone";
 
 /**
  * Forced or unforced: the workspace's own call on an error, on a match
- * Verified by Advantage (`point-error-tags-logic.ts` has the rules, the
- * database enforces them).
+ * Verified by Advantage or one its owner has finished checking
+ * (`point-error-tags-logic.ts` has the rules, the database enforces them).
  *
  * The provider loads the match's tags once and holds them; a row reads its
  * own tag and, for whoever may tag, draws a ⋯ on an error with the two
  * kinds. A write is optimistic and put back if the database refuses it.
- * With no provider (the share page, the sample, an unverified match) a row
- * draws nothing of this.
+ * With no provider (the share page, the sample, a match still to be checked)
+ * a row draws nothing of this.
  */
 
 interface PointErrorTags {
@@ -81,7 +81,7 @@ export function PointErrorTagsProvider({
   supabase: SupabaseClient;
   matchId: string;
   pointIds: string[];
-  /** A verified match on a report that is not read-only. */
+  /** A verified or fully checked match, on a report that is not read-only. */
   enabled: boolean;
   canTag: boolean;
   judged: boolean;
@@ -154,11 +154,15 @@ export function PointErrorTagsProvider({
   );
 }
 
-/** The row's second line for a tagged point, or null to keep its own. */
-export function usePointErrorTagLine(pointId: string): string | null {
+/**
+ * The row's second line for a tagged point, or null to keep its own. Only
+ * while the point still ends on an error: a later check can turn it into a
+ * winner, and a tag left on it says nothing.
+ */
+export function usePointErrorTagLine(point: MatchPoint): string | null {
   const held = use(PointErrorTagsContext);
-  if (!held) return null;
-  return errorTagLine(held.tags.get(pointId), held.names, held.viewerId);
+  if (!held || !isTaggableError(point.resultType)) return null;
+  return errorTagLine(held.tags.get(point.id), held.names, held.viewerId);
 }
 
 /** Whether this row draws the ⋯: an error, for someone who may tag it. */

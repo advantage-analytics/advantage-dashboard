@@ -164,3 +164,15 @@ test("the last row flags the point for Advantage", async ({ page }) => {
     ),
   ).toEqual(["p4"]);
 });
+
+test("a tag left on a point that is now a winner says nothing", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/?stale`);
+  const winner = page.locator('[data-point-id="p1"]');
+  await expect(winner).toBeVisible();
+  // The names have been read by the time the error's menu answers.
+  await page.locator(`${ERROR_ROW} [data-error-menu]`).click();
+  await expect(winner).not.toContainText("changed by");
+  await expect(winner.locator("[data-error-menu]")).toHaveCount(0);
+});
