@@ -102,6 +102,55 @@ test.describe("toLabelPoints / toMatchPoints", () => {
     expect(back.shots?.[2].result).toBe("Out");
   });
 
+  test("a stroke deleted off the end takes its film with it, as the console does", () => {
+    // Strokes at 100, 102 and 110 s; the analysis ran the point to 114 s.
+    const timed = pt({
+      id: "p1",
+      videoTime: 100,
+      duration: 14,
+      shots: [
+        shot(1, true, "First Serve", "In", { videoTime: 100 }),
+        shot(2, false, "Forehand", "In", { videoTime: 102 }),
+        shot(3, true, "Backhand", "In", { videoTime: 110 }),
+      ],
+      wonByPlayer1: true,
+      resultType: "Backhand Winner",
+    });
+    const seeded = toLabelPoints([timed]);
+    const without = (ids: string[]) => ({
+      ...seeded[0],
+      shots: seeded[0].shots.map((s) =>
+        ids.includes(s.id) ? { ...s, status: "deleted" as const } : s,
+      ),
+    });
+    // The last stroke gone: the point ends 3 s after the one before it.
+    const [cut] = toMatchPoints([without(["s3"])], seeded, [timed]);
+    expect([cut.videoTime, cut.duration]).toEqual([100, 5]);
+    // A stroke gone from the middle leaves the point's end where it was.
+    const [middle] = toMatchPoints([without(["s2"])], seeded, [timed]);
+    expect([middle.videoTime, middle.duration]).toEqual([100, 14]);
+    // A stroke the site had already taken out changes nothing: an edit
+    // elsewhere on the point leaves its end where it was.
+    const removed = seeded.map((p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        s.id === "s3" ? { ...s, status: "deleted" as const } : s,
+      ),
+    }));
+    const edited = {
+      ...removed[0],
+      shots: removed[0].shots.map((s) =>
+        s.id === "s2" ? { ...s, spin: "backspin" as const } : s,
+      ),
+    };
+    const [same] = toMatchPoints([edited], removed, [timed]);
+    expect(same.duration).toBe(14);
+    // Never longer than the point ran before.
+    const short = { ...timed, duration: 3 };
+    const [capped] = toMatchPoints([without(["s3"])], seeded, [short]);
+    expect(capped.duration).toBe(3);
+  });
+
   test("ad scoring is read off a game longer than seven points", () => {
     const long = Array.from({ length: 8 }, (_, i) =>
       pt({ id: `a${i}`, setNumber: 1, gameNumber: 1 }),

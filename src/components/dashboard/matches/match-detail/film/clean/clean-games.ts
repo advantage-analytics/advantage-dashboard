@@ -17,6 +17,7 @@
 
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { gameKey, type LabelGameBand } from "@/lib/services/labels/score";
+import { isNonPointEnding } from "@/lib/services/labels/session";
 import type {
   LabelPoint,
   LabelSide,
@@ -102,11 +103,13 @@ export function gameGuide(
   };
 
   // A lock keeps the console from offering to move a game's points; it says
-  // nothing about whether the game adds up.
+  // nothing about whether the game adds up. A row called a let or not a
+  // point after the game was won is no point too many: calling it that is
+  // how the cleaner answers the question. One with no winner yet still is.
   const over = new Map(
     gameOverflow(unlocked(rows), adScoring, null, startScore).map((g) => [
       gameKey(g),
-      g.leftovers.length,
+      g.leftovers.filter((p) => !isNonPointEnding(p.ending)).length,
     ]),
   );
   const issues = scores.games.flatMap((band, i): GameIssue[] => {

@@ -1507,11 +1507,11 @@ function FilmRoom({
     undoing?: boolean;
   }>({ busy: false, error: null });
   const finishCleaning = useCallback(
-    async (left: boolean) => {
+    async (left: boolean): Promise<string | null> => {
       if (!saveClean || !clean.unsaved) {
         setCleanSave({ busy: false, error: null });
         stopCleaning();
-        return;
+        return null;
       }
       setCleanSave({ busy: true, error: null });
       const result = await saveClean({
@@ -1529,7 +1529,8 @@ function FilmRoom({
       }));
       if (!result.ok) {
         setCleanSave({ busy: false, error: result.error });
-        return;
+        // The point it is about, for the room to go to.
+        return ("pointId" in result && result.pointId) || null;
       }
       clean.saved();
       // The report, the list and the next cleaning read the saved points.
@@ -1542,6 +1543,7 @@ function FilmRoom({
           : "Saved, but the stats could not be rebuilt.",
       });
       stopCleaning();
+      return null;
     },
     [saveClean, clean, match.id, router, stopCleaning],
   );
@@ -1575,7 +1577,7 @@ function FilmRoom({
         session: clean,
         active: cleaning,
         onStart: startCleaning,
-        onDone: (left: boolean) => void finishCleaning(left),
+        onDone: finishCleaning,
         saves: cleanSaves,
         saving: cleanSave.busy,
         saveError: cleanSave.error,

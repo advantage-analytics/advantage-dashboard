@@ -17,6 +17,7 @@ import type { GameOverflow } from "./game-shift";
 import { gameKey, isCountedPoint, type LabelGameBand } from "./score";
 import { labelledServeSide } from "./score-marks";
 import type { LabelPoint, LabelServeSide } from "./session";
+import { capitalize } from "@/lib/utils";
 
 export type BandQuestionAction =
   | { kind: "recheck"; label: string; pointId: string }
@@ -47,6 +48,12 @@ export function overflowBandQuestions(
   games: readonly LabelGameBand[],
   points: readonly LabelPoint[],
   serveSides: Readonly<Record<string, LabelServeSide>> = {},
+  /**
+   * Whether the reader's list prints point numbers. The labelling console's
+   * does; the Check room's does not, and there a point is named by where it
+   * sits ("its last point") instead of "Point 68".
+   */
+  numbered = true,
 ): Map<string, BandQuestion> {
   const out = new Map<string, BandQuestion>();
   const byId = new Map(points.map((p) => [p.id, p]));
@@ -79,15 +86,33 @@ export function overflowBandQuestions(
     const adSide = side === "ad";
 
     const subject = pointsLabel(numbers);
+    // The room's list prints no point numbers: there the points are named
+    // by where they sit, the end of the game they are filed under.
+    const n = leftovers.length;
+    const theirs = n === 1 ? "its last point" : `its last ${n} points`;
+    const say = numbered
+      ? {
+          adSide: `${subject} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`,
+          tooMany: `By these winners, ${gameName} ends at point ${lastWon}. Usually one of them is wrong; if they are all right, ${subject.toLowerCase()} ${n === 1 ? "starts" : "start"} ${nextName}.`,
+          startsHere: `${subject} may start here`,
+          move: `By these winners, ${gameName} ends at point ${lastWon}. Move ${subject.toLowerCase()} into ${nextName}.`,
+        }
+      : {
+          adSide: `${capitalize(theirs)} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`,
+          tooMany: `By these winners, ${gameName} is won before ${theirs}. Usually one of them is wrong; if they are all right, ${theirs} ${n === 1 ? "starts" : "start"} ${nextName}.`,
+          startsHere:
+            n === 1
+              ? "This game may start a point earlier"
+              : `This game may start ${n} points earlier`,
+          move: `By these winners, ${gameName} is won before ${theirs}. Move ${n === 1 ? "that point" : "those points"} into ${nextName}.`,
+        };
     out.set(key, {
       text: plural(
         leftovers.length,
         "One point too many",
         "{n} points too many",
       ),
-      title: adSide
-        ? `${subject} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`
-        : `By these winners, ${gameName} ends at point ${lastWon}. Usually one of them is wrong; if they are all right, ${subject.toLowerCase()} ${leftovers.length === 1 ? "starts" : "start"} ${nextName}.`,
+      title: adSide ? say.adSide : say.tooMany,
       actions: [
         { kind: "recheck", label: "Recheck", pointId: recheckAt.id },
         // No next band to ask on: the move is offered here.
@@ -104,8 +129,8 @@ export function overflowBandQuestions(
     });
     if (adSide || !sameSet) continue;
     out.set(gameKey(next), {
-      text: `${subject} may start here`,
-      title: `By these winners, ${gameName} ends at point ${lastWon}. Move ${subject.toLowerCase()} into ${nextName}.`,
+      text: say.startsHere,
+      title: say.move,
       actions: [{ kind: "move", label: "Move it here", fromPointId: first.id }],
     });
   }
