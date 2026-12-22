@@ -106,13 +106,13 @@ export function gameGuide(
   };
 
   // A lock keeps the console from offering to move a game's points; it says
-  // nothing about whether the game adds up. Only rows that count: one called
-  // a let or not a point after the game was won is no point too many, and
-  // calling it that is how the cleaner answers the question.
+  // nothing about whether the game adds up. A row called a let or not a
+  // point after the game was won is no point too many: calling it that is
+  // how the cleaner answers the question. One with no winner yet still is.
   const over = new Map(
     gameOverflow(unlocked(rows), adScoring, null, startScore).map((g) => [
       gameKey(g),
-      g.leftovers.filter(isCountedPoint).length,
+      g.leftovers.filter((p) => p.winner === null || isCountedPoint(p)).length,
     ]),
   );
   const issues = scores.games.flatMap((band, i): GameIssue[] => {

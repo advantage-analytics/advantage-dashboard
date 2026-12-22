@@ -71,6 +71,11 @@ test("a point too many called not a point, or a let, answers the game", () => {
     const answered = rows.map((p, i) => (i === 4 ? { ...p, ending } : p));
     expect(guideOf(answered).issues).toEqual([]);
   }
+  // A row with no winner yet (a point just added) is still one too many.
+  const unsettled = rows.map((p, i) => (i === 4 ? { ...p, winner: null } : p));
+  expect(guideOf(unsettled).issues.map((g) => g.text)).toEqual([
+    "1 point too many",
+  ]);
   // Two too many, one of them answered: one is still asked.
   const two = set(["111111", "2222", "1111", "1111"]).map((p, i) =>
     i === 5 ? { ...p, ending: "not_a_point" as const } : p,

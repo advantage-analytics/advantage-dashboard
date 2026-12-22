@@ -129,6 +129,22 @@ test.describe("toLabelPoints / toMatchPoints", () => {
     // A stroke gone from the middle leaves the point's end where it was.
     const [middle] = toMatchPoints([without(["s2"])], seeded, [timed]);
     expect([middle.videoTime, middle.duration]).toEqual([100, 14]);
+    // A stroke the site had already taken out changes nothing: an edit
+    // elsewhere on the point leaves its end where it was.
+    const removed = seeded.map((p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        s.id === "s3" ? { ...s, status: "deleted" as const } : s,
+      ),
+    }));
+    const edited = {
+      ...removed[0],
+      shots: removed[0].shots.map((s) =>
+        s.id === "s2" ? { ...s, spin: "backspin" as const } : s,
+      ),
+    };
+    const [same] = toMatchPoints([edited], removed, [timed]);
+    expect(same.duration).toBe(14);
     // Never longer than the point ran before.
     const short = { ...timed, duration: 3 };
     const [capped] = toMatchPoints([without(["s3"])], seeded, [short]);

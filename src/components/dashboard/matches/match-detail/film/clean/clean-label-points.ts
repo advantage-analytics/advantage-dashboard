@@ -451,9 +451,10 @@ export function toMatchPoints(
         : template.videoTime
       : (first ?? template.videoTime);
     const ends = covered.map((span) => span.end);
-    // A stroke deleted off the end takes its stretch of film with it, as in
-    // the labelling console: the point then runs to its last stroke left,
-    // plus the console's tail, and never past where it ran before.
+    // A stroke the cleaner deletes off the end takes its stretch of film
+    // with it, as in the labelling console: the point then runs to its last
+    // stroke left, plus the console's tail, and never past where it ran
+    // before. Not one the site had already taken out: nothing changed there.
     const lastLeft = Math.max(
       ...shots.flatMap((s) => (s.videoTime === null ? [] : [s.videoTime])),
     );
@@ -462,6 +463,7 @@ export function toMatchPoints(
       row.shots.some(
         (s) =>
           s.status === "deleted" &&
+          seededShots.get(s.id)?.status !== "deleted" &&
           s.videoTime !== null &&
           s.videoTime > lastLeft,
       );
