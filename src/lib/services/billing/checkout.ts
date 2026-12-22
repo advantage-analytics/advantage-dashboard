@@ -38,7 +38,6 @@ import {
 import {
   CHECK_CREDIT_KIND,
   scopeToAllowance,
-  sumUsedSeconds,
 } from "@/lib/services/splitstep/quota";
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -56,6 +55,7 @@ import {
 import { ownsPersonalMatch } from "@/lib/data/match-verification";
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
+import { sumUsedSeconds, type UsageRow } from "@/lib/services/splitstep/quota";
 import { expandableId } from "@/lib/services/credits/checkout";
 import {
   autoAddToLabelTodo,
@@ -83,6 +83,7 @@ import {
   VERIFIED_MATCH_PRODUCT_ID,
   type PaidPlanId,
 } from "@/lib/stripe/prices";
+import { UUID_RE } from "@/lib/admin/validation";
 import {
   billingRefusal,
   SIGN_IN_REFUSAL,
@@ -208,15 +209,12 @@ export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
       : null;
   }
   if (b.kind === VERIFY_CHECKOUT_KIND) {
-    return typeof b.matchId === "string" && MATCH_ID.test(b.matchId)
+    return typeof b.matchId === "string" && UUID_RE.test(b.matchId)
       ? { kind: "verify", matchId: b.matchId.toLowerCase() }
       : null;
   }
   return null;
 }
-
-const MATCH_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const UNAVAILABLE = (detail: string) =>
   refuse(
@@ -1108,6 +1106,9 @@ export async function readVerifiableMatch(
     .select("id, billable_seconds, verify")
     .eq("match_id", matchId)
     .eq("status", "completed")
+    // Only an analysis the server finished: `results_object_key` is
+    // server-written, so a row a client made up is never the one priced.
+    .not("results_object_key", "is", null)
     .order("completed_at", { ascending: false })
     .limit(1)
     .maybeSingle<{
@@ -1116,7 +1117,12 @@ export async function readVerifiableMatch(
       verify: boolean | null;
     }>();
   if (jobError) throw new Error(`verify match job: ${jobError.message}`);
-  if (!job || !job.billable_seconds || job.billable_seconds <= 0) {
+  // The length the check is priced by: never less than what the analysis
+  // reserved. `billable_seconds` alone is a column the job's owner can write.
+  const seconds = job
+    ? Math.max(job.billable_seconds ?? 0, await reservedSeconds(admin, job.id))
+    : 0;
+  if (!job || seconds <= 0) {
     return NOT_VERIFIABLE(
       "not_analysed",
       "Only a match analyzed from video can be verified.",
@@ -1130,7 +1136,38 @@ export async function readVerifiableMatch(
       "This match is already waiting to be verified.",
     );
   }
-  return { ok: true, value: { jobId: job.id, seconds: job.billable_seconds } };
+  return { ok: true, value: { jobId: job.id, seconds } };
+}
+
+/**
+ * What the job's analysis reserved, from the two ledgers only the server
+ * writes: plan or free hours (`processing_usage`) plus credits spent
+ * (`video_credit_spends`). 0 for a job that reserved nothing.
+ */
+async function reservedSeconds(
+  admin: SupabaseClient,
+  jobId: string,
+): Promise<number> {
+  const [usage, spends] = await Promise.all([
+    admin
+      .from("processing_usage")
+      .select("reserved_seconds, actual_seconds")
+      .eq("job_id", jobId)
+      .eq("released", false),
+    admin
+      .from("video_credit_spends")
+      .select("seconds")
+      .eq("job_id", jobId)
+      .eq("released", false),
+  ]);
+  const failed = usage.error ?? spends.error;
+  if (failed) throw new Error(`verify match length: ${failed.message}`);
+  const used = sumUsedSeconds((usage.data ?? []) as UsageRow[]);
+  const spent = ((spends.data ?? []) as { seconds: number | null }[]).reduce(
+    (sum, row) => sum + (row.seconds ?? 0),
+    0,
+  );
+  return used + spent;
 }
 
 async function matchIsPending(
@@ -1321,8 +1358,8 @@ export async function fulfilVerifyCheckout(params: {
     !userId ||
     !matchId ||
     !jobId ||
-    !MATCH_ID.test(matchId) ||
-    !MATCH_ID.test(jobId) ||
+    !UUID_RE.test(matchId) ||
+    !UUID_RE.test(jobId) ||
     session.mode !== "payment" ||
     !Number.isInteger(seconds) ||
     seconds <= 0

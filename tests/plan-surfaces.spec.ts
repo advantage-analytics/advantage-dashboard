@@ -322,7 +322,7 @@ test.describe("Home's plan card", () => {
       }),
     );
     expect(text(html)).toBe(
-      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan Choose a plan, or have one match verified, to analyze your next match. 20 Ask questions a month 4 matches analyzed",
+      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan Choose a plan, buy hours, or have one match verified, to analyze your next match. 20 Ask questions a month 4 matches analyzed",
     );
   });
 });

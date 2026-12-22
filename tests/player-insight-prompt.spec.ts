@@ -593,6 +593,9 @@ function loadRoute(
           calls.season.push({ sides, deps });
           return scenario.season;
         },
+        // No points cache in a spec: every read goes to the loader stub.
+        requestCaching: async () => null,
+        requestPersonalCaching: async () => null,
       },
       "@/lib/supabase/server": { createClient: async () => ({}) },
       "@/lib/supabase/admin": {
@@ -760,7 +763,9 @@ test.describe("/api/player-insight", () => {
     // The season was loaded over the roster's own matches, and its one
     // service-role dependency was answered with "no file" for every match.
     expect(calls.season).toHaveLength(1);
-    expect(calls.season[0].sides).toBe(SIDES.own);
+    // The roster's own matches, every one: this viewer is staff
+    // (`sidesPlayersMaySee` hands a staff viewer the whole list).
+    expect(calls.season[0].sides).toEqual(SIDES.own);
     await expect(
       calls.season[0].deps.loadBallPathsBody("m-a"),
     ).resolves.toEqual({ ok: true, value: null });
@@ -782,6 +787,22 @@ test.describe("/api/player-insight", () => {
     expect(messages[0].role).toBe("user");
     expect(context).toEqual({ viewerId: "u-coach" });
     expect(options).toEqual({ span: "player.insight" });
+  });
+
+  test("the same season asked again → the claim as it was written, with no second model call", async () => {
+    const calls = newCalls();
+    const POST = loadRoute(
+      { workspace: TEAM_WORKSPACE, sides: SIDES, season: SEASON },
+      calls,
+    );
+    const first = await (await POST(post({ playerId: PLAYER }))).json();
+    const again = await POST(post({ playerId: PLAYER }));
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(first);
+    // The season is read both times (its signature is the key); the model
+    // is asked once.
+    expect(calls.season).toHaveLength(2);
+    expect(calls.llm).toHaveLength(1);
   });
 
   test("the adapter failing to open → 500 internal_error", async () => {
@@ -1080,6 +1101,15 @@ function loadTeamRoute(
         team.push(args);
         return { sides: TEAM_SIDES, rosterPlayers: 6 };
       },
+      // The rule itself is `team-season-players-see.spec.ts`'s; here every
+      // side is one this viewer may see.
+      sidesPlayersMaySee: async (
+        _client: unknown,
+        _programId: unknown,
+        _role: unknown,
+        _view: unknown,
+        sides: unknown,
+      ) => sides,
     },
   });
 }

@@ -572,7 +572,7 @@ export function homeCardView(input: {
       sentence:
         extra > 0
           ? null
-          : "Choose a plan, or have one match verified, to analyze your next match.",
+          : "Choose a plan, buy hours, or have one match verified, to analyze your next match.",
       facts: [
         { text: `${ASK_QUESTIONS_PER_MONTH.free} Ask questions a month` },
         matches,

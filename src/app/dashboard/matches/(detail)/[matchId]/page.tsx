@@ -624,7 +624,11 @@ export default async function MatchDetailPage({
                 <MatchReportWhen view="film">
                   {/* `video` is the short-lived playback SAS, or null when there
                   is no file to serve. Points come from `MatchDataProvider`. */}
-                  <FilmTab video={video} unit={unit} />
+                  <FilmTab
+                    video={video}
+                    unit={unit}
+                    pending={<FilmPanePending />}
+                  />
                 </MatchReportWhen>
               </MatchReportPane>
             </MatchReportFrame>

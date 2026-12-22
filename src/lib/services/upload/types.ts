@@ -28,8 +28,8 @@ export type ProviderKind = "import" | "processing";
  * this is what `upload_failed` reports as `failure_reason`, so a PostHog
  * breakdown keeps working across copy edits. `frame_rate` is a file recorded
  * under the floor at a steady rate: the browser's sample under it with no
- * container average to judge by, or a standard sub-30 average (24, 25) the
- * sample agrees with; `frame_rate_variable` is any other whole-track average
+ * container average to judge by, or a standard sub-30 average (24, or just
+ * under 25) the sample agrees with; `frame_rate_variable` is any other whole-track average
  * under `MIN_CONTAINER_AVERAGE_FPS` — a file that opens at 30 and drifts.
  */
 export type VideoRejectionReason =
@@ -55,8 +55,8 @@ export interface ValidationResult {
   cause?: string;
   /**
    * Non-fatal findings the user should see but which do not block submission —
-   * e.g. a frame rate the browser could not determine, or one that meets the
-   * floor but sits below the vendor's recommendation.
+   * e.g. a frame rate the browser could not determine, or a steady 25 fps
+   * recording the vendor may still reject.
    */
   warnings?: string[];
   /**
@@ -66,8 +66,9 @@ export interface ValidationResult {
    */
   notes?: string[];
   /**
-   * What will happen to the file on its way up — it is fine as it is, but this
-   * tab will do something to it first (compress one over the upload limit).
+   * A fact about a file that is fine as it is: what this tab will do to it on
+   * its way up (compress one over the upload limit), or why its average frame
+   * rate reads a little under 30.
    * Says nothing about whether the file meets a requirement, so it marks no
    * requirement; drawn as the grey strip under the file.
    */

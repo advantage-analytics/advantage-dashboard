@@ -291,6 +291,13 @@ be. Doubles teams and existing users depend on it.
 > 2026-12-21, `to_check` (20261221160000, the same trigger pattern): how much
 > is left to check, recounted at each save and undo and by
 > `deriveAndPublish` after a publish (best effort, capped, never a refusal).
+> **A reviewed exception, approved by the owner on 2026-12-21: the `to_check`
+> backfill.** `scripts/backfill-to-check.ts` counts what is left to check on
+> video matches analysed before the column existed and stores it. One column,
+> written only where it is still null (`.is("to_check", null)`), by the same
+> count the save and the publish use (`countToCheck`); a dry run unless
+> `--apply` is passed; nothing runs on deploy. Running it is the owner's call.
+> Not a precedent for backfills.
 > **Widened on 2026-12-21, approved by the owner (Check, verify, flag
 > rules):** the feature is now "Check match", and it is an admin's on any
 > match OR the creator's on their own personal, non-scouting match
@@ -745,6 +752,9 @@ to put a testable seam.
 >   browser's 20-frame sample refuses on its own only when the container could
 >   not be read (a 29.94 file was refused on a 29.2 sample from its first
 >   twenty frames).
+>   **Revised 2026-12-21:** a steady 25 fps recording is accepted with a
+>   warning (`STEADY_LOW_VIDEO_FPS`), and the 29.5 to 29.97 band draws a grey
+>   notice instead of a warning. Reasoning under Q14.
 >
 > `job-request.ts`, the three inputs in §4, `canSubmitVideo` and the webhook are
 > untouched.

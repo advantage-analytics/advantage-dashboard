@@ -77,7 +77,7 @@ import { FilmPlaylistEmptyState } from "./film-playlist-empty";
 import { useFollowScroll } from "./use-follow-scroll";
 import { usePointSwitch } from "./use-point-switch";
 import { useWellTurn } from "./use-well-turn";
-import { isNotAPoint } from "./clean/clean-label-points";
+import { isNotAPoint } from "./clean/not-a-point";
 import { ChangedWord } from "./clean/clean-shot-motion";
 import {
   LIST_TONE,

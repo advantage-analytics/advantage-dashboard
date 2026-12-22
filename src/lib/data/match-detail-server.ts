@@ -893,6 +893,7 @@ async function readMatchDetail(
     foldUnreconciled,
     opponentPlayerOnRoster,
     verificationPending,
+    cleanedFlags,
   ] = await Promise.all([
     getMatchStatisticsFromSupabase(matchId, supabase),
     // With the replayed lets, which are split off below: one read serves the
@@ -936,6 +937,14 @@ async function readMatchDetail(
     resolveOpponentPlayerOnRoster(supabase, dbRow),
     // Same wave: one `match_label_states` read, none for a verified match.
     resolveVerificationPending(supabase, dbRow),
+    // Same wave: what "Cleaned" covers, read only on a cleaned match.
+    dbRow.cleaned_at
+      ? supabase
+          .from("points")
+          .select("flags")
+          .eq("match_id", dbRow.id)
+          .eq("derived", true)
+      : Promise.resolve({ data: null }),
   ]);
 
   // `points` never holds a replayed let (let-points.ts): every statistic on
@@ -990,13 +999,9 @@ async function readMatchDetail(
         }
       : { you: false, name: null };
   // What "Cleaned" covers: a cleaning is finished when nothing is left to
-  // check, which is rarely every point. One read, and only on a cleaned match.
+  // check, which is rarely every point (`cleanedFlags`, read above).
   if (match.cleanedBy) {
-    const { data: flagged } = await supabase
-      .from("points")
-      .select("flags")
-      .eq("match_id", dbRow.id)
-      .eq("derived", true);
+    const flagged = cleanedFlags.data;
     if (flagged) {
       match.cleanedBy = {
         ...match.cleanedBy,

@@ -4539,3 +4539,52 @@ test("before the first point the card says so and offers the first point", async
   await expect.poll(() => cardPoint(page)).toBe("a");
   await expect(card.getByText("No point playing")).toHaveCount(0);
 });
+
+/* -------------------------------------------------------------------------
+ * Check match loads only for a viewer who may check (`clean/clean-kit.ts`).
+ * The room is the same component either way; what differs is whether the
+ * tab was handed a cleaning session and the parts that draw it. Both halves
+ * are opened here in a real browser, since no test account has a match with
+ * video to try it on.
+ * ---------------------------------------------------------------------- */
+
+const CLEAN_ACTION = "[data-clean-action]";
+
+async function offerOfCheckMatch(page: Page) {
+  // The bar under the list offers it when points are flagged; otherwise the
+  // transport's More menu does.
+  if ((await page.locator(CLEAN_ACTION).count()) > 0) return "bar" as const;
+  const more = page.getByRole("button", { name: /more/i }).last();
+  if ((await more.count()) === 0) return null;
+  await more.click();
+  const item = page.getByRole("menuitem", { name: /check match/i });
+  return (await item.count()) > 0 ? ("menu" as const) : null;
+}
+
+test("a viewer who may check gets the room with Check match, and it starts", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openRoomWithDrawer(page, "clean-may-check", { clean: "1" });
+  const offer = await offerOfCheckMatch(page);
+  expect(offer).not.toBeNull();
+  if (offer === "bar") {
+    await page.locator('[data-clean-action="start"]').click();
+  } else {
+    await page.getByRole("menuitem", { name: /check match/i }).click();
+  }
+  // Cleaning: the bar's action is now the one that ends it, and the list is
+  // the cleaning list over the same points.
+  await expect(page.locator('[data-clean-action="done"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a viewer who may not check gets the same room with no Check match", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "clean-may-not-check");
+  // The same list of points, and nothing of Check match in the room.
+  await expect(page.locator(CLEAN_ACTION)).toHaveCount(0);
+  await expect(page.getByText(/check match/i)).toHaveCount(0);
+});

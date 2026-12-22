@@ -312,6 +312,14 @@ export function fakeAdmin(seed: {
         filters.push((row) => (row[column] ?? null) === value);
         return chain;
       },
+      /** `.not(column, "is", null)`: the only form asked for. */
+      not(column: string, operator: string, value: unknown) {
+        if (operator !== "is" || value !== null) {
+          throw new Error(`fakeAdmin: not(${column}, ${operator}) unsupported`);
+        }
+        filters.push((row) => (row[column] ?? null) !== null);
+        return chain;
+      },
       in(column: string, values: unknown[]) {
         filters.push((row) => values.includes(row[column]));
         return chain;

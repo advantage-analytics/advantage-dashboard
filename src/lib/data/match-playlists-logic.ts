@@ -17,6 +17,19 @@ export const PLAYLIST_NAME_MAX_LENGTH = 60;
 /** `match_playlists.note`: up to 600 characters once trimmed, or none. */
 export const PLAYLIST_NOTE_MAX_LENGTH = 600;
 
+/** The id of a playlist still being created: it has no row yet. */
+export const PENDING_PLAYLIST_PREFIX = "pending-playlist-";
+
+/** A playlist still being created: nothing may write to it. */
+export function isPendingPlaylist(playlistId: string): boolean {
+  return playlistId.startsWith(PENDING_PLAYLIST_PREFIX);
+}
+
+/** "1 point", "9 points". */
+export function pointsWord(n: number): string {
+  return `${n} ${n === 1 ? "point" : "points"}`;
+}
+
 /** A `match_playlists` row as PostgREST returns it. */
 export interface MatchPlaylistRow {
   id: string;

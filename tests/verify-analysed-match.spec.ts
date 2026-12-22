@@ -33,11 +33,15 @@ function db(
   over: {
     match?: Record<string, unknown> | null;
     job?: Record<string, unknown> | null;
+    usage?: Record<string, unknown>[];
+    spends?: Record<string, unknown>[];
   } = {},
 ) {
   return fakeAdmin({
     users: [fakeUser({ id: "u1" })],
     extra: {
+      processing_usage: over.usage ?? [],
+      video_credit_spends: over.spends ?? [],
       matches:
         over.match === null
           ? []
@@ -62,6 +66,7 @@ function db(
                 created_at: "2027-01-10T09:00:00Z",
                 completed_at: "2027-01-10T10:00:00Z",
                 billable_seconds: 2.5 * H,
+                results_object_key: "results/job.json",
                 verify: false,
                 ...over.job,
               },
@@ -140,6 +145,37 @@ test.describe("which match can be sent", () => {
       ok: true,
       value: { jobId: JOB, seconds: 2.5 * H },
     });
+  });
+
+  test("a length the owner wrote down is not the price: what was reserved is", async () => {
+    const found = await readVerifiableMatch(
+      db({
+        job: { billable_seconds: 1 },
+        usage: [
+          {
+            job_id: JOB,
+            reserved_seconds: 2 * H,
+            actual_seconds: null,
+            released: false,
+          },
+        ],
+        spends: [{ job_id: JOB, seconds: H, released: false }],
+      }).admin,
+      "u1",
+      MATCH,
+      NOT_PENDING,
+    );
+    expect(found).toEqual({ ok: true, value: { jobId: JOB, seconds: 3 * H } });
+  });
+
+  test("a job row with no stored results is nobody's analysis: it is never the one priced", async () => {
+    const found = await readVerifiableMatch(
+      db({ job: { results_object_key: null, billable_seconds: 1 } }).admin,
+      "u1",
+      MATCH,
+      NOT_PENDING,
+    );
+    expect(!found.ok && found.error.detail).toBe("not_analysed");
   });
 
   test("somebody else's match, a team match and scouting film read as not found", async () => {

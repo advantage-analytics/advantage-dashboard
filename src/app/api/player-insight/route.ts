@@ -11,16 +11,29 @@ import { getMyPlayerIdsOrThrow } from "@/lib/data/player-identity-server";
 import { rosterPlayerName } from "@/lib/data/player-profile";
 import { getPlayerMatchSides } from "@/lib/data/player-profile-server";
 import {
+  isKeepableInsight,
+  playerInsightCache,
+  playerInsightCacheKey,
+} from "@/lib/data/player-insight-cache";
+import type { SeasonPointsCaching } from "@/lib/data/season-points-cache";
+import {
   buildPlayerInsightPrompt,
   resolvePlayerInsight,
   seasonFigures,
+  seasonInsightSignature,
 } from "@/lib/data/player-insight";
 import {
   loadPlayerSeason,
   type PlayerSeason,
   type PlayerSeasonDeps,
+  requestCaching,
+  requestPersonalCaching,
 } from "@/lib/data/player-season-server";
-import { readTeamMatchSides } from "@/lib/data/team-season-server";
+import {
+  readTeamMatchSides,
+  sidesPlayersMaySee,
+} from "@/lib/data/team-season-server";
+import type { ProgramRole } from "@/lib/workspace/types";
 import {
   createLLMObservabilityContext,
   getLLMStream,
@@ -207,6 +220,20 @@ function namesSelf(raw: HttpResult<unknown>): boolean {
   return raw.ok && isPlainObject(raw.value) && Object.hasOwn(raw.value, "self");
 }
 
+/**
+ * The page's points cache, for the season this route reads again: the same
+ * viewer, scope and points version, so a match the page just read is not
+ * read twice. Without the lob keys: those come from the ball-paths file, the
+ * page's one service-role read, and this route folds without it.
+ */
+function pointsOnly(
+  caching: SeasonPointsCaching | null,
+): SeasonPointsCaching | null {
+  if (!caching) return null;
+  const { lobs: _lobs, ...points } = caching;
+  return points;
+}
+
 /** Who the claim is about, and their season read on demand. */
 interface Subject {
   name: string;
@@ -218,13 +245,30 @@ interface Subject {
 async function rosterSubject(
   programId: string,
   playerId: string,
+  /** The viewer's role: a player's claim leaves out what staff withhold. */
+  role: ProgramRole | null,
 ): Promise<Subject | null> {
   const sides = await getPlayerMatchSides(programId, playerId);
   if (!sides) return null;
   return {
     ...rosterPlayerName(sides.roster),
-    season: async () =>
-      loadPlayerSeason(await createClient(), sides.own, NO_BALL_PATHS),
+    season: async () => {
+      const supabase = await createClient();
+      // The profile page's own rule (`getPlayerSeason`).
+      const own = await sidesPlayersMaySee(
+        supabase,
+        programId,
+        role,
+        "statistics",
+        sides.own,
+      );
+      return loadPlayerSeason(
+        supabase,
+        own,
+        NO_BALL_PATHS,
+        pointsOnly(await requestCaching(programId)),
+      );
+    },
   };
 }
 
@@ -271,7 +315,12 @@ function selfSubject(viewerId: string): Subject {
         viewerId,
         myPlayerIds,
       );
-      return loadPersonalSeason(supabase, sides, NO_BALL_PATHS);
+      return loadPersonalSeason(
+        supabase,
+        sides,
+        NO_BALL_PATHS,
+        pointsOnly(await requestPersonalCaching()),
+      );
     },
   };
 }
@@ -286,14 +335,33 @@ function selfSubject(viewerId: string): Subject {
  * `getTeamSeason()`: that one hands the season the service-role ball-paths
  * reader, and this route reads nothing as the service role.
  */
-function teamSubject(programId: string, programName: string): Subject {
+function teamSubject(
+  programId: string,
+  programName: string,
+  /** The viewer's role: a player's claim leaves out what staff withhold. */
+  role: ProgramRole | null,
+): Subject {
   return {
     name: programName,
     firstName: programName,
     season: async () => {
       const supabase = await createClient();
-      const { sides } = await readTeamMatchSides(supabase, programId);
-      return loadPlayerSeason(supabase, sides, NO_BALL_PATHS);
+      const read = await readTeamMatchSides(supabase, programId);
+      // The page's own rule (`getTeamSeason`): the same matches, or the
+      // claim would quote figures the page does not show this viewer.
+      const sides = await sidesPlayersMaySee(
+        supabase,
+        programId,
+        role,
+        "statistics",
+        read.sides,
+      );
+      return loadPlayerSeason(
+        supabase,
+        sides,
+        NO_BALL_PATHS,
+        pointsOnly(await requestCaching(programId)),
+      );
     },
   };
 }
@@ -342,10 +410,10 @@ export async function POST(request: Request): Promise<Response> {
       body.subject === "self"
         ? selfSubject(workspace.viewer.id)
         : body.subject === "team"
-          ? teamSubject(active.id, active.name)
+          ? teamSubject(active.id, active.name, active.role)
           : body.subject === "opponent"
             ? await opponentSubject(active.id, workspace.viewer.id, body.id)
-            : await rosterSubject(active.id, body.id);
+            : await rosterSubject(active.id, body.id, active.role);
   } catch (err) {
     console.error("[player-insight] could not read the player's matches", err);
     return errorResponse(transportError("internal_error", "matches_read"));
@@ -374,12 +442,12 @@ export async function POST(request: Request): Promise<Response> {
   // write a claim about, so the throw is the 500 here.
   //
   // This is a second read of the season the page just folded: `cache()` does
-  // not span requests, and no claim is stored server-side to answer from —
-  // the card's cache is the viewer's `sessionStorage`, keyed on the season
-  // signature, so a visit that changes nothing never POSTs here at all. What
-  // keeps a POST cheap is the loader's own bounds: matches the report would
-  // not draw are never read, and the per-match points reads run a few at a
-  // time (`SEASON_READ_CONCURRENCY`), not all at once.
+  // not span requests. The card's cache is the viewer's `sessionStorage`,
+  // keyed on the season signature, so a visit in the same tab that changes
+  // nothing never POSTs here at all. What keeps a POST cheap is the loader's
+  // own bounds (matches the report would not draw are never read, and the
+  // per-match points reads run a few at a time, `SEASON_READ_CONCURRENCY`),
+  // the page's points cache (`pointsOnly`), and the claim kept below.
   let season: PlayerSeason;
   try {
     season = await found.season();
@@ -396,6 +464,19 @@ export async function POST(request: Request): Promise<Response> {
   if (season.analyzed === 0) return new Response(null, { status: 204 });
 
   const { name, firstName } = found;
+
+  // A claim already written for this viewer about this season is answered
+  // again as it was (`player-insight-cache.ts`): a new tab must not spend a
+  // model call, or read differently, for figures that have not moved.
+  const cacheKey = playerInsightCacheKey({
+    viewerId: workspace.viewer.id,
+    workspace: active.kind === "team" ? active.id : "personal",
+    subject: "id" in body ? `${body.subject}:${body.id}` : body.subject,
+    name,
+    signature: seasonInsightSignature(season),
+  });
+  const kept = playerInsightCache.get(cacheKey);
+  if (kept) return jsonResponse(kept);
 
   let iterable: AsyncIterable<string>;
   try {
@@ -444,5 +525,6 @@ export async function POST(request: Request): Promise<Response> {
     ),
   );
   if (!insight) return new Response(null, { status: 204 });
+  if (isKeepableInsight(insight)) playerInsightCache.set(cacheKey, insight);
   return jsonResponse(insight);
 }
