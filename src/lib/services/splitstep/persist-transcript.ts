@@ -571,15 +571,31 @@ export async function persistTranscript(params: {
     try {
       kept = await readPlaylistItems(supabase, job.match_id);
     } catch (err) {
-      return {
-        ok: false,
-        reason: err instanceof Error ? err.message : String(err),
-        transcript,
-        // Nothing is written yet. On a rebuild that is a refusal, as for the
-        // previous-points read above: the published rows and the job's
-        // completed status stay. A first derivation stays retryable.
-        failure: keepPlayerMapping ? "refused" : "error",
-      };
+      const reason = err instanceof Error ? err.message : String(err);
+      // Nothing is written yet. On a rebuild that is a refusal, as for the
+      // previous-points read above: the published rows and the job's
+      // completed status stay.
+      if (keepPlayerMapping) {
+        return { ok: false, reason, transcript, failure: "refused" };
+      }
+      // Not a rebuild, but points may already stand (a repeat delivery, a
+      // second job on the match): their playlist items would cascade away
+      // unread, so that stays a retryable failure, as it was.
+      const standing = await supabase
+        .from("points")
+        .select("id", { count: "exact", head: true })
+        .eq("match_id", job.match_id)
+        .eq("derived", true);
+      if (standing.error || (standing.count ?? 0) > 0) {
+        return { ok: false, reason, transcript, failure: "error" };
+      }
+      // A first derivation has no playlists to keep: never a reason to fail it.
+      console.error(`${LOG} playlist items not read; publishing without`, {
+        jobId,
+        matchId: job.match_id,
+        error: reason,
+      });
+      kept = { items: [], oldTimes: new Map() };
     }
 
     // Rebuild rather than upsert. `shots.point_id` is ON DELETE CASCADE, so

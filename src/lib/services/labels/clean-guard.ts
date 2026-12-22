@@ -4,6 +4,7 @@ import { ownsPersonalMatch } from "@/lib/data/match-verification";
 import { checkAdmin } from "@/lib/services/programs/admin-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { UUID_RE } from "@/lib/admin/validation";
 
 /**
  * Who may check a match ("Check match" in the film room): its points fixed by
@@ -29,8 +30,6 @@ export interface MatchChecker {
   admin: boolean;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * The signed-in caller, when they may check `matchId`; null otherwise. Reads
  * the match with the service role on purpose: the answer must not depend on
@@ -41,7 +40,7 @@ export async function requireMatchChecker(
 ): Promise<MatchChecker | null> {
   const admin = await checkAdmin();
   if (admin.ok) return { id: admin.id, admin: true };
-  if (admin.status === 401 || !UUID.test(matchId)) return null;
+  if (admin.status === 401 || !UUID_RE.test(matchId)) return null;
 
   const supabase = await createClient();
   const {

@@ -101,7 +101,7 @@ test.describe("layout D", () => {
     expect(view.other).toMatchObject({
       verified: false,
       total: "1h AI hours",
-      note: "Used after verified hours",
+      note: "Not used on Player Verified",
       sources: [{ label: "Extra hours kept from Player" }],
     });
   });
@@ -213,7 +213,7 @@ test.describe("the free match tile's guards", () => {
       "src/components/dashboard/home-feed/plans-notice-strip.tsx",
     );
     expect(strip).toContain(
-      "From January 1, analyzing a match needs a plan or a verified match.",
+      "From January 1, analyzing a match needs a plan, extra hours or a verified match.",
     );
     expect(strip).not.toMatch(/on us/);
   });

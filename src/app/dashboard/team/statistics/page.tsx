@@ -160,12 +160,12 @@ export default async function TeamStatisticsPage({
   // sees, and throws, any failure.
   for (const early of courtsOnly
     ? [
-        getTeamSeasonCourts(active.id),
+        getTeamSeasonCourts(active.id, active.role),
         getBandSettings(active.id),
         requestPreferences(),
         getSavedViews(active.id),
       ]
-    : [getTeamSeason(active.id)])
+    : [getTeamSeason(active.id, active.role)])
     early.catch(() => {});
 
   // Throws on a failed read (`team-season-server.ts` fails closed): the
@@ -209,6 +209,7 @@ export default async function TeamStatisticsPage({
                 >
                   <AnalyzedCount
                     programId={active.id}
+                    role={active.role}
                     courtsOnly={courtsOnly}
                     matchScope={matchScope}
                     matchesPlayed={matchesPlayed}
@@ -232,6 +233,7 @@ export default async function TeamStatisticsPage({
                   <Suspense fallback={<MatchScopePickerPending />}>
                     <MatchScopePicker
                       programId={active.id}
+                      role={active.role}
                       courtsOnly={courtsOnly}
                       matchScope={matchScope}
                     />
@@ -259,6 +261,7 @@ export default async function TeamStatisticsPage({
                   >
                     <TeamStatisticsBody
                       programId={active.id}
+                      role={active.role}
                       matchScope={matchScope}
                     />
                   </Suspense>
@@ -300,27 +303,36 @@ export default async function TeamStatisticsPage({
 /** The season this request's body reads (`courtsOnly`), so the facts line and
  *  the picker share its one read; null when the read fails — the body reports
  *  that, with its retry. */
-function requestSeason(programId: string, courtsOnly: boolean) {
+function requestSeason(
+  programId: string,
+  role: ProgramRole,
+  courtsOnly: boolean,
+) {
   return (
-    courtsOnly ? getTeamSeasonCourts(programId) : getTeamSeason(programId)
+    courtsOnly
+      ? getTeamSeasonCourts(programId, role)
+      : getTeamSeason(programId, role)
   ).catch(() => null);
 }
 
 /** The facts line's "· N analyzed" (`SeasonFacts`), once the season has landed. */
 async function AnalyzedCount({
   programId,
+  role,
   courtsOnly,
   matchScope,
   matchesPlayed,
 }: {
   programId: string;
+  /** The viewer's role: a player's season leaves out what staff withhold. */
+  role: ProgramRole;
   courtsOnly: boolean;
   matchScope: SeasonFilters | undefined;
   matchesPlayed: number;
 }) {
   return (
     <SeasonFacts
-      season={await requestSeason(programId, courtsOnly)}
+      season={await requestSeason(programId, role, courtsOnly)}
       matchScope={matchScope}
       matchesPlayed={matchesPlayed}
     />
@@ -330,16 +342,19 @@ async function AnalyzedCount({
 /** The title row's "N of M matches" picker, once the season has landed. */
 async function MatchScopePicker({
   programId,
+  role,
   courtsOnly,
   matchScope,
 }: {
   programId: string;
+  /** The viewer's role: a player's season leaves out what staff withhold. */
+  role: ProgramRole;
   courtsOnly: boolean;
   matchScope: SeasonFilters | undefined;
 }) {
   return (
     <SeasonMatchScope
-      season={await requestSeason(programId, courtsOnly)}
+      season={await requestSeason(programId, role, courtsOnly)}
       matchScope={matchScope}
     />
   );
@@ -355,12 +370,15 @@ async function MatchScopePicker({
  */
 async function TeamStatisticsBody({
   programId,
+  role,
   matchScope,
 }: {
   programId: string;
+  /** The viewer's role: a player's season leaves out what staff withhold. */
+  role: ProgramRole;
   matchScope: SeasonFilters | undefined;
 }) {
-  const whole = await getTeamSeason(programId);
+  const whole = await getTeamSeason(programId, role);
   const season = scopePlayerSeason(whole, matchScope);
   return (
     <ProfileViewWhen view="statistics">
@@ -409,7 +427,7 @@ async function TeamVisualizationsBody({
   matchScope: SeasonFilters | undefined;
 }) {
   const [season, bandSettings, preferences, savedViews] = await Promise.all([
-    getTeamSeasonCourts(programId),
+    getTeamSeasonCourts(programId, workspaceRole),
     getBandSettings(programId),
     requestPreferences(),
     getSavedViews(programId),

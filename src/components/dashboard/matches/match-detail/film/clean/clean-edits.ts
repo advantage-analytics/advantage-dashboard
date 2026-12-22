@@ -8,7 +8,7 @@
 
 import type { MatchShot } from "@/lib/data/match-points-server";
 
-import { NET_Y_M } from "../film-court";
+import { isServeShotType } from "@/lib/data/serve-return-shots";
 
 export type CleanCall = "In" | "Out" | "Net";
 
@@ -17,9 +17,6 @@ export interface CourtPoint {
   x: number;
   y: number;
 }
-
-const isServe = (stroke: string | null | undefined) =>
-  stroke === "First Serve" || stroke === "Second Serve";
 
 /** The shot's call, whatever the vendor's casing; null when it has none. */
 export function cleanCallOf(result: string | null): CleanCall | null {
@@ -34,7 +31,7 @@ export function cleanCallOf(result: string | null): CleanCall | null {
 export function shotDirection(shot: MatchShot): string | null {
   if (shot.landingX == null || shot.landingY == null) return null;
   const across = Math.abs(shot.landingX);
-  if (isServe(shot.shotType)) {
+  if (isServeShotType(shot.shotType)) {
     return across < 1.4 ? "T" : across > 2.9 ? "Wide" : "Body";
   }
   if (across < 1.2) return "Middle";
@@ -42,14 +39,6 @@ export function shotDirection(shot: MatchShot): string | null {
   return Math.sign(shot.contactX) === Math.sign(shot.landingX)
     ? "Down the line"
     : "Cross court";
-}
-
-/** How deep it landed, from the net. */
-export function shotDepth(shot: MatchShot): string | null {
-  if (shot.landingY == null) return null;
-  const fromNet = Math.abs(shot.landingY - NET_Y_M);
-  if (isServe(shot.shotType)) return fromNet <= 6.4 ? "In the box" : "Long";
-  return fromNet < 6.4 ? "Short" : fromNet < 9.4 ? "Mid" : "Deep";
 }
 
 /**

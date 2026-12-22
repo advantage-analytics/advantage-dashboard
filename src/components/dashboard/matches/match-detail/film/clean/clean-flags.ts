@@ -25,6 +25,7 @@ import {
 } from "@/lib/services/labels/session";
 
 import { checkQuestion, endingCheck, type VendorCalls } from "./clean-checks";
+import type { LabelMarks } from "@/lib/services/labels/marks";
 import { serveSidesOf } from "./clean-label-points";
 import { gameGuide, guideWords, type GameGuide } from "./clean-games";
 import type { CleanSession } from "./use-clean-session";
@@ -226,17 +227,27 @@ export function cleaningLeft(input: CleaningLeftInput): number {
   return Math.max(1, count);
 }
 
+/**
+ * The marks a cleaning starts from: only where the analysis placed each
+ * opening serve (the console reads these off the vendor file,
+ * `LabelMarks.serveSides`). A serve the cleaner moves is read from its new
+ * place by the marks themselves (`labelledServeSide`).
+ */
+export function roomMarks(seeded: readonly LabelPoint[]): LabelMarks {
+  return {
+    points: {},
+    shots: {},
+    suggestions: [],
+    serveSides: serveSidesOf(seeded as LabelPoint[]),
+  };
+}
+
 /** The room's guide, worked out from the rows alone, as the server can. */
 function serverGuide(input: CleaningLeftInput): CleanGuide {
   const rows = input.rows as LabelPoint[];
   const scores = labelScores(rows, input.adScoring, input.startScore);
   const marks = withLiveScoreMarks(
-    {
-      points: {},
-      shots: {},
-      suggestions: [],
-      serveSides: serveSidesOf(input.seeded as LabelPoint[]),
-    },
+    roomMarks(input.seeded),
     rows,
     input.adScoring,
     scores,

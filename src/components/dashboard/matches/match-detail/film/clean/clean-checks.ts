@@ -22,6 +22,8 @@ import {
   type LabelSide,
 } from "@/lib/services/labels/session";
 import { hintDismissKey } from "@/lib/services/labels/suggestions";
+import { SINGLES_HALF_WIDTH_M } from "@/lib/services/splitstep/derivation/court";
+import { COURT_LENGTH_M } from "../film-court";
 
 /** The vendor's own call on a ball, before the derivation read the point. */
 export type VendorCall = "in" | "out" | "net";
@@ -46,9 +48,6 @@ export const CHECK_CODE = {
   missed_but_won: "ending_contradicts_winner",
 } as const;
 
-/** The court in the labels' frame: singles, baseline to baseline. */
-const HALF_WIDTH_M = 4.115;
-const LENGTH_M = 23.77;
 /** How far out a landing alone must be to be asked about. */
 const WELL_OUT_M = 1;
 
@@ -58,8 +57,8 @@ const missed = (call: string | null | undefined): call is "out" | "net" =>
 function beyond(shot: LabelShot): number | null {
   if (shot.landingX === null || shot.landingY === null) return null;
   return Math.max(
-    Math.abs(shot.landingX) - HALF_WIDTH_M,
-    shot.landingY - LENGTH_M,
+    Math.abs(shot.landingX) - SINGLES_HALF_WIDTH_M,
+    shot.landingY - COURT_LENGTH_M,
     -shot.landingY,
   );
 }

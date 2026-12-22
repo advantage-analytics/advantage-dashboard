@@ -21,6 +21,10 @@ import {
 import { canonicalRosterIds } from "@/lib/data/roster-ids";
 import { getRosterRows } from "@/lib/data/roster-rows-server";
 import { countsTowardRecord } from "@/lib/matches/match-type";
+import { sidesPlayersMaySee } from "@/lib/data/players-see-sides";
+import type { ProgramRole } from "@/lib/workspace/types";
+
+export { sidesPlayersMaySee };
 
 /**
  * A PROGRAM's season, for the team Statistics page: the season loaders of the
@@ -239,12 +243,21 @@ export const getTeamSeasonSummary = cache(async function getTeamSeasonSummary(
  */
 export const getTeamSeason = cache(async function getTeamSeason(
   programId: string,
+  /** The viewer's role: a player's season leaves out what staff withhold. */
+  role: ProgramRole | null,
 ): Promise<PlayerSeason> {
-  const { sides } = await getTeamMatchSides(programId);
-  const [supabase, caching] = await Promise.all([
+  const [{ sides: every }, supabase, caching] = await Promise.all([
+    getTeamMatchSides(programId),
     createClient(),
     requestCaching(programId),
   ]);
+  const sides = await sidesPlayersMaySee(
+    supabase,
+    programId,
+    role,
+    "statistics",
+    every,
+  );
   return loadPlayerSeason(
     supabase,
     sides,
@@ -260,11 +273,20 @@ export const getTeamSeason = cache(async function getTeamSeason(
  */
 export const getTeamSeasonCourts = cache(async function getTeamSeasonCourts(
   programId: string,
+  /** The viewer's role: a player's courts leave out what staff withhold. */
+  role: ProgramRole | null,
 ): Promise<PlayerSeasonCourts> {
-  const { sides } = await getTeamMatchSides(programId);
-  const [supabase, caching] = await Promise.all([
+  const [{ sides: every }, supabase, caching] = await Promise.all([
+    getTeamMatchSides(programId),
     createClient(),
     requestCaching(programId),
   ]);
+  const sides = await sidesPlayersMaySee(
+    supabase,
+    programId,
+    role,
+    "visualizations",
+    every,
+  );
   return loadPlayerSeasonCourts(supabase, sides, caching);
 });

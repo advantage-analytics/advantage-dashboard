@@ -789,10 +789,7 @@ async function resolveNoteStaff(
       users: UserRow | UserRow[] | null;
     }[]) {
       members.push({ user_id: row.user_id, role: row.role });
-      people.set(
-        row.user_id,
-        Array.isArray(row.users) ? (row.users[0] ?? null) : row.users,
-      );
+      people.set(row.user_id, one(row.users));
     }
   } else if (match.created_by) {
     const { data, error } = await admin

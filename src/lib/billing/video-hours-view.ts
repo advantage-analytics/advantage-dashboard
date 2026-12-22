@@ -84,7 +84,7 @@ export interface VideoHoursSplit {
         total: string;
         /** With one source it sits on the row; with more, a list under it. */
         sources: HoursSource[];
-        /** "Used when Verify is on" / "Used after verified hours" */
+        /** "Used when Verify is on" / "Not used on Player Verified" */
         note: string;
       }
     | { empty: string }
@@ -183,7 +183,7 @@ export function buildVideoHours(
         until: until(lot),
       })),
       note: leadVerified
-        ? "Used after verified hours"
+        ? "Not used on Player Verified"
         : "Used when Verify is on",
     },
   };

@@ -14,6 +14,7 @@
  * server loader.
  */
 
+import { NOT_A_POINT } from "./not-a-point";
 import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
@@ -258,13 +259,6 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
     default:
       return fallback;
   }
-}
-
-const NOT_A_POINT = "Not a point";
-
-/** A point the cleaner called "not a point": greyed, and gone once done. */
-export function isNotAPoint(point: Pick<MatchPoint, "resultType">): boolean {
-  return point.resultType === NOT_A_POINT;
 }
 
 /**

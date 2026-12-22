@@ -1,3 +1,4 @@
+import { fetchAllPages } from "@/lib/data/paged-query";
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import type { AdminClient } from "@/lib/supabase/admin";
 import type {
@@ -60,24 +61,23 @@ export async function readVendorCalls(
         : [];
     })
     .sort((a, b) => a.at - b.at);
-  const calls: Record<string, VendorCall> = {};
-  for (let from = 0; ; from += 1000) {
-    const { data: shots, error } = await db
+  const shots = await fetchAllPages((from, to) =>
+    db
       .from("shots")
       .select("id, video_time")
       .eq("match_id", matchId)
       .not("video_time", "is", null)
       .order("id")
-      .range(from, from + 999)
-      .returns<{ id: string; video_time: number }[]>();
-    if (error) return {};
-    for (const shot of shots) {
-      const near = strokes[nearest(strokes, shot.video_time)];
-      if (near && Math.abs(near.at - shot.video_time) <= SAME_STROKE_S) {
-        calls[shot.id] = near.call;
-      }
+      .range(from, to)
+      .returns<{ id: string; video_time: number }[]>(),
+  );
+  if (!shots) return {};
+  const calls: Record<string, VendorCall> = {};
+  for (const shot of shots) {
+    const near = strokes[nearest(strokes, shot.video_time)];
+    if (near && Math.abs(near.at - shot.video_time) <= SAME_STROKE_S) {
+      calls[shot.id] = near.call;
     }
-    if (shots.length < 1000) break;
   }
   return calls;
 }
