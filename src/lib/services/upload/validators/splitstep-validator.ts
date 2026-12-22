@@ -25,19 +25,21 @@
  * one dropped frame in those 20 reads 29.2, phones stutter most at the very
  * start, and a busy laptop drops presented frames the file never lost. A
  * 29.94 file was refused on exactly that reading (2026-09-29). So the sample,
- * snapped to a standard rate, must clear `MIN_VIDEO_FPS` only when the
- * container could not be read (`averageFps` null: not MP4/MOV, or the read
- * failed or timed out). When the average is known (`averageFps`, MP4/MOV only)
- * it alone decides, in three tiers:
+ * snapped to a standard rate, must clear `MIN_VIDEO_FPS` (or be exactly
+ * `STEADY_LOW_VIDEO_FPS`) only when the container could not be read
+ * (`averageFps` null: not MP4/MOV, or the read failed or timed out). When the
+ * average is known (`averageFps`, MP4/MOV only) it decides, in three tiers:
  *
  *   - under `MIN_CONTAINER_AVERAGE_FPS` (29.5)          → refused before a byte
  *     uploads. The variable-rate case: a file opens at 30 to a 20-frame
  *     sample and averages far lower over the whole track. Why 29.5 is in
- *     config.ts, next to the constant. A steady 24 or 25 fps recording lands
- *     here too and is refused as `frame_rate`, not as variable: a constant-30
- *     export would only duplicate its frames.
+ *     config.ts, next to the constant. A steady 24 fps recording lands here
+ *     too and is refused as `frame_rate`, not as variable: a constant-30
+ *     export would only duplicate its frames. A steady 25 fps one is the
+ *     exception: accepted with a warning that the vendor may still reject it
+ *     (`STEADY_LOW_VIDEO_FPS`).
  *   - 29.5 up to `RECOMMENDED_CONTAINER_AVERAGE_FPS` (29.97) → accepted with one
- *     warning. The vendor's hard gate is 25 fps (Q14 in
+ *     grey notice. The vendor's hard gate is 25 fps (Q14 in
  *     docs/splitstep-vendor-questions.md, answered 2026-09-28), so nothing here
  *     is rejected after upload, but 29.97 is the rate it recommends and stands
  *     behind. Jobs 45ff4bd7 (29.94) and b74a1e04 (29.95) both publish from
@@ -76,6 +78,7 @@ import {
   PROVIDER_DISPLAY_NAME,
   RECOMMENDED_CONTAINER_AVERAGE_FPS,
   RECOMMENDED_VIDEO_FPS,
+  STEADY_LOW_VIDEO_FPS,
 } from "@/lib/services/splitstep/config";
 import { normaliseReason } from "@/lib/match-video/playback-format";
 import {
@@ -162,11 +165,28 @@ function formatAverage(averageFps: number): string {
 
 /**
  * A refusal for a file recorded under the floor at a steady rate. "Export at
- * 30" can't fix a 25 fps event stream — re-encoding doesn't add frames — so
- * the fix named is the original recording.
+ * 30" can't fix a 24 fps recording — re-encoding doesn't add frames — so the
+ * fix named is the original recording.
  */
 function constantRateRefusal(fps: number): string {
-  return `This video is ${fps} fps. We need ${MIN_VIDEO_FPS} fps or higher. Record at ${MIN_VIDEO_FPS} or ${RECOMMENDED_VIDEO_FPS} fps. Event and broadcast streams are often 25 fps, so ask for the original recording.`;
+  return `This video is ${fps} fps. We need ${MIN_VIDEO_FPS} fps or higher. Record at ${MIN_VIDEO_FPS} or ${RECOMMENDED_VIDEO_FPS} fps, or ask for the original recording.`;
+}
+
+/**
+ * Is this a steady 25 fps recording, the one rate under the floor we accept?
+ * The average decides when it is known, and must reach 25 itself: the vendor's
+ * gate is 25.0, so a 24.99 file would upload only to be refused. A sample that
+ * reads faster means the file drifts, whatever it averages; a slower one is
+ * only the browser dropping frames (module comment), so it changes nothing.
+ */
+function isSteadyLowRate(probe: VideoProbe): boolean {
+  const sample = probe.fps === null ? null : snapToStandardFps(probe.fps);
+  if (probe.averageFps == null) return sample === STEADY_LOW_VIDEO_FPS;
+  return (
+    probe.averageFps >= STEADY_LOW_VIDEO_FPS &&
+    snapToStandardFps(probe.averageFps) === STEADY_LOW_VIDEO_FPS &&
+    (sample === null || sample <= STEADY_LOW_VIDEO_FPS)
+  );
 }
 
 /**
@@ -260,6 +280,7 @@ function describeCause(err: unknown): string {
  */
 export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
   const details: ValidationResult["details"] = { video: probe };
+  const steadyLowRate = isSteadyLowRate(probe);
 
   if (probe.width < MIN_VIDEO_WIDTH || probe.height < MIN_VIDEO_HEIGHT) {
     return {
@@ -273,12 +294,14 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
   // The sample judges only when the container could not be read; with an
   // average in hand the two checks below own the verdict, because twenty
   // frames from the start of a file are not a frame rate (module comment).
-  // A sampled rate below the floor is then fatal. An unmeasurable one is not —
-  // see the warning below. The comparison runs on the snapped rate so NTSC
-  // 29.97 clears the 30 floor here as well, and not only because probe.ts
-  // happened to round it on the way in; the message still quotes the rate the
-  // file reported, which is the number the camera's menu shows.
+  // A sampled rate below the floor is then fatal, unless it is a steady 25
+  // (`isSteadyLowRate`). An unmeasurable one is not — see the warning below.
+  // The comparison runs on the snapped rate so NTSC 29.97 clears the 30 floor
+  // here as well, and not only because probe.ts happened to round it on the way
+  // in; the message still quotes the rate the file reported, which is the
+  // number the camera's menu shows.
   if (
+    !steadyLowRate &&
     probe.averageFps == null &&
     probe.fps !== null &&
     snapToStandardFps(probe.fps) < MIN_VIDEO_FPS
@@ -294,11 +317,21 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
   // The container average, in every browser — a variable-rate MP4 can open
   // at 30 (what the sample sees) and average well under it (what the vendor
   // measures), or open at 29.2 and average 29.94.
-  if (averageBelow(probe, MIN_CONTAINER_AVERAGE_FPS)) {
-    // A file recorded at a constant 24 or 25 also averages under the floor,
-    // but it is not variable: "export at a constant 30" only duplicates
-    // frames. It gets the first check's reason and fix instead.
+  if (!steadyLowRate && averageBelow(probe, MIN_CONTAINER_AVERAGE_FPS)) {
+    // A file recorded at a constant 24 also averages under the floor, but it
+    // is not variable: "export at a constant 30" only duplicates frames. It
+    // gets the first check's reason and fix instead.
     const constantRate = constantRateUnderFloor(probe);
+    if (constantRate === STEADY_LOW_VIDEO_FPS) {
+      // 24.5 to 24.99: a 25 fps recording short of a few frames. Here an
+      // export does help, because the gate it misses is 25, not 30.
+      return {
+        success: false,
+        reason: "frame_rate",
+        error: `This video averages ${formatAverage(probe.averageFps)}, just under the ${STEADY_LOW_VIDEO_FPS} fps minimum. Export it at a constant ${STEADY_LOW_VIDEO_FPS} fps and add it again.`,
+        details,
+      };
+    }
     if (constantRate !== null) {
       return {
         success: false,
@@ -342,12 +375,20 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
     warnings.push(
       `Frame rate couldn't be read. Analysis needs at least ${MIN_VIDEO_FPS} fps, so check your camera setting. ${PROVIDER_DISPLAY_NAME} can still reject the video after it uploads.`,
     );
-  } else if (averageBelow(probe, RECOMMENDED_CONTAINER_AVERAGE_FPS)) {
-    // The band the refusal above lets through. One line, not two: this
-    // subsumes the 60 fps nudge below, which would only repeat "faster is
-    // better" under a warning that already says so.
+  } else if (steadyLowRate) {
+    // Yellow because something is at risk: the vendor refuses some of these
+    // after the upload. The hours are the reassurance, and they are true: the
+    // webhook releases a failed job's reservation.
     warnings.push(
-      `Averages ${formatAverage(probe.averageFps)}. We'll still analyze it, but some stats may be less accurate. Export at a constant 30 fps for the best result.`,
+      `Recorded at ${STEADY_LOW_VIDEO_FPS} fps. ${PROVIDER_DISPLAY_NAME} may still reject it after it uploads. If it does, your hours come back.`,
+    );
+  } else if (averageBelow(probe, RECOMMENDED_CONTAINER_AVERAGE_FPS)) {
+    // The band the refusal above lets through. Grey, not yellow: nothing is at
+    // risk, and most phone footage lands here. It answers "why not 30?" and
+    // asks for nothing, since an export can't bring dropped frames back. One
+    // line, not two: the 60 fps nudge below is left out.
+    notices.push(
+      `Averages ${formatAverage(probe.averageFps)}. Dropping a few frames is normal for phone recordings.`,
     );
   } else if (fps < RECOMMENDED_VIDEO_FPS) {
     // A fact, not a caution: the file meets the floor and nothing is at risk.
