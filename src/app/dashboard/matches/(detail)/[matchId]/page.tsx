@@ -19,6 +19,7 @@ import { getPreferences } from "@/lib/data/preferences-server";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canEditBandsFor } from "@/lib/workspace/types";
+import { canTagErrors } from "@/lib/data/point-error-tags-logic";
 import {
   isStatsUnavailable,
   matchPageKind,
@@ -546,6 +547,19 @@ export default async function MatchDetailPage({
           canClean={
             mayClean && isDerived && Boolean(video) && cleaningOffered(match)
           }
+          // Forced or unforced: a team's owner, coaches and staff on the
+          // team's match, the creator on a personal one. The role is the
+          // active workspace's only when that workspace is the match's own.
+          canTagErrors={canTagErrors({
+            readOnly: false,
+            teamMatch: Boolean(match.programId),
+            role:
+              activeWorkspace?.kind === "team" &&
+              activeWorkspace.id === match.programId
+                ? workspaceRole
+                : null,
+            isCreator,
+          })}
           // "Get this match verified": its owner, on their own analysed match
           // that is neither verified nor waiting, once plans are on sale.
           // Checkout re-checks all of it and prices it off the job itself.
