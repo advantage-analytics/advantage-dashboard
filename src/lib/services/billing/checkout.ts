@@ -1054,6 +1054,52 @@ async function matchIsPending(
 }
 
 /**
+ * One checkout for a match's check at a time. A second tab (or a second
+ * click after a slow first one) would otherwise open a second session for
+ * the same match, and both could be paid: fulfilment is idempotent per
+ * session, not per match. Every open one for this match is expired before a
+ * new one is made, so only the newest can take a payment.
+ *
+ * Best effort and never throws: a listing that fails must not stop the buyer
+ * paying at all, and `fulfilVerifyCheckout()` still says so loudly if a match
+ * is ever paid for twice.
+ */
+export async function expireOpenVerifyCheckouts(
+  stripe: Stripe,
+  customerId: string,
+  matchId: string,
+): Promise<number> {
+  try {
+    const { data } = await stripe.checkout.sessions.list({
+      customer: customerId,
+      status: "open",
+      limit: 100,
+    });
+    const theirs = data.filter(
+      (session) =>
+        session.metadata?.kind === VERIFY_CHECKOUT_KIND &&
+        session.metadata?.match_id === matchId,
+    );
+    let expired = 0;
+    for (const session of theirs) {
+      try {
+        await stripe.checkout.sessions.expire(session.id);
+        expired += 1;
+      } catch {
+        // Completed or expired meanwhile: nothing of ours to close.
+      }
+    }
+    return expired;
+  } catch (error) {
+    console.error("[billing] could not close earlier verify checkouts", {
+      matchId,
+      error: errorMessage(error),
+    });
+    return 0;
+  }
+}
+
+/**
  * Checkout for a person's check of an analysed match: `mode: "payment"`, one
  * `price_data` line at `VERIFY_HOUR_PRICE` an hour of its video (the AI
  * analysis is already paid for), one hour minimum. The price is the server's,
@@ -1085,6 +1131,8 @@ async function startVerifyCheckout(params: {
     );
     if (!referral.ok) return referral;
     const discounted = firstMatch && referral.value !== null;
+    // Only the checkout about to be made may be paid for this match.
+    await expireOpenVerifyCheckouts(stripe, customerId, request.matchId);
     const cents = verifiedMatchPriceCents(seconds, discounted, true);
     const metadata = {
       kind: VERIFY_CHECKOUT_KIND,
@@ -1129,7 +1177,18 @@ async function startVerifyCheckout(params: {
 }
 
 export type VerifyFulfilResult =
-  | { ok: true; created: boolean; matchId: string; queued: boolean }
+  | {
+      ok: true;
+      created: boolean;
+      matchId: string;
+      queued: boolean;
+      /**
+       * This payment bought nothing new: the match was already marked to be
+       * verified (a second payment), or Advantage had verified it meanwhile.
+       * Someone has to refund it; it is logged loudly.
+       */
+      duplicate?: boolean;
+    }
   | {
       ok: false;
       reason:
@@ -1223,6 +1282,38 @@ export async function fulfilVerifyCheckout(params: {
     created = !error;
   }
 
+  // Was there still something to buy? Checked on a payment seen for the
+  // first time only: a repeat of the same session finds its own mark. The
+  // eligibility was read when the checkout opened, and the match may have
+  // been paid for through another session, or verified, since.
+  let duplicate = false;
+  if (created) {
+    const [{ data: before }, { data: match }] = await Promise.all([
+      admin
+        .from("processing_jobs")
+        .select("verify")
+        .eq("id", jobId)
+        .eq("match_id", matchId)
+        .maybeSingle<{ verify: boolean | null }>(),
+      admin
+        .from("matches")
+        .select("verified")
+        .eq("id", matchId)
+        .maybeSingle<{ verified: boolean | null }>(),
+    ]);
+    duplicate = before?.verify === true || match?.verified === true;
+    if (duplicate) {
+      // Loud on purpose: money was taken for a check that was already
+      // coming or already done. Nothing here refunds it.
+      console.error("[billing] verification paid for with nothing to buy", {
+        matchId,
+        jobId,
+        sessionId: session.id,
+        why: match?.verified === true ? "already_verified" : "already_paid",
+      });
+    }
+  }
+
   // The job the price was taken from, and only while it is still this match's.
   const marked = await admin
     .from("processing_jobs")
@@ -1242,12 +1333,12 @@ export async function fulfilVerifyCheckout(params: {
       jobId,
       sessionId: session.id,
     });
-    return { ok: true, created, matchId, queued: false };
+    return { ok: true, created, matchId, queued: false, duplicate };
   }
   const queue = deps.queue ?? autoAddToLabelTodo;
   const queued = await queue(admin, jobId);
   if (queued) await (deps.notify ?? notifyLabellersOfTodo)(admin, [jobId]);
-  if (!queued && created) {
+  if (!queued && created && !duplicate) {
     // Paid, and not newly in To do: already there, or not on offer to add.
     // Loud on purpose — a paid check nobody is asked to do must be seen.
     console.error("[billing] paid verification was not added to To do", {
@@ -1255,7 +1346,7 @@ export async function fulfilVerifyCheckout(params: {
       jobId,
     });
   }
-  return { ok: true, created, matchId, queued };
+  return { ok: true, created, matchId, queued, duplicate };
 }
 
 /* ---------- Extra hours: one `video_credits` row per session ---------- */
