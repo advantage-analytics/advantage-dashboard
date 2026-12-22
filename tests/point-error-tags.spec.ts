@@ -45,7 +45,7 @@ test.describe("what can be tagged, and Advantage's own call", () => {
 test.describe("who may tag", () => {
   const team = { readOnly: false, teamMatch: true, isCreator: false };
   test("a team match: owner, coaches and staff, never its players", () => {
-    for (const role of ["owner", "coach", "staff"]) {
+    for (const role of ["owner", "coach", "staff"] as const) {
       expect(canTagErrors({ ...team, role })).toBe(true);
     }
     expect(canTagErrors({ ...team, role: "player" })).toBe(false);
@@ -57,7 +57,11 @@ test.describe("who may tag", () => {
   });
 
   test("a personal match: the person who made it", () => {
-    const personal = { readOnly: false, teamMatch: false, role: "owner" };
+    const personal = {
+      readOnly: false,
+      teamMatch: false,
+      role: "owner" as const,
+    };
     expect(canTagErrors({ ...personal, isCreator: true })).toBe(true);
     expect(canTagErrors({ ...personal, isCreator: false })).toBe(false);
   });

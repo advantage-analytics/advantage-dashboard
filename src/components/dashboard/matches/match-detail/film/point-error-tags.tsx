@@ -97,7 +97,7 @@ export function PointErrorTagsProvider({
     () => new Map(),
   );
   // One stable key: the provider above hands a fresh array on every toggle.
-  const idsKey = pointIds.join(",");
+  const idsKey = useMemo(() => pointIds.join(","), [pointIds]);
   useEffect(() => {
     // Nothing to ask about a match with no points.
     if (!enabled || idsKey === "") return;
@@ -246,65 +246,37 @@ export function PointErrorMenu({
       }
     : null;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  // One menu in two skins: the dark film list's and the light one's.
+  const [Menu, MenuItem, MenuDivider] = dark
+    ? [FilmDarkMenu, FilmDarkMenuItem, FilmDarkMenuDivider]
+    : [FloatMenu, FloatMenuItem, FloatMenuDivider];
   return (
     // The row is a button of its own: nothing in the menu reaches it.
     <span onClick={stop} onKeyDown={stop} className="contents">
-      {dark ? (
-        <FilmDarkMenu
-          open={open}
-          onOpenChange={setOpen}
-          label="Forced or unforced"
-          width={236}
-          trigger={trigger}
-        >
-          {rows.map((row) => (
-            <FilmDarkMenuItem
-              key={row.kind}
-              label={row.label}
-              description={row.description}
-              chosen={row.chosen}
-              onSelect={() => choose(row.kind)}
-            />
-          ))}
-          {onFlag ? (
-            <>
-              <FilmDarkMenuDivider />
-              <FilmDarkMenuItem
-                label="Flag for Advantage to review"
-                onSelect={onFlag}
-              />
-            </>
-          ) : null}
-        </FilmDarkMenu>
-      ) : (
-        <FloatMenu
-          open={open}
-          onOpenChange={setOpen}
-          label="Forced or unforced"
-          width={236}
-          align="end"
-          trigger={trigger}
-        >
-          {rows.map((row) => (
-            <FloatMenuItem
-              key={row.kind}
-              label={row.label}
-              description={row.description}
-              chosen={row.chosen}
-              onSelect={() => choose(row.kind)}
-            />
-          ))}
-          {onFlag ? (
-            <>
-              <FloatMenuDivider />
-              <FloatMenuItem
-                label="Flag for Advantage to review"
-                onSelect={onFlag}
-              />
-            </>
-          ) : null}
-        </FloatMenu>
-      )}
+      <Menu
+        open={open}
+        onOpenChange={setOpen}
+        label="Forced or unforced"
+        width={236}
+        align="end"
+        trigger={trigger}
+      >
+        {rows.map((row) => (
+          <MenuItem
+            key={row.kind}
+            label={row.label}
+            description={row.description}
+            chosen={row.chosen}
+            onSelect={() => choose(row.kind)}
+          />
+        ))}
+        {onFlag ? (
+          <>
+            <MenuDivider />
+            <MenuItem label="Flag for Advantage to review" onSelect={onFlag} />
+          </>
+        ) : null}
+      </Menu>
     </span>
   );
 }

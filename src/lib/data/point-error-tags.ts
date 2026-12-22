@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { ErrorKind, PointErrorTag } from "./point-error-tags-logic";
+import type { Result } from "./point-notes";
 
 /**
  * A match's forced/unforced tags, read and written with the BROWSER client,
@@ -12,8 +13,6 @@ import type { ErrorKind, PointErrorTag } from "./point-error-tags-logic";
  * Read-only reports never call this: the film tab checks `readOnly` first.
  */
 
-export type TagResult<T> = { ok: true; data: T } | { ok: false; error: string };
-
 /**
  * Every tag on the match's points, with a name for each person who set one
  * (`point_error_tag_authors`: `public.users` shows a user only their own
@@ -24,7 +23,7 @@ export async function loadMatchErrorTags(
   matchId: string,
   pointIds: string[],
 ): Promise<
-  TagResult<{ tags: PointErrorTag[]; names: Map<string, string | null> }>
+  Result<{ tags: PointErrorTag[]; names: Map<string, string | null> }>
 > {
   if (pointIds.length === 0) {
     return { ok: true, data: { tags: [], names: new Map() } };
@@ -73,7 +72,7 @@ export async function setPointErrorTag(
   supabase: SupabaseClient,
   pointId: string,
   kind: ErrorKind | null,
-): Promise<TagResult<null>> {
+): Promise<Result<null>> {
   const { error } = await supabase.rpc("set_point_error_tag", {
     p_point_id: pointId,
     p_kind: kind,

@@ -41,17 +41,18 @@ import {
   stepShot,
   type ShotStop,
 } from "./film-shots";
-import { FilmPointCard, type NotesThread } from "./film-point-card";
+import {
+  FilmPointCard,
+  flaggedPointOf,
+  type NotesThread,
+} from "./film-point-card";
 import {
   isPlaylistNoteRequested,
   usePlaylistNoteRequest,
 } from "./use-playlist-note-request";
 import { usePointNotes } from "./use-point-notes";
 import { PointErrorTagsProvider } from "./point-error-tags";
-import { pointResultLabel } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import { lastNameOf } from "./film-list-filters";
 import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
-import { reportPointOf } from "@/lib/data/match-verification";
 import {
   activeStopAt,
   displayedPointId as displayedPointOf,
@@ -1180,23 +1181,23 @@ export function FilmRoom({
     !readOnly && (match.verification != null || match.cleanedBy != null);
   const pointReport = useOptionalPointReport();
   const askReport = pointReport?.available ? pointReport.ask : null;
+  // Read as strings and a flag: `sides` is a new object on every render, and
+  // every row reads `flagPoint` through the tags' context.
+  const { isPlayer1: youArePlayer1, name: youName } = sides.you;
+  const oppName = sides.opp.name;
   const flagPoint = useMemo(
     () =>
       askReport
-        ? (point: MatchPoint) => {
-            const winner =
-              point.wonByPlayer1 === sides.you.isPlayer1
-                ? sides.you
-                : sides.opp;
+        ? (point: MatchPoint) =>
             askReport(
-              reportPointOf(
+              flaggedPointOf(
                 point,
-                `${pointResultLabel(point, filterContext)} · ${lastNameOf(winner.name)} won`,
+                point.wonByPlayer1 === youArePlayer1 ? youName : oppName,
+                filterContext,
               ),
-            );
-          }
+            )
         : null,
-    [askReport, sides, filterContext],
+    [askReport, youArePlayer1, youName, oppName, filterContext],
   );
   const staffAuthors = useMemo(
     () => staffAuthorsOf(pointNotes.roles),

@@ -8,6 +8,8 @@
  * caller: these only decide what to draw.
  */
 
+import { isProgramStaff, type ProgramRole } from "@/lib/workspace/types";
+
 export type ErrorKind = "forced" | "unforced";
 
 export interface PointErrorTag {
@@ -54,15 +56,16 @@ export function canTagErrors(input: {
   /** The match belongs to a program (`matches.program_id`). */
   teamMatch: boolean;
   /** The viewer's role in that program, if any. */
-  role: string | null | undefined;
+  role: ProgramRole | null | undefined;
   /** The viewer made the match (`matches.created_by`). */
   isCreator: boolean;
 }): boolean {
   if (input.readOnly) return false;
   if (input.teamMatch) {
-    return (
-      input.role === "owner" || input.role === "coach" || input.role === "staff"
-    );
+    // `isProgramStaff` reads anything but "player" as staff, no role included.
+    return input.role
+      ? isProgramStaff({ kind: "team", role: input.role })
+      : false;
   }
   return input.isCreator;
 }

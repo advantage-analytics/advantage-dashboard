@@ -44,6 +44,10 @@ export const FILM_ROW_ACTION_ON_REACH =
 export const FILM_ROW_SLIDE_ON_REACH_TWO =
   "motion-safe:group-focus-within/row:-translate-x-[52px] motion-safe:group-hover/row:-translate-x-[52px] motion-safe:group-has-[[aria-expanded=true]]/row:-translate-x-[52px] touch:-translate-x-[52px]";
 
+/** The score of such a row, slid aside for good: its first action is lit at
+ *  rest one place in, so the score rests clear of it. */
+export const FILM_ROW_SLIDE_HELD_TWO = "-translate-x-[52px]";
+
 /** The second action: hidden until the row is reached, lit while its menu is open. */
 export const FILM_ROW_SECOND_ACTION =
   "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-has-[[aria-expanded=true]]/row:opacity-100 touch:opacity-100";

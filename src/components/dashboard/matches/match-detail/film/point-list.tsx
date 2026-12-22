@@ -57,6 +57,7 @@ import {
   FILM_ROW_ACTION_TRANSITION,
   FILM_ROW_SECOND_ACTION,
   FILM_ROW_SLIDE_HELD,
+  FILM_ROW_SLIDE_HELD_TWO,
   FILM_ROW_SLIDE_ON_REACH,
   FILM_ROW_SLIDE_ON_REACH_TWO,
 } from "./film-row-reveal";
@@ -1478,10 +1479,14 @@ export const PointRow = memo(function PointRow({
             t.score,
             // A saved point's bookmark stays lit, so its score stays aside
             // for it rather than sliding back under it when the hover ends.
-            canSave &&
-              (point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH),
-            // An error's ⋯ stands at the edge too: the score clears both.
-            errorMenu && FILM_ROW_SLIDE_ON_REACH_TWO,
+            // An error's ⋯ stands at the edge too: the score clears both, and
+            // a saved point's rests clear of its bookmark, lit one place in.
+            errorMenu
+              ? canSave && point.saved
+                ? FILM_ROW_SLIDE_HELD_TWO
+                : FILM_ROW_SLIDE_ON_REACH_TWO
+              : canSave &&
+                  (point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH),
             // One width for every score, so the flags before it stand in a
             // column; its right edge is where the tick's place begins.
             End &&

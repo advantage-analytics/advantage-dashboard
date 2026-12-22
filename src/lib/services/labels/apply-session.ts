@@ -701,18 +701,20 @@ async function relinkErrorTags(
   }
   const seen = new Set<string>();
   const rows: Row[] = [];
-  tags.forEach((tag, index) => {
+  for (const tag of tags) {
     // Its nearest new point, of every kind: an error further off is another
     // point, not this one.
     const [moved] = nearestRelinked(backup, [tag], points, idByNumber);
-    const was = oldTimes.get(tags[index].point_id as string);
-    const id = moved?.point_id as string | undefined;
-    const now = id ? errorTimes.get(id) : undefined;
-    if (!id || now === undefined || was === null || was === undefined) return;
-    if (Math.abs(now - was) > ERROR_TAG_RELINK_SECONDS || seen.has(id)) return;
+    if (!moved) continue;
+    const id = moved.point_id as string;
+    const now = errorTimes.get(id);
+    // A row only moves when its old point had a time.
+    const was = oldTimes.get(tag.point_id as string)!;
+    if (now === undefined || seen.has(id)) continue;
+    if (Math.abs(now - was) > ERROR_TAG_RELINK_SECONDS) continue;
     seen.add(id);
     rows.push(moved);
-  });
+  }
   if (rows.length === 0) return 0;
   const { error } = await db
     .from("point_error_tags")

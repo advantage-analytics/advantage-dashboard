@@ -558,9 +558,7 @@ export default async function MatchDetailPage({
               activeWorkspace.id === match.programId
                 ? workspaceRole
                 : null,
-            isCreator:
-              workspace?.viewer.id !== undefined &&
-              workspace.viewer.id === match.createdBy,
+            isCreator,
           })}
           // "Get this match verified": its owner, on their own analysed match
           // that is neither verified nor waiting, once plans are on sale.
