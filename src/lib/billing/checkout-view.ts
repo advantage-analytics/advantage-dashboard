@@ -95,7 +95,9 @@ export type CheckoutMode =
    * The upload wizard's verify switch, at Send: pay for this one match to be
    * verified (checkout `kind: "match"`), priced by its `neededSeconds`.
    */
-  | { kind: "verify-match"; neededSeconds: number }
+  // `onPlanHours`: a Player whose plan hours cover the video pays for the
+  // check alone (checkout `kind: "match"` with `onPlanHours`).
+  | { kind: "verify-match"; neededSeconds: number; onPlanHours?: boolean }
   /**
    * The match report: a person's check of a match that is ALREADY analysed
    * (checkout `kind: "verify"`). Its AI analysis is paid for, so only the
@@ -257,6 +259,8 @@ export type CheckoutAction =
        * (checkout `kind: "match"`). `hours` is then the video's length.
        */
       matchSeconds?: number;
+      /** With `matchSeconds`: the check alone, on top of plan hours. */
+      matchOnPlanHours?: true;
       /**
        * Set: a person's check of this analysed match (checkout
        * `kind: "verify"`), not extra hours. The server prices it.
@@ -836,9 +840,13 @@ function noHoursToCredit(preview: PreviewState): boolean {
 }
 
 /** What one verified match of `needed` seconds costs, said under the rows. */
-function verifiedMatchAside(needed: number): string {
+function verifiedMatchAside(needed: number, onPlanHours = false): string {
   const short = needed < VERIFY_MIN_HOURS * 3600;
-  return `${usd(VERIFIED_HOUR_PRICE)} an hour of video${
+  // On top of plan hours the analysis is already paid for: the check alone.
+  const rate = onPlanHours
+    ? `${usd(VERIFY_HOUR_PRICE)} an hour of video, on top of your plan hours`
+    : `${usd(VERIFIED_HOUR_PRICE)} an hour of video`;
+  return `${rate}${
     short ? `, ${VERIFY_MIN_HOURS} hour minimum` : ""
   }. A person checks every point before it's marked Verified. ${SALES_FINAL}`;
 }
@@ -1109,7 +1117,8 @@ export function buildCheckoutView(input: {
     // Full price, as the Free paywall shows it: a code's 10% is for the
     // account's first match only, which checkout knows and this view does
     // not, so the payment step shows Stripe's amount.
-    const matchCents = verifiedMatchPriceCents(needed, false);
+    const onPlanHours = mode.onPlanHours === true;
+    const matchCents = verifiedMatchPriceCents(needed, false, onPlanHours);
     return {
       scene,
       band: {
@@ -1118,7 +1127,9 @@ export function buildCheckoutView(input: {
         trail: ".",
         body: "A person checks every point and marks the match Verified by Advantage.",
         offer: `${formatHoursLong(needed)} of video`,
-        offerDetail: "Paid once, no plan change",
+        offerDetail: onPlanHours
+          ? "On top of your plan hours"
+          : "Paid once, no plan change",
       },
       periodPills: false,
       radioLabel: "Verified match",
@@ -1133,7 +1144,7 @@ export function buildCheckoutView(input: {
           selected: true,
         },
       ],
-      aside: verifiedMatchAside(needed),
+      aside: verifiedMatchAside(needed, onPlanHours),
       sampleLink: false,
       problem: null,
       secondary: "Not now",
@@ -1143,6 +1154,7 @@ export function buildCheckoutView(input: {
         hours: needed / 3600,
         amountCents: matchCents,
         matchSeconds: needed,
+        ...(onPlanHours ? { matchOnPlanHours: true as const } : {}),
       },
     };
   }

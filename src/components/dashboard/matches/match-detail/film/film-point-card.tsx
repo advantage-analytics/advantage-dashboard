@@ -5,6 +5,7 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  Flag,
   Link2,
   ListPlus,
   ListVideo,
@@ -40,6 +41,8 @@ import { useMatchData } from "@/components/dashboard/matches/match-data-provider
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 
 import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
+import { reportPointOf } from "@/lib/data/match-verification";
 
 import { AddToPlaylistButton, usePlaylistWrites } from "./add-to-playlist-menu";
 import { lastNameOf } from "./film-list-filters";
@@ -243,6 +246,8 @@ export const FilmPointCard = memo(function FilmPointCard({
         {point && canCopyLink && (
           <CopyPointLink matchId={matchId} pointId={point.id} />
         )}
+        {/* A verified match only: it decides itself (`FlagPointButton`). */}
+        {point && <FlagPointButton point={point} />}
         {idleIcons && (
           <>
             {onToggleSaved && (
@@ -851,6 +856,43 @@ function EmptyThread() {
     <p className="text-[12px] text-[var(--ink-600)]">
       No notes on this point yet.
     </p>
+  );
+}
+
+/**
+ * Flag a point: the one correction on a match Verified by Advantage. It
+ * opens "Something still wrong? Tell us" on this point, the report the
+ * Verified fact already files for the admin queue. Drawn only where that
+ * fact may report (`useOptionalPointReport`), so never on an unverified
+ * match, the share page or the sample.
+ */
+function FlagPointButton({ point }: { point: MatchPoint }) {
+  const report = useOptionalPointReport();
+  const sides = useMatchSides();
+  const { context: filterContext } = useMatchFilters();
+  if (!report?.available) return null;
+  const winner =
+    point.wonByPlayer1 === sides.you.isPlayer1 ? sides.you : sides.opp;
+  const label = "Flag this point for Advantage to look at";
+  return (
+    <ChromeTooltip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        data-flag-point=""
+        onClick={() =>
+          report.ask(
+            reportPointOf(
+              point,
+              `${pointResultLabel(point, filterContext)} · ${lastNameOf(winner.name)} won`,
+            ),
+          )
+        }
+        className={ICON_BUTTON}
+      >
+        <Flag className="size-3.5" strokeWidth={1.5} />
+      </button>
+    </ChromeTooltip>
   );
 }
 

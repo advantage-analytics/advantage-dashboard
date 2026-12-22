@@ -46,8 +46,18 @@ import {
 } from "@/lib/billing/plans";
 import { ownsPersonalMatch } from "@/lib/data/match-verification";
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
-import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
-import { sumUsedSeconds, type UsageRow } from "@/lib/services/splitstep/quota";
+import {
+  addMonthsUtc,
+  allowanceFor,
+  type AllowanceWorkspace,
+} from "@/lib/services/splitstep/allowance";
+import {
+  CHECK_CREDIT_KIND,
+  scopeToAllowance,
+  sumUsedSeconds,
+  type UsageRow,
+} from "@/lib/services/splitstep/quota";
+import { secondsLeft } from "@/lib/data/usage-format";
 import { expandableId } from "@/lib/services/credits/checkout";
 import {
   autoAddToLabelTodo,
@@ -162,8 +172,11 @@ export type CheckoutUser = {
 export type CheckoutRequest =
   | { kind: "plan"; plan: PaidPlanId; period: PlanPeriod }
   | { kind: "hours"; hours: number }
-  /** One verified match of `seconds` of video, priced by its length. */
-  | { kind: "match"; seconds: number }
+  /**
+   * One verified match of `seconds` of video, priced by its length.
+   * `onPlanHours`: the check alone, the analysis coming off plan hours.
+   */
+  | { kind: "match"; seconds: number; onPlanHours?: true }
   /** A person's check of the buyer's own analysed match, priced by its length. */
   | { kind: "verify"; matchId: string };
 
@@ -192,7 +205,11 @@ export function parseCheckoutBody(body: unknown): CheckoutRequest | null {
       Number.isInteger(b.seconds) &&
       b.seconds >= MIN_MATCH_SECONDS &&
       b.seconds <= MAX_MATCH_SECONDS
-      ? { kind: "match", seconds: b.seconds }
+      ? {
+          kind: "match",
+          seconds: b.seconds,
+          ...(b.onPlanHours === true ? { onPlanHours: true as const } : {}),
+        }
       : null;
   }
   if (b.kind === VERIFY_CHECKOUT_KIND) {
@@ -888,6 +905,50 @@ async function boughtMatchBefore(
 }
 
 /**
+ * A Player's plan hours left in the current window, in seconds; 0 for any
+ * other plan, a failed payment, or an account with no window. The ledger as
+ * the reservation sums it (`reserve_plan_personal_quota`): the vendor's
+ * actual figure where one has landed, the reservation otherwise.
+ */
+export async function playerPlanHoursLeft(
+  admin: SupabaseClient,
+  row: BillingUser,
+  now: Date = new Date(),
+): Promise<number> {
+  if (row.plan !== "player") return 0;
+  const allowance = allowanceFor(
+    {
+      kind: "personal",
+      plan: row.plan,
+      planPeriod: row.plan_period,
+      planPeriodStart: row.plan_period_start,
+      planPeriodEnd: row.plan_period_end,
+      planStatus: row.plan_status,
+    } as AllowanceWorkspace,
+    now,
+  );
+  if (allowance.kind !== "plan" || !allowance.windowed) return 0;
+  const { data, error } = await scopeToAllowance(
+    admin
+      .from("processing_usage")
+      .select("reserved_seconds, actual_seconds, paid_basis")
+      .eq("account_id", row.id)
+      .eq("account_type", "individual")
+      .eq("released", false),
+    allowance,
+  );
+  if (error) throw new Error(`plan hours: ${error.message}`);
+  // The free first match is not plan hours, as the reservation counts it.
+  const rows = (
+    (data ?? []) as (Parameters<typeof sumUsedSeconds>[0][number] & {
+      paid_basis?: string | null;
+    })[]
+  ).filter((usage) => usage.paid_basis !== "free_match");
+  const used = sumUsedSeconds(rows);
+  return secondsLeft(used, allowance.capSeconds);
+}
+
+/**
  * Checkout for one verified match: `mode: "payment"`, one line priced with
  * `price_data` against `VERIFIED_MATCH_PRODUCT_ID`. Anyone can buy, plan or
  * not. A code on the account takes `CODE_DISCOUNT_PERCENT` off the account's
@@ -899,9 +960,11 @@ async function startMatchCheckout(params: {
   admin: SupabaseClient;
   user: CheckoutUser;
   row: BillingUser;
-  request: { kind: "match"; seconds: number };
+  request: { kind: "match"; seconds: number; onPlanHours?: true };
   body: unknown;
   limiter?: CodeAttemptLimiter;
+  /** A Player's plan hours left, in seconds (`playerPlanHoursLeft`). */
+  planHoursLeft?: (admin: SupabaseClient, row: BillingUser) => Promise<number>;
 }): Promise<BillingResult<CheckoutStarted>> {
   const { stripe, admin, user, row, request } = params;
   try {
@@ -917,11 +980,37 @@ async function startMatchCheckout(params: {
     );
     if (!referral.ok) return referral;
     const discounted = firstMatch && referral.value !== null;
-    const cents = verifiedMatchPriceCents(request.seconds, discounted);
+    // "On top of plan hours": the check alone, at the lower rate, for a
+    // Player whose plan hours cover the video. Decided here, off the ledger,
+    // never taken from the request: asked for without them it is refused, so
+    // nobody pays for a check their hours cannot carry.
+    if (request.onPlanHours) {
+      const left = await (params.planHoursLeft ?? playerPlanHoursLeft)(
+        admin,
+        row,
+      );
+      if (left < request.seconds) {
+        return refuse(
+          "quote_changed",
+          409,
+          "Your plan hours no longer cover this video. Check the price and try again.",
+          "plan_hours_short",
+        );
+      }
+    }
+    const onPlanHours = request.onPlanHours === true;
+    const cents = verifiedMatchPriceCents(
+      request.seconds,
+      discounted,
+      onPlanHours,
+    );
     const metadata = {
       kind: MATCH_CHECKOUT_KIND,
       seconds: String(request.seconds),
       user_id: user.id,
+      // What the purchase becomes: a check on top of plan hours, or a
+      // verified match's own hours (`fulfilHoursCheckout`).
+      ...(onPlanHours ? { on_plan_hours: "1" } : {}),
     };
     const sessionParams: ElementsParams = {
       ...elementsBase(customerId, user.id),
@@ -1092,6 +1181,52 @@ async function matchIsPending(
 }
 
 /**
+ * One checkout for a match's check at a time. A second tab (or a second
+ * click after a slow first one) would otherwise open a second session for
+ * the same match, and both could be paid: fulfilment is idempotent per
+ * session, not per match. Every open one for this match is expired before a
+ * new one is made, so only the newest can take a payment.
+ *
+ * Best effort and never throws: a listing that fails must not stop the buyer
+ * paying at all, and `fulfilVerifyCheckout()` still says so loudly if a match
+ * is ever paid for twice.
+ */
+export async function expireOpenVerifyCheckouts(
+  stripe: Stripe,
+  customerId: string,
+  matchId: string,
+): Promise<number> {
+  try {
+    const { data } = await stripe.checkout.sessions.list({
+      customer: customerId,
+      status: "open",
+      limit: 100,
+    });
+    const theirs = data.filter(
+      (session) =>
+        session.metadata?.kind === VERIFY_CHECKOUT_KIND &&
+        session.metadata?.match_id === matchId,
+    );
+    let expired = 0;
+    for (const session of theirs) {
+      try {
+        await stripe.checkout.sessions.expire(session.id);
+        expired += 1;
+      } catch {
+        // Completed or expired meanwhile: nothing of ours to close.
+      }
+    }
+    return expired;
+  } catch (error) {
+    console.error("[billing] could not close earlier verify checkouts", {
+      matchId,
+      error: errorMessage(error),
+    });
+    return 0;
+  }
+}
+
+/**
  * Checkout for a person's check of an analysed match: `mode: "payment"`, one
  * `price_data` line at `VERIFY_HOUR_PRICE` an hour of its video (the AI
  * analysis is already paid for), one hour minimum. The price is the server's,
@@ -1123,6 +1258,8 @@ async function startVerifyCheckout(params: {
     );
     if (!referral.ok) return referral;
     const discounted = firstMatch && referral.value !== null;
+    // Only the checkout about to be made may be paid for this match.
+    await expireOpenVerifyCheckouts(stripe, customerId, request.matchId);
     const cents = verifiedMatchPriceCents(seconds, discounted, true);
     const metadata = {
       kind: VERIFY_CHECKOUT_KIND,
@@ -1167,7 +1304,18 @@ async function startVerifyCheckout(params: {
 }
 
 export type VerifyFulfilResult =
-  | { ok: true; created: boolean; matchId: string; queued: boolean }
+  | {
+      ok: true;
+      created: boolean;
+      matchId: string;
+      queued: boolean;
+      /**
+       * This payment bought nothing new: the match was already marked to be
+       * verified (a second payment), or Advantage had verified it meanwhile.
+       * Someone has to refund it; it is logged loudly.
+       */
+      duplicate?: boolean;
+    }
   | {
       ok: false;
       reason:
@@ -1261,20 +1409,34 @@ export async function fulfilVerifyCheckout(params: {
     created = !error;
   }
 
-  // Two checkouts opened before either was paid both charge. The second one
-  // buys nothing: said loudly, for whoever refunds it.
+  // Was there still something to buy? Checked on a payment seen for the
+  // first time only: a repeat of the same session finds its own mark. The
+  // eligibility was read when the checkout opened, and the match may have
+  // been paid for through another session, or verified, since.
+  let duplicate = false;
   if (created) {
-    const before = await admin
-      .from("processing_jobs")
-      .select("verify")
-      .eq("id", jobId)
-      .eq("match_id", matchId)
-      .maybeSingle<{ verify: boolean | null }>();
-    if (before.data?.verify === true) {
-      console.error("[billing] verification paid for twice: refund this one", {
+    const [{ data: before }, { data: match }] = await Promise.all([
+      admin
+        .from("processing_jobs")
+        .select("verify")
+        .eq("id", jobId)
+        .eq("match_id", matchId)
+        .maybeSingle<{ verify: boolean | null }>(),
+      admin
+        .from("matches")
+        .select("verified")
+        .eq("id", matchId)
+        .maybeSingle<{ verified: boolean | null }>(),
+    ]);
+    duplicate = before?.verify === true || match?.verified === true;
+    if (duplicate) {
+      // Loud on purpose: money was taken for a check that was already
+      // coming or already done. Nothing here refunds it.
+      console.error("[billing] verification paid for with nothing to buy", {
         matchId,
         jobId,
         sessionId: session.id,
+        why: match?.verified === true ? "already_verified" : "already_paid",
       });
     }
   }
@@ -1298,12 +1460,12 @@ export async function fulfilVerifyCheckout(params: {
       jobId,
       sessionId: session.id,
     });
-    return { ok: true, created, matchId, queued: false };
+    return { ok: true, created, matchId, queued: false, duplicate };
   }
   const queue = deps.queue ?? autoAddToLabelTodo;
   const queued = await queue(admin, jobId);
   if (queued) await (deps.notify ?? notifyLabellersOfTodo)(admin, [jobId]);
-  if (!queued && created) {
+  if (!queued && created && !duplicate) {
     // Paid, and not newly in To do: already there, or not on offer to add.
     // Loud on purpose — a paid check nobody is asked to do must be seen.
     console.error("[billing] paid verification was not added to To do", {
@@ -1311,7 +1473,7 @@ export async function fulfilVerifyCheckout(params: {
       jobId,
     });
   }
-  return { ok: true, created, matchId, queued };
+  return { ok: true, created, matchId, queued, duplicate };
 }
 
 /* ---------- Extra hours: one `video_credits` row per session ---------- */
@@ -1393,8 +1555,15 @@ export async function fulfilHoursCheckout(params: {
   }
 
   const seconds = match ? matchSeconds : hours * 3600;
-  const kind: ExtraHourKind =
-    match || metadata.hour_kind === "verified" ? "verified" : "ai";
+  // A match bought on top of plan hours is a check, not hours: the
+  // reservation draws the analysis from the plan and uses this once
+  // (`reserve_plan_personal_quota`). No balance counts it.
+  const kind: ExtraHourKind | typeof CHECK_CREDIT_KIND =
+    match && metadata.on_plan_hours === "1"
+      ? CHECK_CREDIT_KIND
+      : match || metadata.hour_kind === "verified"
+        ? "verified"
+        : "ai";
   // From when Stripe created the session, not when this runs: a webhook
   // retried days later must not stretch the 12 months.
   const expiresAt = extraHoursExpiry(

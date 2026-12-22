@@ -54,6 +54,7 @@ import { MatchReportScoreboard } from "@/components/dashboard/matches/match-deta
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/report-player-views";
 import { setMatchPlayerView } from "./player-view-actions";
+import { PointReportProvider } from "@/components/dashboard/matches/match-detail/point-report-context";
 import { CheckFirstNotice } from "@/components/dashboard/matches/match-detail/check-first-notice";
 import {
   MatchReportAskLink,
@@ -573,61 +574,65 @@ export default async function MatchDetailPage({
           undoCleanMatch={mayClean ? undoCleanMatch : undefined}
           unit={unit}
         >
-          <MatchReportFrame>
-            <MatchReportRail>
-              <MatchReportScoreboard />
-              <MatchReportViewSwitcher playerViews={playerViews} />
-              <MatchReportSpacer />
-              {share}
-            </MatchReportRail>
+          {/* Flag a point: the Video view's flag opens the Verified
+              fact's report dialog on that point. */}
+          <PointReportProvider>
+            <MatchReportFrame>
+              <MatchReportRail>
+                <MatchReportScoreboard />
+                <MatchReportViewSwitcher playerViews={playerViews} />
+                <MatchReportSpacer />
+                {share}
+              </MatchReportRail>
 
-            <MatchReportPane>
-              {/* First check: one grey line above the title, in every view,
+              <MatchReportPane>
+                {/* First check: one grey line above the title, in every view,
                   for the owner who has never opened the Check room. It
                   draws nothing for anyone else. */}
-              <CheckFirstNotice />
-              <MatchReportTitleRow>
-                {/* `min-w-0` (F1): a long facts line shrinks its block rather
+                <CheckFirstNotice />
+                <MatchReportTitleRow>
+                  {/* `min-w-0` (F1): a long facts line shrinks its block rather
                   than pushing the actions out of the row. */}
-                <div className="min-w-0">
-                  <MatchReportTitle />
-                  <MatchReportFacts />
-                  {/* Redraws the report from the reviewed data if Advantage
+                  <div className="min-w-0">
+                    <MatchReportTitle />
+                    <MatchReportFacts />
+                    {/* Redraws the report from the reviewed data if Advantage
                       verifies the match while it is open. Renders nothing. */}
-                  <VerificationWatch />
-                </div>
-                <MatchReportTitleActions>
-                  <MatchReportCleanFlag />
-                  <MatchReportAskLink />
-                  <MatchReportMoreMenu />
-                </MatchReportTitleActions>
-              </MatchReportTitleRow>
+                    <VerificationWatch />
+                  </div>
+                  <MatchReportTitleActions>
+                    <MatchReportCleanFlag />
+                    <MatchReportAskLink />
+                    <MatchReportMoreMenu />
+                  </MatchReportTitleActions>
+                </MatchReportTitleRow>
 
-              {/* Not mounted at all for a reader they are kept from (locked
+                {/* Not mounted at all for a reader they are kept from (locked
                   or absent): Statistics' data is not on this page, nor are
                   Visualizations' saved views, and `?tab=` cannot open a view
                   outside `views` either. */}
-              {statisticsOpen && (
-                <MatchReportWhen view="statistics">
-                  <StatisticsView />
-                </MatchReportWhen>
-              )}
-              {visualizationsOpen && (
-                <MatchReportWhen view="shots">
-                  <ShotsTab />
-                </MatchReportWhen>
-              )}
-              <MatchReportWhen view="film">
-                {/* `video` is the short-lived playback SAS, or null when there
+                {statisticsOpen && (
+                  <MatchReportWhen view="statistics">
+                    <StatisticsView />
+                  </MatchReportWhen>
+                )}
+                {visualizationsOpen && (
+                  <MatchReportWhen view="shots">
+                    <ShotsTab />
+                  </MatchReportWhen>
+                )}
+                <MatchReportWhen view="film">
+                  {/* `video` is the short-lived playback SAS, or null when there
                   is no file to serve. Points come from `MatchDataProvider`. */}
-                <FilmTab
-                  video={video}
-                  unit={unit}
-                  pending={<FilmPanePending />}
-                />
-              </MatchReportWhen>
-            </MatchReportPane>
-          </MatchReportFrame>
+                  <FilmTab
+                    video={video}
+                    unit={unit}
+                    pending={<FilmPanePending />}
+                  />
+                </MatchReportWhen>
+              </MatchReportPane>
+            </MatchReportFrame>
+          </PointReportProvider>
           {/* After the frame, inside the provider: the runner reads
               `useMatchReport()` to switch views and finds the `[data-tour]`
               targets the report above has rendered. Mounted only when

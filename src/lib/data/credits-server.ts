@@ -27,6 +27,8 @@ export async function getCreditHistory(userId: string): Promise<CreditLot[]> {
       "id, pack, source, seconds, remaining_seconds, created_at, expires_at",
     )
     .eq("user_id", userId)
+    // A paid check of one upload is not hours, so it is no lot here.
+    .neq("kind", "check")
     .order("created_at", { ascending: true });
 
   if (error) {
