@@ -58,11 +58,13 @@ export const MIN_VIDEO_FPS = 30;
  * The one rate under `MIN_VIDEO_FPS` the wizard accepts, with a warning.
  *
  * Tournament and event streams are 25 fps, and there is no better recording to
- * ask for. The vendor's hard gate is 25.0, measured its own way: in December
- * 2026 it completed three steady 25 fps matches and refused a fourth, exactly
- * 25.000 by its container, as "video is 25.00 fps". So the file is let through
- * and the uploader is told it may still be rejected; a rejected job's hours are
- * released by the webhook.
+ * ask for. The vendor's hard gate is exactly 25.0, so one missing frame in two
+ * hours is refused as "video is 25.00 fps": of ten such uploads in December
+ * 2026 it completed eight and refused the two that were one frame short.
+ * `src/lib/video/cut-end.ts` keeps our cut from causing that and repairs a file
+ * that arrives with it, but a frame missing elsewhere still fails, so the
+ * uploader is told it may be rejected; a rejected job's hours are released by
+ * the webhook.
  *
  * Only a recording whose average is at least this counts. 24.99 is certain to
  * be refused, and a file that drifts between 25 and 29.5 is a variable-rate
