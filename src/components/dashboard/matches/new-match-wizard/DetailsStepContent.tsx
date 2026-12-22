@@ -176,6 +176,7 @@ import {
   type OpponentStyle,
 } from "./opponent-style";
 import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
+import { actionRejected } from "@/lib/ui/action-rejected";
 
 export interface DetailsStepContentProps {
   formData: FormData;
@@ -1204,6 +1205,12 @@ function DetailsStepContentImpl({
   );
 
   // ---- Async: the offer, the people, the events, the styles
+  //
+  // Each lookup only fills a menu or a guess, so a call that rejects (a
+  // dropped connection, or a deploy that retired the action under this open
+  // tab) leaves the field as it is. `actionRejected` is the rejection handler
+  // so that neither escapes as an unhandled rejection, and only a real server
+  // failure is reported.
 
   const [offers, setOffers] = useState<LineOffer[]>([]);
   const [declined, setDeclined] = useState<Set<string>>(() => new Set());
@@ -1217,7 +1224,7 @@ function DetailsStepContentImpl({
     let cancelled = false;
     void opponentsPlayed(lookupScope).then((rows) => {
       if (!cancelled) setPlayed(rows);
-    });
+    }, actionRejected);
     return () => {
       cancelled = true;
     };
@@ -1227,7 +1234,7 @@ function DetailsStepContentImpl({
     let cancelled = false;
     void yourEvents(lookupScope).then((rows) => {
       if (!cancelled) setEvents(rows);
-    });
+    }, actionRejected);
     return () => {
       cancelled = true;
     };
@@ -1254,7 +1261,7 @@ function DetailsStepContentImpl({
       playerName: subject.name,
     }).then((rows) => {
       if (!cancelled) setOffers(rows);
-    });
+    }, actionRejected);
     return () => {
       cancelled = true;
     };
@@ -1279,7 +1286,7 @@ function DetailsStepContentImpl({
       slot: lineSlot,
     }).then((rows) => {
       if (!cancelled) setRoster(rows);
-    });
+    }, actionRejected);
     return () => {
       cancelled = true;
     };
@@ -1343,7 +1350,7 @@ function DetailsStepContentImpl({
       onInputChange("playerHand", hand);
       onInputChange("playerBackhand", backhand);
       onInputChange("playerStyleSource", "history");
-    });
+    }, actionRejected);
   }, [
     lookupScope,
     subject.isSelf,
@@ -1569,7 +1576,7 @@ function DetailsStepContentImpl({
           name,
         }).then((result) => {
           if (result.saved) setSavedSchool(lineSchool);
-        });
+        }, actionRejected);
       }
       return style;
     },
@@ -1588,10 +1595,17 @@ function DetailsStepContentImpl({
   const saveProfile = async () => {
     if (admin) return;
     setSavingProfile("saving");
-    const { saved } = await saveMyStyle({
+    const saved = await saveMyStyle({
       hand: playerHand,
       backhand: playerBackhand,
-    });
+    }).then(
+      (result) => result.saved,
+      (error: unknown) => {
+        // The button goes back to idle, so the person can try again.
+        actionRejected(error);
+        return false;
+      },
+    );
     setSavingProfile(saved ? "saved" : "idle");
     if (saved) onInputChange("playerStyleSource", "profile");
   };

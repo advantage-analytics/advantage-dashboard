@@ -144,6 +144,7 @@ import {
   saveMatchDraft,
 } from "@/lib/wizard/actions";
 import { draftTargetMatchId } from "@/lib/wizard/draft-target";
+import { actionRejected } from "@/lib/ui/action-rejected";
 import {
   playedSets,
   scoreSetsFrom,
@@ -2042,6 +2043,11 @@ export function useUploadMatchWizard({
       setDraftId(saved.id);
       setDraftSaveError(null);
       return true;
+    } catch (error) {
+      // The call itself failed — a dropped connection, or a deploy that
+      // retired the action under this open tab. Same place, its own sentence.
+      setDraftSaveError(actionRejected(error).error);
+      return false;
     } finally {
       setDraftSaving(false);
     }

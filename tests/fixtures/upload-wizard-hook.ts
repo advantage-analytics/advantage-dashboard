@@ -527,6 +527,11 @@ export function uploadWizardHarness(
         draftDeletesForMatch.push(matchId);
       },
     },
+    // Save draft's handler for a call that rejects outright; the stubbed
+    // actions above never do.
+    "@/lib/ui/action-rejected": {
+      actionRejected: () => ({ ok: false, error: "Rejected." }),
+    },
     // Pure: the rule a draft's match is reused by (T20).
     "@/lib/wizard/draft-target": draftTarget,
     // Pure: the "use for future matches" rule the submit path re-decides.
