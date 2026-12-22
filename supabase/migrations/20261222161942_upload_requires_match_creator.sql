@@ -87,6 +87,9 @@ $function$;
 revoke execute on function public.match_upload_transition_guard()
   from public, anon, authenticated;
 
+comment on function public.match_upload_transition_guard() is
+  'BEFORE INSERT OR UPDATE OF match_id on processing_jobs and match_files: a client attaching a video or an import file to a match must pass upload_eligibility_refusal for THAT match, and be the login that recorded it. Service-role sessions skip it.';
+
 create or replace trigger processing_jobs_guard_upload_eligibility
   before insert or update of match_id on public.processing_jobs
   for each row execute function public.match_upload_transition_guard();

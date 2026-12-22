@@ -9,7 +9,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
  * clients the wizard, `/api/upload` and `createProcessingJob()` actually are.
  *
  * Under test: `supabase/migrations/20260911000000_upload_eligibility.sql`, and
- * the creator rule `20261222100000_upload_requires_match_creator.sql` adds.
+ * the creator rule `20261222161942_upload_requires_match_creator.sql` adds.
  * The transitions it guards, each named by the write that IS the transition:
  *   - `matches` INSERT of an upload-shaped row (the wizard's create path);
  *   - `matches` UPDATE that turns a hand-recorded row into an upload;
@@ -754,7 +754,7 @@ test.describe("upload eligibility on direct writes (local database)", () => {
   });
 
   test("a teammate who may upload cannot attach a job or file to it", async () => {
-    // 20261222100000_upload_requires_match_creator.sql
+    // 20261222161942_upload_requires_match_creator.sql
     const says = /Only the person who recorded this match/;
     expectRefused(await insertJob(player, coachMatchId), says);
     expectRefused(await insertFile(player, coachMatchId), says);

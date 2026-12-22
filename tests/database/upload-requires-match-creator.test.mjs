@@ -14,7 +14,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { id } from "./fixtures/admin-video-harness.mjs";
 import { consoleHarness } from "./fixtures/admin-video-console-harness.mjs";
 
-const GUARD = "20261222100000_upload_requires_match_creator.sql";
+const GUARD = "20261222161942_upload_requires_match_creator.sql";
 const read = (name) =>
   readFile(
     new URL("../../supabase/migrations/" + name, import.meta.url),
