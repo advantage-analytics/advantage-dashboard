@@ -129,6 +129,26 @@ test.describe("a metadata read that times out once", () => {
   });
 });
 
+test.describe("an element that throws while being wired", () => {
+  test("leaves no timer behind that throws later", async () => {
+    // The shape upload-video-requirements' .mov test stubs: no listeners. The
+    // probe throws at once, and its timer still fires; a timer that cleaned up
+    // there threw into whichever test ran next (CI, 2026-12-22).
+    const g = globalThis as { document?: unknown };
+    const before = g.document;
+    g.document = { createElement: () => ({ canPlayType: () => "" }) };
+    try {
+      const error = await probeVideo(videoFile(), {
+        metadataTimeoutMs: 10,
+      }).catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(TypeError);
+    } finally {
+      g.document = before;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+});
+
 test.describe("the wizard's refusal for a read that timed out", () => {
   test("is read_timeout with a sentence that does not blame the file", async () => {
     // The validator uses the real size-scaled wait, so collapse every timer

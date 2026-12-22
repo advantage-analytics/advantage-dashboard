@@ -274,10 +274,13 @@ async function probeOnce(
     video.src = objectUrl;
 
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        cleanup();
-        reject(new VideoProbeTimeoutError());
-      }, timeoutMs);
+      // Only rejects: `finally` releases the element. The timer can outlive a
+      // promise that already settled (an element that threw while wiring its
+      // listeners), and a reject then is a no-op where a cleanup would throw.
+      const timer = setTimeout(
+        () => reject(new VideoProbeTimeoutError()),
+        timeoutMs,
+      );
       const cleanup = () => {
         clearTimeout(timer);
         video.removeEventListener("loadedmetadata", onLoaded);
