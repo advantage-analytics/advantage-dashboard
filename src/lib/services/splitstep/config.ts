@@ -48,8 +48,27 @@ export const MAX_VIDEO_SIZE_BYTES = 16_000_000_000 - 1;
 export const MIN_VIDEO_WIDTH = 1920;
 export const MIN_VIDEO_HEIGHT = 1080;
 
-/** Frame-rate floor. Hard, same reason as resolution. */
+/**
+ * The frame rate we ask for, and the floor for everything except a steady
+ * `STEADY_LOW_VIDEO_FPS` recording.
+ */
 export const MIN_VIDEO_FPS = 30;
+
+/**
+ * The one rate under `MIN_VIDEO_FPS` the wizard accepts, with a warning.
+ *
+ * Tournament and event streams are 25 fps, and there is no better recording to
+ * ask for. The vendor's hard gate is 25.0, measured its own way: in December
+ * 2026 it completed three steady 25 fps matches and refused a fourth, exactly
+ * 25.000 by its container, as "video is 25.00 fps". So the file is let through
+ * and the uploader is told it may still be rejected; a rejected job's hours are
+ * released by the webhook.
+ *
+ * Only a recording whose average is at least this counts. 24.99 is certain to
+ * be refused, and a file that drifts between 25 and 29.5 is a variable-rate
+ * file, which a constant-rate export does fix.
+ */
+export const STEADY_LOW_VIDEO_FPS = 25;
 
 /**
  * Whole-track container average frame rate below which the wizard refuses a
@@ -68,8 +87,9 @@ export const MIN_VIDEO_FPS = 30;
  * 29.80 and 29.94 over the whole track — a dropped frame every few seconds,
  * ordinary for a phone on a hot day. 29.9 refused three of them. 29.5 admits
  * footage that lost up to about 1.6% of its frames and still refuses a file
- * that is genuinely variable-rate (a 24 or 25 fps export, a recording that
- * halved its rate under load).
+ * that is genuinely variable-rate (a recording that halved its rate under
+ * load). A steady 25 fps recording is the one exception: see
+ * `STEADY_LOW_VIDEO_FPS`.
  *
  * Until 2026-09-29 this sat at 29.97, refusing that band outright, on the
  * grounds that the vendor measures lower than the container (job 45ff4bd7

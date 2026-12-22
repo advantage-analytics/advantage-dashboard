@@ -120,6 +120,16 @@ const STATES: readonly {
     probe: { ...BASE, averageFps: 29.95 },
   },
   {
+    id: "steady-25",
+    label: "Accepted with a caution — a steady 25 fps event stream",
+    probe: { ...BASE, fps: 25, averageFps: 25 },
+  },
+  {
+    id: "under-25",
+    label: "Refused — averages 24.99 fps",
+    probe: { ...BASE, fps: 25, averageFps: 24.99 },
+  },
+  {
     id: "low-fps",
     label: "Refused — 24 fps",
     probe: { ...BASE, fps: 24, averageFps: null },

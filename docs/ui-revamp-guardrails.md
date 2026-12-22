@@ -745,6 +745,9 @@ to put a testable seam.
 >   browser's 20-frame sample refuses on its own only when the container could
 >   not be read (a 29.94 file was refused on a 29.2 sample from its first
 >   twenty frames).
+>   **Revised 2026-12-21:** a steady 25 fps recording is accepted with a
+>   warning (`STEADY_LOW_VIDEO_FPS`), and the 29.5 to 29.97 band draws a grey
+>   notice instead of a warning. Reasoning under Q14.
 >
 > `job-request.ts`, the three inputs in §4, `canSubmitVideo` and the webhook are
 > untouched.
