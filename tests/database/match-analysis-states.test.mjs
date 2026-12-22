@@ -19,6 +19,7 @@ const people = {
   player: id(14),
   outsider: id(15),
   rivalOwner: id(16),
+  admin: id(17), // no membership anywhere
 };
 const played = id(20);
 const film = id(21);
@@ -51,6 +52,7 @@ before(async () => {
     create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated, service_role;
+    create table users(id uuid primary key, is_admin boolean not null default false);
     create table program_members(program_id uuid, user_id uuid, role text);
     create table program_players(id uuid primary key, claimed_by_user_id uuid, merged_into_id uuid);
     create table matches(
@@ -114,6 +116,7 @@ before(async () => {
       `('${otherProgram}', '${people.rivalOwner}', 'owner')`,
     );
   await db.exec(`
+    insert into users values ('${people.admin}', true), ('${people.player}', false);
     insert into program_members values ${members.join(", ")};
     insert into matches(id, program_id, created_by, scouting) values
       ('${played}', '${program}', '${people.uploader}', false),
@@ -222,26 +225,38 @@ test("no key, URL, token, vendor id, message, uploader or billed length leaves",
   );
 });
 
-test("a job somebody else adds to a match is not shown until it reaches the vendor", async () => {
-  // What an eligible teammate can insert from a browser on a match they did
-  // not record: a newer row that would read as the match's current state.
+test("a job somebody else adds to a match is shown only from an admin", async () => {
+  // A newer row on a match its sender did not record, which would read as the
+  // match's current state.
   const seen = () =>
     states(people.owner).then((rows) =>
       rows.filter((r) => r.match_id === played).map((r) => r.status),
     );
-  await db.exec(`
-    insert into processing_jobs(match_id, created_by, status, created_at)
-    values ('${played}', '${people.player}', 'uploading', now() + interval '1 hour')`);
+  const add = (user, status) =>
+    db.exec(`
+      insert into processing_jobs(match_id, created_by, status, created_at)
+      values ('${played}', '${user}', '${status}', now() + interval '1 hour')`);
+  const set = (user, columns) =>
+    db.exec(
+      `update processing_jobs set ${columns} where created_by = '${user}'`,
+    );
   try {
+    // What an eligible teammate can insert from a browser, and then submit.
+    await add(people.player, "uploading");
     assert.deepEqual(await seen(), ["queued"]);
-    // The server hands one over: an admin's upload for this player, say.
-    await db.exec(`
-      update processing_jobs set external_job_id = 'v', status = 'processing'
-       where created_by = '${people.player}'`);
-    assert.deepEqual(await seen(), ["processing", "queued"]);
-  } finally {
+    await set(people.player, "external_job_id = 'v', status = 'processing'");
+    assert.deepEqual(await seen(), ["queued"]);
+    await set(people.player, "results_object_key = 'r', status = 'completed'");
+    assert.deepEqual(await seen(), ["queued"]);
     await db.exec(
       `delete from processing_jobs where created_by = '${people.player}'`,
+    );
+    // The console's upload for somebody else, from its first moment.
+    await add(people.admin, "uploading");
+    assert.deepEqual(await seen(), ["uploading", "queued"]);
+  } finally {
+    await db.exec(
+      `delete from processing_jobs where created_by in ('${people.player}', '${people.admin}')`,
     );
   }
 });

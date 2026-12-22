@@ -40,12 +40,12 @@
 -- holds from its players. The rule is reused here, not written again, so this
 -- does not add a sixth copy to keep in step with can_read_match().
 --
--- A job counts only when the match's own creator sent it, or when it reached
--- the vendor (external_job_id, which the server alone writes). Anyone eligible
--- to upload for a team can insert a job on any of its matches from a browser,
--- and without this one stray row would show every reader "Uploading" or
--- "Failed" in place of a finished report. Jobs an admin sends for somebody
--- else are therefore seen from the hand-over on, not while they upload.
+-- A job counts only when the match's own creator sent it, or an admin did (the
+-- console uploads and restarts videos on other people's matches). Anyone
+-- eligible to upload for a team can insert a job on any of its matches from a
+-- browser, and can have it submitted, so neither its status nor a vendor id is
+-- proof enough: without this one stray row would show every reader "Queued" or
+-- "Failed" in place of a finished report.
 --
 -- It reads and never writes, and the table's own policies are untouched, so
 -- cancel, retry, resubmit and reap_stalled_uploads() (SECURITY INVOKER) still
@@ -103,7 +103,10 @@ as $$
      and pj.created_by is distinct from (select auth.uid())
      and (
        pj.created_by is not distinct from m.created_by
-       or pj.external_job_id is not null
+       or exists (
+         select 1 from public.users u
+          where u.id = pj.created_by and u.is_admin
+       )
      )
    order by pj.created_at desc;
 $$;
