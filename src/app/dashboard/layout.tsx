@@ -86,7 +86,7 @@ export default async function Layout({
   // The header pill's hours, started here and not awaited for the same
   // reason. The pill used to fetch `/api/splitstep/hours-left` once it
   // mounted, and that request resolved the session and the workspace a second
-  // time: seven database requests for a figure this render can read in one.
+  // time: seven database requests, when this render has both already.
   // Null on a failed read, and the pill then asks the route itself.
   const hoursLeft = readHoursLeft(workspace.active).catch(() => null);
 

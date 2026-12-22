@@ -4,8 +4,9 @@
  *
  * A route rather than a browser read because a team's ledger is everybody's
  * rows and `processing_usage` RLS is per-creator. A personal workspace adds
- * the player's credits. `peekQuota()` (inside `readHoursLeft()`) is the same read `/api/splitstep/upload-url`
- * refuses on, so the pill cannot promise hours the upload will not honour.
+ * the player's credits. `readHoursLeft()` asks `peekQuota()`, the same read
+ * `/api/splitstep/upload-url` refuses on, so the pill cannot promise hours the
+ * upload will not honour.
  *
  * Advisory, like every peek: `reserveQuota()` at submit time still decides.
  */

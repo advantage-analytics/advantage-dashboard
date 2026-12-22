@@ -469,7 +469,11 @@ function useHoursLeft(): HoursLeft | "loading" | null {
       last.key === readKey &&
       Date.now() - last.at < REREAD_AFTER_MS
     ) {
-      // Only the page changed, and the figure is recent: keep it.
+      // Only the page changed, and the figure is recent: keep it. A read the
+      // layout sent meanwhile (a `router.refresh()`) is spent here, unused:
+      // by the time one is next due it is as old as this moment, and taking
+      // it then would show hours an upload has since used.
+      consumed.current = initial;
       return;
     }
     // A read is starting: nothing is fresh until it lands. Otherwise a failed
