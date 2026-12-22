@@ -14,7 +14,7 @@
  * server loader.
  */
 
-import { isNotAPoint, NOT_A_POINT } from "./not-a-point";
+import { NOT_A_POINT } from "./not-a-point";
 import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
@@ -260,8 +260,6 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
       return fallback;
   }
 }
-
-export { isNotAPoint };
 
 /**
  * The scores an edit moved, written onto the film's points so the list and

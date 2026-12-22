@@ -47,6 +47,7 @@ import {
 import { ownsPersonalMatch } from "@/lib/data/match-verification";
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { addMonthsUtc } from "@/lib/services/splitstep/allowance";
+import { sumUsedSeconds, type UsageRow } from "@/lib/services/splitstep/quota";
 import { expandableId } from "@/lib/services/credits/checkout";
 import {
   autoAddToLabelTodo,
@@ -1075,15 +1076,7 @@ async function reservedSeconds(
   ]);
   const failed = usage.error ?? spends.error;
   if (failed) throw new Error(`verify match length: ${failed.message}`);
-  const used = (
-    (usage.data ?? []) as {
-      reserved_seconds: number | null;
-      actual_seconds: number | null;
-    }[]
-  ).reduce(
-    (sum, row) => sum + (row.actual_seconds ?? row.reserved_seconds ?? 0),
-    0,
-  );
+  const used = sumUsedSeconds((usage.data ?? []) as UsageRow[]);
   const spent = ((spends.data ?? []) as { seconds: number | null }[]).reduce(
     (sum, row) => sum + (row.seconds ?? 0),
     0,

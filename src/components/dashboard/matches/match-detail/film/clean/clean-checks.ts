@@ -48,7 +48,6 @@ export const CHECK_CODE = {
   missed_but_won: "ending_contradicts_winner",
 } as const;
 
-/** The court in the labels' frame: singles, baseline to baseline. */
 /** How far out a landing alone must be to be asked about. */
 const WELL_OUT_M = 1;
 
