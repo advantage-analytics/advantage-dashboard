@@ -56,6 +56,7 @@ import {
   type CheckoutTotals,
   type PaidAction,
 } from "@/lib/billing/payment-summary";
+import { requestPlanChange } from "@/lib/billing/change-client";
 import { pollConfirm, type ConfirmOutcome } from "@/lib/billing/confirm-poll";
 import { personalPlan } from "@/lib/billing/plans";
 import { announceHoursBought } from "@/lib/billing/hours-signal";
@@ -153,6 +154,7 @@ export function PlanCheckoutDialog({
   mode,
   account,
   onDone,
+  onScheduled,
   onShortenTrim,
   sendsAfterPay = false,
   paymentPending = false,
@@ -166,6 +168,12 @@ export function PlanCheckoutDialog({
   mode: CheckoutMode;
   account: CheckoutAccount;
   onDone: (result: CheckoutResult) => void;
+  /**
+   * A change that waits for renewal was scheduled: nothing was charged, and
+   * the page that opened the dialog re-reads its plan. Without it the dialog
+   * only closes (the design page).
+   */
+  onScheduled?: () => void;
   /** Shown as "Shorten the trim instead" when the wizard has a trim to shorten. */
   onShortenTrim?: () => void;
   /** The primary says "and send": the wizard carries on once it is paid. */
@@ -237,6 +245,7 @@ export function PlanCheckoutDialog({
             mode={mode}
             account={account}
             onDone={onDone}
+            onScheduled={onScheduled}
             onOpenChange={onOpenChange}
             onShortenTrim={onShortenTrim}
             sendsAfterPay={sendsAfterPay}
@@ -331,6 +340,7 @@ function PlanCheckoutContent({
   mode,
   account,
   onDone,
+  onScheduled,
   onOpenChange,
   onShortenTrim,
   sendsAfterPay,
@@ -345,6 +355,7 @@ function PlanCheckoutContent({
   mode: CheckoutMode;
   account: CheckoutAccount;
   onDone: (result: CheckoutResult) => void;
+  onScheduled?: () => void;
   onOpenChange: (open: boolean) => void;
   onShortenTrim?: () => void;
   sendsAfterPay: boolean;
@@ -781,8 +792,20 @@ function PlanCheckoutContent({
       return;
     }
     if (action.kind === "schedule") {
-      // A mock: there is no endpoint that schedules a change. Close only.
-      onOpenChange(false);
+      // The design page passes no `onScheduled`: there it only closes.
+      if (!onScheduled) {
+        onOpenChange(false);
+        return;
+      }
+      setPhase({ kind: "working" });
+      void requestPlanChange(action.change.to).then((answer) => {
+        if (answer.ok) {
+          onScheduled();
+          return;
+        }
+        setProblem(answer.message);
+        setPhase({ kind: "choose" });
+      });
       return;
     }
     setDiscounted(null);

@@ -68,6 +68,7 @@
  * refused as in progress rather than raced.
  */
 
+import { releaseOwnSchedule } from "./change";
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -401,9 +402,13 @@ async function prepareUpgrade(params: {
         `status_${subscription.status}`,
       );
     }
-    if (subscription.schedule) {
-      // A change is already scheduled for renewal (set in the Dashboard);
-      // rewriting the subscription under it would be undone at that renewal.
+    // Our own move to a smaller plan at renewal (`change.ts`) gives way to
+    // an upgrade asked for now. One set in the Dashboard stays, and refuses:
+    // rewriting the subscription under it would be undone at that renewal.
+    if (
+      subscription.schedule &&
+      (await releaseOwnSchedule(stripe, subscription)) === "foreign"
+    ) {
       return refuse(
         "not_an_upgrade",
         409,

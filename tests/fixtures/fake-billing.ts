@@ -747,6 +747,18 @@ export function fakeStripe(seed: {
           },
         ),
     },
+    // A schedule this fake holds is one set in the Dashboard: it carries
+    // none of the app's own metadata (`change.ts`), so it is never released.
+    subscriptionSchedules: {
+      retrieve: (id: string) =>
+        call("subscriptionSchedules.retrieve", [id], () => ({
+          id,
+          status: "active",
+          metadata: {},
+          phases: [],
+          current_phase: null,
+        })),
+    },
     subscriptions: {
       retrieve: (id: string) =>
         call("subscriptions.retrieve", [id], () => {

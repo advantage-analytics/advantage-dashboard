@@ -1928,9 +1928,16 @@ test.describe("who cannot upgrade", () => {
     expect(preview.ok ? null : preview.error.code).toBe(
       execute.ok ? null : execute.error.code,
     );
-    expect(api.names().every((name) => name === "subscriptions.retrieve")).toBe(
-      true,
-    );
+    expect(
+      // Reads only: the subscription, and the schedule a refusal asks about.
+      api
+        .names()
+        .every((name) =>
+          ["subscriptions.retrieve", "subscriptionSchedules.retrieve"].includes(
+            name,
+          ),
+        ),
+    ).toBe(true);
     expect(db.writes).toEqual([]);
     return execute.ok ? null : [execute.error.code, execute.error.detail];
   };

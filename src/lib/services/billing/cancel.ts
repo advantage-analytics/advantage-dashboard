@@ -19,6 +19,7 @@ import {
   refuse,
   type BillingResult,
 } from "./http";
+import { ownScheduleHeld, releaseOwnSchedule } from "./change";
 import type { CheckoutUser } from "./checkout";
 import {
   isMissingResource,
@@ -107,7 +108,20 @@ export async function setPlanEnding(params: {
 
     // A schedule set in the Dashboard owns how the subscription ends; Stripe
     // refuses both directions under one, and our flags do not say its end.
-    if (subscription.schedule) {
+    // Our own change-at-renewal schedule (`change.ts`) gives way to a
+    // cancellation: ending the plan replaces moving to a smaller one.
+    const scheduled = keep
+      ? subscription.schedule
+        ? "foreign"
+        : "none"
+      : await releaseOwnSchedule(stripe, subscription);
+    if (keep && subscription.schedule) {
+      // Nothing of a cancellation's to take back under a schedule; a change
+      // waiting for renewal is taken back by the change endpoint.
+      const held = await ownScheduleHeld(stripe, subscription);
+      if (held) return { ok: true, value: endingOf(subscription) };
+    }
+    if (scheduled === "foreign") {
       return refuse(
         "has_schedule",
         409,
