@@ -739,6 +739,57 @@ export async function hasPaidMatch(
   return ids.some((id) => !used.has(id));
 }
 
+/**
+ * `video_credits.kind` of a paid check: one person's check of a match,
+ * bought at upload "on top of plan hours". It pays for no analysis, so it is
+ * never an hour of anything.
+ */
+export const CHECK_CREDIT_KIND = "check";
+
+/**
+ * The longest video an unspent check covers, in seconds; 0 with none. The
+ * reservation uses one check per upload, and only one that covers the whole
+ * video (`reserve_plan_personal_quota`). Either client: an owner reads their
+ * own rows. Throws on a failed read.
+ */
+export async function readCheckSeconds(
+  supabase: SupabaseClient,
+  userId: string,
+  now: Date = new Date(),
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("video_credits")
+    .select("remaining_seconds")
+    .eq("user_id", userId)
+    .eq("kind", CHECK_CREDIT_KIND)
+    .gt("remaining_seconds", 0)
+    .gt("expires_at", now.toISOString());
+  if (error) throw new Error(`Could not read a paid check: ${error.message}`);
+  return ((data ?? []) as { remaining_seconds: number }[]).reduce(
+    (longest, row) => Math.max(longest, row.remaining_seconds),
+    0,
+  );
+}
+
+/**
+ * The longest video a VERIFIED upload can be, as the reservation decides it:
+ * verified hours that cover it, or, for a Player, a paid check that covers
+ * it with plan hours that cover it too. The two never add up: an upload goes
+ * one way or the other.
+ */
+export function verifiedFitSeconds(input: {
+  plan: string | null | undefined;
+  verifiedSeconds: number;
+  planLeftSeconds: number;
+  checkSeconds: number;
+}): number {
+  const onPlanHours =
+    input.plan === "player"
+      ? Math.min(input.planLeftSeconds, input.checkSeconds)
+      : 0;
+  return Math.max(input.verifiedSeconds, onPlanHours);
+}
+
 /** A player's usable credit balance and when the next of it expires. */
 export interface CreditBalance {
   seconds: number;
@@ -772,7 +823,7 @@ export async function readCreditBalance(
 ): Promise<CreditBalance> {
   let query = supabase
     .from("video_credits")
-    .select("remaining_seconds, expires_at, source")
+    .select("remaining_seconds, expires_at, source, kind")
     .eq("user_id", userId)
     .gt("remaining_seconds", 0)
     .gt("expires_at", now.toISOString());
@@ -783,11 +834,16 @@ export async function readCreditBalance(
     throw new Error(`Could not read video credits: ${error.message}`);
   }
 
-  const rows = (data ?? []) as {
-    remaining_seconds: number;
-    expires_at: string;
-    source: string;
-  }[];
+  // A paid check (`kind = 'check'`) is a person's time on one match, never
+  // hours: no balance counts it, whichever kinds were asked for.
+  const rows = (
+    (data ?? []) as {
+      remaining_seconds: number;
+      expires_at: string;
+      source: string;
+      kind?: string | null;
+    }[]
+  ).filter((row) => row.kind !== CHECK_CREDIT_KIND);
   return {
     seconds: rows.reduce((sum, row) => sum + row.remaining_seconds, 0),
     grantedSeconds: rows
@@ -901,11 +957,26 @@ export async function peekQuota(
   // gets none of them, so they read as used up for this peek.
   const planHoursFit =
     chosenKind === null || chosenKind === defaultCreditKind(workspace.plan);
+  // A Player's verified upload can also go on plan hours, with a paid check:
+  // counted as what a verified upload may be, never added to verified hours.
+  const checkSeconds =
+    chosenKind === "verified" && !planHoursFit
+      ? await readCheckSeconds(supabase, workspace.id, now)
+      : 0;
+  const creditSeconds =
+    checkSeconds > 0
+      ? verifiedFitSeconds({
+          plan: workspace.plan,
+          verifiedSeconds: credits.seconds,
+          planLeftSeconds: secondsLeft(usedSeconds, capSeconds),
+          checkSeconds,
+        })
+      : credits.seconds;
   return {
     ...buildPeek(
       planHoursFit ? usedSeconds : Math.max(usedSeconds, capSeconds),
       capSeconds,
-      credits.seconds,
+      creditSeconds,
       credits,
     ),
     resetsOn: allowanceResetsOn(allowance),

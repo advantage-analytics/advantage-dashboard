@@ -534,7 +534,11 @@ function PlanCheckoutContent({
         : action.verifyMatchId !== undefined
           ? { kind: "verify", matchId: action.verifyMatchId }
           : action.matchSeconds !== undefined
-            ? { kind: "match", seconds: action.matchSeconds }
+            ? {
+                kind: "match",
+                seconds: action.matchSeconds,
+                ...(action.matchOnPlanHours ? { onPlanHours: true } : {}),
+              }
             : { kind: "hours", hours: action.hours }),
       ...(replaces ? { replaces } : {}),
     }).catch(() => null);

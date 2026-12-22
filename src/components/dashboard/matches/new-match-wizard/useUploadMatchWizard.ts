@@ -56,6 +56,7 @@ import {
 import {
   accountTypeFor,
   hasPaidMatch,
+  readCheckSeconds,
   NO_CREDITS,
   readCreditBalance,
   readProgramUsedSeconds,
@@ -714,7 +715,12 @@ export interface UseUploadMatchWizardReturn {
    * trimmed video's cost, absent when it was opened from the file step's
    * "Add hours" (B4) with no video priced yet.
    */
-  paywall: { neededSeconds?: number; verifyMatch?: boolean } | null;
+  paywall: {
+    neededSeconds?: number;
+    verifyMatch?: boolean;
+    /** The verify switch's payment is the check alone, on plan hours. */
+    onPlanHours?: boolean;
+  } | null;
   /**
    * The last step's verify switch (`verify-offer.ts`): what the card shows
    * and what Send sends. `paywall.verifyMatch` is its payment, at Send.
@@ -1564,6 +1570,8 @@ export function useUploadMatchWizard({
   // The verify switch's figures, apart from the plan's: verified extra hours,
   // and a paid verified match no upload has used yet. Personal only.
   const [quotaVerifiedSeconds, setQuotaVerifiedSeconds] = useState(0);
+  /** The longest video an unspent paid check covers (`readCheckSeconds`). */
+  const [quotaCheckSeconds, setQuotaCheckSeconds] = useState(0);
   const [quotaPaidMatch, setQuotaPaidMatch] = useState(false);
   // The free first match still open to a Free player (`peekQuota`'s
   // `freeMatchSeconds`): it covers one video up to this long by itself and
@@ -1606,6 +1614,7 @@ export function useUploadMatchWizard({
       let credits = 0;
       let granted = 0;
       let verifiedCredits = 0;
+      let checkSeconds = 0;
       let paidMatch = false;
       let freeMatch = 0;
       const scope = {
@@ -1646,45 +1655,58 @@ export function useUploadMatchWizard({
         // The free first match, as `peekQuota` reads it: open on an unpaid
         // account once plans apply, until a live `free_match` row uses it.
         const freeMatchOpen = quotaWindowed && quotaAllowance.kind === "none";
-        const [balance, verified, paid, freeMatchUsed] = await Promise.all([
-          readCreditBalance(
-            supabase,
-            eligibilityWorkspace.id,
-            undefined,
-            quotaWindowed ? creditKindForPlan(quotaPlanId) : undefined,
-          ).catch(() => NO_CREDITS),
-          quotaWindowed
-            ? readCreditBalance(
-                supabase,
-                eligibilityWorkspace.id,
-                undefined,
-                "verified",
-              ).catch(() => NO_CREDITS)
-            : Promise.resolve(NO_CREDITS),
-          quotaWindowed
-            ? hasPaidMatch(supabase, eligibilityWorkspace.id).catch(() => false)
-            : Promise.resolve(false),
-          freeMatchOpen
-            ? supabase
-                .from("processing_usage")
-                .select("id", { count: "exact", head: true })
-                .eq("account_id", eligibilityWorkspace.id)
-                .eq("paid_basis", "free_match")
-                .eq("released", false)
-                // A failed read counts it used: the note then says what it
-                // said before, and the server still decides at Send.
-                .then(({ count, error: failed }) => failed || (count ?? 0) > 0)
-            : Promise.resolve(true),
-        ]);
+        const [balance, verified, paid, freeMatchUsed, check] =
+          await Promise.all([
+            // LAST in the list below: a paid check, for the verify switch.
+            readCreditBalance(
+              supabase,
+              eligibilityWorkspace.id,
+              undefined,
+              quotaWindowed ? creditKindForPlan(quotaPlanId) : undefined,
+            ).catch(() => NO_CREDITS),
+            quotaWindowed
+              ? readCreditBalance(
+                  supabase,
+                  eligibilityWorkspace.id,
+                  undefined,
+                  "verified",
+                ).catch(() => NO_CREDITS)
+              : Promise.resolve(NO_CREDITS),
+            quotaWindowed
+              ? hasPaidMatch(supabase, eligibilityWorkspace.id).catch(
+                  () => false,
+                )
+              : Promise.resolve(false),
+            freeMatchOpen
+              ? supabase
+                  .from("processing_usage")
+                  .select("id", { count: "exact", head: true })
+                  .eq("account_id", eligibilityWorkspace.id)
+                  .eq("paid_basis", "free_match")
+                  .eq("released", false)
+                  // A failed read counts it used: the note then says what it
+                  // said before, and the server still decides at Send.
+                  .then(
+                    ({ count, error: failed }) => failed || (count ?? 0) > 0,
+                  )
+              : Promise.resolve(true),
+            quotaWindowed
+              ? readCheckSeconds(supabase, eligibilityWorkspace.id).catch(
+                  () => 0,
+                )
+              : Promise.resolve(0),
+          ]);
         if (cancelled) return;
         freeMatch = freeMatchUsed ? 0 : FREE_MATCH_HOURS * 3600;
         credits = balance.seconds;
         granted = balance.grantedSeconds ?? 0;
         verifiedCredits = verified.seconds;
+        checkSeconds = check;
         paidMatch = paid;
       }
 
       setQuotaVerifiedSeconds(verifiedCredits);
+      setQuotaCheckSeconds(checkSeconds);
       setQuotaPaidMatch(paidMatch);
       setQuotaFreeMatchSeconds(freeMatch);
 
@@ -1813,11 +1835,15 @@ export function useUploadMatchWizard({
         neededSeconds: verifyNeededSeconds,
         verifiedCreditSeconds: quotaVerifiedSeconds,
         paidMatch: quotaPaidMatch,
+        planLeftSeconds: quotaFreeSeconds,
+        checkSeconds: quotaCheckSeconds,
         chosen: verifyChosen,
       })
     : { kind: "none" };
   // Primitives for the submit's dependency list.
   const verifyPayCents = verify.kind === "switch" ? verify.payCents : null;
+  const verifyOnPlanHours =
+    verify.kind === "switch" && verify.onPlanHours === true;
   /** What the upload sends: undefined leaves it to the plan. */
   const verifySend: boolean | undefined =
     verify.kind === "switch"
@@ -1838,6 +1864,7 @@ export function useUploadMatchWizard({
   const [paywall, setPaywall] = useState<{
     neededSeconds?: number;
     verifyMatch?: boolean;
+    onPlanHours?: boolean;
   } | null>(null);
   // "match": a purchase at the trim step goes on to the match step. "send":
   // the verify switch's payment, at Send, sends once the match is paid.
@@ -4391,7 +4418,11 @@ export function useUploadMatchWizard({
       if (verifySwitchOn && verifyPayCents !== null && !justPaid) {
         setError(null);
         paywallResumeRef.current = "send";
-        setPaywall({ neededSeconds: verifyNeededSeconds, verifyMatch: true });
+        setPaywall({
+          neededSeconds: verifyNeededSeconds,
+          verifyMatch: true,
+          ...(verifyOnPlanHours ? { onPlanHours: true } : {}),
+        });
         return;
       }
       const windowRefusal = verifySwitchOn
@@ -5268,6 +5299,7 @@ export function useUploadMatchWizard({
     parsedImport,
     identityMessage,
     verifySwitchOn,
+    verifyOnPlanHours,
     verifyPayCents,
     verifyNeededSeconds,
     verifySend,
