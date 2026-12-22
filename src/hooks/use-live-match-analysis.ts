@@ -195,6 +195,19 @@ export type LiveAnalysisFilter =
   // entirely rather than joining one no event will ever arrive on.
   | { by: "match"; matchId: string | undefined };
 
+/**
+ * Makes every subscription's topic its own.
+ *
+ * The browser client is one per page, and its `channel(topic)` hands back the
+ * channel already registered under that topic instead of a new one. Two
+ * followers of the same key — the activity tray and the matches list both
+ * follow `user:<id>` on /dashboard/matches — or one effect re-run before
+ * `removeChannel()` has finished its round trip would otherwise get a channel
+ * that is already subscribed, and `.on()` throws on it. The topic is only a
+ * name for postgres_changes: the filter below is what selects the rows.
+ */
+let subscriptionSeq = 0;
+
 export function useLiveMatchAnalysis(
   filter: LiveAnalysisFilter,
 ): Map<string, LiveAnalysisPatch> {
@@ -213,6 +226,7 @@ export function useLiveMatchAnalysis(
     const supabase = createClient();
     let channel: RealtimeChannel | undefined;
     let cancelled = false;
+    const topic = `processing-jobs:${by}:${key}:${++subscriptionSeq}`;
 
     (async () => {
       // Authenticate the socket BEFORE subscribing. supabase-js stores the token
@@ -229,7 +243,7 @@ export function useLiveMatchAnalysis(
       if (cancelled) return;
 
       channel = supabase
-        .channel(`processing-jobs:${by}:${key}`)
+        .channel(topic)
         .on(
           "postgres_changes",
           {
