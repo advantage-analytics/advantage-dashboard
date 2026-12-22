@@ -35,6 +35,14 @@
  *     -g 30 -pix_fmt yuv420p -c:a:0 aac -b:a:0 32k -c:a:1 adpcm_ima_qt \
  *     extra-audio.mov
  *
+ * Nor are h264-bframes-25.mp4 and h264-bframes-30.mp4 (video-cut-end.spec.ts):
+ * the encoder here writes no B-frames, and frames stored out of display order
+ * are the whole point of them. RATE is 25 or 30, GOP twice that:
+ *
+ *   ffmpeg -f lavfi -i testsrc2=size=64x64:rate=RATE -t 4 -c:v libx264 \
+ *     -g GOP -bf 3 -b_strategy 0 -sc_threshold 0 -crf 40 -pix_fmt yuv420p \
+ *     h264-bframes-RATE.mp4
+ *
  * H.264 is used where the container allows it because that is what a phone
  * exports; VP9 is used for the Matroska pair because that is what those
  * containers carry in practice.

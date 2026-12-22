@@ -52,6 +52,7 @@ import {
 } from "./apply";
 import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
 import { chunksOf } from "./chunks";
+import { isTaggableError } from "@/lib/data/point-error-tags-logic";
 import { PRACTICE_NEVER_PUBLISHED } from "./edit-session";
 import { labelScores } from "./score";
 import {
@@ -79,6 +80,12 @@ export interface LabelApplyBackup {
    * `bookmarks`. Absent from backups made before playlists existed.
    */
   playlistItems?: Row[];
+  /**
+   * `point_error_tags` on the replaced points: a workspace's own forced or
+   * unforced call, kept and re-linked like `bookmarks`. Absent from backups
+   * made before the tags existed.
+   */
+  errorTags?: Row[];
   matchStats: Row[];
   /**
    * The job's `derivation_quality.fold` before this publish — `null` when it
@@ -219,8 +226,9 @@ export async function readPublished(db: AdminClient, matchId: string) {
   const shots: Row[] = [];
   const bookmarks: Row[] = [];
   const playlistItems: Row[] = [];
+  const errorTags: Row[] = [];
   for (const part of chunks(ids)) {
-    const [s, b, i] = await Promise.all([
+    const [s, b, i, t] = await Promise.all([
       readAllPages<Row>(
         db.from("shots").select("*").in("point_id", part).order("id"),
         "Could not read the match's shots",
@@ -241,12 +249,21 @@ export async function readPublished(db: AdminClient, matchId: string) {
           .order("point_id"),
         "Could not read the match's playlist items",
       ),
+      readAllPages<Row>(
+        db
+          .from("point_error_tags")
+          .select("*")
+          .in("point_id", part)
+          .order("point_id"),
+        "Could not read the match's forced/unforced tags",
+      ),
     ]);
     shots.push(...s);
     bookmarks.push(...b);
     playlistItems.push(...i);
+    errorTags.push(...t);
   }
-  return { points, shots, bookmarks, playlistItems };
+  return { points, shots, bookmarks, playlistItems, errorTags };
 }
 
 export async function readMatchStats(db: AdminClient, matchId: string) {
@@ -373,6 +390,14 @@ export async function restoreRows(db: AdminClient, backup: LabelApplyBackup) {
     });
     if (error) {
       throw new Error(`playlist items restore failed: ${error.message}`);
+    }
+  }
+  for (const part of chunks(backup.errorTags ?? [])) {
+    const { error } = await db
+      .from("point_error_tags")
+      .upsert(part, { onConflict: "point_id", ignoreDuplicates: true });
+    if (error) {
+      throw new Error(`forced/unforced tags restore failed: ${error.message}`);
     }
   }
 }
@@ -640,6 +665,66 @@ async function relinkPlaylistItems(
   return rows.length;
 }
 
+/**
+ * How far a forced/unforced tag may travel to its new point, in seconds of
+ * video. A bookmark is better moved than lost; a tag names who made a call
+ * about one error, so it only follows a point that is plainly the same one.
+ */
+export const ERROR_TAG_RELINK_SECONDS = 5;
+
+/**
+ * Each old forced/unforced tag onto the new point whose video_time is
+ * nearest, the same rule as bookmarks, with three more: that point must be
+ * within `ERROR_TAG_RELINK_SECONDS` of the old one, it must still have ended
+ * on an error (a tag on a winner says nothing), and a point takes one tag
+ * (the first by old point). Direct writes through the service role:
+ * `set_point_error_tag()` needs a signed-in user.
+ */
+async function relinkErrorTags(
+  db: AdminClient,
+  backup: LabelApplyBackup,
+  points: readonly AppliedPointRow[],
+  idByNumber: ReadonlyMap<number, string>,
+): Promise<number> {
+  const tags = backup.errorTags ?? [];
+  if (tags.length === 0) return 0;
+  const oldTimes = new Map(
+    backup.points.map((p) => [p.id as string, p.video_time as number | null]),
+  );
+  // New error points by id, with where each starts.
+  const errorTimes = new Map<string, number>();
+  for (const p of points) {
+    const id = idByNumber.get(p.point_number);
+    if (id && p.video_time !== null && isTaggableError(p.result_type)) {
+      errorTimes.set(id, p.video_time);
+    }
+  }
+  const seen = new Set<string>();
+  const rows: Row[] = [];
+  for (const tag of tags) {
+    // Its nearest new point, of every kind: an error further off is another
+    // point, not this one.
+    const [moved] = nearestRelinked(backup, [tag], points, idByNumber);
+    if (!moved) continue;
+    const id = moved.point_id as string;
+    const now = errorTimes.get(id);
+    // A row only moves when its old point had a time.
+    const was = oldTimes.get(tag.point_id as string)!;
+    if (now === undefined || seen.has(id)) continue;
+    if (Math.abs(now - was) > ERROR_TAG_RELINK_SECONDS) continue;
+    seen.add(id);
+    rows.push(moved);
+  }
+  if (rows.length === 0) return 0;
+  const { error } = await db
+    .from("point_error_tags")
+    .upsert(rows, { onConflict: "point_id", ignoreDuplicates: true });
+  if (error) {
+    throw new Error(`forced/unforced re-link failed: ${error.message}`);
+  }
+  return rows.length;
+}
+
 export type PublishResult =
   | {
       ok: true;
@@ -650,6 +735,7 @@ export type PublishResult =
       leftOut: string[];
       bookmarksRelinked: number;
       playlistItemsRelinked: number;
+      errorTagsRelinked: number;
       backupKey: string;
       /** Always false with `deferInsights`: nothing was asked for yet. */
       insightsRequested: boolean;
@@ -761,6 +847,7 @@ export async function publishPlanned(params: {
     shots: published.shots,
     bookmarks: published.bookmarks,
     playlistItems: published.playlistItems,
+    errorTags: published.errorTags,
     matchStats: statsBefore,
     ...(reported ?? {}),
     ...(marker ?? {}),
@@ -788,6 +875,7 @@ export async function publishPlanned(params: {
   let written: { idByNumber: Map<number, string>; shots: number };
   let bookmarksRelinked: number;
   let playlistItemsRelinked: number;
+  let errorTagsRelinked: number;
   try {
     await deleteDerived(db, matchId);
     written = await insertApplied(db, matchId, plan.built.points);
@@ -798,6 +886,12 @@ export async function publishPlanned(params: {
       written.idByNumber,
     );
     playlistItemsRelinked = await relinkPlaylistItems(
+      db,
+      backup,
+      plan.built.points,
+      written.idByNumber,
+    );
+    errorTagsRelinked = await relinkErrorTags(
       db,
       backup,
       plan.built.points,
@@ -852,6 +946,7 @@ export async function publishPlanned(params: {
     leftOut: plan.built.problems,
     bookmarksRelinked,
     playlistItemsRelinked,
+    errorTagsRelinked,
     backupKey,
     insightsRequested,
     statsBefore,

@@ -228,7 +228,12 @@ test.describe("whether the plan renews", () => {
 
   test("one call, two seconds, no retry", async () => {
     expect((await read({})).asked).toEqual([
-      ["sub_1", {}, { timeout: 2000, maxNetworkRetries: 0 }],
+      // Still one call: the schedule (a change waiting for renewal) rides on it.
+      [
+        "sub_1",
+        { expand: ["schedule"] },
+        { timeout: 2000, maxNetworkRetries: 0 },
+      ],
     ]);
   });
 

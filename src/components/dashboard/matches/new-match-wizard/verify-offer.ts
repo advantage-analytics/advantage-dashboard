@@ -44,6 +44,13 @@ export interface VerifyOfferInput {
   verifiedCreditSeconds: number;
   /** A paid verified match that no upload has used yet. */
   paidMatch: boolean;
+  /**
+   * Plan hours left in the window (a Player's are AI). With enough to cover
+   * the video, a Player pays for the check alone, on top of them.
+   */
+  planLeftSeconds?: number;
+  /** The longest video an unspent paid check covers (`readCheckSeconds`). */
+  checkSeconds?: number;
   /** The player's own answer; null until they touch the switch. */
   chosen: boolean | null;
 }
@@ -62,6 +69,8 @@ export type VerifyOffer =
       payCents: number | null;
       /** What the upload sends. */
       send: boolean;
+      /** The check alone is charged: the analysis comes off plan hours. */
+      onPlanHours?: true;
     };
 
 export const VERIFY_SWITCH_TITLE = "Have a person verify this match";
@@ -106,22 +115,51 @@ export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
   const covered =
     input.neededSeconds > 0 &&
     input.verifiedCreditSeconds >= input.neededSeconds;
-  const matchCents = verifiedMatchPriceCents(input.neededSeconds, false);
+  // A Player whose plan hours cover the video pays for the check alone, on
+  // top of them (the reservation draws the analysis from plan hours); with
+  // that check already paid, nothing. Anyone else pays for the whole match.
+  const onPlanHours =
+    !covered &&
+    input.plan === "player" &&
+    input.neededSeconds > 0 &&
+    (input.planLeftSeconds ?? 0) >= input.neededSeconds;
+  const checkPaid =
+    onPlanHours && (input.checkSeconds ?? 0) >= input.neededSeconds;
+  const matchCents = verifiedMatchPriceCents(
+    input.neededSeconds,
+    false,
+    onPlanHours,
+  );
   const price = formatUsdCents(matchCents);
-  const line = covered
-    ? on
-      ? `Uses ${length} of your ${formatHoursLong(input.verifiedCreditSeconds)} verified hours · Nothing to pay`
-      : `Every point checked and marked Verified by Advantage · Uses ${length} of your verified hours`
-    : on
-      ? `Verified by Advantage · ${price} for this match · Shows Verification pending until done`
-      : `Every point checked and marked Verified by Advantage · ${price} for this match`;
+  // What the row says, switched on and off.
+  const [onLine, offLine] = covered
+    ? [
+        `Uses ${length} of your ${formatHoursLong(input.verifiedCreditSeconds)} verified hours · Nothing to pay`,
+        `Every point checked and marked Verified by Advantage · Uses ${length} of your verified hours`,
+      ]
+    : checkPaid
+      ? [
+          `Paid for · Uses ${length} of your plan hours · Shows Verification pending until done`,
+          `Every point checked and marked Verified by Advantage · Paid for, uses ${length} of your plan hours`,
+        ]
+      : onPlanHours
+        ? [
+            `Verified by Advantage · ${price} on top of ${length} of your plan hours · Shows Verification pending until done`,
+            `Every point checked and marked Verified by Advantage · ${price} on top of your plan hours`,
+          ]
+        : [
+            `Verified by Advantage · ${price} for this match · Shows Verification pending until done`,
+            `Every point checked and marked Verified by Advantage · ${price} for this match`,
+          ];
+  const line = on ? onLine : offLine;
   return {
     kind: "switch",
     on,
     title: VERIFY_SWITCH_TITLE,
     line,
-    payCents: on && !covered ? matchCents : null,
+    payCents: on && !covered && !checkPaid ? matchCents : null,
     send: on,
+    ...(onPlanHours ? { onPlanHours: true as const } : {}),
   };
 }
 

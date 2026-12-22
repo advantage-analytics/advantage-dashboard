@@ -267,9 +267,13 @@ test.describe("a failed payment fixed in another tab", () => {
     expect(body).toContain('fetch("/api/splitstep/hours-left"');
     expect(body).not.toMatch(/router\.|location\.|reload/);
 
-    // The route says it, as a boolean, from the peek the uploads refuse on.
+    // The route says it, as a boolean, from the peek the uploads refuse on
+    // (`readHoursLeft()`, the read the dashboard layout shares).
     expect(
       readFileSync("src/app/api/splitstep/hours-left/route.ts", "utf8"),
+    ).toContain("await readHoursLeft(context.active)");
+    expect(
+      readFileSync("src/lib/services/splitstep/hours-left-server.ts", "utf8"),
     ).toContain("pastDue: peek.pastDue === true,");
   });
 });

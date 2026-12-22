@@ -8,6 +8,8 @@ import {
 import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
 import { PresenceProvider } from "@/components/dashboard/presence-provider";
 import { getWorkspacePresence } from "@/lib/workspace/presence-server";
+import { HoursLeftProvider } from "@/components/dashboard/hours-left-provider";
+import { readHoursLeft } from "@/lib/services/splitstep/hours-left-server";
 import { cookies } from "next/headers";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { SIDEBAR_COOKIE } from "@/components/dashboard/sidebar/sidebar-cookie";
@@ -81,26 +83,35 @@ export default async function Layout({
   // this same in-flight read.
   const presence = getWorkspacePresence(workspace);
 
+  // The header pill's hours, started here and not awaited for the same
+  // reason. The pill used to fetch `/api/splitstep/hours-left` once it
+  // mounted, and that request resolved the session and the workspace a second
+  // time: seven database requests, when this render has both already.
+  // Null on a failed read, and the pill then asks the route itself.
+  const hoursLeft = readHoursLeft(workspace.active).catch(() => null);
+
   return (
     <WorkspaceProvider value={workspace}>
       <PresenceProvider value={presence}>
-        {/* Wraps the shell rather than sitting inside a page, because the thing
+        <HoursLeftProvider value={hoursLeft}>
+          {/* Wraps the shell rather than sitting inside a page, because the thing
           it most needs to report — a background upload dying — happens after
           the wizard has unmounted and the person has navigated away. A toast
           host scoped to any one page would miss every one of those. */}
-        <ToastProvider>
-          <UploadFailureListener />
-          <DashboardShell
-            sidebarExpanded={sidebarExpanded}
-            activitySlot={
-              <Suspense fallback={<ActivityTrayFallback />}>
-                <ActivityTrayLoader />
-              </Suspense>
-            }
-          >
-            {children}
-          </DashboardShell>
-        </ToastProvider>
+          <ToastProvider>
+            <UploadFailureListener />
+            <DashboardShell
+              sidebarExpanded={sidebarExpanded}
+              activitySlot={
+                <Suspense fallback={<ActivityTrayFallback />}>
+                  <ActivityTrayLoader />
+                </Suspense>
+              }
+            >
+              {children}
+            </DashboardShell>
+          </ToastProvider>
+        </HoursLeftProvider>
       </PresenceProvider>
     </WorkspaceProvider>
   );

@@ -48,6 +48,36 @@ test("the whole clip, within half a second at either end, is not", () => {
   );
 });
 
+test("a cut ends where no frame goes missing", () => {
+  const cutEnd = { endSeconds: 3600.06, repairsTail: false };
+  expect(decideTrim({ ...base, cutEnd })).toEqual({
+    kind: "remux",
+    startSeconds: 600,
+    endSeconds: 3600.06,
+  });
+  // Moving on to the end of a group is no reason to copy a whole clip.
+  expect(
+    decideTrim({ ...base, startSeconds: 0, endSeconds: 5400, cutEnd }),
+  ).toEqual({ kind: "skip", reason: "whole-clip" });
+});
+
+test("a whole clip missing a frame at its end is copied without it", () => {
+  const whole = {
+    ...base,
+    startSeconds: 0,
+    endSeconds: 5400,
+    cutEnd: { endSeconds: 5399.9, repairsTail: true },
+  };
+  expect(decideTrim(whole)).toEqual({
+    kind: "remux",
+    startSeconds: 0,
+    endSeconds: 5399.9,
+  });
+  // Still never at the cost of the upload.
+  expect(decideTrim({ ...whole, opfsAvailable: false }).kind).toBe("skip");
+  expect(decideTrim({ ...whole, quotaFreeBytes: 1 }).kind).toBe("skip");
+});
+
 test("no private file system means upload the original", () => {
   expect(decideTrim({ ...base, opfsAvailable: false })).toEqual({
     kind: "skip",

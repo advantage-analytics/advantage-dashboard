@@ -2,7 +2,13 @@
 
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
-import { useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Popover,
   PopoverContent,
@@ -16,6 +22,7 @@ import {
   type ReportPoint,
 } from "@/lib/data/match-verification";
 import { cn } from "@/lib/utils";
+import { useOptionalPointReport } from "./point-report-context";
 import { TellUsDialog } from "./tell-us-dialog";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
@@ -46,7 +53,6 @@ export function VerifiedFact({
   canReport,
   trigger,
   lead,
-  point = null,
 }: {
   matchId: string;
   verification: MatchVerification;
@@ -59,11 +65,6 @@ export function VerifiedFact({
   trigger?: ReactNode;
   /** A first sentence above the details: what the lock keeps fixed. */
   lead?: string;
-  /**
-   * A point for the report to name, taken when "Tell us" is pressed. No
-   * caller passes one yet; self review's Video-tab entry will.
-   */
-  point?: ReportPoint | null;
 }) {
   const email = useOptionalWorkspace()?.viewer.email ?? null;
   const [open, setOpen] = useState(false);
@@ -74,11 +75,20 @@ export function VerifiedFact({
   // "Tell us" link that opened it unmounted with the popover.
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  function tellUs() {
+  // The setters are stable, so the registering effect does not re-run for it.
+  const openReport = useCallback((point: ReportPoint | null) => {
     setReportPoint(point);
     setOpen(false);
     setTelling(true);
-  }
+  }, []);
+
+  // The Video view's flag on a point opens this same dialog on that point
+  // (`point-report-context.tsx`). Registered only where a report may be sent.
+  const register = useOptionalPointReport()?.register;
+  useEffect(() => {
+    if (!canReport || !register) return;
+    return register(openReport);
+  }, [canReport, register, openReport]);
 
   return (
     <>
@@ -117,7 +127,11 @@ export function VerifiedFact({
           </p>
           {canReport ? (
             <div className="mt-0.5 border-t border-[var(--border-hairline)] pt-2">
-              <button type="button" className={TEXT_ACTION} onClick={tellUs}>
+              <button
+                type="button"
+                className={TEXT_ACTION}
+                onClick={() => openReport(null)}
+              >
                 Something still wrong? Tell us
               </button>
             </div>
