@@ -860,6 +860,21 @@ function EmptyThread() {
 }
 
 /**
+ * A point as a report names it: its result and who won it. The card's flag and
+ * the row menu's "Flag for Advantage to review" both file this.
+ */
+export function flaggedPointOf(
+  point: MatchPoint,
+  winnerName: string,
+  filterContext: Parameters<typeof pointResultLabel>[1],
+) {
+  return reportPointOf(
+    point,
+    `${pointResultLabel(point, filterContext)} · ${lastNameOf(winnerName)} won`,
+  );
+}
+
+/**
  * Flag a point: the one correction on a match Verified by Advantage. It
  * opens "Something still wrong? Tell us" on this point, the report the
  * Verified fact already files for the admin queue. Drawn only where that
@@ -881,12 +896,7 @@ function FlagPointButton({ point }: { point: MatchPoint }) {
         aria-label={label}
         data-flag-point=""
         onClick={() =>
-          report.ask(
-            reportPointOf(
-              point,
-              `${pointResultLabel(point, filterContext)} · ${lastNameOf(winner.name)} won`,
-            ),
-          )
+          report.ask(flaggedPointOf(point, winner.name, filterContext))
         }
         className={ICON_BUTTON}
       >
