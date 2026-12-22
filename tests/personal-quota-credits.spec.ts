@@ -376,8 +376,28 @@ test.describe("the upload's pre-check reads the hours that upload spends", () =>
   test("Player with Verify on: verified credits count, the plan's AI hours do not", async () => {
     const { supabase, kindsRead } = client({ credits: { verified: 2 * HOUR } });
     const peek = await peekQuota(supabase, workspace("player"), NOW, true);
-    expect(kindsRead).toEqual(["verified"]);
+    // Verified hours, and a paid check (a Player's other way to send one).
+    expect(kindsRead).toEqual(["verified", "check"]);
     expect(peek.remainingSeconds).toBe(2 * HOUR);
+  });
+
+  test("Player with Verify on and a paid check: the video may be as long as the check and the plan hours left", async () => {
+    // 10 plan hours, 4 used: 6 left. A check for a 3 hour video.
+    const { supabase } = client({
+      usedSeconds: 4 * HOUR,
+      credits: { check: 3 * HOUR } as never,
+    });
+    const peek = await peekQuota(supabase, workspace("player"), NOW, true);
+    expect(peek.remainingSeconds).toBe(3 * HOUR);
+    // Never added to verified hours: one way or the other.
+    const both = client({
+      usedSeconds: 4 * HOUR,
+      credits: { check: 3 * HOUR, verified: 5 * HOUR } as never,
+    });
+    expect(
+      (await peekQuota(both.supabase, workspace("player"), NOW, true))
+        .remainingSeconds,
+    ).toBe(5 * HOUR);
   });
 
   test("no answer, or the plan's own kind: the plan's hours as before", async () => {

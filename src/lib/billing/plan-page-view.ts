@@ -15,6 +15,7 @@
  * Client-safe and pure. Every figure is the plan module's.
  */
 
+import { changeAtRenewalFor } from "./plan-change";
 import { formatHoursLong, isUnlimitedCap } from "@/lib/data/usage-format";
 import {
   hoursLeftLabel,
@@ -56,6 +57,8 @@ export type PlanRenewal =
        * line falls back to the plan's list price.
        */
       amountCents?: number;
+      /** A move to a smaller plan (or to monthly) waiting for this renewal. */
+      change?: ScheduledChange;
     }
   | { kind: "ends"; on: string | null }
   | { kind: "unknown" };
@@ -130,6 +133,8 @@ export type PlanPageAction =
   | { kind: "cancel"; label: string; copy: CancelCopy }
   /** Takes a cancellation back. */
   | { kind: "keep"; label: string }
+  /** Takes back a change that waits for renewal (`/api/billing/change`). */
+  | { kind: "keep-change"; label: string }
   /**
    * MOCK ONLY: a quiet text action. With a `mode` it opens the checkout
    * dialog on it; without, it does nothing. `buildPlanPage()` makes one only
@@ -357,19 +362,47 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
         "Then you move to Free. Your matches and extra hours stay.";
       planRow.action = { kind: "keep", label: `Keep ${current.name}` };
     }
-    if (mock?.kind === "change-plan") {
+    // A change at renewal. What is waiting comes from Stripe (the mock's
+    // stands in on the design page); what can be asked for is the plan
+    // module's own rule, offered where the row has no other action and
+    // Stripe has said the plan renews.
+    const waiting =
+      mock?.kind === "scheduled"
+        ? mock.change
+        : !pastDue && !mock && input.renewal?.kind === "renews"
+          ? (input.renewal.change ?? null)
+          : null;
+    const down =
+      billing.period && billing.periodEnd
+        ? changeAtRenewalFor({ plan, period: billing.period })
+        : null;
+    const offered: ScheduledChange | null =
+      mock?.kind === "change-plan"
+        ? mock.change
+        : !pastDue &&
+            !mock &&
+            !waiting &&
+            !planRow.action &&
+            down &&
+            billing.periodEnd &&
+            input.renewal?.kind === "renews"
+          ? { to: down, effectiveOn: billing.periodEnd.slice(0, 10) }
+          : null;
+    if (waiting) {
+      const to = personalPlan(waiting.to.plan);
+      const where = waiting.to.plan === plan ? waiting.to.period : to.name;
+      planRow.description = `Moves to ${where} on ${changeDay(waiting, yearly)}`;
+      planRow.action = mock
+        ? { kind: "quiet", label: `Keep ${current.name}` }
+        : { kind: "keep-change", label: `Keep ${current.name}` };
+    } else if (offered) {
       planRow.action = {
         kind: "quiet",
         label: "Change plan",
-        mode: { kind: "change", change: mock.change },
+        mode: { kind: "change", change: offered },
       };
-    } else if (mock?.kind === "scheduled") {
-      const to = personalPlan(mock.change.to.plan);
-      const where =
-        mock.change.to.plan === plan ? mock.change.to.period : to.name;
-      planRow.description = `Moves to ${where} on ${changeDay(mock.change, yearly)}`;
-      planRow.action = { kind: "quiet", label: `Keep ${current.name}` };
     }
+    const scheduled = waiting !== null;
     rows.push(planRow);
 
     // The renewal, on the Billing row: the plan row's one line has no room.
@@ -379,7 +412,7 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     const turnsOn =
       (renewal.kind === "ends" ? renewal.on : null) ?? billing.periodEnd;
     const day = turnsOn ? utcDayLabel(turnsOn, yearly) : null;
-    if (day && !pastDue && mock?.kind !== "scheduled") {
+    if (day && !pastDue && !scheduled) {
       billingLine =
         renewal.kind === "renews"
           ? `Renews ${day} at ${
@@ -399,7 +432,7 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
       billing.period === "monthly" &&
       !pastDue &&
       !ending &&
-      mock?.kind !== "scheduled"
+      !scheduled
     ) {
       rows.push({
         id: "yearly",
@@ -453,7 +486,9 @@ export function buildPlanPage(input: PlanPageInput): PlanPageView {
     if (
       !isPastDue(input) &&
       input.renewal?.kind !== "ends" &&
-      input.mock?.kind !== "scheduled"
+      // Nor while a change waits for renewal: the plan row has Keep.
+      input.mock?.kind !== "scheduled" &&
+      !(input.renewal?.kind === "renews" && input.renewal.change)
     ) {
       const { name } = personalPlan(plan);
       const day = endDay(input);

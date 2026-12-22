@@ -31,6 +31,11 @@ import type { Hand } from "@/components/dashboard/matches/match-detail/match-fil
 import type { MatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
+import {
+  PointErrorMenu,
+  usePointErrorMenuShown,
+  usePointErrorTagLine,
+} from "./point-error-tags";
 import { useFilmReadOnly } from "./film-read-only";
 import { cn } from "@/lib/utils";
 import { pointScoreLabel } from "@/lib/ui/score-format";
@@ -49,8 +54,12 @@ import {
 import {
   FILM_ROW_ACTION_HELD,
   FILM_ROW_ACTION_ON_REACH,
+  FILM_ROW_ACTION_TRANSITION,
+  FILM_ROW_SECOND_ACTION,
   FILM_ROW_SLIDE_HELD,
+  FILM_ROW_SLIDE_HELD_TWO,
   FILM_ROW_SLIDE_ON_REACH,
+  FILM_ROW_SLIDE_ON_REACH_TWO,
 } from "./film-row-reveal";
 import {
   followAffordance,
@@ -1346,6 +1355,13 @@ export const PointRow = memo(function PointRow({
   // report, and not in the Visualizations lightbox's list, which passes no
   // `onToggleSaved`. Without it the score has nothing to make room for.
   const canSave = !readOnly && onToggleSaved !== undefined;
+  // Forced or unforced (`point-error-tags.tsx`): the workspace's own call on
+  // an error of a verified or fully checked match, and the ⋯ that sets it.
+  // Both are null and false wherever no provider stands. While checking, the
+  // row's question keeps its line and the ⋯ is put away (`data-cleaning`).
+  const tagLine = usePointErrorTagLine(point);
+  const errorMenu = usePointErrorMenuShown(point);
+  const line = flagged ? detail : (tagLine ?? detail);
 
   return (
     <div
@@ -1442,7 +1458,7 @@ export const PointRow = memo(function PointRow({
           style={flagged ? FLAG_STYLE : t.detailStyle}
           data-point-flag={flagged ? "" : undefined}
         >
-          {End ? <ChangedWord word={detail} /> : detail}
+          {End ? <ChangedWord word={line} /> : line}
         </span>
       </span>
 
@@ -1463,8 +1479,14 @@ export const PointRow = memo(function PointRow({
             t.score,
             // A saved point's bookmark stays lit, so its score stays aside
             // for it rather than sliding back under it when the hover ends.
-            canSave &&
-              (point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH),
+            // An error's ⋯ stands at the edge too: the score clears both, and
+            // a saved point's rests clear of its bookmark, lit one place in.
+            errorMenu
+              ? canSave && point.saved
+                ? FILM_ROW_SLIDE_HELD_TWO
+                : FILM_ROW_SLIDE_ON_REACH_TWO
+              : canSave &&
+                  (point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH),
             // One width for every score, so the flags before it stand in a
             // column; its right edge is where the tick's place begins.
             End &&
@@ -1506,6 +1528,8 @@ export const PointRow = memo(function PointRow({
               // fades in as the score slides aside; a saved point's stays lit.
               point.saved ? FILM_ROW_ACTION_HELD : FILM_ROW_ACTION_ON_REACH,
               End && "group-data-[cleaning]/list:hidden",
+              // One place in, for the error's ⋯ at the edge.
+              errorMenu && "right-[40px]",
             )}
           >
             <Bookmark
@@ -1519,6 +1543,19 @@ export const PointRow = memo(function PointRow({
             />
           </button>
         </ChromeTooltip>
+      )}
+
+      {errorMenu && (
+        <PointErrorMenu
+          point={point}
+          tone={tone}
+          className={cn(
+            "absolute right-[12px]",
+            FILM_ROW_ACTION_TRANSITION,
+            FILM_ROW_SECOND_ACTION,
+            End && "group-data-[cleaning]/list:hidden",
+          )}
+        />
       )}
 
       {End && (
