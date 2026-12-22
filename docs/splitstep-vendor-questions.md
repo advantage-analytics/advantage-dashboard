@@ -28,20 +28,20 @@ ids.
 
 ## 1. Gate status
 
-|                                                                    | Status                                                                             |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Real full-match JSON available                                     | ✅ three of them                                                                   |
-| Q1 — are faulted serves emitted?                                   | ✅ **answered from data: yes**                                                     |
-| Q3 — does stroke numbering restart per rally, and do faults count? | ✅ **answered from data: yes to both**                                             |
-| Q13 — can point winners be derived?                                | ✅ **answered from data: yes, from the score stream**                              |
-| Q2 — how are lets handled?                                         | ❌ still open                                                                      |
-| Q4 — webhook authentication                                        | ✅ **answered by email: `x-hmac-signature`**                                       |
-| Q5 — status endpoint                                               | ✅ **answered: `GET /jobs/{job_id}`**                                              |
-| Q6 — queue priority                                                | ❌ not confirmed                                                                   |
-| Q7 — stable error codes                                            | ✅ **answered by the September 2026 API**                                          |
-| Q8–Q12                                                             | ❌ open (Q11 partly covered by detection scores)                                   |
-| Q14 — frame-rate floor                                             | 🟡 **partly answered 2026-09-28: gate is 25 fps; our floor 29.5 since 2026-09-29** |
-| Q15 — points with no resolvable winner                             | ❌ new, open                                                                       |
+|                                                                    | Status                                                                                                                  |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Real full-match JSON available                                     | ✅ three of them                                                                                                        |
+| Q1 — are faulted serves emitted?                                   | ✅ **answered from data: yes**                                                                                          |
+| Q3 — does stroke numbering restart per rally, and do faults count? | ✅ **answered from data: yes to both**                                                                                  |
+| Q13 — can point winners be derived?                                | ✅ **answered from data: yes, from the score stream**                                                                   |
+| Q2 — how are lets handled?                                         | ❌ still open                                                                                                           |
+| Q4 — webhook authentication                                        | ✅ **answered by email: `x-hmac-signature`**                                                                            |
+| Q5 — status endpoint                                               | ✅ **answered: `GET /jobs/{job_id}`**                                                                                   |
+| Q6 — queue priority                                                | ❌ not confirmed                                                                                                        |
+| Q7 — stable error codes                                            | ✅ **answered by the September 2026 API**                                                                               |
+| Q8–Q12                                                             | ❌ open (Q11 partly covered by detection scores)                                                                        |
+| Q14 — frame-rate floor                                             | 🟡 **partly answered 2026-09-28: gate is 25 fps; our floor 29.5 since 2026-09-29, steady 25 accepted since 2026-12-21** |
+| Q15 — points with no resolvable winner                             | ❌ new, open                                                                                                            |
 
 **The gate has substantially lifted.** The third payload settled the question
 that mattered most: its match has a known true final score (6-4, 6-4), and
@@ -344,6 +344,24 @@ start of the file, which read 29.2 (one dropped frame in twenty). Twenty frames
 are not a frame rate. The validator now lets the whole-track average decide
 whenever it is known and falls back to the sample only when the container
 could not be read (non-MP4/MOV, or the read timed out).
+
+**Decision, 2026-12-21: accept a steady 25 fps recording, with a warning.**
+Tournament and event streams are 25 fps and have no better original. Measured
+in December 2026 on UTR PTT footage:
+
+- Videos `d965281a`, `694b0f69` and `429a6bb9` completed, with quality checks
+  in the same range as recent 30 fps matches.
+- Video `4b0cb000` was refused at `trimming_video`: "The video must be at least
+  25.0 fps", detail "video is 25.00 fps". Its container is exactly 25.000
+  (123,500 frames of 0.040 s), so their measurement lands a hair under.
+
+The wizard therefore accepts 25 fps (`STEADY_LOW_VIDEO_FPS`) and says it may
+still be rejected and that the hours come back. An average under 25 (24.99) is
+refused with "export at a constant 25 fps", and anything uneven between 25 and
+29.5 is still refused as variable. The 29.5 to 29.97 band is accepted with a
+grey notice instead of a yellow warning. Still open with the vendor: how they
+measure, whether the gate can allow 24.9, and whether a job refused as invalid
+input is billed.
 
 ### Q15 — Why do some points resolve no winner? **New, 2026-09-28.**
 

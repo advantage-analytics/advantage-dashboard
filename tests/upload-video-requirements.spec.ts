@@ -288,7 +288,7 @@ test.describe("frame-rate boundary", () => {
     expect(formatProbeFps(input)).toBe("29.2 fps");
   });
 
-  test("the three tiers: refused under 29.5, warned up to 29.97, silent from 29.97", () => {
+  test("the three tiers: refused under 29.5, a grey notice up to 29.97, silent from 29.97", () => {
     // The constants are the spec; the literals are here so a silent change
     // to either one fails this test.
     expect(MIN_CONTAINER_AVERAGE_FPS).toBe(29.5);
@@ -302,21 +302,18 @@ test.describe("frame-rate boundary", () => {
 
     // Jobs 45ff4bd7 (29.94) and b74a1e04 (29.95) live here, as do the four
     // phone recordings measured 2026-09-29 (29.74–29.94): accepted with one
-    // warning that names the average and the vendor's recommended rate — and
-    // not a second fps line on top of it.
+    // grey notice that names the average and says why it isn't 30 — no
+    // warning, which would turn the requirement row yellow, and no second fps
+    // line on top of it.
     for (const averageFps of [29.96, 29.95, 29.94, 29.8, 29.74, 29.5]) {
       const input = probe({ fps: 30, averageFps });
       const result = evaluateVideoProbe(input);
       expect(result.success, `${averageFps}`).toBe(true);
-      expect(result.warnings, `${averageFps}`).toHaveLength(1);
-      const warning = result.warnings?.[0] ?? "";
-      expect(warning).toContain(`${averageFps} fps`);
-      expect(warning.startsWith(`Averages ${averageFps} fps. `)).toBe(true);
-      expect(warning).toContain("still analyze");
-      expect(warning).toContain("constant 30 fps");
+      expect(result.warnings, `${averageFps}`).toBeUndefined();
+      expect(result.notices, `${averageFps}`).toEqual([
+        `Averages ${averageFps} fps. Dropping a few frames is normal for phone recordings.`,
+      ]);
       expect(result.notes, `${averageFps}`).toBeUndefined();
-      expect(warning).not.toContain(`${RECOMMENDED_VIDEO_FPS} fps`);
-      expect(warning).not.toMatch(/splitstep|swingvision/i);
       expect(formatProbeFps(input)).toBe(`${averageFps} fps`);
     }
 
@@ -360,8 +357,8 @@ test.describe("frame-rate boundary", () => {
     const result = evaluateVideoProbe(p);
     expect(result.success).toBe(true);
     expect(result.error).toBeUndefined();
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings?.[0]).toContain("29.94 fps");
+    expect(result.warnings).toBeUndefined();
+    expect(result.notices?.[0]).toContain("29.94 fps");
     expect(formatProbeFps(p)).toBe("29.94 fps");
     expect(effectiveFps(p)).toBe(30);
 
@@ -394,14 +391,14 @@ test.describe("frame-rate boundary", () => {
     expect(formatProbeFps(p)).toBe("29.2 fps");
   });
 
-  test("with no sampled rate, an average in the warning band is accepted with the one warning", () => {
+  test("with no sampled rate, an average in the 29.5–29.97 band is accepted with the one notice", () => {
     const p = probe({ fps: null, averageFps: 29.94 });
     const result = evaluateVideoProbe(p);
 
     expect(result.success).toBe(true);
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings?.[0]).toContain("29.94 fps");
-    expect(result.warnings?.[0]).not.toContain("can't measure");
+    expect(result.warnings).toBeUndefined();
+    expect(result.notices).toHaveLength(1);
+    expect(result.notices?.[0]).toContain("29.94 fps");
     expect(formatProbeFps(p)).toBe("29.94 fps");
   });
 
@@ -422,15 +419,56 @@ test.describe("frame-rate boundary", () => {
     expect(result.error).toContain("24 fps");
   });
 
-  test("a constant 24 or 25 fps file is refused as recorded too low, not as variable", () => {
-    // 2026-12-02: a 25 fps recording (sample 25, average 25) was told to
-    // "export at a constant 30 fps", which only duplicates frames. A steady
-    // sub-30 rate gets the first check's reason and fix.
+  test("a steady 25 fps recording is accepted with one warning", () => {
+    // Event streams are 25 fps with no better original. The vendor completes
+    // most and refuses some as "video is 25.00 fps", so the warning says both
+    // that it may be rejected and that the hours come back.
+    const cases: Array<Partial<VideoProbe>> = [
+      { fps: 25, averageFps: 25 },
+      { fps: null, averageFps: 25 },
+      // Not MP4/MOV: the sample is all there is.
+      { fps: 25, averageFps: null },
+      // The browser dropped a frame of the 20 it sampled; the file did not.
+      { fps: 23.8, averageFps: 25 },
+    ];
+    for (const overrides of cases) {
+      const input = probe(overrides);
+      const result = evaluateVideoProbe(input);
+      const label = JSON.stringify(overrides);
+      expect(result.success, label).toBe(true);
+      expect(result.warnings, label).toEqual([
+        `Recorded at 25 fps. ${PROVIDER_DISPLAY_NAME} may still reject it after it uploads. If it does, your hours come back.`,
+      ]);
+      expect(result.notes, label).toBeUndefined();
+      expect(result.notices, label).toBeUndefined();
+      expect(formatProbeFps(input), label).toBe("25 fps");
+    }
+  });
+
+  test("a 25 fps recording that averages just under 25 is refused with a fix that works", () => {
+    // The vendor's gate is 25.0, so 24.99 would upload only to be rejected.
+    const result = evaluateVideoProbe(probe({ fps: 25, averageFps: 24.99 }));
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe("frame_rate");
+    expect(result.error).toContain("averages 24.99 fps");
+    expect(result.error).toContain("constant 25 fps");
+  });
+
+  test("a steady 25 fps recording still has to be 1080p", () => {
+    const result = evaluateVideoProbe(
+      probe({ fps: 25, averageFps: 25, width: 1280, height: 720 }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe("resolution");
+  });
+
+  test("a constant 24 fps file is refused as recorded too low, not as variable", () => {
+    // "Export at a constant 30 fps" only duplicates frames, so a steady rate
+    // gets the first check's reason and fix.
     const cases: Array<[Partial<VideoProbe>, string]> = [
-      [{ fps: 25, averageFps: 25 }, "25 fps"],
       [{ fps: 24, averageFps: 24 }, "24 fps"],
       [{ fps: 23.976, averageFps: 23.98 }, "24 fps"],
-      [{ fps: null, averageFps: 25 }, "25 fps"],
+      [{ fps: null, averageFps: 24 }, "24 fps"],
     ];
     for (const [overrides, shown] of cases) {
       const result = evaluateVideoProbe(probe(overrides));
