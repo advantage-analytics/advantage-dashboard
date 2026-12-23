@@ -634,6 +634,45 @@ test.describe("Check match: a ball taken out of the air", () => {
     expect(ends(rows, "v3").contact).toEqual([0.5, 6]);
   });
 
+  /** v3 read as a volley by the analysis, met away from v2's bounce. */
+  const seededVolley = () =>
+    toLabelPoints([
+      {
+        ...point,
+        shots: point.shots!.map((s) =>
+          s.id === "v3" ? { ...s, shotType: "Volley" } : s,
+        ),
+      },
+    ]);
+
+  test("a volley the analysis had apart joins the landing placed before it", () => {
+    const before = seededVolley();
+    expect(ends(before, "v2").landing).not.toEqual(ends(before, "v3").contact);
+    const rows = placeShotRows(before, "v2", "landing", { x: 0.5, y: 6 });
+    expect(ends(rows, "v3").contact).toEqual([0.5, 6]);
+    // Where the volley itself went is untouched.
+    expect(ends(rows, "v3").landing).toEqual([0, 20]);
+  });
+
+  test("and the landing joins the volley's hit placed after it", () => {
+    const rows = placeShotRows(seededVolley(), "v3", "contact", { x: 1, y: 4 });
+    expect(ends(rows, "v2").landing).toEqual([1, 4]);
+  });
+
+  test("a hit dragged over the net turns the volley after it, spot and all", () => {
+    const rows = placeShotRows(seededVolley(), "v2", "contact", { x: 1, y: 1 });
+    // Its own hit about the middle, not dropped onto v2's bounce.
+    expect(ends(rows, "v3").contact).toEqual([-2, 20.77]);
+  });
+
+  test("a direction picked leaves a volley's measured hit alone", () => {
+    const rows = patchShotRows(seededVolley(), "v2", {
+      landing_x: 1,
+      landing_y: 5,
+    });
+    expect(ends(rows, "v3").contact).toEqual([2, 3]);
+  });
+
   test("a groundstroke's ends are its own", () => {
     const rows = placeShotRows(toLabelPoints([point]), "v3", "contact", {
       x: 1,

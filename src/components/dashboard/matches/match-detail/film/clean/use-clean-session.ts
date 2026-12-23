@@ -325,6 +325,8 @@ function withVolleyLink(
   shotId: string,
   before: LabelPoint["shots"][number],
   patch: LabelShotPatch,
+  /** Placed on the court: the other end follows from wherever it was. */
+  always = false,
 ): LabelPoint[] {
   const point = pointOfShot(rows, shotId);
   if (!point) return rows;
@@ -335,6 +337,7 @@ function withVolleyLink(
     before,
     patch,
     ghosts: false,
+    always,
   })) {
     next = withShotChange(next, write.shotId, (s) =>
       applyLabelShotPatch(s, write.patch),
@@ -561,6 +564,10 @@ export function callShotRows(
  * A hit also says which end both players are at, so the shots after it in the
  * game follow (`carryEnds`), and a hit moved across the net keeps its ball
  * going over it (`landingAcross`).
+ *
+ * A ball met in the air has one place, not two: a landing placed before a
+ * volley or an overhead is where that shot was hit, and the other way round,
+ * however far apart the analysis had them.
  */
 export function placeShotRows(
   rows: readonly LabelPoint[],
@@ -587,15 +594,14 @@ function placedRows(
     ...across,
     ...positionPatch({ ...labelShotValues(shot), ...across }, end, at),
   };
-  if (!("result" in patch) || patch.result === shot.result) {
-    return patchShotRows(rows, shotId, patch);
-  }
-  return withVolleyLink(
-    callShotRows(rows, shotId, patch, false),
-    shotId,
-    shot,
-    patch,
-  );
+  // Only the end placed moves another shot. A landing that crossed with its
+  // hit is this shot's own: `carryEnds` turns the shots after it.
+  const { landing_x: _x, landing_y: _y, ...hitOnly } = patch;
+  const placed =
+    "result" in patch && patch.result !== shot.result
+      ? callShotRows(rows, shotId, patch, false)
+      : withShotChange(rows, shotId, (s) => applyLabelShotPatch(s, patch));
+  return withVolleyLink(placed, shotId, shot, across ? hitOnly : patch, true);
 }
 
 /**
