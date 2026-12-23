@@ -420,6 +420,29 @@ test.describe("hover readouts, with and without video", () => {
     expect(hasReadout(figure)).toBe(false);
   });
 
+  test("a zero offers nothing to watch, even where its cut finds points", () => {
+    // The sample match's Double faults: published 0, one lone first serve in
+    // the net that the Video tab's filter reads as a double fault.
+    const cutFinds = { hasVideo: true, count: 1, noVideoLine: false };
+    const figure = figureReadout(aces, "opp", names.opp, cutFinds);
+    expect(figure?.note).toBe("No aces for Opp");
+    expect(figure?.footer).toBeUndefined();
+
+    const none = buildStatRows(
+      SERVE_ROWS,
+      side({ aces: 0 }),
+      side({ aces: 0 }),
+    );
+    const label = rowReadout(byLabel(none, "Aces"), names, cutFinds);
+    expect(label.note).toBe("No aces in this match");
+    expect(label.footer).toBeUndefined();
+    // One player's figure is enough for the label to offer the points.
+    expect(rowReadout(aces, names, cutFinds).footer).toEqual({
+      kind: "watch",
+      count: 1,
+    });
+  });
+
   test("only the label, with both players at zero, speaks for the match", () => {
     // One player's zero says nothing about the other's, so its note names them.
     expect(rowReadout(aces, names, noVideo).note).toBeUndefined();

@@ -237,13 +237,13 @@ interface ReadoutScope {
 
 /**
  * One figure's readout, or `null` for an em dash (which keeps its own "No
- * data" tooltip). That player ALONE, so the readout names exactly the points its
- * click plays: the other's figure is already beside it on the row, and the
+ * data" tooltip). That player ALONE, so the readout names exactly the points
+ * its click plays: the other's figure is already beside it on the row, and the
  * label is the target that compares the two. The same shape with or without
- * video: a zero names its player ("No aces for Ellis"). The footer is the watch
- * line when the cut has points, "No video attached" when it would have had a
- * watch line but the match has no video (never on a read-only share link), and
- * nothing on a statistic with no cut.
+ * video. A zero names its player ("No aces for Ellis") and offers nothing. The
+ * footer is the watch line when the cut has points, "No video attached" when it
+ * would have had a watch line but the match has no video (never on a read-only
+ * share link), and nothing on a statistic with no cut.
  */
 export function figureReadout(
   row: H2HRow,
@@ -256,21 +256,26 @@ export function figureReadout(
   const title = row.label;
   const lines = [figureLine(row, side, name)];
 
+  // A zero has nothing to watch, with or without a video, so it says so and
+  // nothing more. That holds even where the cut finds points: a lone first
+  // serve in the net, its second serve never recorded, is a double fault to the
+  // Video tab's filter but not to the published count, and "0" beside "Watch
+  // it" would contradict itself.
+  if (isZeroCount(value)) {
+    const note = row.noun ? `No ${row.noun} for ${name}` : undefined;
+    return { title, lines, note };
+  }
   if (hasVideo && row.cut && count > 0) {
     return { title, lines, footer: { kind: "watch", count } };
   }
-  const note =
-    isZeroCount(value) && row.noun ? `No ${row.noun} for ${name}` : undefined;
-  // A zero has nothing to watch with or without a video, so it says so and
-  // nothing more.
   const footer: ReadoutFooter | undefined =
-    noVideoLine && row.cut && !note ? { kind: "no-video" } : undefined;
-  return { title, lines, note, footer };
+    noVideoLine && row.cut ? { kind: "no-video" } : undefined;
+  return { title, lines, footer };
 }
 
 /**
- * The label's readout — "both players", then the same
- * footer rule a figure follows, over the row's own sideless cut.
+ * The label's readout — "both players", then the same footer rule a figure
+ * follows, over the row's own sideless cut.
  */
 export function rowReadout(
   row: H2HRow,
@@ -283,19 +288,18 @@ export function rowReadout(
     ? [figureLine(row, "you", names.you), figureLine(row, "opp", names.opp)]
     : [];
 
+  // Both players at a measured zero: the label answers the way each zero
+  // does, with nothing to watch, rather than going silent between them.
+  if (isZeroCount(row.you) && isZeroCount(row.opp)) {
+    const note = row.noun ? `No ${row.noun} ${IN_SCOPE}` : row.note;
+    return { title, lines, note };
+  }
   if (hasVideo && row.cut && count > 0 && hasFigure) {
     return { title, lines, note: row.note, footer: { kind: "watch", count } };
   }
-  // Both players at a measured zero: the label answers the way each zero
-  // does, rather than going silent between them.
-  const bothZero =
-    Boolean(row.noun) && isZeroCount(row.you) && isZeroCount(row.opp);
-  const note = bothZero ? `No ${row.noun} ${IN_SCOPE}` : row.note;
   const footer: ReadoutFooter | undefined =
-    noVideoLine && row.cut && hasFigure && !bothZero
-      ? { kind: "no-video" }
-      : undefined;
-  return { title, lines, note, footer };
+    noVideoLine && row.cut && hasFigure ? { kind: "no-video" } : undefined;
+  return { title, lines, note: row.note, footer };
 }
 
 /** A readout's note and no-video line as a sentence (the lines excluded). */
