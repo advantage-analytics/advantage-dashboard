@@ -40,8 +40,8 @@ export interface Kept<T> {
  * Whether a kept cleaning still stands on the match's points as they are now.
  * One kept before `exact` existed is held to the older, looser key, so work
  * already in a browser is not lost. `recounted` says the match's scoring was
- * changed since: that moves games and scores, which the session counts again
- * (`readHistory`), so only the points and their strokes must be the same.
+ * changed since, and that counting the work again gives the match as it is
+ * (`onlyRecounted`): then only the points and their strokes must be the same.
  */
 export function stillStands(
   kept: Pick<Kept<unknown>, "source" | "strokes" | "exact">,

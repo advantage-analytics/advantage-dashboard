@@ -10,20 +10,24 @@ import {
   recountRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-scoring";
 import { scoringWords } from "@/components/dashboard/matches/match-detail/film/clean/clean-scoring-strip";
-import { readHistory } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import {
+  onlyRecounted,
+  readHistory,
+} from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import {
   ownerCorrectedScoring,
   withCorrectedScoring,
 } from "@/lib/services/labels/ad-scoring";
 import { labelScores } from "@/lib/services/labels/score";
 import type { LabelPoint } from "@/lib/services/labels/session";
+import type { MatchShot } from "@/lib/data/match-points-server";
 
 import { pt } from "./fixtures/film-point";
 
 /** A match filed as no-ad and played with ad, put right in Check match. */
 
 /** One set, a string of winners per game. */
-function set(games: string[]): LabelPoint[] {
+function set(games: string[], shots: MatchShot[] = []): LabelPoint[] {
   let n = 0;
   return toLabelPoints(
     games.flatMap((winners, g) =>
@@ -38,7 +42,7 @@ function set(games: string[]): LabelPoint[] {
           serverIsPlayer1: g % 2 === 0,
           wonByPlayer1: w === "1",
           resultType: "Ace",
-          shots: [],
+          shots: shots.map((s) => ({ ...s, id: `${s.id}-${n}` })),
         });
       }),
     ),
@@ -135,6 +139,46 @@ test("edits kept before Edit match changed the scoring are counted the new way",
   // The cleaner's tick is still there, and the games add up.
   expect(back.now.rows[0].checkedAt).toBe("now");
   expect(wrong(back.now.rows, true)).toBe(0);
+});
+
+test("another save's server, hitter, game or tick is not the scoring's doing", () => {
+  const stroke: MatchShot = {
+    id: "s1",
+    shotNumber: 1,
+    isPlayer1: true,
+    shotType: "First Serve",
+    spinType: "Topspin",
+    zone: null,
+    result: "In",
+    videoTime: 10,
+    bounceVideoTime: null,
+    contactX: 1,
+    contactY: 0.5,
+    landingX: -2,
+    landingY: 17,
+  };
+  const before = set([`${DEUCE}22`, "22", HOLD], [stroke]);
+  const now = recountRows(before, true, null, null);
+  expect(games(now)).not.toEqual(games(before));
+  expect(onlyRecounted(before, now, true)).toBe(true);
+  const other = (side: LabelPoint["server"]) =>
+    side === "p1" ? ("p2" as const) : ("p1" as const);
+  const last = now.length - 1;
+  type Patch = (p: LabelPoint) => Partial<LabelPoint>;
+  const fixed = (patch: Patch) =>
+    now.map((p, i) => (i === last ? { ...p, ...patch(p) } : p));
+  expect(now[last].shots.length).toBeGreaterThan(0);
+  const patches: Patch[] = [
+    (p) => ({ server: other(p.server) }),
+    (p) => ({
+      shots: p.shots.map((s) => ({ ...s, hitter: other(s.hitter) })),
+    }),
+    (p) => ({ gameNumber: (p.gameNumber ?? 0) + 1 }),
+    () => ({ checkedAt: "now" }),
+  ];
+  for (const patch of patches) {
+    expect(onlyRecounted(before, fixed(patch), true)).toBe(false);
+  }
 });
 
 test("a change of scoring says what it did", () => {

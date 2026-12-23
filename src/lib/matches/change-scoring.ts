@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { saveCleanMatch } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
 import {
-  readsAsAdScoring,
+  countedAsAdScoring,
   toLabelPoints,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { recountRows } from "@/components/dashboard/matches/match-detail/film/clean/clean-scoring";
@@ -12,7 +12,6 @@ import { sourceKeysOf } from "@/components/dashboard/matches/match-detail/film/c
 import { parseMatchScore } from "@/lib/data/labels-server";
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
 import { UUID_RE } from "@/lib/admin/validation";
-import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { packRows } from "@/lib/services/labels/clean-save-wire";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -69,10 +68,8 @@ export async function changeMatchScoring(input: {
     const saved = await saveCleanMatch({
       matchId,
       sourceIds: source.map((point) => point.id),
-      sourceKey: sourceKeysOf(
-        source,
-        readFormatAdScoring(match.format) ?? readsAsAdScoring(source),
-      ).exact,
+      sourceKey: sourceKeysOf(source, countedAsAdScoring(match.format, source))
+        .exact,
       rows: packRows(rows),
       adScoring,
       startScore: null,

@@ -14,6 +14,7 @@
  * server loader.
  */
 
+import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { playedOffVideo, settledEnding } from "./clean-checks";
 import { NOT_A_POINT } from "./not-a-point";
 import type { LabelScores } from "@/lib/services/labels/score";
@@ -608,4 +609,16 @@ export function readsAsAdScoring(points: readonly MatchPoint[]): boolean {
     lengths.set(key, (lengths.get(key) ?? 0) + 1);
   }
   return [...lengths.values()].some((n) => n > 7);
+}
+
+/**
+ * The scoring a match's stored points were counted with: its record's word,
+ * else read off the points. A save's `sourceKey` is made with this on both
+ * sides, so they cannot differ.
+ */
+export function countedAsAdScoring(
+  format: unknown,
+  points: readonly MatchPoint[],
+): boolean {
+  return readFormatAdScoring(format) ?? readsAsAdScoring(points);
 }

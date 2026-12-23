@@ -371,6 +371,31 @@ export function readHistory(
   };
 }
 
+/**
+ * Whether counting `before` the new way is all that parts it from the points
+ * as they are `now`. The keys (`sourceKeysOf`) cannot say: a change of scoring
+ * may itself move a point's game, its server and who hit what, so another
+ * save's fix to one of those looks the same to them.
+ */
+export function onlyRecounted(
+  before: readonly LabelPoint[],
+  now: readonly LabelPoint[],
+  adScoring: boolean,
+): boolean {
+  const facts = (rows: readonly LabelPoint[]) =>
+    JSON.stringify(
+      rows.map((p) => [
+        p.id,
+        p.setNumber,
+        p.gameNumber,
+        p.server,
+        p.checkedAt !== null,
+        p.shots.map((s) => [s.id, s.hitter]),
+      ]),
+    );
+  return facts(recountRows(before, adScoring, null, null)) === facts(now);
+}
+
 /** A history with nothing to undo. */
 function freshHistory(rows: LabelPoint[], adScoring: boolean): History {
   return { past: [], now: { rows, adScoring }, future: [] };
@@ -1378,18 +1403,22 @@ export function useCleanSession(
   useEffect(() => {
     if (keepAs === null) return;
     let gone = false;
+    const scoringMoved = (kept: KeptCleaning) =>
+      (kept.matchAd ?? matchAd) !== matchAd;
     void readCleaning<KeptCleaning>(
       keepAs,
       sourceKeys,
-      (kept) => (kept.matchAd ?? matchAd) !== matchAd,
+      (kept) =>
+        scoringMoved(kept) &&
+        (kept.truth !== null ||
+          onlyRecounted(kept.seeded, toLabelPoints(source), matchAd)),
     ).then((kept) => {
       if (gone) return;
       // Cleaning that began before the read came back wins.
       if (kept && untouchedRef.current) {
         // Counted another way since: the match's points as they are now are
         // what the edits are against.
-        const moved =
-          kept.truth === null && (kept.matchAd ?? matchAd) !== matchAd;
+        const moved = kept.truth === null && scoringMoved(kept);
         const again = kept.truth
           ? (list: LabelPoint[]) => list
           : keptRowsReader();
@@ -1601,7 +1630,8 @@ export function useCleanSession(
       // are. Points changed besides leave them where they began.
       if (
         beganFrom.points === sourceKeys.points &&
-        beganFrom.strokes === sourceKeys.strokes
+        beganFrom.strokes === sourceKeys.strokes &&
+        onlyRecounted(seeded, fresh.seeded, matchAd)
       ) {
         setBeganFrom(sourceKeys);
       }

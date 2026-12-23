@@ -25,10 +25,7 @@ import {
   type WirePoint,
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelStartScore } from "@/lib/services/labels/session";
-import {
-  readFormatAdScoring,
-  withCorrectedScoring,
-} from "@/lib/services/labels/ad-scoring";
+import { withCorrectedScoring } from "@/lib/services/labels/ad-scoring";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
@@ -36,7 +33,7 @@ import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeysOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import {
-  readsAsAdScoring,
+  countedAsAdScoring,
   toLabelPoints,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
@@ -178,8 +175,7 @@ export async function saveCleanMatch(
     // Ad or no-ad, as the points were counted and as they are now. The room
     // reads the first the same way (`useCleanSession`), so a difference is
     // the checker's own change.
-    const adBefore =
-      readFormatAdScoring(match.format) ?? readsAsAdScoring(source);
+    const adBefore = countedAsAdScoring(match.format, source);
     if (
       source.length !== input.sourceIds.length ||
       sourceKeysOf(source, adBefore).exact !== input.sourceKey
