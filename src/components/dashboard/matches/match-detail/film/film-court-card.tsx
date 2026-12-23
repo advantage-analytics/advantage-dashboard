@@ -237,7 +237,7 @@ function LegendKey({
 }) {
   return (
     <span
-      className="inline-flex min-w-0 items-center gap-1 truncate"
+      className="inline-flex min-w-0 items-center gap-1"
       style={{ fontSize: 9.5, color: MUTED }}
     >
       <span
@@ -251,7 +251,7 @@ function LegendKey({
           border,
         }}
       />
-      {label}
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -663,9 +663,12 @@ export function FilmCourt({
         <div
           ref={footRef}
           className="flex w-full items-center"
-          style={{ gap: 8, padding: "1px 2px 0" }}
+          // 6px apart and nothing between: the words and a two-figure count
+          // fit the compact card's 148px whole.
+          style={{ gap: 6, padding: "1px 2px 0" }}
         >
-          {isMatch ? (
+          {/* With no marks on the court there is nothing for a key to say. */}
+          {mode === "none" ? null : isMatch ? (
             <>
               <LegendKey label={youName} background={YOU} />
               <LegendKey label={opponentName} background={OPP} />
@@ -683,14 +686,13 @@ export function FilmCourt({
               />
             </>
           )}
-          <div className="flex-1" />
           {footNote ? (
             <span
               ref={noteRef}
               // The room's own note holds its width, as it always has; a
               // caller's legend (cleaning) is kept whole and the note gives.
               className={cn(
-                "mono tabular",
+                "mono tabular ml-auto",
                 legend ? "min-w-0 truncate" : "shrink-0",
               )}
               style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
