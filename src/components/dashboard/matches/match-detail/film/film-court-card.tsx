@@ -26,6 +26,7 @@ import {
   type CourtFrame,
   type CourtMark,
 } from "./film-court";
+import { useCourtMorph } from "./film-court-morph";
 import { UNMEASURED, shotLabel, shotRowCells } from "./film-shots";
 import type { CornerDrag } from "./use-corner-drag";
 
@@ -307,6 +308,8 @@ export function FilmCourt({
   const at = placer(frame);
   const cardSize = filmCourtSize(frame);
   const readoutGap = frame.width + READOUT_GAP;
+  const { plateRef, courtRef, endRef, footRef, noteRef, leaving } =
+    useCourtMorph(frame, scale);
   // One readout at a time — and the open one remembers the seek it belongs
   // to. A seek moves the film to another moment, so whatever the readout was
   // explaining is no longer on screen: the moment `seekKey` changes the stored
@@ -377,7 +380,7 @@ export function FilmCourt({
           handleProps?.onPointerDown(e);
         }}
         className={cn(
-          "box-border flex flex-col items-center",
+          "relative isolate box-border flex flex-col items-center",
           handleProps &&
             cn(
               "touch-none select-none",
@@ -389,12 +392,21 @@ export function FilmCourt({
           height: cardSize.height,
           gap: 7,
           padding: 8,
-          borderRadius: "var(--radius-element)",
-          background: "rgba(13,13,13,0.8)",
-          boxShadow: "var(--shadow-dropdown)",
           fontFamily: "var(--font-sans)",
         }}
       >
+        {/* The card's ground, apart from what stands on it: it is what grows
+            and shrinks as the drawing changes (`film-court-ts`). */}
+        <span
+          ref={plateRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 -z-10 size-full"
+          style={{
+            borderRadius: "var(--radius-element)",
+            background: "rgba(13,13,13,0.8)",
+            boxShadow: "var(--shadow-dropdown)",
+          }}
+        />
         <div
           className="flex w-full items-center"
           style={{ height: 20, gap: 4, paddingLeft: 2 }}
@@ -406,32 +418,41 @@ export function FilmCourt({
             {heading}
           </span>
           <div className="flex-1" />
-          {onSwapMode ? (
+          <div ref={endRef} className="flex items-center gap-1">
+            {onSwapMode ? (
+              <HeaderButton
+                label={
+                  isMatch ? "Show this point only" : "Show the whole match"
+                }
+                hidden={hidden}
+                onClick={onSwapMode}
+              >
+                <Layers
+                  aria-hidden="true"
+                  strokeWidth={1.6}
+                  style={{ width: 11, height: 11, color: "var(--on-dark)" }}
+                />
+              </HeaderButton>
+            ) : null}
             <HeaderButton
-              label={isMatch ? "Show this point only" : "Show the whole match"}
+              label="Hide the court"
               hidden={hidden}
-              onClick={onSwapMode}
+              onClick={onHide}
             >
-              <Layers
+              <X
                 aria-hidden="true"
                 strokeWidth={1.6}
                 style={{ width: 11, height: 11, color: "var(--on-dark)" }}
               />
             </HeaderButton>
-          ) : null}
-          <HeaderButton label="Hide the court" hidden={hidden} onClick={onHide}>
-            <X
-              aria-hidden="true"
-              strokeWidth={1.6}
-              style={{ width: 11, height: 11, color: "var(--on-dark)" }}
-            />
-          </HeaderButton>
+          </div>
         </div>
 
         {/* `shrink-0`: the card's height is pinned (see FILM_COURT_SIZE), so the
           court box must never be the thing that gives if the rows around it
           measure a pixel taller than the constant allows for. */}
         <div
+          ref={courtRef}
           className="relative shrink-0"
           style={{ width: frame.width, height: frame.height }}
         >
@@ -504,12 +525,13 @@ export function FilmCourt({
 
           {/* How far back is how far: a line at each whole distance behind
               the baselines, named at its left end. */}
-          {frame.guides.flatMap((m) =>
+          {[...frame.guides, ...leaving].flatMap((m) =>
             [-m, COURT_LENGTH_M + m].map((y) => (
               <div
                 key={y}
                 aria-hidden="true"
                 data-court-guide={m}
+                data-leaving={leaving.includes(m) ? "" : undefined}
                 className="pointer-events-none absolute inset-x-0 flex h-0 items-center gap-1"
                 style={{
                   top: `${courtPercent(0, y, true, frame.box).y}%`,
@@ -638,6 +660,7 @@ export function FilmCourt({
         </div>
 
         <div
+          ref={footRef}
           className="flex w-full items-center"
           style={{ gap: 8, padding: "1px 2px 0" }}
         >
@@ -662,6 +685,7 @@ export function FilmCourt({
           <div className="flex-1" />
           {footNote ? (
             <span
+              ref={noteRef}
               // The room's own note holds its width, as it always has; a
               // caller's legend (cleaning) is kept whole and the note gives.
               className={cn(
