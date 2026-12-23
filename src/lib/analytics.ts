@@ -50,6 +50,11 @@ import type {
 export type MatchViewSource = "list" | "share_link" | "dashboard";
 export type ShareMethod = "copy_link" | "native_share" | "email";
 
+/** The transfer milestones `upload_progress` marks, once each per match. */
+export const UPLOAD_PROGRESS_MILESTONES = [25, 50, 75] as const;
+export type UploadProgressMilestone =
+  (typeof UPLOAD_PROGRESS_MILESTONES)[number];
+
 /**
  * What a picked video measured as, on `video_selected` and `upload_failed`.
  * Numbers read from the file's header, never its name. All null where the
@@ -180,7 +185,24 @@ export interface AnalyticsEvents {
     failure_reason: VideoRejectionReason | null;
     error_message: string;
     file_size_mb: number | null;
+    /**
+     * How far the transfer got (0–100, whole percent) and seconds since it
+     * started, so a cancel after 31 minutes at 90% reads apart from one at
+     * 2%. Null where no transfer had started (a refusal at the picker).
+     */
+    percent_uploaded: number | null;
+    upload_elapsed_sec: number | null;
   } & VideoFacts;
+  // A transfer crossed 25, 50 or 75% — once each per match. Between
+  // `match_created` and `upload_completed` nothing else is sent, so a stalled
+  // upload could not be told from a slow one still moving.
+  upload_progress: {
+    milestone: UploadProgressMilestone;
+    percent_uploaded: number;
+    bytes_uploaded_mb: number;
+    file_size_mb: number;
+    elapsed_sec: number;
+  };
   upload_completed: { file_size_mb: number; upload_duration_sec: number };
   // The browser could not cut/convert the picked video, so the ORIGINAL is
   // being uploaded whole — the one record of why, which otherwise reached only
@@ -238,14 +260,18 @@ export interface AnalyticsEvents {
   // Same event name as the player's finish so one insight counts both; the
   // player's is still captured directly in `onboarding-flow.tsx` and carries
   // no `path`. Bands and the source are enums; Skip sends them null.
-  onboarding_completed: {
-    path: "claim";
-    persona: "coach";
-    skipped: boolean;
-    roster_size_band: RosterSizeBand | null;
-    weekly_film_band: WeeklyFilmBand | null;
-    acquisition_source: AcquisitionSource | null;
-  };
+  // `path: "guardian"` is the junior branch's finish (`/onboarding` step 4):
+  // the persona only — never the player's name, class year or the consent.
+  onboarding_completed:
+    | {
+        path: "claim";
+        persona: "coach";
+        skipped: boolean;
+        roster_size_band: RosterSizeBand | null;
+        weekly_film_band: WeeklyFilmBand | null;
+        acquisition_source: AcquisitionSource | null;
+      }
+    | { path: "guardian"; persona: "junior" };
   // The player's first run (`/onboarding`). One `onboarding_step_viewed` per
   // page turn, forward or back, and step 1 on mount: the last one before a
   // visit ends is where the person stopped. `step` is the `Step` id from
