@@ -160,7 +160,7 @@ test("another save's server, hitter, game or tick is not the scoring's doing", (
   const before = set([`${DEUCE}22`, "22", HOLD], [stroke]);
   const now = recountRows(before, true, null, null);
   expect(games(now)).not.toEqual(games(before));
-  expect(onlyRecounted(before, now, true)).toBe(true);
+  expect(onlyRecounted(before, now, true, null)).toBe(true);
   const other = (side: LabelPoint["server"]) =>
     side === "p1" ? ("p2" as const) : ("p1" as const);
   const last = now.length - 1;
@@ -177,7 +177,7 @@ test("another save's server, hitter, game or tick is not the scoring's doing", (
     () => ({ checkedAt: "now" }),
   ];
   for (const patch of patches) {
-    expect(onlyRecounted(before, fixed(patch), true)).toBe(false);
+    expect(onlyRecounted(before, fixed(patch), true, null)).toBe(false);
   }
 });
 

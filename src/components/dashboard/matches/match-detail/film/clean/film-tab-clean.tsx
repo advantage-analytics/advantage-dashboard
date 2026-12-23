@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 
@@ -14,6 +14,7 @@ import type { CleanKit, CleanUi } from "./clean-kit";
 import { CLEAN_LIST_WIDTH } from "./clean-point-list";
 import { CleanRail, cleanPermissions } from "./clean-rail";
 import { useCleanRequest } from "./clean-request-context";
+import { enteredMatchScore } from "../entered-score";
 import { useCleanSession } from "./use-clean-session";
 
 /** The parts the room draws Check match with, handed down with the session. */
@@ -62,12 +63,17 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
       gone = true;
     };
   }, [roomIsOpen, loadCalls, vendorCalls, match.id]);
+  const matchScore = useMemo(
+    () => enteredMatchScore(match.score.sets),
+    [match.score.sets],
+  );
   const session = useCleanSession(
     points,
     match.adScoring ?? null,
     match.id,
     vendorCalls,
     Boolean(match.verification),
+    matchScore,
   );
   const kit: CleanKit = { session, ui: CLEAN_UI, onRoomOpen: setRoomIsOpen };
   return <FilmRoom {...props} cleanKit={kit} />;
