@@ -81,25 +81,38 @@ test.describe("general notice", () => {
   });
 });
 
-test.describe("pilot notice (draft)", () => {
-  test("stays unapproved until Cj says yes", () => {
-    expect(PILOT_NOTICE_APPROVED).toBe(false);
+test.describe("pilot notice (approved 2026-12-23)", () => {
+  const TEAM = "Babson College Men's Tennis";
+  const pilot = () =>
+    plans2027PilotNoticeEmail({
+      to: "coach@school.edu",
+      programName: TEAM,
+      programId: "p1",
+      pilotEndsOn: "2027-05-31",
+    });
+
+  test("is approved to send", () => {
+    expect(PILOT_NOTICE_APPROVED).toBe(true);
   });
 
-  test("names the team and its end date in UTC", () => {
-    const m = plans2027PilotNoticeEmail({
-      to: "coach@school.edu",
-      programName: "Babson College Men's Tennis",
-      programId: "p1",
-      pilotEndsOn: "2027-03-31",
-    });
-    expect(m.subject).toBe(
-      "Babson College Men's Tennis's pilot continues until Mar 31, 2027",
-    );
+  test("says word for word what Cj approved", () => {
+    const m = pilot();
+    expect(m.subject).toBe("Your team's pilot continues until May 31");
     expect(m.tags).toEqual({ type: "plans_2027_pilot_notice" });
-    expect(m.text).toContain("Pilot ends: Mar 31, 2027");
+    for (const line of [
+      "Your team's pilot continues until May 31, 2027",
+      `Free beta hours end December 31, but not for ${TEAM}. Your team can keep analyzing matches as it does today, at no charge. There's nothing you need to do.`,
+      "Your personal workspace is separate. From January 1, your first match there is free, up to 2 hours of video. After that, analyzing a match needs a plan, extra hours or a verified match. Everything you've already uploaded stays.",
+      `Team: ${TEAM}`,
+      "Hours: 75 a month, shared by the team",
+      "Pilot ends: May 31, 2027",
+      "After the pilot: Choose a season plan",
+      `You're getting this because you help run ${TEAM} on Advantage. Your program won't be charged unless it chooses a plan.`,
+    ])
+      expect(m.text).toContain(line);
+    expect(m.html).toContain("View your team");
+    expect(m.html).toContain("there&#39;s nothing you need to do.");
     expect(m.text).toContain(`${SITE}/dashboard/settings/teams/p1`);
-    expect(m.text).toContain("Free beta hours end December 31");
   });
 });
 
