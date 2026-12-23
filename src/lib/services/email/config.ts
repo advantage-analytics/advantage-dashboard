@@ -100,3 +100,16 @@ export const OUTREACH_TRANCHE_MAX = 100;
 
 /** Resend's rate limit is 2 requests a second; stay under it. */
 export const OUTREACH_SEND_GAP_MS = 600;
+
+/**
+ * The pause between two "Ready to label" emails. Each is two Resend calls (the
+ * suppression check, then the send) and the account may make 10 a second, so
+ * this keeps a run at 8 or fewer and leaves room for other mail.
+ */
+export const LABEL_TODO_SEND_GAP_MS = 250;
+
+/** The wait before retrying a rate-limited send: the limit is per second. */
+export const RATE_LIMIT_RETRY_MS = 1_000;
+
+/** Tries per email, the first included, while Resend says "too fast". */
+export const RATE_LIMIT_ATTEMPTS = 3;

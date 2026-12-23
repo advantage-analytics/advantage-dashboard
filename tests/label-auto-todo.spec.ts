@@ -11,6 +11,7 @@ import type {
 import {
   autoAddToLabelTodo,
   labelTodoDueText,
+  notifyLabellersOfTodo,
   parseWorkspaceKey,
   workspaceKeyOf,
   type AutoTodoSettingsState,
@@ -363,6 +364,127 @@ test.describe("the labellers' email", () => {
     expect(labelTodoDueText(new Date("2026-12-04T02:40:00Z"))).toBe(
       "Thu, Dec 3 at 9:40 PM ET",
     );
+  });
+});
+
+test.describe("emailing the labellers under Resend's rate limit", () => {
+  const LABELLERS = ["ana", "ben", "cy"].map((name) => ({
+    id: name,
+    email: `${name}@northfield.edu`,
+    first_name: name,
+  }));
+
+  /** Answers the three reads, and records the dedupe keys given back. */
+  function labellerDb() {
+    const released: string[] = [];
+    const rows: Record<string, unknown[]> = {
+      label_todo: [{ job_id: JOB, added_at: "2026-12-02T10:00:00Z" }],
+      processing_jobs: [{ ...queueJob(), matches: queueMatch() }],
+      users: LABELLERS,
+    };
+    const db = {
+      from(table: string) {
+        if (table === "notification_sends") {
+          return {
+            delete: () => ({
+              eq: async (_column: string, key: string) => {
+                released.push(key);
+                return { error: null };
+              },
+            }),
+          };
+        }
+        const answer = {
+          returns: async () => ({ data: rows[table], error: null }),
+        };
+        return { select: () => ({ in: () => answer, eq: () => answer }) };
+      },
+    } as unknown as AdminClient;
+    return { db, released };
+  }
+
+  /**
+   * Runs it twice over the real `sendEmail()` with `fetch` replaced, so no
+   * request leaves the machine. `refuse` picks the body of a 429, or null to
+   * accept; the claims persist between the runs as the table's would.
+   */
+  async function run(refuse: (to: string, attempt: number) => string | null) {
+    const { db, released } = labellerDb();
+    const claimed = new Set<string>();
+    const attempts: string[] = [];
+    const delivered: string[] = [];
+    const waits: number[] = [];
+    const realFetch = globalThis.fetch;
+    const realKey = process.env.RESEND_API_KEY;
+    process.env.RESEND_API_KEY = "test-key";
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (init?.method !== "POST") {
+        expect(String(url)).toContain("/suppressions/");
+        return new Response("{}", { status: 404 });
+      }
+      const to = JSON.parse(String(init.body)).to[0] as string;
+      attempts.push(to);
+      const name = refuse(to, attempts.filter((one) => one === to).length);
+      if (name) {
+        return new Response(JSON.stringify({ statusCode: 429, name }), {
+          status: 429,
+        });
+      }
+      delivered.push(to);
+      return new Response(JSON.stringify({ id: "sent" }), { status: 200 });
+    }) as typeof fetch;
+    const deps = {
+      claim: async (key: string) => {
+        if (claimed.has(key)) return false;
+        claimed.add(key);
+        return true;
+      },
+      wait: async (ms: number) => {
+        waits.push(ms);
+      },
+    };
+    try {
+      await notifyLabellersOfTodo(db, [JOB], deps);
+      const firstRun = { delivered: [...delivered], waits: [...waits] };
+      await notifyLabellersOfTodo(db, [JOB], deps);
+      return { firstRun, attempts, delivered, released };
+    } finally {
+      globalThis.fetch = realFetch;
+      if (realKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = realKey;
+    }
+  }
+
+  const everyone = LABELLERS.map((user) => user.email);
+
+  test("one 429 is retried and delivered exactly once", async () => {
+    const result = await run((to, attempt) =>
+      to === everyone[1] && attempt === 1 ? "rate_limit_exceeded" : null,
+    );
+    expect(result.firstRun.delivered).toEqual(everyone);
+    // Paced between labellers, and a longer wait before the retry.
+    expect(result.firstRun.waits).toEqual([250, 1000, 250]);
+    // The second run finds every key held and sends nothing.
+    expect(result.delivered).toEqual(everyone);
+    expect(result.attempts).toHaveLength(4);
+    expect(result.released).toEqual([]);
+  });
+
+  test("a 429 that never clears gives the key back, and the rest still go", async () => {
+    const result = await run((to) =>
+      to === everyone[1] ? "rate_limit_exceeded" : null,
+    );
+    expect(result.firstRun.delivered).toEqual([everyone[0], everyone[2]]);
+    expect(result.attempts.filter((to) => to === everyone[1])).toHaveLength(3);
+    expect(result.released).toEqual([`label_todo:${JOB}:ben`]);
+  });
+
+  test("a spent quota is not retried", async () => {
+    const result = await run((to) =>
+      to === everyone[1] ? "daily_quota_exceeded" : null,
+    );
+    expect(result.attempts.filter((to) => to === everyone[1])).toHaveLength(1);
+    expect(result.released).toEqual([`label_todo:${JOB}:ben`]);
   });
 });
 
