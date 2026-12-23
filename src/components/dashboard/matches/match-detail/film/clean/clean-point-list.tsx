@@ -968,7 +968,6 @@ function SessionMenu({
 
 /* ── A row's own tools ─────────────────────────────────────────────────── */
 
-/** Before the score: the flag. It steps aside with it. */
 /** Over the first game whose score was not read: once for all its points. */
 function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
   const where = whole ? `set ${set}` : `part of set ${set}`;
@@ -999,6 +998,7 @@ function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
   );
 }
 
+/** Before the score: the flag. It steps aside with it. */
 const RowLead = memo(function RowLead({ pointId }: { pointId: string }) {
   const { flags, verified } = useCleanList();
   if (verified || !flags.has(pointId)) return null;

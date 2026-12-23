@@ -1,12 +1,16 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  carryEnds,
   hitterFarAt,
+  settleEnds,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-ends";
 import { assumedHit } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
-import { placeShotRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import {
+  hitterRows,
+  placeShotRows,
+  tiebreakRows,
+} from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
@@ -95,10 +99,10 @@ const land = (rows: readonly LabelPoint[], id: string) => {
 
 test.describe("a hit placed at the other end", () => {
   const rows = toLabelPoints([rally(1, 1), rally(2, 1), rally(3, 2)]);
-  const moved = placeShotRows(rows, "1a", "contact", { x: -1, y: 23.77 });
+  const moved = placeShotRows(rows, "1a", "contact", { x: -1.2, y: 23.5 });
 
   test("turns every later shot of the point, both players", () => {
-    expect(hit(moved, "1a")).toEqual([-1, 23.77]);
+    expect(hit(moved, "1a")).toEqual([-1.2, 23.5]);
     expect(hit(moved, "1b")).toEqual([3, -0.23]);
     expect(land(moved, "1b")).toEqual([-2, 19.77]);
     expect(hit(moved, "1c")).toEqual([-2, 22.77]);
@@ -157,14 +161,14 @@ test.describe("what leaves the rest alone", () => {
       ...p,
       shots: p.shots.map((s) => (s.id === "1a" ? { ...s, contactY: 12 } : s)),
     }));
-    expect(carryEnds(at, "1a")).toEqual(at);
+    expect(settleEnds(at)).toBe(at);
   });
 
   test("one wrong hit whose landing was right moves only the hit", () => {
     const off = toLabelPoints([
       rally(1, 1, { ...NEAR, third: { ...NEAR.third, contactY: 22.77 } }),
     ]);
-    const out = placeShotRows(off, "1b", "contact", { x: -3, y: 24 });
+    const out = placeShotRows(off, "1b", "contact", { x: -3.1, y: 24 });
     expect(hit(out, "1c")).toEqual([-2, 1]);
     expect(land(out, "1c")).toEqual([-2, 20]);
   });
@@ -172,7 +176,7 @@ test.describe("what leaves the rest alone", () => {
 
 test("a shot with no position is not given one", () => {
   const rows = toLabelPoints([rally(1, 1), rally(2, 1, {})]);
-  const out = placeShotRows(rows, "1a", "contact", { x: -1, y: 23.77 });
+  const out = placeShotRows(rows, "1a", "contact", { x: -1.2, y: 23.5 });
   expect(hit(out, "2a")).toEqual([null, null]);
   expect(land(out, "2b")).toEqual([null, null]);
 });
@@ -184,7 +188,7 @@ test("a stroke a miss took off turns too, and stays off", () => {
       s.id === "1c" ? { ...s, status: "deleted" as const } : s,
     ),
   }));
-  const out = placeShotRows(rows, "1a", "contact", { x: -1, y: 23.77 });
+  const out = placeShotRows(rows, "1a", "contact", { x: -1.2, y: 23.5 });
   expect(hit(out, "1c")).toEqual([-2, 22.77]);
   expect(get(out, "1c").status).toBe("deleted");
 });
@@ -231,7 +235,7 @@ test.describe("a tiebreak changes ends every six points", () => {
     ).map((p) => ({ ...p, gameType: "tiebreak" as const }));
 
   test("the seventh point is held to the other end", () => {
-    const out = placeShotRows(breaker(), "1a", "contact", { x: 1, y: 0 });
+    const out = placeShotRows(breaker(), "1a", "contact", { x: 1.1, y: 0 });
     expect(hit(out, "6a")).toEqual([1, 0]);
     expect(hit(out, "7a")).toEqual([-1, 23.77]);
   });
@@ -250,10 +254,112 @@ test.describe("a tiebreak changes ends every six points", () => {
       breaker(),
       "1a",
       "contact",
-      { x: 1, y: 0 },
+      { x: 1.1, y: 0 },
       start,
     );
     expect(hit(out, "2a")).toEqual([1, 0]);
     expect(hit(out, "3a")).toEqual([-1, 23.77]);
+  });
+});
+
+test.describe("worked out again after every edit, so a correction undoes it", () => {
+  const seeded = () =>
+    toLabelPoints([rally(1, 1), rally(2, 1), rally(3, 1), rally(4, 2)]);
+  const across = { x: -1.2, y: 23.5 };
+  /** Every position but `except`'s is where the analysis measured it. */
+  const expectMeasured = (rows: readonly LabelPoint[], except: string[]) => {
+    const was = seeded();
+    for (const s of rows.flatMap((p) => p.shots)) {
+      if (except.includes(s.id)) continue;
+      expect([s.id, hit(rows, s.id), land(rows, s.id)]).toEqual([
+        s.id,
+        hit(was, s.id),
+        land(was, s.id),
+      ]);
+      expect(s.contactX).toBe(get(was, s.id).contactX);
+    }
+  };
+
+  test("the placed shot had the wrong hitter, fixed after", () => {
+    // p1 hit 1c, from the near end; the analysis named p2.
+    const wrong = seeded().map((p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        s.id === "1c" ? { ...s, hitter: "p2" as const } : s,
+      ),
+    }));
+    const placed = placeShotRows(wrong, "1c", "contact", { x: 2.2, y: 1.2 });
+    expect(hit(placed, "2a")).toEqual([-1, 23.77]);
+    expectMeasured(settleEnds(hitterRows(placed, "1c", "p1")), ["1c"]);
+  });
+
+  test("a later point's players were swapped, and are switched after", () => {
+    const swap = (rows: LabelPoint[]) =>
+      rows.map((p) =>
+        p.id === "p2"
+          ? {
+              ...p,
+              shots: p.shots.map((s) => ({
+                ...s,
+                hitter: s.hitter === "p1" ? ("p2" as const) : ("p1" as const),
+              })),
+            }
+          : p,
+      );
+    // Placed where p1 really was; point 2 has the names the wrong way round.
+    const placed = placeShotRows(swap(seeded()), "1a", "contact", {
+      x: 1.2,
+      y: 0.2,
+    });
+    expect(hit(placed, "2a")).toEqual([-1, 23.77]);
+    expectMeasured(settleEnds(swap(placed)), ["1a"]);
+  });
+
+  test("two games filed as one, parted after", () => {
+    const placed = placeShotRows(seeded(), "1a", "contact", across);
+    expect(hit(placed, "3a")).toEqual([-1, 23.77]);
+    const parted = settleEnds(
+      placed.map((p) => (p.id === "p3" ? { ...p, gameNumber: 2 } : p)),
+    );
+    expect(hit(parted, "2a")).toEqual([-1, 23.77]);
+    expect(hit(parted, "3a")).toEqual([1, 0]);
+    expect(land(parted, "3b")).toEqual([2, 4]);
+    expect(get(parted, "3a").status).toBe("kept");
+  });
+
+  test("a game made a tiebreak after", () => {
+    const rows = toLabelPoints(
+      Array.from({ length: 8 }, (_, i) => rally(i + 1, 1)),
+    );
+    const placed = placeShotRows(rows, "1a", "contact", { x: 1.2, y: 0.2 });
+    expect(hit(placed, "8a")).toEqual([1, 0]);
+    const tie = tiebreakRows(placed, "p1", "tiebreak");
+    expect("error" in tie).toBe(false);
+    // Point 8 is p1's to serve again, after the change of ends.
+    expect(hit(settleEnds(tie as LabelPoint[]), "8a")).toEqual([-1, 23.77]);
+  });
+
+  test("the placed hit taken off, or moved back", () => {
+    const placed = placeShotRows(seeded(), "1a", "contact", across);
+    const gone = settleEnds(
+      placed.map((p) => ({
+        ...p,
+        shots: p.shots.map((s) =>
+          s.id === "1a" ? { ...s, status: "deleted" as const } : s,
+        ),
+      })),
+    );
+    expectMeasured(gone, ["1a"]);
+    const back = placeShotRows(placed, "1a", "contact", { x: 1.2, y: 0.2 });
+    expectMeasured(back, ["1a"]);
+  });
+
+  test("the last hit placed is the one followed, and twice is once", () => {
+    const first = placeShotRows(seeded(), "1a", "contact", across);
+    const both = placeShotRows(first, "2a", "contact", { x: 1.2, y: 0.2 });
+    expect(hit(both, "1b")).toEqual([3, -0.23]);
+    expect(hit(both, "2b")).toEqual([-3, 24]);
+    expect(hit(both, "3a")).toEqual([1, 0]);
+    expect(settleEnds(both)).toBe(both);
   });
 });

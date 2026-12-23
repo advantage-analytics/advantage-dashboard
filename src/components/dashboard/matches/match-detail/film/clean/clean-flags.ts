@@ -52,7 +52,9 @@ export interface UnreadScore {
 /**
  * Where the analysis stopped reading the score (`score_frozen`), so guessed
  * who won every point: by the first game of each set it touches, and the
- * points it is said for. A set with none left to check says nothing.
+ * points it is said for. A set with none left to check says nothing. A point
+ * the cleaner added was never the analysis's to read, so it does not make a
+ * whole set "part of" one.
  */
 export function unreadScores(
   rows: readonly LabelPoint[],
@@ -74,6 +76,7 @@ export function unreadScores(
     if (held) held.push(row);
     else sets.set(row.setNumber, [row]);
   }
+  const known = new Set(source.map((p) => p.id));
   for (const [set, points] of sets) {
     const lost = points
       .filter((p) => pointIds.has(p.id))
@@ -81,7 +84,11 @@ export function unreadScores(
     const left = lost.filter((p) => p.checkedAt === null).length;
     const key = lost[0] ? gameKey(lost[0]) : null;
     if (left === 0 || key === null) continue;
-    byGame.set(key, { set, whole: lost.length === points.length, left });
+    byGame.set(key, {
+      set,
+      whole: points.every((p) => pointIds.has(p.id) || !known.has(p.id)),
+      left,
+    });
   }
   return { byGame, pointIds };
 }

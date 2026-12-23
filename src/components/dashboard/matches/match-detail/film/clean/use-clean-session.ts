@@ -111,7 +111,7 @@ import {
 } from "./clean-store";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
-import { carryEnds, hitterFarAt, landingAcross } from "./clean-ends";
+import { hitterFarAt, landingAcross, settleEnds } from "./clean-ends";
 import { GAME_RIGHT_KEY } from "./clean-games";
 import {
   readsAsAdScoring,
@@ -562,7 +562,7 @@ export function callShotRows(
  * back in gives them back.
  *
  * A hit also says which end both players are at, so the shots after it in the
- * game follow (`carryEnds`), and a hit moved across the net keeps its ball
+ * game follow (`settleEnds`), and a hit moved across the net keeps its ball
  * going over it (`landingAcross`).
  *
  * A ball met in the air has one place, not two: a landing placed before a
@@ -579,7 +579,7 @@ export function placeShotRows(
   const shot = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
   if (!shot) return [...rows];
   const placed = placedRows(rows, shot, end, at);
-  return end === "contact" ? carryEnds(placed, shotId, startScore) : placed;
+  return end === "contact" ? settleEnds(placed, startScore) : placed;
 }
 
 function placedRows(
@@ -595,7 +595,7 @@ function placedRows(
     ...positionPatch({ ...labelShotValues(shot), ...across }, end, at),
   };
   // Only the end placed moves another shot. A landing that crossed with its
-  // hit is this shot's own: `carryEnds` turns the shots after it.
+  // hit is this shot's own: `settleEnds` turns the shots after it.
   const { landing_x: _x, landing_y: _y, ...hitOnly } = patch;
   const placed =
     "result" in patch && patch.result !== shot.result
@@ -1283,9 +1283,14 @@ export function useCleanSession(
         // With the edit, in one step of Undo: the games it leaves fully
         // checked put their own boundaries right (`settleGameRows`).
         // And each game is one player's to serve (`settleServerRows`).
-        // Then who serves, game to game and through a tiebreak.
-        const after = settleServeOrderRows(
-          settleServerRows(settleGameRows(edited, adScoring, startScore)),
+        // Then who serves, game to game and through a tiebreak. Last, the
+        // ends the placed hits give both players (`settleEnds`): they follow
+        // whoever hit each shot and whichever game it is now in.
+        const after = settleEnds(
+          settleServeOrderRows(
+            settleServerRows(settleGameRows(edited, adScoring, startScore)),
+          ),
+          startScore,
         );
         return { past: [...h.past, h.now], now: after, future: [] };
       });

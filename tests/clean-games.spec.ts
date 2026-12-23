@@ -249,6 +249,14 @@ test.describe("a set whose score the analysis lost is said once", () => {
     ]);
   });
 
+  test("a point the player adds does not make the set part of one", () => {
+    const rows = set(["1111", "2222"]);
+    const added = { ...rows[7], id: "new", pointIndex: 8 };
+    expect([
+      ...unreadScores([...rows, added], lost(rows, [1, 2])).byGame,
+    ]).toEqual([["1·1", { set: 1, whole: true, left: 8 }]]);
+  });
+
   test("a stretch of a set is not called the set", () => {
     const rows = set(["1111", "2222", "1111"]);
     expect([...unreadScores(rows, lost(rows, [2, 3])).byGame]).toEqual([

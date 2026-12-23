@@ -7,8 +7,16 @@
  * court says where both players are from that shot on: every later shot of
  * the point, and every later point of the game, is held to it. One standing
  * at the wrong end is turned about the middle of the court, which keeps how
- * deep it was, its direction, the side it was served from and its call.
- * Nothing before the placed shot moves, and nothing past the game.
+ * deep it was, its direction, the side it was served from and its call (where
+ * its landing was right all along, only its hit turns, and its direction is
+ * then the two together). Nothing before the placed shot moves, and nothing
+ * past the game.
+ *
+ * This is worked out again after every edit (`settleEnds`), from the hits the
+ * cleaner placed and the positions the analysis measured, never from what an
+ * earlier pass turned. So a hitter put right, players switched or a game's
+ * start moved puts back what no longer follows: a measured position is only
+ * ever where it was, or exactly across from there.
  *
  * The same order answers for a shot nobody has placed: its hitter is where
  * the last shot before it left them.
@@ -140,6 +148,46 @@ export function hitterFarAt(
   return p1Far === null ? null : p1Far === (shot.hitter === "p1");
 }
 
+type End = "contact" | "landing";
+const at = (shot: LabelShot, end: End) =>
+  end === "contact"
+    ? { x: shot.contactX, y: shot.contactY }
+    : { x: shot.landingX, y: shot.landingY };
+/** Where the analysis measured it; null where it never did. */
+function measured(shot: LabelShot, end: End) {
+  if (shot.seed === null) return null;
+  const x = end === "contact" ? shot.seed.contact_x : shot.seed.landing_x;
+  const y = end === "contact" ? shot.seed.contact_y : shot.seed.landing_y;
+  return y === null ? null : { x, y };
+}
+
+/** The end's place is the measured one, turned to the other end by this file. */
+function isTurned(shot: LabelShot, end: End): boolean {
+  const from = measured(shot, end);
+  if (from === null) return false;
+  const now = at(shot, end);
+  const across = turned(from.x, from.y);
+  return now.x === across.x && now.y === across.y;
+}
+
+/** A hit the cleaner put where it is: neither measured there nor turned. */
+function isPlaced(shot: LabelShot): boolean {
+  if (shot.contactY === null) return false;
+  const from = measured(shot, "contact");
+  const same =
+    from !== null && from.x === shot.contactX && from.y === shot.contactY;
+  return !same && !isTurned(shot, "contact");
+}
+
+/** The end's place seen from the other end; back to the measured one exactly. */
+function across(shot: LabelShot, end: End): LabelShotPatch {
+  const now = at(shot, end);
+  const to = isTurned(shot, end) ? measured(shot, end)! : turned(now.x, now.y!);
+  return end === "contact"
+    ? { contact_x: to.x, contact_y: to.y }
+    : { landing_x: to.x, landing_y: to.y };
+}
+
 /**
  * The write that puts a shot's ends where its hitter stands; null when they
  * already are. The hit turns when it is at the wrong end. The landing turns
@@ -149,22 +197,24 @@ export function hitterFarAt(
 function turnPatch(shot: LabelShot, hitterFar: boolean): LabelShotPatch | null {
   const hit = farSide(shot.contactY);
   if (hit === hitterFar) return null;
-  const patch: LabelShotPatch = {};
-  if (hit !== null) {
-    const to = turned(shot.contactX, shot.contactY!);
-    patch.contact_x = to.x;
-    patch.contact_y = to.y;
-  }
   const landed = farSide(shot.landingY);
   const wrong =
     shot.result === "net"
       ? hit !== null && landed !== null && landed !== hitterFar
       : landed === hitterFar;
-  if (wrong) {
-    const to = turned(shot.landingX, shot.landingY!);
-    patch.landing_x = to.x;
-    patch.landing_y = to.y;
-  }
+  const patch = {
+    ...(hit !== null ? across(shot, "contact") : {}),
+    ...(wrong ? across(shot, "landing") : {}),
+  };
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** The write that puts back what an earlier pass turned; null when none did. */
+function measuredPatch(shot: LabelShot): LabelShotPatch | null {
+  const patch = {
+    ...(isTurned(shot, "contact") ? across(shot, "contact") : {}),
+    ...(isTurned(shot, "landing") ? across(shot, "landing") : {}),
+  };
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
@@ -191,46 +241,43 @@ export function landingAcross(
 }
 
 /**
- * Every shot after `shotId`, to the end of its game, held to the ends its hit
- * says the players are at. The rows come back as they were when the hit names
- * no end (none placed, or one at the net), or when all of them already agree.
+ * Every shot held to the ends the last hit placed before it, in its game,
+ * says the players are at; one with none before it is where it was measured.
+ * The very rows given when nothing moves.
  */
-export function carryEnds(
-  rows: readonly LabelPoint[],
-  shotId: string,
+export function settleEnds(
+  rows: LabelPoint[],
   startScore: LabelStartScore | null = null,
 ): LabelPoint[] {
-  const point = rows.find((p) => p.shots.some((s) => s.id === shotId));
-  const shot = point?.shots.find((s) => s.id === shotId);
-  const far = shot ? farSide(shot.contactY) : null;
-  if (!point || !shot || far === null || shot.hitter === null) return [...rows];
-  const p1Far = far === (shot.hitter === "p1");
-
-  const game = gameOf(rows, point, startScore);
-  const here = game.findIndex((g) => g.point.id === point.id);
-  if (here === -1) return [...rows];
   const next = new Map<string, LabelPoint>();
-  for (const g of game.slice(here)) {
-    const p1FarHere = p1Far !== (g.swapped !== game[here].swapped);
-    const ordered = orderLabelShots(g.point.shots);
-    const after = new Set(
-      (g.point.id === point.id
-        ? ordered.slice(ordered.findIndex((s) => s.id === shotId) + 1)
-        : ordered
-      ).map((s) => s.id),
-    );
-    let moved = false;
-    const shots = g.point.shots.map((s) => {
-      if (!after.has(s.id) || s.hitter === null) return s;
-      const patch = turnPatch(s, p1FarHere === (s.hitter === "p1"));
-      if (!patch) return s;
-      moved = true;
-      const put = applyLabelShotPatch(s, patch);
-      // A stroke taken off by a miss turns too, so it is right if it is given
-      // back, but moving it does not give it back.
-      return s.status === "deleted" ? { ...put, status: s.status } : put;
-    });
-    if (moved) next.set(g.point.id, { ...g.point, shots });
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.status === "deleted" || seen.has(row.id)) continue;
+    // Whether p1 is far with no changes of end counted, once a hit has said.
+    let p1Far: boolean | null = null;
+    for (const { point, swapped } of gameOf(rows, row, startScore)) {
+      seen.add(point.id);
+      const put = new Map<string, LabelShot>();
+      for (const shot of orderLabelShots(point.shots)) {
+        const far = isPlaced(shot) ? farSide(shot.contactY) : null;
+        if (far !== null && shot.hitter && shot.status !== "deleted") {
+          p1Far = (far === (shot.hitter === "p1")) !== swapped;
+          continue;
+        }
+        if (shot.hitter === null) continue;
+        const patch: LabelShotPatch | null =
+          p1Far === null
+            ? measuredPatch(shot)
+            : turnPatch(shot, (p1Far !== swapped) === (shot.hitter === "p1"));
+        if (patch) put.set(shot.id, applyLabelShotPatch(shot, patch));
+      }
+      if (put.size > 0) {
+        next.set(point.id, {
+          ...point,
+          shots: point.shots.map((s) => put.get(s.id) ?? s),
+        });
+      }
+    }
   }
-  return rows.map((p) => next.get(p.id) ?? p);
+  return next.size === 0 ? rows : rows.map((p) => next.get(p.id) ?? p);
 }
