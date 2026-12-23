@@ -27,11 +27,11 @@ const CARDS: Record<string, Partial<FilmCourtProps>> = {
   point: {},
   long: { caption: "24 shots" },
   between: { mode: "none" },
-  match: { mode: "match", title: "Whole match", caption: "114 points" },
+  match: { mode: "match", title: "Whole match", caption: "114 pts" },
   names: {
     mode: "match",
     title: "Whole match",
-    caption: "114 points",
+    caption: "114 pts",
     youName: "Fernandez-Lopez",
     opponentName: "Konstantinidis",
   },

@@ -1197,7 +1197,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   );
   const courtCaption =
     courtMode === "match"
-      ? `${p.visiblePoints.length} points`
+      ? // "pts": the players' names share its line, on a card 168px wide.
+        `${p.visiblePoints.length} ${p.visiblePoints.length === 1 ? "pt" : "pts"}`
       : `${rallyShots} ${rallyShots === 1 ? "shot" : "shots"}`;
 
   /* ── The board's column ──────────────────────────────────────────────── */

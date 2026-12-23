@@ -37,11 +37,7 @@ test("the words and the count, and nothing empty between them", async ({
     "Bounce",
     "24 shots",
   ]);
-  await expect(line(page, "match")).toHaveText([
-    "Reid",
-    "Alvarez",
-    "114 points",
-  ]);
+  await expect(line(page, "match")).toHaveText(["Reid", "Alvarez", "114 pts"]);
 });
 
 test("between points no mark is drawn, so none is explained", async ({
