@@ -43,6 +43,7 @@ import {
   type MatchFormat,
   type MatchScore,
 } from "@/lib/matches/patch-match";
+import { changeMatchScoring } from "@/lib/matches/change-scoring";
 import {
   dayLabel,
   droppedDetailsLine,
@@ -201,6 +202,8 @@ interface Loaded {
   analysis: { status: AnalysisStatus } | null;
   /** A retry of the analysis could run, so its scoring can change. */
   awaitingRetry: boolean;
+  /** Analysed, and the viewer may have its points counted the other way. */
+  canChangeScoring?: boolean;
   event: EventContext | null;
   canAttach: boolean;
   /** On a line, and the viewer may take it off (`detach_match_from_event_line`). */
@@ -504,8 +507,20 @@ export function EditMatchDialog({
       ? "import"
       : null;
   const formatEditable = !!match && !linked && !analyzed && !pendingLine;
+  /** Counted already: a change goes through `changeMatchScoring`, not PATCH. */
+  const recounts = loaded?.canChangeScoring === true;
   const scoringEditable =
-    !!match && !linked && !pendingLine && loaded?.awaitingRetry === true;
+    !!match &&
+    !linked &&
+    !pendingLine &&
+    (loaded?.awaitingRetry === true || recounts);
+  const recount =
+    scoringEditable &&
+    recounts &&
+    format.adScoring !== null &&
+    format.adScoring !== (match?.format?.ad_scoring ?? null)
+      ? format.adScoring
+      : null;
   /**
    * The score in the cells differs from the stored one on a match whose
    * analysis can be rebuilt: the note shows, and Save splits in two. The
@@ -800,6 +815,7 @@ export function EditMatchDialog({
       };
     } else if (
       scoringEditable &&
+      !recounts &&
       format.adScoring !== null &&
       format.adScoring !== (match?.format?.ad_scoring ?? null)
     ) {
@@ -866,6 +882,30 @@ export function EditMatchDialog({
               }
             : undefined,
         });
+      }
+
+      // Before a rebuild, which counts with the scoring as it is saved.
+      if (recount !== null) {
+        const counted = await changeMatchScoring({
+          matchId,
+          adScoring: recount,
+        });
+        if (!counted.ok) {
+          setError(
+            `Your other changes were saved, but the scoring wasn't: ${counted.error}`,
+          );
+          setSaving(false);
+          router.refresh();
+          return;
+        }
+        if (!(rebuild && rebuildOffer)) {
+          push({
+            tone: "success",
+            title: counted.statsRebuilt
+              ? `Counted again with ${recount ? "ad" : "no-ad"} scoring`
+              : "Scoring saved, but the stats could not be rebuilt",
+          });
+        }
       }
 
       forgetMatchDetails(matchId);
@@ -1031,7 +1071,8 @@ export function EditMatchDialog({
           adScoring: match.format?.ad_scoring ?? null,
           playOnLets: match.format?.play_on_lets ?? null,
         },
-        // The analysis failed, so nothing was analyzed as anything yet.
+        // The analysis failed, so nothing was analyzed as anything yet; or
+        // the scoring is a field above, and says it.
         analyzed: scoringEditable ? null : analyzed,
         linked,
         durationMs: match.duration,
@@ -1557,6 +1598,15 @@ export function EditMatchDialog({
                       }
                     />
                   </div>
+                  {/* Beside the field, not under it: the dialog scrolls, and a
+                      line below its last row would open out of sight. */}
+                  {recount !== null && (
+                    <span className="col-span-2 self-end text-[12px] leading-[1.5] text-[var(--ink-600)]">
+                      Saving counts every point again with{" "}
+                      {recount ? "ad" : "no-ad"} scoring. The score you entered
+                      stays the same.
+                    </span>
+                  )}
                   {formatEditable && (
                     <div className="flex min-w-0 flex-col gap-2">
                       <span className="text-[11px] text-[var(--ink-600)]">

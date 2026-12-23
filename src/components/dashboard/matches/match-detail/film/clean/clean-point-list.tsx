@@ -104,6 +104,7 @@ import {
   type LabelPoint,
   type LabelShot,
   type LabelSide,
+  type MatchScore,
 } from "@/lib/services/labels/session";
 import {
   labellerCall,
@@ -160,6 +161,8 @@ import {
   type UnreadScore,
 } from "./clean-flags";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
+import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
+import { CleanScoringStrip } from "./clean-scoring-strip";
 import type { CleanSession } from "./use-clean-session";
 
 /** The cleaning list's width: the console's rail less its time and positions. */
@@ -243,6 +246,7 @@ export function useCleanTools({
   onUndoSave,
   ballEnds,
   strip,
+  matchScore,
 }: {
   on: boolean;
   session: CleanSession;
@@ -267,6 +271,8 @@ export function useCleanTools({
   ballEnds?: ReadonlyMap<string, { x: number; y: number }>;
   /** Compare mode's strip, or the last refusal, under the header. */
   strip: React.ReactNode;
+  /** The score entered on the match: only ever read. */
+  matchScore: MatchScore | null;
 }): { tools: PointListTools; context: CleanContext } {
   const { rows, points, marks, scores, adScoring, startScore } = session;
   const { moveGameBoundary, dismissSuggestion } = session;
@@ -326,6 +332,16 @@ export function useCleanTools({
         : null,
     [on, canDrag, rows, adScoring, startScore, scores.games, marks],
   );
+
+  // Ad or no-ad: asked about where the points say the match was filed wrong,
+  // and changed at any time from the ⋯.
+  const mayScore = canDrag && !verified && session.compare === null;
+  const { setAdScoring } = session;
+  const asksAd = useMemo(
+    () => mayScore && asksAboutAd(rows, adScoring, startScore),
+    [mayScore, rows, adScoring, startScore],
+  );
+  const firstPointId = rows.find((r) => r.status !== "deleted")?.id;
 
   // A game's header in the air and the point it would land above, as the
   // console's rail plans it (`gameDropPoints`): the gap nearest the cursor,
@@ -412,6 +428,10 @@ export function useCleanTools({
           canUndo={session.canUndo}
           onUndo={session.undo}
           changed={session.changed}
+          adScoring={adScoring}
+          onScoring={
+            mayScore ? (ad) => setAdScoring(ad, matchScore) : undefined
+          }
           startSet={startScore !== null}
           startsLate={startsAfterLoveAll(session.source[0])}
           onSetStart={() => setStartEditing(true)}
@@ -433,6 +453,19 @@ export function useCleanTools({
       strip: (
         <>
           {strip}
+          {mayScore ? (
+            <CleanScoringStrip
+              asks={asksAd}
+              adScoring={adScoring}
+              changed={session.scoringChanged}
+              onAnswer={(ad) => {
+                if (ad) setAdScoring(true, matchScore);
+                else if (firstPointId)
+                  dismissSuggestion(firstPointId, NO_AD_KEY);
+              }}
+              onUndo={session.undo}
+            />
+          ) : null}
           {startScore !== null && !startEditing ? (
             <div className={RAIL_TONE_CLASS.dark}>
               <LabelStartScoreLine
@@ -720,6 +753,12 @@ export function useCleanTools({
     moveGameBoundary,
     dismissSuggestion,
     guide,
+    adScoring,
+    asksAd,
+    firstPointId,
+    matchScore,
+    mayScore,
+    setAdScoring,
   ]);
 
   const context = useMemo<CleanContext>(
@@ -851,6 +890,8 @@ function CleanHeader({
 function SessionMenu({
   canEdit,
   changed,
+  adScoring,
+  onScoring,
   startSet,
   startsLate,
   onSetStart,
@@ -862,6 +903,9 @@ function SessionMenu({
 }: {
   canEdit: boolean;
   changed: number;
+  adScoring: boolean;
+  /** Absent where the scoring is not this viewer's to change. */
+  onScoring?: (adScoring: boolean) => void;
   startSet: boolean;
   /** The film's first point is not at 0–0: only then is a start worth asking. */
   startsLate: boolean;
@@ -904,6 +948,23 @@ function SessionMenu({
         </button>
       }
     >
+      {onScoring ? (
+        <>
+          <FilmDarkMenuLabel>Scoring</FilmDarkMenuLabel>
+          <FilmDarkMenuItem
+            label="Ad"
+            chosen={adScoring}
+            onSelect={pick(() => onScoring(true))}
+          />
+          <FilmDarkMenuItem
+            label="No-ad"
+            description="One point at 40–40"
+            chosen={!adScoring}
+            onSelect={pick(() => onScoring(false))}
+          />
+          <FilmDarkMenuDivider />
+        </>
+      ) : null}
       <FilmDarkMenuItem
         label="Keyboard shortcuts"
         onSelect={pick(onShowShortcuts)}

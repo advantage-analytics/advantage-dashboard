@@ -1831,6 +1831,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const flagRows = flagInput?.rows;
   const flagStart = flagInput?.startScore;
   const flagCalls = flagInput?.calls;
+  const flagAd = flagInput?.adScoring;
   const cleanNames = useMemo(
     () => sideNames(match.player1.name, match.player2.name),
     [match.player1.name, match.player2.name],
@@ -1851,11 +1852,11 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       ? cleanUi.guide(flagInput, cleanScore, cleanNames, openId)
       : null;
   // The session is a new object each render; its scores and marks are worked
-  // out from its rows, start score and vendor calls alone.
+  // out from its rows, scoring, start score and vendor calls alone.
   const guideRead = useMemo(
     () => guideAt(null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flagRows, flagStart, flagCalls, cleanScore, cleanNames],
+    [flagRows, flagAd, flagStart, flagCalls, cleanScore, cleanNames],
   );
   // Only a set a game short reads the open point, whose game stays listed
   // while it is checked through: any other time, opening one changes nothing.
@@ -3071,6 +3072,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 selectedShotId={isFolded ? null : (cleanShot?.id ?? null)}
                 onChecked={foldChecked}
                 guide={guide}
+                matchScore={cleanScore}
                 onCheckedOn={onCheckedOn}
                 onSelectPoint={selectCleanPoint}
                 onSelectShot={selectCleanShot}

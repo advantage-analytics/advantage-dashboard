@@ -19,7 +19,8 @@
  *   - a retry of a failed analysis tells the vendor (`retryAdScoring`).
  *
  * Deliberately not written anywhere else. `processing_jobs.ad_scoring` stays
- * what the vendor was told, and `matches.format` belongs to Edit match.
+ * what the vendor was told, and `matches.format` belongs to the match's owner:
+ * Edit match, and Check match once it was analysed.
  */
 
 import type { AdminClient } from "@/lib/supabase/admin";
@@ -42,6 +43,26 @@ export function readFormatAdScoring(format: unknown): boolean | null {
   if (!format || typeof format !== "object") return null;
   const value = (format as Record<string, unknown>).ad_scoring;
   return typeof value === "boolean" ? value : null;
+}
+
+/**
+ * A match's format with the scoring its owner says it was played with, once it
+ * was analysed. `scoring_corrected` marks it a person's word, so
+ * `ownerCorrectedScoring` counts it above what the job was submitted with.
+ */
+export function withCorrectedScoring(
+  format: Record<string, unknown> | null,
+  adScoring: boolean,
+): Record<string, unknown> {
+  return { ...format, ad_scoring: adScoring, scoring_corrected: true };
+}
+
+/** The owner's correction (`withCorrectedScoring`), or null with none. */
+export function ownerCorrectedScoring(format: unknown): boolean | null {
+  if (!format || typeof format !== "object") return null;
+  return (format as Record<string, unknown>).scoring_corrected === true
+    ? readFormatAdScoring(format)
+    : null;
 }
 
 export function resolveLabelAdScoring(
@@ -73,7 +94,8 @@ export async function readJobAdScoring(
 
 /**
  * What a labeller last set this match's scoring to: the newest analyst session
- * with its own `ad_scoring`, or null when none has one. A self review has no
+ * with its own `ad_scoring`, or null when none has one. Its owner's own
+ * correction (`ownerCorrectedScoring`) comes after it. A self review has no
  * writer for the column and is left out. The caller decides what a read error
  * means to it.
  */

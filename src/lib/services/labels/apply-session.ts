@@ -88,6 +88,11 @@ export interface LabelApplyBackup {
   errorTags?: Row[];
   matchStats: Row[];
   /**
+   * `matches.format` before a check that changed its scoring, for that save's
+   * undo. Absent from every other backup.
+   */
+  format?: Record<string, unknown> | null;
+  /**
    * The job's `derivation_quality.fold` before this publish — `null` when it
    * held none. Absent from backups made before it was kept, and from one
    * whose read failed; `restoreFold` then leaves the job's fold alone.

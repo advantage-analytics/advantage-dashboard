@@ -111,6 +111,7 @@ test.beforeAll(async () => {
               "tests/fixtures/supabase-client-browser-mock.ts",
             ),
             "@/lib/matches/edit-match-suggestions": mocks,
+            "@/lib/matches/change-scoring": mocks,
             "@/lib/schedule/attach-line": mocks,
             "@/lib/data/programs-server": mocks,
             "@/components/dashboard/matches/match-drawer": mocks,
@@ -238,6 +239,62 @@ test.describe("Edit match's format controls", () => {
     await expect(caption(page, "Scoring")).toHaveCount(0);
     await expect(page.getByText(/^Analyzed as/)).toBeVisible();
     expect(await save(page)).not.toHaveProperty("format");
+  });
+
+  const CHECKABLE = { ...COMPLETED, canChangeScoring: true };
+  const NOTE = /Saving counts every point again with ad scoring/;
+  const asked = (page: Page) =>
+    page.evaluate(
+      () => (window as unknown as { scoringAsked?: unknown[] }).scoringAsked,
+    );
+
+  test("an analysed match its owner may check has its points counted again", async ({
+    page,
+  }, testInfo) => {
+    const errors = await open(page, CHECKABLE);
+    await expect(caption(page, "Scoring")).toBeVisible();
+    await expect(caption(page, "Format")).toHaveCount(0);
+    await expect(page.getByText(NOTE)).toHaveCount(0);
+    await menu(page, "Scoring").click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
+    // In sight with no scrolling: the dialog does not grow for it.
+    await expect(page.getByText(NOTE)).toBeInViewport({ ratio: 1 });
+    await page.screenshot({
+      path: testInfo.outputPath("recount-note.png"),
+      animations: "disabled",
+    });
+    // Never through PATCH: that refuses an analysed match's format.
+    expect(await save(page)).not.toHaveProperty("format");
+    await expect
+      .poll(() => asked(page))
+      .toEqual([{ matchId: "m-1", adScoring: true }]);
+    expect(errors).toEqual([]);
+  });
+
+  test("left as it was, nothing is counted again", async ({ page }) => {
+    await open(page, CHECKABLE);
+    await save(page);
+    expect(await asked(page)).toBeUndefined();
+  });
+
+  test("a refused change says what was saved and what was not", async ({
+    page,
+  }) => {
+    await open(page, CHECKABLE);
+    await page.evaluate(() => {
+      (window as unknown as { scoringAnswer: unknown }).scoringAnswer = {
+        ok: false,
+        error: "Advantage is reviewing this match.",
+      };
+    });
+    await menu(page, "Scoring").click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
+    await save(page);
+    await expect(
+      page.getByText(
+        "Your other changes were saved, but the scoring wasn't: Advantage is reviewing this match.",
+      ),
+    ).toBeVisible();
   });
 
   test("a hand-scored match keeps all three controls", async ({ page }) => {

@@ -23,16 +23,24 @@ import {
   type WirePoint,
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelStartScore } from "@/lib/services/labels/session";
+import {
+  readFormatAdScoring,
+  withCorrectedScoring,
+} from "@/lib/services/labels/ad-scoring";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
-import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  readsAsAdScoring,
+  toLabelPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { parseMatchScore } from "@/lib/data/labels-server";
 import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
+import { sentToBeVerified } from "@/lib/services/labels/scoring-change";
 import { recountToCheck, storeToCheck } from "@/lib/services/labels/to-check";
 import { UUID_RE } from "@/lib/admin/validation";
 
@@ -73,28 +81,6 @@ const REVIEWING =
   "Advantage is reviewing this match, so it can't be changed here until that's done.";
 const CHANGED =
   "This match's points changed since you started checking. Reload the page and check it again.";
-
-/**
- * Whether the match's analysis is marked to be verified by a person
- * (`processing_jobs.verify`): a Player Verified upload, or a check its owner
- * paid for. The labellers' publish will replace every point, so nothing is
- * changed here from then on, even if the match has not reached their To do
- * yet (which is all `loadVerificationPending` can see).
- */
-async function sentToBeVerified(
-  db: ReturnType<typeof createAdminClient>,
-  matchId: string,
-): Promise<boolean> {
-  const { data } = await db
-    .from("processing_jobs")
-    .select("verify")
-    .eq("match_id", matchId)
-    .eq("status", "completed")
-    .order("completed_at", { ascending: false })
-    .limit(1)
-    .maybeSingle<{ verify: boolean | null }>();
-  return data?.verify === true;
-}
 
 /**
  * Check match: save the owner's (or an admin's) fixes and rebuild the
@@ -140,7 +126,7 @@ export async function saveCleanMatch(
         .eq("id", matchId)
         .maybeSingle<{
           verified: boolean | null;
-          format: { best_of?: number } | null;
+          format: ({ best_of?: number } & Record<string, unknown>) | null;
           score: unknown;
         }>(),
       readPublished(db, matchId),
@@ -191,13 +177,26 @@ export async function saveCleanMatch(
     }
 
     const before = toLabelPoints(source);
+    // Ad or no-ad, as the points were counted and as they are now. The room
+    // reads the first the same way (`useCleanSession`), so a difference is
+    // the checker's own change.
+    const adBefore =
+      readFormatAdScoring(match.format) ?? readsAsAdScoring(source);
+    const adScoring = input.adScoring === true;
+    const format =
+      adScoring === adBefore
+        ? undefined
+        : {
+            before: match.format,
+            after: withCorrectedScoring(match.format, adScoring),
+          };
     const cleaned = unpackRows(input.rows);
     // "Cleaned" is the server's to say: the browser's word that nothing is
     // left to check is only what makes it worth working out here.
     const leftInput = {
       rows: cleaned,
       seeded: before,
-      adScoring: input.adScoring === true,
+      adScoring,
       startScore: input.startScore ?? null,
       matchScore: parseMatchScore(match.score ?? null),
       source,
@@ -219,7 +218,8 @@ export async function saveCleanMatch(
       published,
       before,
       after: cleaned,
-      adScoring: input.adScoring === true,
+      adScoring,
+      adScoringBefore: adBefore,
       bestOf: match.format?.best_of ?? 3,
       start: input.startScore ?? null,
       newId: randomUUID,
@@ -232,7 +232,7 @@ export async function saveCleanMatch(
         pointId: plan.problemPointIds[0],
       };
     }
-    if (isEmptyPlan(plan)) {
+    if (isEmptyPlan(plan) && !format) {
       // Nothing to write to the points (a question answered "It's right",
       // say), but the cleaning may have just been finished by it.
       // One that leaves something to check takes the word back, like any
@@ -246,6 +246,7 @@ export async function saveCleanMatch(
       plan,
       published,
       beside: { jobId, matchStats: stats },
+      format,
     });
     // Cleaned once nothing is left to check; a save that leaves some (or
     // unticks what an earlier one finished) takes the word back.

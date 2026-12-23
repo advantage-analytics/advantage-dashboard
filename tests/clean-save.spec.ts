@@ -436,6 +436,8 @@ test("rows survive the trip to the server", () => {
 function fakeDb(
   tables: Record<string, unknown[]> = {},
   backup: unknown = null,
+  /** What `write_match_rows` answers with, when it refuses. */
+  refusal: string | null = null,
 ) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const removed: string[] = [];
@@ -451,13 +453,23 @@ function fakeDb(
     for (const op of ["select", "eq", "in", "order", "limit", "range"]) {
       chain[op] = () => chain;
     }
+    chain.maybeSingle = async () => ({
+      data: tables[table]?.[0] ?? null,
+      error: null,
+    });
+    chain.update = (args: Record<string, unknown>) => {
+      calls.push({ name: `update ${table}`, args });
+      return chain;
+    };
     return chain;
   };
   const db = {
     from: builder,
     rpc: async (name: string, args: Record<string, unknown>) => {
       calls.push({ name, args });
-      return { data: true, error: null };
+      return refusal && name === "write_match_rows"
+        ? { data: null, error: { message: refusal } }
+        : { data: true, error: null };
     },
     storage: {
       from: () => ({
@@ -604,4 +616,114 @@ test("undo refuses a match that no longer reads as cleaned", async () => {
   const result = await undoCleanSave({ db, matchId: MATCH });
   expect(result.ok).toBe(false);
   expect(named(calls)).not.toContain("write_match_rows");
+});
+
+/** Eight points of one game, to 40–40 and on: ad, filed as no-ad. */
+function deuceGame() {
+  const winners = [true, true, true, false, false, false, true, false];
+  return winners.map((won, i) =>
+    pt({
+      id: `d${i + 1}`,
+      pointNumber: i + 1,
+      videoTime: i * 10,
+      serverIsPlayer1: true,
+      wonByPlayer1: won,
+      resultType: "Ace",
+      shots: [],
+    }),
+  );
+}
+function filedNoAd() {
+  const before = toLabelPoints(deuceGame());
+  const built = buildAppliedRows({
+    points: before,
+    adScoring: false,
+    bestOf: 3,
+  });
+  const points: Row[] = built.points.map((p) => ({
+    id: p.labelPointId,
+    ...pointInsertRow(MATCH, p),
+    flags: [],
+  }));
+  const base = {
+    matchId: MATCH,
+    published: { points, shots: [] as Row[] },
+    before,
+    after: before,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  };
+  return { points, base };
+}
+const NO_AD = { best_of: 3, ad_scoring: false };
+const AD = { best_of: 3, ad_scoring: true, scoring_corrected: true };
+
+test("ad instead of no-ad, and nothing else: the points past 40–40 are counted again", () => {
+  const { base } = filedNoAd();
+  const p = planCleanSave({ ...base, adScoring: true, adScoringBefore: false });
+  expect(p.problems).toEqual([]);
+  expect(p.moved).toBe(true);
+  const last = p.updatePoints.find((u) => u.id === "d8")!;
+  expect(last.patch.point_score).toMatch(/ad/i);
+  // The score a point was played at is not an edit to the point.
+  expect(p.changed).toBe(0);
+  expect(p.updatePoints.map((u) => u.id)).not.toContain("d1");
+  // Told only the new scoring, the plan would find nothing to write.
+  expect(isEmptyPlan(planCleanSave({ ...base, adScoring: true }))).toBe(true);
+});
+
+test("the scoring is written with the points, and put back if they fail", async () => {
+  const { points, base } = filedNoAd();
+  const save = (db: AdminClient) =>
+    writeCleanSave({
+      db,
+      matchId: MATCH,
+      plan: planCleanSave({ ...base, adScoring: true, adScoringBefore: false }),
+      published: { points, shots: [], bookmarks: [] },
+      format: { before: NO_AD, after: AD },
+    });
+  const formats = (calls: { name: string; args: Row }[]) =>
+    calls.filter((c) => c.name === "update matches").map((c) => c.args.format);
+
+  const good = fakeDb();
+  expect((await save(good.db)).ok).toBe(true);
+  expect(formats(good.calls)).toEqual([AD]);
+  // Never the score the player entered.
+  for (const c of good.calls) {
+    if (c.name === "update matches") expect(c.args).not.toHaveProperty("score");
+  }
+
+  const bad = fakeDb({}, null, "timed out");
+  expect((await save(bad.db)).ok).toBe(false);
+  expect(formats(bad.calls)).toEqual([AD, NO_AD]);
+});
+
+test("undo puts the scoring back with the points", async () => {
+  const { points } = filedNoAd();
+  const key = `label-backups/${MATCH}/none/2026-12-22T00-00-00-000Z.json`;
+  const { db, calls } = fakeDb(
+    {
+      processing_jobs: [{ id: "job", label_backup_keys: [key] }],
+      points,
+      shots: [],
+      matches: [{ format: AD }],
+    },
+    {
+      kind: "label-apply-backup",
+      version: 1,
+      matchId: MATCH,
+      sessionId: null,
+      points,
+      shots: [],
+      bookmarks: [],
+      matchStats: [],
+      format: NO_AD,
+    },
+  );
+  // No point reads as cleaned: the save changed the scoring alone.
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
+  expect(calls.find((c) => c.name === "update matches")!.args).toEqual({
+    format: NO_AD,
+  });
 });
