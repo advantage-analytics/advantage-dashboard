@@ -25,9 +25,9 @@
 // sign-in and this script never sees a password. It is a credential: delete it
 // after.
 //
-// Exit codes: 0 pass or warn, 1 fail (or could not run), 2 no storage state.
+// Exit codes: 0 pass or warn, 1 fail (or could not run), 2 no storage state
+// or setup missing ("BLOCKED-ENV:").
 
-import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
 import {
   existsSync,
@@ -42,6 +42,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { loadEnvLocal } from "../lib/env.ts";
+import { BLOCKED, launchChromium, serverEnv } from "../eyes-on/environment.mjs";
 import { ACTS_ON_DATA, parsePathSpec } from "../eyes-on/path-spec.mjs";
 import { compareRuns, median, verdictOf } from "./compare.mjs";
 
@@ -103,7 +104,7 @@ const parsed = specs.map((spec) => {
 loadEnvLocal(ROOT);
 // Without it the counter counts nothing, and nothing compares equal to nothing.
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-if (!supabaseUrl) stopWith("NEXT_PUBLIC_SUPABASE_URL is unset", 2);
+if (!supabaseUrl) stopWith(`${BLOCKED} NEXT_PUBLIC_SUPABASE_URL unset`, 2);
 const dbHost = new URL(supabaseUrl).host;
 
 // ── server ─────────────────────────────────────────────────────────────────
@@ -141,7 +142,7 @@ const server = spawn(
     cwd: dir,
     stdio: "ignore",
     env: {
-      ...process.env,
+      ...serverEnv(process.env),
       SPEED_FETCH_LOG: fetchLog,
       SPEED_FETCH_HOST: supabaseUrl,
       NODE_OPTIONS: [
@@ -258,7 +259,9 @@ async function dbSettled(page) {
   return seen;
 }
 
-const browser = await chromium.launch();
+const browser = await launchChromium().catch((error) =>
+  stopWith(error.message, error.message.startsWith(BLOCKED) ? 2 : 1),
+);
 
 async function open(spec) {
   const context = await browser.newContext({
