@@ -11,6 +11,7 @@
  */
 
 import {
+  CONTAINER_FRAME_RATE_DEADLINE_MS,
   readAverageFrameRate,
   readContainerVideoFormat,
 } from "@/lib/video/container-frame-rate";
@@ -247,20 +248,26 @@ export async function probeVideo(
   const averageFpsPromise = readAverageFrameRate(file);
   const formatPromise = readContainerVideoFormat(file);
   const timeoutMs = options.metadataTimeoutMs ?? metadataTimeoutMs(file.size);
+  const startedAt = performance.now();
+
+  const attempt = () =>
+    probeOnce(file, timeoutMs, startedAt, averageFpsPromise, formatPromise);
 
   try {
-    return await probeOnce(file, timeoutMs, averageFpsPromise, formatPromise);
+    return await attempt();
   } catch (err) {
     if (!(err instanceof VideoProbeTimeoutError)) throw err;
     // One more try on a fresh element: the timeouts seen were transient, and
     // a refusal costs the person a re-pick they cannot tell is needed.
-    return probeOnce(file, timeoutMs, averageFpsPromise, formatPromise);
+    return attempt();
   }
 }
 
 async function probeOnce(
   file: File,
   timeoutMs: number,
+  /** When the container reads were started (`performance.now()`). */
+  startedAt: number,
   averageFpsPromise: Promise<number | null>,
   formatPromise: ReturnType<typeof readContainerVideoFormat>,
 ): Promise<VideoProbe> {
@@ -302,6 +309,13 @@ async function probeOnce(
       video.addEventListener("error", onError);
     });
 
+    // The container reads give up after their own short deadline. A browser
+    // busy enough to open the file later than that may have starved them too,
+    // and a null from them skips the average frame rate check. Read again
+    // below, now that the file has opened, instead of trusting that null.
+    const openedLate =
+      performance.now() - startedAt > CONTAINER_FRAME_RATE_DEADLINE_MS;
+
     const width = video.videoWidth;
     const height = video.videoHeight;
     const durationSeconds = Number.isFinite(video.duration)
@@ -315,8 +329,14 @@ async function probeOnce(
     }
 
     const fps = await measureFps(video);
-    const averageFps = await averageFpsPromise;
-    const format = await formatPromise;
+    let averageFps = await averageFpsPromise;
+    let format = await formatPromise;
+    if (openedLate && (averageFps === null || format === null)) {
+      [averageFps, format] = await Promise.all([
+        averageFps ?? readAverageFrameRate(file),
+        format ?? readContainerVideoFormat(file),
+      ]);
+    }
 
     return {
       width,
