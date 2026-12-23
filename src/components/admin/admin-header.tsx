@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense, use } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -50,6 +51,18 @@ function withCount(label: string, count: number | undefined): string {
   return count && count > 0 ? `${label} · ${count}` : label;
 }
 
+/** A tab's label with its count, once the counts have streamed in. */
+function CountedLabel({
+  tab,
+  nav,
+}: {
+  tab: (typeof ADMIN_TABS)[number];
+  nav: AdminNavCounts | Promise<AdminNavCounts>;
+}) {
+  const counts = "then" in nav ? use(nav) : nav;
+  return withCount(tab.label, counts.tabs[tab.key]);
+}
+
 function isActive(pathname: string, href: string): boolean {
   if (href === "/admin") return pathname === "/admin";
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -65,7 +78,8 @@ export function AdminHeader({
   nav,
   viewer,
 }: {
-  nav: AdminNavCounts;
+  /** A promise from the layout, which does not wait for the counts. */
+  nav: AdminNavCounts | Promise<AdminNavCounts>;
   viewer: {
     name: string;
     email: string;
@@ -116,7 +130,11 @@ export function AdminHeader({
               aria-current={active ? "page" : undefined}
               className={cn(TAB_CLASS, active ? TAB_ON : TAB_OFF)}
             >
-              {withCount(tab.label, nav.tabs[tab.key])}
+              {/* The bare label until the counts land; a failed count is
+                  the bare label too. */}
+              <Suspense fallback={tab.label}>
+                <CountedLabel tab={tab} nav={nav} />
+              </Suspense>
             </Link>
           );
         })}

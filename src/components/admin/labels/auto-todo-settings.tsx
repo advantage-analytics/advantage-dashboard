@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   excludeAutoTodoWorkspaceAction,
   includeAutoTodoWorkspaceAction,
@@ -19,7 +18,7 @@ import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
  *
  * `AutoTodoSettings` draws it from props (also on `/design/labels-auto`);
  * `AutoTodoPanel` is the live one, saving through the admin's actions
- * (`auto-todo-session.ts`) and refreshing the page.
+ * (`auto-todo-session.ts`).
  *
  * With the switch on, a match enters To do when its results land, under the
  * same rules an admin's Add already follows (video to label, not a test
@@ -37,7 +36,6 @@ export interface AutoTodoExclusion {
 
 /** The live panel on Admin › Labels: the settings card, saved as it changes. */
 export function AutoTodoPanel({ panel }: { panel: AutoTodoPanelData }) {
-  const router = useRouter();
   const [enabled, setEnabled] = useState(panel.enabled);
   // Follow the server's value when a refresh brings a different one (another
   // admin's change), the render-time way rather than in an effect.
@@ -59,9 +57,7 @@ export function AutoTodoPanel({ panel }: { panel: AutoTodoPanelData }) {
       if ("error" in result) {
         undo?.();
         setError(result.error);
-        return;
       }
-      router.refresh();
     });
   }
 

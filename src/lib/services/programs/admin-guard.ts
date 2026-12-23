@@ -30,22 +30,71 @@ export type AdminCheck =
   { ok: true; id: string } | { ok: false; status: 401 | 403 };
 
 export const checkAdmin = cache(async (): Promise<AdminCheck> => {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, status: 401 };
-
-  const { data } = await supabase
-    .from("users")
-    .select("is_admin")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  return data?.is_admin
-    ? { ok: true, id: user.id }
+  const session = await readAdminSession();
+  if (!session) return { ok: false, status: 401 };
+  return session.isAdmin
+    ? { ok: true, id: session.id }
     : { ok: false, status: 403 };
 });
+
+/** The signed-in user as the admin gate and the admin header read them. */
+export interface AdminSession {
+  id: string;
+  email: string;
+  isAdmin: boolean;
+  firstName: string | null;
+  lastName: string | null;
+  avatarPath: string | null;
+}
+
+/**
+ * The one read behind both gates below and the header's viewer, so a page
+ * that reaches several of them pays for it once. Null means no session.
+ *
+ * The auth check and the `users` row are read side by side, not one after the
+ * other: everything on an admin page waits for this. `getClaims()` supplies
+ * the id to start the row read with, and nothing more. `getUser()`, which
+ * asks the auth server, still decides who is signed in: the row counts only
+ * when it is that user's, and is read again when it is not.
+ */
+export const readAdminSession = cache(
+  async (): Promise<AdminSession | null> => {
+    const supabase = await createClient();
+    const readRow = async (id: string) =>
+      (
+        await supabase
+          .from("users")
+          .select("is_admin, first_name, last_name, avatar_path")
+          .eq("id", id)
+          .maybeSingle()
+      ).data;
+
+    const claimedId = await supabase.auth.getClaims().then(
+      ({ data }) => data?.claims.sub ?? null,
+      () => null,
+    );
+    const [
+      {
+        data: { user },
+      },
+      claimedRow,
+    ] = await Promise.all([
+      supabase.auth.getUser(),
+      claimedId ? readRow(claimedId) : null,
+    ]);
+    if (!user) return null;
+
+    const row = user.id === claimedId ? claimedRow : await readRow(user.id);
+    return {
+      id: user.id,
+      email: user.email ?? "",
+      isAdmin: row?.is_admin === true,
+      firstName: row?.first_name ?? null,
+      lastName: row?.last_name ?? null,
+      avatarPath: row?.avatar_path ?? null,
+    };
+  },
+);
 
 /** `checkAdmin()` as yes/no: the actor, or `null` for either refusal. */
 export async function requireAdmin(): Promise<{ id: string } | null> {
@@ -72,25 +121,16 @@ export async function requireAdmin(): Promise<{ id: string } | null> {
  */
 export const requireAdminOrNotFound = cache(
   async (): Promise<{ id: string }> => {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const session = await readAdminSession();
 
     // Back to the page that was asked for once signed in: the internal review
     // emails link straight to `/admin/requests?id=…`, and a bare `/login`
     // dropped the admin on the personal dashboard instead.
-    if (!user) redirect(await loginRedirectPath("/admin"));
+    if (!session) redirect(await loginRedirectPath("/admin"));
 
-    const { data } = await supabase
-      .from("users")
-      .select("is_admin")
-      .eq("id", user.id)
-      .maybeSingle();
+    if (!session.isAdmin) notFound();
 
-    if (!data?.is_admin) notFound();
-
-    return { id: user.id };
+    return { id: session.id };
   },
 );
 

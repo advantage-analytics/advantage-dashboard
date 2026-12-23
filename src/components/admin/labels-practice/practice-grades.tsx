@@ -267,9 +267,13 @@ export function PracticeGrades({
           setError(null);
           startTransition(async () => {
             const result = await remove(target.id, sourceSessionId);
-            if ("error" in result) setError(result.error);
             setDeleting(null);
-            router.refresh();
+            if ("error" in result) {
+              setError(result.error);
+              // A deletion revalidates this page itself; a refusal may mean
+              // the copy is already gone, so only that asks again.
+              router.refresh();
+            }
           });
         }}
       />
