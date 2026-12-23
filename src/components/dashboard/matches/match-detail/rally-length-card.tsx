@@ -12,6 +12,7 @@ import {
   RallyLengthBody,
   type RallyBandWatch,
 } from "@/components/dashboard/matches/match-detail/rally-length-body";
+import { useCutCounts } from "@/components/dashboard/matches/match-detail/use-cut-counts";
 import { surnameLabels } from "@/lib/data/match-utils";
 
 /**
@@ -54,6 +55,7 @@ export function RallyLengthCard() {
   const { meta, actions } = useMatchReport();
   const sides = useMatchSides();
   const { points } = useMatchData();
+  const counts = useCutCounts(RALLY_BAND_CUTS);
 
   const youIsPlayer1 = sides.you.isPlayer1;
   const [youName, oppName] = surnameLabels(sides.you.name, sides.opp.name);
@@ -77,6 +79,7 @@ export function RallyLengthCard() {
       youName={youName}
       oppName={oppName}
       watch={watch}
+      watchCount={(key) => counts[key]}
     />
   );
 }
