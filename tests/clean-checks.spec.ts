@@ -196,6 +196,8 @@ test.describe("a point with no ending", () => {
     expect(stops({ ...bare, checkedAt: "now" })).toEqual([]);
     expect(stops({ ...bare, ending: "winner" })).not.toContain(NO_ENDING_STOP);
     expect(stops({ ...bare, ending: "let_replayed" })).toEqual([]);
+    // Off the video: no stroke there could say how it ended.
+    expect(stops({ ...bare, shots: [] })).toEqual([]);
     // One question a point: the one its check waits on.
     expect(stops(lands("In", false))[0]).toBe("Was Johnson’s last shot in?");
     expect(stops(lands("In", false))).not.toContain(NO_ENDING_STOP);

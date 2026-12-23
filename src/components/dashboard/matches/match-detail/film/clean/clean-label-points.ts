@@ -14,7 +14,7 @@
  * server loader.
  */
 
-import { settledEnding } from "./clean-checks";
+import { playedOffVideo, settledEnding } from "./clean-checks";
 import { NOT_A_POINT } from "./not-a-point";
 import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
@@ -177,6 +177,7 @@ const SAVED_CHECK = "1970-01-01T00:00:00.000Z";
  */
 export function withCheckedEnding(row: LabelPoint): LabelPoint {
   if (row.checkedAt === null || row.ending !== null) return row;
+  if (playedOffVideo(row)) return row;
   const now = settledEnding(row);
   if (!now || now.winner !== row.winner) return { ...row, checkedAt: null };
   const { ending, endedBy } = now;

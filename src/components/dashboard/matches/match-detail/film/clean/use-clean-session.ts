@@ -108,6 +108,7 @@ import { positionPatch } from "@/lib/services/labels/shot-derived";
 
 import {
   endingCheck,
+  playedOffVideo,
   settledEnding,
   winnerMovedByCheck,
   type VendorCalls,
@@ -475,6 +476,7 @@ export function checkPointRows(
     replace(list, pointId, (p) => ({ ...p, checkedAt }));
   if (checkedAt === null || isNonPointEnding(point.ending)) return tick(rows);
   if (point.ending !== null && point.winner !== null) return tick(rows);
+  if (playedOffVideo(point)) return tick(rows);
   if (settledEnding(point) === null) {
     // The point just ticked: "this point", never a number the list does
     // not show.
@@ -1377,8 +1379,9 @@ export function useCleanSession(
         // what the edits are against.
         const moved =
           kept.truth === null && (kept.matchAd ?? matchAd) !== matchAd;
-        const read = kept.truth ? null : keptRowsReader();
-        const again = (list: LabelPoint[]) => (read ? read(list) : list);
+        const again = kept.truth
+          ? (list: LabelPoint[]) => list
+          : keptRowsReader();
         const step = (s: Step): Step => ({ ...s, rows: again(s.rows) });
         const steps = readHistory(
           kept.history,

@@ -576,6 +576,19 @@ test.describe("Check match: a checked point says how it ended", () => {
     });
   });
 
+  test("a point with no shot on the video is checked with its winner alone", () => {
+    const bare = { ...unnamed("In"), shots: [] };
+    const seeded = toLabelPoints([bare]);
+    const rows = checkPointRows(seeded, "u", "now");
+    if ("error" in rows) throw new Error(rows.error);
+    expect(rows[0]).toEqual({ ...seeded[0], checkedAt: "now" });
+    // Saved so, it opens checked, with nothing said to have been filled in.
+    const source = [{ ...bare, cleaned: true }];
+    const again = toLabelPoints(source);
+    expect(again[0].checkedAt).not.toBeNull();
+    expect(filledEndings(again, source)).toEqual([]);
+  });
+
   test("a point checked before has its ending filled in, and the film says so", () => {
     const source = [{ ...unnamed("Net"), cleaned: true }];
     const seeded = toLabelPoints(source);

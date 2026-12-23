@@ -24,7 +24,12 @@ import {
   type MatchScore,
 } from "@/lib/services/labels/session";
 
-import { checkQuestion, endingCheck, type VendorCalls } from "./clean-checks";
+import {
+  checkQuestion,
+  endingCheck,
+  playedOffVideo,
+  type VendorCalls,
+} from "./clean-checks";
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import { serveSidesOf } from "./clean-label-points";
 import { gameGuide, guideWords, type GameGuide } from "./clean-games";
@@ -192,7 +197,8 @@ export function cleanGuide(
       : [];
   });
   // Nor does a point with no ending say how it was won. Its check fills that
-  // in, or asks; until then it is one to check like the rest.
+  // in, or asks; until then it is one to check like the rest. Not one with no
+  // stroke on the video: nothing there could say.
   for (const stop of guessed) named.add(stop.pointId);
   const unended = input.rows
     .filter(
@@ -200,6 +206,7 @@ export function cleanGuide(
         row.ending === null &&
         row.checkedAt === null &&
         row.status !== "deleted" &&
+        !playedOffVideo(row) &&
         !named.has(row.id),
     )
     .map((row) => stopAt(row.id, NO_ENDING_STOP));

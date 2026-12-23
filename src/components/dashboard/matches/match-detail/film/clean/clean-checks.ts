@@ -80,6 +80,18 @@ const lastPlayed = (point: Pick<LabelPoint, "shots">): LabelShot | null =>
     .at(-1) ?? null;
 
 /**
+ * A point the score says was played, with no stroke on the video. There is
+ * nothing to read an ending off, so none is asked for: it is checked, and
+ * saved, with its winner alone, as a label publish writes it
+ * (`publishEnding`'s `off_video`).
+ */
+export function playedOffVideo(point: EndedPoint): boolean {
+  return (
+    point.ending === null && point.winner !== null && lastPlayed(point) === null
+  );
+}
+
+/**
  * How a point with no ending ended, where its strokes are enough to say so;
  * null where a person has to. Over 59 analyst sessions, where the last ball
  * and the stored winner disagree, a ball read out or in the net was right
