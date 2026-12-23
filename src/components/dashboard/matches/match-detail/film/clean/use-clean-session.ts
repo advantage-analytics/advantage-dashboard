@@ -1337,12 +1337,14 @@ export function useCleanSession(
   const points = useMemo(() => {
     const read = toMatchPoints(rows, seeded, source);
     if (truth) return withMovedScores(read, null, scores);
-    return rows === seeded
+    const saved = source.some((point) => point.cleaned || point.cleanEdited);
+    return rows === seeded && !saved
       ? read
       : withMovedScores(
           read,
           labelScores(seeded, adScoring, startScore),
           scores,
+          saved,
         );
   }, [rows, seeded, source, truth, adScoring, startScore, scores]);
   const { checked, total } = useMemo(() => labelProgress(rows), [rows]);

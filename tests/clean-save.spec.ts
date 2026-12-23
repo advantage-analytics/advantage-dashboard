@@ -605,3 +605,56 @@ test("undo refuses a match that no longer reads as cleaned", async () => {
   expect(result.ok).toBe(false);
   expect(named(calls)).not.toContain("write_match_rows");
 });
+
+/**
+ * Game 1 stops at 30–40 with the receiver winning its last point, then a
+ * second game: the games before game 2 are 0–1 by the last point.
+ */
+function shortGame() {
+  const won = [true, true, false, false, false, true, true];
+  const before = toLabelPoints(
+    won.map((wonByPlayer1, i) =>
+      pt({
+        id: `s${i + 1}`,
+        pointNumber: i + 1,
+        videoTime: (i + 1) * 100,
+        gameNumber: i < 5 ? 1 : 2,
+        serverIsPlayer1: i < 5,
+        wonByPlayer1,
+        resultType: "Winner",
+        shots: [],
+      }),
+    ),
+  );
+  const published = stored(before);
+  return { before, published };
+}
+
+test("a save replaces the games an earlier check counted wrong", () => {
+  const { before, published } = shortGame();
+  const second = published.points.filter((p) => p.game_number === 2);
+  const right = second[0].game_score;
+  expect(right).toBe("1-0"); // the server of game 2 is player 2
+  // As an earlier save left it, when game 1 was nobody's.
+  for (const p of second) p.game_score = "0-0";
+  const save = (ticked: string) =>
+    planCleanSave({
+      matchId: MATCH,
+      published,
+      before,
+      after: before.map((x) =>
+        x.id === ticked ? { ...x, winner: "p2" as const } : x,
+      ),
+      adScoring: true,
+      bestOf: 3,
+      start: null,
+      newId: () => "n",
+    });
+  const scoreOf = (p: ReturnType<typeof save>, id: string) =>
+    p.updatePoints.find((u) => u.id === id)?.patch.game_score;
+  // Never checked before: the stored score is the analysis's own, and stands.
+  expect(scoreOf(save("s7"), "s6")).toBeUndefined();
+  // Checked before: it is that check's count, and is counted again.
+  published.points[0].flags = ["self_cleaned"];
+  expect(scoreOf(save("s7"), "s6")).toBe(right);
+});

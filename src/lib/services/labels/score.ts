@@ -92,8 +92,12 @@ export interface LabelGameBand {
   server: LabelSide | null;
   /**
    * Who won the game: the winner of its last counted point, or null while
-   * no point of it counts. Kept for the readers that name a game by its
-   * last point; `set-scores.ts` tallies a set from `outcome`.
+   * no point of it counts. Every games tally reads this one (`gamesBefore`,
+   * `set-scores.ts`), never `outcome`: one point missing or won by the wrong
+   * player leaves a game short or over, and its last point still says who
+   * took it. Over 67 analysed matches as first published, the last point
+   * made 84 of 135 entered set scores and counting to four made 44
+   * (2026-12-23). `outcome` still says whether the game adds up.
    */
   winner: LabelSide | null;
   /** Every counted point of the game, by who won it — leftovers included. */
@@ -273,9 +277,8 @@ export function labelScores(
       decidedBy: decidedBy(game),
       outcome: gameOutcome(game),
     });
-    // The band's running count credits a game only once it is settled, as
-    // the set totals do (`set-scores.ts`): an unfinished game is nobody's.
-    if (game.won) set.won[game.won.by] += 1;
+    // By its last point, as the set totals do (`set-scores.ts`).
+    if (game.winner) set.won[game.winner] += 1;
   }
 
   const pointScores = new Map<string, LabelPointScore>();

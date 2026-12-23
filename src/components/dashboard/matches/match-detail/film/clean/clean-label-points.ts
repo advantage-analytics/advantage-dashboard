@@ -267,11 +267,14 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
  * (`now` against `was`): elsewhere the analysis's score stands, as read.
  * With no `was` the rows are not the match's own (compare mode) and the film
  * has no score for any of them, so every one is written, the sets' too.
+ * `recount` writes the games before each point everywhere: a match saved from
+ * a check before holds that check's count, not the analysis's reading.
  */
 export function withMovedScores(
   points: readonly MatchPoint[],
   was: LabelScores | null,
   now: LabelScores,
+  recount = false,
 ): MatchPoint[] {
   const games = (scores: LabelScores) =>
     new Map(scores.games.map((g) => [`${g.setNumber}-${g.gameNumber}`, g]));
@@ -299,7 +302,7 @@ export function withMovedScores(
     }
     if (
       gameAfter &&
-      (gameAfter !== gameBefore || point.gameScoreRaw === null)
+      (recount || gameAfter !== gameBefore || point.gameScoreRaw === null)
     ) {
       // The rows count player 1 first; the film's points, the server.
       const pair = gameAfter.split("–");
