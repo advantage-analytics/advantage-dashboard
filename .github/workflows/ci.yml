@@ -15,10 +15,15 @@
 # reproducing it here would need the Supabase keys this workflow avoids.
 name: CI
 
+# Each commit is tested once. The release PR into main is always the tip of
+# splitstep-integration, whose push run already put `verify` on that commit, so
+# neither the PR into main nor the push that merges it runs this again. A PR
+# opened into main by mistake gets no `verify`: retarget it and push to it.
 on:
   pull_request:
+    branches-ignore: [main]
   push:
-    branches: [main, splitstep-integration]
+    branches: [splitstep-integration]
 
 # A new push supersedes the run in flight for the same ref.
 concurrency:
@@ -34,7 +39,11 @@ jobs:
     # 40 still catches a genuinely hung job.
     timeout-minutes: 40
     steps:
+      # Two commits deep: a PR is checked out as its merge into the base, so
+      # HEAD^1 is the base and the diff against it is the whole PR.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -45,21 +54,49 @@ jobs:
       # "# lock files" entry that used to sit in .gitignore.
       - run: npm ci
 
+      # What the last push to splitstep-integration found clean, so these three
+      # only look at what changed. Read by file content: a checkout gives every
+      # file a new date. The key names everything that can change a verdict on a
+      # file nobody edited (the stylesheets set Prettier's class order).
+      - name: Restore format, lint and typecheck results
+        id: check-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules/.cache/prettier
+            node_modules/.cache/eslint
+            tsconfig.tsbuildinfo
+          key: checks-${{ runner.os }}-${{ hashFiles('package-lock.json', '.nvmrc', 'prettier.config.mjs', 'eslint.config.mjs', 'tsconfig.json', 'src/**/*.css') }}-${{ github.sha }}
+          restore-keys: |
+            checks-${{ runner.os }}-${{ hashFiles('package-lock.json', '.nvmrc', 'prettier.config.mjs', 'eslint.config.mjs', 'tsconfig.json', 'src/**/*.css') }}-
+
       # Ordered cheapest-first so the common failure reports in seconds.
       # `!cancelled()` on the rest means one red step still surfaces every
       # other problem in the same run, instead of one fix at a time. Never
       # `always()`: such a step ignores a cancel and the job timeout, so GitHub
       # waits five minutes, kills the runner and keeps none of the job's log.
       - name: Format
-        run: npm run format:check
+        run: npm run format:check -- --cache --cache-strategy content --cache-location node_modules/.cache/prettier/results
 
       - name: Lint
         if: ${{ !cancelled() }}
-        run: npm run lint
+        run: npm run lint -- --cache --cache-strategy content --cache-location node_modules/.cache/eslint/results
 
       - name: Typecheck
         if: ${{ !cancelled() }}
         run: npm run typecheck
+
+      # Pushes only: a PR reads the base branch's copy, and saving one per PR
+      # push would crowd the Playwright browsers out of the cache.
+      - name: Save format, lint and typecheck results
+        if: ${{ success() && github.event_name == 'push' && steps.check-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            node_modules/.cache/prettier
+            node_modules/.cache/eslint
+            tsconfig.tsbuildinfo
+          key: ${{ steps.check-cache.outputs.cache-primary-key }}
 
       # Most specs are unit tests over library code, but 12 of them really do
       # drive a browser, and a fresh runner has no Playwright binaries. The
@@ -97,8 +134,24 @@ jobs:
         run: npx playwright install-deps chromium
 
       # `node:test` files Playwright does not run; PGlite in memory, no secrets.
-      - name: Database contract tests
+      # They read only the paths below, so a PR that touches none of them skips
+      # them. A push always runs them: a newer push cancels the run before it,
+      # and only looking at the newest would miss what the cancelled one brought.
+      - name: Did anything the database tests read change?
         if: ${{ !cancelled() }}
+        id: database
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] &&
+            git diff --quiet HEAD^1 HEAD -- \
+              supabase tests/database tests/fixtures/service-court-cases.json \
+              package.json package-lock.json .nvmrc .github/workflows/ci.yml; then
+            run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Database contract tests
+        if: ${{ !cancelled() && steps.database.outputs.run != 'false' }}
         timeout-minutes: 5
         run: npm run test:database
 
