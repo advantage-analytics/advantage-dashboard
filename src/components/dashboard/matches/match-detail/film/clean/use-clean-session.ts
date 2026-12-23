@@ -85,6 +85,7 @@ import {
 } from "@/lib/services/labels/point-split";
 import { agreement, type Agreement } from "@/lib/services/labels/compare";
 import {
+  countsFromFirstPoint,
   gameKey,
   labelScores,
   type LabelScores,
@@ -1343,12 +1344,17 @@ export function useCleanSession(
   const points = useMemo(() => {
     const read = toMatchPoints(rows, seeded, source);
     if (truth) return withMovedScores(read, null, scores);
-    return rows === seeded
+    // An earlier check's edits: its count is stored, not the analysis's.
+    const saved =
+      source.some((point) => point.cleanEdited) &&
+      countsFromFirstPoint(startScore, source[0]);
+    return rows === seeded && !saved
       ? read
       : withMovedScores(
           read,
           labelScores(seeded, adScoring, startScore),
           scores,
+          saved,
         );
   }, [rows, seeded, source, truth, adScoring, startScore, scores]);
   const { checked, total } = useMemo(() => labelProgress(rows), [rows]);

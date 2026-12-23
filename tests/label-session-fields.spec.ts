@@ -687,7 +687,7 @@ test.describe("a score that doesn't add up, in the flag list", () => {
   test("gone when the labelled points agree with the score — the match record first", () => {
     // A stored reading that matches the rows does not hide a record that
     // does not: the record is the source of truth.
-    const stored = { ...labelSessionFixture(), finalScore: [[0, 0]] };
+    const stored = { ...labelSessionFixture(), finalScore: [[1, 0]] };
     expect(CHEVRON(black(stored, EMPTY_MARKS))).toContain(
       "data-score-mismatch",
     );
@@ -695,7 +695,7 @@ test.describe("a score that doesn't add up, in the flag list", () => {
     const agreed = {
       ...labelSessionFixture(),
       matchScore: null,
-      finalScore: [[0, 0]],
+      finalScore: [[1, 0]],
     };
     expect(header(black(agreed, EMPTY_MARKS))).not.toContain(
       "data-score-mismatch",
@@ -703,7 +703,7 @@ test.describe("a score that doesn't add up, in the flag list", () => {
     // The record agrees and nothing was entered on the session.
     const record = {
       ...labelSessionFixture(),
-      matchScore: { player1: [0], player2: [0] },
+      matchScore: { player1: [1], player2: [0] },
     };
     expect(header(black(record, EMPTY_MARKS))).not.toContain(
       "data-score-mismatch",
@@ -910,7 +910,7 @@ test.describe("the header's total", () => {
   });
 
   test("a set that doesn't add up is a flag: counted, a chip that names it, and a slot after the set's last point", () => {
-    // The fixture's points make 0–0 against a 6–3 record.
+    // The fixture's points make 1–0 against a 6–3 record.
     const session = labelSessionFixture();
     const head = header(black(session, EMPTY_MARKS));
     expect(tag(head, 'data-label-rail-to-check=""')).toContain(
@@ -918,7 +918,7 @@ test.describe("the header's total", () => {
     );
     const chip = tag(head, 'data-label-score-stop=""');
     expect(chip).toContain(
-      'aria-label="Score doesn’t add up: Set 1 ends 0–0, record 6–3"',
+      'aria-label="Score doesn’t add up: Set 1 ends 1–0, record 6–3"',
     );
     // The chip replaces the dot by the chevron.
     expect(CHEVRON(black(session, EMPTY_MARKS))).not.toContain(
@@ -928,7 +928,7 @@ test.describe("the header's total", () => {
     const last = session.points.at(-1)!;
     const slot = tag(html, 'data-row="set-score"');
     expect(slot).toContain(`data-set-score="${last.id}"`);
-    expect(html).toContain("Set 1 ends 0–0");
+    expect(html).toContain("Set 1 ends 1–0");
     expect(html).toContain(
       "The match record says 6–3. A game is missing or credited to the wrong player",
     );

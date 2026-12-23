@@ -2015,7 +2015,7 @@ test.describe("the admin's overview, read off the design fixture", () => {
       ),
     ].map((m) => [m[1], m[2] ?? null, m[3] ?? null]);
     expect(targets).toEqual([
-      ["Score adds up", "Set 1", "p-49"],
+      ["Score adds up", "Set 2", "p-98"],
       ["Every point can be written", "Point 12", "p-12"],
       ["Nothing open that can move the score", "Point 39", "p-39"],
       ["Wrong data fixed", "Point 35", "p-35"],

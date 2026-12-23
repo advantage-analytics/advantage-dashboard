@@ -159,9 +159,7 @@ export function gameGuide(
   const openKey = open ? gameKey(open) : null;
   const theirs = scores.games.flatMap((band) => {
     if (band.setNumber !== mismatch.setNumber) return [];
-    if (band.outcome.kind === "unfinished" || band.outcome.winner === side) {
-      return [];
-    }
+    if (band.winner === null || band.winner === side) return [];
     const ref = refOf(band);
     if (!ref) return [];
     const points = byGame.get(ref.key)!;

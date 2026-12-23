@@ -272,7 +272,9 @@ be. Doubles teams and existing users depend on it.
 > **A user-approved exception, added 2026-12-18: Clean match
 > (`saveCleanMatch` / `undoCleanMatch`, `clean-save-actions.ts`).** An admin
 > corrects an analysed match in the film room and Done writes the changed
-> columns of its `points` and `shots`, then rebuilds the statistics
+> columns of its `points` and `shots` (on a match an earlier check edited,
+> also the set and game scores and the set and match point marks of every
+> point, counted again from the rows), then rebuilds the statistics
 > (`recomputeStats`: `calculate_match_stats` and
 > `backfill_returns_in_and_net_points`) when a counted fact moved, and asks
 > for the AI summary again, which rewrites `matches.insights`. It is a mutation of published match data, allowed

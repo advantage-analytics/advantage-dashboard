@@ -95,7 +95,7 @@ import {
   type LabelGame,
 } from "@/lib/services/labels/operations";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
-import { gameKey } from "@/lib/services/labels/score";
+import { countsFromFirstPoint, gameKey } from "@/lib/services/labels/score";
 import {
   isMissedResult,
   isServeStroke,
@@ -809,10 +809,7 @@ function HeaderIcon({
 function startsAfterLoveAll(
   first: Pick<MatchPoint, "setScore" | "gameScore"> | undefined,
 ): boolean {
-  const zero = (score: string | null | undefined) => !score || score === "0-0";
-  return (
-    first !== undefined && !(zero(first.setScore) && zero(first.gameScore))
-  );
+  return first !== undefined && !countsFromFirstPoint(null, first);
 }
 
 /** A key in the header's hint: the tray's keycap, a shade quieter. */

@@ -43,6 +43,7 @@ import {
   storeBackup,
   type LabelApplyBackup,
 } from "./apply-session";
+import { countsFromFirstPoint } from "./score";
 import type { LabelPoint, LabelStartScore } from "./session";
 
 type Row = Record<string, unknown>;
@@ -105,6 +106,20 @@ const OWN_COLUMNS: readonly string[] = [
  * moved game written alone could land on a number another game still holds.
  */
 const GROUP_COLUMNS = ["set_number", "game_number"] as const;
+
+/**
+ * The columns that turn on who won the games before a point. A match an
+ * earlier check edited holds that check's count here, not the analysis's
+ * reading (one it only ticked holds the analysis's still), so the next save that moves anything writes them wherever they
+ * are not what the rows count to now: a count that was wrong when it was
+ * stored would read the same in both builds and stay.
+ */
+const GAME_COUNT_COLUMNS = [
+  "set_score",
+  "game_score",
+  "is_set_point",
+  "is_match_point",
+] as const satisfies readonly (keyof AppliedPointRow)[];
 
 /**
  * A guess a person has now looked at is no longer a guess, and a score the
@@ -282,6 +297,27 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     }
   }
 
+  const byNumber = [...published.points].sort(
+    (a, b) => Number(a.point_number) - Number(b.point_number),
+  );
+  const first = byNumber[0];
+  const countedBefore =
+    published.points.some((row) => flagsOf(row).includes(SELF_EDITED_FLAG)) &&
+    countsFromFirstPoint(
+      start,
+      first && { setScore: first.set_score, gameScore: first.game_score },
+    );
+  if (countedBefore && (insertPoints.size > 0 || patches.size > 0)) {
+    for (const point of builtAfter.points) {
+      const stored = storedPoint.get(point.labelPointId);
+      if (!stored) continue;
+      const moved = diff(GAME_COUNT_COLUMNS, stored, point);
+      if (Object.keys(moved).length > 0) {
+        Object.assign(patch(point.labelPointId), moved);
+      }
+    }
+  }
+
   const deletePoints: string[] = [];
   for (const id of was.points.keys()) {
     if (now.points.has(id) || !storedPoint.has(id)) continue;
@@ -347,9 +383,6 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const order = builtAfter.points.map((p) => pointId(p.labelPointId));
   const placed = new Set(order);
   let anchor: string | null = null;
-  const byNumber = [...published.points].sort(
-    (a, b) => Number(a.point_number) - Number(b.point_number),
-  );
   for (const stored of byNumber) {
     const id = stored.id as string;
     if (deleting.has(id)) continue;
