@@ -76,16 +76,20 @@ function match(): MatchPoint[] {
 }
 
 /** The match as stored: what a publish of these rows wrote, plus what a label row never carries. */
-function stored(before: readonly LabelPoint[]) {
+function stored(
+  before: readonly LabelPoint[],
+  adScoring = true,
+  flags = ["winner_guessed"],
+) {
   const built = buildAppliedRows({
     points: before,
-    adScoring: true,
+    adScoring,
     bestOf: 3,
   });
   const points: Row[] = built.points.map((p) => ({
     id: p.labelPointId,
     ...pointInsertRow(MATCH, p),
-    flags: ["winner_guessed"],
+    flags,
   }));
   const shots: Row[] = built.points.flatMap((p) =>
     p.shots.map((s, i) => ({
@@ -635,26 +639,17 @@ function deuceGame() {
 }
 function filedNoAd() {
   const before = toLabelPoints(deuceGame());
-  const built = buildAppliedRows({
-    points: before,
-    adScoring: false,
-    bestOf: 3,
-  });
-  const points: Row[] = built.points.map((p) => ({
-    id: p.labelPointId,
-    ...pointInsertRow(MATCH, p),
-    flags: [],
-  }));
+  const published = stored(before, false, []);
   const base = {
     matchId: MATCH,
-    published: { points, shots: [] as Row[] },
+    published,
     before,
     after: before,
     bestOf: 3,
     start: null,
     newId: () => "n",
   };
-  return { points, base };
+  return { points: published.points, base };
 }
 const NO_AD = { best_of: 3, ad_scoring: false };
 const AD = { best_of: 3, ad_scoring: true, scoring_corrected: true };
@@ -699,13 +694,13 @@ test("the scoring is written with the points, and put back if they fail", async 
   expect(formats(bad.calls)).toEqual([AD, NO_AD]);
 });
 
-test("undo puts the scoring back with the points", async () => {
-  const { points } = filedNoAd();
+/** A match whose one save changed the scoring, its points as `now`. */
+function scoringSaved(points: Row[], now: Row[]) {
   const key = `label-backups/${MATCH}/none/2026-12-22T00-00-00-000Z.json`;
-  const { db, calls } = fakeDb(
+  return fakeDb(
     {
       processing_jobs: [{ id: "job", label_backup_keys: [key] }],
-      points,
+      points: now,
       shots: [],
       matches: [{ format: AD }],
     },
@@ -721,9 +716,22 @@ test("undo puts the scoring back with the points", async () => {
       format: NO_AD,
     },
   );
+}
+
+test("undo puts the scoring back with the points", async () => {
+  const { points } = filedNoAd();
+  const { db, calls } = scoringSaved(points, points);
   // No point reads as cleaned: the save changed the scoring alone.
   expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
   expect(calls.find((c) => c.name === "update matches")!.args).toEqual({
     format: NO_AD,
   });
+});
+
+test("undo never puts a scoring change's points over ones rebuilt since", async () => {
+  const { points } = filedNoAd();
+  const rebuilt = points.map((p) => ({ ...p, id: `new-${p.id}` }));
+  const { db, calls } = scoringSaved(points, rebuilt);
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(false);
+  expect(named(calls)).not.toContain("write_match_rows");
 });

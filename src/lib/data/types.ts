@@ -50,6 +50,8 @@ export interface Match {
    * no-ad, null when the match does not say. Set by the match-detail loader.
    */
   adScoring?: boolean | null;
+  /** Its owner changed the scoring after it was analysed, so Undo can apply. */
+  scoringCorrected?: boolean;
   /**
    * Set once a cleaning that left nothing to check was saved
    * (`matches.cleaned_at`); null on a match never cleaned or only part-way.

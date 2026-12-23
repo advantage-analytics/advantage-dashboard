@@ -1,6 +1,7 @@
 /**
  * Which scoring a label session's scoreboard counts by: what the labeller
- * set on the session, else what its job was submitted with (the job wins
+ * set on the session, else what the match's owner corrected it to once it was
+ * analysed (`ownerCorrectedScoring`), else what its job was submitted with (the job wins
  * over the match, as it does for the derivation), else the match's own
  * `format.ad_scoring`, else ad scoring — the default of every format the
  * wizard offers, and the one a blank reading of a college match gets wrong
@@ -68,9 +69,15 @@ export function ownerCorrectedScoring(format: unknown): boolean | null {
 export function resolveLabelAdScoring(
   sessionAdScoring: boolean | null,
   jobAdScoring: boolean | null | undefined,
-  matchAdScoring?: boolean | null,
+  matchFormat?: unknown,
 ): boolean {
-  return sessionAdScoring ?? jobAdScoring ?? matchAdScoring ?? true;
+  return (
+    sessionAdScoring ??
+    ownerCorrectedScoring(matchFormat) ??
+    jobAdScoring ??
+    readFormatAdScoring(matchFormat) ??
+    true
+  );
 }
 
 /**

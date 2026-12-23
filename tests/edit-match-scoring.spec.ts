@@ -79,6 +79,9 @@ let origin: string;
 let outputPath: string;
 let answer: unknown = FAILED;
 let patches: Record<string, unknown>[] = [];
+/** What the rebuild route answers, and what was asked before it ran. */
+let rederive: { status: number; body: unknown } = { status: 200, body: {} };
+let rebuilds = 0;
 
 test.beforeAll(async () => {
   outputPath = mkdtempSync(join(tmpdir(), "edit-match-"));
@@ -151,6 +154,14 @@ test.beforeAll(async () => {
       response.end(JSON.stringify(answer));
       return;
     }
+    if (path === "/api/splitstep/jobs/job-1/rederive") {
+      rebuilds += 1;
+      response.statusCode = rederive.status;
+      response.setHeader("content-type", "application/json");
+      // Held a moment, so a scoring change sent before it would be seen.
+      setTimeout(() => response.end(JSON.stringify(rederive.body)), 300);
+      return;
+    }
     if (path === "/bundle.js") {
       response.setHeader("content-type", "text/javascript; charset=utf-8");
       response.end(bundle);
@@ -184,6 +195,8 @@ test.afterAll(async () => {
 async function open(page: Page, loaded: unknown): Promise<string[]> {
   answer = loaded;
   patches = [];
+  rebuilds = 0;
+  rederive = { status: 200, body: {} };
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
@@ -294,6 +307,41 @@ test.describe("Edit match's format controls", () => {
       page.getByText(
         "Your other changes were saved, but the scoring wasn't: Advantage is reviewing this match.",
       ),
+    ).toBeVisible();
+  });
+
+  const REBUILDABLE = {
+    ...CHECKABLE,
+    rebuild: { jobId: "job-1", bookmarks: 0 },
+  };
+  /** A new score and Ad, saved together with the rebuild. */
+  async function saveBoth(page: Page) {
+    await page.getByLabel("Riley Rival, set 1").fill("3");
+    await menu(page, "Scoring").click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
+    await page.getByRole("button", { name: "Save and rebuild" }).click();
+    await expect.poll(() => rebuilds).toBe(1);
+  }
+
+  test("a new score and scoring together: rebuilt first, then counted again", async ({
+    page,
+  }) => {
+    await open(page, REBUILDABLE);
+    await saveBoth(page);
+    expect(await asked(page)).toBeUndefined();
+    await expect
+      .poll(() => asked(page))
+      .toEqual([{ matchId: "m-1", adScoring: true }]);
+  });
+
+  test("a rebuild that kept the points still counts them again", async ({
+    page,
+  }) => {
+    await open(page, REBUILDABLE);
+    rederive = { status: 409, body: { status: "completed" } };
+    await saveBoth(page);
+    await expect(
+      page.getByText("They were counted again with ad scoring."),
     ).toBeVisible();
   });
 

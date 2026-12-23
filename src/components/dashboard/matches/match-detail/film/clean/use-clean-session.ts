@@ -310,29 +310,28 @@ export function readHistory(
   keptAd: boolean = adScoring,
   start: LabelStartScore | null = null,
 ): History {
+  const at = (rows: LabelPoint[]): Step => ({ rows, adScoring: keptAd });
+  const old = kept as RowsHistory;
   const steps: History = Array.isArray(kept.now)
-    ? {
-        past: (kept as RowsHistory).past.map((rows) => ({
-          rows,
-          adScoring: keptAd,
-        })),
-        now: { rows: (kept as RowsHistory).now, adScoring: keptAd },
-        future: (kept as RowsHistory).future.map((rows) => ({
-          rows,
-          adScoring: keptAd,
-        })),
-      }
+    ? { past: old.past.map(at), now: at(old.now), future: old.future.map(at) }
     : (kept as History);
   if (keptAd === adScoring) return steps;
-  const recount = (rows: LabelPoint[]) =>
-    recountRows(rows, adScoring, null, start);
+  const recount = ({ rows }: Step): Step => ({
+    rows: recountRows(rows, adScoring, null, start),
+    adScoring,
+  });
   // Every step said the old scoring or the cleaner's change to the new one:
   // both are the new one now.
   return {
-    past: steps.past.map(({ rows }) => ({ rows: recount(rows), adScoring })),
-    now: { rows: recount(steps.now.rows), adScoring },
+    past: steps.past.map(recount),
+    now: recount(steps.now),
     future: [],
   };
+}
+
+/** A history with nothing to undo. */
+function freshHistory(rows: LabelPoint[], adScoring: boolean): History {
+  return { past: [], now: { rows, adScoring }, future: [] };
 }
 
 function pointOfShot(rows: readonly LabelPoint[], shotId: string) {
@@ -1271,11 +1270,9 @@ export function useCleanSession(
     () => matchAdScoring ?? readsAsAdScoring(source),
     [matchAdScoring, source],
   );
-  const [history, setHistory] = useState<History>(() => ({
-    past: [],
-    now: { rows: seeded, adScoring: matchAd },
-    future: [],
-  }));
+  const [history, setHistory] = useState<History>(() =>
+    freshHistory(seeded, matchAd),
+  );
   const { rows, adScoring } = history.now;
   const [notice, setNotice] = useState<string | null>(null);
   const [startScore, setStartScore] = useState<LabelStartScore | null>(null);
@@ -1441,11 +1438,7 @@ export function useCleanSession(
     (next: ReturnType<typeof startOf>) => {
       setStart(next);
       setNotice(null);
-      setHistory({
-        past: [],
-        now: { rows: next.seeded, adScoring: matchAd },
-        future: [],
-      });
+      setHistory(freshHistory(next.seeded, matchAd));
     },
     [matchAd],
   );
@@ -1470,11 +1463,7 @@ export function useCleanSession(
       setStart(fresh);
       setHistory(
         history.past.length === 0 && history.future.length === 0
-          ? {
-              past: [],
-              now: { rows: fresh.seeded, adScoring: matchAd },
-              future: [],
-            }
+          ? freshHistory(fresh.seeded, matchAd)
           : readHistory(history, matchAd, seenAd, startScore),
       );
     }

@@ -514,13 +514,13 @@ export function EditMatchDialog({
     !linked &&
     !pendingLine &&
     (loaded?.awaitingRetry === true || recounts);
-  const recount =
+  const scoringChange =
     scoringEditable &&
-    recounts &&
     format.adScoring !== null &&
     format.adScoring !== (match?.format?.ad_scoring ?? null)
       ? format.adScoring
       : null;
+  const recount = recounts ? scoringChange : null;
   /**
    * The score in the cells differs from the stored one on a match whose
    * analysis can be rebuilt: the note shows, and Save splits in two. The
@@ -813,13 +813,8 @@ export function EditMatchDialog({
         ad_scoring: format.adScoring,
         play_on_lets: format.playOnLets,
       };
-    } else if (
-      scoringEditable &&
-      !recounts &&
-      format.adScoring !== null &&
-      format.adScoring !== (match?.format?.ad_scoring ?? null)
-    ) {
-      body.format = { ad_scoring: format.adScoring };
+    } else if (!recounts && scoringChange !== null) {
+      body.format = { ad_scoring: scoringChange };
     }
 
     try {
@@ -884,7 +879,11 @@ export function EditMatchDialog({
         });
       }
 
-      // Before a rebuild, which counts with the scoring as it is saved.
+      forgetMatchDetails(matchId);
+      if (rebuild && rebuildOffer) {
+        await rebuildStatistics();
+        return;
+      }
       if (recount !== null) {
         const counted = await changeMatchScoring({
           matchId,
@@ -898,20 +897,12 @@ export function EditMatchDialog({
           router.refresh();
           return;
         }
-        if (!(rebuild && rebuildOffer)) {
-          push({
-            tone: "success",
-            title: counted.statsRebuilt
-              ? `Counted again with ${recount ? "ad" : "no-ad"} scoring`
-              : "Scoring saved, but the stats could not be rebuilt",
-          });
-        }
-      }
-
-      forgetMatchDetails(matchId);
-      if (rebuild && rebuildOffer) {
-        await rebuildStatistics();
-        return;
+        push({
+          tone: "success",
+          title: counted.statsRebuilt
+            ? `Counted again with ${recount ? "ad" : "no-ad"} scoring`
+            : "Scoring saved, but the stats could not be rebuilt",
+        });
       }
       setSaving(false);
       onOpenChange(false);
@@ -928,6 +919,10 @@ export function EditMatchDialog({
    * Re-derive the match from the analysis already delivered, against the
    * score just saved. Runs with `saving` held, so the dialog can't be closed
    * half-way; a failure keeps the dialog open on Close / Try again.
+   *
+   * A changed scoring is counted after it, on the points it made: counted
+   * first, the points it moves read as edited by a person, and a rebuild
+   * never replaces those.
    */
   async function rebuildStatistics() {
     const jobId = loaded?.rebuild?.jobId;
@@ -947,17 +942,44 @@ export function EditMatchDialog({
       if (!res.ok) {
         const payload: { status?: string } = await res.json().catch(() => ({}));
         if (payload.status === "completed") {
+          const kept =
+            "The score is saved, but the statistics couldn't be rebuilt against it";
+          if (recount === null) {
+            failed("kept", `${kept}, so they were kept as they were.`);
+            return;
+          }
+          const counted = await changeMatchScoring({
+            matchId,
+            adScoring: recount,
+          });
           failed(
             "kept",
-            "The score is saved, but the statistics couldn't be rebuilt against it, so they were kept as they were.",
+            counted.ok
+              ? `${kept}. They were counted again with ${recount ? "ad" : "no-ad"} scoring.`
+              : `${kept}, and the scoring wasn't changed: ${counted.error}`,
           );
         } else {
           failed(
             "failed",
-            "The score is saved, but the statistics couldn't be rebuilt. Try again.",
+            recount === null
+              ? "The score is saved, but the statistics couldn't be rebuilt. Try again."
+              : "The score is saved, but the statistics couldn't be rebuilt and the scoring wasn't changed. Try again.",
           );
         }
         return;
+      }
+      if (recount !== null) {
+        const counted = await changeMatchScoring({
+          matchId,
+          adScoring: recount,
+        });
+        if (!counted.ok) {
+          failed(
+            "kept",
+            `The score is saved and the statistics were rebuilt, but the scoring wasn't changed: ${counted.error}`,
+          );
+          return;
+        }
       }
       setSaving(false);
       setRebuildFailed(null);

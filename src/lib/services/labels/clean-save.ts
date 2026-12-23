@@ -531,6 +531,18 @@ async function writeFormat(
   );
 }
 
+/** The format as it was, when the points then fail; a failure is only logged. */
+async function putFormatBack(
+  db: AdminClient,
+  matchId: string,
+  format: Row | null,
+  tag: string,
+) {
+  await writeFormat(db, matchId, format).catch((error) =>
+    console.error(`[${tag}] format not put back`, { matchId, error }),
+  );
+}
+
 /** The stored rows with their patches laid over them, whole. */
 function patched(
   table: "points" | "shots",
@@ -596,7 +608,7 @@ export async function writeCleanSave(params: {
    * the points: each is a round trip the save then does not wait on.
    */
   beside?: { jobId: string | null; matchStats: Row[] };
-  /** The match's format as stored and as this save makes it (`withScoring`). */
+  /** The match's format as stored and as this save makes it (`withCorrectedScoring`). */
   format?: { before: Row | null; after: Row };
 }): Promise<CleanSaveResult> {
   const { db, matchId, plan, published, format } = params;
@@ -672,9 +684,7 @@ export async function writeCleanSave(params: {
     // Nothing was written, so this backup is of no save: an undo must not
     // find it.
     if (format) {
-      await writeFormat(db, matchId, format.before).catch((error) =>
-        console.error("[clean:save] format not put back", { matchId, error }),
-      );
+      await putFormatBack(db, matchId, format.before, "clean:save");
     }
     await db.storage.from(RESULTS_BUCKET).remove([backupKey]);
     return {
@@ -751,9 +761,15 @@ export async function undoCleanSave(params: {
     return { ok: false, error: "There is nothing saved to undo." };
   }
   // Only a match that still reads as cleaned: once the first save is undone
-  // there is nothing left to take back, whatever older backups remain.
+  // there is nothing left to take back, whatever older backups remain. A save
+  // that changed the scoring alone marks no point: it stands while the points
+  // are the ones it was made on. A rebuild since then made new ones.
+  const standing = new Set(now.points.map((p) => p.id));
+  const scoringStands =
+    backup.format !== undefined &&
+    backup.points.some((p) => standing.has(p.id));
   if (
-    backup.format === undefined &&
+    !scoringStands &&
     !now.points.some((p) =>
       flagsOf(p).some(
         (flag) => flag === SELF_CLEANED_FLAG || flag === SELF_EDITED_FLAG,
@@ -790,9 +806,7 @@ export async function undoCleanSave(params: {
     });
   } catch (err) {
     if (formatNow !== undefined) {
-      await writeFormat(db, matchId, formatNow).catch((error) =>
-        console.error("[clean:undo] format not put back", { matchId, error }),
-      );
+      await putFormatBack(db, matchId, formatNow, "clean:undo");
     }
     return {
       ok: false,
