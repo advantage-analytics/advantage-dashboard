@@ -4,7 +4,12 @@ import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import {
+  ChartReadout,
+  readoutAlign,
+  type ReadoutRow,
+  watchFooter,
+} from "@/components/dashboard/matches/match-detail/chart-readout";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
@@ -13,7 +18,7 @@ import {
   LegendDash,
   LegendSwatch,
 } from "@/components/dashboard/matches/match-detail/legend-swatch";
-import { readGameScore } from "@/components/dashboard/matches/match-detail/film/film-score";
+import { gamesYouFirst } from "@/components/dashboard/matches/match-detail/film/film-score";
 import {
   CHART_H,
   CHART_W,
@@ -24,7 +29,6 @@ import {
   runLinePath,
   type PlotCoord,
 } from "@/components/dashboard/matches/match-detail/momentum-plot";
-import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { isFingerPointer, useTouchReadout } from "@/hooks/use-touch-readout";
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import { surnameLabels } from "@/lib/data/match-utils";
@@ -57,7 +61,7 @@ import { cn } from "@/lib/utils";
  *
  * Each break line is a target of its own: a 24px-wide strip over it opens the
  * break's readout on hover and — with a video — clicks through to the point
- * that broke serve. The readout is the DS dark readout (`ChartTooltip`), hung
+ * that broke serve. The readout is the page's one readout (`ChartReadout`), hung
  * ABOVE the plot so it never covers the series.
  *
  * On touch the same readout answers a finger: a tap or a horizontal drag over
@@ -172,7 +176,6 @@ export function PerformanceTrackerChart() {
   const [savedTarget, setTarget] = useState<ReadoutTarget | null>(null);
   const [open, setOpen] = useState(false);
 
-  const coarse = useCoarsePointer();
   const chartRef = useTouchReadout<HTMLDivElement>(open, () => setOpen(false));
   // A finger's press, kept until its click: the index it landed on, and
   // whether that mark was already the selected one. Only that second tap
@@ -333,42 +336,60 @@ export function PerformanceTrackerChart() {
   const readoutX = readoutIndex === null ? 0 : geometry.coords[readoutIndex][0];
 
   // Event line, in the spec's precedence: a break of serve outranks the point
-  // flags, then match/set/break point, then the bare point number.
-  const eventLine = !readoutPoint
-    ? ""
-    : readoutIndex !== null && breakIndexSet.has(readoutIndex)
-      ? `Break of serve · Set ${readoutPoint.setNumber}`
-      : readoutPoint.isMatchPoint
-        ? "Match point"
-        : readoutPoint.isSetPoint
-          ? "Set point"
-          : readoutPoint.isBreakPoint
-            ? "Break point"
-            : `Point ${readoutPoint.pointNumber}`;
+  // flags, then match/set/break point, then the bare point number. `place` is
+  // where the point sits, less whatever the title already says.
+  const describePoint = (point: MatchPoint, index: number) => {
+    const { setNumber, pointNumber } = point;
+    if (breakIndexSet.has(index)) {
+      return {
+        title: `Break of serve · Set ${setNumber}`,
+        place: `Point ${pointNumber}`,
+      };
+    }
+    const flag = point.isMatchPoint
+      ? "Match point"
+      : point.isSetPoint
+        ? "Set point"
+        : point.isBreakPoint
+          ? "Break point"
+          : null;
+    return flag
+      ? { title: flag, place: `Set ${setNumber}, point ${pointNumber}` }
+      : { title: `Point ${pointNumber}`, place: `Set ${setNumber}` };
+  };
+  const event =
+    readoutPoint && readoutIndex !== null
+      ? describePoint(readoutPoint, readoutIndex)
+      : null;
 
-  // Margin line: the lead in this point's set, oriented by `sides` (never
-  // player order), with the game score appended ONLY where the column is real (flags-doc #9) —
-  // a derived match carries the coerced "0-0", which is not a score.
-  const marginBase =
+  // Who leads this point's set, oriented by `sides` (never player order).
+  const leadRow: ReadoutRow =
     readoutDiff === 0
-      ? "Level"
-      : `${readoutDiff > 0 ? youName : oppName} +${Math.abs(readoutDiff)} in set ${readoutPoint?.setNumber}`;
-  // A point the score stream never read (`score_frozen`) has no game score:
-  // the line stops at the margin rather than printing the coerced "0-0".
-  const readoutGameScore = readoutPoint ? readGameScore(readoutPoint) : null;
-  const marginLine =
-    showScores && readoutGameScore
-      ? `${marginBase} · ${readoutGameScore}`
-      : marginBase;
-
-  // Mono line: time from `videoTime`, dropped when the point has none so the
-  // point number stands alone — a SwingVision import has no video, a
-  // derived match does.
-  const monoLine = readoutPoint
-    ? readoutPoint.videoTime !== null
-      ? `${formatClock(readoutPoint.videoTime)} · Point ${readoutPoint.pointNumber}`
-      : `point ${readoutPoint.pointNumber}`
-    : "";
+      ? { name: "Level" }
+      : {
+          side: readoutDiff > 0 ? "you" : "opp",
+          name: `${readoutDiff > 0 ? youName : oppName} ahead`,
+          value: `+${Math.abs(readoutDiff)}`,
+        };
+  // The games, ONLY where the column is real (flags-doc #9): a derived match
+  // carries the coerced "0-0", and a point the score stream never read
+  // (`score_frozen`) has none. The stored string is SERVER-first, so it would
+  // swap sides with every service game; here it reads you-first throughout,
+  // the report's own order, whoever the row above says is ahead.
+  const games =
+    showScores && readoutPoint
+      ? gamesYouFirst(readoutPoint, youIsPlayer1)
+      : null;
+  const placeRow: ReadoutRow | null = event && {
+    name: event.place,
+    value: games ? `Games ${games}` : undefined,
+    muted: true,
+  };
+  // A SwingVision import has no video time; a derived match does.
+  const clock =
+    readoutPoint && readoutPoint.videoTime !== null
+      ? formatClock(readoutPoint.videoTime)
+      : undefined;
 
   // A point opens in the Video tab only when there is a video and the point
   // carries a time to seek to — the same test `viz-focused.tsx` makes before
@@ -385,13 +406,6 @@ export function PerformanceTrackerChart() {
 
   const readoutWatchable =
     readoutPoint !== null && watchableId(readoutPoint) !== null;
-
-  const readoutAlign =
-    readoutX > CHART_W * 0.75
-      ? "end"
-      : readoutX < CHART_W * 0.25
-        ? "start"
-        : "center";
 
   const lineTransition = shouldReduceMotion
     ? { duration: 0 }
@@ -694,29 +708,15 @@ export function PerformanceTrackerChart() {
           className="pointer-events-none absolute top-0 z-[5] w-0"
           style={{ left: `${(readoutX / CHART_W) * 100}%` }}
         >
-          <ChartTooltip
+          <ChartReadout
             open={open && readoutPoint !== null}
-            align={readoutAlign}
+            align={readoutAlign((readoutX / CHART_W) * 100)}
             offset={8}
-            className="gap-[3px] px-[11px] py-[9px]"
-          >
-            <span className="text-[12px] font-medium text-white">
-              {eventLine}
-            </span>
-            <span className="tabular text-[11px] text-[var(--on-dark)]">
-              {marginLine}
-            </span>
-            <span className="mono tabular pt-px text-[10px] text-[var(--on-dark)]">
-              {monoLine}
-            </span>
-            {readoutWatchable && (
-              <span className="text-[10px] text-[var(--on-dark)]">
-                {coarse
-                  ? "Tap again to watch in Video"
-                  : "Click to watch in Video"}
-              </span>
-            )}
-          </ChartTooltip>
+            title={event?.title ?? ""}
+            aside={clock}
+            rows={placeRow ? [leadRow, placeRow] : []}
+            footer={watchFooter(readoutWatchable ? 1 : 0)}
+          />
         </span>
       </div>
 

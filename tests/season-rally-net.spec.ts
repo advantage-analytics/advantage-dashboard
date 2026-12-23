@@ -281,7 +281,7 @@ test.describe("SeasonRallyLengthCard", () => {
     // Static: no band is a button, none says it opens Video.
     expect(html).not.toContain('role="button"');
     expect(html).not.toContain("cursor-pointer");
-    expect(html).not.toContain("watch in Video");
+    expect(html).not.toContain("in Video");
   });
 
   test("zero analyzed: the anatomy with dashes and one sentence, no 0%", () => {
