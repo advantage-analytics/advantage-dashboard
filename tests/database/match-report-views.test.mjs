@@ -11,6 +11,7 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [owner, player, outsider] = [id(1), id(2), id(3)];
 const program = id(9);
 const [teamMatch, soloMatch, later] = [id(20), id(21), id(22)];
+const [film, held] = [id(23), id(24)];
 let db;
 
 /** Run as a signed-in person, always rolled back to a clean role after. */
@@ -34,25 +35,30 @@ before(async () => {
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated, service_role;
     create table users(id uuid primary key);
-    create table program_members(program_id uuid, user_id uuid);
-    create table matches(id uuid primary key, program_id uuid, created_by uuid);
+    create table program_members(program_id uuid, user_id uuid, role text);
+    create table matches(id uuid primary key, program_id uuid, created_by uuid, scouting boolean not null default false);
+    create table match_player_settings(match_id uuid primary key, held_from_players boolean);
     create function visible_match_ids() returns setof uuid
       language sql stable security definer set search_path = '' as $$
       select m.id from public.matches m where m.created_by = auth.uid()
          or m.program_id in (select pm.program_id from public.program_members pm where pm.user_id = auth.uid()) $$;
     insert into users values ('${owner}'), ('${player}'), ('${outsider}');
-    insert into program_members values ('${program}', '${owner}'), ('${program}', '${player}');
-    insert into matches values ('${teamMatch}', '${program}', '${owner}'), ('${soloMatch}', null, '${outsider}');
+    insert into program_members values ('${program}', '${owner}', 'owner'), ('${program}', '${player}', 'player');
+    insert into matches values ('${teamMatch}', '${program}', '${owner}', false), ('${soloMatch}', null, '${outsider}', false),
+      ('${film}', '${program}', '${owner}', true), ('${held}', '${program}', '${owner}', false);
+    insert into match_player_settings values ('${held}', true);
   `);
-  await db.exec(
-    await readFile(
-      new URL(
-        "../../supabase/migrations/20261223025628_match_report_views.sql",
-        import.meta.url,
+  for (const file of [
+    "20261223025628_match_report_views.sql",
+    "20261223034815_match_report_views_hidden_matches.sql",
+  ]) {
+    await db.exec(
+      await readFile(
+        new URL(`../../supabase/migrations/${file}`, import.meta.url),
+        "utf8",
       ),
-      "utf8",
-    ),
-  );
+    );
+  }
   await db.exec(
     `insert into matches values ('${later}', '${program}', '${owner}');`,
   );
@@ -65,7 +71,8 @@ const mine = (user) =>
   );
 
 test("existing matches start opened, later ones do not", async () => {
-  assert.deepEqual(await mine(owner), [teamMatch]);
+  assert.deepEqual(await mine(owner), [teamMatch, film, held]);
+  // Neither scouting film nor a held match: their ids are not the player's.
   assert.deepEqual(await mine(player), [teamMatch]);
   assert.deepEqual(await mine(outsider), [soloMatch]);
 });
@@ -76,7 +83,7 @@ test("opening saves one row, for that person alone, however often", async () => 
   await as(player, open, [later]);
   await as(player, open, [later]);
   assert.deepEqual(await mine(player), [teamMatch, later]);
-  assert.deepEqual(await mine(owner), [teamMatch]);
+  assert.deepEqual(await mine(owner), [teamMatch, film, held]);
 });
 
 test("not for a match they cannot read, nor in another person's name", async () => {

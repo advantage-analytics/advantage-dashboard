@@ -18,7 +18,7 @@ import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { PlayerMark } from "@/components/ui/player-mark";
 import { StatePill } from "@/components/ui/state-pill";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
-import { lastChange } from "@/lib/data/match-change";
+import { lastChange, showsCheck } from "@/lib/data/match-change";
 import { RowChange, RowLifecycle } from "./row-state";
 import { EventCell } from "./event-cell";
 import { rememberListScroll } from "./list-scroll";
@@ -123,7 +123,7 @@ export function MatchCardList({
   const isWin = match.score.winner === "player1";
   const href = `/dashboard/matches/${match.id}`;
   const isTeam = scope === "team";
-  const change = showChange ? lastChange(match) : null;
+  const change = showChange ? lastChange(match, scope) : null;
   // A practice session records no result: its Result cell is the em dash, its
   // empty Event cell reads "Practice".
   const isPractice = isPracticeMatch(match.matchType);
@@ -286,7 +286,10 @@ export function MatchCardList({
       <div className={cn("flex min-w-0 items-center gap-3.5", ROW_TRAIL_PAD)}>
         <div className="row-lifecycle grid min-w-0 flex-1 items-center">
           {change && change.kind !== "job" ? (
-            <RowChange change={{ kind: change.kind, at: change.at }} />
+            <RowChange
+              change={{ kind: change.kind, at: change.at }}
+              verificationPending={match.verificationPending}
+            />
           ) : (
             <RowLifecycle
               analysis={match.analysis}
@@ -294,7 +297,7 @@ export function MatchCardList({
               verificationPending={match.verificationPending}
               // Only the player who filed a personal match checks it.
               check={
-                !isTeam && match.canManage && !isScouting
+                showsCheck(match, scope)
                   ? {
                       toCheck: match.toCheck ?? null,
                       checked: match.checked === true,

@@ -1,19 +1,18 @@
 import { expect, test } from "@playwright/test";
 import {
   compareByLastChange,
-  lastChange,
+  lastChange as lastChangeIn,
   sinceLabel,
 } from "@/lib/data/match-change";
-import type { DisplayMatch } from "@/lib/data/matches-list-types";
 
 /** The Matches list's "Recently updated": what counts, and in what order. */
 
-type Facts = Pick<
-  DisplayMatch,
-  "analysis" | "verification" | "checkedAt" | "date"
->;
+type Facts = Parameters<typeof lastChangeIn>[0];
+const lastChange = (match: Facts) => lastChangeIn(match, "personal");
 const facts = (over: Partial<Facts> = {}): Facts => ({
   date: "September 1, 2026",
+  matchType: "Singles",
+  canManage: true,
   ...over,
 });
 const done = (over: object = {}): Facts["analysis"] => ({
@@ -62,6 +61,17 @@ test("the latest of report, check and verification wins", () => {
   ).toBe("verified");
 });
 
+test("a check counts only where the row may say so", () => {
+  const checked = facts({
+    analysis: done({ completedAt: "2026-09-02T12:00:00Z" }),
+    checkedAt: "2026-09-05T12:00:00Z",
+  });
+  expect(lastChangeIn(checked, "personal")?.kind).toBe("checked");
+  // A team's rows, and somebody else's match, never mention it.
+  expect(lastChangeIn(checked, "team")?.kind).toBe("report");
+  expect(lastChange({ ...checked, canManage: false })?.kind).toBe("report");
+});
+
 test("an upload under way counts from when it was sent, not its last tick", () => {
   expect(
     lastChange(
@@ -89,7 +99,9 @@ test("newest change first; a match with none stands on the day it was played", (
   });
   expect(lastChange(handScored)).toBeNull();
   expect(
-    [earlier, handScored, oldPlayedNewReport].sort(compareByLastChange),
+    [earlier, handScored, oldPlayedNewReport].sort((a, b) =>
+      compareByLastChange(a, b, "personal"),
+    ),
   ).toEqual([oldPlayedNewReport, handScored, earlier]);
 });
 

@@ -400,6 +400,18 @@ test.describe("the counts add up to the rows on screen", () => {
     await expect(footer(page)).toContainText("2 matches · 1 draft");
   });
 
+  test("Recently updated lists every match and names itself", async ({
+    page,
+  }) => {
+    await openCut(page, "?sort=updated");
+    await expect(row(page, "m-scored")).toHaveCount(1);
+    await expect(row(page, "m-plain")).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: "Recently updated" }),
+    ).toHaveCount(1);
+    await expect(footer(page)).toContainText("2 matches");
+  });
+
   test("a search no draft answers leaves only the matches it found", async ({
     page,
   }) => {

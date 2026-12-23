@@ -28,10 +28,14 @@ export function rememberListScroll(from: HTMLElement): void {
   );
 }
 
-/** Call once the rows are on the page. */
+/** Call once the rows are on the page. Used once: a later reload starts fresh. */
 export function restoreListScroll(from: HTMLElement): void {
-  const top: unknown = window.history.state?.[KEY];
+  const { [KEY]: top, ...rest } = (window.history.state ?? {}) as Record<
+    string,
+    unknown
+  >;
   if (typeof top !== "number") return;
+  window.history.replaceState(rest, "");
   // Instant: the pane scrolls smoothly by default, and this is not a journey.
   scrollPane(from)?.scrollTo({ top, behavior: "instant" });
 }

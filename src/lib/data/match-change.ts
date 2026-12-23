@@ -1,6 +1,7 @@
 import { isAnalysisReady, isInFlight } from "@/lib/data/match-analysis";
 import { matchDayTime } from "@/lib/data/match-day";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
+import { isScoutingMatch } from "@/lib/matches/match-type";
 
 /**
  * What last happened to a match, for the Matches list's "Recently updated"
@@ -22,8 +23,28 @@ export type MatchChange = {
 
 type ChangeFacts = Pick<
   DisplayMatch,
-  "analysis" | "verification" | "checkedAt" | "date"
+  | "analysis"
+  | "verification"
+  | "checkedAt"
+  | "date"
+  | "canManage"
+  | "scouting"
+  | "matchType"
 >;
+
+/**
+ * Whether this list says anything about Check match on this row: only the
+ * player who filed a personal match checks it. The one rule for the row's
+ * words and for its place under "Recently updated".
+ */
+export function showsCheck(
+  match: Pick<DisplayMatch, "canManage" | "scouting" | "matchType">,
+  scope: "personal" | "team",
+): boolean {
+  return (
+    scope === "personal" && match.canManage === true && !isScoutingMatch(match)
+  );
+}
 
 const time = (iso: string | undefined): number | null => {
   const at = iso ? Date.parse(iso) : NaN;
@@ -51,9 +72,12 @@ function jobChange(analysis: ChangeFacts["analysis"]): MatchChange | null {
 }
 
 /** The latest change, or null where nothing dated has happened to the match. */
-export function lastChange(match: ChangeFacts): MatchChange | null {
+export function lastChange(
+  match: ChangeFacts,
+  scope: "personal" | "team",
+): MatchChange | null {
   const verified = time(match.verification?.verifiedAt);
-  const checked = time(match.checkedAt);
+  const checked = showsCheck(match, scope) ? time(match.checkedAt) : null;
   const changes = [
     jobChange(match.analysis),
     verified === null ? null : { kind: "verified" as const, at: verified },
@@ -69,9 +93,13 @@ export function lastChange(match: ChangeFacts): MatchChange | null {
  * Newest change first. A hand-scored or imported match has no dated change,
  * so it takes the place of the day it was played.
  */
-export function compareByLastChange(a: ChangeFacts, b: ChangeFacts): number {
+export function compareByLastChange(
+  a: ChangeFacts,
+  b: ChangeFacts,
+  scope: "personal" | "team",
+): number {
   const at = (m: ChangeFacts) =>
-    lastChange(m)?.at ?? matchDayTime(m.date) ?? -Infinity;
+    lastChange(m, scope)?.at ?? matchDayTime(m.date) ?? -Infinity;
   const [x, y] = [at(a), at(b)];
   return x === y ? 0 : y > x ? 1 : -1;
 }

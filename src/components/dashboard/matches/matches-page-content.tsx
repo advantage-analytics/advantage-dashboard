@@ -515,7 +515,7 @@ export function MatchesPageContent({
     [allDrafts, serverMatches, staleKey],
   );
 
-  // Teach the route's loading boundary this workspace's first page, so the next
+  // Teach the route's loading boundary this workspace's list shape, so the next
   // client-side visit draws its skeleton at the size the rows will arrive at.
   useEffect(() => {
     rememberMatchesShape(
@@ -719,7 +719,9 @@ export function MatchesPageContent({
   // Sort matches
   const sorted = useMemo(() => {
     const copy = [...filtered];
-    if (sortField === "updated") return copy.sort(compareByLastChange);
+    if (sortField === "updated") {
+      return copy.sort((a, b) => compareByLastChange(a, b, scope));
+    }
     copy.sort((a, b) => {
       // A scouting match has no result to rank, so the Result sort leaves it
       // out of the order: after every decided row, in either direction.
@@ -762,7 +764,7 @@ export function MatchesPageContent({
       return sortDir === "asc" ? cmp : -cmp;
     });
     return copy;
-  }, [filtered, sortField, sortDir]);
+  }, [filtered, sortField, sortDir, scope]);
 
   // Back from a report: to the row it was opened from.
   const rootRef = useRef<HTMLDivElement>(null);

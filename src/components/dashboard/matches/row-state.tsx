@@ -30,6 +30,26 @@ const CHANGE_WORD: Record<Exclude<MatchChange["kind"], "job">, string> = {
   checked: "Checked",
 };
 
+/** A settled row's line: its mark, then the words. */
+function RowLine({
+  mark,
+  children,
+  after,
+}: {
+  mark: React.ReactNode;
+  children: React.ReactNode;
+  /** Follows the words and is never truncated. */
+  after?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
+      {mark}
+      <span className="min-w-0 truncate">{children}</span>
+      {after}
+    </span>
+  );
+}
+
 /**
  * The Analysis cell while the list is ordered by "Recently updated": what
  * happened to the match and how long ago, so the order explains itself. A job
@@ -37,31 +57,42 @@ const CHANGE_WORD: Record<Exclude<MatchChange["kind"], "job">, string> = {
  */
 export function RowChange({
   change,
+  verificationPending = false,
 }: {
   change: MatchChange & { kind: keyof typeof CHANGE_WORD };
+  /** Its numbers may still change: a finished report says that instead. */
+  verificationPending?: boolean;
 }): React.JSX.Element {
+  const pending = change.kind === "report" && verificationPending;
   return (
-    <span className="flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
-      {change.kind === "report" ? (
-        <StepMark state="done" size="compact" />
-      ) : change.kind === "verified" ? (
-        <VerifiedMark size={14} />
-      ) : (
-        <ListChecks
-          className="size-3.5 shrink-0"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-      )}
-      <span className="min-w-0 truncate">{CHANGE_WORD[change.kind]}</span>
-      {/* An hour can turn between the server's render and the browser's. */}
-      <span
-        className="tabular shrink-0 text-[var(--ink-600)]"
-        suppressHydrationWarning
-      >
-        {sinceLabel(change.at)}
-      </span>
-    </span>
+    <RowLine
+      mark={
+        pending ? (
+          <VerifiedMark size={14} pending />
+        ) : change.kind === "report" ? (
+          <StepMark state="done" size="compact" />
+        ) : change.kind === "verified" ? (
+          <VerifiedMark size={14} />
+        ) : (
+          <ListChecks
+            className="size-3.5 shrink-0"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        )
+      }
+      after={
+        // An hour can turn between the server's render and the browser's.
+        <span
+          className="tabular shrink-0 text-[var(--ink-600)]"
+          suppressHydrationWarning
+        >
+          {sinceLabel(change.at)}
+        </span>
+      }
+    >
+      {pending ? VERIFICATION_PENDING : CHANGE_WORD[change.kind]}
+    </RowLine>
   );
 }
 
@@ -204,12 +235,9 @@ export function RowLifecycle({
   ) {
     const pending = !verification;
     return (
-      <span className="inline-flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
-        <VerifiedMark size={14} pending={pending} />
-        <span className="min-w-0 truncate">
-          {pending ? VERIFICATION_PENDING : VERIFIED_BY_ADVANTAGE}
-        </span>
-      </span>
+      <RowLine mark={<VerifiedMark size={14} pending={pending} />}>
+        {pending ? VERIFICATION_PENDING : VERIFIED_BY_ADVANTAGE}
+      </RowLine>
     );
   }
   // Check match, on a settled video match its viewer filed and nobody has
@@ -219,16 +247,17 @@ export function RowLifecycle({
     if (check.checked || (check.toCheck ?? 0) > 0) {
       const Icon = check.checked ? ListChecks : Flag;
       return (
-        <span className="inline-flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
-          <Icon
-            className="size-3.5 shrink-0"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          <span className="min-w-0 truncate">
-            {check.checked ? "Checked" : `${check.toCheck} to check`}
-          </span>
-        </span>
+        <RowLine
+          mark={
+            <Icon
+              className="size-3.5 shrink-0"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          }
+        >
+          {check.checked ? "Checked" : `${check.toCheck} to check`}
+        </RowLine>
       );
     }
   }
