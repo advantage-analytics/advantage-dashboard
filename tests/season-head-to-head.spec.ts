@@ -21,8 +21,8 @@ import { createLoader } from "./fixtures/vm-modules";
  * The team player profile's season Head to head card (design Q), rendered
  * offline from the real `season-head-to-head-card.tsx` and the real
  * `HeadToHeadTable` it shares with the match report, through
- * `createLoader()`. The rows come from the real season fold; only the Radix
- * tooltip is a stand-in, drawn inline so the dash's note can be read.
+ * `createLoader()`. The rows come from the real season fold, and the dash's
+ * readout is always in the markup, so its note can be read.
  *
  * What is pinned: the eyebrow and the "Per match · N analyzed" micro, the
  * column heads (surname under the blue mark, "Opponents" under the slate
@@ -36,25 +36,12 @@ const CARD =
 const TABLE =
   "src/components/dashboard/matches/match-detail/head-to-head-table.tsx";
 
-const passThrough = ({ children }: { children?: React.ReactNode }) =>
-  React.createElement(React.Fragment, null, children);
-
 function render(props: {
   playerName: string;
   analyzed: number;
   groups: ReturnType<typeof foldSeasonRows>;
 }): string {
-  const loader = createLoader({
-    stubs: {
-      "@/components/ui/tooltip": {
-        Tooltip: passThrough,
-        TooltipTrigger: passThrough,
-        // Inline, so the dash's note is in the markup rather than a portal.
-        TooltipContent: ({ children }: { children?: React.ReactNode }) =>
-          React.createElement("span", { "data-tip": "" }, children),
-      },
-    },
-  });
+  const loader = createLoader();
   const { SeasonHeadToHeadCard } = loader.load(CARD) as {
     SeasonHeadToHeadCard: React.ComponentType<typeof props>;
   };
@@ -188,16 +175,46 @@ test.describe("SeasonHeadToHeadCard", () => {
     for (const label of labels) expect(html).toContain(`>${label}</span>`);
     expect(html).not.toContain(">Unforced errors<");
     // One dash per side per row, never a zero or a percentage.
-    expect(html.match(/>—</g)?.length).toBe(labels.length * 2);
+    expect(html.match(/<span class="italic">—</g)?.length).toBe(
+      labels.length * 2,
+    );
     expect(html).not.toMatch(/>\d[\d.]*%?</);
-    expect(html).toContain('aria-label="No data recorded for this stat"');
+    expect(html).toContain('aria-label="Aces, Chen. No data"');
     // The dash says why: the lob rows carry the report's notes, the rest
     // "No data".
-    expect(html).toContain(`<span data-tip="">${NO_LOB_DATA_NOTE}</span>`);
+    expect(html).toContain(`>${NO_LOB_DATA_NOTE}</span>`);
     expect(html).toContain(
-      `<span data-tip="">${NO_PASS_DATA_NOTE.replace(/'/g, "&#x27;")}</span>`,
+      `>${NO_PASS_DATA_NOTE.replace(/'/g, "&#x27;")}</span>`,
     );
-    expect(html).toContain('<span data-tip="">No data</span>');
+    expect(html).toContain(">No data</span>");
+  });
+
+  test("a rate with nothing to count says so only when every match measured it", () => {
+    const none = {
+      ...YOU,
+      fractions: {
+        ...YOU.fractions,
+        breakpointsSaved: { made: 0, attempts: 0 },
+      },
+    };
+    const theirs = {
+      ...OPP,
+      fractions: {
+        ...OPP.fractions,
+        breakpointsSaved: { made: 0, attempts: 0 },
+      },
+    };
+    const page = (groups: ReturnType<typeof foldSeasonRows>) =>
+      render({ playerName: "Maya Chen", analyzed: 2, groups });
+
+    const measured = page(
+      foldSeasonRows([match(none, theirs), match(none, theirs)]),
+    );
+    expect(measured).toContain(">No break points for Chen</span>");
+    expect(measured).toContain(">No break points for opponents</span>");
+
+    const partly = page(foldSeasonRows([match(none, OPP), match(YOU, OPP)]));
+    expect(partly).not.toContain("No break points for");
   });
 
   test("no cuts and no Watch readouts: nothing to click, no tour anchor", () => {
@@ -210,7 +227,10 @@ test.describe("SeasonHeadToHeadCard", () => {
       expect(html).not.toContain("Watch");
       expect(html).not.toContain("in Video");
       expect(html).not.toContain("data-tour");
-      expect(html).not.toContain('role="note"');
+      // The only thing to hover is a dash: no row label answers.
+      expect(html.match(/role="note"/g)?.length ?? 0).toBe(
+        html.match(/<span class="italic">—</g)?.length ?? 0,
+      );
     }
     // By construction: the season card hands the table no `interaction`, and
     // reaches none of the report's film machinery.

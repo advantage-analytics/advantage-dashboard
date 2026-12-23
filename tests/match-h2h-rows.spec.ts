@@ -456,9 +456,37 @@ test.describe("hover readouts, with and without video", () => {
     );
   });
 
-  test("an em dash has no readout — it keeps its own tooltip", () => {
+  test("an unrecorded figure is a dash that says No data", () => {
     const [missing] = buildStatRows(SERVE_ROWS, side(), side());
-    expect(figureReadout(missing, "you", names.you, noVideo)).toBeNull();
+    expect(figureReadout(missing, "you", names.you, noVideo)).toEqual({
+      title: "Aces",
+      lines: [{ side: "you", name: names.you, detail: undefined, value: "—" }],
+      note: "No data",
+    });
+  });
+
+  test("a rate over nothing says so, for the player and for the match", () => {
+    const measured = {
+      fractions: { breakpointsSaved: { made: 0, attempts: 0 } },
+    };
+    const one = byLabel(
+      buildStatRows(SERVE_ROWS, side(measured), side()),
+      "Break points saved",
+    );
+    expect(figureReadout(one, "you", names.you, noVideo).note).toBe(
+      `No break points for ${names.you}`,
+    );
+    // The other side was never recorded: unknown, not none.
+    expect(figureReadout(one, "opp", names.opp, noVideo).note).toBe("No data");
+    expect(rowReadout(one, names, noVideo).note).toBeUndefined();
+
+    const both = byLabel(
+      buildStatRows(SERVE_ROWS, side(measured), side(measured)),
+      "Break points saved",
+    );
+    expect(rowReadout(both, names, noVideo).note).toBe(
+      "No break points in this match",
+    );
   });
 });
 
@@ -665,6 +693,7 @@ test.describe("net points", () => {
     const won = byLabel(rows, "Net points won");
     expect(won.you).toMatchObject({ display: "67%", detail: "2/3" });
     expect(won.opp.display).toBe("");
+    expect(won.opp.none).toBeUndefined();
   });
 
   test("nobody at the net: zero attempts, and no rate rather than 0%", () => {
@@ -680,8 +709,10 @@ test.describe("net points", () => {
     );
     expect(byLabel(rows, "Net point attempts").you.display).toBe("0");
     const won = byLabel(rows, "Net points won");
-    expect(won.you).toMatchObject({ value: null, display: "" });
-    expect(figureReadout(won, "you", names.you, scope)).toBeNull();
+    expect(won.you).toMatchObject({ value: null, display: "", none: true });
+    expect(figureReadout(won, "you", names.you, scope).note).toBe(
+      `No net points for ${names.you}`,
+    );
   });
 
   test("the rule's floor, exclusions and missing positions", () => {

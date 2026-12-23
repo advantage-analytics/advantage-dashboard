@@ -623,6 +623,28 @@ export interface H2HValue {
   display: string;
   /** The tooltip's second line: `"9/12"` or `"of 148"`. */
   detail?: string;
+  /**
+   * A rate that is a dash because it was measured over nothing: the player
+   * never had a break point. Absent when the figure was not recorded.
+   */
+  none?: true;
+}
+
+/** Why a figure is a dash when nothing more is known. */
+export const NO_DATA_NOTE = "No data";
+
+/**
+ * Why one side's figure is a dash: the row's own reason (no ball flight data),
+ * else that the player had nothing to count, else "No data". `name` is the
+ * player as the sentence spells them.
+ */
+export function missingNote(
+  row: { note?: string; noun?: string },
+  value: Pick<H2HValue, "none">,
+  name: string,
+): string {
+  if (row.note) return row.note;
+  return value.none && row.noun ? `No ${row.noun} for ${name}` : NO_DATA_NOTE;
 }
 
 /** `""` is what this card treats as missing; `0` is a measurement. */
@@ -665,12 +687,19 @@ export function rowValue(config: H2HRowConfig, stats: H2HStats): H2HValue {
     ? `${fraction.made}/${fraction.attempts}`
     : undefined;
 
+  const noAttempts = fraction?.attempts === 0 ? true : undefined;
+
   if (config.fromFraction) {
     const value =
       fraction && fraction.attempts > 0
         ? (fraction.made / fraction.attempts) * 100
         : null;
-    return { value, display: statDisplay(value, true), detail: asFraction };
+    return {
+      value,
+      display: statDisplay(value, true),
+      detail: asFraction,
+      none: noAttempts,
+    };
   }
 
   if (!config.key) return { value: null, display: "", detail: asFraction };
@@ -693,6 +722,7 @@ export function rowValue(config: H2HRowConfig, stats: H2HStats): H2HValue {
       typeof outOf === "number" && Number.isFinite(outOf)
         ? `of ${outOf}`
         : asFraction,
+    none: value === null ? noAttempts : undefined,
   };
 }
 
@@ -988,10 +1018,35 @@ export function rateTally(config: H2HRowConfig, d: DerivedSide): Tally | null {
 
 const NO_VALUE: H2HValue = { value: null, display: "" };
 
-function derivedSideValue(config: H2HRowConfig, d: DerivedSide): H2HValue {
+/**
+ * Whether an empty tally was measured. It needs the shots of whoever the row
+ * counts: the opponent's for the passes row, the side's own elsewhere. A match
+ * with no spin recorded has no drop shots to find, so that row never claims
+ * there were none.
+ */
+function tallyMeasured(
+  config: H2HRowConfig,
+  d: DerivedSide,
+  other: DerivedSide,
+): boolean {
+  if (config.fromPoints === "dropShotPointsWon") return false;
+  return config.fromPoints === "passingShotsWon"
+    ? other.shotsRecorded
+    : d.shotsRecorded;
+}
+
+function derivedSideValue(
+  config: H2HRowConfig,
+  d: DerivedSide,
+  other: DerivedSide,
+): H2HValue {
   const value = derivedValue(config, d);
-  if (value === null) return NO_VALUE;
   const tally = rateTally(config, d);
+  if (value === null) {
+    return tally?.total === 0 && tallyMeasured(config, d, other)
+      ? { ...NO_VALUE, none: true }
+      : NO_VALUE;
+  }
   return {
     value,
     display: statDisplay(value, config.isPercentage),
@@ -1007,8 +1062,8 @@ function deriveRow(
 ): H2HRow {
   return assembleRow(
     config,
-    derivedSideValue(config, youDerived),
-    derivedSideValue(config, oppDerived),
+    derivedSideValue(config, youDerived, oppDerived),
+    derivedSideValue(config, oppDerived, youDerived),
   );
 }
 
