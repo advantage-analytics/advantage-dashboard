@@ -26,8 +26,9 @@
 // session scripts/eyes-on/seed-labeller-session.ts seeded. Paths without the
 // prefix outside /label are untouched by any of this.
 //
-// Environment (loaded from the checkout's .env.local via scripts/lib/env.ts —
-// never pass the values on a command line, and never print them):
+// Environment (from the shell, as in a cloud session, or the checkout's
+// .env.local via scripts/lib/env.ts — never pass the values on a command
+// line, and never print them):
 //   EYES_ON_EMAIL / EYES_ON_PASSWORD   the verifier account. Unset → exit 2.
 //   EYES_ON_BASE_URL                   optional. Attach to a running loopback
 //                                      dev server instead of starting one.
@@ -47,10 +48,9 @@
 // left alone either way — it may belong to the user's own server.
 //
 // Exit codes: 0 captured (findings live in report.json, not the exit code),
-// 2 credentials unset (EYES_ON for verifier paths, EYES_ON_LABELLER for labeller
-// paths), 3 sign-in failed, 1 anything else.
+// 2 setup missing (stderr has one "BLOCKED-ENV:" line naming it: a variable, the
+// Supabase host, a browser), 3 sign-in failed, 1 anything else.
 
-import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -58,6 +58,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadEnvLocal } from "../lib/env.ts";
+import {
+  BLOCKED,
+  envNeeds,
+  launchChromium,
+  missingEnv,
+  notConfigured,
+  serverEnv,
+  supabaseProblem,
+} from "./environment.mjs";
 import { ACTS_ON_DATA, fillSessionId, parsePathSpec } from "./path-spec.mjs";
 import { stackedGreyBars } from "./grey-bars.mjs";
 
@@ -139,18 +148,18 @@ const env = loadEnv();
 const pathSpecs = paths.map((spec) => parsePathSpec(spec));
 const wantsVerifier = pathSpecs.some((p) => !p.labeller);
 const wantsLabeller = pathSpecs.some((p) => p.labeller);
-if (wantsVerifier && (!env.email || !env.password)) {
-  console.error(
-    "capture: EYES_ON credentials unset — set EYES_ON_EMAIL and EYES_ON_PASSWORD in .env.local (see .env.example)",
-  );
+/** Setup is missing, not the page: name it and stop. */
+function blocked(what) {
+  console.error(`${BLOCKED} ${what}`);
   process.exit(2);
 }
-if (wantsLabeller && (!env.labellerEmail || !env.labellerPassword)) {
-  console.error(
-    "capture: EYES_ON_LABELLER credentials unset — set EYES_ON_LABELLER_EMAIL and EYES_ON_LABELLER_PASSWORD in .env.local (see .env.example)",
-  );
-  process.exit(2);
-}
+const missing = missingEnv(process.env, {
+  verifier: wantsVerifier,
+  labeller: wantsLabeller,
+});
+if (missing.length > 0) blocked(`${missing.join(", ")} unset`);
+/** Variables the dev server said it needed while a page was loading. */
+const neededByServer = envNeeds();
 
 // ── dev server ─────────────────────────────────────────────────────────────
 function assertLoopback(url) {
@@ -175,11 +184,22 @@ function freePort() {
 /** Start `next dev`; resolve with the URL to use and a stop() function. */
 function startDevServer(port) {
   return new Promise((done, fail) => {
-    const child = spawn("npx", ["next", "dev", "-p", String(port)], {
-      cwd: ROOT,
-      env: { ...process.env, BROWSER: "none" },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    // Not through npx: stopping npx can leave the server it started running,
+    // and that server holds our pipes open, so this script would never exit.
+    const child = spawn(
+      process.execPath,
+      [
+        join(ROOT, "node_modules/next/dist/bin/next"),
+        "dev",
+        "-p",
+        String(port),
+      ],
+      {
+        cwd: ROOT,
+        env: { ...serverEnv(process.env), BROWSER: "none" },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     const log = [];
     let settled = false;
     let graceTimer;
@@ -195,6 +215,7 @@ function startDevServer(port) {
     const onLine = (line) => {
       log.push(line);
       if (log.length > 200) log.shift();
+      neededByServer.read(line);
       // Next 16: "Another next dev server is already running … existing
       // server at http://localhost:3002". Use that one instead of failing.
       const existing = line.match(
@@ -352,10 +373,17 @@ async function settleAfterClick(page, inFlight) {
 }
 
 async function main() {
+  const problem = await supabaseProblem(process.env);
+  if (problem) blocked(problem);
   let baseUrl = env.baseUrl;
   let stopServer = () => {};
   if (baseUrl) {
     assertLoopback(baseUrl);
+    await fetch(baseUrl, { redirect: "manual" }).catch(() =>
+      blocked(
+        "EYES_ON_BASE_URL is set but nothing answers there (unset it to have a dev server started)",
+      ),
+    );
   } else {
     const port = await freePort();
     const started = await startDevServer(port);
@@ -371,13 +399,15 @@ async function main() {
     });
   }
 
-  const browser = await chromium.launch();
+  const browser = await launchChromium();
 
   const report = {
     baseUrl,
     capturedAt: new Date().toISOString(),
     viewport: VIEWPORT,
     signIn: wantsVerifier ? "fresh" : "not needed (labeller paths only)",
+    // Unset on purpose in a cloud session; see environment.mjs.
+    notConfigured: notConfigured(process.env),
     pages: [],
   };
 
@@ -541,16 +571,15 @@ async function main() {
         { name: "advantage_workspace", value: env.teamWorkspace, url: baseUrl },
       ]);
     } else if (wantTeam) {
-      entry.note =
-        "EYES_ON_TEAM_WORKSPACE unset; captured in personal workspace";
+      entry.note = `${BLOCKED} EYES_ON_TEAM_WORKSPACE unset; captured in personal workspace`;
     }
     if (labeller && path.includes("[sessionId]")) {
-      entry.note =
-        "EYES_ON_LABELLER_SESSION_ID unset; [sessionId] left as-is (run scripts/eyes-on/seed-labeller-session.ts)";
+      entry.note = `${BLOCKED} EYES_ON_LABELLER_SESSION_ID unset; [sessionId] left as-is (run scripts/eyes-on/seed-labeller-session.ts)`;
     }
     const p = await context.newPage();
     attachCollectors(p, entry);
     const inFlight = trackRequests(p);
+    neededByServer.clear();
     try {
       const resp = await p.goto(`${baseUrl}${path}`, {
         waitUntil: "domcontentloaded",
@@ -599,6 +628,14 @@ async function main() {
     } finally {
       await p.close();
     }
+    if (neededByServer.notChecked.size > 0)
+      entry.notChecked = [...neededByServer.notChecked];
+    if (neededByServer.page.size > 0) {
+      const names = [...neededByServer.page].join(", ");
+      entry.note = [`${BLOCKED} this page needs ${names}`, entry.note]
+        .filter(Boolean)
+        .join("; ");
+    }
     report.pages.push(entry);
   }
 
@@ -621,6 +658,11 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`capture: ${e?.message ?? e}`);
+  const message = String(e?.message ?? e);
+  if (message.startsWith(BLOCKED)) {
+    console.error(message);
+    process.exit(2);
+  }
+  console.error(`capture: ${message}`);
   process.exit(1);
 });

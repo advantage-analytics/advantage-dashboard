@@ -54,17 +54,32 @@ Paths under `/label`, and any path prefixed `labeller:`
 account instead, recorded as `workspace: "labeller"`. Pass
 `labeller:/label/[sessionId]` as-is: the harness fills `[sessionId]` with the
 seeded labeller session; if the report's `note` says it was left unfilled,
-take an id from the `/label` page's `links` like any other detail page. Exit 2
-with "EYES_ON_LABELLER credentials unset" is the same `unverifiable` as the
-verifier's own.
+take an id from the `/label` page's `links` like any other detail page.
 
 `$OUT` is a scratch directory the orchestrator names. The script starts (or
 attaches to) a local dev server, signs in as the verifier account, and writes
 one full-page PNG per path plus `report.json` — final URL, HTTP status,
 console errors, failed requests, and the same-origin links found on the page.
-Its last stdout line is the report path. Exit 2 means the credentials are
-unset; exit 3 means sign-in failed. Both make your verdict `unverifiable` —
-do not try another way in.
+Its last stdout line is the report path. Exit 2 means setup is missing, and
+stderr has one line starting `BLOCKED-ENV:` that names it; exit 3 means sign-in
+failed. Both make your verdict `unverifiable` — do not try another way in.
+Quote the `BLOCKED-ENV:` line in full under `## Not covered`.
+
+`report.json`'s `notConfigured` names services this machine deliberately does
+without (a cloud session has no video storage and no service-role key). A
+missing video, or a page whose `note` starts `BLOCKED-ENV:`, is then
+`[not covered]` with those names, never a `[finding]` or an `[error]`. If such
+a page is one the range touched, the verdict is `unverifiable`, not `pass`.
+
+A page's `notChecked` lists parts the server could not fill, while the rest of
+the page is fair to judge and can be `[ok]`. List them under `## Not covered`.
+The verdict is `unverifiable` only if the range touched one of them.
+
+- "video hours left" is the count in the header's Beta or Pilot pill and in the
+  upload wizard. Its 503 from `/api/splitstep/hours-left`, and the console line
+  for it, are not an `[error]`.
+- "latest status of a match still being analyzed" means such a match may show an
+  older status than the vendor's. Finished matches are not affected.
 
 ## Procedure
 
