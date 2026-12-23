@@ -24,6 +24,7 @@ import { readPlanWindows } from "@/lib/billing/plan-fields";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { formatHoursShort } from "@/lib/data/usage-format";
 import { readAllPages } from "@/lib/data/admin-range-read";
+import { readPointFlags } from "@/lib/data/point-flags-server";
 import { askerName } from "@/lib/data/ask-admin-view";
 import { classifyFlags } from "@/lib/services/labels/job-groups";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
@@ -538,13 +539,18 @@ async function jobDrafts(db: AdminClient, nowMs: number): Promise<Draft[]> {
   ];
   if (matchIds.length === 0) return [];
 
-  const { data: chain, error: chainError } = await db
-    .from("processing_jobs")
-    .select(
-      "id, match_id, status, resubmitted_from_job_id, derivation_version, external_job_id, error_message, error_code, error_step, created_at, updated_at",
-    )
-    .in("match_id", matchIds)
-    .order("created_at", { ascending: false });
+  // Every candidate's match, beside the chain: a few names nobody waits on
+  // cost less than another step.
+  const [{ data: chain, error: chainError }, matches] = await Promise.all([
+    db
+      .from("processing_jobs")
+      .select(
+        "id, match_id, status, resubmitted_from_job_id, derivation_version, external_job_id, error_message, error_code, error_step, created_at, updated_at",
+      )
+      .in("match_id", matchIds)
+      .order("created_at", { ascending: false }),
+    readMatches(db, matchIds),
+  ]);
   if (chainError) {
     console.error(
       "[admin today] could not read job chains",
@@ -574,12 +580,6 @@ async function jobDrafts(db: AdminClient, nowMs: number): Promise<Draft[]> {
       waiting.push({ job, stuck: true });
     }
   }
-  if (waiting.length === 0) return [];
-
-  const matches = await readMatches(
-    db,
-    waiting.map(({ job }) => job.match_id),
-  );
 
   return waiting.map(({ job, stuck }) => {
     const match = matches.get(job.match_id);
@@ -613,12 +613,28 @@ async function jobDrafts(db: AdminClient, nowMs: number): Promise<Draft[]> {
 // ── Flagged labels ──────────────────────────────────────────────────────────
 
 async function labelDrafts(db: AdminClient): Promise<Draft[]> {
-  const { data: jobs, error } = await db
-    .from("processing_jobs")
-    .select("id, match_id, completed_at")
-    .eq("provider", PROVIDER_ID)
-    .eq("status", "completed")
-    .not("results_object_key", "is", null);
+  // Every session rather than these jobs' own, so neither read waits for the
+  // other; paged, so a row cap cannot bring a started job back.
+  const [{ data: jobs, error }, sessions] = await Promise.all([
+    db
+      .from("processing_jobs")
+      .select("id, match_id, completed_at")
+      .eq("provider", PROVIDER_ID)
+      .eq("status", "completed")
+      .not("results_object_key", "is", null),
+    readAllPages<{ job_id: string }>(
+      db
+        .from("label_sessions")
+        .select("job_id")
+        // A practice copy is a test, not the job's labelling.
+        .neq("kind", "practice")
+        .order("id"),
+      "Could not read label sessions",
+    ).catch((cause) => {
+      console.error("[admin today] could not read label sessions", cause);
+      return null;
+    }),
+  ]);
   if (error) {
     console.error("[admin today] could not read label jobs", error.message);
     return [];
@@ -628,43 +644,22 @@ async function labelDrafts(db: AdminClient): Promise<Draft[]> {
     match_id: string;
     completed_at: string | null;
   }[];
-  if (jobRows.length === 0) return [];
+  if (!sessions || jobRows.length === 0) return [];
 
-  const { data: sessions, error: sessionsError } = await db
-    .from("label_sessions")
-    .select("job_id")
-    .in(
-      "job_id",
-      jobRows.map((job) => job.id),
-    )
-    // A practice copy is a test, not the job's labelling.
-    .neq("kind", "practice");
-  if (sessionsError) {
-    console.error(
-      "[admin today] could not read label sessions",
-      sessionsError.message,
-    );
-    return [];
-  }
-  const started = new Set(
-    ((sessions ?? []) as { job_id: string }[]).map((s) => s.job_id),
-  );
+  const started = new Set(sessions.map((s) => s.job_id));
   const todo = jobRows.filter(
     (job) => !started.has(job.id) && job.completed_at,
   );
   if (todo.length === 0) return [];
 
   const matchIds = [...new Set(todo.map((job) => job.match_id))];
-  let points: { match_id: string; flags: unknown }[];
+  let flags: Map<string, string[][]>;
+  let matches: Map<string, MatchFacts>;
   try {
-    points = await readAllPages<{ match_id: string; flags: unknown }>(
-      db
-        .from("points")
-        .select("match_id, flags")
-        .in("match_id", matchIds)
-        .order("id"),
-      "Could not read the matches' flags",
-    );
+    [flags, matches] = await Promise.all([
+      readPointFlags(db, matchIds),
+      readMatches(db, matchIds),
+    ]);
   } catch (cause) {
     console.error("[admin today] could not read flags", cause);
     return [];
@@ -672,21 +667,13 @@ async function labelDrafts(db: AdminClient): Promise<Draft[]> {
 
   // Points whose own flags hold at least one amber mark.
   const amberPoints = new Map<string, number>();
-  for (const row of points) {
-    if (!Array.isArray(row.flags) || row.flags.length === 0) continue;
-    const codes = row.flags.filter((f): f is string => typeof f === "string");
-    if (classifyFlags([codes]).amber > 0) {
-      amberPoints.set(row.match_id, (amberPoints.get(row.match_id) ?? 0) + 1);
-    }
+  for (const [matchId, points] of flags) {
+    const amber = points.filter((codes) => classifyFlags([codes]).amber > 0);
+    amberPoints.set(matchId, amber.length);
   }
 
   const flagged = todo.filter(
     (job) => (amberPoints.get(job.match_id) ?? 0) > 0,
-  );
-  if (flagged.length === 0) return [];
-  const matches = await readMatches(
-    db,
-    flagged.map((job) => job.match_id),
   );
 
   return flagged.map((job) => {
@@ -1034,7 +1021,7 @@ async function loadPipeline(db: AdminClient): Promise<TodayPipeline | null> {
 
 async function loadDrafts(
   db: AdminClient,
-  askSeen: SeenState,
+  askSeen: Promise<SeenState>,
   nowMs: number,
 ): Promise<Draft[]> {
   const settle = async <T>(label: string, work: Promise<T[]>): Promise<T[]> =>
@@ -1053,7 +1040,10 @@ async function loadDrafts(
     settle("jobs", jobDrafts(db, nowMs)),
     settle("labels", labelDrafts(db)),
     settle("pilots", pilotDrafts(db)),
-    settle("ask", askDrafts(db, askSeen)),
+    settle(
+      "ask",
+      askSeen.then((seen) => askDrafts(db, seen)),
+    ),
     settle("messages", readMessageDrafts(db)),
   ]);
   return sortLongestWaitFirst(groups.flat());
@@ -1071,13 +1061,15 @@ export async function loadAdminToday(): Promise<TodayPage> {
   const admin = await requireAdminOrNotFound();
   const db = createAdminClient();
   const now = new Date();
-  const [seen, navSeen, pipeline, resolutions] = await Promise.all([
+  // All at once: only the Ask rows need an earlier answer (what this admin has
+  // seen there), and they wait for it on their own.
+  const askSeen = loadNavSeen(admin.id, now).then((seen) => seen.ask);
+  const [seen, pipeline, resolutions, drafts] = await Promise.all([
     lookAtSurface(admin.id, "today", now),
-    loadNavSeen(admin.id, now),
     loadPipeline(db).catch(() => null),
     loadResolutions(db),
+    loadDrafts(db, askSeen, now.getTime()),
   ]);
-  const drafts = await loadDrafts(db, navSeen.ask, now.getTime());
   const all: TodayItem[] = drafts.map((draft) => {
     const resolvable = RESOLVABLE_KINDS.includes(draft.kind);
     const resolution = resolvable ? (resolutions.get(draft.key) ?? null) : null;
