@@ -111,7 +111,12 @@ import {
 } from "./clean-store";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
-import { hitterFarAt, landingAcross, settleEnds } from "./clean-ends";
+import {
+  hitterFarAt,
+  landingAcross,
+  settleEnds,
+  withHitPlaced,
+} from "./clean-ends";
 import { GAME_RIGHT_KEY } from "./clean-games";
 import {
   readsAsAdScoring,
@@ -579,7 +584,9 @@ export function placeShotRows(
   const shot = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
   if (!shot) return [...rows];
   const placed = placedRows(rows, shot, end, at);
-  return end === "contact" ? settleEnds(placed, startScore) : placed;
+  return end === "contact"
+    ? settleEnds(withHitPlaced(placed, shotId), startScore)
+    : placed;
 }
 
 function placedRows(

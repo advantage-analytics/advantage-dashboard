@@ -166,14 +166,32 @@ function isTurned(shot: LabelShot, end: End): boolean {
   return now.x === across.x && now.y === across.y;
 }
 
-/** A hit the cleaner put where it is: neither measured there nor turned. */
-function isPlaced(shot: LabelShot): boolean {
-  if (shot.contactY === null) return false;
-  const from = measured(shot, "contact");
-  const same =
-    from !== null && from.x === shot.contactX && from.y === shot.contactY;
-  return !same && !isTurned(shot, "contact");
+/**
+ * A stroke as the room holds it: `hitPlaced` once its hit was put down on the
+ * court by hand. Only that says where anyone stands. A hit worked out for a
+ * direction picked in the list, or carried to a volley from the landing
+ * before it, is the room's own guess, and moves nobody else's.
+ */
+type RoomShot = LabelShot & { hitPlaced?: true };
+
+/** The rows with `shotId`'s hit marked as placed by hand. */
+export function withHitPlaced(
+  rows: readonly LabelPoint[],
+  shotId: string,
+): LabelPoint[] {
+  return rows.map((p) =>
+    p.shots.some((s) => s.id === shotId)
+      ? {
+          ...p,
+          shots: p.shots.map((s): RoomShot =>
+            s.id === shotId ? { ...s, hitPlaced: true } : s,
+          ),
+        }
+      : p,
+  );
 }
+
+const isPlaced = (shot: RoomShot): boolean => shot.hitPlaced === true;
 
 /** The end's place seen from the other end; back to the measured one exactly. */
 function across(shot: LabelShot, end: End): LabelShotPatch {

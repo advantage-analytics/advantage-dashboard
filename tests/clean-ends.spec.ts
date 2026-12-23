@@ -4,10 +4,15 @@ import {
   hitterFarAt,
   settleEnds,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-ends";
-import { assumedHit } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
+import {
+  assumedHit,
+  directionPatch,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
+import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import {
   hitterRows,
+  patchShotRows,
   placeShotRows,
   tiebreakRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
@@ -361,5 +366,57 @@ test.describe("worked out again after every edit, so a correction undoes it", ()
     expect(hit(both, "2b")).toEqual([-3, 24]);
     expect(hit(both, "3a")).toEqual([1, 0]);
     expect(settleEnds(both)).toBe(both);
+  });
+});
+
+test.describe("only a hit placed on the court says where anyone stands", () => {
+  test("a direction picked for a shot with no hit moves no other shot", () => {
+    // 1a was measured at the wrong end; 1b was never measured.
+    const rows = toLabelPoints([
+      rally(1, 1, {
+        serve: { contactX: -1, contactY: 23.77, landingX: 3, landingY: 6.77 },
+        back: NONE,
+        third: NONE,
+      }),
+      rally(2, 1),
+      rally(3, 1),
+    ]);
+    const shot = get(rows, "1b");
+    const patch = directionPatch(shot, "Middle", NO_HANDS, {
+      pointShots: rows[0].shots,
+      hitterFar: hitterFarAt(rows, "1b"),
+    })!;
+    expect(patch.contact_y).not.toBeUndefined();
+    const out = settleEnds(patchShotRows(rows, "1b", patch));
+    for (const p of [out[1], out[2]]) {
+      for (const s of p.shots) expect(s).toEqual(get(rows, s.id));
+    }
+  });
+
+  test("nor does a volley given the landing before it", () => {
+    const rows = toLabelPoints([
+      rally(1, 1, {
+        serve: { contactX: -1, contactY: 23.77, landingX: 3, landingY: 6.77 },
+      }),
+      rally(2, 1),
+    ]).map((p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        s.id === "1c" ? { ...s, stroke: "forehand_volley" as const } : s,
+      ),
+    }));
+    const out = settleEnds(
+      placeShotRows(rows, "1b", "landing", { x: 0, y: 18 }),
+    );
+    expect(hit(out, "1c")).toEqual([0, 18]);
+    expect(out[1]).toEqual(rows[1]);
+  });
+
+  test("placed exactly across from where it was measured, it still counts", () => {
+    const rows = toLabelPoints([rally(1, 1), rally(2, 1)]);
+    const out = placeShotRows(rows, "1a", "contact", { x: -1, y: 23.77 });
+    expect(hit(out, "1a")).toEqual([-1, 23.77]);
+    expect(hit(out, "2a")).toEqual([-1, 23.77]);
+    expect(settleEnds(out)).toBe(out);
   });
 });
