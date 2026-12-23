@@ -9,6 +9,7 @@ import {
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 
 import {
   BASE_BOARD_INSETS,
@@ -200,7 +201,10 @@ export function useCornerDrag({
       });
     measure();
     const frame = requestAnimationFrame(() => setPlaced(true));
-    const observer = new ResizeObserver(measure);
+    // In the frame that resized it: placed a frame late, an object that grows
+    // as it is watched (the court, `film-court-morph.ts`) leaves its corner
+    // and comes back.
+    const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(el);
     observer.observe(room);
     return () => {

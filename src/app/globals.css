@@ -814,6 +814,17 @@
   }
 }
 
+/* Check match's court closing back to the room's: its guides go first
+   (film-court-morph.ts). */
+[data-court-guide][data-leaving] {
+  animation: film-guide-out 160ms var(--ease-primary) forwards;
+}
+@keyframes film-guide-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* Clean match: a row's ⋯ comes in between its score and its tick as the row is
    reached for, and the score (and a flag before it) slides 26px out of its
    way, as they do for the bookmark while watching (film-row-reveal.ts). Not on
