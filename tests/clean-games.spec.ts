@@ -8,6 +8,7 @@ import {
 import {
   cleaningComplete,
   cleaningLeft,
+  unreadScores,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { nextAfterCheck } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
@@ -226,4 +227,54 @@ test("how much is left to check is one number, and zero exactly when nothing is"
     p.id === "g2p5" ? { ...p, checkedAt: null } : p,
   );
   expect(read(unvouched, score(2, 1), source)).toEqual([1, false]);
+});
+
+test.describe("a set whose score the analysis lost is said once", () => {
+  const lost = (rows: LabelPoint[], games: number[]) =>
+    rows.map((p) => ({
+      id: p.id,
+      scoreFrozen: games.includes(p.gameNumber!),
+      winnerGuessed: games.includes(p.gameNumber!),
+    }));
+
+  test("over its first game, counting the winners still estimated", () => {
+    const rows = set(["1111", "2222"]);
+    const { byGame, pointIds } = unreadScores(rows, lost(rows, [1, 2]));
+    expect([...byGame]).toEqual([["1·1", { set: 1, whole: true, left: 8 }]]);
+    expect(pointIds.size).toBe(8);
+    // Ticked points come off it; it stays over the game it started on.
+    const some = set(["1111", "2222"], [1]);
+    expect([...unreadScores(some, lost(some, [1, 2])).byGame]).toEqual([
+      ["1·1", { set: 1, whole: true, left: 4 }],
+    ]);
+  });
+
+  test("a stretch of a set is not called the set", () => {
+    const rows = set(["1111", "2222", "1111"]);
+    expect([...unreadScores(rows, lost(rows, [2, 3])).byGame]).toEqual([
+      ["1·2", { set: 1, whole: false, left: 8 }],
+    ]);
+  });
+
+  test("nothing once all are checked, or where the score was read", () => {
+    const done = set(["1111", "2222"], [1, 2]);
+    expect(unreadScores(done, lost(done, [1, 2])).byGame.size).toBe(0);
+    const read = set(["1111"]);
+    expect(unreadScores(read, lost(read, [])).byGame.size).toBe(0);
+  });
+
+  test("its points are still to check", () => {
+    const rows = set(["1111", "2222", "1111", "1111"]);
+    const left = (source?: unknown) =>
+      cleaningLeft({
+        rows,
+        seeded: rows,
+        adScoring: true,
+        startScore: null,
+        calls: {},
+        matchScore: score(3, 1),
+        source: source as never,
+      });
+    expect(left(lost(rows, [1]))).toBe(left() + 4);
+  });
 });

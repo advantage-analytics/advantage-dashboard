@@ -153,7 +153,12 @@ import {
   type EndingCheck,
   type VendorCalls,
 } from "./clean-checks";
-import type { CleanGuide } from "./clean-flags";
+import {
+  GUESSED_STOP,
+  unreadScores,
+  type CleanGuide,
+  type UnreadScore,
+} from "./clean-flags";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import type { CleanSession } from "./use-clean-session";
 
@@ -280,16 +285,29 @@ export function useCleanTools({
     [points],
   );
 
+  // Where the analysis lost the score (`unreadScores`): the list says it once,
+  // over the first game it touches, and not on each of its points.
+  const unread = useMemo(
+    () => unreadScores(rows, session.source),
+    [rows, session.source],
+  );
   // A point's flag: its first open question, or the score stop's words.
   const flags = useMemo(() => {
     const out = new Map<string, string>();
     for (const stop of guide?.stops ?? []) {
       if (out.has(stop.pointId)) continue;
+      // Said once for the whole stretch, not on each of its points.
+      if (
+        "label" in stop &&
+        stop.label === GUESSED_STOP &&
+        unread.pointIds.has(stop.pointId)
+      )
+        continue;
       const words = "items" in stop ? stop.items[0]?.question : stop.label;
       if (words) out.set(stop.pointId, words);
     }
     return out;
-  }, [guide]);
+  }, [guide, unread]);
 
   // A game won early: its leftovers' question, in the game's header.
   const { onShiftGameOverflow } = operations;
@@ -442,6 +460,12 @@ export function useCleanTools({
           ) : null}
         </>
       ),
+      bandAbove: (pointId) => {
+        const game = gameOf(pointId);
+        const lost =
+          game && !verified ? unread.byGame.get(gameKey(game)) : undefined;
+        return lost ? <UnreadScoreNotice {...lost} /> : null;
+      },
       bandProps: (pointId) => {
         const game = gameOf(pointId);
         if (!game || !movable(pointId)) return {};
@@ -686,6 +710,7 @@ export function useCleanTools({
     startScore,
     startEditing,
     strip,
+    unread,
     onShowShortcuts,
     onCompare,
     onExport,
@@ -944,6 +969,36 @@ function SessionMenu({
 /* ── A row's own tools ─────────────────────────────────────────────────── */
 
 /** Before the score: the flag. It steps aside with it. */
+/** Over the first game whose score was not read: once for all its points. */
+function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
+  const where = whole ? `set ${set}` : `part of set ${set}`;
+  return (
+    <ChromeTooltip
+      label={`We couldn’t read the score in ${where}`}
+      detail="Each winner here comes from the last shot alone, so some may be wrong. Check each point and tick it. When they’re right, the games add up to the score you entered."
+      side="top"
+      wrap
+    >
+      <p
+        data-unread-score=""
+        tabIndex={0}
+        className="mt-3 flex items-center gap-3 bg-[rgb(252,211,77)]/[0.08] px-[14px] py-2 text-[11px] leading-[14px] text-[rgb(252,211,77)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+      >
+        {/* The rows' own columns: the glyph under their badges. */}
+        <span className="flex w-[34px] shrink-0 justify-center">
+          <Flag className="size-3" strokeWidth={1.8} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 truncate">
+          Score not read in {where}.{" "}
+          {left === 1
+            ? "1 winner is an estimate."
+            : `${whole ? "These " : ""}${left} winners are estimates.`}
+        </span>
+      </p>
+    </ChromeTooltip>
+  );
+}
+
 const RowLead = memo(function RowLead({ pointId }: { pointId: string }) {
   const { flags, verified } = useCleanList();
   if (verified || !flags.has(pointId)) return null;
