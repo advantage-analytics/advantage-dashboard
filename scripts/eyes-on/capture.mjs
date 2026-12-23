@@ -50,7 +50,6 @@
 // 2 credentials unset (EYES_ON for verifier paths, EYES_ON_LABELLER for labeller
 // paths), 3 sign-in failed, 1 anything else.
 
-import { stackedGreyBars } from "./grey-bars.mjs";
 import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
@@ -60,6 +59,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadEnvLocal } from "../lib/env.ts";
 import { ACTS_ON_DATA, fillSessionId, parsePathSpec } from "./path-spec.mjs";
+import { stackedGreyBars } from "./grey-bars.mjs";
 
 /** The checkout this script lives in — .env.local and `next dev` both
  * belong to it, whatever directory the caller happened to be in. */

@@ -150,6 +150,43 @@ test.describe("Statistics", () => {
   });
 });
 
+test("the points-to-check bar carries the wrong game, since it hides that note", () => {
+  const bar = (foldUnreconciled: boolean) => {
+    const loader = createLoader({
+      stubs: {
+        "@/components/dashboard/matches/match-data-provider": {
+          useMatchData: () => ({ match: { toCheck: 3, createdBy: "u" } }),
+        },
+        [`@/${DETAIL.slice(4)}match-report-context`]: {
+          useMatchReport: () => ({
+            meta: { canClean: true, foldUnreconciled },
+            actions: {},
+          }),
+        },
+        [`@/${DETAIL.slice(4)}film/film-room-prefs`]: {
+          CHECK_INTRO_SEEN_EVENT: "seen",
+          readCheckIntroSeen: () => false,
+        },
+        "@/components/dashboard/workspace-provider": {
+          useOptionalWorkspace: () => ({ viewer: { id: "u" } }),
+        },
+        // The server render never draws it; this is the browser's answer.
+        react: {
+          ...React,
+          useSyncExternalStore: (_: unknown, get: () => unknown) => get(),
+        },
+      },
+    });
+    const notice = loader.load(DETAIL + "check-first-notice.tsx")
+      .CheckFirstNotice as React.ComponentType;
+    return bars(renderToStaticMarkup(React.createElement(notice)));
+  };
+  expect(bar(true)).toHaveLength(1);
+  expect(bar(true)[0]).toContain("3 points.");
+  expect(bar(true)[0]).toContain("Some points may sit in the wrong game.");
+  expect(bar(false)[0]).toContain("Your stats are ready either way.");
+});
+
 const phone = {
   width: 3840,
   height: 2160,
@@ -255,15 +292,15 @@ test.describe("Edit match", () => {
     expect(section).toMatch(/<span>\s*\{formatDiffersLine\(/);
   });
 
-  test("the line says what differs and that the match keeps its own", () => {
+  test("the line names both formats, as nothing above it may", () => {
     expect(
-      formatDiffersLine("dual", {
-        bestOf: 3,
-        adScoring: false,
-        playOnLets: null,
-      }),
+      formatDiffersLine(
+        "dual",
+        { bestOf: 3, adScoring: false, playOnLets: null },
+        { bestOf: 3, adScoring: true, playOnLets: null },
+      ),
     ).toBe(
-      "The dual is set to best of 3, no-ad. This match keeps its own format, and the line shows the score as entered.",
+      "The dual is set to best of 3, no-ad. This match stays best of 3, ad, and the line shows the score as entered.",
     );
   });
 });

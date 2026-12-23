@@ -1339,11 +1339,19 @@ export function EditMatchDialog({
                     the one above: it explains the line before it. */}
                 {pendingLine?.formatDiffers && !pendingLine.lineupMismatch && (
                   <span>
-                    {formatDiffersLine(pendingLine.eventKind, {
-                      bestOf: pendingLine.eventBestOf,
-                      adScoring: pendingLine.eventAdScoring,
-                      playOnLets: null,
-                    })}
+                    {formatDiffersLine(
+                      pendingLine.eventKind,
+                      {
+                        bestOf: pendingLine.eventBestOf,
+                        adScoring: pendingLine.eventAdScoring,
+                        playOnLets: null,
+                      },
+                      {
+                        bestOf: match.format?.best_of ?? 3,
+                        adScoring: match.format?.ad_scoring ?? null,
+                        playOnLets: null,
+                      },
+                    )}
                   </span>
                 )}
                 {pendingLine ? (

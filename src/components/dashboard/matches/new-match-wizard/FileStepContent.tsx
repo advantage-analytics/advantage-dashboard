@@ -576,7 +576,8 @@ function FileStepContentImpl({
 
           {/* The step's one grey bar. What this tab will do to the file comes
               first: it asks for the tab to stay open. Hours give way to it and
-              to a caution, because the footer's meter says them as well. */}
+              to a caution: the drop zone said them before the file was picked,
+              and the footer's meter says when this video goes over. */}
           <NoticeSlot
             notes={[
               notices.length > 0 && (

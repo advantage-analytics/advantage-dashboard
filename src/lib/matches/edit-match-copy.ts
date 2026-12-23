@@ -91,14 +91,15 @@ export function formatPhrase(f: FormatFacts): string {
 }
 
 /**
- * An event's format is not this match's. The match keeps its own (it was
- * played, or analysed, that way), and the line shows the score as entered.
+ * An event's format is not this match's. Names both: a hand-scored match has
+ * no `formatLine` above this to say its own.
  */
 export function formatDiffersLine(
   eventKind: "dual" | "tournament",
   eventFormat: FormatFacts,
+  matchFormat: FormatFacts,
 ): string {
-  return `The ${eventKind} is set to ${formatPhrase(eventFormat)}. This match keeps its own format, and the line shows the score as entered.`;
+  return `The ${eventKind} is set to ${formatPhrase(eventFormat)}. This match stays ${formatPhrase(matchFormat)}, and the line shows the score as entered.`;
 }
 
 /**

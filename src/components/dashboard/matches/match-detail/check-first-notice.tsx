@@ -20,7 +20,10 @@ import {
   checkIntroLead,
   showsCheckIntro,
 } from "@/lib/data/check-intro";
-import { ownsPersonalMatch } from "@/lib/data/match-verification";
+import {
+  ownsPersonalMatch,
+  WRONG_GAME_NOTE,
+} from "@/lib/data/match-verification";
 import { cn } from "@/lib/utils";
 
 function subscribe(onChange: () => void) {
@@ -67,7 +70,7 @@ export function useCheckFirstCount(): number | null {
  * flash for someone who has already been in.
  */
 export function CheckFirstNotice() {
-  const { actions } = useMatchReport();
+  const { actions, meta } = useMatchReport();
   const toCheck = useCheckFirstCount();
   if (toCheck === null) return null;
   return (
@@ -80,7 +83,9 @@ export function CheckFirstNotice() {
         <span className="font-medium text-[var(--ink-900)]">
           {checkIntroLead(toCheck)}
         </span>{" "}
-        {CHECK_INTRO_REST}
+        {/* This bar stands in for Statistics' own notes, so it carries the
+            one that must never go unsaid. */}
+        {meta.foldUnreconciled ? WRONG_GAME_NOTE : CHECK_INTRO_REST}
       </span>
       <button
         type="button"

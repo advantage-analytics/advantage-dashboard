@@ -475,9 +475,8 @@ for (const file of ALL_FILES) {
     findings.deadFocus.push(`${file}:${lineOf(m.index)}  ${m[0]}`);
 
   if (!file.startsWith("src/app/design/")) {
-    const bars = [
-      ...hexText.replace(IMPORT_STATEMENT_RE, "").matchAll(GREY_STRIP_RE),
-    ].length;
+    const code = hexText.replace(IMPORT_STATEMENT_RE, "");
+    const bars = code.match(GREY_STRIP_RE)?.length ?? 0;
     const known = GREY_STRIPS[file] ?? 0;
     if (bars !== known)
       findings.greyStrips.push(`${file}  ${bars} grey bars, ${known} listed`);

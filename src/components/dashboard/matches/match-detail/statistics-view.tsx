@@ -92,9 +92,9 @@ import { cn } from "@/lib/utils";
  * `derivation_quality->fold`). Unlike `stats_unavailable` this does not stop
  * the rest of the view: the grey bar says some points may sit in the wrong
  * game, as a second sentence when the automatic-analysis note is up too, and
- * `UnpublishedStatsNotice`
- * drops its "checked against the final score" clause when both are true —
- * the two notices would otherwise say opposite things about the same points.
+ * `UnpublishedStatsNotice` drops its "checked against the final score" clause
+ * when both are true — the two notices would otherwise say opposite things
+ * about the same points.
  * Jobs derived before T13 carry no `fold` key and never set this.
  *
  * A practice session (`match.isPractice`, canvas board 5) says the set counts

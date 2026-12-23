@@ -16,9 +16,5 @@ import type { ReactNode } from "react";
  * Notice strips. `scripts/check-design-drift.mjs` counts the bars per file.
  */
 export function NoticeSlot({ notes }: { notes: readonly ReactNode[] }) {
-  return (
-    notes.find(
-      (note) => note !== null && note !== undefined && note !== false,
-    ) ?? null
-  );
+  return notes.find(Boolean) ?? null;
 }
