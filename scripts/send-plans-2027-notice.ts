@@ -25,7 +25,8 @@
  *    its key so the next run retries it.
  *
  * Env (the shell wins over `.env.local`): NEXT_PUBLIC_SUPABASE_URL,
- * SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY (send only), NEXT_PUBLIC_SITE_URL.
+ * SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY (send only), NEXT_PUBLIC_SITE_URL
+ * (a send refuses unless it is the live app, since the links are built from it).
  * Prints no address in full and no secret.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -40,6 +41,7 @@ import {
 } from "../src/lib/services/email";
 import { readAllPages } from "../src/lib/data/admin-range-read";
 import { programDisplayName } from "../src/lib/data/programs-server";
+import { emailOrigin, PRODUCTION_APP_URL } from "../src/lib/site-url";
 import {
   noticeDedupeKey,
   PILOT_2027_PROGRAM_IDS,
@@ -199,6 +201,12 @@ async function main() {
   console.log(
     `  skipped            unconfirmed ${skippedBy("unconfirmed")} · banned ${skippedBy("banned")} · test ${skippedBy("test")}`,
   );
+
+  // Run from a laptop, the links would otherwise point at localhost.
+  if (args.send && emailOrigin() !== PRODUCTION_APP_URL)
+    fail(
+      `The email's links would point at ${emailOrigin()}. Set NEXT_PUBLIC_SITE_URL=${PRODUCTION_APP_URL} for this run.`,
+    );
 
   const queue: {
     recipient: GeneralRecipient | PilotRecipient;
