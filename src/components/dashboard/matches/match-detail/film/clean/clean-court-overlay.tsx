@@ -2,10 +2,18 @@
 
 import { useRef, useState, type PointerEvent } from "react";
 
+import { cn } from "@/lib/utils";
 import type { MatchShot } from "@/lib/data/match-points-server";
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 
-import { fromCourtPercent, toCourtPercent } from "../film-court";
+import {
+  COURT_BOX,
+  courtPercent,
+  fromCourtPercent,
+  toCourtPercent,
+  type CourtBox,
+} from "../film-court";
+import { behindBaseline, carryMark, keepDepth } from "./clean-court-drag";
 import { cleanCallOf, courtClickEnd, type CourtPoint } from "./clean-edits";
 
 /**
@@ -20,15 +28,30 @@ import { cleanCallOf, courtClickEnd, type CourtPoint } from "./clean-edits";
  * Click empty court on the hitter's own half = where the shot was hit; on
  * the other half = where it landed (`courtClickEnd`), and the pointer shows
  * which before the click. Shift asks for the other one. The ring and the dot
- * can each be dragged. One change per release, so each is one Undo step. The press never reaches the card, whose own handlers would drag
- * the whole card to a corner (`useCornerDrag`).
+ * can each be dragged, and go as far as the pointer did (`carryMark`): one
+ * deeper than the drawing sits on its edge with its distance beside it, and
+ * keeps that depth when it is moved sideways. One change per release, so each
+ * is one Undo step. The press never reaches the card, whose own handlers
+ * would drag the whole card to a corner (`useCornerDrag`).
  */
 const GRAB_PX = 10;
 /** How near the net line a press counts as on the net. */
 const NET_PX = 6;
+/** A press on a mark that travels less than this is a click: nothing moves. */
+const SLOP_PX = 3;
+/** How far a mark held on the edge is pulled before it comes in off it. */
+const PULL_PX = 8;
+/** A mark's own half width: where the edge holds it, so none of it is cut. */
+const EDGE_PX = 7;
 const YOU = "#60A5FA";
 const OPP = "#94A3B8";
 const RED = "#FF6478";
+
+/** A few words beside a mark or the pointer. */
+const LABEL =
+  "pointer-events-none absolute rounded-[3px] bg-black/70 px-1 text-[9px] leading-[13px] whitespace-nowrap text-white";
+/** On the side that has the room for them. */
+const beside = (x: number) => (x > 60 ? { right: 9 } : { left: 9 });
 
 type End = "contact" | "landing";
 type Pct = { x: number; y: number };
@@ -41,6 +64,7 @@ export function CleanCourtOverlay({
   target = "landing",
   youIsPlayer1,
   youLow,
+  box = COURT_BOX,
   onPlace,
   onNet,
 }: {
@@ -56,6 +80,8 @@ export function CleanCourtOverlay({
   youIsPlayer1: boolean;
   /** The court's orientation for this point, as `pointMarks` chose it. */
   youLow: boolean;
+  /** Where the lines sit in the card's drawing (`CourtFrame.box`). */
+  box?: CourtBox;
   onPlace: (shotId: string, end: End, at: CourtPoint) => void;
   /**
    * A click on the net: the shot went into it, `x` metres across the court.
@@ -67,6 +93,8 @@ export function CleanCourtOverlay({
   const [drag, setDrag] = useState<{
     end: End;
     at: Pct;
+    /** A mark picked up: where it really is, and where it was pressed. */
+    mark?: { from: Pct; press: Pct; moved: boolean };
     /** Pressed on the net: released there, the shot went into it. */
     net?: boolean;
   } | null>(null);
@@ -77,7 +105,7 @@ export function CleanCourtOverlay({
     net?: boolean;
   } | null>(null);
   // Where the net is drawn, and how near a click counts as on it.
-  const netY = toCourtPercent(0, BASELINE_M, true).y;
+  const netY = toCourtPercent(0, BASELINE_M, true, box).y;
   const onNetLine = (p: Pct, rect: DOMRect) =>
     onNet !== undefined && (Math.abs(p.y - netY) / 100) * rect.height <= NET_PX;
   const netMark = (p: Pct) => ({
@@ -92,10 +120,19 @@ export function CleanCourtOverlay({
   const endAt = (p: Pct, flip: boolean): End =>
     courtClickEnd(p.y < 50, hitterTop, flip, target);
 
-  const pctOf = (s: MatchShot, end: End): Pct | null => {
+  const metresOf = (s: MatchShot, end: End) => {
     const x = end === "contact" ? s.contactX : s.landingX;
     const y = end === "contact" ? s.contactY : s.landingY;
-    return x == null || y == null ? null : toCourtPercent(x, y, youLow);
+    return x == null || y == null ? null : { x, y };
+  };
+  const pctOf = (s: MatchShot, end: End): Pct | null => {
+    const m = metresOf(s, end);
+    return m && toCourtPercent(m.x, m.y, youLow, box);
+  };
+  /** Where a mark dragged to `p` would be saved. */
+  const placedAt = (p: Pct, was: number | null): CourtPoint => {
+    const m = fromCourtPercent(p.x, p.y, youLow, box);
+    return { x: m.x, y: keepDepth(m.y, was) };
   };
   const at = (s: MatchShot, end: End) =>
     s === selected && drag?.end === end ? drag.at : pctOf(s, end);
@@ -134,16 +171,41 @@ export function CleanCourtOverlay({
     e.currentTarget.setPointerCapture(e.pointerId);
     setHover(null);
     const grab = nearOf(p, rect);
+    const held = grab && metresOf(selected, grab);
+    if (grab && held) {
+      const from = courtPercent(held.x, held.y, youLow, box);
+      setDrag({ end: grab, at: from, mark: { from, press: p, moved: false } });
+      return;
+    }
     setDrag(
       // Shift places on the net's line as on any other court: a volley met
       // at the net is a hit, not a ball into it.
-      grab === null && !e.shiftKey && onNetLine(p, rect)
+      !e.shiftKey && onNetLine(p, rect)
         ? netMark(p)
-        : { end: grab ?? endAt(p, e.shiftKey), at: p },
+        : { end: endAt(p, e.shiftKey), at: p },
     );
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const { at: p, rect } = pointer(e);
+    if (drag?.mark) {
+      const { from, press } = drag.mark;
+      const by = { x: p.x - press.x, y: p.y - press.y };
+      const moved =
+        drag.mark.moved ||
+        Math.hypot((by.x / 100) * rect.width, (by.y / 100) * rect.height) >
+          SLOP_PX;
+      if (!moved) return;
+      const pull = {
+        x: (PULL_PX / rect.width) * 100,
+        y: (PULL_PX / rect.height) * 100,
+      };
+      setDrag({
+        ...drag,
+        at: carryMark(from, by, pull),
+        mark: { from, press, moved },
+      });
+      return;
+    }
     if (drag) {
       // Whether it is still the net is asked where it is let go: a press
       // that drifts off the line and back is the same click.
@@ -166,24 +228,52 @@ export function CleanCourtOverlay({
     e.stopPropagation();
     const { at: p, rect } = pointer(e);
     setDrag(null);
+    if (drag.mark) {
+      if (!drag.mark.moved) return;
+      const was = metresOf(selected, drag.end)?.y ?? null;
+      onPlace(selected.id, drag.end, placedAt(drag.at, was));
+      return;
+    }
     if (drag.net && onNet && !e.shiftKey && onNetLine(p, rect)) {
-      onNet(selected.id, fromCourtPercent(p.x, netY, youLow).x);
+      onNet(selected.id, fromCourtPercent(p.x, netY, youLow, box).x);
       return;
     }
     // A net press let go as a placement (Shift, or off the line) is what a
     // click there places, not the landing the press stood for.
     const end = drag.net ? endAt(p, e.shiftKey) : drag.end;
-    onPlace(selected.id, end, fromCourtPercent(p.x, p.y, youLow));
+    onPlace(selected.id, end, placedAt(p, null));
   };
 
+  /** On the drawing, whole: a mark past its edge is held just inside. */
+  const held = (v: number) =>
+    `clamp(${EDGE_PX}px, ${v}%, calc(100% - ${EDGE_PX}px))`;
   const dot = (p: Pct, size: number) => ({
-    left: `${p.x}%`,
-    top: `${p.y}%`,
+    left: held(p.x),
+    top: held(p.y),
     width: size,
     height: size,
     marginLeft: -size / 2,
     marginTop: -size / 2,
   });
+  /** The end's word, with how far behind the baseline it is. */
+  const words = (end: End, y: number) => {
+    const back = behindBaseline(y);
+    const name = end === "contact" ? "Hit" : "Lands";
+    return back === null ? name : `${name} ${back.toFixed(1)} m`;
+  };
+  /** Said beside a mark while it is held, and for one off the drawing. */
+  const labelOf = (s: MatchShot, end: End): string | null => {
+    if (s !== selected) return null;
+    if (drag?.mark && drag.end === end) {
+      const was = metresOf(s, end)?.y ?? null;
+      return words(end, placedAt(drag.at, was).y);
+    }
+    const m = metresOf(s, end);
+    if (!m) return null;
+    const { y } = courtPercent(m.x, m.y, youLow, box);
+    const back = behindBaseline(m.y);
+    return back !== null && (y < 0 || y > 100) ? `${back.toFixed(1)} m` : null;
+  };
   const selHit = selected ? at(selected, "contact") : null;
   const selLand = selected ? at(selected, "landing") : null;
 
@@ -248,8 +338,8 @@ export function CleanCourtOverlay({
                   }),
             }}
           />
-          <span className="absolute top-[-5px] left-[9px] rounded-[3px] bg-black/70 px-1 text-[9px] leading-[13px] whitespace-nowrap text-white">
-            {hover.net ? "Net" : hover.end === "contact" ? "Hit" : "Lands"}
+          <span className={cn(LABEL, "top-[-7px]")} style={beside(hover.at.x)}>
+            {hover.net ? "Net" : words(hover.end, placedAt(hover.at, null).y)}
           </span>
         </span>
       ) : null}
@@ -280,6 +370,19 @@ export function CleanCourtOverlay({
         const call = cleanCallOf(s.result);
         const hit = at(s, "contact");
         const land = at(s, "landing");
+        const landLabel = labelOf(s, "landing");
+        const label = (p: Pct, text: string) => (
+          <span
+            data-court-label=""
+            className="pointer-events-none absolute"
+            style={{ left: held(p.x), top: held(p.y) }}
+          >
+            <span className={cn(LABEL, "top-[-7px]")} style={beside(p.x)}>
+              {text}
+            </span>
+          </span>
+        );
+        const hitLabel = labelOf(s, "contact");
         return (
           <span key={s.id} aria-hidden="true">
             {hit && (
@@ -305,18 +408,22 @@ export function CleanCourtOverlay({
                       : undefined,
                   }}
                 />
-                <span
-                  className="pointer-events-none absolute text-[9px] leading-none"
-                  style={{
-                    left: `calc(${land.x}% + 7px)`,
-                    top: `calc(${land.y}% - 13px)`,
-                    color: lit ? "#fff" : "rgba(255,255,255,0.45)",
-                  }}
-                >
-                  {s.shotNumber}
-                </span>
+                {landLabel ? null : (
+                  <span
+                    className="pointer-events-none absolute text-[9px] leading-none"
+                    style={{
+                      left: `calc(${land.x}% + 7px)`,
+                      top: `calc(${land.y}% - 13px)`,
+                      color: lit ? "#fff" : "rgba(255,255,255,0.45)",
+                    }}
+                  >
+                    {s.shotNumber}
+                  </span>
+                )}
               </>
             )}
+            {hit && hitLabel ? label(hit, hitLabel) : null}
+            {land && landLabel ? label(land, landLabel) : null}
           </span>
         );
       })}

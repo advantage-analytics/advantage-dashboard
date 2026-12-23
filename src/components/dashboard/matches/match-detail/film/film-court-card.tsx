@@ -14,12 +14,16 @@ import { cn } from "@/lib/utils";
 
 import { Scaled } from "./scaled";
 import {
+  COURT_LENGTH_M,
   MARK_FADE_TRANSITION,
   MARK_IN_ANIMATION,
   OPP,
   OUT,
+  ROOM_COURT,
   YOU,
+  courtPercent,
   readoutPlacement,
+  type CourtFrame,
   type CourtMark,
 } from "./film-court";
 import { UNMEASURED, shotLabel, shotRowCells } from "./film-shots";
@@ -136,6 +140,11 @@ export interface FilmCourtProps {
    * The phone room draws it at 0.55 under its 64% board (`PHONE_ROOM`).
    */
   scale?: number;
+  /**
+   * The drawing of the court. Absent, the room's own; Check match passes its
+   * taller one (`CLEAN_COURT`), and its marks must be on the same frame.
+   */
+  frame?: CourtFrame;
 }
 
 /** The live bounce's ring. */
@@ -149,8 +158,9 @@ const SURFACE = "rgba(214,228,249,0.07)";
 const MUTED = "rgba(255,255,255,0.6)";
 const READOUT_LINE = "rgba(255,255,255,0.64)";
 
-const COURT_W = 152;
-const COURT_H = 227;
+/** A guide behind the baseline, and its distance. */
+const GUIDE_LINE = "rgba(255,255,255,0.2)";
+const GUIDE_TEXT = "rgba(255,255,255,0.6)";
 
 /**
  * The card's drawn box. `courtSlot` (`board-position.ts`) places the card in
@@ -160,9 +170,13 @@ const COURT_H = 227;
  * of measuring. 168 is the frame's width; the height is 8 padding + the 20px
  * header + 7 + the 227px court + 7 + the legend row + 8 padding.
  */
-export const FILM_COURT_SIZE = { width: 168, height: 296 } as const;
-/** The readout clears the 152px box by 18px on whichever side it hangs. */
-const READOUT_GAP = COURT_W + 18;
+export const filmCourtSize = (frame: CourtFrame) => ({
+  width: frame.width + 16,
+  height: frame.height + 69,
+});
+export const FILM_COURT_SIZE = filmCourtSize(ROOM_COURT);
+/** The readout clears the court box by 18px on whichever side it hangs. */
+const READOUT_GAP = 18;
 
 const colourOf = (mark: FilmCourtMark) =>
   mark.role === "out" ? OUT : mark.role === "you" ? YOU : OPP;
@@ -188,6 +202,20 @@ function readoutLines(
     title: shotLabel(mark.shot),
     who: `${cells.player} · Shot ${mark.order} of ${mark.rallyShots}`,
     where: `${cells.placement} · ${cells.result.toLowerCase()}`,
+  };
+}
+
+/**
+ * A place on the room's court, percent of its box, moved to the same place on
+ * another frame's. The lines below are written as the room's court has them.
+ */
+function placer({ box }: CourtFrame) {
+  const from = ROOM_COURT.box;
+  const map = (v: number, a: number, b: number, c: number, d: number) =>
+    `${c + ((v - a) / (b - a)) * (d - c)}%`;
+  return {
+    x: (v: number) => map(v, from.left, from.right, box.left, box.right),
+    y: (v: number) => map(v, from.top, from.bottom, box.top, box.bottom),
   };
 }
 
@@ -274,7 +302,11 @@ export function FilmCourt({
   handleProps,
   grabbing,
   scale,
+  frame = ROOM_COURT,
 }: FilmCourtProps) {
+  const at = placer(frame);
+  const cardSize = filmCourtSize(frame);
+  const readoutGap = frame.width + READOUT_GAP;
   // One readout at a time — and the open one remembers the seek it belongs
   // to. A seek moves the film to another moment, so whatever the readout was
   // explaining is no longer on screen: the moment `seekKey` changes the stored
@@ -353,8 +385,8 @@ export function FilmCourt({
             ),
         )}
         style={{
-          width: FILM_COURT_SIZE.width,
-          height: FILM_COURT_SIZE.height,
+          width: cardSize.width,
+          height: cardSize.height,
           gap: 7,
           padding: 8,
           borderRadius: "var(--radius-element)",
@@ -401,74 +433,98 @@ export function FilmCourt({
           measure a pixel taller than the constant allows for. */}
         <div
           className="relative shrink-0"
-          style={{ width: COURT_W, height: COURT_H }}
+          style={{ width: frame.width, height: frame.height }}
         >
           {/* The doubles court, then the singles tramlines, the two service
             boxes and their centre line, and the net across the middle. */}
           <Line
             style={{
-              left: "6%",
-              right: "6%",
-              top: "3%",
-              bottom: "3%",
+              left: at.x(6),
+              right: at.x(6),
+              top: at.y(3),
+              bottom: at.y(3),
               border: `1px solid ${OUTER_LINE}`,
               background: SURFACE,
             }}
           />
           <Line
             style={{
-              left: "17%",
-              top: "3%",
-              bottom: "3%",
+              left: at.x(17),
+              top: at.y(3),
+              bottom: at.y(3),
               width: 1,
               background: LINE,
             }}
           />
           <Line
             style={{
-              left: "83%",
-              top: "3%",
-              bottom: "3%",
+              left: at.x(83),
+              top: at.y(3),
+              bottom: at.y(3),
               width: 1,
               background: LINE,
             }}
           />
           <Line
             style={{
-              left: "17%",
-              right: "17%",
-              top: "24.7%",
+              left: at.x(17),
+              right: at.x(17),
+              top: at.y(24.7),
               height: 1,
               background: LINE,
             }}
           />
           <Line
             style={{
-              left: "17%",
-              right: "17%",
-              top: "75.3%",
+              left: at.x(17),
+              right: at.x(17),
+              top: at.y(75.3),
               height: 1,
               background: LINE,
             }}
           />
           <Line
             style={{
-              left: "50%",
-              top: "24.7%",
-              height: "50.6%",
+              left: at.x(50),
+              top: at.y(24.7),
+              bottom: at.y(24.7),
               width: 1,
               background: LINE,
             }}
           />
           <Line
             style={{
-              left: "2%",
-              right: "2%",
-              top: "50%",
+              left: at.x(2),
+              right: at.x(2),
+              top: at.y(50),
               height: 1,
               background: NET_LINE,
             }}
           />
+
+          {/* How far back is how far: a line at each whole distance behind
+              the baselines, named at its left end. */}
+          {frame.guides.flatMap((m) =>
+            [-m, COURT_LENGTH_M + m].map((y) => (
+              <div
+                key={y}
+                aria-hidden="true"
+                data-court-guide={m}
+                className="pointer-events-none absolute inset-x-0 flex h-0 items-center gap-1"
+                style={{
+                  top: `${courtPercent(0, y, true, frame.box).y}%`,
+                  fontSize: 9,
+                  color: GUIDE_TEXT,
+                }}
+              >
+                {m} m
+                <span
+                  className="h-0 flex-1 border-t border-dashed"
+                  style={{ borderColor: GUIDE_LINE }}
+                />
+              </div>
+            )),
+          )}
 
           {drawn.map((mark) => {
             const colour = colourOf(mark);
@@ -554,8 +610,8 @@ export function FilmCourt({
                 gap: 3,
                 padding: "10px 12px",
                 top: `${openAt.top}%`,
-                left: openAt.side === "right" ? READOUT_GAP : undefined,
-                right: openAt.side === "left" ? READOUT_GAP : undefined,
+                left: openAt.side === "right" ? readoutGap : undefined,
+                right: openAt.side === "left" ? readoutGap : undefined,
                 ...DARK_READOUT_STYLE,
               }}
             >
