@@ -88,6 +88,20 @@ test.describe("isAgeRefusal", () => {
 });
 
 test.describe("onboarding-flow wiring", () => {
+  test("the guardian's finish sends onboarding_completed before its action", () => {
+    // 2026-12-21: a new sign-up went 1 → 2 → 4 → /dashboard and no
+    // `onboarding_completed` arrived — only the player's finish captured it.
+    const guardian = FLOW.slice(
+      FLOW.indexOf("const submitGuardian = () => {"),
+      FLOW.indexOf("finishGuardianOnboarding({"),
+    );
+    // The persona only: nothing the guardian typed or ticked rides along.
+    const sent = guardian.match(/track\("onboarding_completed",[^)]*\)/g);
+    expect(sent).toEqual([
+      'track("onboarding_completed", { path: "guardian", persona: "junior" })',
+    ]);
+  });
+
   test("every page turn sends onboarding_step_viewed from the step", () => {
     expect(FLOW).toMatch(
       /track\("onboarding_step_viewed", stepViewedProps\(step, personaRef\.current\)\);\s*\}, \[step\]\);/,
