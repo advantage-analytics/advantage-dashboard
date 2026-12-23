@@ -111,6 +111,12 @@ import {
 } from "./clean-store";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
+import {
+  hitterFarAt,
+  landingAcross,
+  settleEnds,
+  withHitPlaced,
+} from "./clean-ends";
 import { GAME_RIGHT_KEY } from "./clean-games";
 import {
   readsAsAdScoring,
@@ -175,6 +181,8 @@ export interface CleanSession {
   /** Who won and how, as the shots say it. */
   settlePoint(pointId: string): void;
   placeShot(shotId: string, end: "contact" | "landing", at: CourtPoint): void;
+  /** Whether the shot's hitter is at the far end (`hitterFarAt`). */
+  hitterFar(shotId: string): boolean | null;
   /**
    * The court's net clicked: the shot went into it at `x` across the court.
    * It is called Net, lands on the net line, and the point ends there.
@@ -322,6 +330,8 @@ function withVolleyLink(
   shotId: string,
   before: LabelPoint["shots"][number],
   patch: LabelShotPatch,
+  /** Placed on the court: the other end follows from wherever it was. */
+  always = false,
 ): LabelPoint[] {
   const point = pointOfShot(rows, shotId);
   if (!point) return rows;
@@ -332,6 +342,7 @@ function withVolleyLink(
     before,
     patch,
     ghosts: false,
+    always,
   })) {
     next = withShotChange(next, write.shotId, (s) =>
       applyLabelShotPatch(s, write.patch),
@@ -554,25 +565,50 @@ export function callShotRows(
  * now read the ball out, in the net or back in, the point follows as it does
  * for a call: a miss takes the one or two strokes after it, and a ball put
  * back in gives them back.
+ *
+ * A hit also says which end both players are at, so the shots after it in the
+ * game follow (`settleEnds`), and a hit moved across the net keeps its ball
+ * going over it (`landingAcross`).
+ *
+ * A ball met in the air has one place, not two: a landing placed before a
+ * volley or an overhead is where that shot was hit, and the other way round,
+ * however far apart the analysis had them.
  */
 export function placeShotRows(
   rows: readonly LabelPoint[],
   shotId: string,
   end: "contact" | "landing",
   at: { x: number; y: number },
+  startScore: LabelStartScore | null = null,
 ): LabelPoint[] {
   const shot = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
   if (!shot) return [...rows];
-  const patch = positionPatch(labelShotValues(shot), end, at);
-  if (!("result" in patch) || patch.result === shot.result) {
-    return patchShotRows(rows, shotId, patch);
-  }
-  return withVolleyLink(
-    callShotRows(rows, shotId, patch, false),
-    shotId,
-    shot,
-    patch,
-  );
+  const placed = placedRows(rows, shot, end, at);
+  return end === "contact"
+    ? settleEnds(withHitPlaced(placed, shotId), startScore)
+    : placed;
+}
+
+function placedRows(
+  rows: readonly LabelPoint[],
+  shot: LabelShot,
+  end: "contact" | "landing",
+  at: { x: number; y: number },
+): LabelPoint[] {
+  const shotId = shot.id;
+  const across = end === "contact" ? landingAcross(shot, at.y) : null;
+  const patch: LabelShotPatch = {
+    ...across,
+    ...positionPatch({ ...labelShotValues(shot), ...across }, end, at),
+  };
+  // Only the end placed moves another shot. A landing that crossed with its
+  // hit is this shot's own: `settleEnds` turns the shots after it.
+  const { landing_x: _x, landing_y: _y, ...hitOnly } = patch;
+  const placed =
+    "result" in patch && patch.result !== shot.result
+      ? callShotRows(rows, shotId, patch, false)
+      : withShotChange(rows, shotId, (s) => applyLabelShotPatch(s, patch));
+  return withVolleyLink(placed, shotId, shot, across ? hitOnly : patch, true);
 }
 
 /**
@@ -1254,9 +1290,14 @@ export function useCleanSession(
         // With the edit, in one step of Undo: the games it leaves fully
         // checked put their own boundaries right (`settleGameRows`).
         // And each game is one player's to serve (`settleServerRows`).
-        // Then who serves, game to game and through a tiebreak.
-        const after = settleServeOrderRows(
-          settleServerRows(settleGameRows(edited, adScoring, startScore)),
+        // Then who serves, game to game and through a tiebreak. Last, the
+        // ends the placed hits give both players (`settleEnds`): they follow
+        // whoever hit each shot and whichever game it is now in.
+        const after = settleEnds(
+          settleServeOrderRows(
+            settleServerRows(settleGameRows(edited, adScoring, startScore)),
+          ),
+          startScore,
         );
         return { past: [...h.past, h.now], now: after, future: [] };
       });
@@ -1544,8 +1585,13 @@ export function useCleanSession(
       [commit],
     ),
     placeShot: useCallback(
-      (shotId, end, at) => commit((r) => placeShotRows(r, shotId, end, at)),
-      [commit],
+      (shotId, end, at) =>
+        commit((r) => placeShotRows(r, shotId, end, at, startScore)),
+      [commit, startScore],
+    ),
+    hitterFar: useCallback(
+      (shotId) => hitterFarAt(rows, shotId, startScore),
+      [rows, startScore],
     ),
     setChecked: useCallback(
       (pointId, isChecked) => {

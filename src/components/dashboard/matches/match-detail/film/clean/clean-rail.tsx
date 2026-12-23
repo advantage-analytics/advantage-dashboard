@@ -511,6 +511,7 @@ export function CleanRail({
           pointShots: point.shots,
           ballEnds: ballEndsRef.current,
           serveSide: serveSideByOrder(s.rows, point.id),
+          hitterFar: s.hitterFar(shot.id),
         };
         const ways = directionOptions(shot, hands, guess);
         const now = ways.indexOf(placementLabel(shot, hands) ?? "");
