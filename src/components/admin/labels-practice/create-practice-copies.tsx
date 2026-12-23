@@ -73,8 +73,6 @@ export function CreatePracticeCopies({
       }
       setOutcomes(result.copies);
       setChosen(new Set());
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   }
 

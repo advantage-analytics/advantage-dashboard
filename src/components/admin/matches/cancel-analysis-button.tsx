@@ -61,8 +61,6 @@ export function CancelAnalysisButton({
         return;
       }
       setOpen(false);
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
 
   return (

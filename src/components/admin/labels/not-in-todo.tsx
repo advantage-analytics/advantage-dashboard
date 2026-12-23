@@ -97,8 +97,6 @@ export function NotInTodoList({ rows }: { rows: readonly TodoCandidate[] }) {
         for (const id of jobIds) next.delete(id);
         return next;
       });
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   }
 

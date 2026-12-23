@@ -551,8 +551,6 @@ function CheckActions({
       }
       setDialogOpen(false);
       setNote("");
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   };
 
@@ -835,11 +833,7 @@ function RemoveFromTodo({ row }: { row: AdminLabelBoardRow }) {
             const result = await removeFromLabelTodoAction(row.jobId).catch(
               actionRejected,
             );
-            if ("error" in result) {
-              setError(result.error);
-              return;
-            }
-            // The removal revalidates this page; no second refresh.
+            if ("error" in result) setError(result.error);
           });
         }}
         className="h-7 rounded-[var(--radius-button)] px-2.5 text-[12px] font-medium text-[var(--ink-700)] opacity-0 transition-[opacity,color,background-color] duration-200 outline-none group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:opacity-100 focus-visible:shadow-[var(--focus-ring)] disabled:cursor-progress"

@@ -128,8 +128,6 @@ export function AffiliatePayout({ rows }: { rows: readonly PayoutBoardRow[] }) {
       ];
       setOutcome(lines.join(" "));
       setConfirming(false);
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   };
 

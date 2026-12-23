@@ -28,9 +28,9 @@ import {
   readLastLabelBeats,
   readOpenCounts,
 } from "@/lib/data/labels-server";
+import { one } from "@/lib/data/embed";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { labellerName } from "@/lib/services/labels/assign-session";
-import { idChunks } from "@/lib/services/labels/chunks";
 import {
   canAddToTodo,
   claimableJobIds,
@@ -743,10 +743,6 @@ type QueueJobRead = QueueJobRow & {
   >;
 };
 
-function embeddedOne<T>(value: EmbeddedOne<T>): T | null {
-  return Array.isArray(value) ? (value[0] ?? null) : value;
-}
-
 /** `label_todo` as the queue reads it: when each job was added, by job id. */
 async function readTodo(db: AdminClient): Promise<Map<string, string>> {
   const rows = await readAllPages<{ job_id: string; added_at: string }>(
@@ -797,11 +793,11 @@ export async function readLabelSource(
   const ownerEmails = new Map<string, string | null>();
   const jobs = newestCompletedJobPerMatch(allJobs).map(
     ({ matches: embedded, ...job }): QueueJobRow => {
-      const read = embeddedOne(embedded);
+      const read = one(embedded);
       if (read) {
         const { owner, ...match } = read;
         matches.push(match);
-        const login = embeddedOne(owner);
+        const login = one(owner);
         if (match.created_by && login) {
           ownerEmails.set(match.created_by, login.email);
         }

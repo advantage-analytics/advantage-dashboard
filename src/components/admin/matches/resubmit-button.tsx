@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
  * Admin › Matches (row and side panel) and Admin › Today ("Analysis failed"
  * rows) all draw. It calls `resubmitFailedAnalysisAction({ jobId })`, reads
  * "Resubmitting…" while the call runs, prints a refusal's sentence beside
- * the button, and refreshes the route once the retry is sent, so the row
- * leaves the failed list.
+ * the button. A sent retry revalidates the page, so the row leaves the failed
+ * list.
  *
  * Never offered for a stuck submit (`uploaded`, never sent): `resubmitJob`
  * only retries a failed job, so those rows keep "Open".
@@ -63,8 +63,6 @@ export function ResubmitButton({
         return;
       }
       setSent(true);
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   };
 

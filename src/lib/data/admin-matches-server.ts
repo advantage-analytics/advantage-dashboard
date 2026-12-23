@@ -174,6 +174,10 @@ interface DbListMatch {
 const LIST_JOB_COLUMNS =
   "completed_at, start_time_seconds, end_time_seconds, provider";
 
+/** The upload-moment reads, by table (`FileMoment`, `StatsMoment`). */
+const FILE_COLUMNS = "match_id, uploaded_at";
+const STATS_COLUMNS = "match_id, created_at";
+
 const LIST_COLUMNS =
   "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at";
 
@@ -243,20 +247,8 @@ async function uploadMoments(
       "match_id",
       ids,
     ),
-    readByIds<FileMoment>(
-      db,
-      "match_files",
-      "match_id, uploaded_at",
-      "match_id",
-      ids,
-    ),
-    readByIds<StatsMoment>(
-      db,
-      "match_stats",
-      "match_id, created_at",
-      "match_id",
-      ids,
-    ),
+    readByIds<FileMoment>(db, "match_files", FILE_COLUMNS, "match_id", ids),
+    readByIds<StatsMoment>(db, "match_stats", STATS_COLUMNS, "match_id", ids),
   ]);
   return momentsFrom(jobs, files, stats);
 }
@@ -599,7 +591,7 @@ export async function listAdminMatches(
       readAllPages<FileMoment>(
         db
           .from("match_files")
-          .select("match_id, uploaded_at")
+          .select(FILE_COLUMNS)
           .order("id")
           .returns<FileMoment[]>(),
         "match_files read failed",
@@ -607,7 +599,7 @@ export async function listAdminMatches(
       readAllPages<StatsMoment>(
         db
           .from("match_stats")
-          .select("match_id, created_at")
+          .select(STATS_COLUMNS)
           .order("id")
           .returns<StatsMoment[]>(),
         "match_stats read failed",

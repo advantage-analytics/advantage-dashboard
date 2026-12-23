@@ -18,7 +18,7 @@ import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
  *
  * `AutoTodoSettings` draws it from props (also on `/design/labels-auto`);
  * `AutoTodoPanel` is the live one, saving through the admin's actions
- * (`auto-todo-session.ts`) and refreshing the page.
+ * (`auto-todo-session.ts`).
  *
  * With the switch on, a match enters To do when its results land, under the
  * same rules an admin's Add already follows (video to label, not a test
@@ -57,10 +57,7 @@ export function AutoTodoPanel({ panel }: { panel: AutoTodoPanelData }) {
       if ("error" in result) {
         undo?.();
         setError(result.error);
-        return;
       }
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   }
 

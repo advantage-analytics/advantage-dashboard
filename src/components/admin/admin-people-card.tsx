@@ -318,8 +318,6 @@ export function AdminPeopleList({
         return;
       }
       setNote(result.warning ?? done);
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   };
 
@@ -350,8 +348,6 @@ export function AdminPeopleList({
       setEmail("");
       setCompose(null);
       setNote(result.warning ?? `Invitation sent to ${address}.`);
-      // No `router.refresh()`: the action revalidates this page, so its answer
-      // already carries the fresh render.
     });
   };
 

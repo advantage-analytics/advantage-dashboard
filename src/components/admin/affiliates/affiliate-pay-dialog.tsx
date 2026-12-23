@@ -137,7 +137,6 @@ export function AffiliatePayDialog({
           );
           if (result.ok) {
             onClose();
-            // The save revalidates this page; no second refresh.
             return;
           }
           if ("errors" in result) setErrors(result.errors);
