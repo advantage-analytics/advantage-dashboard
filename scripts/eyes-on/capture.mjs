@@ -60,7 +60,7 @@ import { fileURLToPath } from "node:url";
 import { loadEnvLocal } from "../lib/env.ts";
 import {
   BLOCKED,
-  envNamedInLog,
+  envNeeds,
   launchChromium,
   missingEnv,
   notConfigured,
@@ -159,7 +159,7 @@ const missing = missingEnv(process.env, {
 });
 if (missing.length > 0) blocked(`${missing.join(", ")} unset`);
 /** Variables the dev server said it needed while a page was loading. */
-const neededByServer = new Set();
+const neededByServer = envNeeds();
 
 // ── dev server ─────────────────────────────────────────────────────────────
 function assertLoopback(url) {
@@ -184,11 +184,22 @@ function freePort() {
 /** Start `next dev`; resolve with the URL to use and a stop() function. */
 function startDevServer(port) {
   return new Promise((done, fail) => {
-    const child = spawn("npx", ["next", "dev", "-p", String(port)], {
-      cwd: ROOT,
-      env: { ...serverEnv(process.env), BROWSER: "none" },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    // Not through npx: stopping npx can leave the server it started running,
+    // and that server holds our pipes open, so this script would never exit.
+    const child = spawn(
+      process.execPath,
+      [
+        join(ROOT, "node_modules/next/dist/bin/next"),
+        "dev",
+        "-p",
+        String(port),
+      ],
+      {
+        cwd: ROOT,
+        env: { ...serverEnv(process.env), BROWSER: "none" },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     const log = [];
     let settled = false;
     let graceTimer;
@@ -204,8 +215,7 @@ function startDevServer(port) {
     const onLine = (line) => {
       log.push(line);
       if (log.length > 200) log.shift();
-      const needed = envNamedInLog(line);
-      if (needed) neededByServer.add(needed);
+      neededByServer.read(line);
       // Next 16: "Another next dev server is already running … existing
       // server at http://localhost:3002". Use that one instead of failing.
       const existing = line.match(
@@ -618,8 +628,12 @@ async function main() {
     } finally {
       await p.close();
     }
-    if (neededByServer.size > 0) {
-      const names = [...neededByServer].join(", ");
+    if (neededByServer.hoursLeft.size > 0) {
+      const names = [...neededByServer.hoursLeft].join(", ");
+      entry.notChecked = [`video hours left: needs ${names}`];
+    }
+    if (neededByServer.page.size > 0) {
+      const names = [...neededByServer.page].join(", ");
       entry.note = [`${BLOCKED} this page needs ${names}`, entry.note]
         .filter(Boolean)
         .join("; ");

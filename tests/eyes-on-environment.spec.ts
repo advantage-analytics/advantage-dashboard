@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   envNamedInLog,
+  envNeeds,
   launchChromium,
   missingEnv,
   notConfigured,
@@ -46,6 +47,26 @@ test.describe("eyes-on environment", () => {
       ),
     ).toBe("SUPABASE_SERVICE_ROLE_KEY");
     expect(envNamedInLog("GET /dashboard 200")).toBeNull();
+  });
+
+  test("a missing hours-left count does not block the page", () => {
+    const missing =
+      "SUPABASE_SERVICE_ROLE_KEY environment variable is required for admin operations";
+    const scope = "[splitstep-hours-left] could not read usage {";
+    const needs = envNeeds();
+    needs.read(`${scope} error: '${missing}' }`);
+    needs.read("GET /dashboard 200");
+    needs.read(scope);
+    needs.read(`  error: '${missing}'`);
+    expect([...needs.hoursLeft]).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
+    expect([...needs.page]).toEqual([]);
+
+    // The same variable asked for by the page itself still blocks it.
+    needs.read("}");
+    needs.read(`Error: ${missing}`);
+    expect([...needs.page]).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
+    needs.clear();
+    expect(needs.page.size + needs.hoursLeft.size).toBe(0);
   });
 
   test("a server behind a proxy uses it, but not for localhost", () => {
