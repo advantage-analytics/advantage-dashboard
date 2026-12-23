@@ -112,7 +112,8 @@ import {
   dropCleaning,
   keepCleaning,
   readCleaning,
-  sourceKeyOf,
+  sourceKeysOf,
+  type SourceKeys,
 } from "./clean-store";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
@@ -152,6 +153,11 @@ export interface CleanSession {
   calls: VendorCalls;
   /** The analysis's own points, untouched. */
   source: readonly MatchPoint[];
+  /**
+   * The points the rows began from (`sourceKeysOf`), sent with a save. Not
+   * always `source`'s: the page's points can be read again under open edits.
+   */
+  beganFrom: SourceKeys;
   adScoring: boolean;
   /**
    * Ad or no-ad, changed: the rows are counted again and the points that
@@ -1286,10 +1292,11 @@ export function useCleanSession(
 
   // Kept as it goes, and picked up on the next visit. Nothing is written until
   // the last visit's has been read, so an empty start never overwrites it.
-  const sourceKey = useMemo(
-    () => (keepAs === null ? "" : sourceKeyOf(source)),
-    [keepAs, source],
+  const sourceKeys = useMemo(
+    () => sourceKeysOf(source, matchAd),
+    [source, matchAd],
   );
+  const [beganFrom, setBeganFrom] = useState(sourceKeys);
   const [looked, setLooked] = useState<string | null>(null);
   const untouchedRef = useRef(true);
   useEffect(() => {
@@ -1299,7 +1306,11 @@ export function useCleanSession(
   useEffect(() => {
     if (keepAs === null) return;
     let gone = false;
-    void readCleaning<KeptCleaning>(keepAs, sourceKey).then((kept) => {
+    void readCleaning<KeptCleaning>(
+      keepAs,
+      sourceKeys,
+      (kept) => (kept.matchAd ?? matchAd) !== matchAd,
+    ).then((kept) => {
       if (gone) return;
       // Cleaning that began before the read came back wins.
       if (kept && untouchedRef.current) {
@@ -1318,13 +1329,14 @@ export function useCleanSession(
           readHistory(kept.history, matchAd, kept.matchAd, kept.startScore),
         );
         setStartScore(kept.startScore);
+        setBeganFrom(sourceKeys);
       }
       setLooked(keepAs);
     });
     return () => {
       gone = true;
     };
-  }, [keepAs, source, sourceKey, matchAd]);
+  }, [keepAs, source, sourceKeys, matchAd]);
   useEffect(() => {
     if (keepAs === null || looked !== keepAs) return;
     const write = window.setTimeout(() => {
@@ -1337,7 +1349,7 @@ export function useCleanSession(
         void dropCleaning(keepAs);
         return;
       }
-      void keepCleaning<KeptCleaning>(keepAs, sourceKey, {
+      void keepCleaning<KeptCleaning>(keepAs, beganFrom, {
         seeded,
         truth,
         calls: truth ? start.calls : undefined,
@@ -1354,7 +1366,7 @@ export function useCleanSession(
   }, [
     keepAs,
     looked,
-    sourceKey,
+    beganFrom,
     seeded,
     truth,
     start.calls,
@@ -1455,8 +1467,9 @@ export function useCleanSession(
       setStart(next);
       setNotice(null);
       setHistory(freshHistory(next.seeded, matchAd));
+      setBeganFrom(sourceKeys);
     },
-    [matchAd],
+    [matchAd, sourceKeys],
   );
   // Saved: the next points to arrive are the saved ones, and the cleaning
   // starts over from them (set during render, so no frame shows the old
@@ -1466,6 +1479,17 @@ export function useCleanSession(
   );
   if (savedFrom !== null && savedFrom !== source) {
     setSavedFrom(null);
+    restart(startOf(toLabelPoints(source)));
+  } else if (
+    // The match was changed somewhere else and the page read it again. With
+    // nothing edited here, start from it; with edits, they keep the points
+    // they were made on, and the save says the match has moved.
+    savedFrom === null &&
+    truth === null &&
+    beganFrom.exact !== sourceKeys.exact &&
+    history.past.length === 0 &&
+    history.future.length === 0
+  ) {
     restart(startOf(toLabelPoints(source)));
   }
   // The scoring changed under an open session (Edit match, from the report's
@@ -1477,6 +1501,14 @@ export function useCleanSession(
     if (savedFrom === null && truth === null) {
       const fresh = startOf(toLabelPoints(source));
       setStart(fresh);
+      // Only the scoring moved: the edits now stand on the points as they
+      // are. Points changed besides leave them where they began.
+      if (
+        beganFrom.points === sourceKeys.points &&
+        beganFrom.strokes === sourceKeys.strokes
+      ) {
+        setBeganFrom(sourceKeys);
+      }
       setHistory(
         history.past.length === 0 && history.future.length === 0
           ? freshHistory(fresh.seeded, matchAd)
@@ -1518,6 +1550,7 @@ export function useCleanSession(
     points,
     calls,
     source,
+    beganFrom,
     adScoring,
     scores,
     marks,

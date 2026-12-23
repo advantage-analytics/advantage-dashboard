@@ -86,6 +86,13 @@ export interface LabelApplyBackup {
    * made before the tags existed.
    */
   errorTags?: Row[];
+  /**
+   * `point_notes` and `point_tag_links` on the points: what people wrote on
+   * them. Absent from backups made before 2026-12-23. A restore or an undo
+   * puts them back; a publish does not re-link them.
+   */
+  notes?: Row[];
+  tagLinks?: Row[];
   matchStats: Row[];
   /**
    * `matches.format` before a check that changed its scoring, for that save's
@@ -216,7 +223,7 @@ export function planApply({ session, beside }: ApplyContext) {
   };
 }
 
-/** The match's current derived points, their shots, bookmarks and playlist items. */
+/** The match's current derived points, their shots, and all that hangs off a point. */
 export async function readPublished(db: AdminClient, matchId: string) {
   const points = await readAllPages<Row>(
     db
@@ -232,8 +239,10 @@ export async function readPublished(db: AdminClient, matchId: string) {
   const bookmarks: Row[] = [];
   const playlistItems: Row[] = [];
   const errorTags: Row[] = [];
+  const notes: Row[] = [];
+  const tagLinks: Row[] = [];
   for (const part of chunks(ids)) {
-    const [s, b, i, t] = await Promise.all([
+    const [s, b, i, t, n, l] = await Promise.all([
       readAllPages<Row>(
         db.from("shots").select("*").in("point_id", part).order("id"),
         "Could not read the match's shots",
@@ -262,13 +271,36 @@ export async function readPublished(db: AdminClient, matchId: string) {
           .order("point_id"),
         "Could not read the match's forced/unforced tags",
       ),
+      readAllPages<Row>(
+        db.from("point_notes").select("*").in("point_id", part).order("id"),
+        "Could not read the match's notes",
+      ),
+      readAllPages<Row>(
+        db
+          .from("point_tag_links")
+          .select("*")
+          .in("point_id", part)
+          .order("point_id")
+          .order("tag_id"),
+        "Could not read the match's tags",
+      ),
     ]);
     shots.push(...s);
     bookmarks.push(...b);
     playlistItems.push(...i);
     errorTags.push(...t);
+    notes.push(...n);
+    tagLinks.push(...l);
   }
-  return { points, shots, bookmarks, playlistItems, errorTags };
+  return {
+    points,
+    shots,
+    bookmarks,
+    playlistItems,
+    errorTags,
+    notes,
+    tagLinks,
+  };
 }
 
 export async function readMatchStats(db: AdminClient, matchId: string) {
@@ -377,7 +409,33 @@ async function insertRows(db: AdminClient, table: string, rows: Row[]) {
   }
 }
 
-/** Put a backup's rows back: points, then shots, bookmarks and playlist items. */
+/**
+ * Put rows that hung off a point back, keeping any already there. Together
+ * first; where that is refused, one at a time, so a row whose tag or author
+ * was deleted since does not take the others with it. Answers the last
+ * refusal, or null when every row is back.
+ */
+export async function putBackRows(
+  db: AdminClient,
+  table: string,
+  rows: readonly Row[],
+  onConflict: string,
+): Promise<string | null> {
+  const put = async (some: readonly Row[]) => {
+    const { error } = await db
+      .from(table)
+      .upsert(some as Row[], { onConflict, ignoreDuplicates: true });
+    return error?.message ?? null;
+  };
+  let lost: string | null = null;
+  for (const part of chunks(rows)) {
+    if ((await put(part)) === null) continue;
+    for (const row of part) lost = (await put([row])) ?? lost;
+  }
+  return lost;
+}
+
+/** Put a backup's rows back: points, then shots, then all that hung off a point. */
 export async function restoreRows(db: AdminClient, backup: LabelApplyBackup) {
   await deleteDerived(db, backup.matchId);
   await insertRows(db, "points", backup.points);
@@ -404,6 +462,15 @@ export async function restoreRows(db: AdminClient, backup: LabelApplyBackup) {
     if (error) {
       throw new Error(`forced/unforced tags restore failed: ${error.message}`);
     }
+  }
+  // A tag or an author can be gone by now, which must not stop the rest of a
+  // restore: said, not thrown.
+  for (const [table, rows, onConflict] of [
+    ["point_notes", backup.notes ?? [], "id"],
+    ["point_tag_links", backup.tagLinks ?? [], "point_id,tag_id"],
+  ] as const) {
+    const lost = await putBackRows(db, table, rows, onConflict);
+    if (lost) console.error(`${LOG} ${table} not all restored: ${lost}`);
   }
 }
 
@@ -853,6 +920,8 @@ export async function publishPlanned(params: {
     bookmarks: published.bookmarks,
     playlistItems: published.playlistItems,
     errorTags: published.errorTags,
+    notes: published.notes,
+    tagLinks: published.tagLinks,
     matchStats: statsBefore,
     ...(reported ?? {}),
     ...(marker ?? {}),
