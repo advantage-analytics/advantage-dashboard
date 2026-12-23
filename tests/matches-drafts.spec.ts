@@ -412,6 +412,22 @@ test.describe("the counts add up to the rows on screen", () => {
     await expect(footer(page)).toContainText("2 matches");
   });
 
+  test("opening a row remembers the page's scroll, not the table's own", async ({
+    page,
+  }) => {
+    await open(page);
+    // A narrow table scrolls sideways, which makes its card a scroll box too.
+    await page.addStyleTag({
+      content:
+        "#root { height: 80px; overflow-y: auto } [data-matches-table] { overflow-x: auto }",
+    });
+    await page.locator("#root").evaluate((pane) => pane.scrollTo(0, 60));
+    await row(page, "m-plain").evaluate((el: HTMLElement) => el.click());
+    expect(
+      await page.evaluate(() => window.history.state?.matchesListScroll),
+    ).toBe(60);
+  });
+
   test("a search no draft answers leaves only the matches it found", async ({
     page,
   }) => {

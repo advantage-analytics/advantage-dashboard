@@ -19,7 +19,10 @@ function scrollPane(from: HTMLElement): HTMLElement | null {
 
 /** Call just before leaving the list. */
 export function rememberListScroll(from: HTMLElement): void {
-  const pane = scrollPane(from);
+  // From above the table: a narrow one scrolls sideways, and CSS then makes
+  // its card a vertical scroll box as well, one that never moves.
+  const table = from.closest<HTMLElement>("[data-matches-table]");
+  const pane = scrollPane(table ?? from);
   if (!pane) return;
   // Spread, so the router's own fields on this entry survive.
   window.history.replaceState(

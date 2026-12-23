@@ -1,4 +1,4 @@
-import { isAnalysisReady, isInFlight } from "@/lib/data/match-analysis";
+import { isAnalysisReady } from "@/lib/data/match-analysis";
 import { matchDayTime } from "@/lib/data/match-day";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { isScoutingMatch } from "@/lib/matches/match-type";
@@ -63,11 +63,10 @@ function jobChange(analysis: ChangeFacts["analysis"]): MatchChange | null {
       time(analysis.startedAt);
     return at === null ? null : { kind: "report", at };
   }
-  // Under way: when it was sent, not its last tick, so two uploads do not
-  // trade places as their percentages move.
-  const at = isInFlight(status)
-    ? time(analysis.startedAt)
-    : time(analysis.updatedAt);
+  // Under way or stopped: when it was sent. Not its last tick, or two uploads
+  // would trade places as their percentages move; and not `updated_at` on a
+  // stopped one, which upkeep writes too.
+  const at = time(analysis.startedAt);
   return at === null ? null : { kind: "job", at };
 }
 

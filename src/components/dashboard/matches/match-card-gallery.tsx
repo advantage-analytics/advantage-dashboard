@@ -10,6 +10,7 @@ import {
   VERIFIED_BY_ADVANTAGE,
 } from "@/lib/data/match-verification";
 import { isScoutingMatch } from "@/lib/matches/match-type";
+import { rememberListScroll } from "./list-scroll";
 import { MatchActionsMenu } from "@/components/dashboard/matches/match-actions/match-actions-menu";
 
 interface ScoreRowProps {
@@ -100,6 +101,7 @@ export function MatchCardGallery({
       <Link
         href={`/dashboard/matches/${match.id}`}
         id={matchCardId(match.id)}
+        onClick={(event) => rememberListScroll(event.currentTarget)}
         className="block w-full overflow-hidden rounded-[var(--radius-card)] border border-[#F3F3F3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[box-shadow,border-color] duration-[var(--duration-hover)] hover:border-[#E5E5EA] hover:shadow-[0px_6px_20px_0px_rgba(0,0,0,0.10)] focus-visible:outline-none"
       >
         <div className="p-5">
