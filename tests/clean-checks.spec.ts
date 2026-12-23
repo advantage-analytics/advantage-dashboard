@@ -3,10 +3,19 @@ import { expect, test } from "@playwright/test";
 import {
   checkQuestion,
   endingCheck,
+  settledEnding,
+  winnerMovedByCheck,
+  winnerMovedWords,
   type VendorCalls,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-checks";
+import {
+  cleanGuide,
+  NO_ENDING_STOP,
+  roomMarks,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/clean-rail";
+import { labelScores } from "@/lib/services/labels/score";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
 import { pt } from "./fixtures/film-point";
@@ -117,6 +126,109 @@ test("no is an answer, and a let or not a point asks nothing", () => {
     kind({ ...p, dismissed: ["hint:second_serve_called_out"] }),
   ).toBeNull();
   expect(kind({ ...p, ending: "let_replayed" })).toBeNull();
+});
+
+test.describe("a point with no ending", () => {
+  const names = { p1: "Johnson", p2: "Hong" };
+  const none = { ending: null };
+  const rally = (last: Spec): Spec[] => [
+    ["First Serve", true, "In"],
+    ["Backhand", false, "In"],
+    last,
+  ];
+  const lands = (result: string, p1Won: boolean) =>
+    point(rally(["Forehand", true, result]), none, p1Won);
+
+  test("a miss settles it, whoever had the point", () => {
+    for (const won of [true, false]) {
+      expect(settledEnding(lands("Out", won))).toMatchObject({
+        ending: "error",
+        endedBy: "p1",
+        winner: "p2",
+      });
+      expect(kind(lands("Out", won))).not.toBe("last_shot");
+    }
+  });
+
+  test("a ball in settles it only where the winner agrees", () => {
+    expect(settledEnding(lands("In", true))).toMatchObject({
+      ending: "winner",
+      winner: "p1",
+    });
+    expect(settledEnding(lands("In", false))).toBeNull();
+    const check = endingCheck(lands("In", false), { s3: "out" });
+    expect(check).toMatchObject({ kind: "last_shot", shotId: "s3" });
+    expect(checkQuestion(check!, names)).toBe("Was Johnson’s last shot in?");
+    // Called in by a person, it stands.
+    const called = lands("In", false);
+    called.shots[2] = { ...called.shots[2], resultCalled: true };
+    expect(settledEnding(called)).toMatchObject({ winner: "p1" });
+  });
+
+  test("a last ball with no call is asked about, a serve too", () => {
+    expect(kind(lands("", true))).toBe("last_shot");
+    const serve = point([["First Serve", true, ""]], none);
+    expect(settledEnding(serve)).toBeNull();
+    expect(kind(serve)).toBe("last_shot");
+  });
+
+  test("an ending already there is never asked for", () => {
+    expect(kind({ ...lands("In", false), ending: "winner" })).toBeNull();
+  });
+
+  test("it is counted to check until it is ticked", () => {
+    const stops = (p: LabelPoint) =>
+      cleanGuide(
+        {
+          rows: [p],
+          scores: labelScores([p], true, null),
+          marks: roomMarks([p]),
+          adScoring: true,
+          startScore: null,
+          calls: {},
+        },
+        null,
+        names,
+        null,
+      ).stops.map((stop) => ("label" in stop ? stop.label : null));
+    const bare = lands("In", true);
+    expect(stops(bare)).toContain(NO_ENDING_STOP);
+    expect(stops({ ...bare, checkedAt: "now" })).toEqual([]);
+    expect(stops({ ...bare, ending: "winner" })).not.toContain(NO_ENDING_STOP);
+    expect(stops({ ...bare, ending: "let_replayed" })).toEqual([]);
+    // Off the video: no stroke there could say how it ended.
+    expect(stops({ ...bare, shots: [] })).toEqual([]);
+    // One question a point: the one its check waits on.
+    expect(stops(lands("In", false))[0]).toBe("Was Johnson’s last shot in?");
+    expect(stops(lands("In", false))).not.toContain(NO_ENDING_STOP);
+  });
+
+  test("the line says a check moved the winner, and only then", () => {
+    const was = point(rally(["Volley", false, "Net"]), none, false);
+    const now = {
+      ...was,
+      ending: "error" as const,
+      endedBy: "p2" as const,
+      winner: "p1" as const,
+      checkedAt: "now",
+    };
+    expect(winnerMovedByCheck([was], [now])).toBe(now);
+    expect(winnerMovedWords(now, names)).toBe(
+      "Volley error by Hong. Now Johnson’s point.",
+    );
+    // The same winner, only the ending filled in.
+    expect(winnerMovedByCheck([{ ...was, winner: "p1" }], [now])).toBeNull();
+    // Answered in the same step: they know.
+    const answered = {
+      ...now,
+      shots: now.shots.map((s, i) =>
+        i === 2 ? { ...s, resultCalled: true } : s,
+      ),
+    };
+    expect(winnerMovedByCheck([was], [answered])).toBeNull();
+    // Unticked.
+    expect(winnerMovedByCheck([now], [{ ...was, winner: "p2" }])).toBeNull();
+  });
 });
 
 test("C goes round: in, out, net", () => {

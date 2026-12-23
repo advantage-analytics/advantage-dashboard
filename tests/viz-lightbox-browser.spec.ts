@@ -1956,16 +1956,29 @@ test("a click on a serve zone picks its Statistics row, as the row does; a secon
   expect(await marks.count()).toBeLessThanOrEqual(all);
 
   // Aimed afresh once the court has settled: the strip that came in above
-  // it slides it down.
-  let again = (await zone.boundingBox())!;
-  await expect
-    .poll(async () => {
-      const now = (await zone.boundingBox())!;
-      const still = Math.abs(now.y - again.y) < 0.5;
-      again = now;
-      return still;
-    })
-    .toBe(true);
+  // it slides it down. The slide is waited out by its own transitions, not
+  // by two equal reads of the zone's place: both can come before a slow
+  // first frame, and a click aimed there lands outside the zone. Then ten
+  // drawn frames in one place, for the court's own re-fit.
+  await dialog
+    .locator("[data-filter-strip-reveal][data-open]")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await zone.evaluate(
+    (node) =>
+      new Promise<void>((resolve) => {
+        let from = node.getBoundingClientRect().y;
+        let still = 0;
+        const frame = () => {
+          const { y } = node.getBoundingClientRect();
+          if (Math.abs(y - from) < 0.5) still++;
+          else [from, still] = [y, 0];
+          if (still >= 10) resolve();
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+  const again = (await zone.boundingBox())!;
   await page.mouse.click(again.x + 4, again.y + 4);
   await expect(row).toHaveAttribute("aria-pressed", "false");
   await expect(strip).toHaveCount(0);

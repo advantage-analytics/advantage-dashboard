@@ -579,11 +579,12 @@ export function FilmRoom({
   // The room's film follows the edits, cleaning or watching again after it;
   // the report around it stays Advantage's until edits are saved.
   // With nothing edited they are the report's own array, so starting to clean
-  // hands the film nothing new to work out.
+  // hands the film nothing new to work out. Endings filled in for points
+  // checked earlier count: their titles are what the room says it filled.
   const showsEdits =
     room !== null &&
     clean !== null &&
-    (clean.changed > 0 || clean.compare !== null);
+    (clean.changed > 0 || clean.filledIn.length > 0 || clean.compare !== null);
   // Done, what was called "not a point" is out of the match.
   const filmPoints = useMemo(() => {
     const edited = clean?.points;

@@ -240,6 +240,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const storedPoint = new Map(published.points.map((p) => [p.id as string, p]));
   const storedShot = new Map(published.shots.map((s) => [s.id as string, s]));
   const afterRow = new Map(input.after.map((p) => [p.id, p]));
+  const beforeRow = new Map(input.before.map((p) => [p.id, p]));
   const problems: string[] = [];
   const problemPointIds: string[] = [];
   // A point is named by where the list shows it (its set, game and score),
@@ -284,6 +285,22 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     if (Object.keys(moved).length > 0) {
       Object.assign(patch(id), moved);
       if (OWN_COLUMNS.some((column) => column in moved)) touched.add(id);
+    }
+    // The analysis stored no ending and the row has one now. Both readings
+    // fill a missing ending from the strokes (`publishEnding`), so comparing
+    // them says nothing moved: it is written by what is stored instead.
+    const row = afterRow.get(id);
+    if (
+      stored.result_type == null &&
+      point.result_type != null &&
+      row != null &&
+      row.ending !== null
+    ) {
+      patch(id).result_type = point.result_type;
+      // Said by hand on a point left unticked: an edit. A tick says it itself.
+      if (row.checkedAt === null && beforeRow.get(id)?.ending == null) {
+        touched.add(id);
+      }
     }
   }
 
@@ -464,7 +481,12 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     const scored = SCORE_COLUMNS.every(
       (column) => (stored[column] ?? built?.[column]) != null,
     );
-    reflag(stored, add, scored, built?.result_type != null);
+    const written = patches.get(id);
+    const ending =
+      written && "result_type" in written
+        ? written.result_type
+        : stored.result_type;
+    reflag(stored, add, scored, ending != null);
   }
 
   const insertRows = [...insertPoints].map(([id, point]) => ({

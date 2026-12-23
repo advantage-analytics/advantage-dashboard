@@ -189,9 +189,14 @@ interface CleanContext {
   /** The shot picked in the list: its arrows, its tray. Null while the film leads. */
   pickedShotId: string | null;
   onSelectShot: (shotId: string) => void;
+  /** The last-shot question answered, and the tick it held up with it. */
+  onAnswerLastShot: CleanAnswer;
   /** Fold the open point shut, or open again: it was settled, or is back. */
   onFold: (pointId: string, folded: boolean) => void;
 }
+type CleanAnswer = (
+  ...answer: Parameters<CleanSession["answerLastShot"]>
+) => void;
 export const CleanListContext = createContext<CleanContext | null>(null);
 function useCleanList(): CleanContext {
   const value = use(CleanListContext);
@@ -241,6 +246,7 @@ export function useCleanTools({
   guide,
   onSelectPoint,
   onSelectShot,
+  onAnswerLastShot,
   onFold,
   onShowShortcuts,
   onCompare,
@@ -262,6 +268,7 @@ export function useCleanTools({
   guide: CleanGuide | null;
   onSelectPoint: (pointId: string) => void;
   onSelectShot: (shotId: string) => void;
+  onAnswerLastShot: CleanAnswer;
   onFold: (pointId: string, folded: boolean) => void;
   onShowShortcuts: () => void;
   /** Admins: start scoring against an analyst's labels. */
@@ -781,6 +788,7 @@ export function useCleanTools({
       playingShotId,
       pickedShotId,
       onSelectShot,
+      onAnswerLastShot,
       onFold,
     }),
     [
@@ -798,6 +806,7 @@ export function useCleanTools({
       playingShotId,
       pickedShotId,
       onSelectShot,
+      onAnswerLastShot,
       onFold,
     ],
   );
@@ -1815,6 +1824,22 @@ export function cleanHints(
         : hint;
     });
   const check = endingCheck(point, edit.calls);
+  if (check?.kind === "last_shot") {
+    // The one question its check waits on: nothing else asked of that ball,
+    // or of the ending it settles, stands beside it.
+    return [
+      ...hints.filter(
+        (hint) =>
+          hint.code !== "ending_stale" && hint.afterShotId !== check.shotId,
+      ),
+      {
+        code: CHECK_CODE[check.kind],
+        label: checkQuestion(check, names),
+        afterShotId: check.shotId,
+        ...checkAnswer(check, point, names, edit),
+      },
+    ];
+  }
   if (check && !hints.some((hint) => hint.afterShotId === check.shotId)) {
     hints.push({
       code: CHECK_CODE[check.kind],
@@ -1933,6 +1958,20 @@ function checkAnswer(
         actions: [{ label: "Yes", run: () => edit.onSettlePoint(point.id) }],
       };
     }
+    case "last_shot": {
+      const answer = (label: string, result: "in" | "out" | "net") => ({
+        label,
+        run: () => edit.onAnswerLastShot(point.id, check.shotId, result),
+      });
+      return {
+        detail: "It decides who won the point and how it ended.",
+        actions: [
+          answer("Yes", "in"),
+          answer("Out", "out"),
+          answer("Net", "net"),
+        ],
+      };
+    }
   }
 }
 
@@ -1946,6 +1985,7 @@ type CleanHintEdit = Required<
   onEndPointAt: CleanSession["endPointAt"];
   onCallShot: CleanSession["callShot"];
   onSettlePoint: CleanSession["settlePoint"];
+  onAnswerLastShot: CleanAnswer;
 };
 
 /** The yes of a question whose console answer names its write instead. */
@@ -2022,6 +2062,7 @@ function OpenPoint({
     pickedShotId,
     playingShotId,
     onSelectShot,
+    onAnswerLastShot,
   } = useCleanList();
   // Opened by the reader, its shots are brought into view once unfolded
   // (250ms); or, where they are taller than the list, its row to the top.
@@ -2076,6 +2117,7 @@ function OpenPoint({
     calls: session.calls,
     onCallShot: session.callShot,
     onSettlePoint: session.settlePoint,
+    onAnswerLastShot,
     operations,
   };
   const hints = may("stroke")

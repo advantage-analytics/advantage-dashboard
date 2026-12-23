@@ -14,13 +14,14 @@
  * server loader.
  */
 
+import { playedOffVideo, settledEnding } from "./clean-checks";
 import { NOT_A_POINT } from "./not-a-point";
 import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
 import { filledLanding } from "@/lib/services/labels/volley-link";
-import { isServeStroke } from "@/lib/services/labels/session";
+import { isNonPointEnding, isServeStroke } from "@/lib/services/labels/session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
   labelEnding,
@@ -169,6 +170,42 @@ function tiebreakGamesOf(
 /** A check an earlier cleaning saved: when is not kept, only that it was. */
 const SAVED_CHECK = "1970-01-01T00:00:00.000Z";
 
+/**
+ * A point checked before a check's ending was saved: it is stored as checked
+ * with no ending. Its strokes say how it ended wherever they agree with the
+ * winner it was saved with; anywhere else it is to check again.
+ */
+export function withCheckedEnding(row: LabelPoint): LabelPoint {
+  if (row.checkedAt === null || row.ending !== null) return row;
+  if (playedOffVideo(row)) return row;
+  const now = settledEnding(row);
+  if (!now || now.winner !== row.winner) return { ...row, checkedAt: null };
+  const { ending, endedBy } = now;
+  return {
+    ...row,
+    ending,
+    endedBy,
+    seed: row.seed && { ...row.seed, ending, ended_by: endedBy },
+  };
+}
+
+/** The points `withCheckedEnding` filled in, in order: their store has none. */
+export function filledEndings(
+  seeded: readonly LabelPoint[],
+  source: readonly Pick<MatchPoint, "id" | "resultType">[],
+): string[] {
+  const bare = new Set(source.filter((p) => !p.resultType).map((p) => p.id));
+  return seeded
+    .filter(
+      (row) =>
+        row.checkedAt !== null &&
+        row.ending !== null &&
+        !isNonPointEnding(row.ending) &&
+        bare.has(row.id),
+    )
+    .map((row) => row.id);
+}
+
 /** The match's points as label rows, seeded: every status unchanged. */
 export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
   const tiebreaks = tiebreakGamesOf(points);
@@ -182,7 +219,7 @@ export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
     const ending = endingOf(point, shots);
     const endedBy = endedByOf(shots);
     const result = point.resultType ?? "";
-    return {
+    const row: LabelPoint = {
       id: point.id,
       pointIndex: index,
       vendorRallyIds: [],
@@ -217,6 +254,7 @@ export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
       },
       shots,
     };
+    return result ? row : withCheckedEnding(row);
   });
 }
 
@@ -442,7 +480,11 @@ export function toMatchPoints(
   for (const [index, row] of live.entries()) {
     const original = sourceById.get(row.id) ?? null;
     if (original && seededById.get(row.id) === row && !reshaped) {
-      out.push(original);
+      // An ending filled in as the rows were seeded (`withCheckedEnding`).
+      const filled = !original.resultType && row.ending !== null;
+      out.push(
+        filled ? { ...original, resultType: resultTypeOf(row, "") } : original,
+      );
       previous = original;
       continue;
     }
