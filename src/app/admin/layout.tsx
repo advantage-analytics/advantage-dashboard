@@ -6,7 +6,10 @@ import { UploadFailureListener } from "@/components/dashboard/toast/upload-failu
 import { MobileGate } from "@/components/dashboard/mobile-gate";
 import { loadAdminNav } from "@/lib/data/admin-nav-server";
 import { getInitials } from "@/lib/data/match-utils";
-import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
+import {
+  readAdminSession,
+  requireAdminOrNotFound,
+} from "@/lib/services/programs/admin-guard";
 import { createClient } from "@/lib/supabase/server";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
 
@@ -33,32 +36,19 @@ export default async function AdminLayout({
 }) {
   const admin = await requireAdminOrNotFound();
 
-  const supabase = await createClient();
-  const [
-    {
-      data: { user },
-    },
-    nav,
-  ] = await Promise.all([supabase.auth.getUser(), loadAdminNav(admin.id)]);
+  // Not awaited: the counts stream into the tabs when they land, so neither
+  // the header nor the page's skeleton waits for them. Never rejects.
+  const nav = loadAdminNav(admin.id);
 
-  // `requireAdminOrNotFound()` already redirected a session-less visitor, so
-  // this is a narrowing for the type checker rather than a second gate.
-  const email = user?.email ?? "";
-
-  // Own row only — `users` RLS is a blanket `auth.uid() = id`, which is all
-  // this needs: the header draws the viewer, nobody else.
-  const { data: profile } = await supabase
-    .from("users")
-    .select("first_name, last_name, avatar_path")
-    .eq("id", user?.id ?? "")
-    .maybeSingle();
-
-  const fullName = [profile?.first_name, profile?.last_name]
+  // The gate's own read (`cache()`d), so naming the viewer costs no query.
+  const session = await readAdminSession();
+  const email = session?.email ?? "";
+  const fullName = [session?.firstName, session?.lastName]
     .filter(Boolean)
     .join(" ")
     .trim();
   const localPart = email.split("@")[0] ?? email;
-  const avatarPath = profile?.avatar_path ?? null;
+  const avatarPath = session?.avatarPath ?? null;
 
   const viewer = {
     name: fullName || localPart,
@@ -67,8 +57,9 @@ export default async function AdminLayout({
       (fullName && getInitials(fullName)) ||
       localPart.slice(0, 2).toUpperCase(),
     avatarUrl: avatarPath
-      ? supabase.storage.from(USER_AVATARS_BUCKET).getPublicUrl(avatarPath).data
-          .publicUrl
+      ? (await createClient()).storage
+          .from(USER_AVATARS_BUCKET)
+          .getPublicUrl(avatarPath).data.publicUrl
       : null,
   };
 

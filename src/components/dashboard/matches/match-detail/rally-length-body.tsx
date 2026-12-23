@@ -4,13 +4,19 @@ import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { watchableSegmentProps } from "@/components/dashboard/matches/match-detail/film-cut-context";
-import { HOVER_DIMMED } from "@/components/dashboard/matches/match-detail/point-endings-body";
+import {
+  HOVER_DIMMED,
+  shareWords,
+} from "@/components/dashboard/matches/match-detail/point-endings-body";
 import { LegendSwatch } from "@/components/dashboard/matches/match-detail/legend-swatch";
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import {
+  ChartReadout,
+  readoutAlign,
+  watchFooter,
+} from "@/components/dashboard/matches/match-detail/chart-readout";
 import type { RallyLengthBand } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import type { RallyBandCount } from "@/components/dashboard/matches/match-detail/rally-length-bands";
 import { EmptyMark } from "@/components/ui/empty-mark";
-import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useFingerTap, useTouchReadout } from "@/hooks/use-touch-readout";
 import { cn } from "@/lib/utils";
 
@@ -64,17 +70,26 @@ const RALLY_PLOT_H = "min-h-[120px] flex-1";
 const EASE_CHART = [0.2, 0, 0.4, 1] as const;
 
 interface Band extends RallyBandCount {
-  /** Tooltip heading, e.g. "Short rallies · 1–4 shots". */
+  /** The band in full, e.g. "Short rallies · 1–4 shots". */
   title: string;
   /** Band name under the bar, e.g. "Short". */
   label: string;
+  /** The band's range, e.g. "1–4 shots". */
+  shots: string;
 }
 
-const BAND_META: { key: RallyLengthBand; title: string; label: string }[] = [
-  { key: "short", title: "Short rallies · 1–4 shots", label: "Short" },
-  { key: "medium", title: "Medium rallies · 5–8 shots", label: "Medium" },
-  { key: "long", title: "Long rallies · 9+ shots", label: "Long" },
-];
+const BAND_META: Pick<Band, "key" | "title" | "label" | "shots">[] = (
+  [
+    ["short", "Short", "1–4 shots"],
+    ["medium", "Medium", "5–8 shots"],
+    ["long", "Long", "9+ shots"],
+  ] as const
+).map(([key, label, shots]) => ({
+  key,
+  label,
+  shots,
+  title: `${label} rallies · ${shots}`,
+}));
 
 function pct(part: number, whole: number): number {
   return whole > 0 ? (part / whole) * 100 : 0;
@@ -82,7 +97,7 @@ function pct(part: number, whole: number): number {
 
 /**
  * Opens one band's points — the report's `watchCut` behind the body.
- * `title` is the band's tooltip heading, for the Video tab's banner.
+ * `title` is the band in full, for the Video tab's banner.
  */
 export type RallyBandWatch = (key: RallyLengthBand, title: string) => void;
 
@@ -99,6 +114,8 @@ export interface RallyLengthBodyProps {
   oppName: string;
   /** Opens a band's points in Video; absent, nothing here takes a click. */
   watch?: RallyBandWatch;
+  /** How many points that opens, for the readout's "Watch all N". */
+  watchCount?: (key: RallyLengthBand) => number;
   /** What a band's share is of, in its readout: "the match", "the season". */
   shareOf?: string;
   /** The heading's id, for the section's `aria-labelledby`. */
@@ -113,6 +130,7 @@ export function RallyLengthBody({
   youName,
   oppName,
   watch: onWatch,
+  watchCount,
   shareOf = "the match",
   headingId = "rally-length-heading",
   emptySentence = REPORT_EMPTY_SENTENCE,
@@ -210,6 +228,10 @@ export function RallyLengthBody({
           {visible.map((band, i) => {
             const width = pct(band.count, total);
             const youShare = pct(band.youWon, band.count);
+            const before = visible
+              .slice(0, i)
+              .reduce((sum, b) => sum + b.count, 0);
+            const middle = pct(before, total) + width / 2;
             const isFirst = i === 0;
             const isLast = i === visible.length - 1;
             const label = `${band.title}. ${band.count} points, ${Math.round(width)} percent of ${shareOf}. ${youName} won ${band.youWon}, ${oppName} won ${band.oppWon}.`;
@@ -256,8 +278,8 @@ export function RallyLengthBody({
                   sharePct={width}
                   youName={youName}
                   oppName={oppName}
-                  align={isFirst ? "start" : isLast ? "end" : "center"}
-                  watchable={Boolean(watch)}
+                  align={readoutAlign(middle)}
+                  watchCount={watch && watchCount?.(band.key)}
                   shareOf={shareOf}
                 />
 
@@ -348,7 +370,7 @@ function BandTooltip({
   youName,
   oppName,
   align,
-  watchable,
+  watchCount,
   shareOf,
 }: {
   band: Band;
@@ -357,33 +379,33 @@ function BandTooltip({
   youName: string;
   oppName: string;
   align: "start" | "center" | "end";
-  /** The band opens its points in the Video tab. */
-  watchable: boolean;
+  /** Points a click opens in the Video tab; absent, it opens nothing. */
+  watchCount?: number;
   shareOf: string;
 }) {
-  const coarse = useCoarsePointer();
   return (
-    <ChartTooltip
+    <ChartReadout
       open={open}
       align={align}
       offset={8}
-      className="gap-[3px] px-[11px] py-[9px]"
-    >
-      <span className="text-[12px] font-medium text-white">{band.title}</span>
-      <span className="tabular text-[11px] text-[var(--on-dark)]">
-        {band.count} points · {sharePct.toFixed(1)}% of {shareOf}
-      </span>
-      <span className="tabular pt-0.5 text-[11px] text-white">
-        {youName} {Math.round(pct(band.youWon, band.count))}%
-      </span>
-      <span className="tabular text-[11px] text-[var(--on-dark-strong)]">
-        {oppName} {Math.round(pct(band.oppWon, band.count))}%
-      </span>
-      {watchable && (
-        <span className="text-[10px] text-[var(--on-dark)]">
-          {coarse ? "Tap again to watch in Video" : "Click to watch in Video"}
-        </span>
-      )}
-    </ChartTooltip>
+      title={`${band.label} rallies`}
+      aside={band.shots}
+      rows={[
+        {
+          side: "you",
+          name: `${youName} won`,
+          detail: shareWords(band.youWon, band.count),
+          value: String(band.youWon),
+        },
+        {
+          side: "opp",
+          name: `${oppName} won`,
+          detail: shareWords(band.oppWon, band.count),
+          value: String(band.oppWon),
+        },
+      ]}
+      note={`${Math.round(sharePct)}% of ${shareOf}`}
+      footer={watchFooter(watchCount)}
+    />
   );
 }

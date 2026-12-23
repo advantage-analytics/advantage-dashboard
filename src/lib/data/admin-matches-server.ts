@@ -16,6 +16,8 @@ import { loadMatchDetail } from "@/lib/data/match-detail-server";
 import {
   analysisFor,
   loadMatchAnalysis,
+  OWN_JOB_COLUMNS,
+  type OwnJobRow,
 } from "@/lib/data/match-analysis-server";
 import {
   isAnalysisFailed,
@@ -168,6 +170,13 @@ interface DbListMatch {
   verified_at: string | null;
 }
 
+/** The job columns the list reads beyond `OWN_JOB_COLUMNS`. */
+const LIST_JOB_COLUMNS = "start_time_seconds, end_time_seconds, provider";
+
+/** The upload-moment reads, by table (`FileMoment`, `StatsMoment`). */
+const FILE_COLUMNS = "match_id, uploaded_at";
+const STATS_COLUMNS = "match_id, created_at";
+
 const LIST_COLUMNS =
   "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at";
 
@@ -228,13 +237,7 @@ interface JobFacts extends LabelJobCandidate, JobVideoSpan {
 async function uploadMoments(
   db: SupabaseClient,
   ids: string[],
-): Promise<{
-  uploadedAt: Map<string, string>;
-  withStats: Set<string>;
-  jobs: Map<string, JobFacts>;
-  newestJob: Map<string, JobFacts>;
-  labelJob: Map<string, string>;
-}> {
+): Promise<UploadMoments> {
   const [jobs, files, stats] = await Promise.all([
     readByIds<JobFacts>(
       db,
@@ -243,22 +246,34 @@ async function uploadMoments(
       "match_id",
       ids,
     ),
-    readByIds<{ match_id: string; uploaded_at: string | null }>(
-      db,
-      "match_files",
-      "match_id, uploaded_at",
-      "match_id",
-      ids,
-    ),
-    readByIds<{ match_id: string; created_at: string | null }>(
-      db,
-      "match_stats",
-      "match_id, created_at",
-      "match_id",
-      ids,
-    ),
+    readByIds<FileMoment>(db, "match_files", FILE_COLUMNS, "match_id", ids),
+    readByIds<StatsMoment>(db, "match_stats", STATS_COLUMNS, "match_id", ids),
   ]);
+  return momentsFrom(jobs, files, stats);
+}
 
+interface FileMoment {
+  match_id: string;
+  uploaded_at: string | null;
+}
+interface StatsMoment {
+  match_id: string;
+  created_at: string | null;
+}
+interface UploadMoments {
+  uploadedAt: Map<string, string>;
+  withStats: Set<string>;
+  jobs: Map<string, JobFacts>;
+  newestJob: Map<string, JobFacts>;
+  labelJob: Map<string, string>;
+}
+
+/** `uploadMoments`, from rows already read. */
+function momentsFrom(
+  jobs: readonly JobFacts[],
+  files: readonly FileMoment[],
+  stats: readonly StatsMoment[],
+): UploadMoments {
   const primary = new Map<string, string>();
   const note = (id: string, at: string | null | undefined) => {
     const next = earlier(primary.get(id), at);
@@ -386,7 +401,14 @@ async function labelSessions(
     "match_id",
     ids,
   );
-  const best = new Map<string, (typeof rows)[number]>();
+  return bestLabelSessions(rows);
+}
+
+/** `labelSessions`, from rows already read. */
+function bestLabelSessions(
+  rows: readonly LabelSessionRow[],
+): Map<string, LabelSessionFacts> {
+  const best = new Map<string, LabelSessionRow>();
   const rank = (kind: string | null) => (kind === "analyst" ? 1 : 0);
   for (const row of rows) {
     // A practice copy is never the match's session ("Open in Labels").
@@ -439,38 +461,45 @@ function labelHrefFor(
   return null;
 }
 
+const WORKSPACE_COLUMNS = "id, school_name, school_abbrev, team, crest_path";
+
+interface WorkspaceRow {
+  id: string;
+  school_name: string | null;
+  school_abbrev: string | null;
+  team: string | null;
+  crest_path: string | null;
+}
+
+function workspaceOf(
+  db: SupabaseClient,
+  program: WorkspaceRow,
+): AdminMatchWorkspace {
+  return {
+    kind: "team",
+    programId: program.id,
+    name: programDisplayName(program.school_name ?? "Team", program.team),
+    crestUrl: program.crest_path
+      ? db.storage.from(PROGRAM_CRESTS_BUCKET).getPublicUrl(program.crest_path)
+          .data.publicUrl
+      : null,
+    shortCode: program.school_abbrev,
+  };
+}
+
 async function workspaces(
   db: SupabaseClient,
   programIds: string[],
 ): Promise<Map<string, AdminMatchWorkspace>> {
-  const programs = await readByIds<{
-    id: string;
-    school_name: string | null;
-    school_abbrev: string | null;
-    team: string | null;
-    crest_path: string | null;
-  }>(
+  const programs = await readByIds<WorkspaceRow>(
     db,
     "programs",
-    "id, school_name, school_abbrev, team, crest_path",
+    WORKSPACE_COLUMNS,
     "id",
     programIds,
   );
   return new Map(
-    programs.map((program) => [
-      program.id,
-      {
-        kind: "team" as const,
-        programId: program.id,
-        name: programDisplayName(program.school_name ?? "Team", program.team),
-        crestUrl: program.crest_path
-          ? db.storage
-              .from(PROGRAM_CRESTS_BUCKET)
-              .getPublicUrl(program.crest_path).data.publicUrl
-          : null,
-        shortCode: program.school_abbrev,
-      },
-    ]),
+    programs.map((program) => [program.id, workspaceOf(db, program)]),
   );
 }
 
@@ -535,29 +564,62 @@ export async function listAdminMatches(
   await requireAdminOrNotFound();
   const db = createAdminClient();
 
-  const [seen, matches, views] = await Promise.all([
-    seenRead,
-    readAllPages<DbListMatch>(
-      db
-        .from("matches")
-        .select(LIST_COLUMNS)
-        .order("id")
-        .returns<DbListMatch[]>(),
-      "matches read failed",
-    ),
-    getMatchViews30d(),
-  ]);
-  const ids = matches.map((m) => m.id);
-
-  const [moments, jobAnalysis, programMap, sessions] = await Promise.all([
-    uploadMoments(db, ids),
-    analyses(db, ids),
-    workspaces(
-      db,
-      matches.flatMap((m) => (m.program_id ? [m.program_id] : [])),
-    ),
-    labelSessions(db, ids),
-  ]);
+  // Every table is read whole, side by side: this list is every match, so
+  // reading the rest by its ids would only add a step the page waits for.
+  const [seen, matches, jobs, files, stats, sessionRows, views] =
+    await Promise.all([
+      seenRead,
+      readAllPages<DbListMatch & { programs: WorkspaceRow | null }>(
+        db
+          .from("matches")
+          .select(
+            `${LIST_COLUMNS}, programs!matches_program_id_fkey(${WORKSPACE_COLUMNS})`,
+          )
+          .order("id")
+          .returns<(DbListMatch & { programs: WorkspaceRow | null })[]>(),
+        "matches read failed",
+      ),
+      readAllPages<JobFacts & OwnJobRow>(
+        db
+          .from("processing_jobs")
+          .select(`${OWN_JOB_COLUMNS}, ${LIST_JOB_COLUMNS}`)
+          .order("id")
+          .returns<(JobFacts & OwnJobRow)[]>(),
+        "processing_jobs read failed",
+      ),
+      readAllPages<FileMoment>(
+        db
+          .from("match_files")
+          .select(FILE_COLUMNS)
+          .order("id")
+          .returns<FileMoment[]>(),
+        "match_files read failed",
+      ),
+      readAllPages<StatsMoment>(
+        db
+          .from("match_stats")
+          .select(STATS_COLUMNS)
+          .order("id")
+          .returns<StatsMoment[]>(),
+        "match_stats read failed",
+      ),
+      readAllPages<LabelSessionRow>(
+        db
+          .from("label_sessions")
+          .select(SESSION_COLUMNS)
+          .order("id")
+          .returns<LabelSessionRow[]>(),
+        "label_sessions read failed",
+      ),
+      getMatchViews30d(),
+    ]);
+  const moments = momentsFrom(jobs, files, stats);
+  const sessions = bestLabelSessions(sessionRows);
+  const jobAnalysis = await loadMatchAnalysis(
+    db,
+    matches.map((m) => m.id),
+    { allJobsReadable: true, jobRows: jobs },
+  );
 
   const ordered = matches
     .map((m) => ({ m, uploadedAt: moments.uploadedAt.get(m.id) ?? null }))
@@ -597,7 +659,7 @@ export async function listAdminMatches(
       won: adminRowWon(winner, seat),
       sets,
       workspace:
-        (m.program_id && programMap.get(m.program_id)) ||
+        (m.programs && workspaceOf(db, m.programs)) ||
         (m.program_id
           ? {
               kind: "team",

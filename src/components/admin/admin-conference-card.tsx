@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { TEXT_ACTION } from "@/components/admin/admin-people-card";
 import { ConferenceMark } from "@/components/admin/conference-mark";
 import {
@@ -77,7 +77,6 @@ export function AdminConferenceCard({
    */
   variant?: "card" | "fact";
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startMove] = useTransition();
 
@@ -97,11 +96,7 @@ export function AdminConferenceCard({
       const result = await addTeamToConference(programId, resolved.id).catch(
         actionRejected,
       );
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      router.refresh();
+      if (!result.ok) setError(result.error);
     });
   };
 
@@ -208,12 +203,12 @@ function ConferenceBody({ conference }: { conference: AdminTeamConference }) {
               key={team.id}
               className="flex min-h-9 items-center justify-between gap-4 py-1.5"
             >
-              <Link
+              <IntentLink
                 href={`/admin/teams/${team.id}`}
                 className="min-w-0 truncate rounded-[4px] text-[12px] text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-600)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
               >
                 {team.name}
-              </Link>
+              </IntentLink>
               <StatePill className="shrink-0">{siblingState(team)}</StatePill>
             </li>
           ))}

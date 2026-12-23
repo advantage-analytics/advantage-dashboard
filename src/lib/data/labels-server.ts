@@ -177,6 +177,8 @@ interface DbLabelPoint {
  */
 export async function listLabelJobs(
   deps: Dependencies = defaults,
+  /** Only these matches' jobs: each match read costs a count of its own. */
+  only?: { matchIds: readonly string[] },
 ): Promise<ListLabelJobsResult> {
   const viewer = await deps.requireAdmin();
   if (!viewer) {
@@ -189,12 +191,14 @@ export async function listLabelJobs(
 
   const db = deps.createAdminClient();
 
-  const { data: jobs, error: jobsError } = await db
+  let jobsQuery = db
     .from("processing_jobs")
     .select("id, match_id, completed_at")
     .eq("provider", PROVIDER_ID)
     .eq("status", "completed")
-    .not("results_object_key", "is", null)
+    .not("results_object_key", "is", null);
+  if (only) jobsQuery = jobsQuery.in("match_id", [...only.matchIds]);
+  const { data: jobs, error: jobsError } = await jobsQuery
     .order("completed_at", { ascending: false, nullsFirst: false })
     .returns<DbJob[]>();
   if (jobsError) {

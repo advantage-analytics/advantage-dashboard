@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { resubmitFailedAnalysisAction } from "@/app/admin/matches/resubmit-action";
 import { actionRejected } from "@/lib/ui/action-rejected";
@@ -13,8 +12,8 @@ import { cn } from "@/lib/utils";
  * Admin › Matches (row and side panel) and Admin › Today ("Analysis failed"
  * rows) all draw. It calls `resubmitFailedAnalysisAction({ jobId })`, reads
  * "Resubmitting…" while the call runs, prints a refusal's sentence beside
- * the button, and refreshes the route once the retry is sent, so the row
- * leaves the failed list.
+ * the button. A sent retry revalidates the page, so the row leaves the failed
+ * list.
  *
  * Never offered for a stuck submit (`uploaded`, never sent): `resubmitJob`
  * only retries a failed job, so those rows keep "Open".
@@ -41,7 +40,6 @@ export function ResubmitButton({
   align?: "start" | "end";
   className?: string;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [sent, setSent] = useState(false);
   const [refusal, setRefusal] = useState<{
@@ -65,7 +63,6 @@ export function ResubmitButton({
         return;
       }
       setSent(true);
-      router.refresh();
     });
   };
 

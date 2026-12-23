@@ -84,9 +84,11 @@ async function readReviewJobs(
 }> {
   const none = { rows: [], owners: new Map(), flags: new Map() };
   if (reviews.size === 0) return none;
-  const result = await listLabelJobs().catch(() => null);
+  const result = await listLabelJobs(undefined, {
+    matchIds: [...reviews.keys()],
+  }).catch(() => null);
   if (!result?.ok) return none;
-  const rows = result.rows.filter((row) => reviews.has(row.matchId));
+  const { rows } = result;
   const matchIds = rows.map((row) => row.matchId);
   const [owners, flags] = await Promise.all([
     // Allowed to fail — the jobs still list, as personal matches under their
@@ -100,20 +102,19 @@ async function readReviewJobs(
 
 export default async function AdminLabelsPage() {
   const admin = await requireAdminOrNotFound();
-  const [{ board, candidates, autoTodo }, seen, reviews, labellers] =
+  const [{ board, candidates, autoTodo }, seen, review, labellers] =
     await Promise.all([
       // The board and Not in To do, from one read of the queue.
       loadAdminLabels(),
       // Records this look, which clears the nav's "Labels · N".
       lookAtSurface(admin.id, "labels"),
-      getLabelReviewRequests().catch(
-        () => new Map<string, LabelReviewRequest>(),
-      ),
+      getLabelReviewRequests()
+        .catch(() => new Map<string, LabelReviewRequest>())
+        .then(readReviewJobs),
       // Never throws; a failed read leaves the Assign menu with "Unassigned"
       // only, and each row still shows who it is assigned to.
       listLabellers(),
     ]);
-  const review = await readReviewJobs(reviews);
   const freshJobIds = review.rows
     .filter((row) => isFresh(seen, labelJobSeenKey(row.jobId), row.completedAt))
     .map((row) => row.jobId);

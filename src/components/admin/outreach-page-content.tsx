@@ -399,7 +399,6 @@ export function OutreachPageContent({
       setRowNotice(outcome);
       if (outcome.ok) {
         setEditing(null);
-        router.refresh();
       }
     });
   }
@@ -421,7 +420,6 @@ export function OutreachPageContent({
         actionRejectedMessage,
       );
       setRowNotice(outcome);
-      if (outcome.ok) router.refresh();
     });
   }
 
@@ -433,7 +431,6 @@ export function OutreachPageContent({
         held,
       ).catch(actionRejectedMessage);
       setRowNotice(outcome);
-      if (outcome.ok) router.refresh();
     });
   }
 
@@ -453,7 +450,6 @@ export function OutreachPageContent({
         actionRejectedMessage,
       );
       setBulkNotice(outcome);
-      if (outcome.ok) router.refresh();
     });
   }
 
@@ -466,7 +462,9 @@ export function OutreachPageContent({
       setBulkNotice(outcome);
       setConfirmRemove(false);
       setTickedIds(new Set());
-      router.refresh();
+      // Success revalidates this page itself; a refusal may have stopped
+      // partway, so only that asks for a fresh list.
+      if (!outcome.ok) router.refresh();
     });
   }
 
@@ -524,7 +522,9 @@ export function OutreachPageContent({
       setResult(outcome);
       setConfirming(false);
       if (usingTicks) setTickedIds(new Set());
-      router.refresh();
+      // Success revalidates this page itself; a refusal may have stopped
+      // partway, so only that asks for a fresh list.
+      if (!outcome.ok) router.refresh();
     });
   }
 
@@ -548,7 +548,6 @@ export function OutreachPageContent({
       setImportNotice(outcome);
       if (outcome.ok) {
         form.reset();
-        router.refresh();
       }
     });
   }
