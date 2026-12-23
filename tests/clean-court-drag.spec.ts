@@ -4,6 +4,7 @@ import {
   behindBaseline,
   carryMark,
   keepDepth,
+  markDistance,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-court-drag";
 import {
   CLEAN_COURT,
@@ -96,6 +97,21 @@ test.describe("moving a mark", () => {
     expect(saved({ x: 2, y: -6.4 }, { x: -20, y: -2 }).y).toBe(-6.4);
     // The far end the same.
     expect(saved({ x: 2, y: 30.2 }, { x: -20, y: 2 }).y).toBe(30.2);
+  });
+
+  test("one held at the edge is picked up by all of what is drawn", () => {
+    const size = { width: CLEAN_COURT.width, height: CLEAN_COURT.height };
+    const at = toCourtPercent(0, -6.4, true, box);
+    // The ring is 12px, centred 7px inside the edge.
+    for (const fromEdge of [1, 7, 13]) {
+      const press = { x: at.x, y: 100 - (fromEdge / size.height) * 100 };
+      expect(markDistance(at, press, size)).toBeCloseTo(
+        Math.abs(fromEdge - 7),
+        5,
+      );
+    }
+    // Away from the edges it is the plain distance.
+    expect(markDistance({ x: 50, y: 50 }, { x: 50, y: 50 }, size)).toBe(0);
   });
 
   test("pulled in, it comes off the edge", () => {

@@ -36,6 +36,28 @@ export function carryMark(at: Pct, moved: Pct, pull: Pct): Pct {
   };
 }
 
+/** A mark's own half width: where the edge holds it, so none of it is cut. */
+export const EDGE_PX = 7;
+
+/**
+ * How far, in px, a press at `press` is from the mark at `at` AS DRAWN: one
+ * at the edge is held `EDGE_PX` inside it. Measured to the edge itself, a
+ * press on the inner side of such a mark missed it, and placed a new one.
+ */
+export function markDistance(
+  at: Pct,
+  press: Pct,
+  size: { width: number; height: number },
+): number {
+  const away = (a: number, p: number, length: number) =>
+    Math.min(length - EDGE_PX, Math.max(EDGE_PX, (a / 100) * length)) -
+    (p / 100) * length;
+  return Math.hypot(
+    away(at.x, press.x, size.width),
+    away(at.y, press.y, size.height),
+  );
+}
+
 /** Metres behind the nearer baseline; null for a place between the two. */
 export function behindBaseline(y: number): number | null {
   const m = Math.max(-y, y - COURT_LENGTH_M);

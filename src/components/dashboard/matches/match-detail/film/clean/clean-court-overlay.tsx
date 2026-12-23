@@ -13,7 +13,13 @@ import {
   toCourtPercent,
   type CourtBox,
 } from "../film-court";
-import { behindBaseline, carryMark, keepDepth } from "./clean-court-drag";
+import {
+  EDGE_PX,
+  behindBaseline,
+  carryMark,
+  keepDepth,
+  markDistance,
+} from "./clean-court-drag";
 import { cleanCallOf, courtClickEnd, type CourtPoint } from "./clean-edits";
 
 /**
@@ -41,8 +47,6 @@ const NET_PX = 6;
 const SLOP_PX = 3;
 /** How far a mark held on the edge is pulled before it comes in off it. */
 const PULL_PX = 8;
-/** A mark's own half width: where the edge holds it, so none of it is cut. */
-const EDGE_PX = 7;
 const YOU = "#60A5FA";
 const OPP = "#94A3B8";
 const RED = "#FF6478";
@@ -93,8 +97,11 @@ export function CleanCourtOverlay({
   const [drag, setDrag] = useState<{
     end: End;
     at: Pct;
-    /** A mark picked up: where it really is, and where it was pressed. */
-    mark?: { from: Pct; press: Pct; moved: boolean };
+    /**
+     * A mark picked up: where it really is, where it was pressed, and its
+     * depth in metres before the move (`keepDepth`).
+     */
+    mark?: { from: Pct; press: Pct; moved: boolean; was: number };
     /** Pressed on the net: released there, the shot went into it. */
     net?: boolean;
   } | null>(null);
@@ -150,12 +157,7 @@ export function CleanCourtOverlay({
   const nearOf = (p: Pct, rect: DOMRect): End | null => {
     if (!selected) return null;
     const d = (q: Pct | null) =>
-      q === null
-        ? Infinity
-        : Math.hypot(
-            ((q.x - p.x) / 100) * rect.width,
-            ((q.y - p.y) / 100) * rect.height,
-          );
+      q === null ? Infinity : markDistance(q, p, rect);
     const dh = d(pctOf(selected, "contact"));
     const dl = d(pctOf(selected, "landing"));
     if (dh <= GRAB_PX && dh <= dl) return "contact";
@@ -174,7 +176,8 @@ export function CleanCourtOverlay({
     const held = grab && metresOf(selected, grab);
     if (grab && held) {
       const from = courtPercent(held.x, held.y, youLow, box);
-      setDrag({ end: grab, at: from, mark: { from, press: p, moved: false } });
+      const mark = { from, press: p, moved: false, was: held.y };
+      setDrag({ end: grab, at: from, mark });
       return;
     }
     setDrag(
@@ -202,7 +205,7 @@ export function CleanCourtOverlay({
       setDrag({
         ...drag,
         at: carryMark(from, by, pull),
-        mark: { from, press, moved },
+        mark: { ...drag.mark, moved: true },
       });
       return;
     }
@@ -230,8 +233,7 @@ export function CleanCourtOverlay({
     setDrag(null);
     if (drag.mark) {
       if (!drag.mark.moved) return;
-      const was = metresOf(selected, drag.end)?.y ?? null;
-      onPlace(selected.id, drag.end, placedAt(drag.at, was));
+      onPlace(selected.id, drag.end, placedAt(drag.at, drag.mark.was));
       return;
     }
     if (drag.net && onNet && !e.shiftKey && onNetLine(p, rect)) {
@@ -245,11 +247,11 @@ export function CleanCourtOverlay({
   };
 
   /** On the drawing, whole: a mark past its edge is held just inside. */
-  const held = (v: number) =>
+  const inside = (v: number) =>
     `clamp(${EDGE_PX}px, ${v}%, calc(100% - ${EDGE_PX}px))`;
   const dot = (p: Pct, size: number) => ({
-    left: held(p.x),
-    top: held(p.y),
+    left: inside(p.x),
+    top: inside(p.y),
     width: size,
     height: size,
     marginLeft: -size / 2,
@@ -265,8 +267,7 @@ export function CleanCourtOverlay({
   const labelOf = (s: MatchShot, end: End): string | null => {
     if (s !== selected) return null;
     if (drag?.mark && drag.end === end) {
-      const was = metresOf(s, end)?.y ?? null;
-      return words(end, placedAt(drag.at, was).y);
+      return words(end, placedAt(drag.at, drag.mark.was).y);
     }
     const m = metresOf(s, end);
     if (!m) return null;
@@ -375,7 +376,7 @@ export function CleanCourtOverlay({
           <span
             data-court-label=""
             className="pointer-events-none absolute"
-            style={{ left: held(p.x), top: held(p.y) }}
+            style={{ left: inside(p.x), top: inside(p.y) }}
           >
             <span className={cn(LABEL, "top-[-7px]")} style={beside(p.x)}>
               {text}
