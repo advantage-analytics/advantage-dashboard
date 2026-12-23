@@ -97,6 +97,7 @@ import {
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { gameKey } from "@/lib/services/labels/score";
 import {
+  isMissedResult,
   isServeStroke,
   liveShotsInOrder,
   orderLabelShots,
@@ -104,7 +105,10 @@ import {
   type LabelShot,
   type LabelSide,
 } from "@/lib/services/labels/session";
-import { playedOnResult } from "@/lib/services/labels/shot-derived";
+import {
+  labellerCall,
+  playedOnResult,
+} from "@/lib/services/labels/shot-derived";
 import { hintDismissKey } from "@/lib/services/labels/suggestions";
 import { cn } from "@/lib/utils";
 
@@ -149,7 +153,12 @@ import {
   type EndingCheck,
   type VendorCalls,
 } from "./clean-checks";
-import type { CleanGuide } from "./clean-flags";
+import {
+  GUESSED_STOP,
+  unreadScores,
+  type CleanGuide,
+  type UnreadScore,
+} from "./clean-flags";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import type { CleanSession } from "./use-clean-session";
 
@@ -276,16 +285,29 @@ export function useCleanTools({
     [points],
   );
 
+  // Where the analysis lost the score (`unreadScores`): the list says it once,
+  // over the first game it touches, and not on each of its points.
+  const unread = useMemo(
+    () => unreadScores(rows, session.source),
+    [rows, session.source],
+  );
   // A point's flag: its first open question, or the score stop's words.
   const flags = useMemo(() => {
     const out = new Map<string, string>();
     for (const stop of guide?.stops ?? []) {
       if (out.has(stop.pointId)) continue;
+      // Said once for the whole stretch, not on each of its points.
+      if (
+        "label" in stop &&
+        stop.label === GUESSED_STOP &&
+        unread.pointIds.has(stop.pointId)
+      )
+        continue;
       const words = "items" in stop ? stop.items[0]?.question : stop.label;
       if (words) out.set(stop.pointId, words);
     }
     return out;
-  }, [guide]);
+  }, [guide, unread]);
 
   // A game won early: its leftovers' question, in the game's header.
   const { onShiftGameOverflow } = operations;
@@ -438,6 +460,12 @@ export function useCleanTools({
           ) : null}
         </>
       ),
+      bandAbove: (pointId) => {
+        const game = gameOf(pointId);
+        const lost =
+          game && !verified ? unread.byGame.get(gameKey(game)) : undefined;
+        return lost ? <UnreadScoreNotice {...lost} /> : null;
+      },
       bandProps: (pointId) => {
         const game = gameOf(pointId);
         if (!game || !movable(pointId)) return {};
@@ -682,6 +710,7 @@ export function useCleanTools({
     startScore,
     startEditing,
     strip,
+    unread,
     onShowShortcuts,
     onCompare,
     onExport,
@@ -938,6 +967,36 @@ function SessionMenu({
 }
 
 /* ── A row's own tools ─────────────────────────────────────────────────── */
+
+/** Over the first game whose score was not read: once for all its points. */
+function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
+  const where = whole ? `set ${set}` : `part of set ${set}`;
+  return (
+    <ChromeTooltip
+      label={`We couldn’t read the score in ${where}`}
+      detail="Each winner here comes from the last shot alone, so some may be wrong. Check each point and tick it. When they’re right, the games add up to the score you entered."
+      side="top"
+      wrap
+    >
+      <p
+        data-unread-score=""
+        tabIndex={0}
+        className="mt-3 flex items-center gap-3 bg-[rgb(252,211,77)]/[0.08] px-[14px] py-2 text-[11px] leading-[14px] text-[rgb(252,211,77)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+      >
+        {/* The rows' own columns: the glyph under their badges. */}
+        <span className="flex w-[34px] shrink-0 justify-center">
+          <Flag className="size-3" strokeWidth={1.8} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 truncate">
+          Score not read in {where}.{" "}
+          {left === 1
+            ? "1 winner is an estimate."
+            : `${whole ? "These " : ""}${left} winners are estimates.`}
+        </span>
+      </p>
+    </ChromeTooltip>
+  );
+}
 
 /** Before the score: the flag. It steps aside with it. */
 const RowLead = memo(function RowLead({ pointId }: { pointId: string }) {
@@ -1688,15 +1747,9 @@ export function cleanHints(
       // Yes ends the point: the ball is out, and what follows goes with it.
       const shotId = hint.afterShotId;
       return hint.code === "shot_after_point_end" && shotId
-        ? {
-            ...hint,
-            actions: [
-              {
-                label: "Yes, end it here",
-                run: () => edit.onEndPointAt(point.id, shotId),
-              },
-            ],
-          }
+        ? endedHereHint(hint, point, shotId, () =>
+            edit.onEndPointAt(point.id, shotId),
+          )
         : hint;
     });
   const check = endingCheck(point, edit.calls);
@@ -1710,6 +1763,70 @@ export function cleanHints(
     });
   }
   return hints;
+}
+
+/**
+ * "Did the point end here?" in the room's words. The console asks one thing
+ * of two situations, and a player reads each as its own question:
+ *
+ * - the ball reads out and nobody has called it: was it out?
+ * - the player called it a miss and shots still follow: what of them? Asking
+ *   whether it was out would ask what they just said.
+ *
+ * The yes is the same write for all of them (`endPointRows`): what follows
+ * goes, and a serve among it starts a point of its own.
+ */
+function endedHereHint(
+  hint: PointHint,
+  point: LabelPoint,
+  shotId: string,
+  run: () => void,
+): PointHint {
+  const live = liveShotsInOrder(point, false);
+  const at = live.findIndex((shot) => shot.id === shotId);
+  if (at === -1) return hint;
+  const shot = live[at];
+  const after = live.slice(at + 1);
+  const serve = after.findIndex((s) => isServeStroke(s.stroke));
+  const goes = serve === -1 ? after.length : serve;
+  // Beside a serve that starts the next point: the shots before it go.
+  const between =
+    goes === 0
+      ? ""
+      : goes === 1
+        ? " The shot in between is removed."
+        : ` The ${goes} shots in between are removed.`;
+  const follow =
+    goes === 1 ? "another shot follows" : `${goes} more shots follow`;
+  const ask = (label: string, yes: string, detail: string): PointHint => ({
+    ...hint,
+    label,
+    detail,
+    actions: [{ label: yes, run }],
+  });
+  if (!(isMissedResult(shot.result) && labellerCall(shot))) {
+    return ask(
+      `Was this ${isServeStroke(shot.stroke) ? "serve" : "shot"} out?`,
+      "Yes, out",
+      serve !== -1
+        ? `It looks out, but a serve follows. Yes ends the point here and starts a new one at that serve.${between}`
+        : `It looks out, but ${follow}. Yes ends the point here and removes ${goes === 1 ? "it" : "them"}.`,
+    );
+  }
+  const called = `You called this ${shot.result === "net" ? "in the net" : "out"}, so the point is over`;
+  return serve !== -1
+    ? ask(
+        "Start a new point at the next serve?",
+        "Yes, new point",
+        `${called}, but a serve follows.${between}`,
+      )
+    : ask(
+        goes === 1
+          ? "Remove the shot after this?"
+          : `Remove the ${goes} shots after this?`,
+        `Yes, remove ${goes}`,
+        `${called}, but ${follow}.`,
+      );
 }
 
 /** What a check says on hover, and what its yes writes. */
@@ -1776,9 +1893,9 @@ const YES: Partial<Record<string, string>> = {
 };
 
 /**
- * A hint as the room asks it. "Did the point end here? 1 shot follows" is its
- * question alone, which fits 420px; and a yes-or-no question is answered in
- * kind ("Yes, end it here", "No"), so Y reads as the yes it is.
+ * A hint as the room asks it: its question alone, which fits 420px; and a
+ * yes-or-no question is answered in kind ("Yes, out", "No"), so Y reads as
+ * the yes it is.
  */
 export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
   const end = hint.label.indexOf("?");
@@ -2120,6 +2237,7 @@ function CleanShotRow({
       session.rows.find((point) => point.id === shot.labelPointId)?.shots ?? [],
     ballEnds,
     serveSide: serveSideByOrder(session.rows, shot.labelPointId),
+    hitterFar: session.hitterFar(shot.id),
   });
   const may = (action: RailAction) => allows({ permissions }, action);
   const patch = (values: LabelShotPatch | null) => {

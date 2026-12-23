@@ -342,6 +342,8 @@ export interface PointListTools {
   Shots: React.ComponentType<{ pointId: string; still: boolean }>;
   /** A game header's drag handlers, by its first point. */
   bandProps: (pointId: string) => React.HTMLAttributes<HTMLDivElement>;
+  /** Above a game's header: what is true of the set from here on. */
+  bandAbove: (pointId: string) => React.ReactNode;
   /** The header's handle, under the rows' badges; greyed on the first game. */
   bandLead: (pointId: string) => React.ReactNode;
   /** A question about the game: a flag beside its score, the words on hover. */
@@ -841,6 +843,7 @@ export const PointList = memo(function PointList({
               >
                 {groups.map((group) => (
                   <div key={group.key} className="flex flex-col">
+                    {cleaning && tools.bandAbove(group.points[0].id)}
                     {/* The game header: "SET 1 · GAME 3" in tracked mono on the
                   left, the you-first game score and the server on the right.
                   No rule under it — the rows' own spacing separates the games.

@@ -71,6 +71,11 @@ export interface HitGuess {
   ballEnds?: ReadonlyMap<string, At>;
   /** The side the score puts the server on for this point (`serveSideByOrder`). */
   serveSide?: "deuce" | "ad" | null;
+  /**
+   * Whether the hitter is at the far end, as the game so far has it
+   * (`hitterFarAt`). Left out or null, the point's own shots are asked.
+   */
+  hitterFar?: boolean | null;
 }
 
 /** How far from the centre mark a worked-out serve is hit. */
@@ -152,7 +157,12 @@ export function assumedHit(
   const live = guess.pointShots.filter((s) => s.status !== "deleted");
   const at = live.findIndex((s) => s.id === shot.id);
   const before = at > 0 ? live[at - 1] : undefined;
-  const baseline = hitterBaseline(shot, live, before);
+  const baseline =
+    guess.hitterFar == null
+      ? hitterBaseline(shot, live, before)
+      : guess.hitterFar
+        ? FAR_BASELINE_M
+        : 0;
   const serve = isServeStroke(shot.stroke);
   if (serve) {
     const first = live.find(

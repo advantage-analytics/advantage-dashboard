@@ -171,8 +171,7 @@ interface DbListMatch {
 }
 
 /** The job columns the list reads beyond `OWN_JOB_COLUMNS`. */
-const LIST_JOB_COLUMNS =
-  "completed_at, start_time_seconds, end_time_seconds, provider";
+const LIST_JOB_COLUMNS = "start_time_seconds, end_time_seconds, provider";
 
 /** The upload-moment reads, by table (`FileMoment`, `StatsMoment`). */
 const FILE_COLUMNS = "match_id, uploaded_at";

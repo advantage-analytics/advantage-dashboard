@@ -191,6 +191,7 @@ test("loadMatchAnalysis uses rows it is handed and queries nothing", async () =>
     submitted_at: null,
     queued_ack_at: null,
     vendor_started_at: null,
+    completed_at: null,
   });
   const db = {
     from: () => {

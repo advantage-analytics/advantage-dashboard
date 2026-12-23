@@ -62,6 +62,8 @@ interface JobRow {
   submitted_at: string | null;
   queued_ack_at: string | null;
   vendor_started_at: string | null;
+  /** Null on a shared row: `match_analysis_states()` does not return it. */
+  completed_at: string | null;
   /**
    * Stamped by the derivation engine. Null means the vendor's `completed` has
    * not been turned into points and shots yet — see resolveAnalysisStatus().
@@ -83,7 +85,7 @@ export type OwnJobRow = Omit<
 
 /** The `processing_jobs` columns an `OwnJobRow` is read from. */
 export const OWN_JOB_COLUMNS =
-  "id, match_id, created_by, status, upload_progress_percent, error_message, error_category, error_code, error_step, video_object_key, results_object_key, resubmitted_from_job_id, billable_seconds, external_job_id, created_at, updated_at, derivation_version, submitted_at, queued_ack_at, vendor_started_at";
+  "id, match_id, created_by, status, upload_progress_percent, error_message, error_category, error_code, error_step, video_object_key, results_object_key, resubmitted_from_job_id, billable_seconds, external_job_id, created_at, updated_at, derivation_version, submitted_at, queued_ack_at, vendor_started_at, completed_at";
 
 function fromOwnRow({
   video_object_key,
@@ -141,6 +143,7 @@ function fromSharedRow({
     error_message: null,
     billable_seconds: null,
     external_job_id: sent_to_vendor ? SENT_TO_VENDOR : null,
+    completed_at: null,
     hasVideo: has_video,
     hasResults: has_results,
     uploadedByOther: true,
