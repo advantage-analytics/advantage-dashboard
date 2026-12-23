@@ -19,6 +19,7 @@ import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
+import { filledLanding } from "@/lib/services/labels/volley-link";
 import { isServeStroke } from "@/lib/services/labels/session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
@@ -350,6 +351,29 @@ function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {
     contactY: shot.contactY,
     landingX: shot.landingX,
     landingY: shot.landingY,
+  };
+}
+
+/**
+ * A shot as Check match shows it, `next` being the live stroke after it: one
+ * taken out of the air with no landing of its own landed where the volley or
+ * overhead met it (`filledLanding`), as the console draws it, so its direction
+ * reads and its dot is there to move. Only drawn: nothing is stored, and the
+ * film being watched never shows a bounce that did not happen.
+ */
+export function withAirLanding(
+  film: MatchShot,
+  shot: LabelShot,
+  next: LabelShot | null,
+): MatchShot {
+  const at = filledLanding(shot, next);
+  if (!at) return film;
+  const values = { ...labelShotValues(shot), landing_x: at.x, landing_y: at.y };
+  return {
+    ...film,
+    landingX: at.x,
+    landingY: at.y,
+    zone: shotPlacement(values) ?? film.zone,
   };
 }
 

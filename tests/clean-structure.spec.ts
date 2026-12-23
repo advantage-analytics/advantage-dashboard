@@ -1546,7 +1546,7 @@ test.describe("Check match: a shot that may have ended the point", () => {
     );
     const asked = ask(rows);
     expect(asked).toMatchObject({
-      label: "Start a new point at the next serve?",
+      label: "New point at the next serve?",
       yes: ["Yes, new point"],
       asks: true,
     });
