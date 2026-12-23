@@ -30,17 +30,17 @@ import type { LabelShotPatch } from "@/lib/services/labels/edit";
 import { NET_DEAD_ZONE_M } from "@/lib/services/labels/court-end";
 import {
   isNonPointEnding,
+  liveShotsInOrder,
   orderLabelShots,
   type LabelPoint,
   type LabelShot,
   type LabelStartScore,
 } from "@/lib/services/labels/session";
+import { tiebreakEndsSwapped } from "@/lib/services/labels/tiebreak-fold";
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 
 const NET_M = BASELINE_M;
 const LENGTH_M = BASELINE_M * 2;
-/** Points of a tiebreak between changes of end. */
-const TIEBREAK_CHANGE_EVERY = 6;
 
 const round = (n: number) => Math.round(n * 100) / 100 || 0;
 
@@ -91,15 +91,11 @@ function gameOf(
       ? startScore.points[0] + startScore.points[1]
       : 0;
   return game.map((p) => {
-    const swapped =
-      tiebreak && Math.floor(played / TIEBREAK_CHANGE_EVERY) % 2 === 1;
+    const swapped = tiebreak && tiebreakEndsSwapped(played);
     if (!isNonPointEnding(p.ending)) played += 1;
     return { point: p, swapped };
   });
 }
-
-const liveShots = (point: LabelPoint) =>
-  orderLabelShots(point.shots).filter((s) => s.status !== "deleted");
 
 /** The first of `list` that answers. */
 function firstSaid<T>(
@@ -130,12 +126,12 @@ export function hitterFarAt(
   const own = farSide(shot.contactY);
   if (own !== null) return own;
 
-  const shots = liveShots(point);
+  const shots = liveShotsInOrder(point, false);
   const at = shots.findIndex((s) => s.id === shotId);
   const game = gameOf(rows, point, startScore);
   const here = game.findIndex((g) => g.point.id === point.id);
   const fromPoint = (g: (typeof game)[number], last: boolean) => {
-    const list = liveShots(g.point);
+    const list = liveShotsInOrder(g.point, false);
     const said = firstSaid(last ? list.reverse() : list, p1FarFrom);
     return said === null ? null : said !== (g.swapped !== game[here].swapped);
   };

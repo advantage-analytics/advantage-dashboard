@@ -1796,6 +1796,8 @@ function endedHereHint(
       : goes === 1
         ? " The shot in between is removed."
         : ` The ${goes} shots in between are removed.`;
+  const follow =
+    goes === 1 ? "another shot follows" : `${goes} more shots follow`;
   const ask = (label: string, yes: string, detail: string): PointHint => ({
     ...hint,
     label,
@@ -1808,7 +1810,7 @@ function endedHereHint(
       "Yes, out",
       serve !== -1
         ? `It looks out, but a serve follows. Yes ends the point here and starts a new one at that serve.${between}`
-        : `It looks out, but ${goes === 1 ? "another shot follows" : `${goes} more shots follow`}. Yes ends the point here and removes ${goes === 1 ? "it" : "them"}.`,
+        : `It looks out, but ${follow}. Yes ends the point here and removes ${goes === 1 ? "it" : "them"}.`,
     );
   }
   const called = `You called this ${shot.result === "net" ? "in the net" : "out"}, so the point is over`;
@@ -1823,7 +1825,7 @@ function endedHereHint(
           ? "Remove the shot after this?"
           : `Remove the ${goes} shots after this?`,
         `Yes, remove ${goes}`,
-        `${called}, but ${goes === 1 ? "another shot follows" : `${goes} more shots follow`}.`,
+        `${called}, but ${follow}.`,
       );
 }
 
