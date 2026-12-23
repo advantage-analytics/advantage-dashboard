@@ -150,6 +150,59 @@ export const DOUBLES_WIDTH_M = 10.97;
  */
 export const COURT_BOX = { left: 6, right: 94, top: 3, bottom: 97 } as const;
 
+/** Where the doubles court sits in the drawing, percent of its box. */
+export interface CourtBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** One drawing of the court: its size, and where the lines sit in it. */
+export interface CourtFrame {
+  /** The drawing's box, px. */
+  width: number;
+  height: number;
+  box: CourtBox;
+  /** Distances behind each baseline a guide is drawn at, metres. */
+  guides: readonly number[];
+}
+
+/** The room's court: the lines and a sliver of run-off (0.76 m). */
+export const ROOM_COURT: CourtFrame = {
+  width: 152,
+  height: 227,
+  box: COURT_BOX,
+  guides: [],
+};
+
+/** How far Check match's court reaches past the doubles lines, metres. */
+export const CLEAN_RUNOFF_M = { back: 5.5, side: 2 } as const;
+
+/**
+ * Check match's court: the whole playing area, at the room's own scale.
+ *
+ * More than half of all hits are struck further back than the room's court
+ * draws (median 1.1 m behind the baseline, 99th percentile 5.6 m), so there a
+ * hit at 1 m and one at 4 m sat on the same edge pixel. Where a shot is
+ * placed by hand, that depth has to be on the drawing.
+ */
+export const CLEAN_COURT: CourtFrame = (() => {
+  const wide = DOUBLES_WIDTH_M + CLEAN_RUNOFF_M.side * 2;
+  const long = COURT_LENGTH_M + CLEAN_RUNOFF_M.back * 2;
+  const { width, height, box } = ROOM_COURT;
+  const pxX = (width * (box.right - box.left)) / 100 / DOUBLES_WIDTH_M;
+  const pxY = (height * (box.bottom - box.top)) / 100 / COURT_LENGTH_M;
+  const side = (CLEAN_RUNOFF_M.side / wide) * 100;
+  const back = (CLEAN_RUNOFF_M.back / long) * 100;
+  return {
+    width: Math.round(wide * pxX),
+    height: Math.round(long * pxY),
+    box: { left: side, right: 100 - side, top: back, bottom: 100 - back },
+    guides: [2, 4],
+  };
+})();
+
 /**
  * How far onto the hitter's side a net ball is drawn when its recorded landing
  * is on the wrong side of the net (or on it).
@@ -246,22 +299,33 @@ const round = (v: number) => Math.round(v * 100) / 100;
 
 /**
  * Database frame → court-box percent. `youLow` says you are at the y = 0 end
- * for this point; otherwise the position is rotated 180° first.
+ * for this point; otherwise the position is rotated 180° first. Not clamped
+ * and not rounded: a place off the drawing is outside 0–100.
  */
+export function courtPercent(
+  xMeters: number,
+  yMeters: number,
+  youLow: boolean,
+  box: CourtBox = COURT_BOX,
+): { x: number; y: number } {
+  const x = youLow ? xMeters : -xMeters;
+  const y = youLow ? yMeters : COURT_LENGTH_M - yMeters;
+  return {
+    x: 50 + (x / DOUBLES_WIDTH_M) * (box.right - box.left),
+    // y = 0 is your baseline, drawn at the bottom.
+    y: box.bottom - (y / COURT_LENGTH_M) * (box.bottom - box.top),
+  };
+}
+
+/** {@link courtPercent}, kept on the drawing. */
 export function toCourtPercent(
   xMeters: number,
   yMeters: number,
   youLow: boolean,
+  box: CourtBox = COURT_BOX,
 ): { x: number; y: number } {
-  const x = youLow ? xMeters : -xMeters;
-  const y = youLow ? yMeters : COURT_LENGTH_M - yMeters;
-  const width = COURT_BOX.right - COURT_BOX.left;
-  const height = COURT_BOX.bottom - COURT_BOX.top;
-  return {
-    x: round(clampPct(50 + (x / DOUBLES_WIDTH_M) * width)),
-    // y = 0 is your baseline, drawn at the bottom.
-    y: round(clampPct(COURT_BOX.bottom - (y / COURT_LENGTH_M) * height)),
-  };
+  const at = courtPercent(xMeters, yMeters, youLow, box);
+  return { x: round(clampPct(at.x)), y: round(clampPct(at.y)) };
 }
 
 /**
@@ -273,11 +337,12 @@ export function fromCourtPercent(
   xPct: number,
   yPct: number,
   youLow: boolean,
+  box: CourtBox = COURT_BOX,
 ): { x: number; y: number } {
-  const width = COURT_BOX.right - COURT_BOX.left;
-  const height = COURT_BOX.bottom - COURT_BOX.top;
+  const width = box.right - box.left;
+  const height = box.bottom - box.top;
   const x = ((xPct - 50) / width) * DOUBLES_WIDTH_M;
-  const y = ((COURT_BOX.bottom - yPct) / height) * COURT_LENGTH_M;
+  const y = ((box.bottom - yPct) / height) * COURT_LENGTH_M;
   return {
     x: round(youLow ? x : -x),
     y: round(youLow ? y : COURT_LENGTH_M - y),
@@ -377,11 +442,12 @@ function contactMark(
   youLow: boolean,
   opacity: number,
   detail: MarkDetail,
+  box?: CourtBox,
 ): CourtMark | null {
   if (shot.contactX == null || shot.contactY == null) return null;
   return {
     kind: "contact",
-    ...toCourtPercent(shot.contactX, shot.contactY, youLow),
+    ...toCourtPercent(shot.contactX, shot.contactY, youLow, box),
     opacity,
     live: false,
     ...detail,
@@ -394,12 +460,13 @@ function bounceMark(
   youIsPlayer1: boolean,
   opacity: number,
   detail: MarkDetail,
+  box?: CourtBox,
 ): CourtMark | null {
   const at = bouncePosition(shot, youLow, youIsPlayer1);
   if (!at) return null;
   return {
     kind: "bounce",
-    ...toCourtPercent(at.x, at.y, youLow),
+    ...toCourtPercent(at.x, at.y, youLow, box),
     opacity,
     live: false,
     ...detail,
@@ -487,6 +554,8 @@ export function pointMarks(
     youIsPlayer1: boolean;
     filmTime: number;
     view?: CourtView;
+    /** The drawing the marks go on; absent, the room's own court. */
+    box?: CourtBox;
     /**
      * The point's FULL shot list (`MatchPoint.shots`), timed or not — what
      * the marks are numbered from, since an untimed serve still decides where
@@ -519,7 +588,13 @@ export function pointMarks(
 
     const contactOpacity = markOpacity(filmTime, timed.contactTime);
     if (contactOpacity > 0) {
-      const mark = contactMark(timed.shot, youLow, contactOpacity, detail);
+      const mark = contactMark(
+        timed.shot,
+        youLow,
+        contactOpacity,
+        detail,
+        opts.box,
+      );
       if (mark) out.push(mark);
     }
 
@@ -533,6 +608,7 @@ export function pointMarks(
         youIsPlayer1,
         bounceOpacity,
         detail,
+        opts.box,
       );
       if (mark) {
         out.push(mark);

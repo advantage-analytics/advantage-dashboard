@@ -45,6 +45,8 @@ import {
 } from "./board-position";
 import { ballEndsByShot, bounceTimesByShot } from "./film-ball";
 import {
+  CLEAN_COURT,
+  ROOM_COURT,
   matchMarks,
   pointMarks,
   youAreAtLowEnd,
@@ -59,6 +61,7 @@ import type { MatchScore } from "@/lib/services/labels/session";
 import {
   FILM_COURT_SIZE,
   FilmCourt,
+  filmCourtSize,
   type FilmCourtMark,
   type FilmCourtMode,
   type FilmCourtProps,
@@ -439,6 +442,9 @@ const NO_MARKS: readonly FilmCourtMark[] = [];
 /** The cleaning court's legend: the words under its pointer. */
 const CLEAN_LEGEND = { contact: "Hit", bounce: "Lands" };
 
+/** The least Check match's court shrinks to in a short window. */
+const CLEAN_COURT_MIN_SCALE = 0.75;
+
 const NO_ORIGINALS: ReadonlyMap<string, MatchShot> = new Map();
 
 const NO_HOLD = () => {};
@@ -540,7 +546,7 @@ function FilmCourtLayer({
       board.anchor,
       board.position,
       board.size,
-      FILM_COURT_SIZE,
+      filmCourtSize(court.frame ?? ROOM_COURT),
     ),
     announce,
   });
@@ -710,6 +716,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const courtOn = courtPref || picking;
   // Cleaning reads one shot at a time, so the court stays on the point.
   const courtMode: CourtMode = cleaning ? "point" : courtModePref;
+  // And as far back as shots are hit: placing one needs its depth drawn.
+  const courtFrame = cleaning ? CLEAN_COURT : ROOM_COURT;
   const cleanUi = p.clean?.ui ?? null;
   const CleanBarPart = cleanUi?.Bar;
   const CleanRailPart = cleanUi?.Rail;
@@ -1155,6 +1163,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         youIsPlayer1: sides.you.isPlayer1,
         filmTime: currentTime,
         view: courtView,
+        box: courtFrame.box,
         pointShots: activePoint?.shots,
       },
     );
@@ -1162,6 +1171,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     activePoint,
     bounceTimes,
     courtView,
+    courtFrame,
     courtOn,
     courtMode,
     currentTime,
@@ -1298,6 +1308,25 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     };
   }, [p.phone, boardColumn, roomSize]);
 
+  // Check match's taller card, in a window too short for it: scaled to what is
+  // left between the board and the bar, as far as marks can still be aimed.
+  const cleanCourtScale = useMemo(() => {
+    if (!cleaning || !boardColumn || !roomSize) return undefined;
+    const room =
+      roomSize.height -
+      boardInsets.top -
+      boardColumn.size.height -
+      COURT_BOARD_GAP -
+      boardInsets.bottom;
+    const fit = room / filmCourtSize(CLEAN_COURT).height;
+    return fit < 1 ? Math.max(CLEAN_COURT_MIN_SCALE, fit) : undefined;
+  }, [cleaning, boardColumn, roomSize, boardInsets]);
+  const courtSize = useMemo(() => {
+    const full = filmCourtSize(courtFrame);
+    const scale = cleanCourtScale ?? 1;
+    return { width: full.width * scale, height: full.height * scale };
+  }, [courtFrame, cleanCourtScale]);
+
   // Where the court card rests, as its layer reports it — null while the
   // court is off or not yet placed.
   const [courtAt, setCourtAt] = useState<RoomStackObject | null>(null);
@@ -1315,13 +1344,13 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 boardColumn.anchor,
                 boardColumn.position,
                 boardColumn.size,
-                FILM_COURT_SIZE,
+                courtSize,
               ),
-              size: FILM_COURT_SIZE,
+              size: courtSize,
             })
           : null,
     }),
-    [boardColumn, courtOn, courtAt],
+    [boardColumn, courtOn, courtAt, courtSize],
   );
 
   const position = useMemo(() => {
@@ -1966,6 +1995,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         target={cleanTarget}
         youIsPlayer1={sides.you.isPlayer1}
         youLow={youLow}
+        box={courtFrame.box}
         onPlace={placeCleanShot}
         onNet={netCleanShot}
       />
@@ -1978,6 +2008,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     pickedShot,
     cleanTarget,
     courtView,
+    courtFrame,
     cleanPoint,
     sides.you.isPlayer1,
   ]);
@@ -2026,7 +2057,10 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       onHide: toggleCourt,
       onSelectMark: selectMark,
       seekKey,
-      scale: p.phone ? (phoneCourt?.scale ?? PHONE_ROOM.courtScale) : undefined,
+      scale: p.phone
+        ? (phoneCourt?.scale ?? PHONE_ROOM.courtScale)
+        : cleanCourtScale,
+      frame: courtFrame,
       overlay: cleanOverlay,
     }),
     [
@@ -2050,6 +2084,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
       seekKey,
       p.phone,
       phoneCourt?.scale,
+      cleanCourtScale,
+      courtFrame,
     ],
   );
 
