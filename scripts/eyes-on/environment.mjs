@@ -48,32 +48,45 @@ export function envNamedInLog(line) {
   );
 }
 
-/** The header asks for this on every dashboard page. Without the service-role
- * key only the hours in the header's pill and the upload wizard are missing, so
- * it must not mark the whole page as blocked. */
-const HOURS_LEFT_LOG = "[splitstep-hours-left]";
+/** Reads that fail quietly without the service-role key and leave the rest of
+ * the page fair to judge. Each is known by what the server logs. */
+const SIDE_READS = [
+  // The header asks for this on every dashboard page.
+  { log: /\[splitstep-hours-left\]/, part: "video hours left" },
+  // reconcileBeforePageRead(): the matches list, both Homes, the roster and
+  // match detail refresh matches still being analyzed before they render.
+  {
+    log: /\] (reconciliation|results sweep) failed/,
+    part: "latest status of a match still being analyzed",
+  },
+];
 
 /** Reads a dev server's log line by line, and sorts each variable it asks for
- * into what the page itself needs and what only the hours-left count needs.
- * The scope and the variable can be on one line or on two, because Node wraps
- * a long logged object. */
+ * into what the page itself needs (`page`) and what only a side read needs
+ * (`notChecked`). Node wraps a long logged object, so the message can be on
+ * the line before the variable. */
 export function envNeeds() {
   const page = new Set();
-  const hoursLeft = new Set();
+  const notChecked = new Set();
   let previous = "";
   return {
     page,
-    hoursLeft,
+    notChecked,
     read(line) {
       const name = envNamedInLog(line);
-      const scoped =
-        line.includes(HOURS_LEFT_LOG) || previous.includes(HOURS_LEFT_LOG);
-      if (name) (scoped ? hoursLeft : page).add(name);
+      if (name) {
+        const message = /\[[\w -]+\]/.test(line) ? line : previous;
+        const side = SIDE_READS.find(({ log }) => log.test(message));
+        // The tag says which code asked, so an unknown side read can be found.
+        const tag = message.match(/\[[\w -]+\]/)?.[0];
+        if (side) notChecked.add(`${side.part}: needs ${name}`);
+        else page.add(tag ? `${name} (${tag})` : name);
+      }
       previous = line;
     },
     clear() {
       page.clear();
-      hoursLeft.clear();
+      notChecked.clear();
     },
   };
 }

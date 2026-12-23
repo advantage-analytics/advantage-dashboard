@@ -49,24 +49,39 @@ test.describe("eyes-on environment", () => {
     expect(envNamedInLog("GET /dashboard 200")).toBeNull();
   });
 
-  test("a missing hours-left count does not block the page", () => {
+  test("a side read without its key does not block the page", () => {
     const missing =
       "SUPABASE_SERVICE_ROLE_KEY environment variable is required for admin operations";
-    const scope = "[splitstep-hours-left] could not read usage {";
+    const hours = "[splitstep-hours-left] could not read usage {";
     const needs = envNeeds();
-    needs.read(`${scope} error: '${missing}' }`);
+    // On one line, and wrapped onto two.
+    needs.read(`${hours} error: '${missing}' }`);
     needs.read("GET /dashboard 200");
-    needs.read(scope);
+    needs.read(hours);
     needs.read(`  error: '${missing}'`);
-    expect([...needs.hoursLeft]).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
+    needs.read("}");
+    needs.read("[matches] reconciliation failed {");
+    needs.read(`  error: '${missing}'`);
+    needs.read("}");
+    needs.read("[roster] results sweep failed {");
+    needs.read(`  error: '${missing}'`);
+    needs.read("}");
+    expect([...needs.notChecked]).toEqual([
+      "video hours left: needs SUPABASE_SERVICE_ROLE_KEY",
+      "latest status of a match still being analyzed: needs SUPABASE_SERVICE_ROLE_KEY",
+    ]);
     expect([...needs.page]).toEqual([]);
 
-    // The same variable asked for by the page itself still blocks it.
-    needs.read("}");
+    // Asked for by the page itself, or by code this list does not know.
     needs.read(`Error: ${missing}`);
-    expect([...needs.page]).toEqual(["SUPABASE_SERVICE_ROLE_KEY"]);
+    needs.read("[plan] could not read usage {");
+    needs.read(`  error: '${missing}'`);
+    expect([...needs.page]).toEqual([
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY ([plan])",
+    ]);
     needs.clear();
-    expect(needs.page.size + needs.hoursLeft.size).toBe(0);
+    expect(needs.page.size + needs.notChecked.size).toBe(0);
   });
 
   test("a server behind a proxy uses it, but not for localhost", () => {

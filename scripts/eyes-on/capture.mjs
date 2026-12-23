@@ -628,10 +628,8 @@ async function main() {
     } finally {
       await p.close();
     }
-    if (neededByServer.hoursLeft.size > 0) {
-      const names = [...neededByServer.hoursLeft].join(", ");
-      entry.notChecked = [`video hours left: needs ${names}`];
-    }
+    if (neededByServer.notChecked.size > 0)
+      entry.notChecked = [...neededByServer.notChecked];
     if (neededByServer.page.size > 0) {
       const names = [...neededByServer.page].join(", ");
       entry.note = [`${BLOCKED} this page needs ${names}`, entry.note]

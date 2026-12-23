@@ -71,12 +71,15 @@ missing video, or a page whose `note` starts `BLOCKED-ENV:`, is then
 `[not covered]` with those names, never a `[finding]` or an `[error]`. If such
 a page is one the range touched, the verdict is `unverifiable`, not `pass`.
 
-A page's `notChecked` lists one part the server could not fill, while the rest
-of the page is fair to judge. "video hours left" is the count in the header's
-Beta or Pilot pill and in the upload wizard: its 503 from
-`/api/splitstep/hours-left`, and the console line for it, are not an `[error]`.
-List it under `## Not covered`. The verdict is `unverifiable` only if the range
-touched that count.
+A page's `notChecked` lists parts the server could not fill, while the rest of
+the page is fair to judge and can be `[ok]`. List them under `## Not covered`.
+The verdict is `unverifiable` only if the range touched one of them.
+
+- "video hours left" is the count in the header's Beta or Pilot pill and in the
+  upload wizard. Its 503 from `/api/splitstep/hours-left`, and the console line
+  for it, are not an `[error]`.
+- "latest status of a match still being analyzed" means such a match may show an
+  older status than the vendor's. Finished matches are not affected.
 
 ## Procedure
 
