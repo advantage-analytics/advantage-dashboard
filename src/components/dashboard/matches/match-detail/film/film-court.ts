@@ -158,6 +158,15 @@ export interface CourtBox {
   bottom: number;
 }
 
+/** The card around a drawing of the court, px (`FilmCourt`): its padding, the
+    header's row, the gap between rows, and all it adds to the drawing. */
+export const FILM_CARD = {
+  pad: 8,
+  header: 20,
+  gap: 7,
+  around: { width: 16, height: 69 },
+} as const;
+
 /** One drawing of the court: its size, and where the lines sit in it. */
 export interface CourtFrame {
   /** The drawing's box, px. */

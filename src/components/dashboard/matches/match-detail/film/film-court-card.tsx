@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 
 import { Scaled } from "./scaled";
 import {
+  FILM_CARD,
   COURT_LENGTH_M,
   MARK_FADE_TRANSITION,
   MARK_IN_ANIMATION,
@@ -172,8 +173,8 @@ const GUIDE_TEXT = "rgba(255,255,255,0.6)";
  * header + 7 + the 227px court + 7 + the legend row + 8 padding.
  */
 export const filmCourtSize = (frame: CourtFrame) => ({
-  width: frame.width + 16,
-  height: frame.height + 69,
+  width: frame.width + FILM_CARD.around.width,
+  height: frame.height + FILM_CARD.around.height,
 });
 export const FILM_COURT_SIZE = filmCourtSize(ROOM_COURT);
 /** The readout clears the court box by 18px on whichever side it hangs. */
@@ -390,13 +391,13 @@ export function FilmCourt({
         style={{
           width: cardSize.width,
           height: cardSize.height,
-          gap: 7,
-          padding: 8,
+          gap: FILM_CARD.gap,
+          padding: FILM_CARD.pad,
           fontFamily: "var(--font-sans)",
         }}
       >
         {/* The card's ground, apart from what stands on it: it is what grows
-            and shrinks as the drawing changes (`film-court-ts`). */}
+            and shrinks as the drawing changes (`film-court-morph.ts`). */}
         <span
           ref={plateRef}
           aria-hidden="true"
@@ -409,7 +410,7 @@ export function FilmCourt({
         />
         <div
           className="flex w-full items-center"
-          style={{ height: 20, gap: 4, paddingLeft: 2 }}
+          style={{ height: FILM_CARD.header, gap: 4, paddingLeft: 2 }}
         >
           <span
             className="min-w-0 truncate"

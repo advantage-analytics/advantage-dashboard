@@ -2,8 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { CourtFrame } from "./film-court";
-import { reducedMotionNow } from "./film-motion";
+import { FILM_CARD, type CourtFrame } from "./film-court";
+import { ROOM_EASE_ENTER, reducedMotionNow } from "./film-motion";
 
 /**
  * The court card going between its two drawings: the room's compact one, and
@@ -18,21 +18,19 @@ import { reducedMotionNow } from "./film-motion";
  * own curve and length (`SETTLE_CLASS`), so a card parked in a bottom or right
  * corner holds the edge it is parked against.
  */
-export const COURT_MORPH: KeyframeAnimationOptions = {
+const COURT_MORPH: KeyframeAnimationOptions = {
   duration: 360,
-  easing: "cubic-bezier(0.23, 1, 0.32, 1)", // --ease-out-expo
+  easing: ROOM_EASE_ENTER,
 };
 /** How long the last drawing's guides take to go. */
 const GUIDES_OUT_MS = 160;
 
-/** Inside the card: its padding, and the header's row and gap above the court. */
-const COURT_LEFT = 8;
-const COURT_TOP = 35;
-/** The card beyond the court it holds. */
-const CARD_AROUND = { width: 16, height: 69 };
+/** Where the court sits in the card: past its padding, and under the header. */
+const COURT_LEFT = FILM_CARD.pad;
+const COURT_TOP = FILM_CARD.pad + FILM_CARD.header + FILM_CARD.gap;
 
 /** A card as it is on screen, px: its size, and its court's top left line. */
-export interface CourtView {
+interface CardView {
   width: number;
   height: number;
   corner: { x: number; y: number };
@@ -44,11 +42,12 @@ const cornerIn = (frame: CourtFrame) => ({
   y: (frame.box.top / 100) * frame.height,
 });
 
-export function courtView(frame: CourtFrame, scale: number): CourtView {
+/** A card at rest. */
+export function courtView(frame: CourtFrame, scale: number): CardView {
   const corner = cornerIn(frame);
   return {
-    width: (frame.width + CARD_AROUND.width) * scale,
-    height: (frame.height + CARD_AROUND.height) * scale,
+    width: (frame.width + FILM_CARD.around.width) * scale,
+    height: (frame.height + FILM_CARD.around.height) * scale,
     corner: {
       x: (COURT_LEFT + corner.x) * scale,
       y: (COURT_TOP + corner.y) * scale,
@@ -58,10 +57,31 @@ export function courtView(frame: CourtFrame, scale: number): CourtView {
 }
 
 /**
+ * The card part of the way from one view to another. Every part of the move
+ * runs straight from its start to its end, so this is what is on screen.
+ */
+export function courtMidway(
+  from: CardView,
+  to: CardView,
+  progress: number,
+): CardView {
+  const mix = (a: number, b: number) => a + (b - a) * progress;
+  return {
+    width: mix(from.width, to.width),
+    height: mix(from.height, to.height),
+    corner: {
+      x: mix(from.corner.x, to.corner.x),
+      y: mix(from.corner.y, to.corner.y),
+    },
+    scale: mix(from.scale, to.scale),
+  };
+}
+
+/**
  * Where each part of a card drawn as `frame` at `scale` starts, to look as
  * `from` did: in the card's own px, before its scale.
  */
-export function courtMorph(from: CourtView, frame: CourtFrame, scale: number) {
+export function courtMorph(from: CardView, frame: CourtFrame, scale: number) {
   const to = courtView(frame, scale);
   const corner = cornerIn(frame);
   const zoom = from.scale / scale;
@@ -85,7 +105,7 @@ export function useCourtMorph(frame: CourtFrame, scale = 1) {
   const endRef = useRef<HTMLDivElement>(null);
   const footRef = useRef<HTMLDivElement>(null);
   const noteRef = useRef<HTMLSpanElement>(null);
-  const last = useRef<{ frame: CourtFrame; view: CourtView } | null>(null);
+  const last = useRef<{ frame: CourtFrame; view: CardView } | null>(null);
 
   const [guides, setGuides] = useState<{
     frame: CourtFrame;
@@ -115,6 +135,8 @@ export function useCourtMorph(frame: CourtFrame, scale = 1) {
     if (!was || was.frame === frame || !plate || !court) return;
     if (reducedMotionNow()) return;
     const start = courtMorph(was.view, frame, scale);
+    const slide = (el: HTMLElement | null, from: string) =>
+      el?.animate([{ transform: from }, { transform: "none" }], COURT_MORPH);
     const moves = [
       plate.animate(
         [
@@ -139,18 +161,9 @@ export function useCourtMorph(frame: CourtFrame, scale = 1) {
         ],
         COURT_MORPH,
       ),
-      endRef.current?.animate(
-        [{ transform: `translateX(${start.end}px)` }, { transform: "none" }],
-        COURT_MORPH,
-      ),
-      noteRef.current?.animate(
-        [{ transform: `translateX(${start.end}px)` }, { transform: "none" }],
-        COURT_MORPH,
-      ),
-      footRef.current?.animate(
-        [{ transform: `translateY(${start.foot}px)` }, { transform: "none" }],
-        COURT_MORPH,
-      ),
+      slide(endRef.current, `translateX(${start.end}px)`),
+      slide(noteRef.current, `translateX(${start.end}px)`),
+      slide(footRef.current, `translateY(${start.foot}px)`),
       // The ground is there before what is written on it.
       ...[
         ...court.querySelectorAll("[data-court-guide]:not([data-leaving])"),
@@ -163,22 +176,18 @@ export function useCourtMorph(frame: CourtFrame, scale = 1) {
       ),
     ];
     return () => {
-      // Turned round halfway, the next one starts from what is on screen.
-      if (moves[0]?.playState === "running" && last.current) {
-        const {
-          a: zoom,
-          e: x,
-          f: y,
-        } = new DOMMatrix(getComputedStyle(court).transform);
-        const corner = cornerIn(frame);
-        last.current.view = {
-          width: plate.offsetWidth * scale,
-          height: plate.offsetHeight * scale,
-          corner: {
-            x: (COURT_LEFT + x + corner.x * zoom) * scale,
-            y: (COURT_TOP + y + corner.y * zoom) * scale,
-          },
-          scale: scale * zoom,
+      // Turned round halfway, the next one starts from what is on screen. Told
+      // by the clock, not measured: a card that is scaled for a short window
+      // is a new element (`Scaled`), and this one has left the page.
+      const [first] = moves;
+      const progress =
+        first?.playState === "running"
+          ? first.effect?.getComputedTiming().progress
+          : null;
+      if (progress != null) {
+        last.current = {
+          frame,
+          view: courtMidway(was.view, courtView(frame, scale), progress),
         };
       }
       for (const move of moves) move?.cancel();
