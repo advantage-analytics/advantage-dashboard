@@ -97,6 +97,7 @@ import {
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { gameKey } from "@/lib/services/labels/score";
 import {
+  isMissedResult,
   isServeStroke,
   liveShotsInOrder,
   orderLabelShots,
@@ -104,7 +105,10 @@ import {
   type LabelShot,
   type LabelSide,
 } from "@/lib/services/labels/session";
-import { playedOnResult } from "@/lib/services/labels/shot-derived";
+import {
+  labellerCall,
+  playedOnResult,
+} from "@/lib/services/labels/shot-derived";
 import { hintDismissKey } from "@/lib/services/labels/suggestions";
 import { cn } from "@/lib/utils";
 
@@ -1688,15 +1692,9 @@ export function cleanHints(
       // Yes ends the point: the ball is out, and what follows goes with it.
       const shotId = hint.afterShotId;
       return hint.code === "shot_after_point_end" && shotId
-        ? {
-            ...hint,
-            actions: [
-              {
-                label: "Yes, end it here",
-                run: () => edit.onEndPointAt(point.id, shotId),
-              },
-            ],
-          }
+        ? endedHereHint(hint, point, shotId, () =>
+            edit.onEndPointAt(point.id, shotId),
+          )
         : hint;
     });
   const check = endingCheck(point, edit.calls);
@@ -1710,6 +1708,68 @@ export function cleanHints(
     });
   }
   return hints;
+}
+
+/**
+ * "Did the point end here?" in the room's words. The console asks one thing
+ * of two situations, and a player reads each as its own question:
+ *
+ * - the ball reads out and nobody has called it: was it out?
+ * - the player called it a miss and shots still follow: what of them? Asking
+ *   whether it was out would ask what they just said.
+ *
+ * The yes is the same write for all of them (`endPointRows`): what follows
+ * goes, and a serve among it starts a point of its own.
+ */
+function endedHereHint(
+  hint: PointHint,
+  point: LabelPoint,
+  shotId: string,
+  run: () => void,
+): PointHint {
+  const live = liveShotsInOrder(point, false);
+  const at = live.findIndex((shot) => shot.id === shotId);
+  if (at === -1) return hint;
+  const shot = live[at];
+  const after = live.slice(at + 1);
+  const serve = after.findIndex((s) => isServeStroke(s.stroke));
+  const goes = serve === -1 ? after.length : serve;
+  // Beside a serve that starts the next point: the shots before it go.
+  const between =
+    goes === 0
+      ? ""
+      : goes === 1
+        ? " The shot in between is removed."
+        : ` The ${goes} shots in between are removed.`;
+  const ask = (label: string, yes: string, detail: string): PointHint => ({
+    ...hint,
+    label,
+    detail,
+    actions: [{ label: yes, run }],
+  });
+  if (!(isMissedResult(shot.result) && labellerCall(shot))) {
+    return ask(
+      `Was this ${isServeStroke(shot.stroke) ? "serve" : "shot"} out?`,
+      "Yes, out",
+      serve !== -1
+        ? `It looks out, but a serve follows. Yes ends the point here and starts a new one at that serve.${between}`
+        : `It looks out, but ${goes === 1 ? "another shot follows" : `${goes} more shots follow`}. Yes ends the point here and removes ${goes === 1 ? "it" : "them"}.`,
+    );
+  }
+  const called = `You called this ${shot.result === "net" ? "in the net" : "out"}, so the point is over`;
+  return serve !== -1
+    ? ask(
+        "Start a new point at the next serve?",
+        "Yes, new point",
+        `${called}, but a serve follows.${between}`,
+      )
+    : ask(
+        goes === 1
+          ? "Remove the shot after this?"
+          : `Remove the ${goes} shots after this?`,
+        `Yes, remove ${goes}`,
+        `${called}, but ${goes === 1 ? "another shot follows" : `${goes} more shots follow`}.`,
+      );
 }
 
 /** What a check says on hover, and what its yes writes. */
@@ -1776,9 +1836,9 @@ const YES: Partial<Record<string, string>> = {
 };
 
 /**
- * A hint as the room asks it. "Did the point end here? 1 shot follows" is its
- * question alone, which fits 420px; and a yes-or-no question is answered in
- * kind ("Yes, end it here", "No"), so Y reads as the yes it is.
+ * A hint as the room asks it: its question alone, which fits 420px; and a
+ * yes-or-no question is answered in kind ("Yes, out", "No"), so Y reads as
+ * the yes it is.
  */
 export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
   const end = hint.label.indexOf("?");

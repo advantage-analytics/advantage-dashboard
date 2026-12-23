@@ -33,6 +33,11 @@ import {
   tiebreakRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { GAME_RIGHT_KEY } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
+import {
+  asQuestion,
+  cleanHints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
+import { roomMarks } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { structureMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
@@ -1454,5 +1459,97 @@ test.describe("a game given to the other player", () => {
         description: "Kim serves this game",
       }),
     );
+  });
+});
+
+test.describe("Check match: a shot that may have ended the point", () => {
+  const LONG = { contactX: 0, contactY: 0, landingX: 0, landingY: 26 };
+  /** A rally of `types`, whose shots all read in but `long`, past the baseline. */
+  const rally = (types: string[], long: number) =>
+    toLabelPoints([
+      pt({
+        id: "e",
+        pointNumber: 1,
+        setNumber: 1,
+        gameNumber: 1,
+        videoTime: 10,
+        shots: types.map((type, i) => ({
+          ...shot(`e${i}`, i + 1, i % 2 === 0, type, "In", 10 + i),
+          ...(i === long ? LONG : {}),
+          ...(i === long ? { result: "Out" } : {}),
+        })),
+      }),
+    ]);
+  const ask = (rows: LabelPoint[]) => {
+    const ended: unknown[] = [];
+    const hint = cleanHints(
+      rows[0],
+      roomMarks(rows),
+      { p1: "Lee", p2: "Kim" },
+      {
+        calls: {},
+        onPatchPoint: () => {},
+        onPatchShot: () => {},
+        operations: {},
+        onEndPointAt: (...args: unknown[]) => ended.push(args),
+        onCallShot: () => {},
+        onSettlePoint: () => {},
+      } as unknown as Parameters<typeof cleanHints>[3],
+    ).find((h) => h.code === "shot_after_point_end");
+    if (!hint) return null;
+    const q = asQuestion(hint);
+    q.actions[0].run();
+    return {
+      label: q.label,
+      yes: q.actions.map((a) => a.label),
+      detail: q.detail,
+      asks: q.asks,
+      ended,
+    };
+  };
+
+  test("reads out, nobody called it: was it out?", () => {
+    const rows = rally(["First Serve", "Backhand", "Forehand", "Backhand"], 2);
+    expect(ask(rows)).toEqual({
+      label: "Was this shot out?",
+      yes: ["Yes, out"],
+      detail:
+        "It looks out, but another shot follows. Yes ends the point here and removes it.",
+      asks: true,
+      ended: [["e", "e2"]],
+    });
+  });
+
+  test("called out by the player, with shots left: what of them", () => {
+    const rows = callShotRows(
+      rally(["First Serve", ...Array(5).fill("Forehand")], -1),
+      "e1",
+      { result: "out", result_called: true },
+    );
+    expect(ask(rows)).toMatchObject({
+      label: "Remove the 4 shots after this?",
+      yes: ["Yes, remove 4"],
+      detail:
+        "You called this out, so the point is over, but 4 more shots follow.",
+      asks: true,
+    });
+  });
+
+  test("called in the net, with a serve among them: a new point", () => {
+    const rows = callShotRows(
+      rally(
+        ["First Serve", "Backhand", "Forehand", "First Serve", "Backhand"],
+        -1,
+      ),
+      "e1",
+      { result: "net", result_called: true },
+    );
+    const asked = ask(rows);
+    expect(asked).toMatchObject({
+      label: "Start a new point at the next serve?",
+      yes: ["Yes, new point"],
+      asks: true,
+    });
+    expect(asked!.detail).toContain("You called this in the net");
   });
 });
