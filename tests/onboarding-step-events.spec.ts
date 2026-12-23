@@ -95,9 +95,6 @@ test.describe("onboarding-flow wiring", () => {
       FLOW.indexOf("const submitGuardian = () => {"),
       FLOW.indexOf("finishGuardianOnboarding({"),
     );
-    expect(guardian).toContain(
-      'track("onboarding_completed", { path: "guardian", persona: "junior" });',
-    );
     // The persona only: nothing the guardian typed or ticked rides along.
     const sent = guardian.match(/track\("onboarding_completed",[^)]*\)/g);
     expect(sent).toEqual([

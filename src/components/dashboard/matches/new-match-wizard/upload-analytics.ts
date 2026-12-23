@@ -32,10 +32,11 @@ const transfers = new Map<
   {
     startedAt: number;
     bytes: number | null;
-    /** Whole percent of the bytes sent so far; 0 until any have moved. */
+    /**
+     * Highest whole percent of the bytes sent so far; 0 until any have moved.
+     * Every `upload_progress` milestone up to it has been sent.
+     */
     percent: number;
-    /** `upload_progress` milestones already sent for this transfer. */
-    milestones: Set<number>;
   }
 >();
 
@@ -169,7 +170,6 @@ export function trackTransferStarted(matchId: string): void {
     startedAt: Date.now(),
     bytes: selectedVideoBytes,
     percent: 0,
-    milestones: new Set(),
   });
 }
 
@@ -191,10 +191,10 @@ export function trackUploadProgress(
   if (!transfer || progress.stage !== "uploading") return;
   if (!Number.isFinite(progress.pct)) return;
   const percent = Math.max(0, Math.min(100, Math.floor(progress.pct)));
-  transfer.percent = Math.max(transfer.percent, percent);
+  const reached = transfer.percent;
+  transfer.percent = Math.max(reached, percent);
   for (const milestone of UPLOAD_PROGRESS_MILESTONES) {
-    if (percent < milestone || transfer.milestones.has(milestone)) continue;
-    transfer.milestones.add(milestone);
+    if (milestone <= reached || milestone > percent) continue;
     track("upload_progress", {
       milestone,
       percent_uploaded: percent,
