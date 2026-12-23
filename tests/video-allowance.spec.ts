@@ -403,7 +403,7 @@ test.describe("a failed renewal: the plan stays, the unpaid window has no plan h
     );
     expect([season.kind, season.capSeconds, season.pastDue]).toEqual([
       "season",
-      80 * H,
+      90 * H,
       undefined,
     ]);
   });
@@ -592,7 +592,7 @@ test.describe("from January 1, 2027: a team draws a season, a pilot, or nothing"
       const allowance = seasonAt(now);
       expect([allowance.kind, allowance.capSeconds]).toEqual([
         "season",
-        80 * H,
+        90 * H,
       ]);
       expect(iso(allowance)).toEqual(
         window("2027-01-01T00:00:00Z", "2027-06-01T00:00:00Z"),
@@ -626,7 +626,7 @@ test.describe("from January 1, 2027: a team draws a season, a pilot, or nothing"
     const allowance = seasonAt("2027-03-14T15:00:00Z", {
       programPlan: { ...SPRING, hoursFrom: saved },
     });
-    expect([allowance.kind, allowance.capSeconds]).toEqual(["season", 80 * H]);
+    expect([allowance.kind, allowance.capSeconds]).toEqual(["season", 90 * H]);
     expect(iso(allowance)).toEqual(window(saved, "2027-06-01T00:00:00Z"));
     // The same instants reach the window-keyed RPCs and the ledger read.
     expect(windowArgs(allowance)).toEqual({
@@ -699,7 +699,7 @@ test.describe("from January 1, 2027: a team draws a season, a pilot, or nothing"
       hours("program", "full_year"),
       hours("elite", "spring"),
       hours("elite", "full_year"),
-    ]).toEqual([80, 130, 225, 325, 400, 550]);
+    ]).toEqual([90, 145, 225, 325, 400, 550]);
     // A plan this build does not know is no plan.
     expect(hours("platinum", "spring")).toBe(0);
   });
