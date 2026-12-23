@@ -384,11 +384,13 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
       `Recorded at ${STEADY_LOW_VIDEO_FPS} fps. ${PROVIDER_DISPLAY_NAME} may still reject it after it uploads. If it does, your hours come back.`,
     );
   } else if (averageBelow(probe, RECOMMENDED_CONTAINER_AVERAGE_FPS)) {
-    // The band the refusal above lets through. Grey, not yellow: nothing is at
+    // The band the refusal above lets through. Not yellow: nothing is at
     // risk, and most phone footage lands here. It answers "why not 30?" and
-    // asks for nothing, since an export can't bring dropped frames back. One
-    // line, not two: the 60 fps nudge below is left out.
-    notices.push(
+    // asks for nothing, since an export can't bring dropped frames back. In
+    // `notes`, on the frame rate's own row, so it can't stack a second grey
+    // bar on "will be converted". One line, not two: the 60 fps nudge below is
+    // left out.
+    notes.push(
       `Averages ${formatAverage(probe.averageFps)}. Dropping a few frames is normal for phone recordings.`,
     );
   } else if (fps < RECOMMENDED_VIDEO_FPS) {

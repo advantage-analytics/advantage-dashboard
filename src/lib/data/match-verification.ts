@@ -204,6 +204,16 @@ export const UNVERIFIED_STATS_NOTE =
   "These numbers come from automatic analysis and may change after Advantage reviews the match.";
 
 /**
+ * The point timeline did not reproduce the score entered
+ * (`MatchReportMeta.foldUnreconciled`). Said after the note above when both
+ * are true: one bar, two sentences, one line.
+ */
+export const WRONG_GAME_NOTE = "Some points may sit in the wrong game.";
+
+/** What follows it when it is the only thing to say. */
+export const ENTERED_SCORE_NOTE = "The score shown is the one you entered.";
+
+/**
  * What the same note says in the tab that watched the review land
  * (`VerificationWatch` refreshed the report under the reader), so numbers
  * that changed on screen never change silently.

@@ -50,6 +50,8 @@ const sides = {
 /** The real primitives a card empty is built from; everything else is a marker. */
 const REAL = new Set([
   "@/components/ui/empty-mark",
+  "@/components/ui/notice-slot",
+  "@/lib/data/match-verification",
   "@/lib/utils",
   "@/components/dashboard/matches/match-detail/report-view",
   // T18: the fold-unreconciled clause is only checkable against the real
@@ -182,6 +184,9 @@ test.describe("StatisticsView", () => {
     "@/components/dashboard/matches/match-detail/match-report": {
       MatchReport: { Insight: marker("Insight") },
     },
+    "@/components/dashboard/matches/match-detail/check-first-notice": {
+      useCheckFirstCount: () => null,
+    },
     // The view's lob-keys fetch wraps the widgets row: a pass-through here,
     // so the markers inside it still render.
     "@/components/dashboard/matches/match-detail/statistics-lob-keys": {
@@ -236,7 +241,7 @@ test.describe("StatisticsView", () => {
       },
     });
     expect(html).toContain(
-      "Advantage Intelligence couldn&#x27;t match every point to the final score you entered",
+      "Some points may sit in the wrong game. The score shown is the one you entered.",
     );
     expect(html).toContain('aria-label="Statistics not published"');
     expect(html).not.toContain(
@@ -246,9 +251,7 @@ test.describe("StatisticsView", () => {
 
   test("fold reconciled (the default): no caveat strip, and the notice keeps its accuracy clause", () => {
     const html = render(file, "StatisticsView", [point()], stubs(false));
-    expect(html).not.toContain(
-      "Advantage Intelligence couldn&#x27;t match every point",
-    );
+    expect(html).not.toContain("Some points may sit in the wrong game");
     expect(html).toContain(
       "Every point below has been checked against the final score you",
     );

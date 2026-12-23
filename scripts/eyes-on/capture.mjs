@@ -50,6 +50,7 @@
 // 2 credentials unset (EYES_ON for verifier paths, EYES_ON_LABELLER for labeller
 // paths), 3 sign-in failed, 1 anything else.
 
+import { stackedGreyBars } from "./grey-bars.mjs";
 import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
@@ -527,6 +528,7 @@ async function main() {
       consoleErrors: [],
       failedRequests: [],
       links: [],
+      stackedGreyBars: [],
       note: "",
     };
     const shotPath = join(out, entry.screenshot);
@@ -589,6 +591,7 @@ async function main() {
         await control.click({ timeout: SETTLE_TIMEOUT });
         await settleAfterClick(p, inFlight);
       }
+      entry.stackedGreyBars = await p.evaluate(stackedGreyBars);
       await p.screenshot({ path: shotPath, fullPage: true });
     } catch (e) {
       entry.note = `error: ${String(e).slice(0, 300)}`;
@@ -605,11 +608,13 @@ async function main() {
   for (const e of report.pages) {
     const flag = e.note
       ? "!!"
-      : e.consoleErrors.length || e.failedRequests.length
+      : e.consoleErrors.length ||
+          e.failedRequests.length ||
+          e.stackedGreyBars.length
         ? "?"
         : "ok";
     console.log(
-      `${flag.padEnd(2)} ${e.path} → ${e.finalUrl || "-"} (${e.status ?? "-"}) errors=${e.consoleErrors.length} failed=${e.failedRequests.length}${e.note ? ` ${e.note}` : ""}`,
+      `${flag.padEnd(2)} ${e.path} → ${e.finalUrl || "-"} (${e.status ?? "-"}) errors=${e.consoleErrors.length} failed=${e.failedRequests.length}${e.stackedGreyBars.length ? ` stackedGreyBars=${e.stackedGreyBars.length}` : ""}${e.note ? ` ${e.note}` : ""}`,
     );
   }
   console.log(reportPath);

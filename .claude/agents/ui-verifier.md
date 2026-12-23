@@ -89,7 +89,10 @@ do not try another way in.
    an empty chart that reads as "you hit no serves"; two players' names or
    stats swapped; a bounce to `/login` or `/onboarding`; a `loading.tsx`
    skeleton that never resolved; a hydration or runtime error in
-   `consoleErrors`.
+   `consoleErrors`; two grey notice bars one under the other
+   (`stackedGreyBars` in the report quotes both). One grey bar per place is a
+   design rule, so an entry there on a route the range touched is a
+   `[finding]`.
 5. **Do not fix anything.** You report; the orchestrator acts.
 
 A hydration-mismatch console error on a page the range did not touch is

@@ -323,6 +323,43 @@ const vizHues = new Set();
 for (const t of TRANSCRIPTIONS)
   for (const h of await hexesIn(t)) vizHues.add(h);
 
+// ── Grey notice bars: one per place ─────────────────────────────────────────
+// A page may show one grey bar in any one place (primitives.md, Notice
+// strips). Each bar used to decide alone whether to draw, so two could be up at
+// once: Statistics, the wizard's file step and Edit match all did it. Where a
+// place has several things to say they go through `NoticeSlot`, which draws the
+// first. A script cannot see what is on screen together, so it counts: a new
+// bar in any file changes that file's number here, and whoever changes it has
+// read this first. `tests/one-grey-bar.spec.ts` renders the slots themselves.
+const GREY_STRIP_RE =
+  /\b(?:noteStripCls|NOTE_CLS)\b(?!\s*=)|rounded-\[var\(--radius-element\)\] bg-\[var\(--surface-subtle\)\] px-3 py-2\.5 text-\[11px\]/g;
+const IMPORT_STATEMENT_RE = /^import\s[\s\S]*?\sfrom\s+"[^"]+";/gm;
+const GREY_STRIPS = {
+  "src/components/admin/admin-people-card.tsx": 1,
+  "src/components/admin/uploads/resume-upload.tsx": 1,
+  "src/components/dashboard/home-feed/plans-notice-strip.tsx": 1,
+  "src/components/dashboard/matches/match-actions/edit-match-dialog.tsx": 2,
+  "src/components/dashboard/matches/match-detail/check-first-notice.tsx": 1,
+  "src/components/dashboard/matches/match-detail/film/film-point-card.tsx": 1,
+  "src/components/dashboard/matches/match-detail/shots/watch-hint-notice.tsx": 1,
+  "src/components/dashboard/matches/match-detail/statistics-view.tsx": 2,
+  "src/components/dashboard/matches/new-match-wizard/DetailsStepContent.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/FileStepContent.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/ImportIdentityNotice.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/PendingTeamNote.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/ScoutingPlayers.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/SourceStepContent.tsx": 3,
+  "src/components/dashboard/matches/new-match-wizard/TrimStepContent.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/UploadWizardSteps.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/WizardNotice.tsx": 1,
+  "src/components/dashboard/matches/new-match-wizard/styles.ts": 1,
+  "src/components/dashboard/matches/upload-keep-open-note.tsx": 1,
+  "src/components/dashboard/schedule/event-line-drawer.tsx": 1,
+  "src/components/dashboard/schedule/static/dual-build-step.tsx": 1,
+  "src/components/dashboard/settings/personal-plan.tsx": 1,
+  "src/components/dashboard/settings/plan-settings.tsx": 1,
+};
+
 const SHADCN_RE = await loadShadcnUtilities();
 const findings = {
   hex: [],
@@ -337,6 +374,7 @@ const findings = {
   undefinedVar: [],
   radius: [],
   deadFocus: [],
+  greyStrips: [],
 };
 const SKIP = new Set([AUTHORITY, ...TRANSCRIPTIONS]);
 // Hex-literal checks (1 and 3) only — NOT the full per-file SKIP above, which
@@ -435,6 +473,15 @@ for (const file of ALL_FILES) {
 
   for (const m of hexText.matchAll(DEAD_FOCUS_RE))
     findings.deadFocus.push(`${file}:${lineOf(m.index)}  ${m[0]}`);
+
+  if (!file.startsWith("src/app/design/")) {
+    const bars = [
+      ...hexText.replace(IMPORT_STATEMENT_RE, "").matchAll(GREY_STRIP_RE),
+    ].length;
+    const known = GREY_STRIPS[file] ?? 0;
+    if (bars !== known)
+      findings.greyStrips.push(`${file}  ${bars} grey bars, ${known} listed`);
+  }
 
   if (extname(file) === ".tsx" && !YOU_MARKER_EXEMPT.has(file))
     for (const m of hexText.matchAll(YOU_MARKER_RE))
@@ -539,6 +586,12 @@ const CHECKS = [
     seed: 0,
     label: "focus utility focus.css discards",
     fix: "change the ring through --focus-ring (focus.css, Scopes)",
+  },
+  {
+    key: "greyStrips",
+    seed: 0,
+    label: "file whose grey notice bars changed",
+    fix: "one grey bar per place: if this place can already show one, add the new note to its NoticeSlot (components/ui/notice-slot.tsx) and to tests/one-grey-bar.spec.ts; then set the file's number in GREY_STRIPS",
   },
 ];
 

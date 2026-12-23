@@ -17,8 +17,8 @@
  *     (`splitstep-derive.ts --force-over-labels`) rebuilds the original too.
  *
  * A publish also answers the job's `derivation_quality.fold` for its own
- * points (`labelFold`): the match report's grey "couldn't match every point to
- * the final score" note reads it, and once a person has placed the points it
+ * points (`labelFold`): the match report's grey "some points may sit in the
+ * wrong game" note reads it, and once a person has placed the points it
  * is their score that counts, not the vendor's. The backup keeps the fold it
  * replaced, and `--restore` puts it back with the rows (`restoreFold`).
  *

@@ -292,7 +292,7 @@ test("the Sample match pill sits beside the page title on every view, with no ba
 
   // The fixture records an unreconciled fold; the sample does not say so.
   await expect(
-    page.getByText("couldn't match every point", { exact: false }),
+    page.getByText("may sit in the wrong game", { exact: false }),
   ).toHaveCount(0);
 
   const title = page.locator("[data-sample-title]");
