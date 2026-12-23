@@ -270,6 +270,14 @@ export function UploadWizardProvider({
   const blockedReason = gates.blockedReason;
   const provider = wizard.selectedProvider;
   const continueBlocked = useCallback(() => {
+    // Save match asleep behind the duplicate warning, which sits at the top of
+    // a long step: a press on it brings the question back into view, so the
+    // button is never dead without a reason on screen.
+    if (blockedReason === "duplicate_match") {
+      document
+        .querySelector("[data-duplicate-notice]")
+        ?.scrollIntoView({ block: "center" });
+    }
     if (admin || !blockedReason) return;
     trackContinueBlocked(step, blockedReason, provider);
   }, [admin, blockedReason, step, provider]);

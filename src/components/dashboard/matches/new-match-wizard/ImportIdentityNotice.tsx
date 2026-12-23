@@ -261,6 +261,9 @@ export function SettledNotice({
       <button
         type="button"
         onClick={onChange}
+        // Enter here changes the answer; it is not the step's Continue
+        // (`useWizardKeys` › `isWizardExit`).
+        data-wizard-exit=""
         className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
       >
         {actionLabel}
@@ -285,12 +288,14 @@ export function WarningGlyph() {
  * live region, because it appears after the person's attention has moved on —
  * an export finishing its parse, or their own answer landing.
  */
-function Warning({
+export function Warning({
+  ref,
   lead,
   body,
   settle = false,
   children,
 }: {
+  ref?: React.Ref<HTMLDivElement>;
   lead: string;
   body: string;
   settle?: boolean;
@@ -298,6 +303,7 @@ function Warning({
 }) {
   return (
     <div
+      ref={ref}
       role="status"
       aria-live="polite"
       className={`${warningStripCls} flex-wrap gap-x-3 gap-y-1.5 ${

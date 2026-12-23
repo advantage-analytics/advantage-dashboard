@@ -711,34 +711,27 @@ export function MatchStep() {
   );
 
   // Stable while nothing about it changes: the details step is `memo()`'d.
-  const duplicateFound = duplicate.found;
-  const duplicateAgain = duplicate.again;
-  const { uploadAgain, change: changeDuplicateAnswer } = duplicate;
   const duplicateNotice = useMemo(
     () =>
-      duplicateFound ? (
-        <DuplicateMatchNotice
-          existing={{
-            href: `/dashboard/matches/${duplicateFound.matchId}`,
-            uploaded: duplicateFound.uploadedAt
-              ? uploadedAgo(duplicateFound.uploadedAt)
-              : null,
-            sameLength: duplicateFound.sameLength,
-          }}
-          count={duplicateFound.count}
-          team={workspaceKind === "team"}
-          again={duplicateAgain}
-          onUploadAgain={uploadAgain}
-          onChange={changeDuplicateAnswer}
-        />
+      duplicate.found ? (
+        <div data-duplicate-notice="">
+          <DuplicateMatchNotice
+            existing={{
+              href: `/dashboard/matches/${duplicate.found.matchId}`,
+              uploaded: duplicate.found.uploadedAt
+                ? uploadedAgo(duplicate.found.uploadedAt)
+                : null,
+              sameLength: duplicate.found.sameLength,
+            }}
+            count={duplicate.found.count}
+            team={workspaceKind === "team"}
+            again={duplicate.again}
+            onUploadAgain={duplicate.uploadAgain}
+            onChange={duplicate.change}
+          />
+        </div>
       ) : null,
-    [
-      duplicateFound,
-      duplicateAgain,
-      uploadAgain,
-      changeDuplicateAnswer,
-      workspaceKind,
-    ],
+    [duplicate, workspaceKind],
   );
 
   if (admin?.attachment)

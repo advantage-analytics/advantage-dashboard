@@ -1,5 +1,6 @@
 import { matchDay } from "@/lib/data/match-day";
 import { normalizedPersonName } from "@/lib/data/person-name";
+import { formatShortDate } from "@/lib/ui/date-format";
 
 /**
  * Which matches already on file an upload looks like — the rule behind the
@@ -70,10 +71,19 @@ export function sameVideoLength(
   row: Pick<DuplicateCandidate, "duration">,
   query: Pick<DuplicateQuery, "durationMs">,
 ): boolean {
+  return query.durationMs > 0 && row.duration === query.durationMs;
+}
+
+/**
+ * Whether a match's upload still stands, from the statuses of its analysis
+ * jobs. A match whose every attempt failed or was cancelled was never
+ * analysed: sending it again is the recovery, not a repeat, so it is not
+ * warned about. A match with no job at all is an import, and stands.
+ */
+export function uploadStands(jobStatuses: readonly string[]): boolean {
   return (
-    query.durationMs > 0 &&
-    typeof row.duration === "number" &&
-    row.duration === query.durationMs
+    jobStatuses.length === 0 ||
+    jobStatuses.some((status) => status !== "failed" && status !== "cancelled")
   );
 }
 
@@ -92,10 +102,5 @@ export function uploadedAgo(at: string, now: Date = new Date()): string {
   if (hours < 24) return `${hours} h ago`;
   const days = Math.round(hours / 24);
   if (days < 7) return days === 1 ? "1 day ago" : `${days} days ago`;
-  const sameYear = then.getFullYear() === now.getFullYear();
-  return `on ${then.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  })}`;
+  return `on ${formatShortDate(at)}`;
 }

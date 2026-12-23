@@ -23,6 +23,7 @@ import { matchDay } from "@/lib/data/match-day";
 import {
   duplicateMatches,
   sameVideoLength,
+  uploadStands,
   type DuplicateCandidate,
 } from "@/lib/matches/duplicate-match";
 import { createClient } from "@/lib/supabase/server";
@@ -82,25 +83,37 @@ export async function findDuplicateMatch(input: {
       date: day,
       durationMs: Number(input.durationMs) || 0,
     };
-    const found = duplicateMatches(data, query);
-    if (found.length === 0) return null;
+    const named = duplicateMatches(data, query);
+    if (named.length === 0) return null;
 
-    // The upload moment: a match's first job. Its absence is not an error —
-    // an import has no job — and only costs the sentence its "5 h ago".
+    // Each match's jobs: the first one's moment is when it was uploaded, and
+    // their statuses say whether that upload still stands. An import has no
+    // job, which only costs the sentence its "5 h ago".
     const uploaded = new Map<string, string>();
+    const statuses = new Map<string, string[]>();
     const states = await supabase.rpc("match_analysis_states", {
-      p_match_ids: found.map((row) => row.id),
+      p_match_ids: named.map((row) => row.id),
     });
     for (const state of (states.data ?? []) as {
       match_id: string;
+      status: string;
       created_at: string | null;
     }[]) {
+      statuses.set(state.match_id, [
+        ...(statuses.get(state.match_id) ?? []),
+        state.status,
+      ]);
       if (!state.created_at) continue;
       const held = uploaded.get(state.match_id);
       if (!held || state.created_at < held) {
         uploaded.set(state.match_id, state.created_at);
       }
     }
+
+    const found = named.filter((row) =>
+      uploadStands(statuses.get(row.id) ?? []),
+    );
+    if (found.length === 0) return null;
 
     const newest = [...found].sort((a, b) =>
       (uploaded.get(b.id) ?? "").localeCompare(uploaded.get(a.id) ?? ""),

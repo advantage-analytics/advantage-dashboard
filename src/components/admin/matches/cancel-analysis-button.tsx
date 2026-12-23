@@ -4,6 +4,7 @@ import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Clock } from "lucide-react";
 import { cancelQueuedAnalysisAction } from "@/app/admin/matches/cancel-action";
+import { CANCEL_DIALOG_COPY } from "@/components/dashboard/matches/match-detail/cancel-analysis-dialog";
 import { ConfirmDialog, ConfirmNote, Em } from "@/components/ui/confirm-dialog";
 import { formatDuration } from "@/lib/format/duration";
 import { actionRejected } from "@/lib/ui/action-rejected";
@@ -33,7 +34,11 @@ export function CancelAnalysisButton({
   jobId: string;
   /** The time the queued job holds; absent on a row that never recorded it. */
   reservedSeconds: number | undefined;
-  /** Whose analysis time it goes back to: a team's name, or "Personal". */
+  /**
+   * The match's workspace: a team's name, or "Personal". Only a team is named
+   * as where the time goes back — a personal match's job may have been filed
+   * from the console, and its reservation is then not the player's.
+   */
   workspace: string;
   variant?: "row" | "panel";
 }) {
@@ -45,7 +50,7 @@ export function CancelAnalysisButton({
 
   const held =
     reservedSeconds === undefined ? null : formatDuration(reservedSeconds);
-  const owner = workspace === "Personal" ? "the player" : workspace;
+  const team = workspace === "Personal" ? null : workspace;
 
   const cancel = () =>
     startTransition(async () => {
@@ -92,7 +97,7 @@ export function CancelAnalysisButton({
               id={noteId}
               className="m-0 text-[11px] leading-4 text-[var(--ink-600)] tabular-nums"
             >
-              {held} goes back to {owner}
+              {team ? `${held} goes back to ${team}` : `${held} is released`}
             </p>
           )}
         </>
@@ -104,19 +109,22 @@ export function CancelAnalysisButton({
           if (!next) setError(null);
           setOpen(next);
         }}
-        title="Cancel this analysis?"
-        description="It hasn't started yet. The video stays saved, and the uploader can send it for analysis again from the match page."
+        title={CANCEL_DIALOG_COPY.title}
+        description="It hasn't started yet. The video stays saved, and it can be sent for analysis again from the match page."
         tone="danger"
-        confirmLabel="Cancel analysis"
-        cancelLabel="Keep in line"
-        pendingLabel="Cancelling…"
+        confirmLabel={CANCEL_DIALOG_COPY.confirm}
+        cancelLabel={CANCEL_DIALOG_COPY.keep}
+        pendingLabel={CANCEL_DIALOG_COPY.pending}
         pending={pending}
         error={error}
         onConfirm={cancel}
       >
         {held && (
           <ConfirmNote icon={<Clock aria-hidden />}>
-            <Em>{held}</Em> goes back to {owner}&rsquo;s analysis time.
+            <Em>{held}</Em>{" "}
+            {team
+              ? `goes back to ${team}’s analysis time.`
+              : "of analysis time is released."}
           </ConfirmNote>
         )}
       </ConfirmDialog>

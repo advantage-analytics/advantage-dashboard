@@ -9,6 +9,7 @@ import {
   playerPairKey,
   sameVideoLength,
   uploadedAgo,
+  uploadStands,
   type DuplicateCandidate,
 } from "@/lib/matches/duplicate-match";
 
@@ -86,6 +87,15 @@ test.describe("the rule", () => {
     expect(sameVideoLength(row({ duration: 0 }), { durationMs: 0 })).toBe(
       false,
     );
+  });
+
+  test("a match whose every attempt failed or was cancelled is not a repeat", () => {
+    expect(uploadStands(["failed"])).toBe(false);
+    expect(uploadStands(["failed", "cancelled"])).toBe(false);
+    // One attempt that stands is enough, and an import has no job at all.
+    expect(uploadStands(["failed", "completed"])).toBe(true);
+    expect(uploadStands(["queued"])).toBe(true);
+    expect(uploadStands([])).toBe(true);
   });
 
   test("when it was uploaded reads as an age, then a day", () => {
@@ -178,6 +188,8 @@ test.describe("the notice", () => {
     expect(html).toContain('href="/dashboard/matches/m1"');
     expect(html).toContain('target="_blank"');
     expect(html).toContain("Upload anyway");
+    // Enter on the answer is the answer, never the step's Continue.
+    expect(html).toContain("data-wizard-exit");
     // Leaving is the footer's Cancel: the strip does not offer it again.
     expect(html).not.toContain("discard");
   });
@@ -204,6 +216,7 @@ test.describe("the notice", () => {
     const html = render({ again: true });
     expect(html).toContain("Uploading it again as a new match.");
     expect(html).toContain("Change");
+    expect(html).toContain("data-wizard-exit");
     expect(html).not.toContain("Upload anyway");
   });
 });

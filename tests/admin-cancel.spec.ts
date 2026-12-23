@@ -61,6 +61,7 @@ function harness(
     adminClients: 0,
     vendor: [] as string[],
     rpc: [] as Row[],
+    released: [] as string[],
     order: [] as string[],
   };
   const rpcErrors = [...(options.rpcErrors ?? [])];
@@ -111,6 +112,9 @@ function harness(
       calls.vendor.push(id);
       return options.vendor ?? { kind: "removed" };
     },
+    releaseQuota: async (_db, jobId) => {
+      calls.released.push(jobId);
+    },
     log: { log, warn: log, error: log },
   };
   return { deps, calls, job, lines };
@@ -128,6 +132,8 @@ test("a queued job: the vendor is asked first, then the row is cancelled for its
     { name: "cancel_processing_job", p_job_id: JOB, p_user_id: UPLOADER },
   ]);
   expect(h.job?.status).toBe("cancelled");
+  // Bought hours are handed back too, which the cancel RPC alone does not do.
+  expect(h.calls.released).toEqual([JOB]);
   // The admin is on the log line, not on the row.
   expect(h.lines.join("\n")).toContain(ADMIN);
 });
@@ -249,6 +255,7 @@ test("the vendor refusing or not answering never cancels our row", async () => {
     const h = harness({ vendor });
     expect(await run(h)).toEqual({ ok: false, error, code });
     expect(h.calls.rpc).toEqual([]);
+    expect(h.calls.released).toEqual([]);
     expect(h.job?.status).toBe("queued");
   }
 });

@@ -24,7 +24,7 @@ export function useWizardGates(
   /** The early-end question, on screen and still waiting (`useScoreCheck`). */
   scoreCheckUnanswered: boolean,
   /** The duplicate warning, on screen and unanswered (`useDuplicateMatch`). */
-  duplicateUnanswered = false,
+  duplicateUnanswered: boolean,
 ) {
   const admin = useAdminWizardMode();
   const {

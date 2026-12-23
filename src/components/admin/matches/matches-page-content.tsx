@@ -368,6 +368,9 @@ export function MatchesPageContent({
           )
         )
           return;
+        // A confirm opened from the rail ("Cancel this analysis?") is an
+        // alert dialog in a portal: its arrow keys are not the list's.
+        if (target.closest('[role="alertdialog"]')) return;
         if (target.closest("[data-radix-popper-content-wrapper]")) return;
       }
       if (event.key === "Escape") {

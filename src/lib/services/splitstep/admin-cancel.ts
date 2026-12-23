@@ -14,7 +14,9 @@
  *      Flipping first would release a reservation for a job the vendor then
  *      goes on to analyse. Never on a 409, a 5xx or an unreachable vendor.
  *   5. `cancel_processing_job(job, creator)`: the row to `cancelled`, its
- *      allowance released. The RPC acts for the job's creator, whose
+ *      allowance released. Then `release_processing_quota(job)`, because the
+ *      RPC marks the reservation released without returning hours that were
+ *      BOUGHT (`video_credit_spends`), and the dialog says the time goes back. The RPC acts for the job's creator, whose
  *      reservation it is; the admin is recorded in the log line, not the row.
  *
  * The vendor's answers are read by the uploader route's own `readVendorDelete`
@@ -28,6 +30,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isUuid } from "@/lib/admin/validation";
+import { releaseQuota } from "./quota";
 import {
   ALREADY_STARTED_MESSAGE,
   MARK_CANCELLED_RETRIES,
@@ -78,6 +81,8 @@ export interface AdminCancelDeps {
   createAdminClient(): SupabaseClient;
   /** `DELETE {SPLITSTEP_API_URL}/{externalJobId}`, bounded by a timeout. */
   deleteAtVendor(externalJobId: string): Promise<VendorDeleteOutcome>;
+  /** `releaseQuota` — returns bought hours. A test seam; production omits it. */
+  releaseQuota?(supabase: SupabaseClient, jobId: string): Promise<void>;
   /** Defaults to `console`. */
   log?: Pick<Console, "log" | "warn" | "error">;
 }
@@ -99,10 +104,7 @@ export async function adminCancelQueuedAnalysis(
   const adminId = check.id;
 
   // Arguments of a server action are whatever the client sent.
-  const jobId =
-    typeof input === "object" && input !== null
-      ? (input as { jobId?: unknown }).jobId
-      : undefined;
+  const jobId = (input as { jobId?: unknown } | null)?.jobId;
   const refused = (
     error: string,
     code: AdminCancelRefusalCode,
@@ -212,6 +214,10 @@ export async function adminCancelQueuedAnalysis(
       reason: "row_moved_on",
     });
   }
+
+  // Bought hours: the cancel RPC does not hand those back. Idempotent, and
+  // never fatal — the job is out of the queue either way.
+  await (deps.releaseQuota ?? releaseQuota)(db, job.id);
 
   log.log(`${LOG} cancelled`, {
     adminId,
