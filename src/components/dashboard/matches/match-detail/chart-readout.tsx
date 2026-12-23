@@ -180,7 +180,16 @@ export function ChartReadout({
       )}
 
       {note && (
-        <span className={cn(LINE, "text-[var(--on-dark)]")}>{note}</span>
+        // A reason longer than the box takes a second line rather than running
+        // off the card ("No ball flight data, so a lob can't be told…").
+        <span
+          className={cn(
+            LINE,
+            "w-max max-w-[200px] whitespace-normal text-[var(--on-dark)] max-sm:max-w-[168px]",
+          )}
+        >
+          {note}
+        </span>
       )}
 
       {total && (

@@ -31,7 +31,10 @@ import {
   NET_ZONE_DEPTH_M,
   cameToNet,
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import { netPointsWonPct } from "@/lib/data/match-stats-server";
+import {
+  netPointsWonPct,
+  transformToPlayerStats,
+} from "@/lib/data/match-stats-server";
 
 /**
  * The head-to-head table's sixteen rows and the rule that emphasises one of
@@ -456,9 +459,75 @@ test.describe("hover readouts, with and without video", () => {
     );
   });
 
-  test("an em dash has no readout — it keeps its own tooltip", () => {
+  test("an unrecorded figure is a dash that says No data", () => {
     const [missing] = buildStatRows(SERVE_ROWS, side(), side());
-    expect(figureReadout(missing, "you", names.you, noVideo)).toBeNull();
+    expect(figureReadout(missing, "you", names.you, noVideo)).toEqual({
+      title: "Aces",
+      lines: [{ side: "you", name: names.you, detail: undefined, value: "—" }],
+      note: "No data",
+    });
+  });
+
+  test("a rate over nothing says so, for the player and for the match", () => {
+    const measured = {
+      fractions: { secondServeWinPct: { made: 0, attempts: 0 } },
+    };
+    const one = byLabel(
+      buildStatRows(SERVE_ROWS, side(measured), side()),
+      "Second serve points won",
+    );
+    expect(figureReadout(one, "you", names.you, noVideo).note).toBe(
+      `No second-serve points for ${names.you}`,
+    );
+    // The other side was never recorded: unknown, not none.
+    expect(figureReadout(one, "opp", names.opp, noVideo).note).toBe("No data");
+    expect(rowReadout(one, names, noVideo).note).toBeUndefined();
+
+    const both = byLabel(
+      buildStatRows(SERVE_ROWS, side(measured), side(measured)),
+      "Second serve points won",
+    );
+    expect(rowReadout(both, names, noVideo).note).toBe(
+      "No second-serve points in this match",
+    );
+  });
+
+  test("zero break points is none only when the other player had some", () => {
+    const zero = {
+      fractions: { breakpointsSaved: { made: 0, attempts: 0 } },
+    };
+    const faced = {
+      fractions: { breakpointsSaved: { made: 1, attempts: 3 } },
+    };
+    const row = (you: H2HStats, opp: H2HStats) =>
+      byLabel(buildStatRows(SERVE_ROWS, you, opp), "Break points saved");
+
+    const held = row(side(zero), side(faced));
+    expect(figureReadout(held, "you", names.you, noVideo).note).toBe(
+      `No break points for ${names.you}`,
+    );
+    const lost = row(side(faced), side(zero));
+    expect(figureReadout(lost, "opp", names.opp, noVideo).note).toBe(
+      `No break points for ${names.opp}`,
+    );
+    // Neither has any: the score was not read, so nothing is known.
+    const unread = row(side(zero), side(zero));
+    expect(figureReadout(unread, "you", names.you, noVideo).note).toBe(
+      "No data",
+    );
+    expect(rowReadout(unread, names, noVideo).note).toBeUndefined();
+  });
+
+  test("a recorded zero reaches the readout, a missing column does not", () => {
+    const from = (row: object) =>
+      transformToPlayerStats(row as never, 0).fractions.breakpointsSaved;
+    expect(from({ break_points_saved: 0, break_points_faced: 0 })).toEqual({
+      made: 0,
+      attempts: 0,
+    });
+    expect(
+      from({ break_points_saved: null, break_points_faced: null }),
+    ).toBeUndefined();
   });
 });
 
@@ -665,6 +734,7 @@ test.describe("net points", () => {
     const won = byLabel(rows, "Net points won");
     expect(won.you).toMatchObject({ display: "67%", detail: "2/3" });
     expect(won.opp.display).toBe("");
+    expect(won.opp.none).toBeUndefined();
   });
 
   test("nobody at the net: zero attempts, and no rate rather than 0%", () => {
@@ -680,8 +750,10 @@ test.describe("net points", () => {
     );
     expect(byLabel(rows, "Net point attempts").you.display).toBe("0");
     const won = byLabel(rows, "Net points won");
-    expect(won.you).toMatchObject({ value: null, display: "" });
-    expect(figureReadout(won, "you", names.you, scope)).toBeNull();
+    expect(won.you).toMatchObject({ value: null, display: "", none: true });
+    expect(figureReadout(won, "you", names.you, scope).note).toBe(
+      `No net points for ${names.you}`,
+    );
   });
 
   test("the rule's floor, exclusions and missing positions", () => {

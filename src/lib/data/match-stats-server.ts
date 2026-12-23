@@ -762,13 +762,16 @@ export function netPointsWonPct(
   return total > 0 ? Math.round(((won ?? 0) / total) * 100) : null;
 }
 
+/**
+ * A rate's made/attempts. No attempts recorded is no fraction; a recorded zero
+ * keeps its `0/0`, so a dash can say "No break points for Ellis" instead of
+ * "No data". Readers must still check `attempts > 0` before dividing.
+ */
 function frac(
   made: number | null,
   attempts: number | null,
 ): StatFraction | null {
-  const m = made ?? 0;
-  const a = attempts ?? 0;
-  return a > 0 ? { made: m, attempts: a } : null;
+  return attempts == null ? null : { made: made ?? 0, attempts };
 }
 
 function buildFractions(

@@ -21,6 +21,7 @@ import {
 import {
   buildStatRows,
   groupsFor,
+  missingNote,
   tallySide,
   withLobAvailability,
   withoutShotKindRows,
@@ -236,11 +237,11 @@ interface ReadoutScope {
 }
 
 /**
- * One figure's readout, or `null` for an em dash (which keeps its own "No
- * data" tooltip). That player ALONE, so the readout names exactly the points
+ * One figure's readout. That player ALONE, so the readout names exactly the points
  * its click plays: the other's figure is already beside it on the row, and the
  * label is the target that compares the two. The same shape with or without
- * video. A zero names its player ("No aces for Ellis") and offers nothing. The
+ * video. A zero names its player ("No aces for Ellis") and offers nothing; an
+ * em dash says why it is one (`missingNote`) and offers nothing either. The
  * footer is the watch line when the cut has points, "No video attached" when it
  * would have had a watch line but the match has no video (never on a read-only
  * share link), and nothing on a statistic with no cut.
@@ -250,11 +251,14 @@ export function figureReadout(
   side: "you" | "opp",
   name: string,
   { hasVideo, count, noVideoLine }: ReadoutScope,
-): ReadoutContent | null {
+): ReadoutContent {
   const value = row[side];
-  if (!value.display) return null;
   const title = row.label;
   const lines = [figureLine(row, side, name)];
+
+  if (!value.display) {
+    return { title, lines, note: missingNote(row, value, name) };
+  }
 
   // A zero has nothing to watch, with or without a video, so it says so and
   // nothing more. That holds even where the cut finds points: a lone first
@@ -293,6 +297,10 @@ export function rowReadout(
   if (isZeroCount(row.you) && isZeroCount(row.opp)) {
     const note = row.noun ? `No ${row.noun} ${IN_SCOPE}` : row.note;
     return { title, lines, note };
+  }
+  // Likewise two dashes that both mean "never happened".
+  if (row.you.none && row.opp.none && row.noun && !row.note) {
+    return { title, lines, note: `No ${row.noun} ${IN_SCOPE}` };
   }
   if (hasVideo && row.cut && count > 0 && hasFigure) {
     return { title, lines, note: row.note, footer: { kind: "watch", count } };
@@ -495,7 +503,10 @@ export function HeadToHeadCard() {
       if (!hasReadout(content)) {
         return { content: null, target: undefined };
       }
-      const figure = `${row.label}, ${name}: ${figureWords(row, side)}`;
+      // A dash has no figure to read out; its note follows the name.
+      const figure = row[side].display
+        ? `${row.label}, ${name}: ${figureWords(row, side)}`
+        : `${row.label}, ${name}`;
       const { footer } = content;
       const watch = () =>
         actions.watchCut(
