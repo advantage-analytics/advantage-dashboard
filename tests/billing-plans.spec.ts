@@ -235,8 +235,8 @@ test.describe("college programs", () => {
       {
         id: "starter",
         name: "Starter",
-        spring: { price: 3000, hours: 80, matches: 45 },
-        fullYear: { price: 4800, hours: 130, matches: 70 },
+        spring: { price: 3000, hours: 90, matches: 50 },
+        fullYear: { price: 4800, hours: 145, matches: 80 },
         covers: "Your top courts, every dual",
         rosterCap: 25,
         rushIncluded: 0,
@@ -271,8 +271,8 @@ test.describe("college programs", () => {
   test("seasonAllowance picks the term's figures", () => {
     expect(seasonAllowance("starter", "spring")).toEqual({
       price: 3000,
-      hours: 80,
-      matches: 45,
+      hours: 90,
+      matches: 50,
     });
     expect(seasonAllowance("program", "full_year")).toEqual({
       price: 10500,

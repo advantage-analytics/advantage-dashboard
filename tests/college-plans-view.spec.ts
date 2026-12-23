@@ -31,7 +31,7 @@ test("Program for the spring, as it opens", () => {
       "Starter",
       "Your top courts, every dual",
       "$3,000",
-      "about 45 matches",
+      "about 50 matches",
       false,
     ],
     [
