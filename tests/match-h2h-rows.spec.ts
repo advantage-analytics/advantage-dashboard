@@ -31,7 +31,10 @@ import {
   NET_ZONE_DEPTH_M,
   cameToNet,
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import { netPointsWonPct } from "@/lib/data/match-stats-server";
+import {
+  netPointsWonPct,
+  transformToPlayerStats,
+} from "@/lib/data/match-stats-server";
 
 /**
  * The head-to-head table's sixteen rows and the rule that emphasises one of
@@ -467,14 +470,14 @@ test.describe("hover readouts, with and without video", () => {
 
   test("a rate over nothing says so, for the player and for the match", () => {
     const measured = {
-      fractions: { breakpointsSaved: { made: 0, attempts: 0 } },
+      fractions: { secondServeWinPct: { made: 0, attempts: 0 } },
     };
     const one = byLabel(
       buildStatRows(SERVE_ROWS, side(measured), side()),
-      "Break points saved",
+      "Second serve points won",
     );
     expect(figureReadout(one, "you", names.you, noVideo).note).toBe(
-      `No break points for ${names.you}`,
+      `No second-serve points for ${names.you}`,
     );
     // The other side was never recorded: unknown, not none.
     expect(figureReadout(one, "opp", names.opp, noVideo).note).toBe("No data");
@@ -482,11 +485,49 @@ test.describe("hover readouts, with and without video", () => {
 
     const both = byLabel(
       buildStatRows(SERVE_ROWS, side(measured), side(measured)),
-      "Break points saved",
+      "Second serve points won",
     );
     expect(rowReadout(both, names, noVideo).note).toBe(
-      "No break points in this match",
+      "No second-serve points in this match",
     );
+  });
+
+  test("zero break points is none only when the other player had some", () => {
+    const zero = {
+      fractions: { breakpointsSaved: { made: 0, attempts: 0 } },
+    };
+    const faced = {
+      fractions: { breakpointsSaved: { made: 1, attempts: 3 } },
+    };
+    const row = (you: H2HStats, opp: H2HStats) =>
+      byLabel(buildStatRows(SERVE_ROWS, you, opp), "Break points saved");
+
+    const held = row(side(zero), side(faced));
+    expect(figureReadout(held, "you", names.you, noVideo).note).toBe(
+      `No break points for ${names.you}`,
+    );
+    const lost = row(side(faced), side(zero));
+    expect(figureReadout(lost, "opp", names.opp, noVideo).note).toBe(
+      `No break points for ${names.opp}`,
+    );
+    // Neither has any: the score was not read, so nothing is known.
+    const unread = row(side(zero), side(zero));
+    expect(figureReadout(unread, "you", names.you, noVideo).note).toBe(
+      "No data",
+    );
+    expect(rowReadout(unread, names, noVideo).note).toBeUndefined();
+  });
+
+  test("a recorded zero reaches the readout, a missing column does not", () => {
+    const from = (row: object) =>
+      transformToPlayerStats(row as never, 0).fractions.breakpointsSaved;
+    expect(from({ break_points_saved: 0, break_points_faced: 0 })).toEqual({
+      made: 0,
+      attempts: 0,
+    });
+    expect(
+      from({ break_points_saved: null, break_points_faced: null }),
+    ).toBeUndefined();
   });
 });
 

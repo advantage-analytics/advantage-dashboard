@@ -36,6 +36,10 @@ const CARD =
 const TABLE =
   "src/components/dashboard/matches/match-detail/head-to-head-table.tsx";
 
+/** How many em-dash marks the card drew. */
+const dashCount = (html: string): number =>
+  html.match(/<span class="italic">—</g)?.length ?? 0;
+
 function render(props: {
   playerName: string;
   analyzed: number;
@@ -175,9 +179,7 @@ test.describe("SeasonHeadToHeadCard", () => {
     for (const label of labels) expect(html).toContain(`>${label}</span>`);
     expect(html).not.toContain(">Unforced errors<");
     // One dash per side per row, never a zero or a percentage.
-    expect(html.match(/<span class="italic">—</g)?.length).toBe(
-      labels.length * 2,
-    );
+    expect(dashCount(html)).toBe(labels.length * 2);
     expect(html).not.toMatch(/>\d[\d.]*%?</);
     expect(html).toContain('aria-label="Aces, Chen. No data"');
     // The dash says why: the lob rows carry the report's notes, the rest
@@ -201,7 +203,7 @@ test.describe("SeasonHeadToHeadCard", () => {
       ...OPP,
       fractions: {
         ...OPP.fractions,
-        breakpointsSaved: { made: 0, attempts: 0 },
+        breakpointsSaved: { made: 1, attempts: 3 },
       },
     };
     const page = (groups: ReturnType<typeof foldSeasonRows>) =>
@@ -211,9 +213,13 @@ test.describe("SeasonHeadToHeadCard", () => {
       foldSeasonRows([match(none, theirs), match(none, theirs)]),
     );
     expect(measured).toContain(">No break points for Chen</span>");
-    expect(measured).toContain(">No break points for opponents</span>");
 
-    const partly = page(foldSeasonRows([match(none, OPP), match(YOU, OPP)]));
+    const theirsNone = page(
+      foldSeasonRows([match(theirs, none), match(theirs, none)]),
+    );
+    expect(theirsNone).toContain(">No break points for opponents</span>");
+
+    const partly = page(foldSeasonRows([match(none, theirs), match(YOU, OPP)]));
     expect(partly).not.toContain("No break points for");
   });
 
@@ -228,9 +234,7 @@ test.describe("SeasonHeadToHeadCard", () => {
       expect(html).not.toContain("in Video");
       expect(html).not.toContain("data-tour");
       // The only thing to hover is a dash: no row label answers.
-      expect(html.match(/role="note"/g)?.length ?? 0).toBe(
-        html.match(/<span class="italic">—</g)?.length ?? 0,
-      );
+      expect(html.match(/role="note"/g)?.length ?? 0).toBe(dashCount(html));
     }
     // By construction: the season card hands the table no `interaction`, and
     // reaches none of the report's film machinery.

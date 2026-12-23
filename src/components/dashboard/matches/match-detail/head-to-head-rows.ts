@@ -71,6 +71,12 @@ export type H2HStats = Partial<Record<H2HStatKey, number | null>> & {
 };
 
 export interface H2HRowConfig {
+  /**
+   * A zero here means "none" only when the other side has a figure. A match
+   * whose score could not be read stores zero break points for both players,
+   * even at 6-1 6-2, so two zeroes are unknown rather than none.
+   */
+  zeroNeedsOther?: boolean;
   /** Sentence case, as the artboard spells it. */
   label: string;
   /** The field the value is read from. Absent means the row has no source. */
@@ -227,6 +233,7 @@ export const SERVE_ROWS: H2HRowConfig[] = [
     cut: { scoreType: ["breakpoint"] },
     sideWon: true,
     noun: "break points",
+    zeroNeedsOther: true,
     verb: "saved",
   },
   {
@@ -270,6 +277,7 @@ export const RETURN_ROWS: H2HRowConfig[] = [
     sideBy: "returner",
     sideWon: true,
     noun: "break points",
+    zeroNeedsOther: true,
     verb: "converted",
   },
   // No provider publishes it, but every point carries its return: a return
@@ -770,9 +778,15 @@ export function buildStatRows(
   you: H2HStats,
   opp: H2HStats,
 ): H2HRow[] {
-  return configs.map((config) =>
-    assembleRow(config, rowValue(config, you), rowValue(config, opp)),
-  );
+  return configs.map((config) => {
+    const yours = rowValue(config, you);
+    const theirs = rowValue(config, opp);
+    const known = (value: H2HValue, other: H2HValue) =>
+      config.zeroNeedsOther && other.value === null
+        ? { ...value, none: undefined }
+        : value;
+    return assembleRow(config, known(yours, theirs), known(theirs, yours));
+  });
 }
 
 /* ── Point-derived statistics ───────────────────────────────────────────────
