@@ -13,6 +13,7 @@ import {
 import { buildAppliedRows, pointInsertRow } from "@/lib/services/labels/apply";
 import {
   isEmptyPlan,
+  MATCH_CHANGED,
   planCleanSave,
   undoCleanSave,
   writeCleanSave,
@@ -528,8 +529,12 @@ test("rows survive the trip to the server", () => {
 function fakeDb(
   tables: Record<string, unknown[]> = {},
   backup: unknown = null,
-  /** What `write_match_rows` answers with, when it refuses. */
+  /** What `save_match_check` fails with, when it does. */
   refusal: string | null = null,
+  /** What it answers when it does not fail. */
+  outcome: "saved" | "changed" = "saved",
+  /** Rows a table refuses to take back, by its error. */
+  refuseRow: (table: string, row: Row) => boolean = () => false,
 ) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const removed: string[] = [];
@@ -549,6 +554,13 @@ function fakeDb(
       data: tables[table]?.[0] ?? null,
       error: null,
     });
+    chain.upsert = async (rows: Row[]) => {
+      if (rows.some((row) => refuseRow(table, row))) {
+        return { error: { message: "foreign key" } };
+      }
+      calls.push({ name: `upsert ${table}`, args: { rows } });
+      return { error: null };
+    };
     chain.update = (args: Record<string, unknown>) => {
       calls.push({ name: `update ${table}`, args });
       return chain;
@@ -559,9 +571,10 @@ function fakeDb(
     from: builder,
     rpc: async (name: string, args: Record<string, unknown>) => {
       calls.push({ name, args });
-      return refusal && name === "write_match_rows"
+      if (name !== "save_match_check") return { data: true, error: null };
+      return refusal
         ? { data: null, error: { message: refusal } }
-        : { data: true, error: null };
+        : { data: { outcome }, error: null };
     },
     storage: {
       from: () => ({
@@ -583,6 +596,10 @@ function fakeDb(
   return { db: db as unknown as AdminClient, calls, removed };
 }
 const named = (calls: { name: string }[]) => calls.map((c) => c.name);
+const READ = { version: 7, format: null };
+/** The one write a save or an undo sends. */
+const sent = (calls: { name: string; args: Row }[]) =>
+  calls.find((c) => c.name === "save_match_check")!.args.p_save as Row;
 
 test("a save is one transaction, however many rows changed", async () => {
   const before = toLabelPoints(match());
@@ -605,22 +622,26 @@ test("a save is one transaction, however many rows changed", async () => {
     matchId: MATCH,
     plan: made,
     published: { ...published, bookmarks: [] },
+    read: READ,
   });
   expect(result).toMatchObject({
     ok: true,
     statsRebuilt: true,
     summaryDue: true,
   });
-  const writes = calls.filter((c) => c.name === "write_match_rows");
+  const writes = calls.filter((c) => c.name === "save_match_check");
   expect(writes).toHaveLength(1);
-  const args = writes[0].args;
-  expect(args.p_match_id).toBe(MATCH);
+  expect(writes[0].args.p_match_id).toBe(MATCH);
+  const args = sent(calls);
+  // What the write checks the match still is.
+  expect(args).toMatchObject({ version: 7, format_read: null });
+  expect(args).not.toHaveProperty("format");
   // Whole rows, so the one statement can set every column it names.
-  const points = args.p_points as Record<string, unknown>[];
+  const points = args.points as Record<string, unknown>[];
   expect(points).toHaveLength(made.updatePoints.length);
   expect(points[0]).toHaveProperty("match_id", MATCH);
   expect(points[0]).toHaveProperty("video_time");
-  expect((args.p_shots as Record<string, unknown>[])[0]).toMatchObject({
+  expect((args.shots as Record<string, unknown>[])[0]).toMatchObject({
     id: "p1s3",
     result: "Out",
     speed_mph: 88,
@@ -647,9 +668,10 @@ test("a save of checks alone rebuilds nothing and asks for no summary", async ()
     matchId: MATCH,
     plan: made,
     published: { ...published, bookmarks: [] },
+    read: READ,
   });
   expect(result).toMatchObject({ ok: true, summaryDue: false });
-  expect(named(calls)).toContain("write_match_rows");
+  expect(named(calls)).toContain("save_match_check");
   expect(named(calls)).not.toContain("calculate_match_stats");
 });
 
@@ -684,11 +706,11 @@ test("undo puts the last backup back and removes what the save made", async () =
   );
   const result = await undoCleanSave({ db, matchId: MATCH });
   expect(result).toEqual({ ok: true, summaryDue: true });
-  const args = calls.find((c) => c.name === "write_match_rows")!.args;
-  expect(args.p_points).toEqual(original.points);
-  expect(args.p_shots).toEqual(original.shots);
-  expect(args.p_delete_points).toEqual(["made"]);
-  expect(args.p_delete_shots).toEqual(["made-shot"]);
+  const args = sent(calls);
+  expect(args.points).toEqual(original.points);
+  expect(args.shots).toEqual(original.shots);
+  expect(args.delete_points).toEqual(["made"]);
+  expect(args.delete_shots).toEqual(["made-shot"]);
   // The backup is spent: the next undo reaches the save before it.
   expect(removed).toEqual([key]);
 });
@@ -707,7 +729,7 @@ test("undo refuses a match that no longer reads as cleaned", async () => {
   );
   const result = await undoCleanSave({ db, matchId: MATCH });
   expect(result.ok).toBe(false);
-  expect(named(calls)).not.toContain("write_match_rows");
+  expect(named(calls)).not.toContain("save_match_check");
 });
 
 /** Eight points of one game, to 40–40 and on: ad, filed as no-ad. */
@@ -781,7 +803,7 @@ test("a change of scoring and a check that fills an ending are saved together", 
   expect(patch.flags).toEqual(["self_cleaned", "self_edited"]);
 });
 
-test("the scoring is written with the points, and put back if they fail", async () => {
+test("the scoring is written in the points' own transaction", async () => {
   const { points, base } = filedNoAd();
   const save = (db: AdminClient) =>
     writeCleanSave({
@@ -789,26 +811,104 @@ test("the scoring is written with the points, and put back if they fail", async 
       matchId: MATCH,
       plan: planCleanSave({ ...base, adScoring: true, adScoringBefore: false }),
       published: { points, shots: [], bookmarks: [] },
-      format: { before: NO_AD, after: AD },
+      read: { version: 7, format: NO_AD },
+      format: AD,
     });
-  const formats = (calls: { name: string; args: Row }[]) =>
-    calls.filter((c) => c.name === "update matches").map((c) => c.args.format);
-
   const good = fakeDb();
   expect((await save(good.db)).ok).toBe(true);
-  expect(formats(good.calls)).toEqual([AD]);
-  // Never the score the player entered.
-  for (const c of good.calls) {
-    if (c.name === "update matches") expect(c.args).not.toHaveProperty("score");
-  }
+  expect(sent(good.calls)).toMatchObject({ format_read: NO_AD, format: AD });
+  // Nothing on the match is written beside it, the entered score least of all.
+  expect(named(good.calls)).not.toContain("update matches");
+  expect(sent(good.calls)).not.toHaveProperty("score");
 
   const bad = fakeDb({}, null, "timed out");
-  expect((await save(bad.db)).ok).toBe(false);
-  expect(formats(bad.calls)).toEqual([AD, NO_AD]);
+  const refused = await save(bad.db);
+  expect(refused.ok).toBe(false);
+  // There is nothing to put back, and the backup of no save is gone.
+  expect(named(bad.calls)).not.toContain("update matches");
+  expect(bad.removed).toHaveLength(1);
+});
+
+test("a save of a match that moved since it was read writes nothing and says so", async () => {
+  const { points, base } = filedNoAd();
+  const { db, calls, removed } = fakeDb({}, null, null, "changed");
+  const result = await writeCleanSave({
+    db,
+    matchId: MATCH,
+    plan: planCleanSave({ ...base, adScoring: true, adScoringBefore: false }),
+    published: { points, shots: [], bookmarks: [] },
+    read: { version: 7, format: NO_AD },
+    format: AD,
+  });
+  expect(result).toEqual({ ok: false, error: MATCH_CHANGED });
+  expect(removed).toHaveLength(1);
+  expect(named(calls)).not.toContain("calculate_match_stats");
+});
+
+test("a save backs up the notes and tags on its points; undo returns a removed point's, dates and all", async () => {
+  const before = toLabelPoints(match());
+  const original = stored(before);
+  const key = `label-backups/${MATCH}/none/2026-12-23T00-00-00-000Z.json`;
+  const note = (id: string, point_id: string) => ({
+    id,
+    point_id,
+    author_id: "u1",
+    body: "split-step earlier",
+    created_at: "2026-11-02T10:00:00+00:00",
+    edited_at: "2026-11-03T10:00:00+00:00",
+  });
+  const tag = (tag_id: string, point_id: string) => ({ tag_id, point_id });
+  // The save removed the last point; the others still stand, edited.
+  const now = original.points
+    .slice(0, 3)
+    .map((p) => ({ ...p, flags: ["self_edited"] }));
+  const { db, calls } = fakeDb(
+    {
+      processing_jobs: [{ id: "job", label_backup_keys: [key] }],
+      points: now,
+      match_points_versions: [{ version: 9 }],
+    },
+    {
+      kind: "label-apply-backup",
+      version: 1,
+      matchId: MATCH,
+      sessionId: null,
+      points: original.points,
+      shots: original.shots,
+      bookmarks: [],
+      matchStats: [],
+      notes: [note("n1", "p1"), note("n4", "p4")],
+      tagLinks: [tag("kept", "p4"), tag("deleted", "p4"), tag("kept", "p2")],
+    },
+    null,
+    "saved",
+    // One of the two tags was deleted from the workspace since.
+    (table, row) => table === "point_tag_links" && row.tag_id === "deleted",
+  );
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
+  expect(sent(calls).version).toBe(9);
+  const put = (table: string) =>
+    calls
+      .filter((c) => c.name === `upsert ${table}`)
+      .flatMap((c) => c.args.rows as Row[]);
+  // A note somebody took off a point that was there all along stays off.
+  expect(put("point_notes")).toEqual([note("n4", "p4")]);
+  expect(put("point_tag_links")).toEqual([tag("kept", "p4")]);
+});
+
+test("an undo of a match that moved meanwhile keeps its backup", async () => {
+  const { points } = filedNoAd();
+  const { db, removed } = scoringSaved(points, points, "changed");
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(false);
+  expect(removed).toEqual([]);
 });
 
 /** A match whose one save changed the scoring, its points as `now`. */
-function scoringSaved(points: Row[], now: Row[]) {
+function scoringSaved(
+  points: Row[],
+  now: Row[],
+  outcome: "saved" | "changed" = "saved",
+) {
   const key = `label-backups/${MATCH}/none/2026-12-22T00-00-00-000Z.json`;
   return fakeDb(
     {
@@ -828,6 +928,8 @@ function scoringSaved(points: Row[], now: Row[]) {
       matchStats: [],
       format: NO_AD,
     },
+    null,
+    outcome,
   );
 }
 
@@ -836,9 +938,7 @@ test("undo puts the scoring back with the points", async () => {
   const { db, calls } = scoringSaved(points, points);
   // No point reads as cleaned: the save changed the scoring alone.
   expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
-  expect(calls.find((c) => c.name === "update matches")!.args).toEqual({
-    format: NO_AD,
-  });
+  expect(sent(calls)).toMatchObject({ format_read: AD, format: NO_AD });
 });
 
 test("undo never puts a scoring change's points over ones rebuilt since", async () => {
@@ -846,7 +946,7 @@ test("undo never puts a scoring change's points over ones rebuilt since", async 
   const rebuilt = points.map((p) => ({ ...p, id: `new-${p.id}` }));
   const { db, calls } = scoringSaved(points, rebuilt);
   expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(false);
-  expect(named(calls)).not.toContain("write_match_rows");
+  expect(named(calls)).not.toContain("save_match_check");
 });
 
 /**

@@ -116,7 +116,6 @@ import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
 import type { CleanKit } from "./clean/clean-kit";
 import { isNotAPoint } from "./clean/not-a-point";
-import { sourceKeyOf } from "./clean/clean-store";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
 import { packRows } from "@/lib/services/labels/clean-save-wire";
 
@@ -1586,7 +1585,7 @@ export function FilmRoom({
       const result = await saveClean({
         matchId: match.id,
         sourceIds: clean.source.map((point) => point.id),
-        sourceKey: sourceKeyOf(clean.source),
+        sourceKey: clean.beganFrom.exact,
         rows: packRows(clean.rows),
         adScoring: clean.adScoring,
         // Nothing left to check: the match is cleaned, and says so.

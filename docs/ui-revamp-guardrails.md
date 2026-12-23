@@ -284,9 +284,12 @@ be. Doubles teams and existing users depend on it.
 > match, and any match whose points no longer carry a cleaning's flags); it
 > backs the match up first (`label-backups/{matchId}/none/…`, the key kept on
 > the job's `processing_jobs.label_backup_keys`, so a match with no job is
-> refused); it writes through `write_match_rows`
-> (20261218072419), service role only, which checks every row belongs to the
-> match and lands all of it or none; and "Undo last save" restores the backup.
+> refused); it writes through `save_match_check` (20261223120000), service
+> role only, which refuses a match that changed since the save read it, writes
+> `matches.format` when the scoring changed, and calls `write_match_rows`
+> (20261218072419), which checks every row belongs to the match: all of it
+> lands or none; and "Undo last save" restores the backup, with the notes and
+> tags of a point the save had removed.
 > It never writes `matches.score` and never marks a match verified. The only
 > `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
 > `cleaned_at` (20261218234747, client writes blocked by trigger) and, since

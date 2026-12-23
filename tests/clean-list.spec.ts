@@ -13,7 +13,7 @@ import {
   landingForCall,
   serveSideByOrder,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
-import { savedWords } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
+import { SAVED_WORDS } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
 import { asQuestion } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { switchRest } from "@/components/dashboard/matches/match-detail/film/use-point-switch";
 import {
@@ -525,21 +525,8 @@ test("opening a point keeps its row in place unless its shots would not fit", ()
 });
 
 test.describe("the bar after a save (option B)", () => {
-  test("a part-way save says what it did and what is left", () => {
-    expect(savedWords("14 points, 1 game to check")).toBe(
-      "Saved, stats updated. 14 points, 1 game left",
-    );
-    expect(savedWords("1 point to check")).toBe(
-      "Saved, stats updated. 1 point left",
-    );
-    // A game's own sentence is left as it reads.
-    expect(savedWords("2 games don’t add up")).toBe(
-      "Saved, stats updated. 2 games don’t add up",
-    );
-  });
-
-  test("the save that leaves nothing to check says the match is cleaned", () => {
-    expect(savedWords(null)).toBe("Checked, stats updated");
+  test("a save says the report has it, in words that fit beside Undo", () => {
+    expect(SAVED_WORDS).toBe("Report updated");
   });
 
   test("the button never reads as the last step while something is left", () => {

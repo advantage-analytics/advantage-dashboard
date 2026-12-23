@@ -52,12 +52,12 @@ import {
   youAreAtLowEnd,
   type CourtView,
 } from "./film-court";
+import { enteredMatchScore } from "./entered-score";
 import type { CleanUi } from "./clean/clean-kit";
 import { sideNames } from "@/components/admin/labels/label-format";
 import { allows } from "@/components/admin/labels/label-row-parts";
 import type { CleanSession } from "./clean/use-clean-session";
 import { stepFlag } from "@/lib/services/labels/flag-nav";
-import type { MatchScore } from "@/lib/services/labels/session";
 import {
   FILM_COURT_SIZE,
   FilmCourt,
@@ -1837,13 +1837,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     [match.player1.name, match.player2.name],
   );
   const cleanScore = useMemo(
-    () =>
-      match.score.sets.length > 0
-        ? ({
-            player1: match.score.sets.map((s) => s.player1),
-            player2: match.score.sets.map((s) => s.player2),
-          } as MatchScore)
-        : null,
+    () => enteredMatchScore(match.score.sets),
     [match.score.sets],
   );
   const openCleanId = cleanPoint?.id ?? null;

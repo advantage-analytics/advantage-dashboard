@@ -35,6 +35,7 @@ import {
 } from "./apply";
 import {
   backupObjectKey,
+  putBackRows,
   readMatchStats,
   readPublished,
   readStoredBackup,
@@ -575,27 +576,46 @@ async function must(
   if (error) throw new Error(`${what}: ${error.message}`);
 }
 
-async function writeFormat(
-  db: AdminClient,
-  matchId: string,
-  format: Row | null,
-) {
-  await must(
-    db.from("matches").update({ format }).eq("id", matchId),
-    "The scoring was not saved",
-  );
+/** Said when the match moved under a save: nothing was written. */
+export const MATCH_CHANGED =
+  "This match's points changed since you started checking. Reload the page and check it again.";
+
+/** The match as a save or an undo read it, for the write to check it still is. */
+export interface MatchRead {
+  /** `readPointsVersion`, taken BEFORE the points were read. */
+  version: number | null;
+  /** `matches.format` as read. */
+  format: Row | null;
 }
 
-/** The format as it was, when the points then fail; a failure is only logged. */
-async function putFormatBack(
+/**
+ * The match's `match_points_versions` counter, which every write to its
+ * points or shots moves. Null on a match with no points.
+ */
+export async function readPointsVersion(
   db: AdminClient,
   matchId: string,
-  format: Row | null,
-  tag: string,
-) {
-  await writeFormat(db, matchId, format).catch((error) =>
-    console.error(`[${tag}] format not put back`, { matchId, error }),
-  );
+): Promise<number | null> {
+  const { data, error } = await db
+    .from("match_points_versions")
+    .select("version")
+    .eq("match_id", matchId)
+    .maybeSingle<{ version: number }>();
+  if (error) throw new Error(`Could not read the match: ${error.message}`);
+  return data?.version ?? null;
+}
+
+async function readFormat(
+  db: AdminClient,
+  matchId: string,
+): Promise<Row | null> {
+  const { data, error } = await db
+    .from("matches")
+    .select("format")
+    .eq("id", matchId)
+    .maybeSingle<{ format: Row | null }>();
+  if (error) throw new Error(`Could not read the match: ${error.message}`);
+  return data?.format ?? null;
 }
 
 /** The stored rows with their patches laid over them, whole. */
@@ -613,14 +633,18 @@ function patched(
 }
 
 /**
- * Every row a save writes and every id it removes, in one transaction
- * (`write_match_rows`, 20261218072419): all of it lands or none of it does.
- * A statement at a time, one was cancelled at the database's eight seconds
- * and left a match half-written (Gimena v Vicente, 2026-12-18).
+ * Every row a save writes, every id it removes and the scoring it changes, in
+ * one transaction (`save_match_check`, 20261223120000): all of it lands or
+ * none of it does. A statement at a time, one was cancelled at the database's
+ * eight seconds and left a match half-written (Gimena v Vicente, 2026-12-18).
+ *
+ * The transaction holds the match's rows first and answers "changed", writing
+ * nothing, when they are not what `read` saw: of two saves at once, one lands.
  */
 async function writeRows(
   db: AdminClient,
   matchId: string,
+  read: MatchRead,
   rows: {
     newPoints?: Row[];
     points?: Row[];
@@ -628,18 +652,30 @@ async function writeRows(
     shots?: Row[];
     deletePoints?: string[];
     deleteShots?: string[];
+    /** The match's format from now on; left out, it stays. */
+    format?: Row | null;
   },
-) {
-  const { error } = await db.rpc("write_match_rows", {
+): Promise<"saved" | "changed"> {
+  const { data, error } = await db.rpc("save_match_check", {
     p_match_id: matchId,
-    p_new_points: rows.newPoints ?? [],
-    p_points: rows.points ?? [],
-    p_new_shots: rows.newShots ?? [],
-    p_shots: rows.shots ?? [],
-    p_delete_points: rows.deletePoints ?? [],
-    p_delete_shots: rows.deleteShots ?? [],
+    p_save: {
+      version: read.version,
+      format_read: read.format,
+      ...(rows.format !== undefined ? { format: rows.format } : {}),
+      new_points: rows.newPoints ?? [],
+      points: rows.points ?? [],
+      new_shots: rows.newShots ?? [],
+      shots: rows.shots ?? [],
+      delete_points: rows.deletePoints ?? [],
+      delete_shots: rows.deleteShots ?? [],
+    },
   });
   if (error) throw new Error(error.message);
+  const outcome = (data as { outcome?: string } | null)?.outcome;
+  if (outcome !== "saved" && outcome !== "changed") {
+    throw new Error("the database gave no answer");
+  }
+  return outcome;
 }
 
 /**
@@ -657,16 +693,20 @@ export async function writeCleanSave(params: {
     bookmarks: Row[];
     playlistItems?: Row[];
     errorTags?: Row[];
+    notes?: Row[];
+    tagLinks?: Row[];
   };
+  /** The match as the plan was made on it. */
+  read: MatchRead;
   /**
    * The match's job and stats as stored, when the caller read them beside
    * the points: each is a round trip the save then does not wait on.
    */
   beside?: { jobId: string | null; matchStats: Row[] };
-  /** The match's format as stored and as this save makes it (`withCorrectedScoring`). */
-  format?: { before: Row | null; after: Row };
+  /** The match's format as this save makes it (`withCorrectedScoring`). */
+  format?: Row;
 }): Promise<CleanSaveResult> {
-  const { db, matchId, plan, published, format } = params;
+  const { db, matchId, plan, published, read, format } = params;
   if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
   if (isEmptyPlan(plan) && !format) {
     return {
@@ -705,8 +745,11 @@ export async function writeCleanSave(params: {
     playlistItems: published.playlistItems ?? [],
     // And its forced/unforced tag (`point_error_tags`), for Undo.
     errorTags: published.errorTags ?? [],
+    // And what people wrote on it: its notes and its workspace's tags.
+    notes: published.notes ?? [],
+    tagLinks: published.tagLinks ?? [],
     matchStats,
-    ...(format ? { format: format.before } : {}),
+    ...(format ? { format: read.format } : {}),
   };
   const ms: Record<string, number> = {};
   let mark = Date.now();
@@ -723,25 +766,25 @@ export async function writeCleanSave(params: {
   ]);
 
   lap("backup");
+  // A save that wrote nothing leaves a backup of no save: an undo must not
+  // find it.
+  const dropBackup = () => db.storage.from(RESULTS_BUCKET).remove([backupKey]);
   try {
-    // First, and put back if the points then fail: a match is never left
-    // counted one way and filed the other.
-    if (format) await writeFormat(db, matchId, format.after);
-    await writeRows(db, matchId, {
+    const outcome = await writeRows(db, matchId, read, {
       newPoints: plan.insertPoints,
       points: patched("points", published.points, plan.updatePoints),
       newShots: plan.insertShots,
       shots: patched("shots", published.shots, plan.updateShots),
       deletePoints: plan.deletePoints,
       deleteShots: plan.deleteShots,
+      format,
     });
-  } catch (err) {
-    // Nothing was written, so this backup is of no save: an undo must not
-    // find it.
-    if (format) {
-      await putFormatBack(db, matchId, format.before, "clean:save");
+    if (outcome === "changed") {
+      await dropBackup();
+      return { ok: false, error: MATCH_CHANGED };
     }
-    await db.storage.from(RESULTS_BUCKET).remove([backupKey]);
+  } catch (err) {
+    await dropBackup();
     return {
       ok: false,
       error: `Not saved. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
@@ -784,13 +827,16 @@ export async function undoCleanSave(params: {
   matchId: string;
 }): Promise<CleanUndoResult> {
   const { db, matchId } = params;
+  // First, so a change that lands during the reads is caught by the write.
+  const version = await readPointsVersion(db, matchId);
   // The backups' names and the match as it stands, together.
-  const [{ data: jobs, error }, now] = await Promise.all([
+  const [{ data: jobs, error }, now, format] = await Promise.all([
     db
       .from("processing_jobs")
       .select("label_backup_keys")
       .eq("match_id", matchId),
     readPublished(db, matchId),
+    readFormat(db, matchId),
   ]);
   if (error) return { ok: false, error: "Could not read the match's backups." };
   const keys = ((jobs ?? []) as { label_backup_keys: string[] | null }[])
@@ -835,34 +881,32 @@ export async function undoCleanSave(params: {
   }
   const keptPoints = new Set(backup.points.map((p) => p.id as string));
   const keptShots = new Set(backup.shots.map((s) => s.id as string));
-  // The scoring goes back with the points, where the save changed it: first,
-  // and put back again if the points then stay as they are.
-  let formatNow: Row | null | undefined;
   try {
-    if (backup.format !== undefined) {
-      const { data, error: unread } = await db
-        .from("matches")
-        .select("format")
-        .eq("id", matchId)
-        .maybeSingle<{ format: Row | null }>();
-      if (unread) throw new Error(unread.message);
-      await writeFormat(db, matchId, backup.format);
-      formatNow = data?.format ?? null;
+    const outcome = await writeRows(
+      db,
+      matchId,
+      { version, format },
+      {
+        // The scoring goes back with the points, where the save changed it.
+        format: backup.format,
+        points: backup.points,
+        shots: backup.shots,
+        deletePoints: now.points
+          .map((p) => p.id as string)
+          .filter((id) => !keptPoints.has(id)),
+        deleteShots: now.shots
+          .map((s) => s.id as string)
+          .filter((id) => !keptShots.has(id)),
+      },
+    );
+    if (outcome === "changed") {
+      return {
+        ok: false,
+        error:
+          "Not undone. This match's points just changed. Reload the page and try again.",
+      };
     }
-    await writeRows(db, matchId, {
-      points: backup.points,
-      shots: backup.shots,
-      deletePoints: now.points
-        .map((p) => p.id as string)
-        .filter((id) => !keptPoints.has(id)),
-      deleteShots: now.shots
-        .map((s) => s.id as string)
-        .filter((id) => !keptShots.has(id)),
-    });
   } catch (err) {
-    if (formatNow !== undefined) {
-      await putFormatBack(db, matchId, formatNow, "clean:undo");
-    }
     return {
       ok: false,
       error: `Not undone. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
@@ -883,16 +927,14 @@ export async function undoCleanSave(params: {
       "playlist_id,point_id",
     ],
     ["point_error_tags", backup.errorTags ?? [], "point_id"],
+    ["point_notes", backup.notes ?? [], "id"],
+    ["point_tag_links", backup.tagLinks ?? [], "point_id,tag_id"],
   ] as const) {
-    const rows = returned(every);
-    if (rows.length === 0) continue;
-    const { error } = await db
-      .from(table)
-      .upsert(rows, { onConflict, ignoreDuplicates: true });
-    if (error) {
+    const lost = await putBackRows(db, table, returned(every), onConflict);
+    if (lost) {
       console.error(`[clean:undo] ${table} not restored`, {
         matchId,
-        error: error.message,
+        error: lost,
       });
     }
   }
